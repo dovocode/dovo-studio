@@ -12,6 +12,7 @@ it('defaults new preferences and accepts only Git-safe branch prefixes', () => {
     autoLinkPullRequests: true,
     activityRetentionDays: 90,
     enableArtifacts: false,
+    enableAgentSubthreadRouting: false,
     enableCodeReviews: false,
     enableAutoProjectSelection: false,
     enableSmartModelSelection: false,

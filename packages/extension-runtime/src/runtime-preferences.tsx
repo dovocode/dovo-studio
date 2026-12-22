@@ -49,6 +49,7 @@ function selectRunningTaskCapabilities(store: WorkspaceContextValue) {
     smartModelSelectionSupported: store.snapshot?.smartModelSelectionEnabled !== undefined,
     autoProjectSelectionSupported: store.snapshot?.autoProjectSelectionEnabled !== undefined,
     compactAgentToolsSupported: store.snapshot?.compactAgentToolsSupported === true,
+    agentSubthreadHierarchySupported: store.snapshot?.agentSubthreadHierarchySupported === true,
     mcpConnectionPoolingSupported: store.snapshot?.mcpConnectionPoolingSupported === true,
     lazySubdirInstructionsSupported: store.snapshot?.lazySubdirInstructionsSupported === true,
     otlpExportSupported: store.snapshot?.otlpExportSupported === true,
@@ -186,6 +187,7 @@ export function RunningTaskPreferences({
     smartModelSelectionSupported,
     autoProjectSelectionSupported,
     compactAgentToolsSupported,
+    agentSubthreadHierarchySupported,
     mcpConnectionPoolingSupported,
     lazySubdirInstructionsSupported,
     otlpExportSupported,
@@ -275,6 +277,19 @@ export function RunningTaskPreferences({
         )}
       </SettingsGroup>
       <SettingsGroup title="Agent tools">
+        {agentSubthreadHierarchySupported && (
+          <SettingRow
+            label="Route threads to Agent subthread"
+            description="Automatically direct incoming requests on a main thread to a linked Agent subthread in the thread hierarchy, keeping the main thread clean and responsive while the Agent works."
+          >
+            <Toggle
+              label="Route threads to Agent subthread"
+              checked={value?.enableAgentSubthreadRouting ?? false}
+              disabled={disabled}
+              onChange={(enableAgentSubthreadRouting) => save({ enableAgentSubthreadRouting })}
+            />
+          </SettingRow>
+        )}
         <SettingRow
           label="Linked projects tool"
           description="Let agents discover projects and stage links for their own thread’s next turn. Existing links and manual project linking are unaffected. Disabling blocks calls immediately; tool visibility updates next turn."

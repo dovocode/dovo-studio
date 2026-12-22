@@ -56,7 +56,16 @@ const agentThreadEventVariants = [
     userMessageId: Schema.String,
     assistantMessageId: Schema.String,
     steered: Schema.optional(Schema.Boolean),
+    delivery: Schema.optional(Schema.Literals(['steered', 'queued'])),
     directive: Schema.optional(Schema.String),
+  }),
+  mutableStruct({
+    ...agentThreadEventBase,
+    kind: Schema.Literal('agent-routed'),
+    agentThreadId: Schema.String,
+    userMessageId: Schema.String,
+    delivery: Schema.Literals(['started', 'steered', 'queued', 'answered', 'recombined', 'failed']),
+    summary: Schema.optional(Schema.String),
   }),
 ] as const
 
@@ -91,6 +100,8 @@ export const midTurnAnswerResponseSchema = mutableStruct({
   assistantMessageId: Schema.optional(Schema.String),
   forkSessionId: Schema.optional(Schema.String),
   steered: Schema.optional(Schema.Boolean),
+  delivery: Schema.optional(Schema.Literals(['steered', 'queued', 'answered'])),
+  agentThreadId: Schema.optional(Schema.String),
 })
 export type MidTurnAnswerResponse = Schema.Schema.Type<typeof midTurnAnswerResponseSchema>
 
@@ -261,6 +272,240 @@ export function agentThreadStatusLine(input: {
   }
   if (!parts.length && input.activity) return input.activity
   return parts.join(' · ')
+}
+
+/** Human-readable status label for subagent/worker chips across desktop and mobile. */
+export function formatWorkerStatusLabel(status: string): string {
+  switch (status) {
+    case 'running':
+    case 'working':
+      return 'Working'
+    case 'review':
+    case 'done':
+    case 'completed':
+      return 'Ready'
+    case 'failed':
+      return 'Failed'
+    case 'cancelled':
+    case 'stopped':
+      return 'Stopped'
+    case 'draft':
+    case 'queued':
+    case 'pending':
+      return 'Queued'
+    default:
+      return status.charAt(0).toUpperCase() + status.slice(1)
+  }
+}
+
+export type AgentSubthreadBarPhase =
+  | 'routing'
+  | 'working'
+  | 'needs-approval'
+  | 'needs-input'
+  | 'failed'
+  | 'stopped'
+  | 'ready'
+  | 'standby'
+
+export type AgentSubthreadBarState = {
+  visible: boolean
+  phase: AgentSubthreadBarPhase
+  headline: string
+  detail?: string
+  agentThreadId?: string
+  agentWorking: boolean
+  activeSubagents: number
+  fileCount: number
+  queuedCount: number
+}
+
+/** Shared pure eligibility predicate for Main Thread -> Agent Subthread auto-routing. */
+export function isEligibleMainThreadForAgentRouting(
+  task: Pick<Task, 'delegation' | 'sideThread' | 'bot'> &
+    Partial<Pick<Task, 'replica' | 'example' | 'origin' | 'archivedAt'>>,
+): boolean {
+  return (
+    !task.delegation &&
+    !task.sideThread &&
+    !task.bot &&
+    !task.replica &&
+    !task.example &&
+    task.origin !== 'code-review' &&
+    !task.archivedAt
+  )
+}
+
+/**
+ * Pure domain state for the compact live Agent routing bar shown on a Main Thread across desktop
+ * and mobile. Prioritizes blocking input/approvals, then active work, then settled status.
+ */
+export function deriveAgentSubthreadBarState(input: {
+  routingEnabled: boolean
+  mainTask: Pick<Task, 'id' | 'status' | 'agentThreadId' | 'delegation' | 'sideThread' | 'bot'> &
+    Partial<Pick<Task, 'replica' | 'example' | 'origin' | 'archivedAt'>>
+  agentSubthread?: Pick<
+    Task,
+    'id' | 'title' | 'status' | 'activity' | 'files' | 'queue' | 'subagents' | 'runPhase'
+  >
+  activeSubagents: number
+  fileCount: number
+  needsApproval?: boolean
+  needsInput?: boolean
+  hasAgentEvents?: boolean
+}): AgentSubthreadBarState {
+  const { mainTask, agentSubthread, routingEnabled, activeSubagents, fileCount } = input
+  const isEligibleMainThread = isEligibleMainThreadForAgentRouting(mainTask)
+  const linked = Boolean(agentSubthread)
+  const agentWorking =
+    agentSubthread?.status === 'running' || mainTask.status === 'running' || activeSubagents > 0
+  const queuedCount = agentSubthread?.queue?.length ?? 0
+
+  if (!linked && !routingEnabled && !input.hasAgentEvents && activeSubagents === 0) {
+    return {
+      visible: false,
+      phase: 'standby',
+      headline: '',
+      agentWorking: false,
+      activeSubagents: 0,
+      fileCount,
+      queuedCount: 0,
+    }
+  }
+
+  if (input.needsApproval) {
+    return {
+      visible: true,
+      phase: 'needs-approval',
+      headline: linked ? 'Agent subthread needs approval' : 'Agent needs approval',
+      detail: agentSubthread?.activity || undefined,
+      agentThreadId: agentSubthread?.id ?? mainTask.agentThreadId,
+      agentWorking,
+      activeSubagents,
+      fileCount,
+      queuedCount,
+    }
+  }
+
+  if (input.needsInput) {
+    return {
+      visible: true,
+      phase: 'needs-input',
+      headline: linked ? 'Agent subthread needs input' : 'Agent needs input',
+      detail: agentSubthread?.activity || undefined,
+      agentThreadId: agentSubthread?.id ?? mainTask.agentThreadId,
+      agentWorking,
+      activeSubagents,
+      fileCount,
+      queuedCount,
+    }
+  }
+
+  if (agentSubthread?.status === 'running') {
+    const isPreparing = agentSubthread.runPhase === 'preparing' || !agentSubthread.runPhase
+    const summaryParts: string[] = []
+    if (agentSubthread.activity) summaryParts.push(agentSubthread.activity)
+    if (activeSubagents > 0) {
+      summaryParts.push(`${activeSubagents} ${activeSubagents === 1 ? 'subagent' : 'subagents'}`)
+    }
+    if (queuedCount > 0) {
+      summaryParts.push(`${queuedCount} queued`)
+    }
+    return {
+      visible: true,
+      phase: isPreparing ? 'routing' : 'working',
+      headline: isPreparing ? 'Routing to Agent subthread' : 'Agent subthread working',
+      detail: summaryParts.join(' · ') || undefined,
+      agentThreadId: agentSubthread.id,
+      agentWorking: true,
+      activeSubagents,
+      fileCount,
+      queuedCount,
+    }
+  }
+
+  if (agentSubthread?.status === 'failed') {
+    return {
+      visible: true,
+      phase: 'failed',
+      headline: 'Agent subthread failed',
+      detail: fileCount > 0 ? `${fileCount} ${fileCount === 1 ? 'file' : 'files'}` : undefined,
+      agentThreadId: agentSubthread.id,
+      agentWorking: false,
+      activeSubagents,
+      fileCount,
+      queuedCount,
+    }
+  }
+
+  if (agentSubthread?.status === 'cancelled') {
+    return {
+      visible: true,
+      phase: 'stopped',
+      headline: 'Agent subthread stopped',
+      detail: queuedCount > 0 ? `${queuedCount} queued` : undefined,
+      agentThreadId: agentSubthread.id,
+      agentWorking: false,
+      activeSubagents,
+      fileCount,
+      queuedCount,
+    }
+  }
+
+  if (linked) {
+    const detailParts: string[] = []
+    if (activeSubagents > 0) {
+      detailParts.push(`${activeSubagents} ${activeSubagents === 1 ? 'subagent' : 'subagents'}`)
+    }
+    if (fileCount > 0) {
+      detailParts.push(`${fileCount} ${fileCount === 1 ? 'file' : 'files'}`)
+    }
+    if (queuedCount > 0) {
+      detailParts.push(`${queuedCount} queued`)
+    }
+    return {
+      visible: true,
+      phase: agentWorking ? 'working' : 'ready',
+      headline: agentWorking ? 'Agent subthread working' : 'Agent subthread ready',
+      detail: detailParts.join(' · ') || undefined,
+      agentThreadId: agentSubthread?.id,
+      agentWorking,
+      activeSubagents,
+      fileCount,
+      queuedCount,
+    }
+  }
+
+  if (routingEnabled && isEligibleMainThread) {
+    return {
+      visible: true,
+      phase: 'standby',
+      headline: 'Auto-routing to Agent subthread',
+      detail: 'Requests run in a linked subthread',
+      agentWorking: false,
+      activeSubagents,
+      fileCount,
+      queuedCount: 0,
+    }
+  }
+
+  const fallback = agentThreadStatusLine({
+    working: agentWorking,
+    activeSubagents,
+    fileCount,
+    needsApproval: input.needsApproval,
+    needsInput: input.needsInput,
+    status: mainTask.status,
+  })
+  return {
+    visible: Boolean(input.hasAgentEvents || activeSubagents > 0),
+    phase: agentWorking ? 'working' : 'ready',
+    headline: fallback || 'Agent ready',
+    agentWorking,
+    activeSubagents,
+    fileCount,
+    queuedCount: 0,
+  }
 }
 
 /**

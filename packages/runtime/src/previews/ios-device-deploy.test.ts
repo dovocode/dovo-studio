@@ -211,3 +211,42 @@ it('still blocks installation before first unlock after reboot', async () => {
     await rm(repository, { recursive: true, force: true })
   }
 })
+
+it('surfaces build.log failure lines and specific diagnosis before removing the temp build directory', async () => {
+  const repository = await mkdtemp(join(tmpdir(), 'dovo-ios-deploy-repo-'))
+  const lockState = { passcodeRequired: false, unlockedSinceBoot: true }
+  await setupBuildMocks(repository, lockState)
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  mocks.appleGuiBuild.mockImplementation(async (_file, args) => {
+    const logPath = args[4]!
+    await writeFile(
+      logPath,
+      [
+        'Resolving packages...',
+        'Running pod install...',
+        'error: No profiles for "com.dovo.studio.keyboard" were found',
+        '** BUILD FAILED **',
+      ].join('\n'),
+    )
+    throw new Error('Apple build command failed (exit 65)')
+  })
+  const deploy = new IosDeviceDeploy()
+  try {
+    const result = await deploy.run(
+      { taskId: 'task', id: device.id, revision, buildNumber },
+      new AbortController().signal,
+      () => {},
+    )
+    expect(result).toMatchObject({
+      installed: false,
+      launched: false,
+    })
+    expect(result.message).toContain('team ABCDE12345')
+    expect(result.message).toContain('Build log tail:')
+    expect(result.message).toContain('No profiles for "com.dovo.studio.keyboard"')
+    expect(result.message).toContain('** BUILD FAILED **')
+  } finally {
+    await deploy.dispose()
+    await rm(repository, { recursive: true, force: true })
+  }
+})

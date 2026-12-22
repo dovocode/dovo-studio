@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable, ScrollView, View } from 'react-native'
 import {
   agentThreadPageSchema,
-  agentThreadStatusLine,
+  deriveAgentSubthreadBarState,
+  formatWorkerStatusLabel,
   nativeAgentWorking,
+  responses,
   type AgentThreadEvent,
   type Task,
   type ThreadLane,
@@ -33,23 +35,48 @@ function formatEventSummary(event: AgentThreadEvent): { label: string; body: str
       }
     case 'mid-turn-fork':
       return {
-        label: event.steered ? 'Passed to Agent' : 'Mid-turn User reply',
+        label:
+          event.delivery === 'queued'
+            ? 'Queued for next Agent turn'
+            : event.steered
+              ? 'Passed to Agent'
+              : 'Mid-turn reply',
         body:
           event.directive ??
-          (event.steered
-            ? 'Forwarded mid-turn update to the running Agent.'
-            : 'Answered while the Agent turn continued; context synced to the next turn.'),
+          (event.delivery === 'queued'
+            ? 'Queued update for the next Agent turn.'
+            : event.steered
+              ? 'Forwarded mid-turn update to the running Agent.'
+              : 'Answered while the Agent turn continued; context synced to the next turn.'),
+      }
+    case 'agent-routed':
+      return {
+        label:
+          event.delivery === 'started'
+            ? 'Routed to Agent subthread'
+            : event.delivery === 'steered'
+              ? 'Steered Agent subthread'
+              : event.delivery === 'queued'
+                ? 'Queued on Agent subthread'
+                : event.delivery === 'answered'
+                  ? 'Answered on Main Thread'
+                  : event.delivery === 'failed'
+                    ? 'Agent subthread failed'
+                    : 'Recombined reply',
+        body: event.summary || 'Updated Main Thread from Agent subthread.',
       }
     case 'assistant-message':
       return {
         label: event.trigger === 'subagent' ? 'Agent wakeup' : 'Agent turn',
-        body: `Message ${event.messageId}`,
+        body: 'Published settled reply to Main thread.',
       }
   }
 }
 
 export function AgentLaneBar({
   task,
+  agentSubthread,
+  routingEnabled = false,
   lane,
   connected,
   callEffect,
@@ -57,31 +84,39 @@ export function AgentLaneBar({
   needsApproval,
   needsInput,
   onToggleLane,
+  onOpenAgentThread,
 }: {
   task: Task
+  agentSubthread?: Task
+  routingEnabled?: boolean
   lane: ThreadLane
   connected: boolean
-  callEffect: (
+  callEffect: <A, I = A>(
     path: string,
     input: unknown,
-    schema: typeof agentThreadPageSchema,
-  ) => Effect.Effect<{ readonly events: readonly AgentThreadEvent[] }, unknown>
+    schema: import('effect').Schema.Codec<A, I>,
+  ) => Effect.Effect<A, unknown>
   activeSubagents: number
   needsApproval?: boolean
   needsInput?: boolean
   onToggleLane: (next: ThreadLane) => void
+  onOpenAgentThread?: (threadId: string) => void
 }) {
   const { colors, styles } = useTheme()
   const uiText = useInterfaceText()
   const [events, setEvents] = useState<readonly AgentThreadEvent[]>([])
-  const [expanded, setExpanded] = useState(true)
+  const [expanded, setExpanded] = useState(false)
   const [showAllEvents, setShowAllEvents] = useState(false)
   const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [stopping, setStopping] = useState(false)
+  const [stopError, setStopError] = useState<string | null>(null)
 
   useEffect(() => {
     setEvents([])
+    setExpanded(false)
     setShowAllEvents(false)
     setExpandedEventIds(new Set())
+    setStopError(null)
   }, [task.id])
 
   useEffect(() => {
@@ -99,19 +134,32 @@ export function AgentLaneBar({
     }
   }, [lane, connected, callEffect, task.id, task.agentThreadRevision, task.agentThreadEventCount])
 
-  const working = task.status === 'running' || activeSubagents > 0
-  const statusLine = agentThreadStatusLine({
-    working,
+  const barState = deriveAgentSubthreadBarState({
+    routingEnabled,
+    mainTask: task,
+    agentSubthread,
     activeSubagents,
-    fileCount: task.files.length,
+    fileCount: agentSubthread?.files.length ?? task.files.length,
     needsApproval,
     needsInput,
-    status: task.status,
-    activity: task.activity,
+    hasAgentEvents: (task.agentThreadEventCount ?? 0) > 0,
   })
-  const subagents = task.subagents ?? []
+  const working = barState.agentWorking
+  const subagents = agentSubthread?.subagents?.length
+    ? agentSubthread.subagents
+    : (task.subagents ?? [])
   const agentBadge = activeSubagents > 0 ? activeSubagents : (task.agentThreadEventCount ?? 0)
   const visibleEvents = showAllEvents ? events : events.slice(-8)
+  const dotColor =
+    barState.phase === 'needs-approval' || barState.phase === 'needs-input'
+      ? colors.warning
+      : barState.phase === 'failed'
+        ? colors.error
+        : barState.phase === 'routing' || barState.phase === 'working'
+          ? colors.accent
+          : barState.phase === 'ready'
+            ? colors.success
+            : colors.muted
 
   const toggleEventExpanded = (id: string) => {
     setExpandedEventIds((previous) => {
@@ -123,21 +171,107 @@ export function AgentLaneBar({
   }
 
   return (
-    <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 8 }}>
+    <View
+      style={{
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        gap: 8,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.border,
+        backgroundColor: colors.surface,
+      }}
+    >
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 10,
-          borderRadius: 12,
-          borderWidth: 1,
-          borderColor: colors.border,
-          backgroundColor: colors.surface,
-          paddingHorizontal: 8,
-          paddingVertical: 6,
+          gap: 8,
         }}
       >
+        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: 4,
+              backgroundColor: dotColor,
+            }}
+          />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
+              {connected ? barState.headline || 'Agent ready' : 'Offline'}
+            </Text>
+            {connected && !!barState.detail && (
+              <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+                {barState.detail}
+              </Text>
+            )}
+          </View>
+        </View>
+        {agentSubthread && agentSubthread.status === 'running' && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Stop Agent subthread')}
+            disabled={!connected || stopping}
+            onPress={() => {
+              if (!connected || stopping) return
+              triggerSelectionHaptic()
+              setStopping(true)
+              setStopError(null)
+              void Effect.runPromise(
+                callEffect(
+                  '/api/tasks/cancel',
+                  { id: agentSubthread.id, runId: agentSubthread.activeRunId },
+                  responses.ok,
+                ),
+              )
+                .catch((cause: unknown) => {
+                  setStopError(
+                    cause instanceof Error ? cause.message : 'Could not stop Agent subthread.',
+                  )
+                })
+                .finally(() => setStopping(false))
+            }}
+            style={{
+              minHeight: 44,
+              justifyContent: 'center',
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: colors.error,
+              backgroundColor: colors.background,
+              paddingHorizontal: 10,
+              opacity: !connected || stopping ? 0.5 : 1,
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.error }}>
+              {stopping ? uiText('Stopping…') : uiText('Stop')}
+            </Text>
+          </Pressable>
+        )}
+        {agentSubthread && onOpenAgentThread && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Open Agent subthread')}
+            onPress={() => {
+              triggerSelectionHaptic()
+              onOpenAgentThread(agentSubthread.id)
+            }}
+            style={{
+              minHeight: 44,
+              justifyContent: 'center',
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.background,
+              paddingHorizontal: 12,
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
+              {uiText('Open')}
+            </Text>
+          </Pressable>
+        )}
         <View
           accessibilityRole="tablist"
           style={{
@@ -153,14 +287,14 @@ export function AgentLaneBar({
         >
           {(['user', 'agent'] as const).map((target) => {
             const selected = lane === target
-            const label = target === 'user' ? 'User' : 'Agent'
+            const label = target === 'user' ? 'Main' : 'Agent'
             return (
               <Pressable
                 key={target}
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
                 accessibilityLabel={
-                  target === 'user' ? uiText('User thread') : uiText('Agent thread')
+                  target === 'user' ? uiText('Main thread') : uiText('Agent thread')
                 }
                 onPress={() => {
                   if (lane === target) return
@@ -170,6 +304,7 @@ export function AgentLaneBar({
                 style={{
                   flexDirection: 'row',
                   alignItems: 'center',
+                  minHeight: 44,
                   gap: 5,
                   borderRadius: 6,
                   paddingHorizontal: 10,
@@ -205,13 +340,13 @@ export function AgentLaneBar({
             )
           })}
         </View>
-        <Text
-          numberOfLines={1}
-          style={[styles.muted, { flex: 1, textAlign: 'right', fontSize: 11 }]}
-        >
-          {connected ? statusLine || 'Ready' : 'Offline'}
-        </Text>
       </View>
+
+      {stopError && (
+        <Text style={{ fontSize: 11, color: colors.error }} numberOfLines={2}>
+          {stopError}
+        </Text>
+      )}
 
       {lane === 'agent' && subagents.length > 0 && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -250,7 +385,9 @@ export function AgentLaneBar({
                 >
                   {worker.name}
                 </Text>
-                <Text style={[styles.muted, { fontSize: 10 }]}>{worker.status}</Text>
+                <Text style={[styles.muted, { fontSize: 10 }]}>
+                  {formatWorkerStatusLabel(worker.status)}
+                </Text>
               </View>
             )
           })}
@@ -284,12 +421,16 @@ export function AgentLaneBar({
             <Text style={[styles.muted, { fontSize: 11 }]}>{expanded ? 'Hide' : 'Show'}</Text>
           </Pressable>
           {expanded && (
-            <View style={{ paddingHorizontal: 12, paddingBottom: 10, gap: 6 }}>
+            <ScrollView
+              nestedScrollEnabled
+              style={{ maxHeight: 220 }}
+              contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 10, gap: 6 }}
+            >
               {events.length > 8 && (
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => setShowAllEvents((value) => !value)}
-                  style={{ paddingVertical: 2 }}
+                  style={{ minHeight: 36, justifyContent: 'center' }}
                 >
                   <Text style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}>
                     {showAllEvents ? 'Show latest 8 events' : `Show all ${events.length} events`}
@@ -329,7 +470,7 @@ export function AgentLaneBar({
                   </Pressable>
                 )
               })}
-            </View>
+            </ScrollView>
           )}
         </View>
       )}

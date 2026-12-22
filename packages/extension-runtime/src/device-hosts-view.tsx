@@ -8,7 +8,9 @@ import {
   randomUUID,
   deviceHostSettingsResultSchema,
   deviceHostTestResultSchema,
+  iosDeployConfigResultSchema,
   type DeviceHost,
+  type IosDeployConfigResult,
 } from '@dovo/protocol'
 import {
   Button,
@@ -39,6 +41,7 @@ function selectDeviceHostWorkspace(store: WorkspaceContextValue) {
     connected: store.connected,
     connection: store.connection,
     runtimes: store.runtimes,
+    iosDeployConfigSupported: store.snapshot?.iosDeployConfigSupported === true,
   }
 }
 
@@ -49,7 +52,8 @@ function sameDeviceHostWorkspace(
   if (
     left.request !== right.request ||
     left.connected !== right.connected ||
-    left.connection !== right.connection
+    left.connection !== right.connection ||
+    left.iosDeployConfigSupported !== right.iosDeployConfigSupported
   )
     return false
   if (left.runtimes === right.runtimes) return true
@@ -63,13 +67,15 @@ function sameDeviceHostWorkspace(
 function DeviceHostSettings() {
   const uiText = useInterfaceText()
 
-  const { request, connected, runtimes, connection } = useSelectedWorkspace(
-    selectDeviceHostWorkspace,
-    sameDeviceHostWorkspace,
-  )
+  const { request, connected, runtimes, connection, iosDeployConfigSupported } =
+    useSelectedWorkspace(selectDeviceHostWorkspace, sameDeviceHostWorkspace)
   const [settings, setSettings] = useApplicationState<
     typeof deviceHostSettingsResultSchema.Type | null
   >(null)
+  const [iosDeploy, setIosDeploy] = useApplicationState<IosDeployConfigResult | null>(null)
+  const [deployRepo, setDeployRepo] = useApplicationState('')
+  const [deployTeamId, setDeployTeamId] = useApplicationState('')
+  const [deployNotice, setDeployNotice] = useApplicationState('')
   const [draft, setDraft] = useApplicationState<DeviceHost | null>(null)
   const [pairedId, setPairedId] = useApplicationState('')
   const [result, setResult] = useApplicationState<typeof deviceHostTestResultSchema.Type | null>(
@@ -84,15 +90,27 @@ function DeviceHostSettings() {
   const draftBase = useRef<DeviceHost | undefined>(undefined)
   const lock = useRef(false)
   const canWrite = connected && ready && !busy
-  useSettingsDraft(draft !== null, busy)
+  const iosDeployDirty =
+    iosDeploy !== null &&
+    iosDeploy.supported &&
+    (deployRepo.trim() !== (iosDeploy.repository ?? '') ||
+      deployTeamId.trim().toUpperCase() !== (iosDeploy.teamId ?? ''))
+  useSettingsDraft(draft !== null || iosDeployDirty, busy)
+  const applyIosDeployState = (value: IosDeployConfigResult) => {
+    setIosDeploy(value)
+    setDeployRepo(value.repository ?? value.detectedRepositories[0]?.path ?? '')
+    setDeployTeamId(value.teamId ?? value.detectedTeams[0]?.teamId ?? '')
+  }
   useEffect(() => {
     const current = ++generation.current
     setReady(false)
     setResult(null)
     setError('')
+    setDeployNotice('')
+    setIosDeploy(null)
     setBusy(false)
     lock.current = false
-    if (connected)
+    if (connected) {
       void request('/api/device-hosts', undefined, deviceHostSettingsResultSchema, 'GET')
         .then((value) => {
           if (current !== generation.current) return
@@ -102,10 +120,33 @@ function DeviceHostSettings() {
         .catch((failure) => {
           if (current === generation.current) setError(String(failure))
         })
+      if (iosDeployConfigSupported)
+        void request('/api/device-hosts/ios-deploy', undefined, iosDeployConfigResultSchema, 'GET')
+          .then((value) => {
+            if (current === generation.current) applyIosDeployState(value)
+          })
+          .catch(() => {
+            /* Keep Device Hub settings usable even if iOS deploy discovery fails. */
+          })
+    }
     return () => {
       generation.current++
     }
-  }, [request, connected, retry, setSettings, setReady, setResult, setError, setBusy])
+  }, [
+    request,
+    connected,
+    iosDeployConfigSupported,
+    retry,
+    setSettings,
+    setIosDeploy,
+    setDeployRepo,
+    setDeployTeamId,
+    setDeployNotice,
+    setReady,
+    setResult,
+    setError,
+    setBusy,
+  ])
   const act = async (operation: () => Promise<void>) => {
     if (!canWrite || lock.current) return
     lock.current = true
@@ -192,6 +233,196 @@ function DeviceHostSettings() {
           />
         </SettingRow>
       </SettingsGroup>
+      {iosDeployConfigSupported && iosDeploy?.supported && (
+        <SettingsGroup
+          title="Signed iPhone deployment"
+          description="Configure this Mac to build and install Dovo Studio on paired iPhones through device_deploy. Changes apply immediately without restarting the runtime."
+        >
+          <SettingRow
+            label="Status"
+            description={
+              iosDeploy.configured
+                ? `${iosDeploy.repository} · Team ${iosDeploy.teamId} · ${iosDeploy.envFileConfigured ? 'Saved for restarts.' : 'Active for this session.'}`
+                : 'Not configured. Select a detected Dovo Studio checkout and Apple Team ID or enter them below.'
+            }
+          >
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!canWrite || !!draft}
+              onClick={() =>
+                void act(async () => {
+                  const current = generation.current
+                  const refreshed = await request(
+                    '/api/device-hosts/ios-deploy',
+                    undefined,
+                    iosDeployConfigResultSchema,
+                    'GET',
+                  )
+                  if (current === generation.current) {
+                    applyIosDeployState(refreshed)
+                    setDeployNotice('Refreshed local checkouts and Apple teams.')
+                  }
+                })
+              }
+            >
+              Refresh detection
+            </Button>
+          </SettingRow>
+          <form
+            className="space-y-4 px-4 py-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              void act(async () => {
+                const current = generation.current
+                const updated = await request(
+                  '/api/device-hosts/ios-deploy',
+                  {
+                    repository: deployRepo.trim(),
+                    teamId: deployTeamId.trim().toUpperCase(),
+                  },
+                  iosDeployConfigResultSchema,
+                )
+                if (current === generation.current) {
+                  applyIosDeployState(updated)
+                  setDeployNotice(
+                    updated.configured
+                      ? 'Signed iPhone deployment enabled immediately.'
+                      : 'Signed iPhone deployment disabled.',
+                  )
+                }
+              })
+            }}
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2">
+                {iosDeploy.detectedRepositories.length > 0 && (
+                  <FormField label="Detected Dovo Studio checkout">
+                    <ChoicePicker
+                      aria-label="Detected Dovo Studio checkout"
+                      disabled={!canWrite || !!draft}
+                      value={
+                        iosDeploy.detectedRepositories.some((repo) => repo.path === deployRepo)
+                          ? deployRepo
+                          : ''
+                      }
+                      onValueChange={(value) => {
+                        if (value) {
+                          setDeployRepo(value)
+                          setDeployNotice('')
+                        }
+                      }}
+                    >
+                      <option value="">Custom path</option>
+                      {iosDeploy.detectedRepositories.map((repo) => (
+                        <option key={repo.path} value={repo.path}>
+                          {repo.name} ({repo.path})
+                        </option>
+                      ))}
+                    </ChoicePicker>
+                  </FormField>
+                )}
+                <FormField label="Dovo Studio checkout path">
+                  <Input
+                    value={deployRepo}
+                    disabled={!canWrite || !!draft}
+                    onChange={(event) => {
+                      setDeployRepo(event.target.value)
+                      setDeployNotice('')
+                    }}
+                    placeholder="/Users/you/Code/dovocode/dovo-studio"
+                  />
+                </FormField>
+              </div>
+              <div className="space-y-2">
+                {iosDeploy.detectedTeams.length > 0 && (
+                  <FormField label="Detected Apple developer team">
+                    <ChoicePicker
+                      aria-label="Detected Apple developer team"
+                      disabled={!canWrite || !!draft}
+                      value={
+                        iosDeploy.detectedTeams.some(
+                          (team) => team.teamId === deployTeamId.trim().toUpperCase(),
+                        )
+                          ? deployTeamId.trim().toUpperCase()
+                          : ''
+                      }
+                      onValueChange={(value) => {
+                        if (value) {
+                          setDeployTeamId(value)
+                          setDeployNotice('')
+                        }
+                      }}
+                    >
+                      <option value="">Custom Team ID</option>
+                      {iosDeploy.detectedTeams.map((team) => (
+                        <option key={team.teamId} value={team.teamId}>
+                          {team.name} ({team.teamId})
+                          {team.hasDovoProfile
+                            ? ' · Dovo profile'
+                            : team.hasSigningIdentity
+                              ? ' · Signing identity'
+                              : ''}
+                        </option>
+                      ))}
+                    </ChoicePicker>
+                  </FormField>
+                )}
+                <FormField label="Apple Team ID">
+                  <Input
+                    value={deployTeamId}
+                    maxLength={10}
+                    disabled={!canWrite || !!draft}
+                    onChange={(event) => {
+                      setDeployTeamId(event.target.value.toUpperCase())
+                      setDeployNotice('')
+                    }}
+                    placeholder="VDXV4YX2UK"
+                  />
+                </FormField>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="submit"
+                size="sm"
+                disabled={!canWrite || !!draft || !deployRepo.trim() || !deployTeamId.trim()}
+              >
+                {busy ? 'Saving…' : 'Save iPhone deployment'}
+              </Button>
+              {iosDeploy.configured && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!canWrite || !!draft}
+                  onClick={() =>
+                    void act(async () => {
+                      const current = generation.current
+                      const cleared = await request(
+                        '/api/device-hosts/ios-deploy',
+                        { repository: '', teamId: '' },
+                        iosDeployConfigResultSchema,
+                      )
+                      if (current === generation.current) {
+                        applyIosDeployState(cleared)
+                        setDeployNotice('Signed iPhone deployment disabled.')
+                      }
+                    })
+                  }
+                >
+                  Disable deployment
+                </Button>
+              )}
+              {deployNotice && (
+                <span role="status" className="text-xs text-muted-foreground">
+                  {deployNotice}
+                </span>
+              )}
+            </div>
+          </form>
+        </SettingsGroup>
+      )}
       {settings?.enabled && (
         <>
           <SettingsGroup

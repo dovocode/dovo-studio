@@ -994,6 +994,12 @@ export const snapshotSchema = mutableStruct({
   gitPushCancelSupported: Schema.optional(Schema.Literal(true)),
   /** Separate User & Agent thread panes with settled-only User projection and cached mid-turn prefix fork. */
   userAgentThreadsSupported: Schema.optional(Schema.Literal(true)),
+  /** Automatic routing of Main Thread requests into a linked Agent subthread in the thread hierarchy. */
+  agentSubthreadHierarchySupported: Schema.optional(Schema.Literal(true)),
+  /** Whether automatic Main Thread -> Agent subthread routing is enabled on this runtime. */
+  agentSubthreadRoutingEnabled: Schema.optional(Schema.Boolean),
+  /** Auto-detect and configure Mac signed iPhone deployment in Device previews settings. */
+  iosDeployConfigSupported: Schema.optional(Schema.Literal(true)),
   /** Engine-side bounded console delta ring (`Dovo.consoleDelta`) on desktop browser tabs. */
   desktopBrowserConsoleDeltaSupported: Schema.optional(Schema.Literal(true)),
   /** Authoritative main-process focused-frame origin fencing (`Dovo.focusedFrameOrigin`). */
@@ -1475,6 +1481,10 @@ export const runtimePreferencesSchema = mutableStruct({
     Schema.withDecodingDefaultType(Effect.sync(() => false)),
   ),
   enableArtifacts: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),
+  /** Route incoming top-level Main Thread requests automatically to a linked Agent subthread. */
+  enableAgentSubthreadRouting: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => false)),
+  ),
   autoProjectModelSelection: taskModelSelectionSchema.pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => 'inherit' as const)),
   ),

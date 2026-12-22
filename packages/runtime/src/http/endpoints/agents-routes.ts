@@ -59,6 +59,7 @@ import { modelPreferencesSchema, agentPresetSchema, mutableArray } from '@dovo/p
 import {
   canChangeTaskCheckout,
   containerSandboxEnabled,
+  latestCompletedTaskTurn,
   resolveTaskAgent,
   taskContainerSandbox,
   taskSchema,
@@ -861,6 +862,22 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           yield* serviceResult(body(request)),
         )
         s.store.markTaskViewed(id, turnId, expectedRevision, viewed)
+        if (viewed) {
+          const linkedChild = s.tasks.resolveLinkedAgentSubthread(id)
+          const childTurn = linkedChild ? latestCompletedTaskTurn(linkedChild) : undefined
+          if (linkedChild && childTurn) {
+            try {
+              s.store.markTaskViewed(
+                linkedChild.id,
+                childTurn.id,
+                linkedChild.viewedRevision ?? 0,
+                true,
+              )
+            } catch {
+              // Ignore concurrent child view updates.
+            }
+          }
+        }
         return yield* serviceResult({
           ok: true,
         })
@@ -1070,20 +1087,44 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               409,
               'Update Dovo or refresh this thread before steering its current run',
             )
-          if (owner) s.tasks.resetSpendLimit(input.id, input.messageId)
-          const steered = yield* s.tasks.steerEffect(
-            input.id,
-            input.messageId,
-            effectiveText,
-            input.attachmentIds,
-            input.runId,
-            s.runtimeId,
-            draft,
-          )
+          const routeSteerToAgent =
+            s.preferences.get().enableAgentSubthreadRouting &&
+            s.tasks.canRouteToAgentSubthread(input.id) &&
+            s.tasks.hasRunningLinkedAgentSubthread(input.id)
+          if (owner)
+            s.tasks.resetSpendLimit(
+              input.id,
+              routeSteerToAgent ? `routed:${input.messageId}` : input.messageId,
+            )
+          const linkedAgentId = routeSteerToAgent
+            ? s.tasks.resolveLinkedAgentSubthread(input.id)?.id
+            : undefined
+          const steered = routeSteerToAgent
+            ? yield* s.tasks.routeMainThreadSteerEffect(
+                input.id,
+                input.messageId,
+                effectiveText,
+                input.attachmentIds,
+                input.runId,
+                s.runtimeId,
+                draft,
+              )
+            : yield* s.tasks.steerEffect(
+                input.id,
+                input.messageId,
+                effectiveText,
+                input.attachmentIds,
+                input.runId,
+                s.runtimeId,
+                draft,
+              )
           for (const pending of s.secureInputs.list()) {
-            if (pending.taskId === input.id) {
+            if (
+              pending.taskId === input.id ||
+              (linkedAgentId && pending.taskId === linkedAgentId)
+            ) {
               try {
-                s.secureInputs.cancel(input.id, pending.id, 'user')
+                s.secureInputs.cancel(pending.taskId, pending.id, 'user')
               } catch {
                 // Ignore if resolved or cancelled concurrently.
               }
@@ -1094,8 +1135,16 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         if (input.createTask)
           yield* startThreadEffect(s, { messageId: input.messageId, createTask: input.createTask })
         const before = s.store.taskSummary(input.id)
+        const routeToAgentSubthread =
+          s.preferences.get().enableAgentSubthreadRouting &&
+          s.tasks.canRouteToAgentSubthread(input.id) &&
+          input.resumeStoppedChild === undefined
         // A message from a paired human resets unattended spend before it is queued.
-        if (owner) s.tasks.resetSpendLimit(input.id, input.messageId)
+        if (owner)
+          s.tasks.resetSpendLimit(
+            input.id,
+            routeToAgentSubthread ? `routed:${input.messageId}` : input.messageId,
+          )
         const firstSubmission =
           !taskHistoryCounts(before).messages &&
           !before.queue?.length &&
@@ -1117,25 +1166,42 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             text: input.text || 'Work with the attached files',
           })
         }
-        const result = yield* s.tasks.sendEffect(
-          input.id,
-          input.messageId,
-          effectiveText,
-          input.attachmentIds,
-          input.review,
-          true,
-          input.turnSettings,
-          undefined,
-          input.plan,
-          input.queueOnly,
-          input.preserveQueuePause,
-          input.sendNow,
-          input.initialTitle,
-          'accepted',
-          s.runtimeId,
-          draft,
-          input.resumeStoppedChild,
-        )
+        const result = routeToAgentSubthread
+          ? yield* s.tasks.routeMainThreadMessageEffect(
+              input.id,
+              input.messageId,
+              effectiveText,
+              input.attachmentIds,
+              input.review,
+              input.turnSettings,
+              input.plan,
+              input.queueOnly,
+              input.preserveQueuePause,
+              input.sendNow,
+              input.initialTitle,
+              s.runtimeId,
+              draft,
+              true,
+            )
+          : yield* s.tasks.sendEffect(
+              input.id,
+              input.messageId,
+              effectiveText,
+              input.attachmentIds,
+              input.review,
+              true,
+              input.turnSettings,
+              undefined,
+              input.plan,
+              input.queueOnly,
+              input.preserveQueuePause,
+              input.sendNow,
+              input.initialTitle,
+              'accepted',
+              s.runtimeId,
+              draft,
+              input.resumeStoppedChild,
+            )
         if (firstSubmission && input.initialTitle) {
           const expectedTitle = input.initialTitle.after
           Effect.runFork(
@@ -1243,9 +1309,11 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           }),
           yield* serviceResult(body(request)),
         )
+        let targetId = input.id
         let wasBlockedByMessage: boolean
         try {
-          wasBlockedByMessage = !!s.store.taskSummary(input.id).queue?.[0]?.paused
+          targetId = s.tasks.resolveAgentExecutionTarget(input.id)
+          wasBlockedByMessage = !!s.store.taskSummary(targetId).queue?.[0]?.paused
         } catch (error) {
           if (
             error instanceof HttpError &&
@@ -1255,18 +1323,33 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             throw new HttpError(error.status, error.message, { mutationRejected: true })
           throw error
         }
+        const targetQueue = s.store.taskSummary(targetId).queue ?? []
+        const resolveQueueMessageId = (candidate?: string): string | undefined => {
+          if (!candidate) return candidate
+          if (targetId === input.id) return candidate
+          if (targetQueue.some((item) => item.id === candidate)) return candidate
+          const routed = `routed:${candidate}`
+          if (targetQueue.some((item) => item.id === routed)) return routed
+          return candidate
+        }
+        const resolvedMessageId = resolveQueueMessageId(input.messageId)
+        const resolvedBeforeMessageId =
+          input.beforeMessageId === null ? null : resolveQueueMessageId(input.beforeMessageId)
+        const resolvedExpectedMessageIds = input.expectedMessageIds?.map(
+          (item) => resolveQueueMessageId(item) ?? item,
+        )
         if (input.action === 'restore' && input.restoreRequestId) {
           if (
-            !input.messageId ||
+            !resolvedMessageId ||
             input.expectedText === undefined ||
             input.expectedTurnSettings === undefined ||
             input.expectedDraftTurnSettings === undefined ||
             input.expectedAttachmentIds === undefined
           )
             throw new HttpError(400, 'Provide the queued message contents before restoring')
-          const applied = s.tasks.queue.restore(input.id, {
+          const applied = s.tasks.queue.restore(targetId, {
             requestId: input.restoreRequestId,
-            messageId: input.messageId,
+            messageId: resolvedMessageId,
             expectedText: input.expectedText,
             expectedTurnSettings: input.expectedTurnSettings,
             expectedDraftTurnSettings: input.expectedDraftTurnSettings,
@@ -1277,42 +1360,42 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           // Replaying a receipt acknowledges the restore without starting a later queued turn.
           if (!applied) return yield* serviceResult({ ok: true })
         } else if (input.action === 'duplicate') {
-          if (!input.messageId || !input.duplicateMessageId)
+          if (!resolvedMessageId || !input.duplicateMessageId)
             throw new HttpError(400, 'Choose a queued message and a new message id for its copy')
-          s.tasks.queue.duplicate(input.id, input.messageId, input.duplicateMessageId)
+          s.tasks.queue.duplicate(targetId, resolvedMessageId, input.duplicateMessageId)
         } else if (input.action === 'edit') {
-          if (!input.messageId || input.text === undefined || input.expectedText === undefined)
+          if (!resolvedMessageId || input.text === undefined || input.expectedText === undefined)
             throw new HttpError(
               400,
               'Choose a queued message and provide its new and original text',
             )
           s.tasks.queue.edit(
-            input.id,
-            input.messageId,
+            targetId,
+            resolvedMessageId,
             input.text,
             input.expectedText,
             input.turnSettings,
             input.expectedTurnSettings,
-            input.attachmentIds ? s.attachments.metadata(input.id, input.attachmentIds) : undefined,
+            input.attachmentIds ? s.attachments.metadata(targetId, input.attachmentIds) : undefined,
             input.expectedAttachmentIds,
             input.plan,
             input.expectedPlan,
           )
         } else if (input.action === 'move') {
-          if (!input.messageId || input.beforeMessageId === undefined)
+          if (!resolvedMessageId || resolvedBeforeMessageId === undefined)
             throw new HttpError(400, 'Choose a queued message and its destination')
           s.tasks.queue.move(
-            input.id,
-            input.messageId,
-            input.beforeMessageId,
-            input.expectedMessageIds,
+            targetId,
+            resolvedMessageId,
+            resolvedBeforeMessageId,
+            resolvedExpectedMessageIds,
           )
         } else if (input.action === 'send-now') {
-          if (!input.messageId || !input.expectedVersion)
+          if (!resolvedMessageId || !input.expectedVersion)
             throw new HttpError(400, 'Choose a queued message and its current version.')
           yield* s.tasks.sendQueuedNowEffect(
-            input.id,
-            input.messageId,
+            targetId,
+            resolvedMessageId,
             input.expectedVersion,
             input.runId,
           )
@@ -1322,32 +1405,32 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               409,
               'Update Dovo or refresh this thread before steering its current run',
             )
-          if (!input.messageId) throw new HttpError(400, 'Choose a queued message to steer')
-          yield* s.tasks.steerQueuedEffect(input.id, input.messageId, input.runId)
+          if (!resolvedMessageId) throw new HttpError(400, 'Choose a queued message to steer')
+          yield* s.tasks.steerQueuedEffect(targetId, resolvedMessageId, input.runId)
         } else if (input.action === 'pause-message') {
-          if (!input.messageId) throw new HttpError(400, 'Choose a queued message to pause')
-          s.tasks.queue.setPaused(input.id, input.messageId, true)
+          if (!resolvedMessageId) throw new HttpError(400, 'Choose a queued message to pause')
+          s.tasks.queue.setPaused(targetId, resolvedMessageId, true)
         } else if (input.action === 'resume' || input.action === 'resume-message') {
           if (input.action === 'resume-message') {
-            if (!input.messageId) throw new HttpError(400, 'Choose a queued message to resume')
-            s.tasks.queue.setPaused(input.id, input.messageId, false)
+            if (!resolvedMessageId) throw new HttpError(400, 'Choose a queued message to resume')
+            s.tasks.queue.setPaused(targetId, resolvedMessageId, false)
           }
-          if (!nextQueuedMessage(s.store.taskSummary(input.id))) {
-            s.store.updateTask(input.id, (task) => ({ ...task, queuePaused: false }))
+          if (!nextQueuedMessage(s.store.taskSummary(targetId))) {
+            s.store.updateTask(targetId, (task) => ({ ...task, queuePaused: false }))
             return yield* serviceResult({ ok: true })
           }
-          if (s.store.taskSummary(input.id).status === 'running')
-            s.store.updateTask(input.id, (t) => ({
+          if (s.store.taskSummary(targetId).status === 'running')
+            s.store.updateTask(targetId, (t) => ({
               ...t,
               queuePaused: false,
             }))
-          else yield* s.tasks.startEffect(input.id)
+          else yield* s.tasks.startEffect(targetId)
         } else
           s.tasks.queue.change(
-            input.id,
+            targetId,
             input.action,
-            input.messageId,
-            input.expectedMessageIds,
+            resolvedMessageId,
+            resolvedExpectedMessageIds,
             input.action === 'restore'
               ? { plan: input.expectedPlan, draftPlan: input.expectedDraftPlan }
               : undefined,
@@ -1357,7 +1440,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           ['move', 'up', 'down', 'remove', 'restore'].includes(input.action)
         ) {
           const canContinue = () => {
-            const task = s.store.get().tasks.find((task) => task.id === input.id)
+            const task = s.store.get().tasks.find((task) => task.id === targetId)
             if (!task) return false
             return (
               !task.queuePaused &&
@@ -1366,22 +1449,22 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               !task.archivedAt &&
               !task.restartRecovery &&
               task.status !== 'running' &&
-              !s.tasks.hasWorkingFamily(input.id) &&
+              !s.tasks.hasWorkingFamily(targetId) &&
               !!nextQueuedMessage(task)
             )
           }
           if (canContinue())
-            yield* s.tasks.startEffect(input.id, false, canContinue).pipe(
+            yield* s.tasks.startEffect(targetId, false, canContinue).pipe(
               Effect.catch((error) =>
                 runtimeOperation(() => {
                   // The queue edit is already committed. A failed automatic start must not
                   // turn its acknowledgement into an uncertain mutation or undo its order.
                   if (
-                    s.tasks.hasWorkingFamily(input.id) ||
-                    !s.store.get().tasks.some((task) => task.id === input.id)
+                    s.tasks.hasWorkingFamily(targetId) ||
+                    !s.store.get().tasks.some((task) => task.id === targetId)
                   )
                     return
-                  s.store.updateTask(input.id, (task) => ({
+                  s.store.updateTask(targetId, (task) => ({
                     ...task,
                     queuePaused: true,
                     error: `Queue updated. Could not start: ${errorMessage(error)}`,
@@ -1396,7 +1479,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           queueMessageIds:
             s.store
               .get()
-              .tasks.find((task) => task.id === input.id)
+              .tasks.find((task) => task.id === targetId)
               ?.queue?.map((message) => message.id) ?? [],
         })
       }
@@ -2066,21 +2149,22 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           }),
           yield* serviceResult(body(request)),
         )
-        const task = s.store.taskSummary(id)
+        const targetId = s.tasks.resolveAgentExecutionTarget(id)
+        const task = s.store.taskSummary(targetId)
         const saving = task.runPhase === 'finalizing'
         if (saveOnly && !saving) return yield* serviceResult({ ok: true })
         // Run and Retry from a paired human are consent, like a message: they reset unattended
         // spend and start this thread now. An agent's request still waits at the limit.
-        if (owner && !saving) s.tasks.resetSpendLimit(id, undefined, true)
+        if (owner && !saving) s.tasks.resetSpendLimit(targetId, undefined, true)
         const retryFailed =
           path === '/api/tasks/retry-failed' ||
           (task.status === 'failed' && !!task.preparation?.failed)
         yield* s.tasks.startEffect(
-          id,
+          targetId,
           saving,
           saving
             ? () => {
-                const current = s.store.taskSummary(id)
+                const current = s.store.taskSummary(targetId)
                 return (
                   current.runPhase === 'finalizing' &&
                   current.history.latestTurn?.id === task.history.latestTurn?.id

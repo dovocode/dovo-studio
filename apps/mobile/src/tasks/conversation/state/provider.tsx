@@ -301,7 +301,7 @@ export function ConversationProvider({
   const answeringQuestion = actions.questions?.some(
     (question) => question.taskId === task.id && question.prompt.blocking !== false,
   )
-  useKeepScreenOn(task.id, visible && task.status === 'running')
+  useKeepScreenOn(task.id, visible && actions.effectiveRunning)
   useEffect(() => {
     if ((!visible || answeringQuestion || task.archivedAt) && dictating) finishDictation()
   }, [visible, answeringQuestion, task.archivedAt, dictating, finishDictation])
@@ -358,7 +358,7 @@ export function ConversationProvider({
   const runtime = useExternalStoreRuntime({
     messages,
     convertMessage: convertConversationMessage,
-    isRunning: task.status === 'running',
+    isRunning: actions.effectiveRunning,
     isDisabled: !actions.connected || !!task.archivedAt || !!task.example,
     onNew: async (message) => {
       if (!actions.canSend) return

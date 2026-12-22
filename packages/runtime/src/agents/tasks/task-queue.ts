@@ -23,7 +23,7 @@ import type { QuestionResponseReceipt, WorkspaceStore } from '../../storage/work
 import type { Activity } from '../../storage/activity.js'
 import { HttpError } from '../../errors.js'
 import { createHash, randomUUID } from 'node:crypto'
-const fingerprint = (
+export const submissionFingerprint = (
   text: string,
   attachments: Attachment[],
   turnSettings?: TurnSettings,
@@ -53,6 +53,59 @@ const fingerprint = (
       }),
     )
     .digest('hex')
+const fingerprint = submissionFingerprint
+
+/**
+ * Compute the exact draft-clearing patch for a human submission. Shared by `TaskQueue.add()`,
+ * routed Main Thread sends, and routed Main Thread steers so draft state never drifts.
+ */
+export function consumedDraftPatch<
+  T extends Pick<
+    Task,
+    'draft' | 'draftAttachments' | 'draftTurnSettings' | 'draftPlan' | 'draftConsumption'
+  >,
+>(
+  task: T,
+  messageId: string,
+  text: string,
+  attachments: Attachment[],
+  options: {
+    draftIdentity?: string
+    turnSettings?: TurnSettings
+    plan?: boolean
+    humanSubmission?: boolean
+  } = {},
+): Partial<
+  Pick<Task, 'draft' | 'draftConsumption' | 'draftTurnSettings' | 'draftPlan' | 'draftAttachments'>
+> {
+  if (options.humanSubmission === false) return {}
+  const consumesDraft =
+    options.draftIdentity === undefined ||
+    options.draftIdentity ===
+      taskDraftIdentity(
+        task.draft,
+        (task.draftAttachments ?? []).map(({ id }) => id),
+        task.draftTurnSettings,
+        task.draftPlan,
+      )
+  if (!consumesDraft) return {}
+  const sameText = !task.draft.trim() || task.draft.trim() === text.trim()
+  return {
+    draft: task.draft.trim() === text.trim() ? '' : task.draft,
+    draftConsumption: sameText
+      ? { messageId, textHash: workspaceDraftHash(text) }
+      : task.draftConsumption,
+    draftTurnSettings:
+      sameText && sameTurnSettings(task.draftTurnSettings, options.turnSettings)
+        ? null
+        : task.draftTurnSettings,
+    // Only a sent plan consumes the toggle; normal sends leave it for the next draft.
+    draftPlan: options.plan && sameText ? undefined : task.draftPlan,
+    draftAttachments: task.draftAttachments?.filter(
+      (file) => !attachments.some((sent) => sent.id === file.id),
+    ),
+  }
+}
 export type DirectMessage = { id: string; expectedVersion?: string }
 
 export function matchesDirectMessage(
@@ -83,7 +136,7 @@ export class TaskQueue {
         throw new HttpError(400, 'This access mode is unavailable for this harness.')
     }
   }
-  private validatePlan(id: string, settings?: TurnSettings | null, review = false) {
+  validatePlan(id: string, settings?: TurnSettings | null, review = false) {
     if (review) throw new HttpError(400, 'Request a review without plan mode')
     const agent = resolveTaskAgent(this.store.taskSummary(id), this.store.get().agents)
     const issue = planModeIssue(agent && applyTurnSettings(agent, settings ?? undefined))
@@ -184,16 +237,6 @@ export class TaskQueue {
       !response &&
       !review &&
       !subagentResultId
-    const consumesDraft =
-      humanSubmission &&
-      (options.draftIdentity === undefined ||
-        options.draftIdentity ===
-          taskDraftIdentity(
-            task.draft,
-            (task.draftAttachments ?? []).map(({ id }) => id),
-            task.draftTurnSettings,
-            task.draftPlan,
-          ))
     const createdAt = new Date().toISOString()
     this.store.updateTask(
       id,
@@ -221,28 +264,12 @@ export class TaskQueue {
         ...(!response && !review && !subagentResultId && text.trim() !== '/compact'
           ? { lastPromptAt: createdAt }
           : {}),
-        ...(consumesDraft
-          ? {
-              draft: t.draft.trim() === text.trim() ? '' : t.draft,
-              draftConsumption:
-                !t.draft.trim() || t.draft.trim() === text.trim()
-                  ? { messageId, textHash: workspaceDraftHash(text) }
-                  : t.draftConsumption,
-              draftTurnSettings:
-                (!t.draft.trim() || t.draft.trim() === text.trim()) &&
-                sameTurnSettings(t.draftTurnSettings, options.turnSettings)
-                  ? null
-                  : t.draftTurnSettings,
-              // Only a sent plan consumes the toggle; normal sends leave it for the next draft.
-              draftPlan:
-                options.plan && (!t.draft.trim() || t.draft.trim() === text.trim())
-                  ? undefined
-                  : t.draftPlan,
-              draftAttachments: t.draftAttachments?.filter(
-                (f) => !attachments.some((a) => a.id === f.id),
-              ),
-            }
-          : {}),
+        ...consumedDraftPatch(t, messageId, text, attachments, {
+          draftIdentity: options.draftIdentity,
+          turnSettings: options.turnSettings,
+          plan: options.plan,
+          humanSubmission,
+        }),
         ...(options.queueOnly
           ? { queuePaused: true }
           : resumePaused

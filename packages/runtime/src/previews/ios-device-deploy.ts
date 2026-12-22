@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
+import { mkdtemp, open, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { promisify, stripVTControlCharacters } from 'node:util'
 import {
   decode,
   mutableStruct,
@@ -20,12 +20,95 @@ import { previewDeviceAction, previewDevices } from './devices.js'
 const exec = promisify(execFile)
 const bundleId = 'com.dovo.studio'
 const buildScript = 'scripts/build-ios-device.mjs'
-const allowedOrigins = new Set([
+export const allowedIosDeployOrigins = new Set([
   'git@github.com:dovocode/dovo-studio.git',
   'ssh://git@github.com/dovocode/dovo-studio.git',
   'https://github.com/dovocode/dovo-studio.git',
   'https://github.com/dovocode/dovo-studio',
 ])
+const buildErrorLinePattern =
+  /(?:^|\s)(?:error:|❌|BUILD FAILED|ERR_PNPM|Command failed|No profiles for|No signing certificate|Provisioning profile|User interaction is not allowed|errSecInternalComponent|errSecInteractionNotAllowed|-25308|Signing for .* requires|xcodebuild: error)/i
+
+export function summarizeBuildLog(raw: string, maxChars = 1200) {
+  const stripped = stripVTControlCharacters(raw)
+  let cleaned = ''
+  for (let i = 0; i < stripped.length; i++) {
+    const code = stripped.charCodeAt(i)
+    if (code === 9 || code === 10 || code === 13 || (code >= 32 && code !== 127))
+      cleaned += stripped[i]
+  }
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+  if (!lines.length) return ''
+  const selected = new Set<number>()
+  for (let i = Math.max(0, lines.length - 12); i < lines.length; i++) selected.add(i)
+  const errorIndices: number[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (buildErrorLinePattern.test(lines[i]!)) errorIndices.push(i)
+  }
+  for (const index of errorIndices.slice(-8)) selected.add(index)
+  const ordered = [...selected].sort((a, b) => a - b).map((index) => lines[index]!)
+  const joined = ordered.join('\n')
+  return joined.length > maxChars ? `…${joined.slice(-(maxChars - 1))}` : joined
+}
+
+async function readBuildLogTail(logPath: string, maxBytes = 64 * 1024) {
+  try {
+    const info = await stat(logPath)
+    if (info.size === 0) return ''
+    const length = Math.min(info.size, maxBytes)
+    const offset = info.size - length
+    const handle = await open(logPath, 'r')
+    try {
+      const buffer = Buffer.alloc(length)
+      const { bytesRead } = await handle.read(buffer, 0, length, offset)
+      return summarizeBuildLog(buffer.subarray(0, bytesRead).toString('utf8'))
+    } finally {
+      await handle.close()
+    }
+  } catch {
+    return ''
+  }
+}
+
+function formatBuildFailure(error: unknown, team: string, logTail: string) {
+  if (
+    error instanceof HttpError &&
+    ((error.status === 409 &&
+      (error.message.startsWith('Sign in') ||
+        error.message.startsWith('macOS blocked Automation'))) ||
+      error.status === 504)
+  ) {
+    return error
+  }
+  const errorText = error instanceof Error ? error.message : String(error)
+  const combined = `${errorText}\n${logTail}`
+  let summary =
+    'The Mac did not finish signing the build. Check Xcode, CocoaPods and the Apple Development identity on the owning Mac.'
+  if (/not authorized to send apple events|-1743/i.test(combined)) {
+    summary =
+      'macOS blocked Automation access to Terminal. Allow Dovo Studio in System Settings → Privacy & Security → Automation, or unlock the Mac login keychain, then retry.'
+  } else if (
+    /User interaction is not allowed|errSecInternalComponent|errSecInteractionNotAllowed|-25308/i.test(
+      combined,
+    )
+  ) {
+    summary =
+      'The Mac login keychain blocked code signing (screen or keychain locked). Unlock the Mac or disable login keychain auto-lock, then retry.'
+  } else if (
+    /No profiles for|No signing certificate|Signing for .* requires|Provisioning profile/i.test(
+      combined,
+    )
+  ) {
+    summary = `Xcode could not find a matching Apple Development signing certificate or provisioning profile for team ${team}.`
+  }
+  const excerpt = logTail || (error instanceof HttpError ? '' : errorText.trim().slice(0, 600))
+  if (!excerpt) return new HttpError(409, summary)
+  const full = `${summary}\n\nBuild log tail:\n${excerpt}`
+  return new HttpError(409, full.length > 1800 ? `${full.slice(0, 1799)}…` : full)
+}
 function deploymentProfile() {
   const repository = process.env.DOVO_IOS_DEPLOY_REPOSITORY
   const team = process.env.DOVO_APPLE_TEAM_ID
@@ -159,7 +242,7 @@ export class IosDeviceDeploy {
       if (!device || device.kind !== 'physical' || device.platform !== 'ios')
         throw new HttpError(404, 'This iPhone is no longer paired with the Mac.')
       const origin = (await git(repository, ['remote', 'get-url', 'origin'], signal)).stdout.trim()
-      if (!allowedOrigins.has(origin))
+      if (!allowedIosDeployOrigins.has(origin))
         throw new HttpError(409, 'The Mac deployment checkout must use the Dovo Studio origin.')
 
       let build = this.build
@@ -266,6 +349,7 @@ export class IosDeviceDeploy {
       installedOn: new Set<string>(),
     }
     try {
+      await git(repository, ['worktree', 'prune'], signal).catch(() => {})
       await git(repository, ['worktree', 'add', '--detach', checkout, revision], signal)
       if (!(await stat(join(checkout, buildScript)).catch(() => undefined))?.isFile())
         throw new HttpError(409, 'Choose a revision with Device Hub iPhone build support.')
@@ -283,6 +367,7 @@ export class IosDeviceDeploy {
           signal,
           timeout: 20 * 60 * 1000,
           maxBuffer: 64 * 1024,
+          logFile: log,
           env: {
             CI: '1',
             DOVO_APPLE_TEAM_ID: team,
@@ -292,18 +377,11 @@ export class IosDeviceDeploy {
             DOVO_APNS_ENVIRONMENT: 'sandbox',
           },
         },
-      ).catch((error: unknown) => {
+      ).catch(async (error: unknown) => {
         signal.throwIfAborted()
-        if (
-          error instanceof HttpError &&
-          error.status === 409 &&
-          error.message.startsWith('Sign in')
-        )
-          throw error
-        throw new HttpError(
-          409,
-          'The Mac did not finish signing the build. Check Xcode, CocoaPods and the Apple Development identity on the owning Mac.',
-        )
+        const logTail = await readBuildLogTail(log)
+        if (logTail) console.error(`[ios-device-deploy] build failed:\n${logTail}`)
+        throw formatBuildFailure(error, team, logTail)
       })
       const { stdout } = await command(
         'plutil',

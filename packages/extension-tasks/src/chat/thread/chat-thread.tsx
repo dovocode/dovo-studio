@@ -1138,24 +1138,36 @@ const ChatTurnSection = memo(function ChatTurnSection({
                       pending={pending?.find((item) => item.message.id === message.id) ?? null}
                       restoreNotice={restoreNotice}
                     />
-                    {message.role === 'assistant' && message.forkedMidTurn && (
-                      <div
-                        data-midturn-badge={message.forkedSteered ? 'steered' : 'synced'}
-                        className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`size-1.5 rounded-full ${
-                            message.forkedSteered ? 'bg-sky-400' : 'bg-muted-foreground/60'
-                          }`}
-                        />
-                        <span>
-                          {message.forkedSteered
+                    {message.role === 'assistant' &&
+                      message.forkedMidTurn &&
+                      (() => {
+                        const delivery =
+                          message.forkedDelivery ?? (message.forkedSteered ? 'steered' : 'answered')
+                        const label =
+                          delivery === 'steered'
                             ? 'Passed to Agent · Running turn updated'
-                            : 'Answered while working · Synced to next Agent turn'}
-                        </span>
-                      </div>
-                    )}
+                            : delivery === 'queued'
+                              ? 'Passed to Agent · Queued for next turn'
+                              : 'Answered while working · Synced to next Agent turn'
+                        const dotClass =
+                          delivery === 'steered'
+                            ? 'bg-sky-400'
+                            : delivery === 'queued'
+                              ? 'bg-amber-400'
+                              : 'bg-muted-foreground/60'
+                        return (
+                          <div
+                            data-midturn-badge={delivery === 'answered' ? 'synced' : delivery}
+                            className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`size-1.5 rounded-full ${dotClass}`}
+                            />
+                            <span>{label}</span>
+                          </div>
+                        )
+                      })()}
                     {(() => {
                       const anchor = hiddenAnchors?.get(message.id)
                       if (!anchor) return null

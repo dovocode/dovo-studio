@@ -536,6 +536,12 @@ export const messageSchema = mutableStruct({
   forkedMidTurn: Schema.optional(Schema.Boolean),
   /** True when a mid-turn prefix fork also handed a directive off to the live Agent. */
   forkedSteered: Schema.optional(Schema.Boolean),
+  /** Truthful delivery outcome for a mid-turn reply or coordinator handoff. */
+  forkedDelivery: Schema.optional(Schema.Literals(['steered', 'queued', 'answered'])),
+  /** Primary Agent subthread that executed or produced this Main Thread message. */
+  routedAgentThreadId: Schema.optional(Schema.String),
+  /** Corresponding message ID inside the linked Agent subthread. */
+  routedAgentMessageId: Schema.optional(Schema.String),
   /** Physical execution owning this input or response; steering retains the same execution. */
   turnId: Schema.optional(Schema.String),
   /** Exact completed provider-message offsets within accumulated assistant text. */
@@ -1084,9 +1090,13 @@ export const taskSchema = mutableStruct({
     Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
   ),
   watchCounts: Schema.optional(threadWatchCountsSchema),
+  /** Runtime-owned pointer from a Main Thread to its primary Agent subthread in the hierarchy. */
+  agentThreadId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
   delegation: Schema.optional(
     mutableStruct({
       fingerprint: Schema.optional(maxValue(Schema.String, 64)),
+      /** Distinguishes a primary routed Agent subthread from ad-hoc spawned subagents. */
+      role: Schema.optional(Schema.Literals(['subagent', 'agent-thread'])),
       /** Present on durable children; absent on legacy turn-owned children. */
       completion: Schema.optional(Schema.Literals(['pending', 'queued', 'read', 'disposed'])),
       /** Stable completion receipt for the latest follow-up, independent of turn preparation. */

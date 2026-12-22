@@ -6,7 +6,7 @@ import { CodeReviewCard } from '../review/code-review-card'
 import type { CodeFinding } from '@dovo/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Bot, LoaderCircle, GitFork, Folder } from 'lucide-react'
+import { ArrowUpRight, Bot, LoaderCircle, GitFork, Folder, Square } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
 import {
@@ -21,6 +21,7 @@ import {
   pendingMessageQueue,
   startingConversationMessage,
   agentThreadStatusLine,
+  deriveAgentSubthreadBarState,
   projectUserThread,
   taskFamilyIds,
   indexTaskSubagents,
@@ -58,6 +59,7 @@ import {
 import { Schema } from 'effect'
 import {
   useAppPreferences,
+  useStudioHost,
   responses,
   type Task,
   type WorkspaceContextValue,
@@ -79,7 +81,13 @@ import { PlanApproval } from '../chat/thread/plan-approval'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { ActiveSubagentsStrip } from './active-subagents-strip'
 import { useTaskViewed } from '../chat/thread/use-task-viewed'
-import { Button } from '@dovo/studio-ui'
+import {
+  Badge,
+  Button,
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from '@dovo/studio-ui'
 import { ArtifactOpenContext } from '../chat/artifact-open-context'
 import { TaskPullLinkDialog } from '../dialogs/task-pull-link-dialog'
 import { ChatImageEditProvider } from '../chat/composer/chat-image-edit'
@@ -252,8 +260,46 @@ export function TaskConversation({
   const [linkParentDialogOpen, setLinkParentDialogOpen] = useState(false)
   const [linkParentBusy, setLinkParentBusy] = useState(false)
   const [linkParentError, setLinkParentError] = useState('')
+  const host = useStudioHost()
   const [splitGridMode, setSplitGridMode] = useState(false)
-  const [threadSplitMode, setThreadSplitMode] = useState<ThreadSplitMode>('user')
+  const [threadSplitMode, setThreadSplitMode] = useState<ThreadSplitMode>(() => {
+    try {
+      const saved = window.sessionStorage.getItem(`dovo:thread-split:${task.id}`)
+      if (saved === 'user' || saved === 'split' || saved === 'agent') return saved
+    } catch {
+      // Ignore storage failures in restricted contexts.
+    }
+    return 'user'
+  })
+  useEffect(() => {
+    try {
+      const saved = window.sessionStorage.getItem(`dovo:thread-split:${task.id}`)
+      setThreadSplitMode(
+        saved === 'user' || saved === 'split' || saved === 'agent' ? saved : 'user',
+      )
+    } catch {
+      setThreadSplitMode('user')
+    }
+  }, [task.id])
+  const updateThreadSplitMode = useCallback(
+    (next: ThreadSplitMode | ((current: ThreadSplitMode) => ThreadSplitMode)) => {
+      setThreadSplitMode((current) => {
+        const resolved = typeof next === 'function' ? next(current) : next
+        try {
+          window.sessionStorage.setItem(`dovo:thread-split:${task.id}`, resolved)
+        } catch {
+          // Ignore storage failures.
+        }
+        return resolved
+      })
+    },
+    [task.id],
+  )
+  const [stoppingAgentSubthread, setStoppingAgentSubthread] = useState(false)
+  const [stopAgentSubthreadError, setStopAgentSubthreadError] = useState<string | null>(null)
+  useEffect(() => {
+    setStopAgentSubthreadError(null)
+  }, [task.id])
   const [localRevealMessage, setLocalRevealMessage] = useState<string | undefined>(undefined)
   const [dismissedReasoningWarnTurn, setDismissedReasoningWarnTurn] = useState('')
   const viewerClientId = useRef(sharedViewerClientId)
@@ -294,7 +340,17 @@ export function TaskConversation({
       const familySecureInputs = (store.snapshot?.secureInputs ?? []).filter((item) =>
         familyIds.has(item.taskId),
       )
-      const activeSubagentCount = indexTaskSubagents(tasks)(task, true).length
+      const linkedAgentSubthread = task.agentThreadId
+        ? tasks.find((candidate) => candidate.id === task.agentThreadId && !candidate.archivedAt)
+        : undefined
+      // indexTaskSubagents already traverses descendants transitively; filter out the primary
+      // linked Agent subthread itself so its own workers are counted once, not twice.
+      const activeSubagentCount = indexTaskSubagents(tasks)(task, true).filter(
+        (entry) => entry.taskId !== linkedAgentSubthread?.id,
+      ).length
+      const linkedAgentSubagents = linkedAgentSubthread
+        ? indexTaskSubagents(tasks)(linkedAgentSubthread, false)
+        : undefined
       return {
         pendingMessages: store.pendingMessages,
         connection: store.connection,
@@ -306,6 +362,9 @@ export function TaskConversation({
         familyNeedsApproval: familyApprovals.length > 0,
         familyNeedsInput: familyQuestions.length > 0 || familySecureInputs.length > 0,
         activeSubagentCount,
+        linkedAgentSubthread,
+        linkedAgentSubagents,
+        agentSubthreadRoutingEnabled: store.snapshot?.agentSubthreadRoutingEnabled === true,
         userAgentThreadsSupported: store.snapshot?.userAgentThreadsSupported === true,
         detailLoaded:
           !store.snapshot?.detailTaskIds || store.snapshot.detailTaskIds.includes(task.id),
@@ -339,6 +398,7 @@ export function TaskConversation({
     },
     [
       task.id,
+      task.agentThreadId,
       task.repositoryId,
       task.raceId,
       task.checkoutBranch,
@@ -358,6 +418,9 @@ export function TaskConversation({
     familyNeedsApproval,
     familyNeedsInput,
     activeSubagentCount,
+    linkedAgentSubthread,
+    linkedAgentSubagents,
+    agentSubthreadRoutingEnabled,
     userAgentThreadsSupported,
     detailLoaded,
     request,
@@ -434,11 +497,32 @@ export function TaskConversation({
     () => (userAgentThreadsSupported ? projectUserThread(task) : null),
     [userAgentThreadsSupported, task],
   )
+  const agentBarState = useMemo(
+    () =>
+      deriveAgentSubthreadBarState({
+        routingEnabled: agentSubthreadRoutingEnabled,
+        mainTask: task,
+        agentSubthread: linkedAgentSubthread,
+        activeSubagents: activeSubagentCount,
+        fileCount: linkedAgentSubthread?.files.length ?? task.files?.length ?? 0,
+        needsApproval: familyNeedsApproval,
+        needsInput: familyNeedsInput,
+        hasAgentEvents: (task.agentThreadEventCount ?? 0) > 0,
+      }),
+    [
+      agentSubthreadRoutingEnabled,
+      task,
+      linkedAgentSubthread,
+      activeSubagentCount,
+      familyNeedsApproval,
+      familyNeedsInput,
+    ],
+  )
   const hasAgentLaneActivity =
     userAgentThreadsSupported &&
     !temporary &&
-    (status !== 'draft' || messages.length > 0 || (turns?.length ?? 0) > 0)
-  const agentLaneWorking = status === 'running' || activeSubagentCount > 0
+    (agentBarState.visible || status !== 'draft' || messages.length > 0 || (turns?.length ?? 0) > 0)
+  const agentLaneWorking = agentBarState.agentWorking
   const agentTabBadge =
     activeSubagentCount > 0
       ? activeSubagentCount
@@ -477,7 +561,7 @@ export function TaskConversation({
       if (!(event.metaKey || event.ctrlKey) || !event.altKey) return
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
       event.preventDefault()
-      setThreadSplitMode((current) => {
+      updateThreadSplitMode((current) => {
         const index = order.indexOf(current)
         const next =
           event.key === 'ArrowRight'
@@ -488,7 +572,7 @@ export function TaskConversation({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visible, userAgentThreadsSupported, temporary])
+  }, [visible, userAgentThreadsSupported, temporary, updateThreadSplitMode])
 
   // Active-viewer push suppression lease (Tier 1 #3): mute phone pushes while focused on desktop/web.
   // Coalesce unmount clears across immediate thread switches so clicking another thread sends one lease.
@@ -732,15 +816,25 @@ export function TaskConversation({
     [status, turns],
   )
   const startingMessage = startingConversationMessage(task)
-  const queueTask = useMemo(
-    () => ({
+  const queueTask = useMemo(() => {
+    const localQueue = pendingMessageQueue(task, visiblePending).filter(
+      (message) => message.id !== startingMessage?.id,
+    )
+    if (!localQueue.length && linkedAgentSubthread?.queue?.length) {
+      return {
+        ...task,
+        id: linkedAgentSubthread.id,
+        status: linkedAgentSubthread.status,
+        activeRunId: linkedAgentSubthread.activeRunId,
+        queuePaused: linkedAgentSubthread.queuePaused,
+        queue: linkedAgentSubthread.queue,
+      }
+    }
+    return {
       ...task,
-      queue: pendingMessageQueue(task, visiblePending).filter(
-        (message) => message.id !== startingMessage?.id,
-      ),
-    }),
-    [task, visiblePending, startingMessage?.id],
-  )
+      queue: localQueue,
+    }
+  }, [task, visiblePending, startingMessage?.id, linkedAgentSubthread])
   const displayedTask = useMemo(
     () => ({
       id,
@@ -760,6 +854,10 @@ export function TaskConversation({
       turns,
       status,
       compactions,
+      subagents: task.subagents,
+      activity: task.activity,
+      agentThreadEventCount: task.agentThreadEventCount,
+      agentThreadRevision: task.agentThreadRevision,
       archived: task.archived,
       autoProjectFallback: task.autoProjectFallback,
       historyBefore: task.historyBefore,
@@ -775,6 +873,10 @@ export function TaskConversation({
       threadPending,
       activeRunningTurnId,
       startingMessage,
+      task.subagents,
+      task.activity,
+      task.agentThreadEventCount,
+      task.agentThreadRevision,
       task.archived,
       task.autoProjectFallback,
       task.historyBefore,
@@ -880,66 +982,153 @@ export function TaskConversation({
               {hasAgentLaneActivity && (
                 <div
                   data-user-agent-switcher
-                  className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-4 py-1.5 text-xs"
+                  data-agent-routing-bar={agentBarState.phase}
+                  className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-4 py-1.5 text-xs"
                 >
-                  <div
-                    role="tablist"
-                    aria-label="Thread view"
-                    title="Switch between User, Split, and Agent views (⌘⌥← / ⌘⌥→)"
-                    className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5"
-                  >
-                    {(
-                      [
-                        ['user', 'User'],
-                        ['split', 'Split'],
-                        ['agent', 'Agent'],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        role="tab"
-                        aria-selected={threadSplitMode === mode}
-                        onClick={() => setThreadSplitMode(mode)}
-                        className={`inline-flex h-6 items-center gap-1.5 rounded px-2.5 text-[11px] font-medium transition-colors ${
-                          threadSplitMode === mode
-                            ? 'bg-background text-foreground shadow-2xs'
-                            : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                      >
-                        {mode === 'agent' && agentLaneWorking && (
-                          <span
-                            aria-hidden="true"
-                            className="size-1.5 shrink-0 animate-pulse rounded-full bg-sky-400"
-                          />
-                        )}
-                        <span>{label}</span>
-                        {mode === 'agent' && agentTabBadge > 0 && threadSplitMode !== 'agent' && (
-                          <span className="rounded bg-muted px-1 py-px font-mono text-[10px] leading-none tabular-nums text-muted-foreground">
-                            {agentTabBadge}
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                  {pairStatusLine && (
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      aria-hidden="true"
+                      className={`size-2 shrink-0 rounded-full ${
+                        agentBarState.phase === 'needs-approval' ||
+                        agentBarState.phase === 'needs-input'
+                          ? 'bg-amber-400'
+                          : agentBarState.phase === 'failed'
+                            ? 'bg-destructive'
+                            : agentBarState.phase === 'routing' || agentBarState.phase === 'working'
+                              ? 'animate-pulse bg-sky-400'
+                              : agentBarState.phase === 'ready'
+                                ? 'bg-emerald-400'
+                                : 'bg-muted-foreground/50'
+                      }`}
+                    />
                     <button
                       type="button"
                       onClick={() =>
-                        setThreadSplitMode((current) => (current === 'user' ? 'split' : 'user'))
+                        updateThreadSplitMode((current) => (current === 'user' ? 'split' : 'user'))
                       }
-                      className="inline-flex min-w-0 items-center gap-1.5 truncate font-mono text-[11px] tabular-nums text-muted-foreground hover:text-foreground"
-                      title="Toggle Agent pane beside User thread"
+                      className="flex min-w-0 items-center gap-1.5 truncate text-left hover:text-foreground"
+                      title="Toggle Agent pane beside Main thread"
                     >
-                      {agentLaneWorking && (
-                        <span
-                          aria-hidden="true"
-                          className="size-1.5 shrink-0 animate-pulse rounded-full bg-sky-400"
-                        />
+                      <span className="shrink-0 font-medium text-foreground">
+                        {agentBarState.headline || pairStatusLine || 'Agent'}
+                      </span>
+                      {agentBarState.detail && (
+                        <span className="truncate text-[11px] text-muted-foreground">
+                          · {agentBarState.detail}
+                        </span>
                       )}
-                      <span className="truncate">{pairStatusLine}</span>
                     </button>
-                  )}
+                    {(agentBarState.phase === 'needs-approval' ||
+                      agentBarState.phase === 'needs-input') && (
+                      <Badge variant="outline" className="h-5 shrink-0 px-1.5 text-[10px]">
+                        {agentBarState.phase === 'needs-approval' ? 'Approval' : 'Input'}
+                      </Badge>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {linkedAgentSubthread && linkedAgentSubthread.status === 'running' && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        disabled={!connected || stoppingAgentSubthread}
+                        className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                        title="Stop the running Agent subthread"
+                        onClick={() => {
+                          if (!connected || stoppingAgentSubthread) return
+                          setStoppingAgentSubthread(true)
+                          setStopAgentSubthreadError(null)
+                          void request(
+                            '/api/tasks/cancel',
+                            {
+                              id: linkedAgentSubthread.id,
+                              runId: linkedAgentSubthread.activeRunId,
+                            },
+                            responses.ok,
+                          )
+                            .catch((cause: unknown) => {
+                              setStopAgentSubthreadError(
+                                cause instanceof Error
+                                  ? cause.message
+                                  : 'Could not stop the running Agent subthread.',
+                              )
+                            })
+                            .finally(() => setStoppingAgentSubthread(false))
+                        }}
+                      >
+                        <Square className="size-2.5 fill-current" aria-hidden="true" />
+                        <span>Stop</span>
+                      </Button>
+                    )}
+                    {stopAgentSubthreadError && (
+                      <span
+                        role="alert"
+                        className="max-w-44 truncate text-[11px] text-destructive"
+                        title={stopAgentSubthreadError}
+                      >
+                        {stopAgentSubthreadError}
+                      </span>
+                    )}
+                    {linkedAgentSubthread && host.openThread && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-6 gap-1 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                        title="Open the linked Agent subthread"
+                        onClick={() => {
+                          void host.openThread?.({
+                            runtimeId: activeRuntimeId ?? null,
+                            threadId: linkedAgentSubthread.id,
+                            title: linkedAgentSubthread.title,
+                          })
+                        }}
+                      >
+                        <span>Open</span>
+                        <ArrowUpRight className="size-3" aria-hidden="true" />
+                      </Button>
+                    )}
+                    <div
+                      role="tablist"
+                      aria-label="Thread view"
+                      title="Switch between Main, Split, and Agent views (⌘⌥← / ⌘⌥→)"
+                      className="inline-flex items-center rounded-md border border-border/70 bg-muted/40 p-0.5"
+                    >
+                      {(
+                        [
+                          ['user', 'Main'],
+                          ['split', 'Split'],
+                          ['agent', 'Agent'],
+                        ] as const
+                      ).map(([mode, label]) => (
+                        <button
+                          key={mode}
+                          type="button"
+                          role="tab"
+                          aria-selected={threadSplitMode === mode}
+                          onClick={() => updateThreadSplitMode(mode)}
+                          className={`inline-flex h-6 items-center gap-1.5 rounded px-2 text-[11px] font-medium transition-colors ${
+                            threadSplitMode === mode
+                              ? 'bg-background text-foreground shadow-2xs'
+                              : 'text-muted-foreground hover:text-foreground'
+                          }`}
+                        >
+                          {mode === 'agent' && agentLaneWorking && (
+                            <span
+                              aria-hidden="true"
+                              className="size-1.5 shrink-0 animate-pulse rounded-full bg-sky-400"
+                            />
+                          )}
+                          <span>{label}</span>
+                          {mode === 'agent' && agentTabBadge > 0 && threadSplitMode !== 'agent' && (
+                            <span className="rounded bg-muted px-1 py-px font-mono text-[10px] leading-none tabular-nums text-muted-foreground">
+                              {agentTabBadge}
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
               {(() => {
@@ -955,7 +1144,7 @@ export function TaskConversation({
                     onInspectAgent={
                       userAgentThreadsSupported
                         ? () =>
-                            setThreadSplitMode((current) =>
+                            updateThreadSplitMode((current) =>
                               current === 'user' ? 'split' : current,
                             )
                         : undefined
@@ -1008,40 +1197,43 @@ export function TaskConversation({
                   />
                 )
                 if (!showSplitOrAgent) return chatThread
+                const agentPane = (
+                  <AgentThreadPane
+                    task={displayedTask}
+                    inspectedTask={linkedAgentSubthread}
+                    inspectedSubagents={linkedAgentSubagents}
+                    fileCount={linkedAgentSubthread?.files.length ?? task.files?.length ?? 0}
+                    active={visible}
+                    activeSubagents={activeSubagentCount}
+                    needsApproval={familyNeedsApproval}
+                    needsInput={familyNeedsInput}
+                    onTerminal={onTerminal}
+                    onBrowser={onBrowser}
+                    onPullLink={onPullLink}
+                    onManagePulls={() => setManagePullTask(task.id)}
+                    onOpenAgents={onOpenAgents}
+                    onRevealMessage={(messageId) => {
+                      if (threadSplitMode === 'agent') updateThreadSplitMode('split')
+                      setLocalRevealMessage(messageId)
+                    }}
+                    onClose={
+                      threadSplitMode === 'split' ? () => updateThreadSplitMode('user') : undefined
+                    }
+                  />
+                )
+                if (threadSplitMode === 'agent') {
+                  return <div className="flex min-h-0 flex-1 flex-col">{agentPane}</div>
+                }
                 return (
-                  <div className="flex min-h-0 flex-1">
-                    {threadSplitMode === 'split' && (
-                      <div className="flex min-h-0 min-w-0 flex-[1.35] flex-col">{chatThread}</div>
-                    )}
-                    <div
-                      className={`flex min-h-0 min-w-0 flex-1 flex-col ${
-                        threadSplitMode === 'split'
-                          ? 'min-w-[300px] max-w-[560px] border-l border-border/70'
-                          : ''
-                      }`}
-                    >
-                      <AgentThreadPane
-                        task={displayedTask}
-                        fileCount={task.files?.length ?? 0}
-                        active={visible}
-                        activeSubagents={activeSubagentCount}
-                        needsApproval={familyNeedsApproval}
-                        needsInput={familyNeedsInput}
-                        onTerminal={onTerminal}
-                        onBrowser={onBrowser}
-                        onPullLink={onPullLink}
-                        onManagePulls={() => setManagePullTask(task.id)}
-                        onOpenAgents={onOpenAgents}
-                        onRevealMessage={(messageId) => {
-                          if (threadSplitMode === 'agent') setThreadSplitMode('split')
-                          setLocalRevealMessage(messageId)
-                        }}
-                        onClose={
-                          threadSplitMode === 'split' ? () => setThreadSplitMode('user') : undefined
-                        }
-                      />
-                    </div>
-                  </div>
+                  <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
+                    <ResizablePanel id="main-thread" defaultSize="60%" minSize="35%">
+                      <div className="flex h-full min-h-0 min-w-0 flex-col">{chatThread}</div>
+                    </ResizablePanel>
+                    <ResizableHandle withHandle />
+                    <ResizablePanel id="agent-pane" defaultSize="40%" minSize="25%">
+                      <div className="flex h-full min-h-0 min-w-0 flex-col">{agentPane}</div>
+                    </ResizablePanel>
+                  </ResizablePanelGroup>
                 )
               })()}
             </ArtifactOpenContext>
@@ -1226,7 +1418,11 @@ export function TaskConversation({
               )}
               <ReviewFindings task={task} className="px-5 pb-2" onOpen={onReview} />
               <ReviewCommentsTray task={task} className="px-5 pb-2" />
-              <ActiveSubagentsStrip task={task} onOpenAgents={onOpenAgents} />
+              <ActiveSubagentsStrip
+                task={task}
+                onOpenAgents={onOpenAgents}
+                onOpenTerminal={onTerminal}
+              />
               {!temporary && !welcome && (
                 <div className="mx-auto w-full max-w-[var(--chat-max)] space-y-2 px-5 pb-2 empty:hidden">
                   <ActiveThreadBarriersBanner
@@ -1443,6 +1639,7 @@ export function TaskConversation({
                 hasRunningChildTasks={activeSubagentCount > 0}
                 key={JSON.stringify([connection?.runtimeId, pendingScope])}
                 task={task}
+                linkedAgentSubthread={linkedAgentSubthread}
                 temporary={temporary}
                 workspaceControls={workspaceControls}
                 workspaceMoving={projectMoving}

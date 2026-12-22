@@ -235,6 +235,7 @@ const generatedInserts = new Map<string, string>()
 
 export function Composer({
   task,
+  linkedAgentSubthread,
   collapsed = false,
   hasRunningChildTasks = false,
   onPending,
@@ -251,6 +252,10 @@ export function Composer({
   onStartBackground,
 }: {
   task: Task
+  linkedAgentSubthread?: Pick<
+    Task,
+    'id' | 'title' | 'status' | 'activeRunId' | 'queue' | 'queuePaused' | 'runPhase'
+  >
   temporary?: boolean
   startup?: boolean
   onStartBackground?: (task: Task) => void
@@ -348,7 +353,19 @@ export function Composer({
     [submitBusy, setSending] = useApplicationState(false),
     [stopInFlight, setStopping] = useApplicationState(false)
   const [stoppedRun, setStoppedRun] = useApplicationState<string | undefined>(undefined)
-  const stopping = stopInFlight || (!!stoppedRun && stoppedRun === task.activeRunId)
+  const runTarget =
+    task.status === 'running'
+      ? task
+      : linkedAgentSubthread && linkedAgentSubthread.status === 'running'
+        ? linkedAgentSubthread
+        : task
+  const effectiveRunning = runTarget.status === 'running'
+  const effectiveRunId = runTarget.activeRunId
+  const effectiveQueue = task.queue?.length ? task.queue : (linkedAgentSubthread?.queue ?? [])
+  const effectiveQueuePaused = task.queue?.length
+    ? task.queuePaused === true
+    : linkedAgentSubthread?.queuePaused === true
+  const stopping = stopInFlight || (!!stoppedRun && stoppedRun === effectiveRunId)
   const [localMachineMoving, setLocalMachineMoving] = useApplicationState(false)
   const setMachineMoving = (moving: boolean) => {
     setLocalMachineMoving(moving)
@@ -1009,17 +1026,18 @@ export function Composer({
   const actionPolicy = resolveThreadComposerActions({
     threadKind: task.bot ? 'bot' : 'normal',
     botPaused: task.bot?.state === 'paused',
-    running: task.status === 'running',
+    running: effectiveRunning,
     stopping,
-    queueCount: task.queue?.length ?? 0,
-    queuePaused: task.queuePaused === true,
-    headPaused: task.queue?.[0]?.paused === true,
+    queueCount: effectiveQueue.length,
+    queuePaused: effectiveQueuePaused,
+    headPaused: effectiveQueue[0]?.paused === true,
     hasMessages: task.messages.length > 0,
-    isDraftStatus: task.status === 'draft' || (task.status as string) === 'idle',
+    isDraftStatus:
+      !effectiveRunning && (task.status === 'draft' || (task.status as string) === 'idle'),
     stagingGapActive,
     hasTurnSettings: Boolean(turnSettings),
     planMode: plan,
-    pendingSteer: Boolean(task.queue?.some((item) => item.steering)),
+    pendingSteer: Boolean(effectiveQueue.some((item) => item.steering)),
     preferredRunningAction: preferences.followUp === 'steer' ? 'steer' : 'queue',
     retryMode,
     retryPreserveQueuePause: retryAutomaticAddition,
@@ -1036,7 +1054,7 @@ export function Composer({
     actionPolicy.bucket === 'idle_empty'
   const [altPressed, setAltPressed] = useState(false)
   useEffect(() => {
-    if (task.status !== 'running' && !hasBackgroundAction) {
+    if (!effectiveRunning && !hasBackgroundAction) {
       setAltPressed(false)
       return
     }
@@ -1060,7 +1078,7 @@ export function Composer({
       window.removeEventListener('blur', reset)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [task.status, hasBackgroundAction])
+  }, [effectiveRunning, hasBackgroundAction])
   const alternative =
     !editing && altPressed && actionPolicy.bucket === 'running' && actionPolicy.canSteer
   const primaryAction: ThreadComposerAction =
@@ -1079,27 +1097,27 @@ export function Composer({
   const stopOperation = JSON.stringify([
     activeRuntimeId,
     clientScopeKey(connection),
-    task.id,
-    task.activeRunId,
+    runTarget.id,
+    effectiveRunId,
   ])
   const [stopError, setStopError] = useScopedError(
-    task.activeRunId || task.status === 'running' ? stopOperation : undefined,
+    effectiveRunId || effectiveRunning ? stopOperation : undefined,
   )
-  const stopScope = JSON.stringify([stopOperation, connected, task.status === 'running'])
+  const stopScope = JSON.stringify([stopOperation, connected, effectiveRunning])
   const confirm = useConfirmation(stopScope)
   const currentStopScope = useRef(stopScope)
   currentStopScope.current = stopScope
   const stop = async () => {
     if (stopLock.current || !connected) return
-    const runId = task.activeRunId
-    const taskId = task.id
+    const runId = effectiveRunId
+    const taskId = runTarget.id
     const isCurrent = () => mounted.current && currentStopScope.current === stopScope
     stopLock.current = true
     try {
       if (
         readAppPreferences().confirmStop &&
         !(await confirm({
-          title: `Stop “${task.title}”?`,
+          title: `Stop “${runTarget.title}”?`,
           description: 'Queued messages stay paused until you continue or send a follow-up.',
           confirmLabel: 'Stop thread',
           destructive: true,
@@ -1322,7 +1340,7 @@ export function Composer({
           : {}),
         turnSettings: turnSettings ?? undefined,
         ...(plan ? { plan: true } : {}),
-        runId: mode === 'steer' ? task.activeRunId : undefined,
+        runId: mode === 'steer' ? effectiveRunId : undefined,
         resumeStoppedChild,
         preserveQueuePause:
           !cancellation &&
@@ -1352,7 +1370,7 @@ export function Composer({
         : undefined
     attempt.current.draftRevision = composerDraft.controller.revision
     const submittedRevision = attempt.current.draftRevision
-    if (mode === 'stage' || (mode === 'queue' && task.status === 'running')) {
+    if (mode === 'stage' || (mode === 'queue' && effectiveRunning)) {
       setComposingDuringSend({ text, revision: attempt.current.draftRevision })
       setAwaitingQueuedSubmission(attempt.current.id)
       pendingDraftProtections.current.set(attempt.current.id, attempt.current)
@@ -1533,7 +1551,7 @@ export function Composer({
           setStagingGap((current) => ({
             ids: [...(current?.ids ?? []), pending.message.id],
             status: current?.status ?? task.status,
-            runId: current?.runId ?? task.activeRunId,
+            runId: current?.runId ?? effectiveRunId,
           }))
           if (!attachmentIds.length) setAwaitingQueuedSubmission(null)
         } else if (mode === 'queue' && !result.pending) {
@@ -2122,7 +2140,7 @@ export function Composer({
                             ? 'Add to queue (Enter)'
                             : steerFirst
                               ? `Steer agent (${submitShortcut})`
-                              : task.status === 'running'
+                              : effectiveRunning
                                 ? `Queue follow-up (${submitShortcut})`
                                 : directFirst
                                   ? 'Send now (Enter)'
@@ -2139,7 +2157,7 @@ export function Composer({
                             ? 'Add to queue'
                             : steerFirst
                               ? 'Steer agent'
-                              : task.status === 'running'
+                              : effectiveRunning
                                 ? 'Queue follow-up'
                                 : connected
                                   ? 'Send to agent'
@@ -2151,7 +2169,7 @@ export function Composer({
                     <LoaderCircle className="size-4 animate-spin" />
                   ) : steerFirst ? (
                     <CornerUpRight className="size-4" />
-                  ) : task.status === 'running' || stageFirst ? (
+                  ) : effectiveRunning || stageFirst ? (
                     <ListPlus className="size-4" />
                   ) : (
                     <ArrowUp className={cn('size-4', backgroundPreview && 'rotate-45')} />
@@ -2284,7 +2302,7 @@ export function Composer({
                 )}
               </div>
             )}
-            {task.status === 'running' && (
+            {effectiveRunning && (
               <ComposerSubmit
                 type="button"
                 variant="outline"
@@ -2594,7 +2612,7 @@ export function Composer({
           onAlternativeSubmit={
             hasBackgroundAction
               ? sendInBackground
-              : !editing && task.status === 'running' && !turnSettings && !plan
+              : !editing && effectiveRunning && !turnSettings && !plan
                 ? sendAlternative
                 : undefined
           }
@@ -2640,7 +2658,7 @@ export function Composer({
               ? 'Edit queued message…'
               : task.archivedAt
                 ? 'Restore this archived thread to continue'
-                : task.status === 'running'
+                : effectiveRunning
                   ? steerFirst
                     ? 'Steer the agent while it works…'
                     : 'Queue a follow-up while the agent works…'
@@ -2678,7 +2696,7 @@ export function Composer({
         command={command}
         commandBusy={commandBusy}
         connected={connected}
-        running={task.status === 'running'}
+        running={effectiveRunning}
         error={commandError}
         onClose={closeCommand}
         onConfirm={confirmCommand}

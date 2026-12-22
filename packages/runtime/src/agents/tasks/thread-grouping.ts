@@ -172,6 +172,19 @@ export function promoteSubthreadsToNormal(
     if (!decision.allowed) {
       throw new HttpError(409, PROMOTION_BLOCK_MESSAGES[decision.reason])
     }
+    if (
+      !decision.alreadyTopLevel &&
+      task.delegation?.role === 'agent-thread' &&
+      !task.delegation.isolatedWorktree
+    ) {
+      const parent = byId.get(task.delegation.parentTaskId)
+      if (parent?.execution === 'worktree' && !parent.existingWorktreePath) {
+        throw new HttpError(
+          409,
+          'Cannot promote an Agent subthread that shares its Main Thread’s managed worktree. Keep it linked so its changes remain in the same checkout.',
+        )
+      }
+    }
     decisions.set(task.id, decision)
     if (!decision.alreadyTopLevel) {
       removedLinksByTaskId[task.id] = decision.linksToRemove
@@ -196,16 +209,45 @@ export function promoteSubthreadsToNormal(
   const now = new Date().toISOString()
   const runMutation = () => {
     const promotedSet = new Set<string>()
+    const parentWorktreeByTaskId = new Map<string, string>()
+    for (const task of found) {
+      if (task.delegation?.role === 'agent-thread') {
+        s.tasks?.abortCoordinator?.(task.delegation.parentTaskId)
+        const parent = byId.get(task.delegation.parentTaskId)
+        if (!task.existingWorktreePath && parent?.existingWorktreePath) {
+          parentWorktreeByTaskId.set(task.id, parent.existingWorktreePath)
+        }
+      }
+    }
     s.store.update((workspace) => ({
       ...workspace,
       tasks: workspace.tasks.map((task) => {
         const decision = decisions.get(task.id)
-        if (!decision || decision.alreadyTopLevel) return task
-        promotedSet.add(task.id)
-        promotedIds.push(task.id)
-        return applySubthreadPromotionToTask(task, decision, now)
+        if (decision && !decision.alreadyTopLevel) {
+          promotedSet.add(task.id)
+          promotedIds.push(task.id)
+          const promoted = applySubthreadPromotionToTask(task, decision, now)
+          const inheritedWorktree = parentWorktreeByTaskId.get(task.id)
+          return inheritedWorktree
+            ? { ...promoted, existingWorktreePath: inheritedWorktree }
+            : promoted
+        }
+        return task
       }),
     }))
+    if (promotedSet.size > 0) {
+      s.store.update((workspace) => {
+        let cleared = false
+        const nextTasks = workspace.tasks.map((task) => {
+          if (task.agentThreadId && promotedSet.has(task.agentThreadId)) {
+            cleared = true
+            return { ...task, agentThreadId: undefined, updatedAt: now }
+          }
+          return task
+        })
+        return cleared ? { ...workspace, tasks: nextTasks } : workspace
+      })
+    }
 
     for (const taskId of promotedSet) {
       const decision = decisions.get(taskId)

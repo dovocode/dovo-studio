@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   agentThreadStatusLine,
+  deriveAgentSubthreadBarState,
+  formatWorkerStatusLabel,
   isAgentChannelMessage,
   parseMidTurnHandoff,
   projectUserThread,
@@ -396,5 +398,107 @@ describe('projectUserThread', () => {
         },
       ]),
     ).toBe(false)
+  })
+})
+
+describe('deriveAgentSubthreadBarState and formatWorkerStatusLabel', () => {
+  it('formats raw worker statuses into human-readable labels', () => {
+    expect(formatWorkerStatusLabel('running')).toBe('Working')
+    expect(formatWorkerStatusLabel('working')).toBe('Working')
+    expect(formatWorkerStatusLabel('review')).toBe('Ready')
+    expect(formatWorkerStatusLabel('failed')).toBe('Failed')
+    expect(formatWorkerStatusLabel('cancelled')).toBe('Stopped')
+    expect(formatWorkerStatusLabel('queued')).toBe('Queued')
+  })
+
+  it('derives routing, working, blocked, ready, and standby bar states cleanly', () => {
+    const main = { id: 'main-1', status: 'review' as const, agentThreadId: 'agent-1' }
+
+    const routing = deriveAgentSubthreadBarState({
+      routingEnabled: true,
+      mainTask: main,
+      agentSubthread: {
+        id: 'agent-1',
+        title: 'Agent · Main',
+        status: 'running',
+        runPhase: 'preparing',
+        activity: 'Preparing checkout',
+        files: [],
+      },
+      activeSubagents: 0,
+      fileCount: 0,
+    })
+    expect(routing.visible).toBe(true)
+    expect(routing.phase).toBe('routing')
+    expect(routing.headline).toBe('Routing to Agent subthread')
+    expect(routing.detail).toBe('Preparing checkout')
+
+    const working = deriveAgentSubthreadBarState({
+      routingEnabled: true,
+      mainTask: main,
+      agentSubthread: {
+        id: 'agent-1',
+        title: 'Agent · Main',
+        status: 'running',
+        runPhase: 'provider',
+        activity: 'Editing routes.ts',
+        files: [],
+      },
+      activeSubagents: 2,
+      fileCount: 1,
+    })
+    expect(working.phase).toBe('working')
+    expect(working.detail).toBe('Editing routes.ts · 2 subagents')
+
+    const blocked = deriveAgentSubthreadBarState({
+      routingEnabled: true,
+      mainTask: main,
+      agentSubthread: {
+        id: 'agent-1',
+        title: 'Agent · Main',
+        status: 'running',
+        files: [],
+      },
+      activeSubagents: 1,
+      fileCount: 0,
+      needsApproval: true,
+    })
+    expect(blocked.phase).toBe('needs-approval')
+    expect(blocked.headline).toBe('Agent subthread needs approval')
+
+    const standby = deriveAgentSubthreadBarState({
+      routingEnabled: true,
+      mainTask: { id: 'main-2', status: 'draft' },
+      activeSubagents: 0,
+      fileCount: 0,
+    })
+    expect(standby.visible).toBe(true)
+    expect(standby.phase).toBe('standby')
+    expect(standby.headline).toBe('Auto-routing to Agent subthread')
+
+    // Ineligible threads (replica, example, code-review, archived) must NOT advertise standby routing.
+    for (const ineligible of [
+      {
+        id: 'r1',
+        status: 'draft' as const,
+        replica: {
+          ownerRuntimeId: 'rt-1',
+          threadId: 't-1',
+          ownerName: 'Studio',
+          projectName: 'Dovo',
+        },
+      },
+      { id: 'e1', status: 'draft' as const, example: true },
+      { id: 'cr1', status: 'draft' as const, origin: 'code-review' as const },
+      { id: 'a1', status: 'draft' as const, archivedAt: '2026-12-20T00:00:00Z' },
+    ]) {
+      const state = deriveAgentSubthreadBarState({
+        routingEnabled: true,
+        mainTask: ineligible,
+        activeSubagents: 0,
+        fileCount: 0,
+      })
+      expect(state.visible).toBe(false)
+    }
   })
 })

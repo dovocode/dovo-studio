@@ -18,9 +18,11 @@ import {
   agentThreadPageSchema,
   agentThreadStatusLine,
   conversationMessageTurns,
+  formatWorkerStatusLabel,
   isAgentChannelMessage,
   nativeAgentWorking,
   type AgentThreadEvent,
+  type Subagent,
   type Task,
 } from '@dovo/protocol'
 import { sameWorkspaceFields, useStudioHost, useWorkspaceSelector } from '@dovo/studio-core'
@@ -53,6 +55,12 @@ type AgentThreadPaneProps = {
       historyBefore: Task['historyBefore']
       historyRevision: Task['historyRevision']
     }
+  /** Linked Agent subthread inspected for live tools, status, activity, and subagents when routing is active. */
+  inspectedTask?: Pick<
+    Task,
+    'id' | 'title' | 'status' | 'activity' | 'subagents' | 'files' | 'queue'
+  >
+  inspectedSubagents?: Subagent[]
   fileCount?: number
   active: boolean
   activeSubagents: number
@@ -96,7 +104,18 @@ type AgentFeedItem =
       order: number
       kind: 'mid-turn-sync'
       steered: boolean
+      delivery?: 'steered' | 'queued'
       directive?: string
+      createdAt: string
+    }
+  | {
+      id: string
+      sortTime: number
+      order: number
+      kind: 'agent-routed'
+      agentThreadId: string
+      delivery: 'started' | 'steered' | 'queued' | 'answered' | 'recombined' | 'failed'
+      summary?: string
       createdAt: string
     }
   | {
@@ -135,7 +154,7 @@ function matchesFilter(item: AgentFeedItem, filter: AgentFeedFilter): boolean {
       item.kind === 'watch-update' ||
       item.kind === 'agent-message'
     )
-  if (filter === 'syncs') return item.kind === 'mid-turn-sync'
+  if (filter === 'syncs') return item.kind === 'mid-turn-sync' || item.kind === 'agent-routed'
   return item.kind === 'published-to-user'
 }
 
@@ -146,6 +165,8 @@ function matchesFilter(item: AgentFeedItem, filter: AgentFeedFilter): boolean {
  */
 export function AgentThreadPane({
   task,
+  inspectedTask,
+  inspectedSubagents,
   fileCount,
   active,
   activeSubagents,
@@ -169,7 +190,8 @@ export function AgentThreadPane({
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
   const [nearBottom, setNearBottom] = useState(true)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const activity = useTaskActivity(task.id, task.status === 'running')
+  const liveTask = inspectedTask ?? task
+  const activity = useTaskActivity(liveTask.id, liveTask.status === 'running')
 
   // Reset per-task view state when switching threads.
   useEffect(() => {
@@ -233,15 +255,15 @@ export function AgentThreadPane({
     })
   }, [])
 
-  const working = task.status === 'running' || activeSubagents > 0
+  const working = liveTask.status === 'running' || task.status === 'running' || activeSubagents > 0
   const statusLine = agentThreadStatusLine({
     working,
     activeSubagents,
-    fileCount: fileCount ?? task.files?.length ?? 0,
+    fileCount: fileCount ?? liveTask.files?.length ?? task.files?.length ?? 0,
     needsApproval,
     needsInput,
-    status: task.status,
-    activity: task.activity,
+    status: liveTask.status,
+    activity: liveTask.activity ?? task.activity,
   })
 
   const feed = useMemo<AgentFeedItem[]>(() => {
@@ -350,7 +372,19 @@ export function AgentThreadPane({
           order: order++,
           kind: 'mid-turn-sync',
           steered: event.steered === true,
+          delivery: event.delivery,
           directive: event.directive,
+          createdAt: event.createdAt,
+        })
+      } else if (event.kind === 'agent-routed') {
+        items.push({
+          id: `evt:${event.id}`,
+          sortTime,
+          order: order++,
+          kind: 'agent-routed',
+          agentThreadId: event.agentThreadId,
+          delivery: event.delivery,
+          summary: event.summary,
           createdAt: event.createdAt,
         })
       }
@@ -371,7 +405,7 @@ export function AgentThreadPane({
         item.kind === 'agent-message'
       ) {
         subagents += 1
-      } else if (item.kind === 'mid-turn-sync') {
+      } else if (item.kind === 'mid-turn-sync' || item.kind === 'agent-routed') {
         syncs += 1
       } else if (item.kind === 'published-to-user') {
         replies += 1
@@ -385,8 +419,8 @@ export function AgentThreadPane({
     [feed, filter],
   )
 
-  const toolsOpen = toolsToggle ?? (task.status === 'running' || feed.length === 0)
-  const subagents = task.subagents ?? []
+  const toolsOpen = toolsToggle ?? (liveTask.status === 'running' || feed.length === 0)
+  const subagents = inspectedSubagents ?? liveTask.subagents ?? []
   const hasOlderEvents = Boolean(beforeCursor) && events.length < totalEvents
 
   const handleScroll = useCallback(() => {
@@ -472,7 +506,7 @@ export function AgentThreadPane({
         </div>
       </div>
 
-      {task.status === 'running' && task.activity && (
+      {liveTask.status === 'running' && liveTask.activity && (
         <div
           role="status"
           className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-sky-500/5 px-3.5 py-1.5 text-[11px] text-foreground/90"
@@ -481,7 +515,7 @@ export function AgentThreadPane({
             className="size-3 shrink-0 animate-spin text-sky-400 motion-reduce:animate-none"
             aria-hidden="true"
           />
-          <span className="truncate">{task.activity}</span>
+          <span className="truncate">{liveTask.activity}</span>
         </div>
       )}
 
@@ -517,7 +551,9 @@ export function AgentThreadPane({
                   }`}
                 />
                 <span className="truncate font-medium text-foreground">{worker.name}</span>
-                <span className="font-mono text-[10px] text-muted-foreground">{worker.status}</span>
+                <span className="text-[10px] text-muted-foreground">
+                  {formatWorkerStatusLabel(worker.status)}
+                </span>
               </button>
             )
           })}
@@ -732,9 +768,11 @@ export function AgentThreadPane({
                               ) : (
                                 <Sparkles className="size-3 text-muted-foreground" />
                               )}
-                              {item.steered
-                                ? 'Mid-turn update passed to Agent'
-                                : 'Mid-turn Q&A synced to next turn'}
+                              {item.delivery === 'queued'
+                                ? 'Mid-turn update queued for next Agent turn'
+                                : item.steered
+                                  ? 'Mid-turn update passed to Agent'
+                                  : 'Mid-turn Q&A synced to next turn'}
                             </span>
                             {clock && (
                               <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
@@ -748,6 +786,67 @@ export function AgentThreadPane({
                             </p>
                           )}
                         </div>
+                      </li>
+                    )
+                  }
+
+                  if (item.kind === 'agent-routed') {
+                    const routeLabel =
+                      item.delivery === 'started'
+                        ? 'Routed to Agent subthread'
+                        : item.delivery === 'steered'
+                          ? 'Steered running Agent subthread'
+                          : item.delivery === 'queued'
+                            ? 'Queued on Agent subthread'
+                            : item.delivery === 'answered'
+                              ? 'Answered on Main Thread'
+                              : item.delivery === 'failed'
+                                ? 'Agent subthread failed'
+                                : 'Recombined reply from Agent subthread'
+                    const dotColor =
+                      item.delivery === 'recombined' || item.delivery === 'answered'
+                        ? 'bg-emerald-400'
+                        : item.delivery === 'failed'
+                          ? 'bg-destructive'
+                          : item.delivery === 'queued'
+                            ? 'bg-amber-400'
+                            : 'bg-sky-400'
+                    const canOpen = Boolean(host.openThread && item.agentThreadId)
+                    return (
+                      <li key={item.id} className="relative">
+                        <span
+                          aria-hidden="true"
+                          className={`absolute -left-[19px] top-2 size-2 rounded-full ${dotColor}`}
+                        />
+                        <button
+                          type="button"
+                          disabled={!canOpen}
+                          onClick={() => {
+                            if (canOpen) {
+                              void host.openThread?.({
+                                runtimeId: activeRuntimeId ?? null,
+                                threadId: item.agentThreadId,
+                                title: inspectedTask?.title ?? 'Agent subthread',
+                              })
+                            }
+                          }}
+                          className="w-full rounded-md border border-border/70 bg-background/60 px-2.5 py-1.5 text-left text-[11px] text-foreground/90 transition-colors hover:border-border hover:bg-background/90 disabled:cursor-default disabled:hover:border-border/70 disabled:hover:bg-background/60"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 font-medium">
+                              <ArrowRight className="size-3 text-sky-400" />
+                              {routeLabel}
+                            </span>
+                            {clock && (
+                              <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                                {clock}
+                              </span>
+                            )}
+                          </div>
+                          {item.summary && (
+                            <p className="mt-0.5 truncate text-muted-foreground">{item.summary}</p>
+                          )}
+                        </button>
                       </li>
                     )
                   }

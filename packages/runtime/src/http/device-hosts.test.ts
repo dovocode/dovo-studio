@@ -617,3 +617,45 @@ it.each(['action', 'open'] as const)(
     }
   },
 )
+
+it('exposes GET/POST /api/device-hosts/ios-deploy for paired clients and blocks agent writes', async () => {
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'owner-test-token',
+    port: 0,
+  })
+  cleanups.push(() => runtime.close())
+  const token = 'paired-token'
+  runtime.services.devices.add('Client', token)
+
+  const getRes = await fetch(`http://127.0.0.1:${runtime.port}/api/device-hosts/ios-deploy`, {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  expect(getRes.status).toBe(200)
+  const initial = (await getRes.json()) as { supported: boolean; configured: boolean }
+  expect(typeof initial.supported).toBe('boolean')
+  expect(typeof initial.configured).toBe('boolean')
+
+  const agentPost = await fetch(`http://127.0.0.1:${runtime.port}/api/device-hosts/ios-deploy`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+      'x-dovo-agent-access': '1',
+    },
+    body: JSON.stringify({ repository: '', teamId: '' }),
+  })
+  expect(agentPost.status).toBe(403)
+
+  const clearPost = await fetch(`http://127.0.0.1:${runtime.port}/api/device-hosts/ios-deploy`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ repository: '', teamId: '' }),
+  })
+  expect(clearPost.status).toBe(200)
+  expect(await clearPost.json()).toMatchObject({ configured: false })
+})

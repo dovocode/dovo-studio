@@ -737,14 +737,19 @@ export function createDailyErgonomicsRoute(s: Services) {
         return s.agentThread.page(id, before, limit)
       }
 
-      // Mid-turn User thread reply via ephemeral cached prefix fork (or direct/queued fallback)
+      // Mid-turn User thread reply via ephemeral cached prefix fork (or routed Agent subthread)
       if (path === '/api/tasks/mid-turn-answer') {
         requireHuman()
         const input = decode(
           midTurnAnswerRequestSchema,
           yield* serviceResult(body(request, 256 * 1024)),
         )
-        return yield* serviceResult(s.tasks.midTurnAnswer(input.id, input.messageId, input.text))
+        const routeToAgentSubthread =
+          s.preferences.get().enableAgentSubthreadRouting &&
+          s.tasks.canRouteToAgentSubthread(input.id)
+        return yield* serviceResult(
+          s.tasks.midTurnAnswer(input.id, input.messageId, input.text, routeToAgentSubthread),
+        )
       }
 
       // Wave 6: Opt-in cross-device appearance sync (#29)

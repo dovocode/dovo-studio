@@ -15,6 +15,7 @@ import {
   deviceDeployCommandSchema,
   deviceDeployTargetSchema,
   deviceHostForwardSchema,
+  iosDeployConfigUpdateSchema,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
 import { body } from '../support/body.js'
@@ -22,6 +23,7 @@ import { HttpError } from '../../errors.js'
 import { previewDevices, previewDeviceAction } from '../../previews/devices.js'
 import { foreignDeviceScope } from '../../previews/device-hosts.js'
 import { iosDeployDevices } from '../../previews/ios-device-deploy.js'
+import { discoverIosDeployConfig, saveIosDeployConfig } from '../../previews/ios-deploy-config.js'
 const id = maxValue(minValue(Schema.String, 1), 200)
 const scopeSchema = mutableStruct({ taskId: id })
 const sessionSchema = mutableStruct({ taskId: id, id })
@@ -73,6 +75,7 @@ export async function deviceHostRoute(
   if (
     agent &&
     ((path === '/api/device-hosts' && method !== 'GET') ||
+      (path === '/api/device-hosts/ios-deploy' && method !== 'GET') ||
       ['/api/device-hosts/test', '/api/device-hosts/remove'].includes(path))
   )
     throw new HttpError(403, 'Device host configuration is managed by the paired client')
@@ -102,6 +105,14 @@ export async function deviceHostRoute(
         throw new HttpError(409, 'Refresh device host settings before saving')
       return s.deviceHosts.save(value)
     }
+  }
+  if (path === '/api/device-hosts/ios-deploy') {
+    if (method === 'GET') return discoverIosDeployConfig(s.store.get().repositories)
+    if (method === 'POST') {
+      const value = decode(iosDeployConfigUpdateSchema, await body(request, 8192))
+      return saveIosDeployConfig(value, s.store.get().repositories)
+    }
+    throw new HttpError(405, 'iOS deployment configuration supports GET and POST')
   }
   if (method !== 'POST') throw new HttpError(405, 'Device host operation requires POST')
   if (path === '/api/device-hosts/test') return s.deviceHosts.test(await body(request, 16384))

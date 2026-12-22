@@ -124,6 +124,34 @@ export const deviceDeployResultSchema = mutableStruct({
 export type DeviceDeployTarget = Schema.Schema.Type<typeof deviceDeployTargetSchema>
 export type DeviceDeployCommand = Schema.Schema.Type<typeof deviceDeployCommandSchema>
 export type DeviceDeployResult = Schema.Schema.Type<typeof deviceDeployResultSchema>
+export const iosDeployRepoCandidateSchema = mutableStruct({
+  path: Schema.String,
+  name: Schema.String,
+  origin: Schema.String,
+})
+export const iosDeployTeamCandidateSchema = mutableStruct({
+  teamId: Schema.String,
+  name: Schema.String,
+  hasSigningIdentity: Schema.Boolean,
+  hasDovoProfile: Schema.Boolean,
+})
+export const iosDeployConfigResultSchema = mutableStruct({
+  supported: Schema.Boolean,
+  configured: Schema.Boolean,
+  repository: Schema.optional(Schema.String),
+  teamId: Schema.optional(Schema.String),
+  envFileConfigured: Schema.Boolean,
+  detectedRepositories: mutableArray(iosDeployRepoCandidateSchema),
+  detectedTeams: mutableArray(iosDeployTeamCandidateSchema),
+})
+export const iosDeployConfigUpdateSchema = mutableStruct({
+  repository: maxValue(Schema.String, 4096),
+  teamId: maxValue(Schema.String, 32),
+})
+export type IosDeployRepoCandidate = Schema.Schema.Type<typeof iosDeployRepoCandidateSchema>
+export type IosDeployTeamCandidate = Schema.Schema.Type<typeof iosDeployTeamCandidateSchema>
+export type IosDeployConfigResult = Schema.Schema.Type<typeof iosDeployConfigResultSchema>
+export type IosDeployConfigUpdate = Schema.Schema.Type<typeof iosDeployConfigUpdateSchema>
 export const deviceHostForwardSchema = mutableStruct({
   taskId: text(),
   hostId: fields.id,

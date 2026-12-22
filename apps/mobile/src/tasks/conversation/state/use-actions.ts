@@ -118,6 +118,30 @@ export function useConversationActions(task: Task, visible = true) {
   const composerInput = useRef<ComposerInputHandle>(null)
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const runtimeSlice = useSelectedRuntime(runtimeProvider, selectConversationActionRuntime)
+  const linkedAgentSubthread = useSelectedRuntime(
+    runtimeProvider,
+    useCallback(
+      (runtime: Runtime) =>
+        task.agentThreadId
+          ? runtime.snapshot?.workspace.tasks.find(
+              (candidate) => candidate.id === task.agentThreadId && !candidate.archivedAt,
+            )
+          : undefined,
+      [task.agentThreadId],
+    ),
+  )
+  const runTarget =
+    task.status === 'running'
+      ? task
+      : linkedAgentSubthread && linkedAgentSubthread.status === 'running'
+        ? linkedAgentSubthread
+        : task
+  const effectiveRunning = runTarget.status === 'running'
+  const effectiveRunId = runTarget.activeRunId
+  const effectiveQueue = task.queue?.length ? task.queue : (linkedAgentSubthread?.queue ?? [])
+  const effectiveQueuePaused = task.queue?.length
+    ? task.queuePaused === true
+    : linkedAgentSubthread?.queuePaused === true
   const {
       call,
       read,
@@ -143,12 +167,12 @@ export function useConversationActions(task: Task, visible = true) {
     ),
     action = useAction()
   const stopScope =
-    task.activeRunId || task.status === 'running'
-      ? JSON.stringify([activeId, task.id, task.activeRunId])
+    effectiveRunId || effectiveRunning
+      ? JSON.stringify([activeId, runTarget.id, effectiveRunId])
       : undefined
   const cancellation = useAction(stopScope)
   const [stoppedRun, setStoppedRun] = useApplicationState<string | undefined>(undefined)
-  const stopping = cancellation.busy || (!!stoppedRun && stoppedRun === task.activeRunId)
+  const stopping = cancellation.busy || (!!stoppedRun && stoppedRun === effectiveRunId)
   const pendingStop = useRef<Promise<unknown> | null>(null)
   const currentStopScope = useRef(stopScope)
   currentStopScope.current = stopScope
@@ -681,17 +705,18 @@ export function useConversationActions(task: Task, visible = true) {
   const actionPolicy = resolveThreadComposerActions({
     threadKind: task.bot ? 'bot' : 'normal',
     botPaused: task.bot?.state === 'paused',
-    running: task.status === 'running',
+    running: effectiveRunning,
     stopping,
-    queueCount: task.queue?.length ?? 0,
-    queuePaused: task.queuePaused === true,
-    headPaused: task.queue?.[0]?.paused === true,
+    queueCount: effectiveQueue.length,
+    queuePaused: effectiveQueuePaused,
+    headPaused: effectiveQueue[0]?.paused === true,
     hasMessages: task.messages.length > 0,
-    isDraftStatus: task.status === 'draft' || (task.status as string) === 'idle',
+    isDraftStatus:
+      !effectiveRunning && (task.status === 'draft' || (task.status as string) === 'idle'),
     stagingGapActive: Boolean((stageIntent && !stageIntentObserved) || retryStage),
     hasTurnSettings: Boolean(turnSettings),
     planMode: plan,
-    pendingSteer: Boolean(task.queue?.some((item) => item.steering)),
+    pendingSteer: Boolean(effectiveQueue.some((item) => item.steering)),
     preferredRunningAction: 'queue',
     retryMode: retryStage ? 'stage' : retryAttempt?.mode,
     retryPreserveQueuePause: retryAutomaticAddition,
@@ -913,7 +938,7 @@ export function useConversationActions(task: Task, visible = true) {
               ),
             }
           : {}),
-        runId: mode === 'steer' ? task.activeRunId : undefined,
+        runId: mode === 'steer' ? effectiveRunId : undefined,
         resumeStoppedChild,
         turnSettings: turnSettings ?? undefined,
         ...(plan ? { plan: true } : {}),
@@ -1134,8 +1159,8 @@ export function useConversationActions(task: Task, visible = true) {
             {
               scope: pendingScope,
               messageId: attempt.id,
-              wasRunning: task.status === 'running',
-              runId: attempt.runId ?? task.activeRunId,
+              wasRunning: effectiveRunning,
+              runId: attempt.runId ?? effectiveRunId,
             },
           ])
         else if (attempt.mode === 'queue')
@@ -1405,16 +1430,18 @@ export function useConversationActions(task: Task, visible = true) {
           )
         : task.draftAttachments,
     call,
+    effectiveRunning,
     stopping,
     stop: () => {
-      const runId = task.activeRunId
+      const runId = effectiveRunId
+      const targetId = runTarget.id
       const run = () => {
         if (currentStopScope.current !== stopScope || pendingStop.current) return
         const stopped = cancellation.run(() =>
           callEffect(
             '/api/tasks/cancel',
             {
-              id: task.id,
+              id: targetId,
               runId,
             },
             responses.ok,
@@ -1428,7 +1455,7 @@ export function useConversationActions(task: Task, visible = true) {
       // Settings → General → Confirm before stopping a running task.
       if (!readMobilePreferences().confirmStop) return run()
       Alert.alert(
-        `Stop “${task.title}”?`,
+        `Stop “${runTarget.title}”?`,
         'Queued messages stay paused until you continue or send a follow-up.',
         [
           { text: 'Keep running', style: 'cancel' },

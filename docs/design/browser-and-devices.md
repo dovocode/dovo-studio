@@ -417,13 +417,18 @@ Installation alone does not verify startup: launch and inspect the app.
 ### Deploy Dovo Studio to a physical iPhone
 
 The `device_deploy` agent tool is available to writable runs with Device Hub enabled. It builds Dovo
-Studio on the owning Mac, updates `com.dovo.studio` in place, and launches the installed app. Set up
-the Mac once by supplying an absolute path to its local Dovo Studio repository in
-`DOVO_IOS_DEPLOY_REPOSITORY` and the existing signing team in `DOVO_APPLE_TEAM_ID` in the runtime's
-environment (or in `runtime-environment.json` for packaged Mac desktop). Restart that runtime after
-changing its environment. Keep Xcode, CocoaPods, Node, pnpm, and the Apple Development identity
-available to the signed-in Mac account. Remove or clear `DOVO_IOS_DEPLOY_REPOSITORY` and restart the
-runtime to turn off builds on that host.
+Studio on the owning Mac, updates `com.dovo.studio` in place, and launches the installed app. On a
+Mac runtime, configure it in **Settings → Computers → Device previews → Signed iPhone deployment**
+(auto-detects local `dovocode/dovo-studio` checkouts and Xcode/Keychain Apple developer teams,
+applies immediately without restart, persists to `DOVO_RUNTIME_ENV_FILE` when set, and can be
+disabled reversibly). Manual setup also remains supported via `DOVO_IOS_DEPLOY_REPOSITORY` and
+`DOVO_APPLE_TEAM_ID` in the runtime's environment or `runtime-environment.json`. Keep Xcode,
+CocoaPods, Node, pnpm, and the Apple Development identity available to the signed-in Mac account.
+
+Builds run first in the Mac user's login shell (with a dedicated process group and without leaking
+`ELECTRON_RUN_AS_NODE`), falling back to the logged-in GUI Terminal session only on keychain or
+CoreDevice session errors. On failure, `device_deploy` logs and returns a bounded `build.log`
+failure excerpt before cleaning the temporary worktree.
 
 1. Call `devices` and choose a physical iPhone with `iosDeploySupported`. Remote device hosts need
    agent access enabled. An older host can still install an existing signed artifact.

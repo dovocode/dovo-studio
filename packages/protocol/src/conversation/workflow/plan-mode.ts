@@ -4,7 +4,7 @@ import { selectPermissionPreset, type PermissionPolicy } from '../../auth/permis
 
 /** Added to a plan-mode turn's prompt. The runtime also runs that turn read-only. */
 export const PLAN_MODE_INSTRUCTION =
-  'Plan mode: this turn is read-only. Explore the code and reply with a clear, numbered plan for the latest request. Do not edit files, commit, or run commands that change anything; the user approves the plan before implementation.'
+  'Plan mode: this turn is read-only. Explore the code and reply with a clear, numbered plan (1. 2. 3.) for the latest request. Use Dovo MDX tags such as <ScopeFence>, <TradeoffMatrix>, <Mermaid>, or <Callout> alongside the numbered steps when they clarify scope, choices, or architecture. Do not edit files, commit, or run commands that change anything; the user approves the plan before implementation.'
 export const IMPLEMENT_PLAN_PROMPT = 'The plan looks good. Implement it now.'
 
 /** Plan mode relies on the provider's own read-only boundary, never on the prompt alone. */

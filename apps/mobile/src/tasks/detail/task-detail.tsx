@@ -45,7 +45,9 @@ import {
   runtimeSnapshotCacheSchema,
   watchRuntimeTask,
   canChangeTaskCheckout,
-  nativeAgentWorking,
+  indexTaskSubagents,
+  isEligibleMainThreadForAgentRouting,
+  taskFamilyIds,
   type ThreadLane,
   REVIEW_PROMPT,
   responses,
@@ -811,18 +813,37 @@ function TaskDetailContent({
     threadParentLinkingSupported,
     subthreadPromotionSupported,
     userAgentThreadsSupported,
+    agentSubthreadRoutingEnabled,
+    linkedAgentSubthread,
     activeSubagentCount,
+    familyNeedsApproval,
+    familyNeedsInput,
   } = useSelectedRuntime(
     runtimeProvider,
     useCallback(
       (runtime: Runtime) => {
         const s = runtime.snapshot
+        const tasks = s?.workspace.tasks ?? []
         const groupedParentId =
           task.groupedParent?.threadId ?? removableThreadParent(task)?.parentTaskId
         const activeNative =
           nativeThread?.parentKey === JSON.stringify([runtime.activeId, task.id])
             ? nativeThread
             : undefined
+        const familyIds = taskFamilyIds(tasks, task.id)
+        const familyApprovals = (s?.approvals ?? []).filter((item) => familyIds.has(item.taskId))
+        const familyQuestions = (s?.questions ?? []).filter(
+          (item) => item.routing !== 'parent' && familyIds.has(item.taskId),
+        )
+        const familySecureInputs = (s?.secureInputs ?? []).filter((item) =>
+          familyIds.has(item.taskId),
+        )
+        const linkedAgentSubthread = task.agentThreadId
+          ? tasks.find((candidate) => candidate.id === task.agentThreadId && !candidate.archivedAt)
+          : undefined
+        const activeSubagentCount = indexTaskSubagents(tasks)(task, true).filter(
+          (entry) => entry.taskId !== linkedAgentSubthread?.id,
+        ).length
         return {
           connected: runtime.connected,
           profile: runtime.profile,
@@ -863,13 +884,11 @@ function TaskDetailContent({
           threadParentLinkingSupported: s?.threadParentLinkingSupported === true,
           subthreadPromotionSupported: s?.subthreadPromotionSupported === true,
           userAgentThreadsSupported: s?.userAgentThreadsSupported === true,
-          activeSubagentCount:
-            (s?.workspace.tasks.filter(
-              (candidate) =>
-                candidate.delegation?.parentTaskId === task.id && candidate.status === 'running',
-            ).length ?? 0) +
-            (task.subagents?.filter((agent) => agent.source !== 'dovo' && nativeAgentWorking(agent))
-              .length ?? 0),
+          agentSubthreadRoutingEnabled: s?.agentSubthreadRoutingEnabled === true,
+          linkedAgentSubthread,
+          activeSubagentCount,
+          familyNeedsApproval: familyApprovals.length > 0,
+          familyNeedsInput: familyQuestions.length > 0 || familySecureInputs.length > 0,
         }
       },
       [task, nativeThread],
@@ -888,7 +907,11 @@ function TaskDetailContent({
   const showAgentLaneBar =
     userAgentThreadsSupported &&
     !startup?.temporary &&
-    (task.status !== 'draft' || task.messages.length > 0 || (task.turns?.length ?? 0) > 0)
+    (Boolean(linkedAgentSubthread) ||
+      (agentSubthreadRoutingEnabled && isEligibleMainThreadForAgentRouting(task)) ||
+      task.status !== 'draft' ||
+      task.messages.length > 0 ||
+      (task.turns?.length ?? 0) > 0)
   const [transferring, setTransferring] = useState(false)
   const [continuing, setContinuing] = useState<'choose' | 'machine' | null>(null)
   const account = useOptionalMobileAccount()
@@ -1932,6 +1955,25 @@ function TaskDetailContent({
                 onClose={() => setFindOpen(false)}
               />
             )}
+            {showAgentLaneBar && (
+              <AgentLaneBar
+                task={task}
+                agentSubthread={linkedAgentSubthread}
+                routingEnabled={agentSubthreadRoutingEnabled}
+                lane={threadLane}
+                connected={connected}
+                callEffect={callEffect}
+                activeSubagents={activeSubagentCount}
+                needsApproval={familyNeedsApproval || (inputSummary?.approvals ?? 0) > 0}
+                needsInput={
+                  familyNeedsInput ||
+                  (inputSummary?.questions ?? 0) > 0 ||
+                  (inputSummary?.otherInputs ?? 0) > 0
+                }
+                onToggleLane={setThreadLane}
+                onOpenAgentThread={(threadId) => navigate('tasks', threadId, activeId ?? undefined)}
+              />
+            )}
             <Composer
               onHistoryBrowsingChange={setHistoryBrowsing}
               onStartInBackground={startup?.onStartInBackground}
@@ -2187,20 +2229,6 @@ function TaskDetailContent({
                   />
                   <ReviewFindings task={task} onOpen={() => setPane('diff')} />
                   <ReviewComments task={task} />
-                  {showAgentLaneBar && (
-                    <AgentLaneBar
-                      task={task}
-                      lane={threadLane}
-                      connected={connected}
-                      callEffect={callEffect}
-                      activeSubagents={activeSubagentCount}
-                      needsApproval={(inputSummary?.approvals ?? 0) > 0}
-                      needsInput={
-                        (inputSummary?.questions ?? 0) > 0 || (inputSummary?.otherInputs ?? 0) > 0
-                      }
-                      onToggleLane={setThreadLane}
-                    />
-                  )}
                   {!startup?.temporary && <InlineThreadSuggestions />}
                 </Conversation>
               )}

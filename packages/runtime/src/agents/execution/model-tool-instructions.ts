@@ -14,7 +14,7 @@ export interface ModelToolInstructionOptions {
 }
 
 export const DEFAULT_THREAD_MDX_INSTRUCTION =
-  'Thread replies default to MDX: write prose with safe declarative tags (<Callout>, <Card>, <Metric>, <Mermaid>, <Diff>, <Finding>, <Checklist>, <IdeaCard>, <ScopeFence>, <TradeoffMatrix>, <Wireframe>, etc.; no JS/imports). Search dovo_help for "mdx".'
+  'Thread replies default to MDX: prefer these declarative components over plain Markdown lists/tables—they add readability for the user (keep trivial 1-line answers plain; no JS/imports). Tags: <Callout variant="info|warning|success|danger" title="...">, <Grid cols={3}><Metric label="..." value="..." /></Grid>, <Steps><Step title="..." status="done|active|pending">, <Checklist><CheckItem status="pass|pending|fail" label="..." /></Checklist>, <TestResults passed={n} failed={0} />, <ProsCons pros={[...]} cons={[...]} />, <ScopeFence inScope={[...]} outOfScope={[...]} />, <TradeoffMatrix options={[...]} recommended="..."><Row label="..." values={[...]} /></TradeoffMatrix>, <Finding severity="high|medium|low" title="..." file="..." line={1} />, <FileRef path="..." line={1} />, <Mermaid>, <Diff>. Search dovo_help for "mdx" for all 150 tags.'
 
 /** Shared guidance for the tools actually offered to this run. */
 export function modelToolInstructions({

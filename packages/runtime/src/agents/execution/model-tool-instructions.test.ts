@@ -1,5 +1,5 @@
 import { expect, it } from 'vite-plus/test'
-import { noStudioTools } from '@dovo/protocol'
+import { noStudioTools, splitMdxUiMarkdown } from '@dovo/protocol'
 import { productHelp } from '../../agent-tools/product-help.js'
 import {
   DEFAULT_THREAD_MDX_INSTRUCTION,
@@ -138,7 +138,7 @@ it('selects one PR policy and preserves opt-outs, manual merge and remaining wor
   const mdx =
     automatic.split('\n\n').find((line) => line.startsWith('Thread replies default to MDX:')) ?? ''
   expect(mdx.length).toBeGreaterThan(0)
-  expect(mdx.length).toBeLessThan(260)
+  expect(mdx.length).toBeLessThan(860)
   expect(automatic.length - code.length - vision.length - mdx.length).toBeLessThan(8300)
 })
 
@@ -160,6 +160,7 @@ it('defaults thread replies and artifacts to MDX and indexes mdx-ui in dovo_help
   const text = modelToolInstructions(enabled).join('\n')
   expect(text).toContain(DEFAULT_THREAD_MDX_INSTRUCTION)
   expect(text).toContain('Thread replies default to MDX')
+  expect(text).toContain('readability for the user')
   expect(text).toContain('format defaults to mdx')
   const help = productHelp({
     taskId: 'test-task',
@@ -197,4 +198,22 @@ it('defaults thread replies and artifacts to MDX and indexes mdx-ui in dovo_help
     'results' in dynamicHelp &&
       dynamicHelp.results.some((r: { source: string }) => r.source === 'docs/mdx-ui.md'),
   ).toBe(true)
+
+  // Verify every recommended MDX tag pattern in DEFAULT_THREAD_MDX_INSTRUCTION parses cleanly
+  const samples = [
+    '<Callout variant="info" title="Summary">Ready to ship.</Callout>',
+    '<Grid cols={2}><Metric label="Tests" value="69" /><Metric label="Errors" value="0" /></Grid>',
+    '<Steps><Step title="Build" status="done">Compiled.</Step></Steps>',
+    '<Checklist title="Gates"><CheckItem status="pass" label="Lint" /></Checklist>',
+    '<TestResults title="Suite" passed={69} failed={0} />',
+    '<ProsCons title="Options" pros={["Fast"]} cons={["New schema"]} />',
+    '<ScopeFence title="MVP" inScope={["Routing"]} outOfScope={["Billing"]} />',
+    '<TradeoffMatrix title="Mode" options={["Subthread", "Fork"]} recommended="Subthread"><Row label="Memory" values={["Continuous", "Ephemeral"]} /></TradeoffMatrix>',
+    '<Finding severity="medium" title="Stale state" file="src/app.ts" line={12}>Fix it.</Finding>',
+    '<FileRef path="packages/runtime/src/agents/tasks/tasks.ts" line={10} />',
+  ]
+  for (const snippet of samples) {
+    const blocks = splitMdxUiMarkdown(snippet).filter((segment) => segment.kind === 'mdx-ui')
+    expect({ snippet, count: blocks.length }).toEqual({ snippet, count: 1 })
+  }
 })
