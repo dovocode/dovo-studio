@@ -364,7 +364,9 @@ export function Composer({
   const effectiveQueue = task.queue?.length ? task.queue : (linkedAgentSubthread?.queue ?? [])
   const effectiveQueuePaused = task.queue?.length
     ? task.queuePaused === true
-    : linkedAgentSubthread?.queuePaused === true
+    : linkedAgentSubthread?.queue?.length
+      ? linkedAgentSubthread.queuePaused === true
+      : task.queuePaused === true || linkedAgentSubthread?.queuePaused === true
   const stopping = stopInFlight || (!!stoppedRun && stoppedRun === effectiveRunId)
   const [localMachineMoving, setLocalMachineMoving] = useApplicationState(false)
   const setMachineMoving = (moving: boolean) => {

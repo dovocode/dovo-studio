@@ -61,6 +61,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const Dialog=({open,children})=>open?<div>{children}</div>:null;
     export const DialogContent=Box,DialogHeader=Box,DialogTitle=Box,DialogDescription=Box,DialogFooter=Box;
     export const ProjectIcon=()=>null;
+    export const Badge=({children,...props})=><span {...props}>{children}</span>;
     export const Button=({children,onClick,disabled,type,variant,size,...props})=><button {...props} type={type} disabled={disabled} onClick={onClick}>{children}</button>;
     export const Toggle=({label,checked,onChange})=><button role="switch" aria-label={label} aria-checked={checked} onClick={()=>onChange(!checked)}/>;
     export {Checkbox} from '../studio-ui/src/components/ui/checkbox';

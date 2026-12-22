@@ -62,6 +62,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const Dialog=({open,children})=>open?<div>{children}</div>:null;
     export const DialogContent=Box,DialogHeader=Box,DialogTitle=Box,DialogDescription=Box,DialogFooter=Box;
     export const ProjectIcon=()=>null;
+    export const Badge=({children,...props})=><span {...props}>{children}</span>;
     export {Button} from '@dovo/web-ui/button';
     export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';
     export const StudioToastProvider=({children})=>children;

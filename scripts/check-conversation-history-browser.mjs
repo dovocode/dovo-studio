@@ -598,8 +598,10 @@ const productionRoot=createRoot(document.getElementById('app'));let instance=0;w
               contents = "export {useState as useApplicationState} from 'react'"
             else if (args.path === '@dovo/studio-core')
               contents =
-                "export * from '@dovo/protocol';export const useWorkspaceSelector=select=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));export const useWorkspace=()=>window.connection;export const useAppPreferences=()=>({collapseComposerOnScroll:false});export const formatDateTime=()=>''"
-            else if (args.path === '@dovo/studio-ui') contents = 'export const Button=()=>null'
+                "export * from '@dovo/protocol';export const useStudioHost=()=>({navigate:()=>{},openLink:()=>{}});export const useWorkspaceSelector=select=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));export const useWorkspace=()=>window.connection;export const useAppPreferences=()=>({collapseComposerOnScroll:false});export const formatDateTime=()=>''"
+            else if (args.path === '@dovo/studio-ui')
+              contents =
+                'export const Badge=({children,...props})=><span {...props}>{children}</span>;export const Button=()=>null;const Box=({children,...props})=><div {...props}>{children}</div>;export const ResizablePanel=Box,ResizablePanelGroup=Box,ResizableHandle=()=>null'
             else if (args.path.endsWith('chat-thread'))
               contents = `
 import {useConversationHistory} from '${root}packages/extension-tasks/src/chat/thread/use-conversation-history.ts';

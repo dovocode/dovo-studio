@@ -141,7 +141,9 @@ export function useConversationActions(task: Task, visible = true) {
   const effectiveQueue = task.queue?.length ? task.queue : (linkedAgentSubthread?.queue ?? [])
   const effectiveQueuePaused = task.queue?.length
     ? task.queuePaused === true
-    : linkedAgentSubthread?.queuePaused === true
+    : linkedAgentSubthread?.queue?.length
+      ? linkedAgentSubthread.queuePaused === true
+      : task.queuePaused === true || linkedAgentSubthread?.queuePaused === true
   const {
       call,
       read,
