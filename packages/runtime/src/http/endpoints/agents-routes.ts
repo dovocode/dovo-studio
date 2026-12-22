@@ -1108,6 +1108,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
                 input.runId,
                 s.runtimeId,
                 draft,
+                input.sourceAssistantMessageId,
               )
             : yield* s.tasks
                 .steerEffect(
@@ -1119,7 +1120,21 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
                   s.runtimeId,
                   draft,
                 )
-                .pipe(Effect.map(() => ({ ok: true as const })))
+                .pipe(
+                  Effect.tap(() => {
+                    if (!input.sourceAssistantMessageId) return Effect.void
+                    s.store.updateTaskHistory(input.id, (task) => ({
+                      ...task,
+                      messages: task.messages.map((m) =>
+                        m.id === input.sourceAssistantMessageId
+                          ? { ...m, forkedDelivery: 'steered' as const, forkedSteered: true }
+                          : m,
+                      ),
+                    }))
+                    return Effect.void
+                  }),
+                  Effect.map(() => ({ ok: true as const })),
+                )
           for (const pending of s.secureInputs.list()) {
             if (
               pending.taskId === input.id ||
@@ -1184,6 +1199,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               s.runtimeId,
               draft,
               true,
+              input.intent,
             )
           : yield* s.tasks.sendEffect(
               input.id,

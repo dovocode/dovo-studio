@@ -12,17 +12,23 @@ const selectReviewFindingsWorkspace = (store: WorkspaceContextValue) => ({
 /** The agent's own review, as a list: open a finding, or ask for fixes. */
 export function ReviewFindings({
   task,
+  linkedAgentSubthread,
   onOpen,
   className = '',
 }: {
   task: Task
+  linkedAgentSubthread?: Task
   onOpen?: (finding: ReviewFinding) => void
   className?: string
 }) {
   const { request, connected } = useSelectedWorkspace(selectReviewFindingsWorkspace)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const findings = reviewFindings(task)
+  const primaryFindings = reviewFindings(task)
+  const findings =
+    primaryFindings.length > 0 || !linkedAgentSubthread
+      ? primaryFindings
+      : reviewFindings(linkedAgentSubthread)
   if (!findings.length) return null
   const fix = (items: readonly ReviewFinding[]) => {
     if (busy) return

@@ -3,14 +3,22 @@ import type { Task, CodeFinding } from '@dovo/protocol'
 import { useTaskReview } from './use-task-review'
 export function CodeReviewCard({
   task,
+  linkedAgentSubthread,
   onOpen,
   visible = true,
 }: {
   task: Task
+  linkedAgentSubthread?: Task
   onOpen: (finding?: CodeFinding) => void
   visible?: boolean
 }) {
-  const { report, error } = useTaskReview(task.id, task.status, visible && !task.example)
+  const primary = useTaskReview(task.id, task.status, visible && !task.example)
+  const linked = useTaskReview(
+    linkedAgentSubthread?.id ?? '',
+    linkedAgentSubthread?.status ?? 'draft',
+    visible && !task.example && Boolean(linkedAgentSubthread) && !primary.report?.reviews[0],
+  )
+  const { report, error } = primary.report?.reviews[0] ? primary : linked
   const latest = report?.reviews[0]
   if (!latest) return null
   const findings = latest.findings.filter(

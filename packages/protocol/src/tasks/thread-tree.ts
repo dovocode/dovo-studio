@@ -257,25 +257,75 @@ export function buildThreadTree<Entry extends ThreadTreeEntry>(
     snapshotSources.set(key, watch)
     return true
   }
+  const foldedAgentParents = new Map<string, string>()
+  const hiddenRoots = new Set<string>()
+  // Pre-register internal primary Agent execution children so their subagents attach directly to
+  // the owning Main conversation and the execution child itself stays folded out of the sidebar.
+  for (const entry of entries) {
+    if (entry.task.delegation?.role !== 'agent-thread') continue
+    const ownerIdentity = knownIdentity(entry)
+    const identity = ownerIdentity ?? entry.source.runtimeId
+    const parentKey = resolveThreadKey(identity, entry.task.delegation.parentTaskId)
+    if (parentKey !== entry.key && nodes.has(parentKey)) {
+      foldedAgentParents.set(entry.key, parentKey)
+      hiddenRoots.add(entry.key)
+      const parentNode = nodes.get(parentKey)!
+      const childNode = nodes.get(entry.key)!
+      const childNeedsInput = Boolean(childNode.needsInput || entry.needsInput)
+      if (childNeedsInput) {
+        parentNode.needsInput = true
+        parentNode.phase = 'needs-input'
+      }
+      if (
+        !parentNode.needsInput &&
+        (childNode.phase === 'running' ||
+          childNode.phase === 'stopping' ||
+          childNode.phase === 'connecting') &&
+        parentNode.phase !== 'running' &&
+        parentNode.phase !== 'stopping'
+      ) {
+        parentNode.phase = childNode.phase
+        if (childNode.activity && !parentNode.activity) parentNode.activity = childNode.activity
+      } else if (
+        !parentNode.needsInput &&
+        childNode.phase === 'failed' &&
+        (parentNode.phase === 'review' ||
+          parentNode.phase === 'completed' ||
+          parentNode.phase === 'draft')
+      ) {
+        parentNode.phase = 'failed'
+        if (!parentNode.failureKey && childNode.failureKey)
+          parentNode.failureKey = childNode.failureKey
+      }
+      if (childNode.nativeAgents?.length) {
+        const seenAgents = new Set((parentNode.nativeAgents ?? []).map((agent) => agent.key))
+        parentNode.nativeAgents = [
+          ...(parentNode.nativeAgents ?? []),
+          ...childNode.nativeAgents.filter((agent) => !seenAgents.has(agent.key)),
+        ]
+      }
+    }
+  }
   const attach = (parentKey: string, childKey: string) => {
+    const resolvedParentKey = foldedAgentParents.get(parentKey) ?? parentKey
+    if (foldedAgentParents.has(childKey)) return
     if (parents.has(childKey)) return
     // A linked peer can report a cycle or self-reference. Keep every thread navigable.
-    let ancestor: string | undefined = parentKey
+    let ancestor: string | undefined = resolvedParentKey
     while (ancestor) {
       if (ancestor === childKey) return
       ancestor = parents.get(ancestor)
     }
-    const parent = nodes.get(parentKey)
+    const parent = nodes.get(resolvedParentKey)
     const child = nodes.get(childKey)
     if (!parent || !child) return
-    parents.set(childKey, parentKey)
+    parents.set(childKey, resolvedParentKey)
     parent.children.push(child)
   }
   const contradictsSpawnParent = (parentKey: string, childKey: string) => {
     const saved = entryByKey.get(childKey)?.task.spawnParent
     return saved && resolvePortableKey(saved.runtimeId, saved.threadId) !== parentKey
   }
-  const hiddenRoots = new Set<string>()
   // Local delegation is authoritative when a remote monitor also refers to the same child.
   for (const entry of entries) {
     const ownerIdentity = knownIdentity(entry)
@@ -541,30 +591,48 @@ export function buildThreadTree<Entry extends ThreadTreeEntry>(
     return node
   }
   for (const node of nodes.values()) if (!parents.has(node.key)) retain(node)
+  const foldedChildrenByParent = new Map<string, string[]>()
+  for (const [foldedKey, parentKey] of foldedAgentParents) {
+    const list = foldedChildrenByParent.get(parentKey) ?? []
+    list.push(foldedKey)
+    foldedChildrenByParent.set(parentKey, list)
+  }
   const contextKeys = new Set<string>()
   if (include || options.includeSnapshot)
     for (const entry of entries) {
-      if (parents.has(entry.key) || include?.(entry)) continue
-      if (
-        threadDescendants(nodes.get(entry.key)?.children ?? []).some((node) => {
+      if (parents.has(entry.key) || hiddenRoots.has(entry.key) || include?.(entry)) continue
+      const hasMatchingDescendant = threadDescendants(nodes.get(entry.key)?.children ?? []).some(
+        (node) => {
           const child = entryByKey.get(node.key)
           return child ? include?.(child) : options.includeSnapshot?.(node)
-        })
+        },
       )
-        contextKeys.add(entry.key)
+      const hasMatchingFoldedAgent = (foldedChildrenByParent.get(entry.key) ?? []).some(
+        (foldedKey) => {
+          const child = entryByKey.get(foldedKey)
+          const childNode = nodes.get(foldedKey)
+          return child ? include?.(child) : childNode ? options.includeSnapshot?.(childNode) : false
+        },
+      )
+      if (hasMatchingDescendant || hasMatchingFoldedAgent) contextKeys.add(entry.key)
     }
+  for (const [foldedKey, parentKey] of foldedAgentParents) {
+    rootKeys.set(foldedKey, rootKeys.get(parentKey) ?? parentKey)
+  }
   return {
     contextKeys,
     roots: entries
       .filter((entry) => !hiddenRoots.has(entry.key) && !parents.has(entry.key))
-      .map((entry) =>
-        !entry.needsInput &&
-        threadDescendants(nodes.get(entry.key)?.children ?? []).some(
-          (child) => child.online && !child.paused && threadNeedsInput(child),
-        )
-          ? { ...entry, needsInput: true }
-          : entry,
-      ),
+      .map((entry) => {
+        const node = nodes.get(entry.key)
+        const rolledNeedsInput =
+          !entry.needsInput &&
+          (node?.needsInput ||
+            threadDescendants(node?.children ?? []).some(
+              (child) => child.online && !child.paused && threadNeedsInput(child),
+            ))
+        return rolledNeedsInput ? { ...entry, needsInput: true } : entry
+      }),
     nodes,
     rootKeys,
   }

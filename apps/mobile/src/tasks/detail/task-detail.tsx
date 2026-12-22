@@ -2,7 +2,7 @@ import { RaceComparison } from './race-comparison'
 import { DelegationRelationBar } from './delegation-relation-bar'
 import { ThreadFindBar } from '../conversation/components/thread-find-bar'
 import { requestMessageReveal } from '../conversation/message-reveal'
-import { AgentLaneBar } from '../conversation/components/agent-lane-bar'
+import { MobileWorkPill, MobileWorkSheet } from '../conversation/components/agent-lane-bar'
 import { useAppActive } from '../../runtime/state/app-active'
 import { markMobileResume } from '../../runtime/state/resume-timing'
 import { TaskEvidence } from './task-evidence'
@@ -46,9 +46,7 @@ import {
   watchRuntimeTask,
   canChangeTaskCheckout,
   indexTaskSubagents,
-  isEligibleMainThreadForAgentRouting,
   taskFamilyIds,
-  type ThreadLane,
   REVIEW_PROMPT,
   responses,
   taskFailureVersion,
@@ -87,6 +85,7 @@ import { ConversationProvider } from '../conversation/state/provider'
 import { useNavigation } from '../../shell/navigation'
 import { ProjectTransferDialog } from '../../scm/connections/project-transfer'
 import { ContinueElsewhere } from './continue-elsewhere'
+import { TaskApprovals } from './approvals'
 import { TaskQuestions } from './task-questions'
 import { TaskSecureInputs } from './task-secure-inputs'
 import { SpendPauseNotice } from './spend-pause-notice'
@@ -900,18 +899,16 @@ function TaskDetailContent({
     snapshotRuntimeId ?? profile?.connection.runtimeId,
   )
   const worktreeThread = useAction()
-  const [threadLane, setThreadLane] = useState<ThreadLane>('user')
+  const [workSheetOpen, setWorkSheetOpen] = useState(false)
   useEffect(() => {
-    setThreadLane('user')
+    setWorkSheetOpen(false)
   }, [task.id])
-  const showAgentLaneBar =
+  const showWorkPill =
     userAgentThreadsSupported &&
     !startup?.temporary &&
     (Boolean(linkedAgentSubthread) ||
-      (agentSubthreadRoutingEnabled && isEligibleMainThreadForAgentRouting(task)) ||
-      task.status !== 'draft' ||
-      task.messages.length > 0 ||
-      (task.turns?.length ?? 0) > 0)
+      activeSubagentCount > 0 ||
+      (task.agentThreadEventCount ?? 0) > 0)
   const [transferring, setTransferring] = useState(false)
   const [continuing, setContinuing] = useState<'choose' | 'machine' | null>(null)
   const account = useOptionalMobileAccount()
@@ -1903,7 +1900,7 @@ function TaskDetailContent({
         <ConversationProvider
           key={task.id}
           task={task}
-          lane={userAgentThreadsSupported ? threadLane : undefined}
+          lane={userAgentThreadsSupported ? 'user' : undefined}
           temporary={startup?.temporary}
           visible={
             focused &&
@@ -1955,209 +1952,250 @@ function TaskDetailContent({
                 onClose={() => setFindOpen(false)}
               />
             )}
-            {showAgentLaneBar && (
-              <AgentLaneBar
-                task={task}
-                agentSubthread={linkedAgentSubthread}
-                routingEnabled={agentSubthreadRoutingEnabled}
-                lane={threadLane}
-                connected={connected}
-                callEffect={callEffect}
-                activeSubagents={activeSubagentCount}
-                needsApproval={familyNeedsApproval || (inputSummary?.approvals ?? 0) > 0}
-                needsInput={
-                  familyNeedsInput ||
-                  (inputSummary?.questions ?? 0) > 0 ||
-                  (inputSummary?.otherInputs ?? 0) > 0
-                }
-                onToggleLane={setThreadLane}
-                onOpenAgentThread={(threadId) => navigate('tasks', threadId, activeId ?? undefined)}
-              />
-            )}
             <Composer
               onHistoryBrowsingChange={setHistoryBrowsing}
               onStartInBackground={startup?.onStartInBackground}
               renderAbove={(setup, startModes) => (
-                <Conversation
-                  setup={setup}
-                  startModes={startModes}
-                  showFailure={!preparation?.failed}
-                >
-                  {!!task.watchCounts?.pipelines && (
-                    <View style={{ paddingHorizontal: 16 }}>
-                      <TaskPipelineProgress
-                        key={task.id}
-                        taskId={task.id}
-                        active={pane === 'chat' && focused}
-                      />
-                    </View>
-                  )}
-                  {preparation ? (
-                    <PreparationProgress
-                      preparation={preparation}
-                      onRetry={
-                        connected
-                          ? () =>
-                              retry.act(() =>
-                                callEffect('/api/tasks/run', { id: task.id }, responses.ok),
-                              )
-                          : undefined
-                      }
-                      retrying={retry.busy || !!task.activeRunId}
-                      retryError={retry.error}
-                    />
-                  ) : startupLabel && !hasRunningTurnHeader ? (
-                    <View
-                      accessibilityRole="text"
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 10,
-                        paddingHorizontal: 16,
-                        paddingVertical: 8,
-                      }}
-                    >
-                      <ActivityIndicator size="small" color={colors.muted} />
-                      <Text style={[styles.muted, { flex: 1 }]}>
-                        <InterfaceText>{startupLabel}</InterfaceText>
-                      </Text>
-                    </View>
-                  ) : null}
-                  {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
-                    <QuotaResumeNotice task={task} />
-                  )}
-                  <SpendPauseNotice task={task} />
-                  {chatVisible && focused && !task.replica && (
-                    <DelegationRelationBar
-                      task={task}
-                      onOpenParent={(parentId) =>
-                        navigate('tasks', parentId, activeId ?? undefined)
-                      }
-                    />
-                  )}
-                  {chatVisible &&
-                    focused &&
-                    !task.replica &&
-                    task.raceId &&
-                    modelRaceComparisonSupported && <RaceComparison raceId={task.raceId} />}
-                  {chatVisible &&
-                    focused &&
-                    !task.replica &&
-                    !task.bot &&
-                    !task.linkedCheckouts?.length &&
-                    checkpointReviewSupported &&
-                    connection &&
-                    task.turns?.some((t) => t.checkpoint?.after) && (
-                      <Suspense fallback={null}>
-                        <CheckpointReview
-                          ref={setCheckpointReview}
-                          appSupported={checkpointAppSupported}
-                          teamSupported={engineeringTeamSupported}
-                          pythonSupported={checkpointPythonSupported}
-                          diagnosisSupported={checkpointDiagnosisSupported}
-                          auditSupported={checkpointAuditSupported}
-                          computers={runtimeRef.current.overviews}
-                          key={JSON.stringify([activeId, task.id])}
+                <>
+                  <Conversation
+                    setup={setup}
+                    startModes={startModes}
+                    showFailure={!preparation?.failed}
+                  >
+                    {task.watchCounts?.pipelines ? (
+                      <View style={{ paddingHorizontal: 16 }}>
+                        <TaskPipelineProgress
+                          key={task.id}
                           taskId={task.id}
-                          connection={connection}
-                          artifacts={artifactsEnabled}
-                          onSelect={(id) => navigate('tasks', id, activeId ?? undefined)}
-                        />
-                      </Suspense>
-                    )}
-                  {chatVisible && focused && !task.replica && taskEvidenceSupported && (
-                    <TaskEvidence
-                      ref={setEvidenceAction}
-                      key={task.id}
-                      taskId={task.id}
-                      version={JSON.stringify([task.status, latestTurn?.id, task.proofSummary])}
-                    />
-                  )}
-                  {!task.sideThread &&
-                    taskHasParentLink(task) &&
-                    (subthreadPromotionSupported ||
-                      (threadParentLinkingSupported && Boolean(task.groupedParent))) && (
-                      <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
-                        <MobileSubthreadLinkBanner
-                          parentTitle={
-                            groupedParentTitle ??
-                            removableThreadParent(task)?.parentTaskId ??
-                            task.groupedParent?.threadId
-                          }
-                          label={task.groupedParent?.label}
-                          actionLabel={uiText('Promote to thread')}
-                          disabled={
-                            !connected ||
-                            (task.status === 'running' && Boolean(task.delegation)) ||
-                            (!subthreadPromotionSupported && !task.groupedParent)
-                          }
-                          borderColor={colors.border}
-                          textColor={colors.muted}
-                          accentColor={colors.accent}
-                          onUnlink={() => {
-                            if (!connected) return
-                            if (subthreadPromotionSupported) {
-                              void Effect.runPromise(
-                                callEffect(
-                                  '/api/tasks/promote-subthread',
-                                  { taskIds: [task.id] },
-                                  promoteSubthreadResultSchema,
-                                ),
-                              ).catch(() => {})
-                            } else if (task.groupedParent) {
-                              void Effect.runPromise(
-                                callEffect(
-                                  '/api/tasks/group-parent/unlink',
-                                  { taskIds: [task.id] },
-                                  Schema.Unknown,
-                                ),
-                              ).catch(() => {})
-                            }
-                          }}
+                          active={pane === 'chat' && focused}
                         />
                       </View>
-                    )}
-                  <TaskQuestions taskId={task.id} questionId={questionId} />
-                  {focused && pane === 'chat' && <TaskSecureInputs taskId={task.id} />}
-                  {(budget.tokenExceeded || budget.timeExceeded) && (
-                    <Text
-                      accessibilityRole="alert"
-                      style={[styles.muted, { color: colors.warning, paddingHorizontal: 16 }]}
-                    >
-                      <InterfaceText
-                        values={{
-                          value0: budget.tokens ?? uiText('unknown'),
-                          value1: Math.round(budget.minutes),
+                    ) : linkedAgentSubthread && linkedAgentSubthread.watchCounts?.pipelines ? (
+                      <View style={{ paddingHorizontal: 16 }}>
+                        <TaskPipelineProgress
+                          key={linkedAgentSubthread.id}
+                          taskId={linkedAgentSubthread.id}
+                          active={pane === 'chat' && focused}
+                        />
+                      </View>
+                    ) : null}
+                    {preparation ? (
+                      <PreparationProgress
+                        preparation={preparation}
+                        onRetry={
+                          connected
+                            ? () =>
+                                retry.act(() =>
+                                  callEffect('/api/tasks/run', { id: task.id }, responses.ok),
+                                )
+                            : undefined
+                        }
+                        retrying={retry.busy || !!task.activeRunId}
+                        retryError={retry.error}
+                      />
+                    ) : startupLabel && !hasRunningTurnHeader ? (
+                      <View
+                        accessibilityRole="text"
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 10,
+                          paddingHorizontal: 16,
+                          paddingVertical: 8,
                         }}
                       >
-                        {
-                          'Task budget reached · {value0} tokens · {value1} agent minutes. The agent can continue.'
+                        <ActivityIndicator size="small" color={colors.muted} />
+                        <Text style={[styles.muted, { flex: 1 }]}>
+                          <InterfaceText>{startupLabel}</InterfaceText>
+                        </Text>
+                      </View>
+                    ) : null}
+                    {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
+                      <QuotaResumeNotice task={task} />
+                    )}
+                    <SpendPauseNotice task={task} />
+                    {chatVisible && focused && !task.replica && (
+                      <DelegationRelationBar
+                        task={task}
+                        onOpenParent={(parentId) =>
+                          navigate('tasks', parentId, activeId ?? undefined)
                         }
-                      </InterfaceText>
-                    </Text>
-                  )}
-                  {task.restartRecovery &&
-                    task.status !== 'running' &&
-                    !task.archived &&
-                    !hasActiveRun && (
-                      <View style={{ paddingHorizontal: 16, gap: 8 }}>
-                        <Action
-                          label={
-                            task.runPhase === 'finalizing'
-                              ? uiText('Retry saving changes')
-                              : uiText('Resume task')
+                      />
+                    )}
+                    {chatVisible &&
+                      focused &&
+                      !task.replica &&
+                      task.raceId &&
+                      modelRaceComparisonSupported && <RaceComparison raceId={task.raceId} />}
+                    {chatVisible &&
+                      focused &&
+                      !task.replica &&
+                      !task.bot &&
+                      !task.linkedCheckouts?.length &&
+                      checkpointReviewSupported &&
+                      connection &&
+                      task.turns?.some((t) => t.checkpoint?.after) && (
+                        <Suspense fallback={null}>
+                          <CheckpointReview
+                            ref={setCheckpointReview}
+                            appSupported={checkpointAppSupported}
+                            teamSupported={engineeringTeamSupported}
+                            pythonSupported={checkpointPythonSupported}
+                            diagnosisSupported={checkpointDiagnosisSupported}
+                            auditSupported={checkpointAuditSupported}
+                            computers={runtimeRef.current.overviews}
+                            key={JSON.stringify([activeId, task.id])}
+                            taskId={task.id}
+                            connection={connection}
+                            artifacts={artifactsEnabled}
+                            onSelect={(id) => navigate('tasks', id, activeId ?? undefined)}
+                          />
+                        </Suspense>
+                      )}
+                    {chatVisible && focused && !task.replica && taskEvidenceSupported && (
+                      <TaskEvidence
+                        ref={setEvidenceAction}
+                        key={task.id}
+                        taskId={task.id}
+                        version={JSON.stringify([task.status, latestTurn?.id, task.proofSummary])}
+                      />
+                    )}
+                    {!task.sideThread &&
+                      task.delegation?.role !== 'agent-thread' &&
+                      taskHasParentLink(task) &&
+                      (subthreadPromotionSupported ||
+                        (threadParentLinkingSupported && Boolean(task.groupedParent))) && (
+                        <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
+                          <MobileSubthreadLinkBanner
+                            parentTitle={
+                              groupedParentTitle ??
+                              removableThreadParent(task)?.parentTaskId ??
+                              task.groupedParent?.threadId
+                            }
+                            label={task.groupedParent?.label}
+                            actionLabel={uiText('Promote to thread')}
+                            disabled={
+                              !connected ||
+                              (task.status === 'running' && Boolean(task.delegation)) ||
+                              (!subthreadPromotionSupported && !task.groupedParent)
+                            }
+                            borderColor={colors.border}
+                            textColor={colors.muted}
+                            accentColor={colors.accent}
+                            onUnlink={() => {
+                              if (!connected) return
+                              if (subthreadPromotionSupported) {
+                                void Effect.runPromise(
+                                  callEffect(
+                                    '/api/tasks/promote-subthread',
+                                    { taskIds: [task.id] },
+                                    promoteSubthreadResultSchema,
+                                  ),
+                                ).catch(() => {})
+                              } else if (task.groupedParent) {
+                                void Effect.runPromise(
+                                  callEffect(
+                                    '/api/tasks/group-parent/unlink',
+                                    { taskIds: [task.id] },
+                                    Schema.Unknown,
+                                  ),
+                                ).catch(() => {})
+                              }
+                            }}
+                          />
+                        </View>
+                      )}
+                    <TaskQuestions taskId={task.id} questionId={questionId} />
+                    {focused && pane === 'chat' && !workSheetOpen && (
+                      <TaskSecureInputs taskId={task.id} />
+                    )}
+                    {(budget.tokenExceeded || budget.timeExceeded) && (
+                      <Text
+                        accessibilityRole="alert"
+                        style={[styles.muted, { color: colors.warning, paddingHorizontal: 16 }]}
+                      >
+                        <InterfaceText
+                          values={{
+                            value0: budget.tokens ?? uiText('unknown'),
+                            value1: Math.round(budget.minutes),
+                          }}
+                        >
+                          {
+                            'Task budget reached · {value0} tokens · {value1} agent minutes. The agent can continue.'
                           }
+                        </InterfaceText>
+                      </Text>
+                    )}
+                    {task.restartRecovery &&
+                      task.status !== 'running' &&
+                      !task.archived &&
+                      !hasActiveRun && (
+                        <View style={{ paddingHorizontal: 16, gap: 8 }}>
+                          <Action
+                            label={
+                              task.runPhase === 'finalizing'
+                                ? uiText('Retry saving changes')
+                                : uiText('Resume task')
+                            }
+                            disabled={!connected || resume.busy}
+                            onPress={() =>
+                              resume.act(() =>
+                                callEffect(
+                                  '/api/tasks/run',
+                                  {
+                                    id: task.id,
+                                    ...(task.runPhase === 'finalizing' ? { saveOnly: true } : {}),
+                                  },
+                                  responses.ok,
+                                ),
+                              )
+                            }
+                          />
+                          {!!resume.error && (
+                            <Text accessibilityRole="alert" style={styles.error}>
+                              {resume.error}
+                            </Text>
+                          )}
+                        </View>
+                      )}
+                    {task.status === 'cancelled' && !task.archived && !task.restartRecovery && (
+                      <View style={{ paddingHorizontal: 16, gap: 8 }}>
+                        <Text style={styles.muted}>
+                          <InterfaceText
+                            values={{
+                              value0: task.queue?.length
+                                ? uiText('{value0} queued messages ready', {
+                                    value0: task.queue.length,
+                                  })
+                                : uiText('continue with a follow-up'),
+                            }}
+                          >
+                            {'Stopped · {value0}'}
+                          </InterfaceText>
+                        </Text>
+                        <Action
+                          label={uiText('Continue')}
                           disabled={!connected || resume.busy}
                           onPress={() =>
                             resume.act(() =>
-                              callEffect(
-                                '/api/tasks/run',
-                                {
-                                  id: task.id,
-                                  ...(task.runPhase === 'finalizing' ? { saveOnly: true } : {}),
-                                },
-                                responses.ok,
-                              ),
+                              Effect.gen(function* () {
+                                if (!task.queue?.length)
+                                  yield* callEffect(
+                                    '/api/tasks/message',
+                                    {
+                                      id: task.id,
+                                      messageId: randomUUID(),
+                                      text: 'Continue from where you stopped.',
+                                      attachmentIds: [],
+                                    },
+                                    responses.ok,
+                                  )
+                                yield* callEffect(
+                                  '/api/tasks/queue',
+                                  { id: task.id, action: 'resume' },
+                                  responses.ok,
+                                )
+                              }),
                             )
                           }
                         />
@@ -2168,69 +2206,43 @@ function TaskDetailContent({
                         )}
                       </View>
                     )}
-                  {task.status === 'cancelled' && !task.archived && !task.restartRecovery && (
-                    <View style={{ paddingHorizontal: 16, gap: 8 }}>
-                      <Text style={styles.muted}>
-                        <InterfaceText
-                          values={{
-                            value0: task.queue?.length
-                              ? uiText('{value0} queued messages ready', {
-                                  value0: task.queue.length,
-                                })
-                              : uiText('continue with a follow-up'),
-                          }}
-                        >
-                          {'Stopped · {value0}'}
-                        </InterfaceText>
-                      </Text>
-                      <Action
-                        label={uiText('Continue')}
-                        disabled={!connected || resume.busy}
-                        onPress={() =>
-                          resume.act(() =>
-                            Effect.gen(function* () {
-                              if (!task.queue?.length)
-                                yield* callEffect(
-                                  '/api/tasks/message',
-                                  {
-                                    id: task.id,
-                                    messageId: randomUUID(),
-                                    text: 'Continue from where you stopped.',
-                                    attachmentIds: [],
-                                  },
-                                  responses.ok,
-                                )
-                              yield* callEffect(
-                                '/api/tasks/queue',
-                                { id: task.id, action: 'resume' },
-                                responses.ok,
-                              )
-                            }),
-                          )
-                        }
-                      />
-                      {!!resume.error && (
-                        <Text accessibilityRole="alert" style={styles.error}>
-                          {resume.error}
-                        </Text>
-                      )}
-                    </View>
+                    <PlanApproval task={task} linkedAgentSubthread={linkedAgentSubthread} />
+                    <CodeReviewCard
+                      task={task}
+                      linkedAgentSubthread={linkedAgentSubthread}
+                      onOpen={(finding) => {
+                        setCheckpoint('')
+                        setCheckpointPath(finding?.path ?? '')
+                        setReviewLine(finding?.line)
+                        setReviewTab(finding ? 'diff' : 'findings')
+                        setPane('diff')
+                      }}
+                    />
+                    <ReviewFindings
+                      task={task}
+                      linkedAgentSubthread={linkedAgentSubthread}
+                      onOpen={() => setPane('diff')}
+                    />
+                    <ReviewComments task={task} linkedAgentSubthread={linkedAgentSubthread} />
+                    {!startup?.temporary && <InlineThreadSuggestions />}
+                  </Conversation>
+                  {showWorkPill && (
+                    <MobileWorkPill
+                      task={task}
+                      agentSubthread={linkedAgentSubthread}
+                      routingEnabled={agentSubthreadRoutingEnabled}
+                      connected={connected}
+                      activeSubagents={activeSubagentCount}
+                      needsApproval={familyNeedsApproval || (inputSummary?.approvals ?? 0) > 0}
+                      needsInput={
+                        familyNeedsInput ||
+                        (inputSummary?.questions ?? 0) > 0 ||
+                        (inputSummary?.otherInputs ?? 0) > 0
+                      }
+                      onPress={() => setWorkSheetOpen(true)}
+                    />
                   )}
-                  <PlanApproval task={task} />
-                  <CodeReviewCard
-                    task={task}
-                    onOpen={(finding) => {
-                      setCheckpoint('')
-                      setCheckpointPath(finding?.path ?? '')
-                      setReviewLine(finding?.line)
-                      setReviewTab(finding ? 'diff' : 'findings')
-                      setPane('diff')
-                    }}
-                  />
-                  <ReviewFindings task={task} onOpen={() => setPane('diff')} />
-                  <ReviewComments task={task} />
-                  {!startup?.temporary && <InlineThreadSuggestions />}
-                </Conversation>
+                </>
               )}
               key={task.id}
               task={task}
@@ -2367,6 +2379,39 @@ function TaskDetailContent({
               />
             )}
           </View>
+          {workSheetOpen && (
+            <MobileWorkSheet
+              task={task}
+              agentSubthread={linkedAgentSubthread}
+              connected={connected}
+              callEffect={callEffect}
+              activeSubagents={activeSubagentCount}
+              needsApproval={familyNeedsApproval || (inputSummary?.approvals ?? 0) > 0}
+              needsInput={
+                familyNeedsInput ||
+                (inputSummary?.questions ?? 0) > 0 ||
+                (inputSummary?.otherInputs ?? 0) > 0
+              }
+              decisionContent={
+                familyNeedsApproval ||
+                familyNeedsInput ||
+                (inputSummary?.approvals ?? 0) > 0 ||
+                (inputSummary?.questions ?? 0) > 0 ||
+                (inputSummary?.otherInputs ?? 0) > 0 ? (
+                  <>
+                    <TaskApprovals taskId={task.id} />
+                    <TaskQuestions taskId={task.id} questionId={questionId} />
+                    <TaskSecureInputs taskId={task.id} />
+                  </>
+                ) : undefined
+              }
+              onOpenSubagent={(threadId) => {
+                setWorkSheetOpen(false)
+                navigate('tasks', threadId, activeId ?? undefined)
+              }}
+              onClose={() => setWorkSheetOpen(false)}
+            />
+          )}
         </ConversationProvider>
       </View>
       {transferring && repository && !task.bot && (

@@ -5,6 +5,7 @@ import {
   formatWorkerStatusLabel,
   isAgentChannelMessage,
   parseMidTurnHandoff,
+  projectLinkedAgentRuns,
   projectUserThread,
   shouldUseMidTurnFork,
   taskHasBackgroundCoordinators,
@@ -430,7 +431,7 @@ describe('deriveAgentSubthreadBarState and formatWorkerStatusLabel', () => {
     })
     expect(routing.visible).toBe(true)
     expect(routing.phase).toBe('routing')
-    expect(routing.headline).toBe('Routing to Agent subthread')
+    expect(routing.headline).toBe('Starting work…')
     expect(routing.detail).toBe('Preparing checkout')
 
     const working = deriveAgentSubthreadBarState({
@@ -448,7 +449,8 @@ describe('deriveAgentSubthreadBarState and formatWorkerStatusLabel', () => {
       fileCount: 1,
     })
     expect(working.phase).toBe('working')
-    expect(working.detail).toBe('Editing routes.ts · 2 subagents')
+    expect(working.headline).toBe('Working')
+    expect(working.detail).toBe('Editing routes.ts · 2 helpers')
 
     const blocked = deriveAgentSubthreadBarState({
       routingEnabled: true,
@@ -464,7 +466,7 @@ describe('deriveAgentSubthreadBarState and formatWorkerStatusLabel', () => {
       needsApproval: true,
     })
     expect(blocked.phase).toBe('needs-approval')
-    expect(blocked.headline).toBe('Agent subthread needs approval')
+    expect(blocked.headline).toBe('Approval needed')
 
     const standby = deriveAgentSubthreadBarState({
       routingEnabled: true,
@@ -472,9 +474,9 @@ describe('deriveAgentSubthreadBarState and formatWorkerStatusLabel', () => {
       activeSubagents: 0,
       fileCount: 0,
     })
-    expect(standby.visible).toBe(true)
+    expect(standby.visible).toBe(false)
     expect(standby.phase).toBe('standby')
-    expect(standby.headline).toBe('Auto-routing to Agent subthread')
+    expect(standby.headline).toBe('')
 
     // Ineligible threads (replica, example, code-review, archived) must NOT advertise standby routing.
     for (const ineligible of [
@@ -500,5 +502,140 @@ describe('deriveAgentSubthreadBarState and formatWorkerStatusLabel', () => {
       })
       expect(state.visible).toBe(false)
     }
+  })
+
+  it('correlates linked agent runs and deduplicates prompts and settled final replies', () => {
+    const runs = projectLinkedAgentRuns(
+      {
+        messages: [
+          {
+            id: 'u1',
+            role: 'user',
+            text: 'Fix focus bug',
+            routedAgentMessageId: 'routed:u1',
+            createdAt: '2026-12-22T10:00:00Z',
+          },
+          {
+            id: 'agent-reply:t1',
+            role: 'assistant',
+            text: 'Fixed the focus bug.',
+            turnId: 't1',
+            routedAgentMessageId: 'a1-final',
+            createdAt: '2026-12-22T10:01:00Z',
+          },
+        ],
+        turns: [],
+      },
+      {
+        id: 'agent-1',
+        status: 'review',
+        turns: [
+          {
+            id: 't1',
+            assistantId: 'a1-final',
+            agentId: 'codex',
+            provider: 'codex',
+            model: 'gpt-6.3-astra',
+            startedAt: '2026-12-22T10:00:00Z',
+            finishedAt: '2026-12-22T10:01:00Z',
+            status: 'completed',
+          },
+        ],
+        messages: [
+          { id: 'routed:u1', turnId: 't1', role: 'user', text: 'Fix focus bug' },
+          { id: 'a1-mid', turnId: 't1', role: 'assistant', text: 'Checking focus-guard.ts…' },
+          { id: 'a1-final', turnId: 't1', role: 'assistant', text: 'Fixed the focus bug.' },
+        ],
+      },
+    )
+    expect(runs).toHaveLength(1)
+    expect(runs[0]?.mainUserMessageId).toBe('u1')
+    expect(runs[0]?.mainAssistantMessageId).toBe('agent-reply:t1')
+    expect(runs[0]?.engineMessages.map((m) => m.id)).toEqual(['a1-mid'])
+  })
+
+  it('correlates routed user messages without turnId and preserves older settled runs from mainTask.turns', () => {
+    const runs = projectLinkedAgentRuns(
+      {
+        messages: [
+          {
+            id: 'u1',
+            role: 'user',
+            text: 'First task',
+            routedAgentMessageId: 'routed:u1',
+            createdAt: '2026-12-22T10:00:00Z',
+          },
+          {
+            id: 'agent-reply:t1',
+            role: 'assistant',
+            text: 'First done.',
+            turnId: 't1',
+            routedAgentThreadId: 'agent-1',
+            routedAgentMessageId: 'a1',
+            createdAt: '2026-12-22T10:01:00Z',
+          },
+          {
+            id: 'u2',
+            role: 'user',
+            text: 'Second task',
+            routedAgentMessageId: 'routed:u2',
+            createdAt: '2026-12-22T10:05:00Z',
+          },
+          {
+            id: 'agent-reply:t2',
+            role: 'assistant',
+            text: 'Second done.',
+            turnId: 't2',
+            routedAgentThreadId: 'agent-1',
+            routedAgentMessageId: 'a2-final',
+            createdAt: '2026-12-22T10:06:00Z',
+          },
+        ],
+        turns: [
+          {
+            id: 't1',
+            assistantId: 'agent-reply:t1',
+            agentId: 'codex',
+            provider: 'codex',
+            model: 'gpt-6.3-astra',
+            startedAt: '2026-12-22T10:00:00Z',
+            finishedAt: '2026-12-22T10:01:00Z',
+            status: 'completed',
+          },
+        ],
+      },
+      {
+        id: 'agent-1',
+        status: 'review',
+        // Simulate an unhydrated/summary child carrying only its latest turn and messages without turnId.
+        turns: [
+          {
+            id: 't2',
+            assistantId: 'a2-final',
+            agentId: 'codex',
+            provider: 'codex',
+            model: 'gpt-6.3-astra',
+            startedAt: '2026-12-22T10:05:00Z',
+            finishedAt: '2026-12-22T10:06:00Z',
+            status: 'completed',
+          },
+        ],
+        messages: [
+          { id: 'routed:u2', role: 'user', text: 'Second task' },
+          { id: 'a2-step', role: 'assistant', text: 'Inspecting files…' },
+          { id: 'a2-final', role: 'assistant', text: 'Second done.' },
+        ],
+      },
+    )
+    expect(runs).toHaveLength(2)
+    expect(runs[0]?.id).toBe('t1')
+    expect(runs[0]?.index).toBe(1)
+    expect(runs[0]?.total).toBe(2)
+    expect(runs[0]?.mainAssistantMessageId).toBe('agent-reply:t1')
+    expect(runs[1]?.id).toBe('t2')
+    expect(runs[1]?.index).toBe(2)
+    expect(runs[1]?.mainUserMessageId).toBe('u2')
+    expect(runs[1]?.mainAssistantMessageId).toBe('agent-reply:t2')
+    expect(runs[1]?.engineMessages.map((m) => m.id)).toEqual(['a2-step'])
   })
 })

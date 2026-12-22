@@ -4596,6 +4596,7 @@ export class Tasks {
     mentionRuntimeId?: string,
     draft?: MessageDraft,
     asyncCoordinator = false,
+    intent?: 'coordinate' | 'steer' | 'queue',
   ): Effect.Effect<
     {
       ok: true
@@ -4651,8 +4652,10 @@ export class Tasks {
         const shouldCoordinateMidTurn =
           childRunning &&
           !sandboxed &&
+          intent !== 'queue' &&
+          intent !== 'steer' &&
           !queueOnly &&
-          !preserveQueuePause &&
+          (intent === 'coordinate' || !preserveQueuePause) &&
           !sendNow &&
           !plan &&
           !review &&
@@ -4814,6 +4817,7 @@ export class Tasks {
     runId?: string,
     mentionRuntimeId?: string,
     draft?: MessageDraft,
+    sourceAssistantMessageId?: string,
   ) {
     return Effect.tryPromise({
       try: async () => {
@@ -4852,6 +4856,24 @@ export class Tasks {
         this.store.updateTaskHistory(
           id,
           (task) => {
+            if (
+              sourceAssistantMessageId &&
+              task.messages.some((m) => m.id === sourceAssistantMessageId)
+            ) {
+              return {
+                ...task,
+                updatedAt: now,
+                messages: task.messages.map((m) =>
+                  m.id === sourceAssistantMessageId
+                    ? {
+                        ...m,
+                        forkedDelivery: actualDelivery,
+                        forkedSteered: actualDelivery === 'steered',
+                      }
+                    : m,
+                ),
+              }
+            }
             if (task.messages.some((m) => m.id === messageId)) return task
             return {
               ...task,
@@ -5659,10 +5681,10 @@ export class Tasks {
         const now = new Date().toISOString()
         const recombinedText = turnFailed
           ? turnAssistantText
-            ? `${turnAssistantText}\n\nAgent subthread failed: ${child.error ?? 'Unknown error'}`
-            : `Agent subthread failed: ${child.error ?? 'Unknown error'}`
+            ? `${turnAssistantText}\n\nRun failed: ${child.error ?? 'Unknown error'}`
+            : `Run failed: ${child.error ?? 'Unknown error'}`
           : turnCancelled
-            ? turnAssistantText || 'Agent subthread was stopped.'
+            ? turnAssistantText || 'Work was stopped.'
             : turnAssistantText
         const rawChildUserId =
           (latestTurn

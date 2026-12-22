@@ -1026,6 +1026,7 @@ export function runtimeSnapshot(
       userAgentThreadsSupported: true,
       agentSubthreadHierarchySupported: true,
       agentSubthreadRoutingEnabled: preferences.enableAgentSubthreadRouting,
+      mainThreadIntentSupported: true,
       iosDeployConfigSupported: true,
       ...(agentWidgets.length ? { agentWidgets } : {}),
       ...(mdxSignals.length ? { mdxSignals } : {}),

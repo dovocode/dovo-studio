@@ -46,11 +46,15 @@ function pullAttentionRank(status: NonNullable<Task['pullStatus']>): number {
  * running subagents, active background commands (with live 12-line output tail), and watched PRs. */
 export function ActiveSubagentsStrip({
   task,
+  linkedTask,
+  suppressLiveWork = false,
   onOpenAgents,
   onOpenTerminal,
   onOpenPull,
 }: {
   task: Task
+  linkedTask?: Pick<Task, 'id' | 'pullStatus' | 'pullStatuses'>
+  suppressLiveWork?: boolean
   onOpenAgents?: () => void
   onOpenTerminal?: (terminalId: string) => void
   onOpenPull?: (url: string) => void
@@ -59,7 +63,9 @@ export function ActiveSubagentsStrip({
     useSelectedWorkspace(selectActiveSubagentsWorkspace)
   const active = useMemo(() => {
     if (!connected) return []
-    const list = indexTaskSubagents(tasks)(task, true)
+    const list = indexTaskSubagents(tasks)(task, true).filter(
+      (entry) => !linkedTask || entry.taskId !== linkedTask.id,
+    )
     const waitingChildIds = new Set(
       questions
         .map((q) => q.taskId)
@@ -70,24 +76,32 @@ export function ActiveSubagentsStrip({
       const bWaiting = waitingChildIds.has(b.taskId ?? b.id) ? 0 : 1
       return aWaiting - bWaiting
     })
-  }, [connected, tasks, task, questions])
+  }, [connected, tasks, task, linkedTask, questions])
   const activeTerminals = useMemo(
     () =>
       connected
-        ? terminals.filter((term) => term.taskId === task.id && !term.exited)
+        ? terminals.filter(
+            (term) =>
+              !term.exited &&
+              (term.taskId === task.id || (linkedTask ? term.taskId === linkedTask.id : false)),
+          )
         : EMPTY_TERMINALS,
-    [connected, terminals, task.id],
+    [connected, terminals, task.id, linkedTask],
   )
   const watchedPulls = useMemo(() => {
     const entries = task.pullStatuses?.length
       ? task.pullStatuses
       : task.pullStatus
         ? [task.pullStatus]
-        : []
+        : linkedTask?.pullStatuses?.length
+          ? linkedTask.pullStatuses
+          : linkedTask?.pullStatus
+            ? [linkedTask.pullStatus]
+            : []
     return [...entries]
       .filter((entry) => entry.state === 'open')
       .sort((a, b) => pullAttentionRank(a) - pullAttentionRank(b))
-  }, [task.pullStatuses, task.pullStatus])
+  }, [task.pullStatuses, task.pullStatus, linkedTask?.pullStatuses, linkedTask?.pullStatus])
 
   const [now, setNow] = useState(Date.now)
   const [expanded, setExpanded] = useState(false)
@@ -132,8 +146,8 @@ export function ActiveSubagentsStrip({
     }
   }, [expanded, connected, terminalScreenSupported, activeTerminals, request])
 
-  const hasSubagents = active.length > 0
-  const hasCommands = activeTerminals.length > 0
+  const hasSubagents = !suppressLiveWork && active.length > 0
+  const hasCommands = !suppressLiveWork && activeTerminals.length > 0
   const hasAttentionPulls = watchedPulls.some(
     (entry) => entry.checks === 'failed' || entry.checks === 'pending',
   )

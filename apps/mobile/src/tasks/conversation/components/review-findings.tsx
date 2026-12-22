@@ -24,14 +24,26 @@ import { Surface } from '../../../ui/layout/surface'
 import { designTokens } from '@dovo/design'
 
 /** The agent's own review as a list; fix one finding or all of them. */
-export function ReviewFindings({ task, onOpen }: { task: Task; onOpen: () => void }) {
+export function ReviewFindings({
+  task,
+  linkedAgentSubthread,
+  onOpen,
+}: {
+  task: Task
+  linkedAgentSubthread?: Task
+  onOpen: () => void
+}) {
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
 
   const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectReviewFindingsRuntime)
   const { act, busy, error } = useAction()
-  const findings = reviewFindings(task)
+  const primaryFindings = reviewFindings(task)
+  const findings =
+    primaryFindings.length > 0 || !linkedAgentSubthread
+      ? primaryFindings
+      : reviewFindings(linkedAgentSubthread)
   if (!findings.length) return null
   const fix = (items: readonly ReviewFinding[]) =>
     act(() =>

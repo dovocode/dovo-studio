@@ -7,15 +7,23 @@ import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 export function CodeReviewCard({
   task,
+  linkedAgentSubthread,
   onOpen,
 }: {
   task: Task
+  linkedAgentSubthread?: Task
   onOpen: (finding?: CodeFinding) => void
 }) {
   const uiText = useInterfaceText()
 
-  const { report, error } = useTaskReview(task.id, task.status, !task.example),
-    { styles } = useTheme()
+  const primary = useTaskReview(task.id, task.status, !task.example)
+  const linked = useTaskReview(
+    linkedAgentSubthread?.id ?? '',
+    linkedAgentSubthread?.status ?? 'draft',
+    !task.example && Boolean(linkedAgentSubthread) && !primary.report?.reviews[0],
+  )
+  const { report, error } = primary.report?.reviews[0] ? primary : linked
+  const { styles } = useTheme()
   const latest = report?.reviews[0]
   if (!latest) return null
   const findings = latest.findings.filter(

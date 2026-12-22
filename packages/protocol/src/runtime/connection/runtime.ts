@@ -998,6 +998,8 @@ export const snapshotSchema = mutableStruct({
   agentSubthreadHierarchySupported: Schema.optional(Schema.Literal(true)),
   /** Whether automatic Main Thread -> Agent subthread routing is enabled on this runtime. */
   agentSubthreadRoutingEnabled: Schema.optional(Schema.Boolean),
+  /** Explicit mid-run Main Thread message intent (`coordinate` | `steer` | `queue`) independent of queue pause preservation. */
+  mainThreadIntentSupported: Schema.optional(Schema.Literal(true)),
   /** Auto-detect and configure Mac signed iPhone deployment in Device previews settings. */
   iosDeployConfigSupported: Schema.optional(Schema.Literal(true)),
   /** Engine-side bounded console delta ring (`Dovo.consoleDelta`) on desktop browser tabs. */

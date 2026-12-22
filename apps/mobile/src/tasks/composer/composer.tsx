@@ -26,6 +26,7 @@ import {
   serviceTierValue,
   isFastServiceTier,
   modelReasoningLevels,
+  taskInputVisible,
 } from '@dovo/protocol'
 import { permissionPolicyUIIssue } from '../../agents/permission-policy'
 import { FileDropTarget } from './file-drop-target'
@@ -1329,7 +1330,9 @@ export function Composer({
     )
   if (
     snapshot?.questions.some(
-      (question) => question.taskId === task.id && question.prompt.blocking !== false,
+      (question) =>
+        taskInputVisible(snapshot.workspace.tasks, task.id, question) &&
+        question.prompt.blocking !== false,
     )
   )
     return (
@@ -1665,9 +1668,11 @@ export function Composer({
                           ? uiText('Restore this archived thread to continue')
                           : firstMessage
                             ? uiText('Send a message…')
-                            : task.status === 'running'
-                              ? uiText('Add a follow-up…')
-                              : uiText('Ask a follow-up…')
+                            : actions.coordinateFirst
+                              ? uiText('Reply while working…')
+                              : actions.effectiveRunning
+                                ? uiText('Add a follow-up…')
+                                : uiText('Ask a follow-up…')
                   }
                   value={draft.text}
                   revision={draft.revision}

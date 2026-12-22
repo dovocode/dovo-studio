@@ -17,6 +17,7 @@ import {
   DOVO_THREAD_DRAG_MIME,
   canChangeTaskCheckout,
   composerModeToThreadAction,
+  containerSandboxEnabled,
   conversationPageSchema,
   decode,
   draftStashScope,
@@ -25,6 +26,7 @@ import {
   formatDraggedThreadMention,
   resolveComposerSendRaceFallback,
   resolveThreadComposerActions,
+  taskContainerSandbox,
   threadActionToComposerMode,
   threadDragPayloadSchema,
   trimComposerMessage,
@@ -254,7 +256,14 @@ export function Composer({
   task: Task
   linkedAgentSubthread?: Pick<
     Task,
-    'id' | 'title' | 'status' | 'activeRunId' | 'queue' | 'queuePaused' | 'runPhase'
+    | 'id'
+    | 'title'
+    | 'status'
+    | 'activeRunId'
+    | 'queue'
+    | 'queuePaused'
+    | 'runPhase'
+    | 'containerSandbox'
   >
   temporary?: boolean
   startup?: boolean
@@ -902,6 +911,7 @@ export function Composer({
         text: string
         attachmentIds: string[]
         mode: 'queue' | 'steer' | 'stage' | 'direct'
+        intent?: 'coordinate' | 'queue'
         turnSettings?: TurnSettings
         plan?: boolean
         title?: string
@@ -1093,6 +1103,31 @@ export function Composer({
     !editing &&
     primaryAction === 'queue' &&
     (actionPolicy.bucket === 'idle_paused_queue' || actionPolicy.bucket === 'bot_paused')
+  const linkedRunning =
+    Boolean(linkedAgentSubthread) &&
+    linkedAgentSubthread?.status === 'running' &&
+    task.status !== 'running'
+  const isSandboxed =
+    containerSandboxEnabled(taskContainerSandbox(task, snapshot?.defaults, repository)) ||
+    (linkedAgentSubthread
+      ? containerSandboxEnabled(
+          taskContainerSandbox(
+            { ...task, containerSandbox: linkedAgentSubthread.containerSandbox },
+            snapshot?.defaults,
+            repository,
+          ),
+        )
+      : false)
+  const canCoordinateMidRun =
+    linkedRunning &&
+    snapshot?.mainThreadIntentSupported === true &&
+    !isSandboxed &&
+    !task.bot &&
+    !editing &&
+    !turnSettings &&
+    !plan &&
+    attachments.submissionFiles.length === 0
+  const coordinateFirst = canCoordinateMidRun && !steerFirst && !stageFirst && !directFirst
   const backgroundPreview = hasBackgroundAction && altPressed
   const submitShortcut = alternative ? 'Alt+Enter' : 'Enter'
   const stopLock = useRef(false)
@@ -1119,9 +1154,9 @@ export function Composer({
       if (
         readAppPreferences().confirmStop &&
         !(await confirm({
-          title: `Stop “${runTarget.title}”?`,
+          title: linkedRunning ? `Stop work on “${task.title}”?` : `Stop “${runTarget.title}”?`,
           description: 'Queued messages stay paused until you continue or send a follow-up.',
-          confirmLabel: 'Stop thread',
+          confirmLabel: linkedRunning ? 'Stop work' : 'Stop thread',
           destructive: true,
         }))
       )
@@ -1216,6 +1251,7 @@ export function Composer({
   const send = async (
     mode: 'queue' | 'steer' | 'stage' | 'direct' = 'queue',
     background = false,
+    explicitIntent?: 'coordinate' | 'queue',
   ) => {
     if (editing) return saveEdit()
     const cancellation = pendingStop.current
@@ -1315,8 +1351,24 @@ export function Composer({
         volume: soundPrefs.skinAudioVolume ?? 0.5,
       })
     }
+    const plannedIntent: 'coordinate' | 'queue' | undefined =
+      snapshot?.mainThreadIntentSupported === true && linkedRunning && mode !== 'steer'
+        ? (explicitIntent ??
+          (mode === 'stage'
+            ? 'queue'
+            : canCoordinateMidRun &&
+                mode === 'queue' &&
+                !turnSettings &&
+                !plan &&
+                attachmentIds.length === 0 &&
+                text.trim().length > 0 &&
+                !text.trim().startsWith('/')
+              ? 'coordinate'
+              : undefined))
+        : undefined
     if (
       attempt.current?.mode !== mode ||
+      attempt.current?.intent !== plannedIntent ||
       attempt.current?.text !== text ||
       !sameTurnSettings(attempt.current?.turnSettings, turnSettings) ||
       !!attempt.current.plan !== plan ||
@@ -1327,6 +1379,7 @@ export function Composer({
         text,
         attachmentIds,
         mode,
+        ...(plannedIntent ? { intent: plannedIntent } : {}),
         draftRevision: composerDraft.controller.revision,
         // Only guard text already observed in this thread. Newly typed text may
         // still be in the local draft queue when the user presses Send.
@@ -1372,7 +1425,10 @@ export function Composer({
         : undefined
     attempt.current.draftRevision = composerDraft.controller.revision
     const submittedRevision = attempt.current.draftRevision
-    if (mode === 'stage' || (mode === 'queue' && effectiveRunning)) {
+    if (
+      mode === 'stage' ||
+      (mode === 'queue' && effectiveRunning && attempt.current.intent !== 'coordinate')
+    ) {
       setComposingDuringSend({ text, revision: attempt.current.draftRevision })
       setAwaitingQueuedSubmission(attempt.current.id)
       pendingDraftProtections.current.set(attempt.current.id, attempt.current)
@@ -1478,6 +1534,13 @@ export function Composer({
             ? { resumeStoppedChild: attempt.current.resumeStoppedChild }
             : {}),
         }
+        const resolvedIntent =
+          snapshot?.mainThreadIntentSupported === true &&
+          linkedRunning &&
+          encodedRequest.endpoint === '/api/tasks/message'
+            ? (explicitIntent ??
+              (mode === 'stage' || encodedRequest.queueOnly ? 'queue' : attempt.current.intent))
+            : undefined
         const messageFlags =
           encodedRequest.endpoint === '/api/tasks/message'
             ? {
@@ -1486,6 +1549,7 @@ export function Composer({
                 ...(attempt.current.preserveQueuePause || encodedRequest.preserveQueuePause
                   ? { preserveQueuePause: true }
                   : {}),
+                ...(resolvedIntent ? { intent: resolvedIntent } : {}),
               }
             : {}
         const useMidTurnFork = shouldUseMidTurnFork({
@@ -2142,11 +2206,13 @@ export function Composer({
                             ? 'Add to queue (Enter)'
                             : steerFirst
                               ? `Steer agent (${submitShortcut})`
-                              : effectiveRunning
-                                ? `Queue follow-up (${submitShortcut})`
-                                : directFirst
-                                  ? 'Send now (Enter)'
-                                  : 'Send message (Enter)'
+                              : coordinateFirst
+                                ? 'Reply while working (Enter)'
+                                : effectiveRunning
+                                  ? `Queue follow-up (${submitShortcut})`
+                                  : directFirst
+                                    ? 'Send now (Enter)'
+                                    : 'Send message (Enter)'
                   }
                   aria-label={
                     editing
@@ -2159,11 +2225,13 @@ export function Composer({
                             ? 'Add to queue'
                             : steerFirst
                               ? 'Steer agent'
-                              : effectiveRunning
-                                ? 'Queue follow-up'
-                                : connected
-                                  ? 'Send to agent'
-                                  : 'Save message to thread'
+                              : coordinateFirst
+                                ? 'Reply while working'
+                                : effectiveRunning
+                                  ? 'Queue follow-up'
+                                  : connected
+                                    ? 'Send to agent'
+                                    : 'Save message to thread'
                   }
                   disabled={submitDisabled}
                 >
@@ -2171,6 +2239,8 @@ export function Composer({
                     <LoaderCircle className="size-4 animate-spin" />
                   ) : steerFirst ? (
                     <CornerUpRight className="size-4" />
+                  ) : coordinateFirst ? (
+                    <ArrowUp className="size-4" />
                   ) : effectiveRunning || stageFirst ? (
                     <ListPlus className="size-4" />
                   ) : (
@@ -2242,12 +2312,29 @@ export function Composer({
                             ) : (
                               <ListPlus className="size-3.5" />
                             )}
-                            {other === 'steer' ? 'Steer agent' : 'Queue follow-up'}
+                            {other === 'steer'
+                              ? linkedRunning
+                                ? 'Steer current work'
+                                : 'Steer agent'
+                              : 'Queue follow-up'}
                             <span className="ml-auto text-[0.625rem] text-muted-foreground">
                               Alt+Enter
                             </span>
                           </DropdownMenu.Item>
                         )}
+                        {actionPolicy.bucket === 'running' &&
+                          !stopping &&
+                          coordinateFirst &&
+                          other === 'steer' && (
+                            <DropdownMenu.Item
+                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                              disabled={!!policyIssue || !!planIssue || !!task.archived}
+                              onSelect={() => void send('queue', false, 'queue')}
+                            >
+                              <ListPlus className="size-3.5" />
+                              Queue for next turn
+                            </DropdownMenu.Item>
+                          )}
                         {actionPolicy.bucket === 'idle_paused_queue' &&
                           actionPolicy.allowedActions.includes('sendNow') &&
                           !directFirst && (
@@ -2663,7 +2750,9 @@ export function Composer({
                 : effectiveRunning
                   ? steerFirst
                     ? 'Steer the agent while it works…'
-                    : 'Queue a follow-up while the agent works…'
+                    : coordinateFirst
+                      ? 'Reply while working…'
+                      : 'Queue a follow-up while the agent works…'
                   : firstMessage
                     ? startup
                       ? 'Ask anything, build or fix...'

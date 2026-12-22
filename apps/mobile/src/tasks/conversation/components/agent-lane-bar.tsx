@@ -1,138 +1,112 @@
-import { useEffect, useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Pressable, View } from 'react-native'
 import {
   agentThreadPageSchema,
+  checkpointFileCount,
   deriveAgentSubthreadBarState,
   formatWorkerStatusLabel,
   nativeAgentWorking,
+  projectLinkedAgentRuns,
   responses,
   type AgentThreadEvent,
+  type LinkedAgentRun,
   type Task,
-  type ThreadLane,
 } from '@dovo/protocol'
 import { Effect } from 'effect'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 import { triggerSelectionHaptic } from '../../../ui/haptics'
+import { Sheet } from '../../../ui/layout/sheet'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 
-function formatEventSummary(event: AgentThreadEvent): { label: string; body: string } {
+function formatEventSummary(
+  event: AgentThreadEvent,
+  uiText: ReturnType<typeof useInterfaceText>,
+): { label: string; body: string } {
   switch (event.kind) {
     case 'child-result':
       return {
-        label: `Subagent · ${event.childTitle} (${event.status})`,
+        label: uiText('{value0} · {value1}', {
+          value0: event.childTitle,
+          value1: uiText(formatWorkerStatusLabel(event.status)),
+        }),
         body: event.text,
       }
     case 'child-question':
       return {
-        label: `Subagent question · ${event.childTitle}`,
+        label: uiText('Helper question · {value0}', { value0: event.childTitle }),
         body: event.text,
       }
     case 'watch-update':
       return {
-        label: `Watched thread · ${event.title}`,
+        label: uiText('Watched thread · {value0}', { value0: event.title }),
         body: event.text,
       }
     case 'mid-turn-fork':
       return {
         label:
           event.delivery === 'queued'
-            ? 'Queued for next Agent turn'
+            ? uiText('Queued next')
             : event.steered
-              ? 'Passed to Agent'
-              : 'Mid-turn reply',
+              ? uiText('Applied to current work')
+              : uiText('Work kept running'),
         body:
           event.directive ??
           (event.delivery === 'queued'
-            ? 'Queued update for the next Agent turn.'
+            ? uiText('Queued for the next turn.')
             : event.steered
-              ? 'Forwarded mid-turn update to the running Agent.'
-              : 'Answered while the Agent turn continued; context synced to the next turn.'),
+              ? uiText('Applied to the current work.')
+              : uiText('Replied while work kept running.')),
       }
     case 'agent-routed':
       return {
         label:
           event.delivery === 'started'
-            ? 'Routed to Agent subthread'
+            ? uiText('Started work')
             : event.delivery === 'steered'
-              ? 'Steered Agent subthread'
+              ? uiText('Applied to current work')
               : event.delivery === 'queued'
-                ? 'Queued on Agent subthread'
+                ? uiText('Queued next')
                 : event.delivery === 'answered'
-                  ? 'Answered on Main Thread'
+                  ? uiText('Replied while working')
                   : event.delivery === 'failed'
-                    ? 'Agent subthread failed'
-                    : 'Recombined reply',
-        body: event.summary || 'Updated Main Thread from Agent subthread.',
+                    ? uiText('Run failed')
+                    : uiText('Completed'),
+        body: event.summary || '',
       }
     case 'assistant-message':
       return {
-        label: event.trigger === 'subagent' ? 'Agent wakeup' : 'Agent turn',
-        body: 'Published settled reply to Main thread.',
+        label: event.trigger === 'subagent' ? uiText('Helper wakeup') : uiText('Work step'),
+        body: '',
       }
   }
 }
 
-export function AgentLaneBar({
+/**
+ * Single thumb-zone pill rendered right above the mobile composer whenever linked work is active,
+ * waiting on a decision, or has settled provenance to inspect.
+ */
+export function MobileWorkPill({
   task,
   agentSubthread,
   routingEnabled = false,
-  lane,
   connected,
-  callEffect,
   activeSubagents,
   needsApproval,
   needsInput,
-  onToggleLane,
-  onOpenAgentThread,
+  onPress,
 }: {
   task: Task
   agentSubthread?: Task
   routingEnabled?: boolean
-  lane: ThreadLane
   connected: boolean
-  callEffect: <A, I = A>(
-    path: string,
-    input: unknown,
-    schema: import('effect').Schema.Codec<A, I>,
-  ) => Effect.Effect<A, unknown>
   activeSubagents: number
   needsApproval?: boolean
   needsInput?: boolean
-  onToggleLane: (next: ThreadLane) => void
-  onOpenAgentThread?: (threadId: string) => void
+  onPress: () => void
 }) {
   const { colors, styles } = useTheme()
   const uiText = useInterfaceText()
-  const [events, setEvents] = useState<readonly AgentThreadEvent[]>([])
-  const [expanded, setExpanded] = useState(false)
-  const [showAllEvents, setShowAllEvents] = useState(false)
-  const [expandedEventIds, setExpandedEventIds] = useState<ReadonlySet<string>>(() => new Set())
-  const [stopping, setStopping] = useState(false)
-  const [stopError, setStopError] = useState<string | null>(null)
-
-  useEffect(() => {
-    setEvents([])
-    setExpanded(false)
-    setShowAllEvents(false)
-    setExpandedEventIds(new Set())
-    setStopError(null)
-  }, [task.id])
-
-  useEffect(() => {
-    if (lane !== 'agent' || !connected) return
-    let live = true
-    void Effect.runPromise(
-      callEffect('/api/tasks/agent-thread', { id: task.id, limit: 40 }, agentThreadPageSchema),
-    )
-      .then((page) => {
-        if (live) setEvents(page.events)
-      })
-      .catch(() => {})
-    return () => {
-      live = false
-    }
-  }, [lane, connected, callEffect, task.id, task.agentThreadRevision, task.agentThreadEventCount])
 
   const barState = deriveAgentSubthreadBarState({
     routingEnabled,
@@ -144,25 +118,174 @@ export function AgentLaneBar({
     needsInput,
     hasAgentEvents: (task.agentThreadEventCount ?? 0) > 0,
   })
-  const working = barState.agentWorking
+
+  if (!barState.visible) return null
+
+  const needsDecision = barState.phase === 'needs-approval' || barState.phase === 'needs-input'
+  const dotColor = needsDecision
+    ? colors.warning
+    : barState.phase === 'failed'
+      ? colors.error
+      : barState.phase === 'routing' || barState.phase === 'working'
+        ? colors.accent
+        : barState.phase === 'ready'
+          ? colors.success
+          : colors.muted
+
+  const label = connected ? barState.headline || uiText('Work') : uiText('Offline')
+
+  return (
+    <View style={{ paddingHorizontal: 14, paddingBottom: 6 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={barState.detail ? `${label} · ${barState.detail}` : label}
+        onPress={() => {
+          triggerSelectionHaptic()
+          onPress()
+        }}
+        style={{
+          minHeight: 40,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          borderRadius: 999,
+          borderWidth: 1,
+          borderColor: needsDecision ? colors.warning : colors.border,
+          backgroundColor: colors.surface,
+          paddingHorizontal: 14,
+          paddingVertical: 8,
+        }}
+      >
+        <View
+          style={{
+            width: 7,
+            height: 7,
+            borderRadius: 4,
+            backgroundColor: dotColor,
+          }}
+        />
+        <Text
+          numberOfLines={1}
+          style={{ fontSize: 12, fontWeight: '600', color: colors.text, flexShrink: 0 }}
+        >
+          {label}
+        </Text>
+        {connected && !!barState.detail && (
+          <Text numberOfLines={1} style={[styles.muted, { fontSize: 11, flex: 1 }]}>
+            {barState.detail}
+          </Text>
+        )}
+        <Text
+          style={{
+            fontSize: 11,
+            fontWeight: '600',
+            color: needsDecision ? colors.warning : colors.muted,
+            marginLeft: 'auto',
+          }}
+        >
+          {needsDecision ? uiText('Review') : uiText('Steps')}
+        </Text>
+      </Pressable>
+    </View>
+  )
+}
+
+/**
+ * Native bottom sheet for inspecting live work (`NOW` + `Helpers`), run-scoped deduplicated steps
+ * via `projectLinkedAgentRuns`, and an optional collapsible activity log.
+ */
+export function MobileWorkSheet({
+  task,
+  agentSubthread,
+  connected,
+  callEffect,
+  activeSubagents,
+  needsApproval,
+  needsInput,
+  decisionContent,
+  onOpenSubagent,
+  onClose,
+}: {
+  task: Task
+  agentSubthread?: Task
+  connected: boolean
+  callEffect: <A, I = A>(
+    path: string,
+    input: unknown,
+    schema: import('effect').Schema.Codec<A, I>,
+  ) => Effect.Effect<A, unknown>
+  activeSubagents: number
+  needsApproval?: boolean
+  needsInput?: boolean
+  decisionContent?: ReactNode
+  onOpenSubagent?: (threadId: string) => void
+  onClose: () => void
+}) {
+  const { colors, styles } = useTheme()
+  const uiText = useInterfaceText()
+  const [events, setEvents] = useState<readonly AgentThreadEvent[]>([])
+  const [logOpen, setLogOpen] = useState(false)
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [stoppingId, setStoppingId] = useState<string | null>(null)
+  const runs = useMemo<LinkedAgentRun[]>(
+    () => projectLinkedAgentRuns(task, agentSubthread),
+    [task, agentSubthread],
+  )
+  const [selectedRunId, setSelectedRunId] = useState<string | undefined>(undefined)
+
+  useEffect(() => {
+    setSelectedRunId(undefined)
+    setEvents([])
+    setLogOpen(false)
+    setExpandedIds(new Set())
+  }, [task.id])
+
+  useEffect(() => {
+    if (!connected) return
+    let live = true
+    void Effect.runPromise(
+      callEffect('/api/tasks/agent-thread', { id: task.id, limit: 40 }, agentThreadPageSchema),
+    )
+      .then((page) => {
+        if (live) setEvents(page.events)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [connected, callEffect, task.id, task.agentThreadRevision, task.agentThreadEventCount])
+
+  const activeRun = useMemo(() => {
+    if (!runs.length) return undefined
+    if (selectedRunId) {
+      const found = runs.find((run) => run.id === selectedRunId)
+      if (found) return found
+    }
+    return runs.find((run) => run.status === 'running') ?? runs.at(-1)
+  }, [runs, selectedRunId])
+
+  const activeRunIndex = activeRun ? runs.findIndex((run) => run.id === activeRun.id) : -1
+  const prevRun = activeRunIndex > 0 ? runs[activeRunIndex - 1] : undefined
+  const nextRun =
+    activeRunIndex >= 0 && activeRunIndex < runs.length - 1 ? runs[activeRunIndex + 1] : undefined
+
+  const barState = deriveAgentSubthreadBarState({
+    routingEnabled: Boolean(agentSubthread),
+    mainTask: task,
+    agentSubthread,
+    activeSubagents,
+    fileCount: agentSubthread?.files.length ?? task.files.length,
+    needsApproval,
+    needsInput,
+    hasAgentEvents: (task.agentThreadEventCount ?? 0) > 0,
+  })
   const subagents = agentSubthread?.subagents?.length
     ? agentSubthread.subagents
     : (task.subagents ?? [])
-  const agentBadge = activeSubagents > 0 ? activeSubagents : (task.agentThreadEventCount ?? 0)
-  const visibleEvents = showAllEvents ? events : events.slice(-8)
-  const dotColor =
-    barState.phase === 'needs-approval' || barState.phase === 'needs-input'
-      ? colors.warning
-      : barState.phase === 'failed'
-        ? colors.error
-        : barState.phase === 'routing' || barState.phase === 'working'
-          ? colors.accent
-          : barState.phase === 'ready'
-            ? colors.success
-            : colors.muted
+  const liveActivity = agentSubthread?.activity || task.activity
 
-  const toggleEventExpanded = (id: string) => {
-    setExpandedEventIds((previous) => {
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((previous) => {
       const next = new Set(previous)
       if (next.has(id)) next.delete(id)
       else next.add(id)
@@ -171,328 +294,311 @@ export function AgentLaneBar({
   }
 
   return (
-    <View
-      style={{
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        gap: 8,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.border,
-        backgroundColor: colors.surface,
-      }}
-    >
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-        }}
-      >
-        <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          <View
-            style={{
-              width: 7,
-              height: 7,
-              borderRadius: 4,
-              backgroundColor: dotColor,
-            }}
-          />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
-              {connected ? barState.headline || 'Agent ready' : 'Offline'}
-            </Text>
-            {connected && !!barState.detail && (
-              <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
-                {barState.detail}
-              </Text>
-            )}
-          </View>
-        </View>
-        {agentSubthread && agentSubthread.status === 'running' && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={uiText('Stop Agent subthread')}
-            disabled={!connected || stopping}
-            onPress={() => {
-              if (!connected || stopping) return
-              triggerSelectionHaptic()
-              setStopping(true)
-              setStopError(null)
-              void Effect.runPromise(
-                callEffect(
-                  '/api/tasks/cancel',
-                  { id: agentSubthread.id, runId: agentSubthread.activeRunId },
-                  responses.ok,
-                ),
-              )
-                .catch((cause: unknown) => {
-                  setStopError(
-                    cause instanceof Error ? cause.message : 'Could not stop Agent subthread.',
-                  )
-                })
-                .finally(() => setStopping(false))
-            }}
-            style={{
-              minHeight: 44,
-              justifyContent: 'center',
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: colors.error,
-              backgroundColor: colors.background,
-              paddingHorizontal: 10,
-              opacity: !connected || stopping ? 0.5 : 1,
-            }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.error }}>
-              {stopping ? uiText('Stopping…') : uiText('Stop')}
-            </Text>
-          </Pressable>
-        )}
-        {agentSubthread && onOpenAgentThread && (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={uiText('Open Agent subthread')}
-            onPress={() => {
-              triggerSelectionHaptic()
-              onOpenAgentThread(agentSubthread.id)
-            }}
-            style={{
-              minHeight: 44,
-              justifyContent: 'center',
-              borderRadius: 8,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.background,
-              paddingHorizontal: 12,
-            }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
-              {uiText('Open')}
-            </Text>
-          </Pressable>
-        )}
-        <View
-          accessibilityRole="tablist"
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            borderRadius: 8,
-            backgroundColor: colors.background,
-            borderWidth: 1,
-            borderColor: colors.border,
-            padding: 2,
-            gap: 2,
-          }}
-        >
-          {(['user', 'agent'] as const).map((target) => {
-            const selected = lane === target
-            const label = target === 'user' ? 'Main' : 'Agent'
-            return (
-              <Pressable
-                key={target}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={
-                  target === 'user' ? uiText('Main thread') : uiText('Agent thread')
-                }
-                onPress={() => {
-                  if (lane === target) return
-                  triggerSelectionHaptic()
-                  onToggleLane(target)
-                }}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  minHeight: 44,
-                  gap: 5,
-                  borderRadius: 6,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                  backgroundColor: selected ? colors.surface : 'transparent',
-                }}
-              >
-                {target === 'agent' && working && (
-                  <View
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: 3,
-                      backgroundColor: colors.accent,
-                    }}
-                  />
-                )}
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: selected ? '600' : '500',
-                    color: selected ? colors.text : colors.muted,
-                  }}
-                >
-                  {label}
-                </Text>
-                {target === 'agent' && agentBadge > 0 && !selected && (
-                  <Text style={[styles.muted, { fontSize: 10, fontWeight: '600' }]}>
-                    {agentBadge}
-                  </Text>
-                )}
-              </Pressable>
-            )
-          })}
-        </View>
-      </View>
-
-      {stopError && (
-        <Text style={{ fontSize: 11, color: colors.error }} numberOfLines={2}>
-          {stopError}
-        </Text>
-      )}
-
-      {lane === 'agent' && subagents.length > 0 && (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {subagents.map((worker) => {
-            const workerWorking = nativeAgentWorking(worker) || worker.status === 'working'
-            return (
-              <View
-                key={worker.id}
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 6,
-                  borderRadius: 999,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  backgroundColor: colors.surface,
-                  paddingHorizontal: 10,
-                  paddingVertical: 4,
-                }}
-              >
-                <View
-                  style={{
-                    width: 6,
-                    height: 6,
-                    borderRadius: 3,
-                    backgroundColor: workerWorking
-                      ? colors.accent
-                      : worker.status === 'failed'
-                        ? colors.error
-                        : colors.success,
-                  }}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 11, fontWeight: '600', color: colors.text, maxWidth: 140 }}
-                >
-                  {worker.name}
-                </Text>
-                <Text style={[styles.muted, { fontSize: 10 }]}>
-                  {formatWorkerStatusLabel(worker.status)}
-                </Text>
-              </View>
-            )
-          })}
-        </View>
-      )}
-
-      {lane === 'agent' && events.length > 0 && (
+    <Sheet title={uiText('Work')} onClose={onClose}>
+      <View style={{ gap: 14, paddingBottom: 20 }}>
+        {!!decisionContent && <View style={{ gap: 10 }}>{decisionContent}</View>}
+        {/* NOW summary card pinned at top */}
         <View
           style={{
             borderRadius: 12,
             borderWidth: 1,
             borderColor: colors.border,
             backgroundColor: colors.surface,
-            overflow: 'hidden',
+            padding: 12,
+            gap: 10,
           }}
         >
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => setExpanded((value) => !value)}
+          <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
-              paddingHorizontal: 12,
-              paddingVertical: 8,
+              gap: 8,
             }}
           >
-            <Text style={[styles.muted, { fontSize: 11, fontWeight: '600' }]}>
-              {`Coordination log (${events.length})`}
+            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
+              {connected ? barState.headline || uiText('Work') : uiText('Offline')}
             </Text>
-            <Text style={[styles.muted, { fontSize: 11 }]}>{expanded ? 'Hide' : 'Show'}</Text>
-          </Pressable>
-          {expanded && (
-            <ScrollView
-              nestedScrollEnabled
-              style={{ maxHeight: 220 }}
-              contentContainerStyle={{ paddingHorizontal: 12, paddingBottom: 10, gap: 6 }}
-            >
-              {events.length > 8 && (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => setShowAllEvents((value) => !value)}
-                  style={{ minHeight: 36, justifyContent: 'center' }}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}>
-                    {showAllEvents ? 'Show latest 8 events' : `Show all ${events.length} events`}
-                  </Text>
-                </Pressable>
-              )}
-              {visibleEvents.map((event) => {
-                const { label, body } = formatEventSummary(event)
-                const isExpanded = expandedEventIds.has(event.id)
-                const long = body.length > 160
-                return (
-                  <Pressable
-                    key={event.id}
-                    disabled={!long}
-                    onPress={() => toggleEventExpanded(event.id)}
-                    style={{
-                      borderTopWidth: 1,
-                      borderTopColor: colors.border,
-                      paddingTop: 6,
-                      gap: 2,
-                    }}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: '600', color: colors.text }}>
-                      {label}
-                    </Text>
-                    <Text
-                      numberOfLines={long && !isExpanded ? 3 : undefined}
-                      style={[styles.muted, { fontSize: 11 }]}
+            {!!barState.detail && (
+              <Text numberOfLines={1} style={[styles.muted, { fontSize: 11, flexShrink: 1 }]}>
+                {barState.detail}
+              </Text>
+            )}
+          </View>
+
+          {!!liveActivity && barState.agentWorking && (
+            <Text style={[styles.muted, { fontSize: 12 }]}>{liveActivity}</Text>
+          )}
+
+          {subagents.length > 0 && (
+            <View style={{ gap: 8 }}>
+              <Text style={[styles.muted, { fontSize: 11, fontWeight: '600' }]}>
+                {uiText('Helpers')}
+              </Text>
+              <View style={{ gap: 6 }}>
+                {subagents.map((worker) => {
+                  const workerWorking = nativeAgentWorking(worker) || worker.status === 'working'
+                  const targetId = worker.taskId
+                  return (
+                    <View
+                      key={worker.id}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.background,
+                        paddingHorizontal: 10,
+                        paddingVertical: 8,
+                      }}
                     >
-                      {body}
-                    </Text>
-                    {long && (
-                      <Text style={{ fontSize: 10, fontWeight: '600', color: colors.accent }}>
-                        {isExpanded ? 'Show less' : 'Show more'}
-                      </Text>
-                    )}
-                  </Pressable>
-                )
-              })}
-            </ScrollView>
+                      <View
+                        style={{
+                          width: 7,
+                          height: 7,
+                          borderRadius: 4,
+                          backgroundColor: workerWorking
+                            ? colors.accent
+                            : worker.status === 'failed'
+                              ? colors.error
+                              : colors.success,
+                        }}
+                      />
+                      <Pressable
+                        disabled={!targetId || !onOpenSubagent}
+                        onPress={() => targetId && onOpenSubagent?.(targetId)}
+                        style={{ flex: 1, minWidth: 0 }}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: 12, fontWeight: '600', color: colors.text }}
+                        >
+                          {worker.name}
+                        </Text>
+                        <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+                          {worker.activity || formatWorkerStatusLabel(worker.status)}
+                        </Text>
+                      </Pressable>
+                      {workerWorking && targetId && connected && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={uiText('Stop')}
+                          disabled={stoppingId === targetId}
+                          onPress={() => {
+                            triggerSelectionHaptic()
+                            setStoppingId(targetId)
+                            void Effect.runPromise(
+                              callEffect('/api/tasks/cancel', { id: targetId }, responses.ok),
+                            )
+                              .catch(() => {})
+                              .finally(() =>
+                                setStoppingId((cur) => (cur === targetId ? null : cur)),
+                              )
+                          }}
+                          style={{
+                            minHeight: 32,
+                            justifyContent: 'center',
+                            borderRadius: 8,
+                            borderWidth: 1,
+                            borderColor: colors.border,
+                            paddingHorizontal: 10,
+                            opacity: stoppingId === targetId ? 0.5 : 1,
+                          }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '600', color: colors.error }}>
+                            {uiText('Stop')}
+                          </Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  )
+                })}
+              </View>
+            </View>
           )}
         </View>
-      )}
 
-      {lane === 'agent' && events.length === 0 && subagents.length === 0 && (
-        <View
-          style={{
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            paddingHorizontal: 12,
-            paddingVertical: 10,
-          }}
-        >
-          <Text style={[styles.muted, { fontSize: 11 }]}>
-            {uiText(
-              'No coordination events yet. Subagent updates and mid-turn syncs appear here while full Agent turns show above.',
+        {/* Run-scoped deduplicated steps */}
+        {activeRun && (
+          <View style={{ gap: 8 }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
+                {activeRun.checkpoint
+                  ? checkpointFileCount(activeRun.checkpoint) === 1
+                    ? uiText('Run {value0}/{value1} · 1 file', {
+                        value0: activeRun.index,
+                        value1: activeRun.total,
+                      })
+                    : uiText('Run {value0}/{value1} · {value2} files', {
+                        value0: activeRun.index,
+                        value1: activeRun.total,
+                        value2: checkpointFileCount(activeRun.checkpoint),
+                      })
+                  : uiText('Run {value0}/{value1}', {
+                      value0: activeRun.index,
+                      value1: activeRun.total,
+                    })}
+              </Text>
+              {runs.length > 1 && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!prevRun}
+                    onPress={() => prevRun && setSelectedRunId(prevRun.id)}
+                    style={{
+                      minHeight: 32,
+                      justifyContent: 'center',
+                      borderRadius: 8,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      paddingHorizontal: 10,
+                      opacity: prevRun ? 1 : 0.35,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, color: colors.text }}>{uiText('Previous')}</Text>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={!nextRun}
+                    onPress={() => nextRun && setSelectedRunId(nextRun.id)}
+                    style={{
+                      minHeight: 32,
+                      justifyContent: 'center',
+                      borderRadius: 8,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      paddingHorizontal: 10,
+                      opacity: nextRun ? 1 : 0.35,
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, color: colors.text }}>{uiText('Next')}</Text>
+                  </Pressable>
+                </View>
+              )}
+            </View>
+
+            {activeRun.engineMessages.length > 0 ? (
+              <View style={{ gap: 8 }}>
+                {activeRun.engineMessages.map((msg) => {
+                  const text = msg.text.trim()
+                  if (!text) return null
+                  const isExpanded = expandedIds.has(msg.id)
+                  const long = text.length > 220
+                  return (
+                    <Pressable
+                      key={msg.id}
+                      disabled={!long}
+                      onPress={() => toggleExpanded(msg.id)}
+                      style={{
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surface,
+                        padding: 10,
+                        gap: 4,
+                      }}
+                    >
+                      <Text
+                        numberOfLines={long && !isExpanded ? 5 : undefined}
+                        style={[styles.muted, { fontSize: 12, lineHeight: 18 }]}
+                      >
+                        {text}
+                      </Text>
+                      {long && (
+                        <Text style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}>
+                          {isExpanded ? uiText('Show less') : uiText('Show more')}
+                        </Text>
+                      )}
+                    </Pressable>
+                  )
+                })}
+              </View>
+            ) : (
+              <Text style={[styles.muted, { fontSize: 12 }]}>
+                {activeRun.status === 'running'
+                  ? uiText('Live progress updates here while work is running.')
+                  : uiText('Completed directly without extra intermediate steps.')}
+              </Text>
             )}
-          </Text>
-        </View>
-      )}
-    </View>
+          </View>
+        )}
+
+        {/* Collapsible Activity Log (uses native Sheet scroll, zero nested ScrollView) */}
+        {events.length > 0 && (
+          <View
+            style={{
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.surface,
+              overflow: 'hidden',
+            }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => setLogOpen((value) => !value)}
+              style={{
+                minHeight: 42,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+              }}
+            >
+              <Text style={[styles.muted, { fontSize: 12, fontWeight: '600' }]}>
+                {`${uiText('Activity log')} (${events.length})`}
+              </Text>
+              <Text style={[styles.muted, { fontSize: 12 }]}>
+                {logOpen ? uiText('Hide') : uiText('Show')}
+              </Text>
+            </Pressable>
+            {logOpen && (
+              <View style={{ paddingHorizontal: 12, paddingBottom: 12, gap: 8 }}>
+                {events.slice(-20).map((event) => {
+                  const { label, body } = formatEventSummary(event, uiText)
+                  const isExpanded = expandedIds.has(event.id)
+                  const long = body.length > 160
+                  return (
+                    <Pressable
+                      key={event.id}
+                      disabled={!long}
+                      onPress={() => toggleExpanded(event.id)}
+                      style={{
+                        borderTopWidth: 1,
+                        borderTopColor: colors.border,
+                        paddingTop: 8,
+                        gap: 2,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
+                        {label}
+                      </Text>
+                      {!!body && (
+                        <Text
+                          numberOfLines={long && !isExpanded ? 3 : undefined}
+                          style={[styles.muted, { fontSize: 11 }]}
+                        >
+                          {body}
+                        </Text>
+                      )}
+                    </Pressable>
+                  )
+                })}
+              </View>
+            )}
+          </View>
+        )}
+      </View>
+    </Sheet>
   )
 }

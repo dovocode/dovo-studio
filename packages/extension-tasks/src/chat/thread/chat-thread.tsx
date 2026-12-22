@@ -23,7 +23,11 @@ import {
   readConversationHistory,
   responses,
   projectUserThread,
+  projectLinkedAgentRuns,
   type HiddenAgentWorkAnchor,
+  type LinkedAgentRun,
+  type Subagent,
+  type TerminalInfo,
   type ThreadLane,
 } from '@dovo/protocol'
 import {
@@ -60,6 +64,7 @@ import {
   type Ref,
 } from 'react'
 import { TaskActivity, useTaskActivity } from './task-activity'
+import { LiveLinkedWorkBlock, MidTurnOutcomeBadge, SettledRunStrip } from './linked-work-block'
 import { ThreadMcpSignIn } from './mcp-sign-in'
 import { ThreadAgentWidgets } from './thread-agent-widgets'
 import { Star, ChevronUp, ChevronDown, X, ArrowRightLeft } from 'lucide-react'
@@ -121,6 +126,17 @@ export function ChatThread({
   lane,
   onInspectAgent,
   agentAnchorLabel,
+  linkedAgentSubthread,
+  linkedAgentSubagents,
+  linkedAgentTerminals,
+  familyNeedsApproval,
+  familyNeedsInput,
+  agentDrawerOpen,
+  onPinAgentDrawer,
+  onReview,
+  onApplyToWork,
+  onFocusSubagent,
+  onStopSubagent,
 }: {
   task: Pick<
     Task,
@@ -137,6 +153,17 @@ export function ChatThread({
   lane?: ThreadLane
   onInspectAgent?: () => void
   agentAnchorLabel?: string
+  linkedAgentSubthread?: Task
+  linkedAgentSubagents?: readonly Subagent[]
+  linkedAgentTerminals?: readonly TerminalInfo[]
+  familyNeedsApproval?: boolean
+  familyNeedsInput?: boolean
+  agentDrawerOpen?: boolean
+  onPinAgentDrawer?: (runId?: string) => void
+  onReview?: () => void
+  onApplyToWork?: (text: string, sourceAssistantMessageId?: string) => Promise<void> | void
+  onFocusSubagent?: (subagentTaskId: string, title: string) => void
+  onStopSubagent?: (subagentTaskId: string) => void
   onUseTemplate?: (prompt: string) => void
   /** Shows the terminal after a chat command ran in it. */
   onTerminal?: (terminalId: string) => void
@@ -554,6 +581,28 @@ export function ChatThread({
   const actionScope = actionTask ? botScope(activeRuntimeId, connection) : undefined
   const highlightedMessage = selectedMatch?.id
   const taskRunning = task.status === 'running'
+  const linkedAgentRunning = linkedAgentSubthread?.status === 'running'
+  const linkedRuns = useMemo(
+    () => projectLinkedAgentRuns(history.task, linkedAgentSubthread),
+    [history.task, linkedAgentSubthread],
+  )
+  const settledRunByAssistantId = useMemo<ReadonlyMap<string, LinkedAgentRun>>(() => {
+    if (!linkedRuns.length) return emptySettledRuns
+    const map = new Map<string, LinkedAgentRun>()
+    for (const run of linkedRuns) {
+      if (run.status !== 'running' && run.mainAssistantMessageId) {
+        map.set(run.mainAssistantMessageId, run)
+      }
+    }
+    return map.size ? map : emptySettledRuns
+  }, [linkedRuns])
+  const activeLinkedRun = useMemo(
+    () =>
+      linkedAgentRunning
+        ? (linkedRuns.find((run) => run.status === 'running') ?? linkedRuns.at(-1))
+        : undefined,
+    [linkedAgentRunning, linkedRuns],
+  )
   const startup = providerStartupLabel(fullTask ?? liveTask)
   const latestTurnId = lastTurn?.id
   const taskTurns = timeline.index.orderedTurns
@@ -561,6 +610,7 @@ export function ChatThread({
     () => ({
       taskId: task.id,
       taskRunning,
+      workRunning: taskRunning || linkedAgentRunning,
       startup,
       latestTurnId,
       connected,
@@ -581,12 +631,17 @@ export function ChatThread({
       actionsByMessage,
       actionScope,
       hiddenAnchors,
+      settledRunByAssistantId,
       onInspectAgent,
+      onPinAgentDrawer,
+      onReview,
+      onApplyToWork,
       agentAnchorLabel,
     }),
     [
       task.id,
       taskRunning,
+      linkedAgentRunning,
       startup,
       latestTurnId,
       connected,
@@ -607,7 +662,11 @@ export function ChatThread({
       actionsByMessage,
       actionScope,
       hiddenAnchors,
+      settledRunByAssistantId,
       onInspectAgent,
+      onPinAgentDrawer,
+      onReview,
+      onApplyToWork,
       agentAnchorLabel,
     ],
   )
@@ -882,6 +941,22 @@ export function ChatThread({
                     action={action}
                   />
                 ))}
+              {linkedAgentSubthread &&
+                (linkedAgentRunning || familyNeedsApproval || familyNeedsInput) && (
+                  <LiveLinkedWorkBlock
+                    agentSubthread={linkedAgentSubthread}
+                    activeRun={activeLinkedRun}
+                    subagents={linkedAgentSubagents}
+                    activeTerminals={linkedAgentTerminals}
+                    needsApproval={familyNeedsApproval}
+                    needsInput={familyNeedsInput}
+                    drawerOpen={agentDrawerOpen}
+                    onPinDrawer={onPinAgentDrawer}
+                    onTerminal={onTerminal}
+                    onFocusSubagent={onFocusSubagent}
+                    onStopSubagent={onStopSubagent}
+                  />
+                )}
               <TaskActivity
                 tools={activityGroups.unassigned}
                 showReasoning={task.status === 'running'}
@@ -937,6 +1012,7 @@ export function ChatThread({
 }
 
 const emptyActionsByMessage: ReadonlyMap<string, readonly ThreadAction[]> = new Map()
+const emptySettledRuns: ReadonlyMap<string, LinkedAgentRun> = new Map()
 
 type TurnContent = Pick<
   Parameters<typeof ChatMessage>[0],
@@ -952,6 +1028,7 @@ type TurnContent = Pick<
   | 'proofSummary'
   | 'recordedChecks'
 > & {
+  workRunning?: boolean
   turns: ReadonlyMap<string, NonNullable<Task['turns']>[number]>
   taskTurns: Task['turns']
   startup?: string
@@ -966,7 +1043,11 @@ type TurnContent = Pick<
   actionsByMessage: ReadonlyMap<string, readonly ThreadAction[]>
   actionScope?: number
   hiddenAnchors?: ReadonlyMap<string, HiddenAgentWorkAnchor>
+  settledRunByAssistantId?: ReadonlyMap<string, LinkedAgentRun>
   onInspectAgent?: () => void
+  onPinAgentDrawer?: (runId?: string) => void
+  onReview?: () => void
+  onApplyToWork?: (text: string, sourceAssistantMessageId?: string) => Promise<void> | void
   agentAnchorLabel?: string
 }
 
@@ -996,6 +1077,7 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
   if (
     a.taskId !== b.taskId ||
     a.taskRunning !== b.taskRunning ||
+    a.workRunning !== b.workRunning ||
     a.connected !== b.connected ||
     a.request !== b.request ||
     a.onUseTemplate !== b.onUseTemplate ||
@@ -1006,6 +1088,9 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
     a.recordedChecks !== b.recordedChecks ||
     a.actionScope !== b.actionScope ||
     a.onInspectAgent !== b.onInspectAgent ||
+    a.onPinAgentDrawer !== b.onPinAgentDrawer ||
+    a.onReview !== b.onReview ||
+    a.onApplyToWork !== b.onApplyToWork ||
     a.agentAnchorLabel !== b.agentAnchorLabel
   )
     return false
@@ -1034,6 +1119,7 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
       return false
     if (a.compactions.get(id) !== b.compactions.get(id)) return false
     if (a.hiddenAnchors?.get(id) !== b.hiddenAnchors?.get(id)) return false
+    if (a.settledRunByAssistantId?.get(id) !== b.settledRunByAssistantId?.get(id)) return false
     if ((a.highlightedMessage === id) !== (b.highlightedMessage === id)) return false
     if (
       (a.pending?.find((item) => item.message.id === id) ?? null) !==
@@ -1083,8 +1169,13 @@ const ChatTurnSection = memo(function ChatTurnSection({
     actionsByMessage,
     actionScope,
     hiddenAnchors,
+    settledRunByAssistantId,
     onInspectAgent,
+    onPinAgentDrawer,
+    onReview,
+    onApplyToWork,
     agentAnchorLabel,
+    workRunning,
     ...messageProps
   } = content
   return (
@@ -1116,11 +1207,30 @@ const ChatTurnSection = memo(function ChatTurnSection({
                   {providerRetryLabel(group.turn)}
                 </p>
               )}
-              {group.messages.map((message) => {
+              {group.messages.map((message, messageIndex) => {
                 const turn = turns.get(message.id)
+                const settledRun =
+                  message.role === 'assistant'
+                    ? settledRunByAssistantId?.get(message.id)
+                    : undefined
+                const precedingUserText =
+                  message.role === 'assistant' && message.forkedMidTurn
+                    ? [...group.messages.slice(0, messageIndex)]
+                        .reverse()
+                        .find((item) => item.role === 'user')
+                        ?.text.trim()
+                    : undefined
                 return (
                   <Fragment key={message.id}>
                     {message.id === firstAssistant?.id && header}
+                    {settledRun && (
+                      <SettledRunStrip
+                        run={settledRun}
+                        showCheckpoint={!turn?.checkpoint}
+                        onReview={onReview}
+                        onPinDrawer={onPinAgentDrawer}
+                      />
+                    )}
                     <ChatMessage
                       {...messageProps}
                       workOpen={open}
@@ -1138,36 +1248,17 @@ const ChatTurnSection = memo(function ChatTurnSection({
                       pending={pending?.find((item) => item.message.id === message.id) ?? null}
                       restoreNotice={restoreNotice}
                     />
-                    {message.role === 'assistant' &&
-                      message.forkedMidTurn &&
-                      (() => {
-                        const delivery =
+                    {message.role === 'assistant' && message.forkedMidTurn && (
+                      <MidTurnOutcomeBadge
+                        messageId={message.id}
+                        delivery={
                           message.forkedDelivery ?? (message.forkedSteered ? 'steered' : 'answered')
-                        const label =
-                          delivery === 'steered'
-                            ? 'Passed to Agent · Running turn updated'
-                            : delivery === 'queued'
-                              ? 'Passed to Agent · Queued for next turn'
-                              : 'Answered while working · Synced to next Agent turn'
-                        const dotClass =
-                          delivery === 'steered'
-                            ? 'bg-sky-400'
-                            : delivery === 'queued'
-                              ? 'bg-amber-400'
-                              : 'bg-muted-foreground/60'
-                        return (
-                          <div
-                            data-midturn-badge={delivery === 'answered' ? 'synced' : delivery}
-                            className="flex items-center gap-1.5 text-[11px] text-muted-foreground"
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={`size-1.5 rounded-full ${dotClass}`}
-                            />
-                            <span>{label}</span>
-                          </div>
-                        )
-                      })()}
+                        }
+                        canApply={Boolean(workRunning && content.connected)}
+                        applyText={precedingUserText || message.text.trim()}
+                        onApplyToWork={onApplyToWork}
+                      />
+                    )}
                     {(() => {
                       const anchor = hiddenAnchors?.get(message.id)
                       if (!anchor) return null
@@ -1179,13 +1270,15 @@ const ChatTurnSection = memo(function ChatTurnSection({
                         <button
                           type="button"
                           data-agent-work-anchor
-                          onClick={() => onInspectAgent?.()}
+                          onClick={() =>
+                            onPinAgentDrawer ? onPinAgentDrawer() : onInspectAgent?.()
+                          }
                           className="group inline-flex w-fit max-w-full items-center gap-2 rounded-full border border-border/60 bg-muted/35 px-3 py-1 text-[11px] text-muted-foreground transition-colors hover:border-border hover:bg-muted/60 hover:text-foreground"
                         >
                           <span
                             aria-hidden="true"
                             className={`size-1.5 shrink-0 rounded-full ${
-                              content.taskRunning ? 'animate-pulse bg-sky-400' : 'bg-emerald-400/80'
+                              workRunning ? 'animate-pulse bg-sky-400' : 'bg-emerald-400/80'
                             }`}
                           />
                           <span className="truncate">{summary}</span>

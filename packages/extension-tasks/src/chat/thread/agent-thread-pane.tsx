@@ -5,32 +5,38 @@ import {
   Bot,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   GitBranch,
   HelpCircle,
   LoaderCircle,
+  Maximize2,
   MessageSquareCode,
+  Minimize2,
   Sparkles,
-  Wrench,
+  Square,
+  Terminal,
   X,
 } from 'lucide-react'
 import {
   agentThreadPageSchema,
   agentThreadStatusLine,
+  checkpointFileCount,
   conversationMessageTurns,
   formatWorkerStatusLabel,
   isAgentChannelMessage,
   nativeAgentWorking,
+  projectLinkedAgentRuns,
   type AgentThreadEvent,
+  type LinkedAgentRun,
   type Subagent,
   type Task,
+  type TerminalInfo,
 } from '@dovo/protocol'
 import { sameWorkspaceFields, useStudioHost, useWorkspaceSelector } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
 import { selectConversationConnection } from './workspace-selection'
 import { TaskActivity, useTaskActivity } from './task-activity'
-
-type AgentFeedFilter = 'all' | 'subagents' | 'syncs' | 'replies'
 
 type AgentThreadPaneProps = {
   task: Pick<
@@ -55,12 +61,17 @@ type AgentThreadPaneProps = {
       historyBefore: Task['historyBefore']
       historyRevision: Task['historyRevision']
     }
-  /** Linked Agent subthread inspected for live tools, status, activity, and subagents when routing is active. */
+  /** Linked Agent subthread inspected for live tools, status, activity, and run-scoped steps. */
   inspectedTask?: Pick<
     Task,
-    'id' | 'title' | 'status' | 'activity' | 'subagents' | 'files' | 'queue'
+    'id' | 'title' | 'status' | 'activity' | 'subagents' | 'files' | 'queue' | 'messages' | 'turns'
   >
-  inspectedSubagents?: Subagent[]
+  inspectedSubagents?: readonly Subagent[]
+  activeTerminals?: readonly TerminalInfo[]
+  selectedRunId?: string
+  onSelectRun?: (runId: string) => void
+  expanded?: boolean
+  onToggleExpanded?: () => void
   fileCount?: number
   active: boolean
   activeSubagents: number
@@ -71,17 +82,17 @@ type AgentThreadPaneProps = {
   onPullLink?: (url: string) => boolean
   onManagePulls?: () => void
   onOpenAgents?: () => void
+  onStopSubagent?: (subagentTaskId: string) => void
   onRevealMessage?: (messageId: string) => void
   onClose?: () => void
 }
 
-type AgentFeedItem =
+type ActivityLogItem =
   | {
       id: string
       sortTime: number
       order: number
       kind: 'agent-message'
-      role: 'user' | 'assistant'
       label: string
       text: string
       createdAt?: string
@@ -113,19 +124,9 @@ type AgentFeedItem =
       sortTime: number
       order: number
       kind: 'agent-routed'
-      agentThreadId: string
       delivery: 'started' | 'steered' | 'queued' | 'answered' | 'recombined' | 'failed'
       summary?: string
       createdAt: string
-    }
-  | {
-      id: string
-      sortTime: number
-      order: number
-      kind: 'published-to-user'
-      messageId: string
-      preview: string
-      createdAt?: string
     }
 
 function parseTime(value?: string) {
@@ -145,34 +146,28 @@ function isLongText(text: string): boolean {
   return text.length > 260 || text.split('\n').length > 4
 }
 
-function matchesFilter(item: AgentFeedItem, filter: AgentFeedFilter): boolean {
-  if (filter === 'all') return true
-  if (filter === 'subagents')
-    return (
-      item.kind === 'child-result' ||
-      item.kind === 'child-question' ||
-      item.kind === 'watch-update' ||
-      item.kind === 'agent-message'
-    )
-  if (filter === 'syncs') return item.kind === 'mid-turn-sync' || item.kind === 'agent-routed'
-  return item.kind === 'published-to-user'
-}
-
 /**
- * Complementary Agent mission-control feed: shows behind-the-scenes orchestration
- * (subagent dispatches, completions, parent-resolved questions, intermediate wakeups,
- * mid-turn context syncs/handoffs, and live tool runs) without duplicating User replies.
+ * Depth-2 docked Engine Room drawer: pins live `NOW` tools, active helpers, and terminals at the
+ * top, scopes the execution stream to a single run without repeating user prompts or settled final
+ * replies already shown on Main, and tucks raw orchestration events into a collapsible activity log.
  */
 export function AgentThreadPane({
   task,
   inspectedTask,
   inspectedSubagents,
+  activeTerminals,
+  selectedRunId,
+  onSelectRun,
+  expanded = false,
+  onToggleExpanded,
   fileCount,
   active,
   activeSubagents,
   needsApproval,
   needsInput,
+  onTerminal,
   onOpenAgents,
+  onStopSubagent,
   onRevealMessage,
   onClose,
 }: AgentThreadPaneProps) {
@@ -185,24 +180,48 @@ export function AgentThreadPane({
   const [beforeCursor, setBeforeCursor] = useState<string | undefined>(undefined)
   const [loadingOlder, setLoadingOlder] = useState(false)
   const [totalEvents, setTotalEvents] = useState(task.agentThreadEventCount ?? 0)
-  const [toolsToggle, setToolsToggle] = useState<boolean | null>(null)
-  const [filter, setFilter] = useState<AgentFeedFilter>('all')
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [logOpen, setLogOpen] = useState(false)
+  const [stoppingId, setStoppingId] = useState<string | null>(null)
   const [nearBottom, setNearBottom] = useState(true)
   const scrollRef = useRef<HTMLDivElement>(null)
   const liveTask = inspectedTask ?? task
   const activity = useTaskActivity(liveTask.id, liveTask.status === 'running')
 
-  // Reset per-task view state when switching threads.
+  const runs = useMemo<LinkedAgentRun[]>(
+    () => projectLinkedAgentRuns(task, inspectedTask),
+    [task, inspectedTask],
+  )
+  const [internalRunId, setInternalRunId] = useState<string | undefined>(selectedRunId)
+  useEffect(() => {
+    setInternalRunId(selectedRunId)
+  }, [selectedRunId])
   useEffect(() => {
     setEvents([])
     setBeforeCursor(undefined)
     setTotalEvents(task.agentThreadEventCount ?? 0)
-    setFilter('all')
     setExpandedIds(new Set())
-    setToolsToggle(null)
+    setLogOpen(false)
     setNearBottom(true)
   }, [task.id])
+
+  const activeRun = useMemo(() => {
+    if (!runs.length) return undefined
+    const targetId = selectedRunId ?? internalRunId
+    if (targetId) {
+      const found = runs.find((run) => run.id === targetId)
+      if (found) return found
+    }
+    return runs.find((run) => run.status === 'running') ?? runs.at(-1)
+  }, [runs, selectedRunId, internalRunId])
+
+  const selectRun = useCallback(
+    (runId: string) => {
+      setInternalRunId(runId)
+      onSelectRun?.(runId)
+    },
+    [onSelectRun],
+  )
 
   useEffect(() => {
     if (!connected || !active) return
@@ -266,62 +285,34 @@ export function AgentThreadPane({
     activity: liveTask.activity ?? task.activity,
   })
 
-  const feed = useMemo<AgentFeedItem[]>(() => {
-    const items: AgentFeedItem[] = []
+  const activityLog = useMemo<ActivityLogItem[]>(() => {
+    const items: ActivityLogItem[] = []
     const owners = conversationMessageTurns(task)
     let order = 0
 
     for (const message of task.messages) {
       const turn = owners.get(message.id)
       const sortTime = parseTime(message.createdAt ?? turn?.finishedAt ?? turn?.startedAt)
-      if (isAgentChannelMessage(message, turn)) {
-        const text = message.text.trim()
-        if (!text) continue
-        const label =
-          message.role === 'user'
-            ? message.subagentResultId
-              ? 'Subagent input'
-              : 'Passed to Agent'
-            : turn?.trigger === 'subagent'
-              ? 'Agent wakeup'
-              : 'Dispatched work'
-        items.push({
-          id: `msg:${message.id}`,
-          sortTime,
-          order: order++,
-          kind: 'agent-message',
-          role: message.role,
-          label,
-          text,
-          createdAt: message.createdAt,
-        })
-        continue
-      }
-
-      // For settled final replies published to User, render a compact 1-line receipt instead of
-      // duplicating the entire reply already visible in the User pane.
-      if (
-        message.role === 'assistant' &&
-        !message.forkedMidTurn &&
-        message.text.trim().length > 0 &&
-        (turn?.settled === true || message.audience === 'user')
-      ) {
-        const firstLine =
-          message.text
-            .trim()
-            .split('\n')[0]
-            ?.replace(/^#+\s*/, '')
-            .trim() ?? ''
-        items.push({
-          id: `pub:${message.id}`,
-          sortTime,
-          order: order++,
-          kind: 'published-to-user',
-          messageId: message.id,
-          preview: firstLine.slice(0, 110),
-          createdAt: message.createdAt ?? turn?.finishedAt,
-        })
-      }
+      if (!isAgentChannelMessage(message, turn)) continue
+      const text = message.text.trim()
+      if (!text) continue
+      const label =
+        message.role === 'user'
+          ? message.subagentResultId
+            ? 'Helper input'
+            : 'Internal note'
+          : turn?.trigger === 'subagent'
+            ? 'Helper wakeup'
+            : 'Work step'
+      items.push({
+        id: `msg:${message.id}`,
+        sortTime,
+        order: order++,
+        kind: 'agent-message',
+        label,
+        text,
+        createdAt: message.createdAt,
+      })
     }
 
     for (const event of events) {
@@ -382,7 +373,6 @@ export function AgentThreadPane({
           sortTime,
           order: order++,
           kind: 'agent-routed',
-          agentThreadId: event.agentThreadId,
           delivery: event.delivery,
           summary: event.summary,
           createdAt: event.createdAt,
@@ -393,35 +383,12 @@ export function AgentThreadPane({
     return items.sort((a, b) => a.sortTime - b.sortTime || a.order - b.order)
   }, [task, events, activeRuntimeId])
 
-  const filterCounts = useMemo(() => {
-    let subagents = 0
-    let syncs = 0
-    let replies = 0
-    for (const item of feed) {
-      if (
-        item.kind === 'child-result' ||
-        item.kind === 'child-question' ||
-        item.kind === 'watch-update' ||
-        item.kind === 'agent-message'
-      ) {
-        subagents += 1
-      } else if (item.kind === 'mid-turn-sync' || item.kind === 'agent-routed') {
-        syncs += 1
-      } else if (item.kind === 'published-to-user') {
-        replies += 1
-      }
-    }
-    return { all: feed.length, subagents, syncs, replies }
-  }, [feed])
-
-  const visibleFeed = useMemo(
-    () => (filter === 'all' ? feed : feed.filter((item) => matchesFilter(item, filter))),
-    [feed, filter],
-  )
-
-  const toolsOpen = toolsToggle ?? (liveTask.status === 'running' || feed.length === 0)
   const subagents = inspectedSubagents ?? liveTask.subagents ?? []
   const hasOlderEvents = Boolean(beforeCursor) && events.length < totalEvents
+  const activeRunIndex = activeRun ? runs.findIndex((run) => run.id === activeRun.id) : -1
+  const prevRun = activeRunIndex > 0 ? runs[activeRunIndex - 1] : undefined
+  const nextRun =
+    activeRunIndex >= 0 && activeRunIndex < runs.length - 1 ? runs[activeRunIndex + 1] : undefined
 
   const handleScroll = useCallback(() => {
     const node = scrollRef.current
@@ -442,44 +409,74 @@ export function AgentThreadPane({
     const node = scrollRef.current
     if (!node) return
     node.scrollTop = node.scrollHeight
-  }, [feed.length, activity.tools.length, nearBottom, working])
+  }, [activeRun?.engineMessages.length, activity.tools.length, nearBottom, working])
 
-  const showFilterBar =
-    feed.length > 0 &&
-    [filterCounts.subagents, filterCounts.syncs, filterCounts.replies].filter((n) => n > 0).length >
-      1
+  const showNowSection =
+    working ||
+    activity.tools.length > 0 ||
+    subagents.length > 0 ||
+    (activeTerminals?.length ?? 0) > 0
+  const showLogByDefault = !inspectedTask && activityLog.length > 0
+  const showLog = logOpen || showLogByDefault
 
   return (
     <section
-      aria-label="Agent thread"
+      aria-label="Work drawer"
       data-thread-lane="agent"
       className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-muted/15"
     >
+      {/* Single calm drawer header */}
       <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/70 px-3.5 py-2 text-xs">
         <div className="flex min-w-0 items-center gap-2">
-          <span className="relative inline-flex shrink-0 items-center justify-center">
-            <Bot className="size-3.5 text-muted-foreground" aria-hidden="true" />
-            {working && (
-              <span
-                aria-hidden="true"
-                className="absolute -right-0.5 -top-0.5 size-1.5 animate-pulse rounded-full bg-sky-400"
-              />
-            )}
-          </span>
-          <span className="font-medium text-foreground">Agent</span>
+          <span
+            aria-hidden="true"
+            className={`size-2 shrink-0 rounded-full ${
+              needsApproval || needsInput
+                ? 'bg-amber-400'
+                : working
+                  ? 'animate-pulse bg-sky-400 motion-reduce:animate-none'
+                  : liveTask.status === 'failed'
+                    ? 'bg-destructive'
+                    : 'bg-emerald-400/80'
+            }`}
+          />
+          <span className="shrink-0 font-medium text-foreground">Work</span>
           {statusLine && (
             <span className="truncate font-mono text-[11px] tabular-nums text-muted-foreground">
               {statusLine}
             </span>
           )}
-          {totalEvents > 0 && (
-            <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
-              {totalEvents} {totalEvents === 1 ? 'event' : 'events'}
-            </span>
-          )}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {onOpenAgents && (
+          {runs.length > 1 && activeRun && (
+            <div
+              aria-label="Select run"
+              className="mr-1 inline-flex items-center gap-0.5 rounded-md border border-border/60 bg-background/70 px-1 py-0.5 text-[11px]"
+            >
+              <button
+                type="button"
+                disabled={!prevRun}
+                aria-label="Previous run"
+                onClick={() => prevRun && selectRun(prevRun.id)}
+                className="inline-flex size-4 items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-35"
+              >
+                <ChevronLeft className="size-3" />
+              </button>
+              <span className="px-1 font-mono text-[10px] tabular-nums text-muted-foreground">
+                Run {activeRun.index}/{activeRun.total}
+              </span>
+              <button
+                type="button"
+                disabled={!nextRun}
+                aria-label="Next run"
+                onClick={() => nextRun && selectRun(nextRun.id)}
+                className="inline-flex size-4 items-center justify-center rounded text-muted-foreground hover:text-foreground disabled:opacity-35"
+              >
+                <ChevronRight className="size-3" />
+              </button>
+            </div>
+          )}
+          {onOpenAgents && subagents.length > 0 && (
             <Button
               type="button"
               size="sm"
@@ -487,7 +484,24 @@ export function AgentThreadPane({
               className="h-6 px-2 text-[11px]"
               onClick={onOpenAgents}
             >
-              Subagents
+              Helpers
+            </Button>
+          )}
+          {onToggleExpanded && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="size-6 p-0 text-muted-foreground hover:text-foreground"
+              aria-label={expanded ? 'Restore split drawer' : 'Expand work view'}
+              title={expanded ? 'Restore split drawer' : 'Expand work view'}
+              onClick={onToggleExpanded}
+            >
+              {expanded ? (
+                <Minimize2 className="size-3.5" aria-hidden="true" />
+              ) : (
+                <Maximize2 className="size-3.5" aria-hidden="true" />
+              )}
             </Button>
           )}
           {onClose && (
@@ -496,8 +510,8 @@ export function AgentThreadPane({
               size="sm"
               variant="ghost"
               className="size-6 p-0 text-muted-foreground hover:text-foreground"
-              aria-label="Close Agent pane"
-              title="Close Agent pane"
+              aria-label="Close work drawer"
+              title="Close work drawer"
               onClick={onClose}
             >
               <X className="size-3.5" />
@@ -506,145 +520,262 @@ export function AgentThreadPane({
         </div>
       </div>
 
-      {liveTask.status === 'running' && liveTask.activity && (
-        <div
-          role="status"
-          className="flex shrink-0 items-center gap-2 border-b border-border/60 bg-sky-500/5 px-3.5 py-1.5 text-[11px] text-foreground/90"
-        >
-          <LoaderCircle
-            className="size-3 shrink-0 animate-spin text-sky-400 motion-reduce:animate-none"
-            aria-hidden="true"
-          />
-          <span className="truncate">{liveTask.activity}</span>
-        </div>
-      )}
-
-      {subagents.length > 0 && (
-        <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/60 bg-background/40 px-3.5 py-2">
-          {subagents.map((worker) => {
-            const workerRunning = nativeAgentWorking(worker) || worker.status === 'working'
-            const targetId = worker.taskId
-            return (
-              <button
-                key={worker.id}
-                type="button"
-                disabled={!targetId}
-                title={worker.activity || `${worker.name} (${worker.status})`}
-                onClick={() => {
-                  if (targetId && host.openThread) {
-                    void host.openThread({
-                      runtimeId: activeRuntimeId ?? null,
-                      threadId: targetId,
-                      title: worker.name,
-                    })
-                  }
-                }}
-                className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-background/90 px-2.5 py-0.5 text-[11px] transition-colors hover:border-border disabled:cursor-default"
-              >
-                <span
-                  className={`size-1.5 shrink-0 rounded-full ${
-                    workerRunning
-                      ? 'animate-pulse bg-sky-400'
-                      : worker.status === 'failed'
-                        ? 'bg-destructive'
-                        : 'bg-emerald-400'
-                  }`}
-                />
-                <span className="truncate font-medium text-foreground">{worker.name}</span>
-                <span className="text-[10px] text-muted-foreground">
-                  {formatWorkerStatusLabel(worker.status)}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      )}
-
-      {showFilterBar && (
-        <div
-          role="tablist"
-          aria-label="Filter Agent events"
-          className="flex shrink-0 items-center gap-1 border-b border-border/60 px-3.5 py-1.5 text-[11px]"
-        >
-          {(
-            [
-              ['all', 'All', filterCounts.all],
-              ['subagents', 'Orchestration', filterCounts.subagents],
-              ['syncs', 'Mid-turn syncs', filterCounts.syncs],
-              ['replies', 'Published', filterCounts.replies],
-            ] as const
-          )
-            .filter(([key, , count]) => key === 'all' || count > 0)
-            .map(([key, label, count]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={filter === key}
-                onClick={() => setFilter(key)}
-                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium transition-colors ${
-                  filter === key
-                    ? 'bg-background text-foreground shadow-2xs ring-1 ring-border/70'
-                    : 'text-muted-foreground hover:text-foreground'
-                }`}
-              >
-                <span>{label}</span>
-                <span className="font-mono text-[10px] tabular-nums opacity-70">{count}</span>
-              </button>
-            ))}
-        </div>
-      )}
-
+      {/* Main scrollable Engine Room body: NOW pinned first, then run-scoped steps, then optional log */}
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="min-h-0 flex-1 overflow-y-auto px-3.5 py-3"
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3.5 py-3"
       >
-        {hasOlderEvents && (
-          <div className="mb-3 flex justify-center">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              disabled={loadingOlder}
-              className="h-6 px-2.5 text-[11px]"
-              onClick={loadOlderEvents}
-            >
-              {loadingOlder
-                ? 'Loading older events…'
-                : `Load older events (${totalEvents - events.length} more)`}
-            </Button>
+        {showNowSection && (
+          <div className="space-y-2.5 rounded-lg border border-border/60 bg-background/60 p-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Now
+              </span>
+              {liveTask.status === 'running' && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-sky-400">
+                  <LoaderCircle
+                    className="size-3 animate-spin motion-reduce:animate-none"
+                    aria-hidden="true"
+                  />
+                  <span>{liveTask.activity || 'Running…'}</span>
+                </span>
+              )}
+            </div>
+
+            {subagents.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {subagents.map((worker) => {
+                  const workerRunning = nativeAgentWorking(worker) || worker.status === 'working'
+                  const targetId = worker.taskId
+                  return (
+                    <div
+                      key={worker.id}
+                      className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-background px-2.5 py-0.5 text-[11px]"
+                    >
+                      <span
+                        className={`size-1.5 shrink-0 rounded-full ${
+                          workerRunning
+                            ? 'animate-pulse bg-sky-400 motion-reduce:animate-none'
+                            : worker.status === 'failed'
+                              ? 'bg-destructive'
+                              : 'bg-emerald-400'
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        disabled={!targetId}
+                        title={worker.activity || `${worker.name} (${worker.status})`}
+                        onClick={() => {
+                          if (targetId && host.openThread) {
+                            void host.openThread({
+                              runtimeId: activeRuntimeId ?? null,
+                              threadId: targetId,
+                              title: worker.name,
+                            })
+                          }
+                        }}
+                        className="truncate font-medium text-foreground hover:underline disabled:cursor-default disabled:no-underline"
+                      >
+                        {worker.name}
+                      </button>
+                      <span className="text-[10px] text-muted-foreground">
+                        {formatWorkerStatusLabel(worker.status)}
+                      </span>
+                      {workerRunning && targetId && onStopSubagent && (
+                        <button
+                          type="button"
+                          disabled={stoppingId === targetId}
+                          title={`Stop ${worker.name}`}
+                          aria-label={`Stop ${worker.name}`}
+                          onClick={() => {
+                            setStoppingId(targetId)
+                            void Promise.resolve(onStopSubagent(targetId)).finally(() =>
+                              setStoppingId((cur) => (cur === targetId ? null : cur)),
+                            )
+                          }}
+                          className="ml-0.5 inline-flex size-4 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-destructive"
+                        >
+                          <Square className="size-2 fill-current" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            {activeTerminals && activeTerminals.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeTerminals.map((term) => (
+                  <button
+                    key={term.id}
+                    type="button"
+                    onClick={() => onTerminal?.(term.id)}
+                    className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border/70 bg-background px-2 py-0.5 font-mono text-[11px] text-foreground hover:bg-muted"
+                  >
+                    <Terminal
+                      className="size-3 shrink-0 text-muted-foreground"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate">{term.title}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {activity.tools.length > 0 && (
+              <TaskActivity
+                tools={activity.tools}
+                showReasoning={liveTask.status === 'running'}
+                working={connected && liveTask.status === 'running'}
+                status={
+                  liveTask.status === 'running'
+                    ? 'running'
+                    : liveTask.status === 'failed'
+                      ? 'failed'
+                      : liveTask.status === 'cancelled'
+                        ? 'cancelled'
+                        : 'completed'
+                }
+                error={activity.error}
+              />
+            )}
           </div>
         )}
 
-        {visibleFeed.length === 0 && activity.tools.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 text-center text-xs text-muted-foreground">
+        {/* Run-scoped deduplicated execution stream */}
+        {activeRun && (
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+              <span className="font-medium text-foreground">
+                Run {activeRun.index}
+                {activeRun.checkpoint
+                  ? ` · ${checkpointFileCount(activeRun.checkpoint)} files`
+                  : ''}
+              </span>
+              {activeRun.mainAssistantMessageId && onRevealMessage && (
+                <button
+                  type="button"
+                  onClick={() => onRevealMessage(activeRun.mainAssistantMessageId!)}
+                  className="inline-flex items-center gap-1 text-foreground/80 hover:text-foreground hover:underline"
+                >
+                  <CheckCircle2 className="size-3 text-emerald-500" aria-hidden="true" />
+                  <span>Jump to reply</span>
+                </button>
+              )}
+            </div>
+            {activeRun.engineMessages.length > 0 ? (
+              <ol className="space-y-2 border-l border-border/60 pl-3">
+                {activeRun.engineMessages.map((message) => {
+                  const text = message.text.trim()
+                  if (!text) return null
+                  const long = isLongText(text)
+                  const isOpen = expandedIds.has(message.id)
+                  const clock = formatClock(message.createdAt)
+                  return (
+                    <li
+                      key={message.id}
+                      className="rounded-lg border border-border/60 bg-background/80 px-3 py-2 text-xs"
+                    >
+                      {clock && (
+                        <div className="mb-1 flex justify-end">
+                          <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                            {clock}
+                          </span>
+                        </div>
+                      )}
+                      <p
+                        className={`whitespace-pre-wrap leading-relaxed text-muted-foreground ${
+                          long && !isOpen ? 'line-clamp-5' : ''
+                        }`}
+                      >
+                        {text}
+                      </p>
+                      {long && (
+                        <button
+                          type="button"
+                          onClick={() => toggleExpanded(message.id)}
+                          className="mt-1 text-[11px] font-medium text-foreground/80 hover:text-foreground hover:underline"
+                        >
+                          {isOpen ? 'Show less' : 'Show more'}
+                        </button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ol>
+            ) : (
+              <p className="text-[11px] text-muted-foreground">
+                {activeRun.status === 'running'
+                  ? 'Live tool runs and updates appear above as this run progresses.'
+                  : 'This run settled directly onto the main conversation without extra intermediate steps.'}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Empty state when neither runs, live tools, nor events exist */}
+        {!showNowSection && !activeRun && activityLog.length === 0 && (
+          <div className="flex h-full flex-col items-center justify-center gap-1.5 px-4 py-12 text-center text-xs text-muted-foreground">
             <MessageSquareCode className="size-4 opacity-60" />
-            <p className="font-medium text-foreground/80">
-              {feed.length === 0 ? 'No Agent activity yet' : 'No matching events'}
-            </p>
+            <p className="font-medium text-foreground/80">No background work yet</p>
             <p className="max-w-xs text-[11px] leading-relaxed">
-              {feed.length === 0
-                ? 'Tool runs, subagent dispatches, worker results, internal wakeups, and mid-turn context syncs appear here while your User thread stays clean.'
-                : 'Switch the filter above to inspect other coordination events.'}
+              Live tools, active helpers, and run steps appear here while your main conversation
+              stays focused.
             </p>
           </div>
-        ) : (
-          <>
-            {visibleFeed.length > 0 && (
-              <ol className="relative space-y-2.5 border-l border-border/60 pl-3.5">
-                {visibleFeed.map((item) => {
-                  const clock = formatClock(item.createdAt)
-                  if (item.kind === 'agent-message') {
-                    const long = isLongText(item.text)
-                    const expanded = expandedIds.has(item.id)
-                    return (
-                      <li key={item.id} className="relative">
-                        <span
-                          aria-hidden="true"
-                          className="absolute -left-[19px] top-2.5 size-2 rounded-full border border-border bg-background"
-                        />
-                        <div className="rounded-lg border border-border/70 bg-background/85 px-3 py-2 text-xs">
+        )}
+
+        {/* Collapsible activity log for orchestration events / older history */}
+        {activityLog.length > 0 && (
+          <div className="border-t border-border/60 pt-3">
+            {!showLogByDefault && (
+              <button
+                type="button"
+                aria-expanded={showLog}
+                onClick={() => setLogOpen((value) => !value)}
+                className="flex w-full items-center gap-1.5 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
+              >
+                {showLog ? (
+                  <ChevronDown className="size-3 shrink-0" />
+                ) : (
+                  <ChevronRight className="size-3 shrink-0" />
+                )}
+                <span>Activity log ({Math.max(totalEvents, activityLog.length)})</span>
+              </button>
+            )}
+
+            {showLog && (
+              <div className="mt-2.5 space-y-2.5">
+                {hasOlderEvents && (
+                  <div className="flex justify-center">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={loadingOlder}
+                      className="h-6 px-2.5 text-[11px]"
+                      onClick={loadOlderEvents}
+                    >
+                      {loadingOlder
+                        ? 'Loading older events…'
+                        : `Load older (${totalEvents - events.length} more)`}
+                    </Button>
+                  </div>
+                )}
+
+                <ol className="relative space-y-2 border-l border-border/60 pl-3">
+                  {activityLog.map((item) => {
+                    const clock = formatClock(item.createdAt)
+                    if (item.kind === 'agent-message') {
+                      const long = isLongText(item.text)
+                      const isOpen = expandedIds.has(item.id)
+                      return (
+                        <li
+                          key={item.id}
+                          className="rounded-lg border border-border/60 bg-background/80 px-2.5 py-2 text-xs"
+                        >
                           <div className="flex items-center justify-between gap-2">
                             <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                               <Bot className="size-3 text-muted-foreground" />
@@ -658,7 +789,7 @@ export function AgentThreadPane({
                           </div>
                           <p
                             className={`mt-1 whitespace-pre-wrap leading-relaxed text-muted-foreground ${
-                              long && !expanded ? 'line-clamp-4' : ''
+                              long && !isOpen ? 'line-clamp-4' : ''
                             }`}
                           >
                             {item.text}
@@ -669,29 +800,26 @@ export function AgentThreadPane({
                               onClick={() => toggleExpanded(item.id)}
                               className="mt-1 text-[11px] font-medium text-foreground/80 hover:text-foreground hover:underline"
                             >
-                              {expanded ? 'Show less' : 'Show more'}
+                              {isOpen ? 'Show less' : 'Show more'}
                             </button>
                           )}
-                        </div>
-                      </li>
-                    )
-                  }
+                        </li>
+                      )
+                    }
 
-                  if (
-                    item.kind === 'child-result' ||
-                    item.kind === 'child-question' ||
-                    item.kind === 'watch-update'
-                  ) {
-                    const Icon = item.kind === 'child-question' ? HelpCircle : GitBranch
-                    const long = Boolean(item.text) && isLongText(item.text)
-                    const expanded = expandedIds.has(item.id)
-                    return (
-                      <li key={item.id} className="relative">
-                        <span
-                          aria-hidden="true"
-                          className="absolute -left-[19px] top-2.5 size-2 rounded-full border border-border bg-muted"
-                        />
-                        <div className="rounded-lg border border-border/70 bg-card/70 px-3 py-2 text-xs">
+                    if (
+                      item.kind === 'child-result' ||
+                      item.kind === 'child-question' ||
+                      item.kind === 'watch-update'
+                    ) {
+                      const Icon = item.kind === 'child-question' ? HelpCircle : GitBranch
+                      const long = Boolean(item.text) && isLongText(item.text)
+                      const isOpen = expandedIds.has(item.id)
+                      return (
+                        <li
+                          key={item.id}
+                          className="rounded-lg border border-border/60 bg-card/70 px-2.5 py-2 text-xs"
+                        >
                           <div className="flex items-center justify-between gap-2">
                             <button
                               type="button"
@@ -710,7 +838,7 @@ export function AgentThreadPane({
                             <div className="flex shrink-0 items-center gap-2">
                               {item.status && (
                                 <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                                  {item.status}
+                                  {formatWorkerStatusLabel(item.status)}
                                 </span>
                               )}
                               {clock && (
@@ -724,7 +852,7 @@ export function AgentThreadPane({
                             <>
                               <p
                                 className={`mt-1 whitespace-pre-wrap leading-relaxed text-muted-foreground ${
-                                  long && !expanded ? 'line-clamp-4' : ''
+                                  long && !isOpen ? 'line-clamp-4' : ''
                                 }`}
                               >
                                 {item.text}
@@ -735,27 +863,20 @@ export function AgentThreadPane({
                                   onClick={() => toggleExpanded(item.id)}
                                   className="mt-1 text-[11px] font-medium text-foreground/80 hover:text-foreground hover:underline"
                                 >
-                                  {expanded ? 'Show less' : 'Show more'}
+                                  {isOpen ? 'Show less' : 'Show more'}
                                 </button>
                               )}
                             </>
                           )}
-                        </div>
-                      </li>
-                    )
-                  }
+                        </li>
+                      )
+                    }
 
-                  if (item.kind === 'mid-turn-sync') {
-                    return (
-                      <li key={item.id} className="relative">
-                        <span
-                          aria-hidden="true"
-                          className={`absolute -left-[19px] top-2 size-2 rounded-full ${
-                            item.steered ? 'bg-sky-400' : 'bg-muted-foreground/50'
-                          }`}
-                        />
-                        <div
-                          className={`rounded-lg border px-3 py-1.5 text-[11px] ${
+                    if (item.kind === 'mid-turn-sync') {
+                      return (
+                        <li
+                          key={item.id}
+                          className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
                             item.steered
                               ? 'border-sky-500/30 bg-sky-500/10 text-foreground'
                               : 'border-border/60 bg-background/50 text-muted-foreground'
@@ -769,10 +890,10 @@ export function AgentThreadPane({
                                 <Sparkles className="size-3 text-muted-foreground" />
                               )}
                               {item.delivery === 'queued'
-                                ? 'Mid-turn update queued for next Agent turn'
+                                ? 'Queued next'
                                 : item.steered
-                                  ? 'Mid-turn update passed to Agent'
-                                  : 'Mid-turn Q&A synced to next turn'}
+                                  ? 'Applied to current work'
+                                  : 'Work kept running'}
                             </span>
                             {clock && (
                               <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
@@ -785,157 +906,58 @@ export function AgentThreadPane({
                               {item.directive}
                             </p>
                           )}
-                        </div>
-                      </li>
-                    )
-                  }
+                        </li>
+                      )
+                    }
 
-                  if (item.kind === 'agent-routed') {
+                    if (item.kind !== 'agent-routed') return null
                     const routeLabel =
                       item.delivery === 'started'
-                        ? 'Routed to Agent subthread'
+                        ? 'Started work'
                         : item.delivery === 'steered'
-                          ? 'Steered running Agent subthread'
+                          ? 'Applied to current work'
                           : item.delivery === 'queued'
-                            ? 'Queued on Agent subthread'
+                            ? 'Queued next'
                             : item.delivery === 'answered'
-                              ? 'Answered on Main Thread'
+                              ? 'Replied while working'
                               : item.delivery === 'failed'
-                                ? 'Agent subthread failed'
-                                : 'Recombined reply from Agent subthread'
-                    const dotColor =
-                      item.delivery === 'recombined' || item.delivery === 'answered'
-                        ? 'bg-emerald-400'
-                        : item.delivery === 'failed'
-                          ? 'bg-destructive'
-                          : item.delivery === 'queued'
-                            ? 'bg-amber-400'
-                            : 'bg-sky-400'
-                    const canOpen = Boolean(host.openThread && item.agentThreadId)
+                                ? 'Run failed'
+                                : 'Completed'
                     return (
-                      <li key={item.id} className="relative">
-                        <span
-                          aria-hidden="true"
-                          className={`absolute -left-[19px] top-2 size-2 rounded-full ${dotColor}`}
-                        />
-                        <button
-                          type="button"
-                          disabled={!canOpen}
-                          onClick={() => {
-                            if (canOpen) {
-                              void host.openThread?.({
-                                runtimeId: activeRuntimeId ?? null,
-                                threadId: item.agentThreadId,
-                                title: inspectedTask?.title ?? 'Agent subthread',
-                              })
-                            }
-                          }}
-                          className="w-full rounded-md border border-border/70 bg-background/60 px-2.5 py-1.5 text-left text-[11px] text-foreground/90 transition-colors hover:border-border hover:bg-background/90 disabled:cursor-default disabled:hover:border-border/70 disabled:hover:bg-background/60"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="inline-flex items-center gap-1.5 font-medium">
-                              <ArrowRight className="size-3 text-sky-400" />
-                              {routeLabel}
+                      <li
+                        key={item.id}
+                        className="rounded-md border border-border/60 bg-background/60 px-2.5 py-1.5 text-[11px] text-muted-foreground"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-foreground/90">{routeLabel}</span>
+                          {clock && (
+                            <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                              {clock}
                             </span>
-                            {clock && (
-                              <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
-                                {clock}
-                              </span>
-                            )}
-                          </div>
-                          {item.summary && (
-                            <p className="mt-0.5 truncate text-muted-foreground">{item.summary}</p>
                           )}
-                        </button>
+                        </div>
+                        {item.summary && <p className="mt-0.5 truncate">{item.summary}</p>}
                       </li>
                     )
-                  }
-
-                  if (item.kind !== 'published-to-user') return null
-                  const canReveal = Boolean(onRevealMessage)
-                  return (
-                    <li key={item.id} className="relative">
-                      <span
-                        aria-hidden="true"
-                        className="absolute -left-[19px] top-2 size-2 rounded-full bg-emerald-400"
-                      />
-                      <button
-                        type="button"
-                        disabled={!canReveal}
-                        onClick={() => onRevealMessage?.(item.messageId)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-md border border-emerald-500/25 bg-emerald-500/5 px-2.5 py-1.5 text-left text-[11px] transition-colors ${
-                          canReveal ? 'hover:border-emerald-500/45 hover:bg-emerald-500/10' : ''
-                        }`}
-                      >
-                        <span className="inline-flex min-w-0 items-center gap-1.5 text-foreground/90">
-                          <CheckCircle2 className="size-3.5 shrink-0 text-emerald-400" />
-                          <span className="shrink-0 font-medium">Published to User</span>
-                          {item.preview && (
-                            <span className="truncate text-muted-foreground">· {item.preview}</span>
-                          )}
-                        </span>
-                        {clock && (
-                          <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
-                            {clock}
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  )
-                })}
-              </ol>
-            )}
-
-            {activity.tools.length > 0 && (
-              <div className={visibleFeed.length > 0 ? 'mt-4 border-t border-border/60 pt-3' : ''}>
-                <button
-                  type="button"
-                  onClick={() => setToolsToggle(!toolsOpen)}
-                  className="flex w-full items-center gap-1.5 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
-                >
-                  {toolsOpen ? (
-                    <ChevronDown className="size-3 shrink-0" />
-                  ) : (
-                    <ChevronRight className="size-3 shrink-0" />
-                  )}
-                  <Wrench className="size-3 shrink-0" />
-                  <span>Tools &amp; commands ({activity.tools.length})</span>
-                </button>
-                {toolsOpen && (
-                  <div className="mt-2">
-                    <TaskActivity
-                      tools={activity.tools}
-                      showReasoning={task.status === 'running'}
-                      working={connected && task.status === 'running'}
-                      status={
-                        task.status === 'running'
-                          ? 'running'
-                          : task.status === 'failed'
-                            ? 'failed'
-                            : task.status === 'cancelled'
-                              ? 'cancelled'
-                              : 'completed'
-                      }
-                      error={activity.error}
-                    />
-                  </div>
-                )}
+                  })}
+                </ol>
               </div>
             )}
-          </>
+          </div>
         )}
       </div>
 
-      {!nearBottom && (feed.length > 0 || activity.tools.length > 0) && (
-        <button
-          type="button"
-          onClick={scrollToLatest}
-          className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full border border-border bg-background/95 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-sm backdrop-blur-xs hover:bg-muted"
-        >
-          <ArrowDown className="size-3" />
-          <span>Latest</span>
-        </button>
-      )}
+      {!nearBottom &&
+        (Boolean(activeRun) || activityLog.length > 0 || activity.tools.length > 0) && (
+          <button
+            type="button"
+            onClick={scrollToLatest}
+            className="absolute bottom-3 right-3 inline-flex items-center gap-1 rounded-full border border-border bg-background/95 px-2.5 py-1 text-[11px] font-medium text-foreground shadow-sm backdrop-blur-xs hover:bg-muted"
+          >
+            <ArrowDown className="size-3" />
+            <span>Latest</span>
+          </button>
+        )}
     </section>
   )
 }

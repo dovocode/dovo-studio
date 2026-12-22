@@ -305,3 +305,54 @@ it('backfills conversation_turn_stats for legacy threads and matches full histor
     db.close()
   }
 })
+
+it('auto-hydrates linked agentThreadId when a Main Thread is subscribed in scoped snapshots', () => {
+  const agentChild: Task = {
+    ...task,
+    id: 'agent-child',
+    title: 'Agent · Main',
+    delegation: {
+      parentTaskId: 'main-thread',
+      parentRunId: 'primary-agent',
+      key: 'primary-agent',
+      role: 'agent-thread',
+    },
+  }
+  const mainThread: Task = {
+    ...task,
+    id: 'main-thread',
+    title: 'Main thread',
+    agentThreadId: agentChild.id,
+  }
+  const unrelated: Task = {
+    ...task,
+    id: 'unrelated',
+    title: 'Unrelated thread',
+  }
+  const full = { ...workspace, tasks: [mainThread, agentChild, unrelated] }
+  const scopedFull = scopedWorkspace(full, [mainThread.id], true)
+  expect(scopedFull.tasks.find((t) => t.id === agentChild.id)?.messages.length).toBeGreaterThan(0)
+  expect(scopedFull.tasks.find((t) => t.id === unrelated.id)?.messages).toEqual([])
+
+  const summaryHost = { ...workspace, tasks: full.tasks.map(summarizeTask) }
+  const requested: string[] = []
+  const histories = {
+    publicTask: (id: string) => {
+      requested.push(id)
+      return full.tasks.find((t) => t.id === id)!
+    },
+    *publicCompleteTasks() {
+      for (const [index, summary] of summaryHost.tasks.entries())
+        yield { summary, task: full.tasks[index]! }
+    },
+  }
+  const scopedSummary = snapshotWorkspace(summaryHost, histories, {
+    taskIds: [mainThread.id],
+    pagedHistory: true,
+  })
+  expect(requested).toEqual([mainThread.id, agentChild.id])
+  expect(scopedSummary.tasks.find((t) => t.id === agentChild.id)?.messages.length).toBeGreaterThan(
+    0,
+  )
+  expect(scopedSummary.tasks.find((t) => t.id === unrelated.id)?.messages).toEqual([])
+})

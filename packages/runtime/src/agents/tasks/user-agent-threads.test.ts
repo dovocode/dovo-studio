@@ -898,7 +898,7 @@ it('recombines resumed queued turn B, never leaks turn A answer onto failed turn
     await waitForRuntime(() => expect(s.store.taskSummary(main.id).status).toBe('failed'))
     const mainMessages = s.store.task(main.id).messages.filter((m) => m.role === 'assistant')
     const lastReply = mainMessages.at(-1)
-    expect(lastReply?.text).toContain('Agent subthread failed')
+    expect(lastReply?.text).toContain('Run failed')
     expect(lastReply?.text).not.toContain('Turn B resumed and completed.')
   } finally {
     releaseA.resolve()
@@ -1174,5 +1174,114 @@ it('steers the Main Thread directly when Main Thread is running and its linked A
     expect(nativeSteerCalls).toBe(1)
   } finally {
     releaseMain.resolve()
+  }
+})
+
+it('respects explicit intent coordinate vs queue on /api/tasks/message and advertises mainThreadIntentSupported', async () => {
+  const { s, post } = await setupWithHttp()
+  s.preferences.save({ ...s.preferences.get(), enableAgentSubthreadRouting: true })
+  const agentStarted = barrier()
+  const releaseAgent = barrier()
+  let coordinatorRuns = 0
+  const steeredTexts: string[] = []
+
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run: AgentRun) => {
+      if (run.agent.permission === 'read-only') {
+        coordinatorRuns += 1
+        run.onText('Coordinated reply while work keeps running.')
+        return
+      }
+      run.onSteer?.(async (input) => {
+        steeredTexts.push(input.prompt)
+      })
+      agentStarted.resolve()
+      await releaseAgent.promise
+      run.onText('Agent completed.')
+    },
+  })
+
+  const main = s.tasks.create({
+    title: 'Explicit intent test',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: '',
+  })
+
+  try {
+    const startRes = await post('/api/tasks/message', {
+      id: main.id,
+      messageId: 'm-intent-start',
+      text: 'Start building',
+      attachmentIds: [],
+    })
+    expect(startRes.status).toBe(200)
+    const childId = s.store.taskSummary(main.id).agentThreadId!
+    await agentStarted.promise
+
+    // intent: 'coordinate' MUST coordinate even when preserveQueuePause is true
+    const coordRes = await post('/api/tasks/message', {
+      id: main.id,
+      messageId: 'm-intent-coord',
+      text: 'What file are you editing?',
+      attachmentIds: [],
+      preserveQueuePause: true,
+      intent: 'coordinate',
+    })
+    expect(coordRes.status).toBe(200)
+    expect(coordinatorRuns).toBe(1)
+    expect(
+      s.store
+        .task(main.id)
+        .messages.some((m) => m.text === 'Coordinated reply while work keeps running.'),
+    ).toBe(true)
+    expect(s.store.taskSummary(childId).queue?.some((q) => q.id === 'routed:m-intent-coord')).toBe(
+      false,
+    )
+
+    // Apply to work: steering with sourceAssistantMessageId persists forkedDelivery on the
+    // existing mid-turn assistant reply without appending a duplicate user bubble on Main.
+    const mainBeforeApply = s.store.task(main.id)
+    const midTurnAssistant = mainBeforeApply.messages.find(
+      (m) => m.role === 'assistant' && m.forkedMidTurn,
+    )
+    expect(midTurnAssistant).toBeDefined()
+    const userCountBeforeApply = mainBeforeApply.messages.filter((m) => m.role === 'user').length
+    const activeChildRunId = s.store.taskSummary(childId).activeRunId
+    expect(activeChildRunId).toBeTruthy()
+
+    const applyRes = await post('/api/tasks/steer', {
+      id: main.id,
+      messageId: 'm-apply-midturn',
+      text: 'What file are you editing?',
+      attachmentIds: [],
+      runId: activeChildRunId,
+      sourceAssistantMessageId: midTurnAssistant!.id,
+    })
+    expect(applyRes.status).toBe(200)
+    const mainAfterApply = s.store.task(main.id)
+    expect(mainAfterApply.messages.filter((m) => m.role === 'user')).toHaveLength(
+      userCountBeforeApply,
+    )
+    const updatedAssistant = mainAfterApply.messages.find((m) => m.id === midTurnAssistant!.id)
+    expect(updatedAssistant?.forkedDelivery).toBe('steered')
+    expect(steeredTexts).toEqual(['What file are you editing?'])
+
+    // intent: 'queue' MUST bypass Coordinator and queue directly onto the running child
+    const queueRes = await post('/api/tasks/message', {
+      id: main.id,
+      messageId: 'm-intent-queue',
+      text: 'Run tests after this finishes',
+      attachmentIds: [],
+      intent: 'queue',
+    })
+    expect(queueRes.status).toBe(200)
+    expect(coordinatorRuns).toBe(1)
+    expect(s.store.taskSummary(childId).queue?.some((q) => q.id === 'routed:m-intent-queue')).toBe(
+      true,
+    )
+  } finally {
+    releaseAgent.resolve()
   }
 })

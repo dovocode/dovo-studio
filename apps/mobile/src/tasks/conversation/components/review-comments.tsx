@@ -20,7 +20,13 @@ import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 
 /** Review comments left on the computer that the agent has not received yet. */
-export function ReviewComments({ task }: { task: Task }) {
+export function ReviewComments({
+  task,
+  linkedAgentSubthread,
+}: {
+  task: Task
+  linkedAgentSubthread?: Task
+}) {
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
@@ -28,7 +34,10 @@ export function ReviewComments({ task }: { task: Task }) {
   const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectReviewCommentsRuntime)
   const { act, busy, error } = useAction()
   const [open, setOpen] = useApplicationState(false)
-  const pending = pendingReviewComments(task)
+  const primaryPending = pendingReviewComments(task)
+  const sourceTask =
+    primaryPending.length > 0 || !linkedAgentSubthread ? task : linkedAgentSubthread
+  const pending = primaryPending.length > 0 ? primaryPending : pendingReviewComments(sourceTask)
   if (!pending.length) return null
   const send = () =>
     act(() =>
@@ -87,7 +96,7 @@ export function ReviewComments({ task }: { task: Task }) {
                   act(() =>
                     callEffect(
                       '/api/tasks/feedback/remove',
-                      { id: task.id, messageId: comment.id },
+                      { id: sourceTask.id, messageId: comment.id },
                       responses.ok,
                     ),
                   )

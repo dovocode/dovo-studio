@@ -59,6 +59,9 @@ export function scopedWorkspace(
     scopedWorkspaces.set(workspace, variants)
   }
   const details = new Set(taskIds)
+  for (const task of workspace.tasks) {
+    if (details.has(task.id) && task.agentThreadId) details.add(task.agentThreadId)
+  }
   const result = {
     ...workspace,
     tasks: workspace.tasks.map((task) =>
@@ -153,6 +156,9 @@ export function snapshotWorkspace(
   let tasks: Task[]
   if (taskIds) {
     const details = new Set(taskIds)
+    for (const summary of workspace.tasks) {
+      if (details.has(summary.id) && summary.agentThreadId) details.add(summary.agentThreadId)
+    }
     tasks = workspace.tasks.map((summary) => {
       if (!details.has(summary.id)) return wireSummary(summary, false)
       if (pagedHistory && histories.publicPagedTask) {

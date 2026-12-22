@@ -179,6 +179,10 @@ export const taskMessageSchema = refine(
       queueOnly: Schema.optional(Schema.Boolean),
       preserveQueuePause: Schema.optional(Schema.Boolean),
       sendNow: Schema.optional(Schema.Boolean),
+      /** Explicit mid-run routing intent on Main Thread -> Agent subthread runtimes. */
+      intent: Schema.optional(Schema.Literals(['coordinate', 'steer', 'queue'])),
+      /** Existing mid-turn assistant reply being applied to the active run without duplicating a Main user message. */
+      sourceAssistantMessageId: Schema.optional(id),
       resumeStoppedChild: Schema.optional(Schema.NullOr(id)),
       runId: Schema.optional(id),
       draftIdentity: Schema.optional(draftVersion),

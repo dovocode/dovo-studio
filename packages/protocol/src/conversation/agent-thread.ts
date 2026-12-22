@@ -377,7 +377,7 @@ export function deriveAgentSubthreadBarState(input: {
     return {
       visible: true,
       phase: 'needs-approval',
-      headline: linked ? 'Agent subthread needs approval' : 'Agent needs approval',
+      headline: 'Approval needed',
       detail: agentSubthread?.activity || undefined,
       agentThreadId: agentSubthread?.id ?? mainTask.agentThreadId,
       agentWorking,
@@ -391,7 +391,7 @@ export function deriveAgentSubthreadBarState(input: {
     return {
       visible: true,
       phase: 'needs-input',
-      headline: linked ? 'Agent subthread needs input' : 'Agent needs input',
+      headline: 'Input needed',
       detail: agentSubthread?.activity || undefined,
       agentThreadId: agentSubthread?.id ?? mainTask.agentThreadId,
       agentWorking,
@@ -406,7 +406,7 @@ export function deriveAgentSubthreadBarState(input: {
     const summaryParts: string[] = []
     if (agentSubthread.activity) summaryParts.push(agentSubthread.activity)
     if (activeSubagents > 0) {
-      summaryParts.push(`${activeSubagents} ${activeSubagents === 1 ? 'subagent' : 'subagents'}`)
+      summaryParts.push(`${activeSubagents} ${activeSubagents === 1 ? 'helper' : 'helpers'}`)
     }
     if (queuedCount > 0) {
       summaryParts.push(`${queuedCount} queued`)
@@ -414,7 +414,7 @@ export function deriveAgentSubthreadBarState(input: {
     return {
       visible: true,
       phase: isPreparing ? 'routing' : 'working',
-      headline: isPreparing ? 'Routing to Agent subthread' : 'Agent subthread working',
+      headline: isPreparing ? 'Starting work…' : 'Working',
       detail: summaryParts.join(' · ') || undefined,
       agentThreadId: agentSubthread.id,
       agentWorking: true,
@@ -428,7 +428,7 @@ export function deriveAgentSubthreadBarState(input: {
     return {
       visible: true,
       phase: 'failed',
-      headline: 'Agent subthread failed',
+      headline: 'Failed',
       detail: fileCount > 0 ? `${fileCount} ${fileCount === 1 ? 'file' : 'files'}` : undefined,
       agentThreadId: agentSubthread.id,
       agentWorking: false,
@@ -442,7 +442,7 @@ export function deriveAgentSubthreadBarState(input: {
     return {
       visible: true,
       phase: 'stopped',
-      headline: 'Agent subthread stopped',
+      headline: 'Stopped',
       detail: queuedCount > 0 ? `${queuedCount} queued` : undefined,
       agentThreadId: agentSubthread.id,
       agentWorking: false,
@@ -455,7 +455,7 @@ export function deriveAgentSubthreadBarState(input: {
   if (linked) {
     const detailParts: string[] = []
     if (activeSubagents > 0) {
-      detailParts.push(`${activeSubagents} ${activeSubagents === 1 ? 'subagent' : 'subagents'}`)
+      detailParts.push(`${activeSubagents} ${activeSubagents === 1 ? 'helper' : 'helpers'}`)
     }
     if (fileCount > 0) {
       detailParts.push(`${fileCount} ${fileCount === 1 ? 'file' : 'files'}`)
@@ -466,7 +466,7 @@ export function deriveAgentSubthreadBarState(input: {
     return {
       visible: true,
       phase: agentWorking ? 'working' : 'ready',
-      headline: agentWorking ? 'Agent subthread working' : 'Agent subthread ready',
+      headline: agentWorking ? 'Working' : 'Done',
       detail: detailParts.join(' · ') || undefined,
       agentThreadId: agentSubthread?.id,
       agentWorking,
@@ -478,10 +478,9 @@ export function deriveAgentSubthreadBarState(input: {
 
   if (routingEnabled && isEligibleMainThread) {
     return {
-      visible: true,
+      visible: false,
       phase: 'standby',
-      headline: 'Auto-routing to Agent subthread',
-      detail: 'Requests run in a linked subthread',
+      headline: '',
       agentWorking: false,
       activeSubagents,
       fileCount,
@@ -500,12 +499,156 @@ export function deriveAgentSubthreadBarState(input: {
   return {
     visible: Boolean(input.hasAgentEvents || activeSubagents > 0),
     phase: agentWorking ? 'working' : 'ready',
-    headline: fallback || 'Agent ready',
+    headline: fallback || 'Done',
     agentWorking,
     activeSubagents,
     fileCount,
     queuedCount: 0,
   }
+}
+
+export type LinkedAgentRun = {
+  id: string
+  index: number
+  total: number
+  status: TaskTurn['status'] | 'running'
+  startedAt?: string
+  finishedAt?: string
+  mainUserMessageId?: string
+  mainAssistantMessageId?: string
+  agentTurnId?: string
+  checkpoint?: TaskTurn['checkpoint']
+  /** Intermediate reasoning/assistant/tool messages from the linked execution turn, excluding the duplicated user prompt and final published reply. */
+  engineMessages: Task['messages']
+}
+
+/**
+ * Correlate turns of a linked primary Agent execution thread with their owning Main Thread turns
+ * so the pinned/sheet Engine Room can inspect a specific run without duplicating prompts or final
+ * answers already rendered in Main.
+ */
+export function projectLinkedAgentRuns(
+  mainTask: Pick<Task, 'messages' | 'turns'>,
+  agentSubthread?: Pick<Task, 'id' | 'status' | 'messages' | 'turns'>,
+): LinkedAgentRun[] {
+  if (!agentSubthread) return []
+  const owners = conversationMessageTurns(agentSubthread)
+  const messagesByTurn = new Map<string, Task['messages']>()
+  const assignedMessageIds = new Set<string>()
+  for (const message of agentSubthread.messages) {
+    const turnId = owners.get(message.id)?.id ?? message.turnId
+    if (!turnId) continue
+    assignedMessageIds.add(message.id)
+    const list = messagesByTurn.get(turnId) ?? []
+    list.push(message)
+    messagesByTurn.set(turnId, list)
+  }
+
+  // Fallback for messages without `turnId` whose timestamp precedes `turn.startedAt` (for example
+  // a `routed:` user prompt queued right before the turn started): associate them with the first
+  // turn whose `assistantId` appears at or after the message in `agentSubthread.messages`.
+  const agentTurns = agentSubthread.turns ?? []
+  if (agentTurns.length > 0 && assignedMessageIds.size < agentSubthread.messages.length) {
+    const assistantTurnByMessageIndex = new Map<number, string>()
+    const messageIndexById = new Map(agentSubthread.messages.map((m, idx) => [m.id, idx]))
+    for (const turn of agentTurns) {
+      const idx = messageIndexById.get(turn.assistantId)
+      if (idx !== undefined) assistantTurnByMessageIndex.set(idx, turn.id)
+    }
+    let pendingUnassigned: Task['messages'] = []
+    for (let i = 0; i < agentSubthread.messages.length; i++) {
+      const message = agentSubthread.messages[i]!
+      const boundaryTurnId = assistantTurnByMessageIndex.get(i)
+      if (assignedMessageIds.has(message.id)) {
+        if (boundaryTurnId && pendingUnassigned.length > 0) {
+          const existing = messagesByTurn.get(boundaryTurnId) ?? []
+          messagesByTurn.set(boundaryTurnId, [...pendingUnassigned, ...existing])
+          pendingUnassigned = []
+        }
+        continue
+      }
+      pendingUnassigned.push(message)
+    }
+    const runningTurn = agentTurns.find((t) => t.status === 'running')
+    if (runningTurn && pendingUnassigned.length > 0) {
+      const existing = messagesByTurn.get(runningTurn.id) ?? []
+      messagesByTurn.set(runningTurn.id, [...pendingUnassigned, ...existing])
+    }
+  }
+
+  const agentTurnsById = new Map<string, TaskTurn>()
+  const combinedTurns: TaskTurn[] = []
+  for (const turn of agentSubthread.turns ?? []) {
+    if (agentTurnsById.has(turn.id)) continue
+    agentTurnsById.set(turn.id, turn)
+    combinedTurns.push(turn)
+  }
+  for (const mainTurn of mainTask.turns ?? []) {
+    if (agentTurnsById.has(mainTurn.id)) continue
+    const routedAssistant = mainTask.messages.find(
+      (m) =>
+        m.role === 'assistant' &&
+        (m.id === mainTurn.assistantId || m.turnId === mainTurn.id) &&
+        m.routedAgentThreadId === agentSubthread.id,
+    )
+    if (!routedAssistant) continue
+    agentTurnsById.set(mainTurn.id, mainTurn)
+    combinedTurns.push(mainTurn)
+  }
+  combinedTurns.sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))
+
+  const mainUserByRoutedId = new Map<string, string>()
+  const mainAssistantByRoutedId = new Map<string, string>()
+  for (const message of mainTask.messages) {
+    if (message.role === 'user' && message.routedAgentMessageId) {
+      mainUserByRoutedId.set(message.routedAgentMessageId, message.id)
+    }
+    if (message.role === 'assistant' && message.routedAgentMessageId) {
+      mainAssistantByRoutedId.set(message.routedAgentMessageId, message.id)
+    }
+  }
+
+  const runs: LinkedAgentRun[] = []
+  const total = combinedTurns.length
+  for (let i = 0; i < combinedTurns.length; i++) {
+    const turn = combinedTurns[i]!
+    const turnMessages = messagesByTurn.get(turn.id) ?? []
+    const routedUser = turnMessages.find((m) => m.role === 'user')
+    const mainUserMessageId =
+      (routedUser ? mainUserByRoutedId.get(routedUser.id) : undefined) ??
+      (routedUser?.id.startsWith('routed:') ? routedUser.id.slice('routed:'.length) : undefined)
+    const mainAssistantMessageId =
+      (turn.assistantId ? mainAssistantByRoutedId.get(turn.assistantId) : undefined) ??
+      mainTask.messages.find(
+        (m) => m.role === 'assistant' && (m.turnId === turn.id || m.id === turn.assistantId),
+      )?.id
+    const isFinalPublished = (message: Task['messages'][number]) =>
+      Boolean(
+        mainAssistantMessageId &&
+        turn.status !== 'running' &&
+        turn.assistantId &&
+        message.id === turn.assistantId,
+      )
+    const engineMessages = turnMessages.filter((message) => {
+      if (routedUser && message.id === routedUser.id) return false
+      if (isFinalPublished(message)) return false
+      return true
+    })
+    runs.push({
+      id: turn.id,
+      index: i + 1,
+      total,
+      status: turn.status,
+      startedAt: turn.startedAt,
+      finishedAt: turn.finishedAt,
+      mainUserMessageId,
+      mainAssistantMessageId,
+      agentTurnId: turn.id,
+      checkpoint: turn.checkpoint,
+      engineMessages,
+    })
+  }
+  return runs
 }
 
 /**
