@@ -2721,7 +2721,11 @@ export class Tasks {
   // Promise boundary used by task orchestration consumers and tasks.test.ts.
   // fallow-ignore-next-line unused-class-member
   steer(id: string, messageId: string, text: string, attachmentIds: string[] = []) {
-    return runClientEffect(this.steerEffect(id, messageId, text, attachmentIds))
+    return runClientEffect(
+      this.steerEffect(id, messageId, text, attachmentIds).pipe(
+        Effect.map(() => ({ ok: true as const })),
+      ),
+    )
   }
   isRestarting() {
     return this.stopping || (this.restartLease?.expiresAt ?? 0) > Date.now()

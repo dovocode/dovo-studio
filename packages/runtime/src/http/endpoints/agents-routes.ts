@@ -1109,15 +1109,17 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
                 s.runtimeId,
                 draft,
               )
-            : yield* s.tasks.steerEffect(
-                input.id,
-                input.messageId,
-                effectiveText,
-                input.attachmentIds,
-                input.runId,
-                s.runtimeId,
-                draft,
-              )
+            : yield* s.tasks
+                .steerEffect(
+                  input.id,
+                  input.messageId,
+                  effectiveText,
+                  input.attachmentIds,
+                  input.runId,
+                  s.runtimeId,
+                  draft,
+                )
+                .pipe(Effect.map(() => ({ ok: true as const })))
           for (const pending of s.secureInputs.list()) {
             if (
               pending.taskId === input.id ||
