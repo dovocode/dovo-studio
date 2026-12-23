@@ -438,10 +438,14 @@ it('requires explicit IDs, validates all registrations before saving, and bounds
   expect((await f.status()).watches).toHaveLength(20)
 })
 
-it('spawns a subagent for a failed run through the normal task runner without waking the parent', async () => {
+it('spawns a subagent for a failed run and calls home to the parent thread after finishing', async () => {
   const f = await setup()
   const run = vi.fn<AgentAdapter['run']>(async (input) => {
-    input.onText('Handled completion')
+    input.onText(
+      input.prompt.includes('Dovo child result')
+        ? 'Parent received fix summary'
+        : 'Handled completion',
+    )
   })
   vi.spyOn(f.s.agents, 'get').mockResolvedValue({ probe: vi.fn<AgentAdapter['probe']>(), run })
   f.s.store.updateTask(f.taskId, (task) => ({ ...task, status: 'review' }))
@@ -452,16 +456,35 @@ it('spawns a subagent for a failed run through the normal task runner without wa
   await f.s.pipelineWatch.tick()
   const [child] = watchChildren(f.s.store, f.taskId)
   expect(child).toBeDefined()
-  expect(child?.delegation).toMatchObject({ parentTaskId: f.taskId, completion: 'read' })
+  expect(child?.delegation).toMatchObject({ parentTaskId: f.taskId })
   expect(child?.title).toBe('CI · Build')
-  await vi.waitFor(() => expect(f.s.store.task(child!.id).status).toBe('review'))
-  expect(run).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect(f.s.store.task(f.taskId).status).toBe('review'))
+  expect(f.s.store.task(child!.id).status).toBe('review')
+  expect(f.s.store.task(child!.id).delegation?.completion).toBe('read')
   expect(f.s.store.task(f.taskId).waitingForFeedback).toBeUndefined()
-  expect(f.s.store.task(f.taskId).messages).toHaveLength(0)
   expect(
     f.s.store
       .task(child!.id)
-      .messages.some((message) => message.text.includes('Dovo pipeline completion')),
+      .messages.some(
+        (message) =>
+          message.text.includes('Dovo pipeline completion') &&
+          message.text.includes('reported back to the main thread automatically'),
+      ),
+  ).toBe(true)
+  expect(
+    run.mock.calls.some(
+      ([input]) =>
+        input.prompt.includes('Dovo child result') && input.prompt.includes('Handled completion'),
+    ),
+  ).toBe(true)
+  expect(
+    f.s.store
+      .task(f.taskId)
+      .messages.some(
+        (message) =>
+          message.role === 'assistant' && message.text.includes('Parent received fix summary'),
+      ),
   ).toBe(true)
 })
 

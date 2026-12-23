@@ -238,20 +238,24 @@ it('spawns a subagent on PR feedback, queues behind its active turn, and spawns 
   expect(watchChildren(f.s.store, f.taskId)).toHaveLength(1)
   expect(f.s.store.task(firstChild!.id).queue).toHaveLength(1)
   finishFirst()
-  await vi.waitFor(() => expect(prompts).toHaveLength(2))
+  await vi.waitFor(() => expect(prompts).toHaveLength(3))
   await vi.waitFor(() => expect(f.s.store.task(firstChild!.id).status).toBe('review'))
+  await vi.waitFor(() => expect(f.s.store.task(f.taskId).status).toBe('review'))
   expect(prompts[1]).toContain('Feedback next')
+  expect(prompts[2]).toContain('Dovo child result')
   expect(f.s.store.task(firstChild!.id).queue).toHaveLength(0)
   // Once settled, a later review return spawns a fresh subagent.
   f.read.mockResolvedValue(
     detail({ comments: [comment('new'), comment('next'), comment('later')] }),
   )
   await f.s.pullRequestWatch.tick()
-  await vi.waitFor(() => expect(prompts).toHaveLength(3))
+  await vi.waitFor(() => expect(prompts).toHaveLength(5))
   const allChildren = watchChildren(f.s.store, f.taskId)
   expect(allChildren).toHaveLength(2)
   await vi.waitFor(() => expect(f.s.store.task(allChildren[1]!.id).status).toBe('review'))
-  expect(prompts[2]).toContain('Feedback later')
+  await vi.waitFor(() => expect(f.s.store.task(f.taskId).status).toBe('review'))
+  expect(prompts[3]).toContain('Feedback later')
+  expect(prompts[4]).toContain('Dovo child result')
 })
 
 it('does not wake for pending/passing checks, but delivers a rerun or a newly failing head', async () => {
@@ -488,8 +492,9 @@ it('revives Waiting for PR feedback and returns to Waiting after the agent handl
   await f.s.pullRequestWatch.tick()
   const [child] = watchChildren(f.s.store, f.taskId)
   expect(child).toBeDefined()
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
   await vi.waitFor(() => expect(f.s.store.task(child!.id).status).toBe('review'))
-  expect(run).toHaveBeenCalledTimes(1)
+  await vi.waitFor(() => expect(f.s.store.task(f.taskId).status).toBe('review'))
   expect(f.s.store.task(f.taskId).waitingForFeedback).toBe(true)
   expect(f.s.store.task(f.taskId).status).toBe('review')
   expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
@@ -1788,4 +1793,52 @@ it('refreshes only the signalled PR, delivers duplicate review events once and r
   expect(f.read).toHaveBeenCalledTimes(2)
   expect(subscribe).toHaveBeenCalledTimes(2)
   expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
+})
+
+it('spawns a subagent for PR feedback and calls home to the parent thread after finishing', async () => {
+  const f = await setup()
+  const run = vi.fn<AgentAdapter['run']>(async (input) => {
+    input.onText(
+      input.prompt.includes('Dovo child result')
+        ? 'Parent received PR summary'
+        : 'Addressed PR feedback',
+    )
+  })
+  vi.spyOn(f.s.agents, 'get').mockResolvedValue({ probe: vi.fn<AgentAdapter['probe']>(), run })
+  f.s.store.updateTask(f.taskId, (task) => ({ ...task, status: 'review', queuePaused: false }))
+  await f.watch()
+  f.read.mockResolvedValue(detail({ comments: [comment('old'), comment('new')] }))
+  await f.s.pullRequestWatch.tick()
+  const [child] = watchChildren(f.s.store, f.taskId)
+  expect(child).toBeDefined()
+  expect(child?.delegation).toMatchObject({ parentTaskId: f.taskId })
+  expect(child?.title).toBe('PR #7 · Fix')
+  await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+  await vi.waitFor(() => expect(f.s.store.task(f.taskId).status).toBe('review'))
+  expect(f.s.store.task(child!.id).status).toBe('review')
+  expect(f.s.store.task(child!.id).delegation?.completion).toBe('read')
+  expect(
+    f.s.store
+      .task(child!.id)
+      .messages.some(
+        (message) =>
+          message.text.includes('Dovo PR feedback') &&
+          message.text.includes('reported back to the main thread automatically'),
+      ),
+  ).toBe(true)
+  expect(
+    run.mock.calls.some(
+      ([input]) =>
+        input.prompt.includes('Dovo child result') &&
+        input.prompt.includes('Addressed PR feedback'),
+    ),
+  ).toBe(true)
+  expect(
+    f.s.store
+      .task(f.taskId)
+      .messages.some(
+        (message) =>
+          message.role === 'assistant' && message.text.includes('Parent received PR summary'),
+      ),
+  ).toBe(true)
 })

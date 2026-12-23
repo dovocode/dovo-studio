@@ -2993,6 +2993,7 @@ export class Tasks {
                 message.role === 'user' && (message.text.trim() || message.attachments?.length),
             ) &&
             !task.queue?.length &&
+            !task.subagentInbox?.length &&
             !task.turns?.length &&
             !task.consumedMessageIds?.length
           )
@@ -7409,7 +7410,21 @@ export class Tasks {
     source: MessageSource
   }): string {
     const owner = this.store.taskSummary(input.taskId)
-    if (owner.delegation) return owner.id
+    if (owner.delegation) {
+      if (owner.delegation.completion !== 'disposed') {
+        this.store.updateTask(owner.id, (task) => ({
+          ...task,
+          delegation: task.delegation
+            ? {
+                ...task.delegation,
+                completion: 'pending',
+                resultVersion: input.messageId,
+              }
+            : undefined,
+        }))
+      }
+      return owner.id
+    }
     if (!resolveTaskAgent(owner, this.store.get().agents)) return owner.id
     const watchRunId = input.watchKey.slice(0, 200)
     const existing = this.store.get().tasks.find((child) => {
@@ -7429,7 +7444,21 @@ export class Tasks {
         child.status === 'running'
       return isRunning || child.status === 'draft' || (child.queue?.length ?? 0) > 0
     })
-    if (existing) return existing.id
+    if (existing) {
+      if (existing.delegation) {
+        this.store.updateTask(existing.id, (task) => ({
+          ...task,
+          delegation: task.delegation
+            ? {
+                ...task.delegation,
+                completion: 'pending',
+                resultVersion: input.messageId,
+              }
+            : undefined,
+        }))
+      }
+      return existing.id
+    }
     const maxActiveChildren = this.maxActiveChildAgents()
     const activeChildren = this.store
       .get()
@@ -7464,7 +7493,8 @@ export class Tasks {
         parentTaskId: owner.id,
         parentRunId: watchRunId,
         key: `watch:${randomUUID()}`,
-        completion: 'read',
+        completion: 'pending',
+        resultVersion: input.messageId,
       },
     })
     if (owner.queuePaused) {

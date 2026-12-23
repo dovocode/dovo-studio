@@ -251,8 +251,6 @@ export function useRuntimeDictation() {
   }
   const cancelRef = useRef(cancel)
   cancelRef.current = cancel
-  const stopRef = useRef(stop)
-  stopRef.current = stop
   useEffect(() => {
     mounted.current = true
     const cancelCurrent = () =>
@@ -262,14 +260,7 @@ export function useRuntimeDictation() {
           update({ error: `Could not confirm dictation stopped: ${String(cause)}` }),
         )
     const subscription = AppState.addEventListener('change', (value) => {
-      if (value === 'background') {
-        const session = active.current
-        if (session?.recorder && !session.finishing && !session.cancelled) {
-          void stopRef.current().catch(() => {})
-        } else {
-          cancelCurrent()
-        }
-      }
+      if (value === 'background') cancelCurrent()
     })
     return () => {
       mounted.current = false

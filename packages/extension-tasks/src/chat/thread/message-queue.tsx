@@ -751,14 +751,18 @@ export function MessageQueue({
                       </MenuItem>
                       <MenuSeparator />
                       <MenuItem
-                        aria-label={`${messagePaused ? 'Resume' : 'Pause'} queued message ${index + 1}`}
+                        aria-label={`${paused ? 'Resume' : 'Pause'} queued message ${index + 1}`}
                         disabled={disabled}
                         onSelect={() =>
-                          void act(messagePaused ? 'resume-message' : 'pause-message', message.id)
+                          void (messagePaused
+                            ? act('resume-message', message.id)
+                            : task.queuePaused
+                              ? act('resume')
+                              : act('pause-message', message.id))
                         }
                       >
-                        {messagePaused ? <Play /> : <Pause />}
-                        {messagePaused ? 'Resume' : 'Pause'}
+                        {paused ? <Play /> : <Pause />}
+                        {paused ? 'Resume' : 'Pause'}
                       </MenuItem>
                       <MenuItem
                         aria-label={`Edit queued message ${index + 1}`}
