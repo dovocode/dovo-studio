@@ -13,24 +13,14 @@ import { selectRequestConnection } from './workspace-selection'
 import { Button } from '@dovo/studio-ui'
 
 /** Interactive plan approval: strike steps to skip, attach inline notes, and send a compact delta. */
-export function PlanApproval({
-  task,
-  linkedAgentSubthread,
-}: {
-  task: Task
-  linkedAgentSubthread?: Task
-}) {
+export function PlanApproval({ task }: { task: Task }) {
   const { request, connected } = useWorkspaceSelector(selectRequestConnection, sameWorkspaceFields)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [edits, setEdits] = useState<Record<number, PlanStepEdit>>({})
   const [editingNoteStep, setEditingNoteStep] = useState<number | null>(null)
 
-  const planTask = planAwaitingApproval(task)
-    ? task
-    : linkedAgentSubthread && planAwaitingApproval(linkedAgentSubthread)
-      ? linkedAgentSubthread
-      : null
+  const planTask = planAwaitingApproval(task) ? task : null
 
   const steps = useMemo(() => {
     if (!planTask) return []

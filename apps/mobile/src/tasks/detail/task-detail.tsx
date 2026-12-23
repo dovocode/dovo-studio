@@ -2,7 +2,6 @@ import { RaceComparison } from './race-comparison'
 import { DelegationRelationBar } from './delegation-relation-bar'
 import { ThreadFindBar } from '../conversation/components/thread-find-bar'
 import { requestMessageReveal } from '../conversation/message-reveal'
-import { MobileWorkPill, MobileWorkSheet } from '../conversation/components/agent-lane-bar'
 import { useAppActive } from '../../runtime/state/app-active'
 import { markMobileResume } from '../../runtime/state/resume-timing'
 import { TaskEvidence } from './task-evidence'
@@ -45,8 +44,6 @@ import {
   runtimeSnapshotCacheSchema,
   watchRuntimeTask,
   canChangeTaskCheckout,
-  indexTaskSubagents,
-  taskFamilyIds,
   REVIEW_PROMPT,
   responses,
   taskFailureVersion,
@@ -85,7 +82,6 @@ import { ConversationProvider } from '../conversation/state/provider'
 import { useNavigation } from '../../shell/navigation'
 import { ProjectTransferDialog } from '../../scm/connections/project-transfer'
 import { ContinueElsewhere } from './continue-elsewhere'
-import { TaskApprovals } from './approvals'
 import { TaskQuestions } from './task-questions'
 import { TaskSecureInputs } from './task-secure-inputs'
 import { SpendPauseNotice } from './spend-pause-notice'
@@ -811,38 +807,17 @@ function TaskDetailContent({
     taskEvidenceSupported,
     threadParentLinkingSupported,
     subthreadPromotionSupported,
-    userAgentThreadsSupported,
-    agentSubthreadRoutingEnabled,
-    linkedAgentSubthread,
-    activeSubagentCount,
-    familyNeedsApproval,
-    familyNeedsInput,
   } = useSelectedRuntime(
     runtimeProvider,
     useCallback(
       (runtime: Runtime) => {
         const s = runtime.snapshot
-        const tasks = s?.workspace.tasks ?? []
         const groupedParentId =
           task.groupedParent?.threadId ?? removableThreadParent(task)?.parentTaskId
         const activeNative =
           nativeThread?.parentKey === JSON.stringify([runtime.activeId, task.id])
             ? nativeThread
             : undefined
-        const familyIds = taskFamilyIds(tasks, task.id)
-        const familyApprovals = (s?.approvals ?? []).filter((item) => familyIds.has(item.taskId))
-        const familyQuestions = (s?.questions ?? []).filter(
-          (item) => item.routing !== 'parent' && familyIds.has(item.taskId),
-        )
-        const familySecureInputs = (s?.secureInputs ?? []).filter((item) =>
-          familyIds.has(item.taskId),
-        )
-        const linkedAgentSubthread = task.agentThreadId
-          ? tasks.find((candidate) => candidate.id === task.agentThreadId && !candidate.archivedAt)
-          : undefined
-        const activeSubagentCount = indexTaskSubagents(tasks)(task, true).filter(
-          (entry) => entry.taskId !== linkedAgentSubthread?.id,
-        ).length
         return {
           connected: runtime.connected,
           profile: runtime.profile,
@@ -882,12 +857,6 @@ function TaskDetailContent({
           taskEvidenceSupported: s?.taskEvidenceSupported === true,
           threadParentLinkingSupported: s?.threadParentLinkingSupported === true,
           subthreadPromotionSupported: s?.subthreadPromotionSupported === true,
-          userAgentThreadsSupported: s?.userAgentThreadsSupported === true,
-          agentSubthreadRoutingEnabled: s?.agentSubthreadRoutingEnabled === true,
-          linkedAgentSubthread,
-          activeSubagentCount,
-          familyNeedsApproval: familyApprovals.length > 0,
-          familyNeedsInput: familyQuestions.length > 0 || familySecureInputs.length > 0,
         }
       },
       [task, nativeThread],
@@ -899,16 +868,6 @@ function TaskDetailContent({
     snapshotRuntimeId ?? profile?.connection.runtimeId,
   )
   const worktreeThread = useAction()
-  const [workSheetOpen, setWorkSheetOpen] = useState(false)
-  useEffect(() => {
-    setWorkSheetOpen(false)
-  }, [task.id])
-  const showWorkPill =
-    userAgentThreadsSupported &&
-    !startup?.temporary &&
-    (Boolean(linkedAgentSubthread) ||
-      activeSubagentCount > 0 ||
-      (task.agentThreadEventCount ?? 0) > 0)
   const [transferring, setTransferring] = useState(false)
   const [continuing, setContinuing] = useState<'choose' | 'machine' | null>(null)
   const account = useOptionalMobileAccount()
@@ -1900,7 +1859,6 @@ function TaskDetailContent({
         <ConversationProvider
           key={task.id}
           task={task}
-          lane={userAgentThreadsSupported ? 'user' : undefined}
           temporary={startup?.temporary}
           visible={
             focused &&
@@ -1967,14 +1925,6 @@ function TaskDetailContent({
                         <TaskPipelineProgress
                           key={task.id}
                           taskId={task.id}
-                          active={pane === 'chat' && focused}
-                        />
-                      </View>
-                    ) : linkedAgentSubthread && linkedAgentSubthread.watchCounts?.pipelines ? (
-                      <View style={{ paddingHorizontal: 16 }}>
-                        <TaskPipelineProgress
-                          key={linkedAgentSubthread.id}
-                          taskId={linkedAgentSubthread.id}
                           active={pane === 'chat' && focused}
                         />
                       </View>
@@ -2106,9 +2056,7 @@ function TaskDetailContent({
                         </View>
                       )}
                     <TaskQuestions taskId={task.id} questionId={questionId} />
-                    {focused && pane === 'chat' && !workSheetOpen && (
-                      <TaskSecureInputs taskId={task.id} />
-                    )}
+                    {focused && pane === 'chat' && <TaskSecureInputs taskId={task.id} />}
                     {(budget.tokenExceeded || budget.timeExceeded) && (
                       <Text
                         accessibilityRole="alert"
@@ -2206,10 +2154,9 @@ function TaskDetailContent({
                         )}
                       </View>
                     )}
-                    <PlanApproval task={task} linkedAgentSubthread={linkedAgentSubthread} />
+                    <PlanApproval task={task} />
                     <CodeReviewCard
                       task={task}
-                      linkedAgentSubthread={linkedAgentSubthread}
                       onOpen={(finding) => {
                         setCheckpoint('')
                         setCheckpointPath(finding?.path ?? '')
@@ -2218,30 +2165,10 @@ function TaskDetailContent({
                         setPane('diff')
                       }}
                     />
-                    <ReviewFindings
-                      task={task}
-                      linkedAgentSubthread={linkedAgentSubthread}
-                      onOpen={() => setPane('diff')}
-                    />
-                    <ReviewComments task={task} linkedAgentSubthread={linkedAgentSubthread} />
+                    <ReviewFindings task={task} onOpen={() => setPane('diff')} />
+                    <ReviewComments task={task} />
                     {!startup?.temporary && <InlineThreadSuggestions />}
                   </Conversation>
-                  {showWorkPill && (
-                    <MobileWorkPill
-                      task={task}
-                      agentSubthread={linkedAgentSubthread}
-                      routingEnabled={agentSubthreadRoutingEnabled}
-                      connected={connected}
-                      activeSubagents={activeSubagentCount}
-                      needsApproval={familyNeedsApproval || (inputSummary?.approvals ?? 0) > 0}
-                      needsInput={
-                        familyNeedsInput ||
-                        (inputSummary?.questions ?? 0) > 0 ||
-                        (inputSummary?.otherInputs ?? 0) > 0
-                      }
-                      onPress={() => setWorkSheetOpen(true)}
-                    />
-                  )}
                 </>
               )}
               key={task.id}
@@ -2379,39 +2306,6 @@ function TaskDetailContent({
               />
             )}
           </View>
-          {workSheetOpen && (
-            <MobileWorkSheet
-              task={task}
-              agentSubthread={linkedAgentSubthread}
-              connected={connected}
-              callEffect={callEffect}
-              activeSubagents={activeSubagentCount}
-              needsApproval={familyNeedsApproval || (inputSummary?.approvals ?? 0) > 0}
-              needsInput={
-                familyNeedsInput ||
-                (inputSummary?.questions ?? 0) > 0 ||
-                (inputSummary?.otherInputs ?? 0) > 0
-              }
-              decisionContent={
-                familyNeedsApproval ||
-                familyNeedsInput ||
-                (inputSummary?.approvals ?? 0) > 0 ||
-                (inputSummary?.questions ?? 0) > 0 ||
-                (inputSummary?.otherInputs ?? 0) > 0 ? (
-                  <>
-                    <TaskApprovals taskId={task.id} />
-                    <TaskQuestions taskId={task.id} questionId={questionId} />
-                    <TaskSecureInputs taskId={task.id} />
-                  </>
-                ) : undefined
-              }
-              onOpenSubagent={(threadId) => {
-                setWorkSheetOpen(false)
-                navigate('tasks', threadId, activeId ?? undefined)
-              }}
-              onClose={() => setWorkSheetOpen(false)}
-            />
-          )}
         </ConversationProvider>
       </View>
       {transferring && repository && !task.bot && (

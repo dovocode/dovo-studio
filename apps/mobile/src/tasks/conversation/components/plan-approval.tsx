@@ -25,24 +25,14 @@ import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 
 /** Interactive plan approval: tap a step to strike it, long-press to add a note, then implement. */
-export function PlanApproval({
-  task,
-  linkedAgentSubthread,
-}: {
-  task: Task
-  linkedAgentSubthread?: Task
-}) {
+export function PlanApproval({ task }: { task: Task }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
   const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectPlanApprovalRuntime)
   const { act, busy, error } = useAction()
   const [edits, setEdits] = useState<Record<number, PlanStepEdit>>({})
   const [noteStep, setNoteStep] = useState<number | null>(null)
-  const planSource = planAwaitingApproval(task)
-    ? task
-    : linkedAgentSubthread && planAwaitingApproval(linkedAgentSubthread)
-      ? linkedAgentSubthread
-      : undefined
+  const planSource = planAwaitingApproval(task) ? task : undefined
 
   const steps = useMemo(() => {
     const md = latestPlanMarkdown(planSource?.messages ?? task.messages)

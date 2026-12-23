@@ -65,6 +65,10 @@ async function setup(persistent = false) {
   const status = () => s.pipelineWatch.command({ taskId: task.id, action: 'status' })
   return { f, runtime, s, taskId: task.id, read, watch, status }
 }
+const watchChildren = (store: Awaited<ReturnType<typeof setup>>['s']['store'], parentId: string) =>
+  store.get().tasks.filter((task) => task.delegation?.parentTaskId === parentId)
+const watchQueue = (store: Awaited<ReturnType<typeof setup>>['s']['store'], parentId: string) =>
+  watchChildren(store, parentId).flatMap((child) => child.queue ?? [])
 
 it('registers a watch when a concurrent pipeline refresh verifies the same account', async () => {
   const f = await setup()
@@ -260,12 +264,16 @@ it('adds explicit runs, preserves existing watches and delivers each completion 
   )
   await f.s.pipelineWatch.tick()
   expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(0)
   f.read.mockImplementation(async (_repo, _operation, input) => detail(runId(input), 'failure'))
   await f.s.pipelineWatch.tick()
   await f.s.pipelineWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(3)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchChildren(f.s.store, f.taskId)).toHaveLength(3)
+  expect(watchChildren(f.s.store, f.taskId).every((child) => child.queuePaused)).toBe(true)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(3)
   expect(f.s.store.task(f.taskId).queuePaused).toBe(true)
-  expect(f.s.store.task(f.taskId).queue?.[0]?.text).toContain('Status: failure')
+  expect(watchQueue(f.s.store, f.taskId)[0]?.text).toContain('Status: failure')
   expect((await f.status()).watches.every((state) => state.status === 'completed')).toBe(true)
 })
 
@@ -295,9 +303,10 @@ it('awaits fresh pipeline details on every poll instead of cycling through stale
   expect(await f.status()).toMatchObject({
     watches: [{ status: 'completed', runStatus: 'failure' }],
   })
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
   await f.s.pipelineWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
 })
 
 it('stops selected watches and rejects an in-flight registration after stop', async () => {
@@ -351,10 +360,12 @@ it('retains watches on failed/stale reads and retries queue admission without du
   expect(await f.status()).toMatchObject({
     watches: [{ status: 'watching', error: 'Queue is full' }],
   })
+  expect(watchChildren(f.s.store, f.taskId)).toHaveLength(0)
   admission.mockRestore()
   await f.s.pipelineWatch.tick()
   await f.s.pipelineWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
 })
 
 it('pauses on disable/read-only, removes watches on settlement, stops on project change and cleans deleted threads', async () => {
@@ -406,7 +417,8 @@ it('persists watches and completion receipts across runtime restarts', async () 
   )
   await restarted.services.pipelineWatch.tick()
   await restarted.services.pipelineWatch.tick()
-  expect(restarted.services.store.task(f.taskId).queue).toHaveLength(2)
+  expect(restarted.services.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(restarted.services.store, f.taskId)).toHaveLength(2)
   expect(
     await restarted.services.pipelineWatch.command({ taskId: f.taskId, action: 'status' }),
   ).toMatchObject({ watches: [{ status: 'completed' }, { status: 'completed' }] })
@@ -426,7 +438,7 @@ it('requires explicit IDs, validates all registrations before saving, and bounds
   expect((await f.status()).watches).toHaveLength(20)
 })
 
-it('revives a waiting thread for a failed run through the normal task runner', async () => {
+it('spawns a subagent for a failed run through the normal task runner without waking the parent', async () => {
   const f = await setup()
   const run = vi.fn<AgentAdapter['run']>(async (input) => {
     input.onText('Handled completion')
@@ -438,12 +450,17 @@ it('revives a waiting thread for a failed run through the normal task runner', a
   f.s.store.updateTask(f.taskId, (task) => ({ ...task, queuePaused: false }))
   f.read.mockResolvedValue(detail('7', 'failure'))
   await f.s.pipelineWatch.tick()
-  await vi.waitFor(() => expect(f.s.store.task(f.taskId).status).toBe('review'))
+  const [child] = watchChildren(f.s.store, f.taskId)
+  expect(child).toBeDefined()
+  expect(child?.delegation).toMatchObject({ parentTaskId: f.taskId, completion: 'read' })
+  expect(child?.title).toBe('CI · Build')
+  await vi.waitFor(() => expect(f.s.store.task(child!.id).status).toBe('review'))
   expect(run).toHaveBeenCalledTimes(1)
   expect(f.s.store.task(f.taskId).waitingForFeedback).toBeUndefined()
+  expect(f.s.store.task(f.taskId).messages).toHaveLength(0)
   expect(
     f.s.store
-      .task(f.taskId)
+      .task(child!.id)
       .messages.some((message) => message.text.includes('Dovo pipeline completion')),
   ).toBe(true)
 })
@@ -457,12 +474,14 @@ it('rolls back queue admission when persisting completion fails', async () => {
     BEGIN SELECT RAISE(ABORT, 'completion save failed'); END`)
   await f.s.pipelineWatch.tick()
   expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchChildren(f.s.store, f.taskId)).toHaveLength(0)
   expect(await f.status()).toMatchObject({
     watches: [{ status: 'watching', error: 'completion save failed' }],
   })
   f.s.db.exec('DROP TRIGGER reject_pipeline_completion')
   await f.s.pipelineWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
 })
 
 it('finishes successful runs silently and keeps Waiting until the last watch ends', async () => {
@@ -505,7 +524,9 @@ it('reports blocked or waiting runs once per transition and continues watching f
     await f.s.pipelineWatch.tick()
     await f.s.pipelineWatch.tick()
   }
-  const queue = f.s.store.task(f.taskId).queue ?? []
+  const queue = watchQueue(f.s.store, f.taskId)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchChildren(f.s.store, f.taskId)).toHaveLength(1)
   expect(queue).toHaveLength(5)
   expect(queue[0]?.text).toContain('attention required')
   expect(queue[0]?.text).toContain('continues watching this run')
@@ -552,7 +573,8 @@ it('isolates colliding run IDs across repositories and scopes stop/status withou
     { id: '7', refresh: true, section: 'jobs' },
     true,
   )
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
   await expect(
     f.s.pipelineWatch.command({
       taskId: f.taskId,
@@ -612,8 +634,9 @@ it('discards an older in-flight completion after explicit registration of a reru
   f.read.mockResolvedValue(attempt(2, 'failure'))
   await f.s.pipelineWatch.tick()
   await f.s.pipelineWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
-  expect(f.s.store.task(f.taskId).queue?.[0]?.text).toContain('Attempt: 2')
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
+  expect(watchQueue(f.s.store, f.taskId)[0]?.text).toContain('Attempt: 2')
 })
 
 it('prioritizes failed jobs and includes failed step diagnostics in bounded feedback', async () => {
@@ -650,7 +673,7 @@ it('prioritizes failed jobs and includes failed step diagnostics in bounded feed
     }),
   )
   await f.s.pipelineWatch.tick()
-  const message = f.s.store.task(f.taskId).queue?.[0]
+  const message = watchQueue(f.s.store, f.taskId)[0]
   const text = message?.text ?? ''
   expect(text).toContain('Failing build')
   expect(text).toContain('Type error in app.ts')
@@ -676,7 +699,8 @@ it('migrates legacy pipeline watches without losing active runs', async () => {
   f.read.mockResolvedValue(detail('7', 'failure'))
   await watcher.tick()
   await watcher.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
   expect(await f.status()).toMatchObject({
     watches: [{ repositoryId: 'repo', status: 'completed' }],
   })
@@ -696,8 +720,10 @@ it('shares a fresh pipeline read across threads watching the same run', async ()
   f.read.mockClear().mockResolvedValue(detail('7', 'failure'))
   await f.s.pipelineWatch.tick()
   expect(f.read).toHaveBeenCalledTimes(1)
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
-  expect(f.s.store.task(other.id).queue).toHaveLength(1)
+  expect(f.s.store.task(f.taskId).queue ?? []).toHaveLength(0)
+  expect(f.s.store.task(other.id).queue ?? []).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
+  expect(watchQueue(f.s.store, other.id)).toHaveLength(1)
 })
 
 it('rejects a registration whose agent turn retires during its forge read', async () => {
@@ -793,9 +819,10 @@ it.each(['job', 'step'])(
     expect(await f.status()).toMatchObject({
       watches: [{ status: 'watching', runStatus: 'in_progress' }],
     })
-    expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
-    expect(f.s.store.task(f.taskId).queue?.[0]?.text).toContain('Compilation failed')
-    expect(f.s.store.task(f.taskId).queue?.[0]?.text).toContain('continues watching this run')
+    expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+    expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
+    expect(watchQueue(f.s.store, f.taskId)[0]?.text).toContain('Compilation failed')
+    expect(watchQueue(f.s.store, f.taskId)[0]?.text).toContain('continues watching this run')
     expect(f.s.pipelineWatch.counts(f.taskId)).toEqual({ active: 1, failures: 1 })
     expect(f.s.store.taskSummary(f.taskId).watchCounts?.failures).toBe(1)
     const laterFailure = { id: 'test', name: 'Test', url: detail().run.url + '/job/2' }
@@ -812,7 +839,8 @@ it.each(['job', 'step'])(
         },
       ],
     })
-    expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+    expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+    expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
   },
 )
 
@@ -881,8 +909,9 @@ it('reads all job pages for registration and detects early failures beyond the f
   await f.s.pipelineWatch.tick()
   await f.s.pipelineWatch.tick()
   expect(await f.status()).toMatchObject({ watches: [{ status: 'watching', failed: true }] })
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
-  expect(f.s.store.task(f.taskId).queue?.[0]?.text).toContain('Late build: failure')
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
+  expect(watchQueue(f.s.store, f.taskId)[0]?.text).toContain('Late build: failure')
 })
 
 it.each(['stale', 'changed-attempt', 'repeated-cursor'])(

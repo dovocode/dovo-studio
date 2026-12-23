@@ -20,10 +20,8 @@ import {
   startingConversationMessage,
   createConversationTimeline,
   conversationPresentation,
-  projectUserThread,
   type PendingMessage,
   type Task,
-  type ThreadLane,
   type MessageSource,
 } from '@dovo/protocol'
 import { useConversationActions } from './use-actions'
@@ -142,7 +140,6 @@ export function usePendingConversationMessage(messageId: string) {
 }
 export function ConversationProvider({
   task: liveTask,
-  lane,
   temporary = false,
   visible,
   openCheckpoint,
@@ -150,7 +147,6 @@ export function ConversationProvider({
   children,
 }: {
   task: Task
-  lane?: ThreadLane
   temporary?: boolean
   visible: boolean
   openCheckpoint: (turnId: string, path?: string, checkoutId?: string) => void
@@ -161,12 +157,8 @@ export function ConversationProvider({
   const onRecentLayout = useCallback(() => setRecentReady(true), [])
   const history = useConversationHistory(liveTask, visible && recentReady)
   const task = history.task
-  const viewTask = useMemo(
-    () => (lane === 'user' ? projectUserThread(task).task : task),
-    [lane, task],
-  )
   const projectTimeline = useMemo(createConversationTimeline, [task.id])
-  const timeline = projectTimeline(viewTask)
+  const timeline = projectTimeline(task)
   const previousChildResultIds = useRef<ReadonlySet<string>>(new Set())
   const childResultIds = useMemo(() => {
     const next = new Set(
@@ -317,7 +309,7 @@ export function ConversationProvider({
   }, [actions.pendingMessages])
   const projectTools = useMemo(createTaskToolEvents, [task.id])
   const projectMessages = useMemo(() => createConversationMessages(projectTools), [projectTools])
-  const { id, status, turns, compactions, messages: taskMessages } = viewTask
+  const { id, status, turns, compactions, messages: taskMessages } = task
   const announcementSteps = useMemo(
     () => projectTools({ id, status, turns }, activity.events),
     [projectTools, id, status, turns, activity.events],

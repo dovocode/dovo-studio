@@ -5817,7 +5817,7 @@ export function splitMdxUiMarkdown(text: string): MdxUiMarkdownSegment[] {
     }
 
     if (!fenceChar) {
-      const backtickLead = /^ {0,3}(`{1,2})(?!`)[ \t]*(<[A-Z][A-Za-z0-9]*(?=[\s/>]))/.exec(line)
+      const backtickLead = /^ {0,3}(`{1,2})(?!`)[ \t]*(<[A-Z][A-Za-z0-9]*(?=[\s/>]|$))/.exec(line)
       if (backtickLead) {
         const ticks = backtickLead[1]!
         const tag = backtickLead[2]!.slice(1)
@@ -5850,7 +5850,7 @@ export function splitMdxUiMarkdown(text: string): MdxUiMarkdownSegment[] {
           }
         }
       }
-      const lead = /^ {0,3}(<[A-Z][A-Za-z0-9]*(?=[\s/>]))/.exec(line)
+      const lead = /^ {0,3}(<[A-Z][A-Za-z0-9]*(?=[\s/>]|$))/.exec(line)
       if (lead) {
         const tag = lead[1]!.slice(1)
         if (TOP_LEVEL_TAGS.has(tag)) {

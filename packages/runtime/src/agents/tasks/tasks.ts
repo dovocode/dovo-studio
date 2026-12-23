@@ -7352,6 +7352,79 @@ export class Tasks {
       })
     })
   }
+  /** Route pipeline and PR watch wakeups on top-level threads to a delegated subagent.
+   * Child-owned watches stay on the child thread to avoid unbounded nesting. */
+  resolveWatchWakeupTarget(input: {
+    taskId: string
+    watchKey: string
+    title: string
+    messageId: string
+    source: MessageSource
+  }): string {
+    const owner = this.store.taskSummary(input.taskId)
+    if (owner.delegation) return owner.id
+    if (!resolveTaskAgent(owner, this.store.get().agents)) return owner.id
+    const watchRunId = input.watchKey.slice(0, 200)
+    const existing = this.store.get().tasks.find((child) => {
+      if (
+        child.delegation?.parentTaskId !== owner.id ||
+        child.delegation.parentRunId !== watchRunId ||
+        child.delegation.completion === 'disposed' ||
+        child.archived ||
+        child.archivedAt
+      )
+        return false
+      const activeRun = this.running.get(child.id)
+      const isRunning =
+        !!activeRun &&
+        !activeRun.retiring &&
+        !activeRun.controller.signal.aborted &&
+        child.status === 'running'
+      return isRunning || child.status === 'draft' || (child.queue?.length ?? 0) > 0
+    })
+    if (existing) return existing.id
+    const maxActiveChildren = this.maxActiveChildAgents()
+    const activeChildren = this.store
+      .get()
+      .tasks.filter(
+        (child) => child.delegation?.parentTaskId === owner.id && this.hasWorkingFamily(child.id),
+      )
+    if (activeChildren.length >= maxActiveChildren) {
+      throw new HttpError(
+        409,
+        `Wait for a child to finish before launching another (maximum ${maxActiveChildren} active children)`,
+      )
+    }
+    const child = this.create({
+      title: input.title.trim() || owner.title,
+      repositoryId: owner.repositoryId,
+      execution: owner.execution,
+      linkedCheckouts: owner.linkedCheckouts,
+      agentId: owner.agentId,
+      ...(owner.harness ? { harness: owner.harness } : {}),
+      ...(owner.budget ? { budget: owner.budget } : {}),
+      ...(owner.modelSelection ? { modelSelection: owner.modelSelection } : {}),
+      ...(owner.modelSelectionDifficulty
+        ? { modelSelectionDifficulty: owner.modelSelectionDifficulty }
+        : {}),
+      ...(owner.agentOverrides ? { agentOverrides: owner.agentOverrides } : {}),
+      ...(owner.containerSandbox ? { containerSandbox: owner.containerSandbox } : {}),
+      objective: '',
+      origin: 'dovo-subagent',
+      messageSource: input.source,
+      clearSetupDefaults: true,
+      delegation: {
+        parentTaskId: owner.id,
+        parentRunId: watchRunId,
+        key: `watch:${randomUUID()}`,
+        completion: 'read',
+      },
+    })
+    if (owner.queuePaused) {
+      this.store.updateTask(child.id, (task) => ({ ...task, queuePaused: true }))
+    }
+    return child.id
+  }
   dispose() {
     return runClientEffect(this.disposeEffect())
   }
@@ -7364,6 +7437,7 @@ export class Tasks {
       modelSelection?: Task['modelSelection']
       modelSelectionDifficulty?: Task['modelSelectionDifficulty']
       agentOverrides?: Task['agentOverrides']
+      containerSandbox?: Task['containerSandbox']
       linkedCheckouts?: Task['linkedCheckouts']
       origin?: string
       messageSource?: MessageSource
@@ -7415,7 +7489,8 @@ export class Tasks {
       task.execution === 'worktree' &&
       !task.existingWorktreePath &&
       !task.pullRequest &&
-      !task.worktreeIncludeChanges
+      !task.worktreeIncludeChanges &&
+      !(task.delegation && !task.delegation.isolatedWorktree)
     ) {
       this.checkouts.maybeWarmStandby(task.repositoryId, {
         fromOrigin:

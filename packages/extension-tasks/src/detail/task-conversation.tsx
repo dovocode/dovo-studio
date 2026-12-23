@@ -6,7 +6,7 @@ import { CodeReviewCard } from '../review/code-review-card'
 import type { CodeFinding } from '@dovo/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ArrowLeft, Bot, LoaderCircle, GitFork, Folder, PanelRight } from 'lucide-react'
+import { Bot, LoaderCircle, GitFork, Folder } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
 import {
@@ -20,12 +20,9 @@ import {
   isPendingMessageReconciledBySnapshot,
   pendingMessageQueue,
   startingConversationMessage,
-  deriveAgentSubthreadBarState,
   taskFamilyIds,
-  indexTaskSubagents,
   type PendingMessage,
   type ArtifactReference,
-  type TerminalInfo,
 } from '@dovo/protocol'
 import { ComposerActivity } from '../chat/composer/composer-activity'
 import { TaskQuestions } from '../chat/thread/task-questions'
@@ -57,7 +54,6 @@ import {
 import { Schema } from 'effect'
 import {
   useAppPreferences,
-  useStudioHost,
   responses,
   type Task,
   type WorkspaceContextValue,
@@ -66,7 +62,6 @@ import { useSelectedWorkspace } from '../workspace-selector'
 import type { CheckpointReviewAction } from './checkpoint-review'
 import type { EvidenceAction } from '../chat/thread/task-evidence'
 import { ChatThread } from '../chat/thread/chat-thread'
-import { AgentThreadPane } from '../chat/thread/agent-thread-pane'
 import { Composer } from '../chat/composer/composer'
 import { MachineHandoffNotice } from './machine-handoff-notice'
 import { SpendPauseNotice } from './spend-pause-notice'
@@ -79,7 +74,7 @@ import { PlanApproval } from '../chat/thread/plan-approval'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { ActiveSubagentsStrip } from './active-subagents-strip'
 import { useTaskViewed } from '../chat/thread/use-task-viewed'
-import { Button, ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@dovo/studio-ui'
+import { Button } from '@dovo/studio-ui'
 import { ArtifactOpenContext } from '../chat/artifact-open-context'
 import { TaskPullLinkDialog } from '../dialogs/task-pull-link-dialog'
 import { ChatImageEditProvider } from '../chat/composer/chat-image-edit'
@@ -252,48 +247,7 @@ export function TaskConversation({
   const [linkParentDialogOpen, setLinkParentDialogOpen] = useState(false)
   const [linkParentBusy, setLinkParentBusy] = useState(false)
   const [linkParentError, setLinkParentError] = useState('')
-  const host = useStudioHost()
   const [splitGridMode, setSplitGridMode] = useState(false)
-  const [drawerMode, setDrawerMode] = useState<'closed' | 'docked' | 'expanded'>(() => {
-    try {
-      const saved = window.sessionStorage.getItem(`dovo:work-drawer:${task.id}`)
-      if (saved === 'docked' || saved === 'expanded') return saved
-    } catch {
-      // Ignore storage failures in restricted contexts.
-    }
-    return 'closed'
-  })
-  const [selectedRunId, setSelectedRunId] = useState<string | undefined>(undefined)
-  useEffect(() => {
-    setSelectedRunId(undefined)
-    try {
-      const saved = window.sessionStorage.getItem(`dovo:work-drawer:${task.id}`)
-      setDrawerMode(saved === 'docked' || saved === 'expanded' ? saved : 'closed')
-    } catch {
-      setDrawerMode('closed')
-    }
-  }, [task.id])
-  const updateDrawerMode = useCallback(
-    (
-      next:
-        | 'closed'
-        | 'docked'
-        | 'expanded'
-        | ((current: 'closed' | 'docked' | 'expanded') => 'closed' | 'docked' | 'expanded'),
-    ) => {
-      setDrawerMode((current) => {
-        const resolved = typeof next === 'function' ? next(current) : next
-        try {
-          window.sessionStorage.setItem(`dovo:work-drawer:${task.id}`, resolved)
-        } catch {
-          // Ignore storage failures.
-        }
-        return resolved
-      })
-    },
-    [task.id],
-  )
-  const [localRevealMessage, setLocalRevealMessage] = useState<string | undefined>(undefined)
   const [dismissedReasoningWarnTurn, setDismissedReasoningWarnTurn] = useState('')
   const viewerClientId = useRef(sharedViewerClientId)
   const [followRequest, setFollowRequest] = useState(0)
@@ -333,23 +287,6 @@ export function TaskConversation({
       const familySecureInputs = (store.snapshot?.secureInputs ?? []).filter((item) =>
         familyIds.has(item.taskId),
       )
-      const linkedAgentSubthread = task.agentThreadId
-        ? tasks.find((candidate) => candidate.id === task.agentThreadId && !candidate.archivedAt)
-        : undefined
-      // indexTaskSubagents already traverses descendants transitively; filter out the primary
-      // linked Agent subthread itself so its own workers are counted once, not twice.
-      const activeSubagentCount = indexTaskSubagents(tasks)(task, true).filter(
-        (entry) => entry.taskId !== linkedAgentSubthread?.id,
-      ).length
-      const linkedAgentSubagents = linkedAgentSubthread
-        ? indexTaskSubagents(tasks)(linkedAgentSubthread, false)
-        : undefined
-      const familyTerminals: readonly TerminalInfo[] = (store.snapshot?.terminals ?? []).filter(
-        (term) =>
-          !term.exited &&
-          (term.taskId === task.id ||
-            (linkedAgentSubthread ? term.taskId === linkedAgentSubthread.id : false)),
-      )
       return {
         pendingMessages: store.pendingMessages,
         connection: store.connection,
@@ -358,15 +295,6 @@ export function TaskConversation({
         ),
         hasBlockingInput:
           familyQuestions.length > 0 || familySecureInputs.length > 0 || familyApprovals.length > 0,
-        familyNeedsApproval: familyApprovals.length > 0,
-        familyNeedsInput: familyQuestions.length > 0 || familySecureInputs.length > 0,
-        activeSubagentCount,
-        linkedAgentSubthread,
-        linkedAgentSubagents,
-        familyTerminals,
-        agentSubthreadRoutingEnabled: store.snapshot?.agentSubthreadRoutingEnabled === true,
-        userAgentThreadsSupported: store.snapshot?.userAgentThreadsSupported === true,
-        mainThreadIntentSupported: store.snapshot?.mainThreadIntentSupported === true,
         detailLoaded:
           !store.snapshot?.detailTaskIds || store.snapshot.detailTaskIds.includes(task.id),
         request: store.request,
@@ -399,7 +327,6 @@ export function TaskConversation({
     },
     [
       task.id,
-      task.agentThreadId,
       task.repositoryId,
       task.raceId,
       task.checkoutBranch,
@@ -416,15 +343,6 @@ export function TaskConversation({
     connection,
     project,
     hasBlockingInput,
-    familyNeedsApproval,
-    familyNeedsInput,
-    activeSubagentCount,
-    linkedAgentSubthread,
-    linkedAgentSubagents,
-    familyTerminals,
-    agentSubthreadRoutingEnabled,
-    userAgentThreadsSupported,
-    mainThreadIntentSupported,
     detailLoaded,
     request,
     connected,
@@ -496,116 +414,6 @@ export function TaskConversation({
     [pendingScope],
   )
   const { id, messages, queue, turns, status, compactions } = task
-  const agentBarState = useMemo(
-    () =>
-      deriveAgentSubthreadBarState({
-        routingEnabled: agentSubthreadRoutingEnabled,
-        mainTask: task,
-        agentSubthread: linkedAgentSubthread,
-        activeSubagents: activeSubagentCount,
-        fileCount: linkedAgentSubthread?.files.length ?? task.files?.length ?? 0,
-        needsApproval: familyNeedsApproval,
-        needsInput: familyNeedsInput,
-        hasAgentEvents: (task.agentThreadEventCount ?? 0) > 0,
-      }),
-    [
-      agentSubthreadRoutingEnabled,
-      task,
-      linkedAgentSubthread,
-      activeSubagentCount,
-      familyNeedsApproval,
-      familyNeedsInput,
-    ],
-  )
-  const hasAgentLaneActivity =
-    userAgentThreadsSupported &&
-    !temporary &&
-    (agentBarState.visible ||
-      Boolean(linkedAgentSubthread) ||
-      (task.agentThreadEventCount ?? 0) > 0)
-  const agentAnchorLabel = useMemo(() => {
-    const names = (task.subagents ?? []).map((worker) => worker.name).filter(Boolean)
-    if (!names.length) return undefined
-    const shown = names.slice(0, 3).join(', ')
-    const extra = names.length > 3 ? ` +${names.length - 3}` : ''
-    return `${names.length} ${names.length === 1 ? 'helper' : 'helpers'} · ${shown}${extra}`
-  }, [task.subagents])
-  useEffect(() => {
-    if (!visible || !userAgentThreadsSupported || temporary) return
-    const order = ['closed', 'docked', 'expanded'] as const
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || !event.altKey) return
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-      event.preventDefault()
-      updateDrawerMode((current) => {
-        const index = order.indexOf(current)
-        const next =
-          event.key === 'ArrowRight'
-            ? Math.min(order.length - 1, index + 1)
-            : Math.max(0, index - 1)
-        return order[next] ?? current
-      })
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visible, userAgentThreadsSupported, temporary, updateDrawerMode])
-
-  const handlePinAgentDrawer = useCallback(
-    (runId?: string) => {
-      if (runId) {
-        setSelectedRunId(runId)
-        updateDrawerMode((current) => (current === 'closed' ? 'docked' : current))
-        return
-      }
-      updateDrawerMode((current) => (current === 'closed' ? 'docked' : 'closed'))
-    },
-    [updateDrawerMode],
-  )
-  const handleApplyToWork = useCallback(
-    async (text: string, sourceAssistantMessageId?: string) => {
-      if (!connected || !text.trim()) return
-      const activeRunId = linkedAgentSubthread?.activeRunId ?? task.activeRunId
-      await request(
-        '/api/tasks/steer',
-        {
-          id: task.id,
-          messageId: randomUUID(),
-          text: text.trim(),
-          attachmentIds: [],
-          ...(activeRunId ? { runId: activeRunId } : {}),
-          ...(sourceAssistantMessageId && mainThreadIntentSupported
-            ? { sourceAssistantMessageId }
-            : {}),
-        },
-        responses.ok,
-      )
-    },
-    [
-      connected,
-      linkedAgentSubthread?.activeRunId,
-      mainThreadIntentSupported,
-      task.activeRunId,
-      task.id,
-      request,
-    ],
-  )
-  const handleFocusSubagent = useCallback(
-    (subagentTaskId: string, title: string) => {
-      void host.openThread?.({
-        runtimeId: activeRuntimeId ?? null,
-        threadId: subagentTaskId,
-        title,
-      })
-    },
-    [host, activeRuntimeId],
-  )
-  const handleStopSubagent = useCallback(
-    async (subagentTaskId: string) => {
-      if (!connected) return
-      await request('/api/tasks/cancel', { id: subagentTaskId }, responses.ok)
-    },
-    [connected, request],
-  )
 
   // Active-viewer push suppression lease (Tier 1 #3): mute phone pushes while focused on desktop/web.
   // Coalesce unmount clears across immediate thread switches so clicking another thread sends one lease.
@@ -853,21 +661,11 @@ export function TaskConversation({
     const localQueue = pendingMessageQueue(task, visiblePending).filter(
       (message) => message.id !== startingMessage?.id,
     )
-    if (!localQueue.length && linkedAgentSubthread?.queue?.length) {
-      return {
-        ...task,
-        id: linkedAgentSubthread.id,
-        status: linkedAgentSubthread.status,
-        activeRunId: linkedAgentSubthread.activeRunId,
-        queuePaused: linkedAgentSubthread.queuePaused,
-        queue: linkedAgentSubthread.queue,
-      }
-    }
     return {
       ...task,
       queue: localQueue,
     }
-  }, [task, visiblePending, startingMessage?.id, linkedAgentSubthread])
+  }, [task, visiblePending, startingMessage?.id])
   const displayedTask = useMemo(
     () => ({
       id,
@@ -1012,159 +810,51 @@ export function TaskConversation({
             />
           ) : (
             <ArtifactOpenContext value={onArtifact}>
-              {task.delegation?.role === 'agent-thread' && (
-                <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/20 px-4 py-1.5 text-xs text-muted-foreground">
-                  <span className="truncate">
-                    Execution workspace for{' '}
-                    <strong className="font-medium text-foreground">
-                      {parentLinkTitle ?? 'Main conversation'}
-                    </strong>
-                  </span>
-                  {host.openThread && task.delegation.parentTaskId && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-6 gap-1 px-2 text-[11px] text-foreground"
-                      onClick={() => {
-                        void host.openThread?.({
-                          runtimeId: activeRuntimeId ?? null,
-                          threadId: task.delegation!.parentTaskId,
-                          title: parentLinkTitle ?? 'Main conversation',
-                        })
-                      }}
-                    >
-                      <ArrowLeft className="size-3" aria-hidden="true" />
-                      <span>Back to conversation</span>
-                    </Button>
-                  )}
-                </div>
-              )}
-              {(() => {
-                const showDrawer =
-                  userAgentThreadsSupported &&
-                  !welcome &&
-                  (drawerMode === 'docked' || drawerMode === 'expanded')
-                const chatThread = (
-                  <ChatThread
-                    evidenceRef={setEvidenceAction}
-                    conversationArchivedAt={task.bot?.conversationArchivedAt}
-                    lane={userAgentThreadsSupported ? 'user' : undefined}
-                    onInspectAgent={
-                      userAgentThreadsSupported ? () => handlePinAgentDrawer() : undefined
-                    }
-                    agentAnchorLabel={agentAnchorLabel}
-                    linkedAgentSubthread={linkedAgentSubthread}
-                    linkedAgentSubagents={linkedAgentSubagents}
-                    linkedAgentTerminals={familyTerminals}
-                    familyNeedsApproval={familyNeedsApproval}
-                    familyNeedsInput={familyNeedsInput}
-                    agentDrawerOpen={drawerMode !== 'closed'}
-                    onPinAgentDrawer={userAgentThreadsSupported ? handlePinAgentDrawer : undefined}
-                    onReview={onReview}
-                    onApplyToWork={handleApplyToWork}
-                    onFocusSubagent={handleFocusSubagent}
-                    onStopSubagent={handleStopSubagent}
-                    emptyState={
-                      welcome ? (
-                        <TaskEmptyState
-                          task={task}
-                          disabled={projectMoving}
-                          onMoving={setProjectMoving}
-                          onSelectRemote={onSelectRemote}
-                          welcome
-                          projectName={project?.kind !== 'scratch' ? project?.name : undefined}
-                        />
-                      ) : undefined
-                    }
-                    onUseTemplate={useTemplate}
-                    footer={
-                      <>
-                        {task.watchCounts?.pipelines ? (
-                          <TaskPipelineProgress key={task.id} taskId={task.id} active={visible} />
-                        ) : linkedAgentSubthread && linkedAgentSubthread.watchCounts?.pipelines ? (
-                          <TaskPipelineProgress
-                            key={linkedAgentSubthread.id}
-                            taskId={linkedAgentSubthread.id}
-                            active={visible}
-                          />
-                        ) : null}
-                        {!task.example && (
-                          <InlineThreadSuggestions
-                            taskId={task.id}
-                            active={visible}
-                            onUseSuggestion={(text) => {
-                              setTemplateInsert({ id: randomUUID(), text, taskId: task.id })
-                              setComposerCollapsed(false)
-                            }}
-                          />
-                        )}
-                      </>
-                    }
-                    active={visible}
-                    followRequest={followRequest}
-                    onReadingHistory={readingHistory}
-                    onManagePulls={() => setManagePullTask(task.id)}
-                    task={displayedTask}
-                    onTerminal={onTerminal}
-                    onBrowser={onBrowser}
-                    onPullLink={onPullLink}
-                    revealMessage={localRevealMessage ?? revealMessage}
-                    onRevealHandled={() => {
-                      setLocalRevealMessage(undefined)
-                      onRevealHandled?.()
-                    }}
-                    pending={threadPending.length ? threadPending : undefined}
-                  />
-                )
-                if (!showDrawer) return chatThread
-                const agentPane = (
-                  <AgentThreadPane
-                    task={displayedTask}
-                    inspectedTask={linkedAgentSubthread}
-                    inspectedSubagents={linkedAgentSubagents}
-                    activeTerminals={familyTerminals}
-                    selectedRunId={selectedRunId}
-                    onSelectRun={setSelectedRunId}
-                    expanded={drawerMode === 'expanded'}
-                    onToggleExpanded={() =>
-                      updateDrawerMode((current) =>
-                        current === 'expanded' ? 'docked' : 'expanded',
-                      )
-                    }
-                    fileCount={linkedAgentSubthread?.files.length ?? task.files?.length ?? 0}
-                    active={visible}
-                    activeSubagents={activeSubagentCount}
-                    needsApproval={familyNeedsApproval}
-                    needsInput={familyNeedsInput}
-                    onTerminal={onTerminal}
-                    onBrowser={onBrowser}
-                    onPullLink={onPullLink}
-                    onManagePulls={() => setManagePullTask(task.id)}
-                    onOpenAgents={onOpenAgents}
-                    onStopSubagent={handleStopSubagent}
-                    onRevealMessage={(messageId) => {
-                      if (drawerMode === 'expanded') updateDrawerMode('docked')
-                      setLocalRevealMessage(messageId)
-                    }}
-                    onClose={() => updateDrawerMode('closed')}
-                  />
-                )
-                if (drawerMode === 'expanded') {
-                  return <div className="flex min-h-0 flex-1 flex-col">{agentPane}</div>
+              <ChatThread
+                evidenceRef={setEvidenceAction}
+                conversationArchivedAt={task.bot?.conversationArchivedAt}
+                emptyState={
+                  welcome ? (
+                    <TaskEmptyState
+                      task={task}
+                      disabled={projectMoving}
+                      onMoving={setProjectMoving}
+                      onSelectRemote={onSelectRemote}
+                      welcome
+                      projectName={project?.kind !== 'scratch' ? project?.name : undefined}
+                    />
+                  ) : undefined
                 }
-                return (
-                  <ResizablePanelGroup orientation="horizontal" className="min-h-0 flex-1">
-                    <ResizablePanel id="main-thread" defaultSize="64%" minSize="38%">
-                      <div className="flex h-full min-h-0 min-w-0 flex-col">{chatThread}</div>
-                    </ResizablePanel>
-                    <ResizableHandle withHandle />
-                    <ResizablePanel id="agent-pane" defaultSize="36%" minSize="24%">
-                      <div className="flex h-full min-h-0 min-w-0 flex-col">{agentPane}</div>
-                    </ResizablePanel>
-                  </ResizablePanelGroup>
-                )
-              })()}
+                onUseTemplate={useTemplate}
+                footer={
+                  <>
+                    {task.watchCounts?.pipelines ? (
+                      <TaskPipelineProgress key={task.id} taskId={task.id} active={visible} />
+                    ) : null}
+                    {!task.example && (
+                      <InlineThreadSuggestions
+                        taskId={task.id}
+                        active={visible}
+                        onUseSuggestion={(text) => {
+                          setTemplateInsert({ id: randomUUID(), text, taskId: task.id })
+                          setComposerCollapsed(false)
+                        }}
+                      />
+                    )}
+                  </>
+                }
+                active={visible}
+                followRequest={followRequest}
+                onReadingHistory={readingHistory}
+                onManagePulls={() => setManagePullTask(task.id)}
+                task={displayedTask}
+                onTerminal={onTerminal}
+                onBrowser={onBrowser}
+                onPullLink={onPullLink}
+                revealMessage={revealMessage}
+                onRevealHandled={onRevealHandled}
+                pending={threadPending.length ? threadPending : undefined}
+              />
             </ArtifactOpenContext>
           )}
           {/* Priority-ordered Attention Slot: blocking decisions take sole focus above the composer. */}
@@ -1248,7 +938,7 @@ export function TaskConversation({
             </div>
           )}
           <RunControls task={task} showFailure={!preparation?.failed} approvalId={approvalId} />
-          <PlanApproval task={task} linkedAgentSubthread={linkedAgentSubthread} />
+          <PlanApproval task={task} />
           {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
             <QuotaResumeNotice task={task} command={visible && quotaCommand} />
           )}
@@ -1257,36 +947,6 @@ export function TaskConversation({
             (() => {
               const ergonomicsMenu = (
                 <div className="flex items-center gap-1">
-                  {hasAgentLaneActivity && (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant={drawerMode !== 'closed' ? 'secondary' : 'ghost'}
-                      aria-pressed={drawerMode !== 'closed'}
-                      title={
-                        drawerMode !== 'closed'
-                          ? 'Hide work drawer (⌘⌥←)'
-                          : 'Open work drawer (⌘⌥→)'
-                      }
-                      className="h-7 gap-1.5 px-2 text-xs"
-                      onClick={() => handlePinAgentDrawer()}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className={`size-1.5 shrink-0 rounded-full ${
-                          familyNeedsApproval || familyNeedsInput
-                            ? 'bg-amber-400'
-                            : agentBarState.agentWorking
-                              ? 'animate-pulse bg-sky-400 motion-reduce:animate-none'
-                              : linkedAgentSubthread?.status === 'failed'
-                                ? 'bg-destructive'
-                                : 'bg-muted-foreground/50'
-                        }`}
-                      />
-                      <PanelRight className="size-3.5" aria-hidden="true" />
-                      <span>Work</span>
-                    </Button>
-                  )}
                   <ThreadErgonomicsToolbar
                     checkpointReview={checkpointReview}
                     evidenceAction={evidenceAction}
@@ -1348,11 +1008,7 @@ export function TaskConversation({
               return headerActionsTarget ? (
                 createPortal(ergonomicsMenu, headerActionsTarget)
               ) : (
-                <div
-                  className={`pointer-events-none absolute right-2 z-10 ${
-                    task.delegation?.role === 'agent-thread' ? 'top-11' : 'top-2'
-                  }`}
-                >
+                <div className="pointer-events-none absolute top-2 right-2 z-10">
                   <div className="pointer-events-auto">{ergonomicsMenu}</div>
                 </div>
               )
@@ -1383,33 +1039,12 @@ export function TaskConversation({
                 </div>
               )}
               {onCodeReview && (
-                <CodeReviewCard
-                  task={task}
-                  linkedAgentSubthread={linkedAgentSubthread}
-                  onOpen={onCodeReview}
-                  visible={visible}
-                />
+                <CodeReviewCard task={task} onOpen={onCodeReview} visible={visible} />
               )}
-              <ReviewFindings
-                task={task}
-                linkedAgentSubthread={linkedAgentSubthread}
-                className="px-5 pb-2"
-                onOpen={onReview}
-              />
-              <ReviewCommentsTray
-                task={task}
-                linkedAgentSubthread={linkedAgentSubthread}
-                className="px-5 pb-2"
-              />
+              <ReviewFindings task={task} className="px-5 pb-2" onOpen={onReview} />
+              <ReviewCommentsTray task={task} className="px-5 pb-2" />
               <ActiveSubagentsStrip
                 task={task}
-                linkedTask={linkedAgentSubthread}
-                suppressLiveWork={Boolean(
-                  linkedAgentSubthread &&
-                  (linkedAgentSubthread.status === 'running' ||
-                    familyNeedsApproval ||
-                    familyNeedsInput),
-                )}
                 onOpenAgents={onOpenAgents}
                 onOpenTerminal={onTerminal}
               />
@@ -1627,10 +1262,8 @@ export function TaskConversation({
                 startup={welcome}
                 onStartBackground={welcome ? onStartBackground : undefined}
                 collapsed={minimalComposer && collapseComposerOnScroll && composerCollapsed}
-                hasRunningChildTasks={activeSubagentCount > 0}
                 key={JSON.stringify([connection?.runtimeId, pendingScope])}
                 task={task}
-                linkedAgentSubthread={linkedAgentSubthread}
                 temporary={temporary}
                 workspaceControls={workspaceControls}
                 workspaceMoving={projectMoving}

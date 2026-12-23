@@ -59,7 +59,6 @@ import { modelPreferencesSchema, agentPresetSchema, mutableArray } from '@dovo/p
 import {
   canChangeTaskCheckout,
   containerSandboxEnabled,
-  latestCompletedTaskTurn,
   resolveTaskAgent,
   taskContainerSandbox,
   taskSchema,
@@ -865,22 +864,6 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           yield* serviceResult(body(request)),
         )
         s.store.markTaskViewed(id, turnId, expectedRevision, viewed)
-        if (viewed) {
-          const linkedChild = s.tasks.resolveLinkedAgentSubthread(id)
-          const childTurn = linkedChild ? latestCompletedTaskTurn(linkedChild) : undefined
-          if (linkedChild && childTurn) {
-            try {
-              s.store.markTaskViewed(
-                linkedChild.id,
-                childTurn.id,
-                linkedChild.viewedRevision ?? 0,
-                true,
-              )
-            } catch {
-              // Ignore concurrent child view updates.
-            }
-          }
-        }
         return yield* serviceResult({
           ok: true,
         })
@@ -1092,59 +1075,34 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
               409,
               'Update Dovo or refresh this thread before steering its current run',
             )
-          const routeSteerToAgent =
-            s.preferences.get().enableAgentSubthreadRouting &&
-            s.tasks.canRouteToAgentSubthread(input.id) &&
-            s.tasks.hasRunningLinkedAgentSubthread(input.id)
-          if (owner)
-            s.tasks.resetSpendLimit(
+          if (owner) s.tasks.resetSpendLimit(input.id, input.messageId)
+          const steered = yield* s.tasks
+            .steerEffect(
               input.id,
-              routeSteerToAgent ? `routed:${input.messageId}` : input.messageId,
+              input.messageId,
+              effectiveText,
+              input.attachmentIds,
+              input.runId,
+              s.runtimeId,
+              draft,
             )
-          const linkedAgentId = routeSteerToAgent
-            ? s.tasks.resolveLinkedAgentSubthread(input.id)?.id
-            : undefined
-          const steered = routeSteerToAgent
-            ? yield* s.tasks.routeMainThreadSteerEffect(
-                input.id,
-                input.messageId,
-                effectiveText,
-                input.attachmentIds,
-                input.runId,
-                s.runtimeId,
-                draft,
-                input.sourceAssistantMessageId,
-              )
-            : yield* s.tasks
-                .steerEffect(
-                  input.id,
-                  input.messageId,
-                  effectiveText,
-                  input.attachmentIds,
-                  input.runId,
-                  s.runtimeId,
-                  draft,
-                )
-                .pipe(
-                  Effect.tap(() => {
-                    if (!input.sourceAssistantMessageId) return Effect.void
-                    s.store.updateTaskHistory(input.id, (task) => ({
-                      ...task,
-                      messages: task.messages.map((m) =>
-                        m.id === input.sourceAssistantMessageId
-                          ? { ...m, forkedDelivery: 'steered' as const, forkedSteered: true }
-                          : m,
-                      ),
-                    }))
-                    return Effect.void
-                  }),
-                  Effect.map(() => ({ ok: true as const })),
-                )
+            .pipe(
+              Effect.tap(() => {
+                if (!input.sourceAssistantMessageId) return Effect.void
+                s.store.updateTaskHistory(input.id, (task) => ({
+                  ...task,
+                  messages: task.messages.map((m) =>
+                    m.id === input.sourceAssistantMessageId
+                      ? { ...m, forkedDelivery: 'steered' as const, forkedSteered: true }
+                      : m,
+                  ),
+                }))
+                return Effect.void
+              }),
+              Effect.map(() => ({ ok: true as const })),
+            )
           for (const pending of s.secureInputs.list()) {
-            if (
-              pending.taskId === input.id ||
-              (linkedAgentId && pending.taskId === linkedAgentId)
-            ) {
+            if (pending.taskId === input.id) {
               try {
                 s.secureInputs.cancel(pending.taskId, pending.id, 'user')
               } catch {
@@ -1157,16 +1115,8 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
         if (input.createTask)
           yield* startThreadEffect(s, { messageId: input.messageId, createTask: input.createTask })
         const before = s.store.taskSummary(input.id)
-        const routeToAgentSubthread =
-          s.preferences.get().enableAgentSubthreadRouting &&
-          s.tasks.canRouteToAgentSubthread(input.id) &&
-          input.resumeStoppedChild === undefined
         // A message from a paired human resets unattended spend before it is queued.
-        if (owner)
-          s.tasks.resetSpendLimit(
-            input.id,
-            routeToAgentSubthread ? `routed:${input.messageId}` : input.messageId,
-          )
+        if (owner) s.tasks.resetSpendLimit(input.id, input.messageId)
         const firstSubmission =
           !taskHistoryCounts(before).messages &&
           !before.queue?.length &&
@@ -1188,43 +1138,25 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             text: input.text || 'Work with the attached files',
           })
         }
-        const result = routeToAgentSubthread
-          ? yield* s.tasks.routeMainThreadMessageEffect(
-              input.id,
-              input.messageId,
-              effectiveText,
-              input.attachmentIds,
-              input.review,
-              input.turnSettings,
-              input.plan,
-              input.queueOnly,
-              input.preserveQueuePause,
-              input.sendNow,
-              input.initialTitle,
-              s.runtimeId,
-              draft,
-              true,
-              input.intent,
-            )
-          : yield* s.tasks.sendEffect(
-              input.id,
-              input.messageId,
-              effectiveText,
-              input.attachmentIds,
-              input.review,
-              true,
-              input.turnSettings,
-              undefined,
-              input.plan,
-              input.queueOnly,
-              input.preserveQueuePause,
-              input.sendNow,
-              input.initialTitle,
-              'accepted',
-              s.runtimeId,
-              draft,
-              input.resumeStoppedChild,
-            )
+        const result = yield* s.tasks.sendEffect(
+          input.id,
+          input.messageId,
+          effectiveText,
+          input.attachmentIds,
+          input.review,
+          true,
+          input.turnSettings,
+          undefined,
+          input.plan,
+          input.queueOnly,
+          input.preserveQueuePause,
+          input.sendNow,
+          input.initialTitle,
+          'accepted',
+          s.runtimeId,
+          draft,
+          input.resumeStoppedChild,
+        )
         if (firstSubmission && input.initialTitle) {
           const expectedTitle = input.initialTitle.after
           Effect.runFork(
@@ -1332,10 +1264,9 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           }),
           yield* serviceResult(body(request)),
         )
-        let targetId = input.id
+        const targetId = input.id
         let wasBlockedByMessage: boolean
         try {
-          targetId = s.tasks.resolveAgentExecutionTarget(input.id)
           wasBlockedByMessage = !!s.store.taskSummary(targetId).queue?.[0]?.paused
         } catch (error) {
           if (
@@ -1346,21 +1277,9 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
             throw new HttpError(error.status, error.message, { mutationRejected: true })
           throw error
         }
-        const targetQueue = s.store.taskSummary(targetId).queue ?? []
-        const resolveQueueMessageId = (candidate?: string): string | undefined => {
-          if (!candidate) return candidate
-          if (targetId === input.id) return candidate
-          if (targetQueue.some((item) => item.id === candidate)) return candidate
-          const routed = `routed:${candidate}`
-          if (targetQueue.some((item) => item.id === routed)) return routed
-          return candidate
-        }
-        const resolvedMessageId = resolveQueueMessageId(input.messageId)
-        const resolvedBeforeMessageId =
-          input.beforeMessageId === null ? null : resolveQueueMessageId(input.beforeMessageId)
-        const resolvedExpectedMessageIds = input.expectedMessageIds?.map(
-          (item) => resolveQueueMessageId(item) ?? item,
-        )
+        const resolvedMessageId = input.messageId
+        const resolvedBeforeMessageId = input.beforeMessageId
+        const resolvedExpectedMessageIds = input.expectedMessageIds
         if (input.action === 'restore' && input.restoreRequestId) {
           if (
             !resolvedMessageId ||
@@ -2172,7 +2091,7 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           }),
           yield* serviceResult(body(request)),
         )
-        const targetId = s.tasks.resolveAgentExecutionTarget(id)
+        const targetId = id
         const task = s.store.taskSummary(targetId)
         const saving = task.runPhase === 'finalizing'
         if (saveOnly && !saving) return yield* serviceResult({ ok: true })

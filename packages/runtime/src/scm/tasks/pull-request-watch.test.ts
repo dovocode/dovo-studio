@@ -81,6 +81,10 @@ async function setup(persistent = false) {
     s.pullRequestWatch.command({ taskId: task.id, repositoryId, action: 'status' })
   return { f, runtime, s, taskId: task.id, read, watch, status }
 }
+const watchChildren = (store: Awaited<ReturnType<typeof setup>>['s']['store'], parentId: string) =>
+  store.get().tasks.filter((task) => task.delegation?.parentTaskId === parentId)
+const watchQueue = (store: Awaited<ReturnType<typeof setup>>['s']['store'], parentId: string) =>
+  watchChildren(store, parentId).flatMap((child) => child.queue ?? [])
 it('skips watch scans during streaming and restores ownership after a rolled-back archive', async () => {
   const f = await setup()
   f.s.store.updateTask(f.taskId, (task) => ({ ...task, status: 'review' }))
@@ -177,7 +181,12 @@ it('baselines old feedback, returns existing failures, delivers every feedback k
   // Idempotent registration must not consume feedback that arrived since the first call.
   await f.watch()
   await f.s.pullRequestWatch.tick()
-  const queued = f.s.store.task(f.taskId).queue ?? []
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  const children = watchChildren(f.s.store, f.taskId)
+  expect(children).toHaveLength(1)
+  expect(children[0]?.title).toBe('PR #7 · Fix')
+  expect(children[0]?.queuePaused).toBe(true)
+  const queued = watchQueue(f.s.store, f.taskId)
   expect(queued).toHaveLength(1)
   expect(queued[0]?.text).toContain('Feedback new')
   expect(queued[0]?.text).toContain('CHANGES_REQUESTED')
@@ -187,10 +196,10 @@ it('baselines old feedback, returns existing failures, delivers every feedback k
   expect(queued[0]?.text).not.toContain('Failed check: lint')
   expect(f.s.store.task(f.taskId).queuePaused).toBe(true)
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
 })
 
-it('wakes an idle harness and queues feedback behind an active turn without interrupting it', async () => {
+it('spawns a subagent on PR feedback, queues behind its active turn, and spawns a fresh subagent once settled', async () => {
   const f = await setup()
   const prompts: string[] = []
   let finishFirst: () => void = () => {
@@ -219,16 +228,30 @@ it('wakes an idle harness and queues feedback behind an active turn without inte
   await f.s.pullRequestWatch.tick()
   await vi.waitFor(() => expect(prompts).toHaveLength(1))
   expect(prompts[0]).toContain('Feedback new')
-  expect(f.s.store.task(f.taskId).status).toBe('running')
+  const [firstChild] = watchChildren(f.s.store, f.taskId)
+  expect(firstChild).toBeDefined()
+  expect(f.s.store.task(firstChild!.id).status).toBe('running')
+  expect(f.s.store.task(f.taskId).messages).toHaveLength(0)
   f.read.mockResolvedValue(detail({ comments: [comment('new'), comment('next')] }))
   await f.s.pullRequestWatch.tick()
   expect(prompts).toHaveLength(1)
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(watchChildren(f.s.store, f.taskId)).toHaveLength(1)
+  expect(f.s.store.task(firstChild!.id).queue).toHaveLength(1)
   finishFirst()
   await vi.waitFor(() => expect(prompts).toHaveLength(2))
-  await vi.waitFor(() => expect(f.s.store.task(f.taskId).status).toBe('review'))
+  await vi.waitFor(() => expect(f.s.store.task(firstChild!.id).status).toBe('review'))
   expect(prompts[1]).toContain('Feedback next')
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(f.s.store.task(firstChild!.id).queue).toHaveLength(0)
+  // Once settled, a later review return spawns a fresh subagent.
+  f.read.mockResolvedValue(
+    detail({ comments: [comment('new'), comment('next'), comment('later')] }),
+  )
+  await f.s.pullRequestWatch.tick()
+  await vi.waitFor(() => expect(prompts).toHaveLength(3))
+  const allChildren = watchChildren(f.s.store, f.taskId)
+  expect(allChildren).toHaveLength(2)
+  await vi.waitFor(() => expect(f.s.store.task(allChildren[1]!.id).status).toBe('review'))
+  expect(prompts[2]).toContain('Feedback later')
 })
 
 it('does not wake for pending/passing checks, but delivers a rerun or a newly failing head', async () => {
@@ -239,17 +262,17 @@ it('does not wake for pending/passing checks, but delivers a rerun or a newly fa
   await f.s.pullRequestWatch.tick()
   check.status = 'failure'
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
   check.status = 'success'
   await f.s.pullRequestWatch.tick()
   check.status = 'failure'
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(2)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(2)
   f.read.mockResolvedValue(detail({ checks: [{ ...check, id: '2' }] }))
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(3)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(3)
   f.read.mockResolvedValue(
     detail({
       pull: { ...detail().pull, headSha: 'c'.repeat(40) },
@@ -257,7 +280,8 @@ it('does not wake for pending/passing checks, but delivers a rerun or a newly fa
     }),
   )
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(4)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(4)
 })
 
 it('retains progress through unavailable sections, stale results and a full queue', async () => {
@@ -265,33 +289,29 @@ it('retains progress through unavailable sections, stale results and a full queu
   await f.watch()
   f.read.mockResolvedValue(detail({ comments: [comment('new')], stale: true }))
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(0)
   f.read.mockResolvedValue(
     detail({ comments: [comment('new')], warnings: ['Conversation: offline'] }),
   )
   f.s.pullRequestWatch.refresh()
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(0)
   expect(await f.status()).toMatchObject({ watches: [{ error: 'Conversation: offline' }] })
   f.read.mockResolvedValue(detail({ comments: [comment('new')] }))
-  f.s.store.updateTask(f.taskId, (task) => ({
-    ...task,
-    queue: Array.from({ length: 50 }, (_, i) => ({
-      id: `full-${i}`,
-      role: 'user' as const,
-      text: 'Existing input',
-      createdAt: new Date().toISOString(),
-    })),
-  }))
+  const admission = vi.spyOn(f.s.tasks.queue, 'add').mockImplementationOnce(() => {
+    throw new Error('Queue is full')
+  })
   await f.s.pullRequestWatch.tick()
   expect(await f.status()).toMatchObject({
     watches: [{ error: expect.stringContaining('Queue is full') }],
   })
-  f.s.store.updateTask(f.taskId, (task) => ({ ...task, queue: [] }))
+  expect(watchChildren(f.s.store, f.taskId)).toHaveLength(0)
+  admission.mockRestore()
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
 })
 
 it('survives a runtime restart without replaying delivered feedback', async () => {
@@ -311,10 +331,11 @@ it('survives a runtime restart without replaying delivered feedback', async () =
     .spyOn(restarted.services.pullCache, 'feedback')
     .mockResolvedValue(detail({ comments: [comment('new')] }))
   await restarted.services.pullRequestWatch.tick()
-  expect(restarted.services.store.task(f.taskId).queue).toHaveLength(1)
+  expect(restarted.services.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(restarted.services.store, f.taskId)).toHaveLength(1)
   read.mockResolvedValue(detail({ comments: [comment('new'), comment('after-restart')] }))
   await restarted.services.pullRequestWatch.tick()
-  expect(restarted.services.store.task(f.taskId).queue).toHaveLength(2)
+  expect(watchQueue(restarted.services.store, f.taskId)).toHaveLength(2)
   expect(restarted.services.store.task(f.taskId).queuePaused).toBe(true)
 })
 
@@ -351,7 +372,8 @@ it('pauses disabled/archived/read-only threads, stops on closure or project chan
   )
   await f.s.pullRequestWatch.tick()
   expect(await f.status()).toMatchObject({ watches: [{ status: 'closed' }] })
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
   f.read.mockClear()
   await f.s.pullRequestWatch.tick()
   expect(f.read).not.toHaveBeenCalled()
@@ -419,7 +441,8 @@ it('drains large batches without dropping comments and ignores unsubmitted revie
     }),
   )
   for (let i = 0; i < 5; i++) await f.s.pullRequestWatch.tick()
-  const queue = f.s.store.task(f.taskId).queue ?? []
+  const queue = watchQueue(f.s.store, f.taskId)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
   expect(queue).toHaveLength(4)
   expect(queue.every((message) => message.text.length <= 20000)).toBe(true)
   for (const comment of comments)
@@ -428,7 +451,7 @@ it('drains large batches without dropping comments and ignores unsubmitted revie
     detail({ comments: [...comments, comment('pending', { kind: 'review', state: 'COMMENTED' })] }),
   )
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(5)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(5)
 })
 
 it('polls on the runtime schedule, not on agent turns, and stops when disposed', async () => {
@@ -463,10 +486,14 @@ it('revives Waiting for PR feedback and returns to Waiting after the agent handl
   expect(f.s.store.task(f.taskId).waitingForFeedback).toBe(true)
   f.read.mockResolvedValue(detail({ comments: [comment('old'), comment('new')] }))
   await f.s.pullRequestWatch.tick()
-  await vi.waitFor(() => expect(f.s.store.task(f.taskId).waitingForFeedback).toBe(true))
+  const [child] = watchChildren(f.s.store, f.taskId)
+  expect(child).toBeDefined()
+  await vi.waitFor(() => expect(f.s.store.task(child!.id).status).toBe('review'))
   expect(run).toHaveBeenCalledTimes(1)
+  expect(f.s.store.task(f.taskId).waitingForFeedback).toBe(true)
   expect(f.s.store.task(f.taskId).status).toBe('review')
   expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(f.s.store.task(child!.id).queue).toHaveLength(0)
   await f.s.pullRequestWatch.command({ taskId: f.taskId, action: 'stop' })
   expect(f.s.store.task(f.taskId).waitingForFeedback).toBeUndefined()
 })
@@ -580,7 +607,7 @@ it('waits for fresh feedback on each poll instead of rejecting expired cache ent
   )
   await f.s.pullRequestWatch.tick()
   expect(f.read).toHaveBeenLastCalledWith(f.f.directory, 7, true, true)
-  expect(f.s.store.task(f.taskId).queue?.[0]?.text).toContain('Feedback fresh')
+  expect(watchQueue(f.s.store, f.taskId)[0]?.text).toContain('Feedback fresh')
 })
 
 it('delivers edited comments and changed review decisions once, retaining versions on failed sections', async () => {
@@ -596,16 +623,16 @@ it('delivers edited comments and changed review decisions once, retaining versio
     }),
   )
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue?.[0]?.text).toContain('Updated review')
-  expect(f.s.store.task(f.taskId).queue?.[0]?.text).not.toContain(edited.body)
+  expect(watchQueue(f.s.store, f.taskId)[0]?.text).toContain('Updated review')
+  expect(watchQueue(f.s.store, f.taskId)[0]?.text).not.toContain(edited.body)
   f.read.mockResolvedValue(
     detail({ comments: [edited, { ...review, state: 'CHANGES_REQUESTED' }] }),
   )
   await f.s.pullRequestWatch.tick()
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(2)
-  expect(f.s.store.task(f.taskId).queue?.[1]?.text).toContain(`Updated comment`)
-  expect(f.s.store.task(f.taskId).queue?.[1]?.text).toContain(edited.body)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(2)
+  expect(watchQueue(f.s.store, f.taskId)[1]?.text).toContain(`Updated comment`)
+  expect(watchQueue(f.s.store, f.taskId)[1]?.text).toContain(edited.body)
 })
 
 it('keeps PR watches independent across repositories, selects stops and replaces only one project', async () => {
@@ -625,7 +652,9 @@ it('keeps PR watches independent across repositories, selects stops and replaces
         }),
   )
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(2)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchChildren(f.s.store, f.taskId)).toHaveLength(2)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(2)
   await f.watch(url.replace('/7', '/8'))
   expect(
     (await f.status()).watches
@@ -724,14 +753,15 @@ it('migrates persisted single-project watches and legacy cursors without replayi
     .run(JSON.stringify(['comment:old']), JSON.stringify([legacyCheck]))
   const watcher = new PullRequestWatch(f.s.db, f.s)
   await watcher.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(0)
   f.read.mockResolvedValue(
     detail({ comments: [comment('old', { body: 'Edited after migration' })], checks: [check] }),
   )
   await watcher.tick()
   await watcher.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
-  expect(f.s.store.task(f.taskId).queue?.[0]?.text).toContain('Edited after migration')
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
+  expect(watchQueue(f.s.store, f.taskId)[0]?.text).toContain('Edited after migration')
 })
 
 it('rolls back edited feedback delivery with its cursor if persistence fails', async () => {
@@ -743,11 +773,13 @@ it('rolls back edited feedback delivery with its cursor if persistence fails', a
     BEGIN SELECT RAISE(ABORT, 'cursor save failed'); END`)
   await f.s.pullRequestWatch.tick()
   expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchChildren(f.s.store, f.taskId)).toHaveLength(0)
   expect(await f.status()).toMatchObject({ watches: [{ error: 'cursor save failed' }] })
   f.s.db.exec('DROP TRIGGER reject_pr_update')
   await f.s.pullRequestWatch.tick()
   await f.s.pullRequestWatch.tick()
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
 })
 
 it('shares one fresh feedback read across threads watching the same PR', async () => {
@@ -764,8 +796,10 @@ it('shares one fresh feedback read across threads watching the same PR', async (
   f.read.mockClear().mockResolvedValue(detail({ comments: [comment('shared')] }))
   await f.s.pullRequestWatch.tick()
   expect(f.read).toHaveBeenCalledTimes(1)
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
-  expect(f.s.store.task(other.id).queue).toHaveLength(1)
+  expect(f.s.store.task(f.taskId).queue ?? []).toHaveLength(0)
+  expect(f.s.store.task(other.id).queue ?? []).toHaveLength(0)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
+  expect(watchQueue(f.s.store, other.id)).toHaveLength(1)
 })
 
 it('persists independent PR and pipeline watches for linked projects through a restart', async () => {
@@ -817,7 +851,8 @@ it('persists independent PR and pipeline watches for linked projects through a r
   })
   await s.pipelineWatch.tick()
   await s.pipelineWatch.tick()
-  expect(s.store.task(f.taskId).queue).toHaveLength(2)
+  expect(s.store.task(f.taskId).queue).toHaveLength(0)
+  expect(watchQueue(s.store, f.taskId)).toHaveLength(2)
   expect(s.store.task(f.taskId).queuePaused).toBe(true)
 })
 
@@ -1000,7 +1035,7 @@ async function careFixture() {
     current = next
   }
   const watch = () => watcher.command({ taskId: f.taskId, action: 'watch', url })
-  const queued = () => f.s.store.task(f.taskId).queue ?? []
+  const queued = () => watchQueue(f.s.store, f.taskId)
   return { ...f, watcher, watch, send, act, setDetail, queued, current }
 }
 
@@ -1742,7 +1777,8 @@ it('refreshes only the signalled PR, delivers duplicate review events once and r
   )
   const event = 'event: com.github.pull_request.review.submitted.v1\ndata: {}\n\n'
   await writer.write(new TextEncoder().encode(event + event))
-  await vi.waitFor(() => expect(f.s.store.task(f.taskId).queue).toHaveLength(1))
+  await vi.waitFor(() => expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1))
+  expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
   expect(f.read.mock.calls.map(([cwd]) => cwd)).toEqual([f.f.directory])
   f.s.preferences.save({ enableGithubEventStreams: false })
   expect(signal?.aborted).toBe(true)
@@ -1751,5 +1787,5 @@ it('refreshes only the signalled PR, delivers duplicate review events once and r
   await f.s.pullRequestWatch.tick()
   expect(f.read).toHaveBeenCalledTimes(2)
   expect(subscribe).toHaveBeenCalledTimes(2)
-  expect(f.s.store.task(f.taskId).queue).toHaveLength(1)
+  expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
 })

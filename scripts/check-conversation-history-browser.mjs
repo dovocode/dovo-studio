@@ -625,8 +625,6 @@ return <div>{h.task.messages.map(message=><div data-pending-message={message.id}
               contents = 'export const ActiveThreadBarriersBanner=()=>null'
             else if (args.path === '../chat/approval-action-card')
               contents = 'export const ActiveSessionGrantsBanner=()=>null'
-            else if (args.path === '../chat/thread/agent-thread-pane')
-              contents = 'export const AgentThreadPane=()=>null'
             else if (args.path === '../chat/competitive-workspace-ui')
               contents =
                 'export const FloatingMiniComposer=()=>null;export const SelectiveCompactionBanner=()=>null'

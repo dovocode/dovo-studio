@@ -737,18 +737,15 @@ export function createDailyErgonomicsRoute(s: Services) {
         return s.agentThread.page(id, before, limit)
       }
 
-      // Mid-turn User thread reply via ephemeral cached prefix fork (or routed Agent subthread)
+      // Mid-turn User thread reply via ephemeral cached prefix fork
       if (path === '/api/tasks/mid-turn-answer') {
         requireHuman()
         const input = decode(
           midTurnAnswerRequestSchema,
           yield* serviceResult(body(request, 256 * 1024)),
         )
-        const routeToAgentSubthread =
-          s.preferences.get().enableAgentSubthreadRouting &&
-          s.tasks.canRouteToAgentSubthread(input.id)
         return yield* serviceResult(
-          s.tasks.midTurnAnswer(input.id, input.messageId, input.text, routeToAgentSubthread),
+          s.tasks.midTurnAnswer(input.id, input.messageId, input.text, false),
         )
       }
 

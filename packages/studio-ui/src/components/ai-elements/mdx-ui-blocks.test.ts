@@ -415,4 +415,24 @@ describe('MdxUiBlockView and backtick MDX rendering', () => {
     expect(html).toContain('Ship v1.2')
     expect(html).toContain('Feedback')
   })
+
+  it('renders a multi-line TradeoffMatrix opening tag through MessageResponseImpl instead of falling back to blockquote/raw text', () => {
+    const markdown = [
+      '<TradeoffMatrix',
+      '  options={["1. NemoChonk layer-major groups", "2. CPU-staged pread check", "3. M5 A8 prefill (NemoChonk)", "4. Cross-machine helper"]}',
+      '  recommended="1. NemoChonk layer-major groups"',
+      '>',
+      '  <Row label="Where it helps" values={["Single Mac, streamed NemoChonk 16K–128K", "Single Mac, ExpertStore & safetensors LatentExpertStore", "Single M5+ Mac, NemoChonk prefill", "2+ Macs or Mac + NVIDIA PC"]} />',
+      '  <Row label="Expected gain" values={["Up to 2–4× less prefill SSD traffic", "Eliminates GPU stall during overlapped I/O (verify)", "~15% on M5 (per oMLX #6917)", "1.5–3× prefill with fast helper"]} />',
+      '</TradeoffMatrix>',
+    ].join('\n')
+
+    const html = renderToStaticMarkup(createElement(MessageResponseImpl, null, markdown))
+    expect(html).toContain('data-mdx-ui-block="true"')
+    expect(html).toContain('1. NemoChonk layer-major groups ★')
+    expect(html).toContain('Where it helps')
+    expect(html).toContain('Up to 2–4× less prefill SSD traffic')
+    expect(html).not.toContain('&lt;TradeoffMatrix')
+    expect(html).not.toContain('<blockquote')
+  })
 })

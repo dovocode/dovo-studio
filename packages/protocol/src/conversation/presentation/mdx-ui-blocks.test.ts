@@ -960,4 +960,40 @@ SELECT id, title FROM threads WHERE archived = false AND priority > 1 LIMIT 20;
     )
     expect(segments.map((s) => s.kind)).toEqual(['markdown', 'mdx-ui', 'markdown'])
   })
+
+  it('splits multi-line opening tags where attributes start on the next line', () => {
+    const markdown = [
+      'Options compared:',
+      '',
+      '<TradeoffMatrix',
+      '  options={["1. NemoChonk layer-major groups", "2. CPU-staged pread check", "3. M5 A8 prefill (NemoChonk)", "4. Cross-machine helper"]}',
+      '  recommended="1. NemoChonk layer-major groups"',
+      '>',
+      '  <Row label="Where it helps" values={["Single Mac, streamed NemoChonk 16K–128K", "Single Mac, ExpertStore & safetensors LatentExpertStore", "Single M5+ Mac, NemoChonk prefill", "2+ Macs or Mac + NVIDIA PC"]} />',
+      '  <Row label="Splash status today" values={["Built for Qwen, missing in NemoChonk", "GGUF NemoChonk stages; ExpertStore & safetensors don\'t", "Built for Qwen/GGUF, missing in HybridText", "Not built (single-node)"]} />',
+      '  <Row label="Effort / risk" values={["Medium (PR #1312 follow-up)", "Tiny (~20-line A/B test)", "Medium (Metal kernels)", "Large (new distributed subsystem)"]} />',
+      '  <Row label="Expected gain" values={["Up to 2–4× less prefill SSD traffic", "Eliminates GPU stall during overlapped I/O (verify)", "~15% on M5 (per oMLX #6917)", "1.5–3× prefill with fast helper"]} />',
+      '</TradeoffMatrix>',
+      '',
+      'Next step.',
+    ].join('\n')
+
+    const segments = splitMdxUiMarkdown(markdown)
+    expect(segments.map((s) => s.kind)).toEqual(['markdown', 'mdx-ui', 'markdown'])
+    const uiSegment = segments[1]
+    expect(uiSegment?.kind).toBe('mdx-ui')
+    if (uiSegment?.kind === 'mdx-ui') {
+      const node = uiSegment.block.nodes[0]
+      expect(node?.kind).toBe('tradeoff-matrix')
+      if (node?.kind === 'tradeoff-matrix') {
+        expect(node.options).toHaveLength(4)
+        expect(node.recommended).toBe('1. NemoChonk layer-major groups')
+        expect(node.rows).toHaveLength(4)
+        expect(node.rows[1]?.values[1]).toContain("don't")
+      }
+    }
+
+    const backtickWrapped = '`<Callout\n  variant="info"\n  title="Multi-line"\n>Body</Callout>`'
+    expect(splitMdxUiMarkdown(backtickWrapped).map((s) => s.kind)).toEqual(['mdx-ui'])
+  })
 })

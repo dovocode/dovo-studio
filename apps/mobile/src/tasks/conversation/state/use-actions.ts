@@ -18,8 +18,6 @@ import {
   planModeIssue,
   responses,
   generatedTitleSchema,
-  midTurnAnswerResponseSchema,
-  shouldUseMidTurnFork,
   snapshotSchema,
   taskSchema,
   threadStartResultSchema,
@@ -30,11 +28,9 @@ import {
   resolveTaskAgent,
   canChangeTaskCheckout,
   composerModeToThreadAction,
-  containerSandboxEnabled,
   encodeThreadActionRequest,
   resolveComposerSendRaceFallback,
   resolveThreadComposerActions,
-  taskContainerSandbox,
   threadActionToComposerMode,
   workspacePatchResultSchema,
   type Task,
@@ -114,8 +110,6 @@ const selectConversationActionRuntime = (runtime: Runtime) => {
     queuePausePreservationSupported: s?.queuePausePreservationSupported === true,
     queueRestoreReceiptsSupported: s?.queueRestoreReceiptsSupported === true,
     queueRestorePlanSupported: s?.queueRestorePlanSupported === true,
-    userAgentThreadsSupported: s?.userAgentThreadsSupported === true,
-    mainThreadIntentSupported: s?.mainThreadIntentSupported === true,
   }
 }
 
@@ -123,44 +117,10 @@ export function useConversationActions(task: Task, visible = true) {
   const composerInput = useRef<ComposerInputHandle>(null)
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const runtimeSlice = useSelectedRuntime(runtimeProvider, selectConversationActionRuntime)
-  const linkedAgentSubthread = useSelectedRuntime(
-    runtimeProvider,
-    useCallback(
-      (runtime: Runtime) =>
-        task.agentThreadId
-          ? runtime.snapshot?.workspace.tasks.find(
-              (candidate) => candidate.id === task.agentThreadId && !candidate.archivedAt,
-            )
-          : undefined,
-      [task.agentThreadId],
-    ),
-  )
-  const runTarget =
-    task.status === 'running'
-      ? task
-      : linkedAgentSubthread && linkedAgentSubthread.status === 'running'
-        ? linkedAgentSubthread
-        : task
-  const linkedRunning =
-    Boolean(linkedAgentSubthread) &&
-    linkedAgentSubthread?.status === 'running' &&
-    task.status !== 'running'
-  const repo = runtimeSlice.repositories?.find((item) => item.id === task.repositoryId)
-  const isThreadSandboxed =
-    containerSandboxEnabled(taskContainerSandbox(task, runtimeSlice.defaults, repo)) ||
-    (linkedAgentSubthread
-      ? containerSandboxEnabled(
-          taskContainerSandbox(linkedAgentSubthread, runtimeSlice.defaults, repo),
-        )
-      : false)
-  const effectiveRunning = runTarget.status === 'running'
-  const effectiveRunId = runTarget.activeRunId
-  const effectiveQueue = task.queue?.length ? task.queue : (linkedAgentSubthread?.queue ?? [])
-  const effectiveQueuePaused = task.queue?.length
-    ? task.queuePaused === true
-    : linkedAgentSubthread?.queue?.length
-      ? linkedAgentSubthread.queuePaused === true
-      : task.queuePaused === true || linkedAgentSubthread?.queuePaused === true
+  const effectiveRunning = task.status === 'running'
+  const effectiveRunId = task.activeRunId
+  const effectiveQueue = task.queue ?? []
+  const effectiveQueuePaused = task.queuePaused === true
   const {
       call,
       read,
@@ -187,7 +147,7 @@ export function useConversationActions(task: Task, visible = true) {
     action = useAction()
   const stopScope =
     effectiveRunId || effectiveRunning
-      ? JSON.stringify([activeId, runTarget.id, effectiveRunId])
+      ? JSON.stringify([activeId, task.id, effectiveRunId])
       : undefined
   const cancellation = useAction(stopScope)
   const [stoppedRun, setStoppedRun] = useApplicationState<string | undefined>(undefined)
@@ -1053,23 +1013,6 @@ export function useConversationActions(task: Task, visible = true) {
           text,
           attachmentIds,
         }
-        const resolvedIntent =
-          snapshot?.mainThreadIntentSupported === true &&
-          linkedRunning &&
-          encodedRequest.endpoint === '/api/tasks/message'
-            ? mode === 'stage' || encodedRequest.queueOnly
-              ? 'queue'
-              : !isThreadSandboxed &&
-                  !task.bot &&
-                  mode === 'queue' &&
-                  !attempt.turnSettings &&
-                  !attempt.plan &&
-                  attachmentIds.length === 0 &&
-                  text.trim().length > 0 &&
-                  !text.trim().startsWith('/')
-                ? 'coordinate'
-                : undefined
-            : undefined
         const messageFlags =
           encodedRequest.endpoint === '/api/tasks/message'
             ? {
@@ -1078,37 +1021,10 @@ export function useConversationActions(task: Task, visible = true) {
                 ...(attempt.preserveQueuePause || encodedRequest.preserveQueuePause
                   ? { preserveQueuePause: true }
                   : {}),
-                ...(resolvedIntent ? { intent: resolvedIntent } : {}),
               }
             : {}
-        const useMidTurnFork =
-          connected &&
-          !deferSend &&
-          shouldUseMidTurnFork({
-            userAgentThreadsSupported: snapshot?.userAgentThreadsSupported === true,
-            task,
-            tasks: runtimeRef.current.snapshot?.workspace.tasks,
-            endpoint: encodedRequest.endpoint,
-            mode,
-            hasTurnSettings: Boolean(attempt.turnSettings),
-            plan: Boolean(attempt.plan),
-            attachmentCount: attachmentIds.length,
-            text,
-          })
-        const primarySendEffect = useMidTurnFork
-          ? callEffect(
-              '/api/tasks/mid-turn-answer',
-              { id: task.id, messageId: attempt.id, text },
-              midTurnAnswerResponseSchema,
-            ).pipe(
-              Effect.map(() => ({
-                ok: true,
-                pending: false as const,
-                revision: undefined as number | undefined,
-                runtimeInstanceId: undefined as string | undefined,
-              })),
-            )
-          : encodedRequest.endpoint === '/api/tasks/steer'
+        const primarySendEffect =
+          encodedRequest.endpoint === '/api/tasks/steer'
             ? callEffect(
                 '/api/tasks/steer',
                 { ...sharedPayload, runId: attempt.runId },
@@ -1468,19 +1384,10 @@ export function useConversationActions(task: Task, visible = true) {
         : task.draftAttachments,
     call,
     effectiveRunning,
-    coordinateFirst:
-      linkedRunning &&
-      snapshot.mainThreadIntentSupported === true &&
-      !task.bot &&
-      !editing &&
-      !turnSettings &&
-      !plan &&
-      defaultSendMode === 'queue' &&
-      !isThreadSandboxed,
     stopping,
     stop: () => {
       const runId = effectiveRunId
-      const targetId = runTarget.id
+      const targetId = task.id
       const run = () => {
         if (currentStopScope.current !== stopScope || pendingStop.current) return
         const stopped = cancellation.run(() =>
@@ -1501,7 +1408,7 @@ export function useConversationActions(task: Task, visible = true) {
       // Settings → General → Confirm before stopping a running task.
       if (!readMobilePreferences().confirmStop) return run()
       Alert.alert(
-        linkedRunning ? `Stop work on “${task.title}”?` : `Stop “${runTarget.title}”?`,
+        `Stop “${task.title}”?`,
         'Queued messages stay paused until you continue or send a follow-up.',
         [
           { text: 'Keep running', style: 'cancel' },

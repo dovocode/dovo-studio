@@ -10,23 +10,12 @@ const selectReviewCommentsWorkspace = (store: WorkspaceContextValue) => ({
   connected: store.connected,
 })
 /** Review comments waiting to reach the agent, sent together with one follow-up. */
-export function ReviewCommentsTray({
-  task,
-  linkedAgentSubthread,
-  className = '',
-}: {
-  task: Task
-  linkedAgentSubthread?: Task
-  className?: string
-}) {
+export function ReviewCommentsTray({ task, className = '' }: { task: Task; className?: string }) {
   const { request, connected } = useSelectedWorkspace(selectReviewCommentsWorkspace)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const primaryPending = pendingReviewComments(task)
-  const sourceTask =
-    primaryPending.length > 0 || !linkedAgentSubthread ? task : linkedAgentSubthread
-  const pending = primaryPending.length > 0 ? primaryPending : pendingReviewComments(sourceTask)
+  const pending = pendingReviewComments(task)
   if (!pending.length) return null
   const act = (work: () => Promise<unknown>) => {
     if (busy) return
@@ -103,7 +92,7 @@ export function ReviewCommentsTray({
                     act(() =>
                       request(
                         '/api/tasks/feedback/remove',
-                        { id: sourceTask.id, messageId: comment.id },
+                        { id: task.id, messageId: comment.id },
                         responses.ok,
                       ),
                     )

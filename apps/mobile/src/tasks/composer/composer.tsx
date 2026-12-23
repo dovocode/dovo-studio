@@ -1668,11 +1668,9 @@ export function Composer({
                           ? uiText('Restore this archived thread to continue')
                           : firstMessage
                             ? uiText('Send a message…')
-                            : actions.coordinateFirst
-                              ? uiText('Reply while working…')
-                              : actions.effectiveRunning
-                                ? uiText('Add a follow-up…')
-                                : uiText('Ask a follow-up…')
+                            : actions.effectiveRunning
+                              ? uiText('Add a follow-up…')
+                              : uiText('Ask a follow-up…')
                   }
                   value={draft.text}
                   revision={draft.revision}

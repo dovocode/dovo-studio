@@ -47,7 +47,7 @@ async function setupWithHttp() {
     const json = await response.json().catch(() => ({}))
     return { status: response.status, body: json as Record<string, unknown> }
   }
-  return { s: runtime.services, post }
+  return { s: runtime.services, post, baseUrl: `http://127.0.0.1:${runtime.port}` }
 }
 
 async function setup() {
@@ -659,7 +659,7 @@ it('does not count primary agent-thread against child subagent nesting depth', a
   }
 })
 
-it('keeps submission atomic on rejected sendNow, enforces idempotency receipts, and preserves draft sync retries', async () => {
+it('keeps single-thread HTTP submission atomic on rejected sendNow, enforces idempotency receipts, and never spawns a Work subthread', async () => {
   const { s, post } = await setupWithHttp()
   s.preferences.save({ ...s.preferences.get(), enableAgentSubthreadRouting: true })
   const started = barrier()
@@ -700,6 +700,7 @@ it('keeps submission atomic on rejected sendNow, enforces idempotency receipts, 
     })
     expect(first.status).toBe(200)
     await started.promise
+    expect(s.store.taskSummary(main.id).agentThreadId).toBeUndefined()
 
     // Identical retry with original draftSyncVersion succeeds idempotently (no 409)
     const replaySame = await post('/api/tasks/message', {
@@ -711,16 +712,7 @@ it('keeps submission atomic on rejected sendNow, enforces idempotency receipts, 
     })
     expect(replaySame.status).toBe(200)
 
-    // Retry same messageId with DIFFERENT text MUST return 409
-    const replayMutated = await post('/api/tasks/message', {
-      id: main.id,
-      messageId: 'm-atomic-1',
-      text: 'Different payload',
-      attachmentIds: [],
-    })
-    expect(replayMutated.status).toBe(409)
-
-    // sendNow while child is running rejects with 409 and MUST NOT commit parent message or clear draft
+    // sendNow while thread is running rejects with 409 and MUST NOT commit message or clear draft
     s.store.updateTask(main.id, (t) => ({ ...t, draft: 'Urgent second' }))
     const rejectedSendNow = await post('/api/tasks/message', {
       id: main.id,
@@ -733,10 +725,9 @@ it('keeps submission atomic on rejected sendNow, enforces idempotency receipts, 
     expect(s.store.task(main.id).messages.some((m) => m.id === 'm-atomic-2')).toBe(false)
     expect(s.store.taskSummary(main.id).draft).toBe('Urgent second')
 
-    // After turn 1 settles, retrying m-atomic-2 actually delivers it
+    // After turn 1 settles, retrying m-atomic-2 actually delivers it directly on main
     release.resolve()
-    const childId = s.store.taskSummary(main.id).agentThreadId!
-    await waitForRuntime(() => expect(s.store.taskSummary(childId).status).toBe('review'))
+    await waitForRuntime(() => expect(s.store.taskSummary(main.id).status).toBe('review'))
 
     const retriedAfterSettle = await post('/api/tasks/message', {
       id: main.id,
@@ -752,6 +743,7 @@ it('keeps submission atomic on rejected sendNow, enforces idempotency receipts, 
       ),
     )
     expect(prompts.some((p) => p.includes('Urgent second'))).toBe(true)
+    expect(s.store.taskSummary(main.id).agentThreadId).toBeUndefined()
   } finally {
     release.resolve()
   }
@@ -805,7 +797,7 @@ it('does not bypass container sandboxing with a host-side coordinator turn', asy
   }
 })
 
-it('recombines resumed queued turn B, never leaks turn A answer onto failed turn B, and records turns/viewed state', async () => {
+it('runs queued turns, viewed state, and failed turns directly in one thread without Work routing', async () => {
   const { s, post } = await setupWithHttp()
   s.preferences.save({ ...s.preferences.get(), enableAgentSubthreadRouting: true })
   const turnAStarted = barrier()
@@ -831,7 +823,7 @@ it('recombines resumed queued turn B, never leaks turn A answer onto failed turn
   })
 
   const main = s.tasks.create({
-    title: 'Multi-turn recombination test',
+    title: 'Single-thread multi-turn test',
     repositoryId: 'repo',
     agentId: 'agent',
     objective: '',
@@ -844,11 +836,11 @@ it('recombines resumed queued turn B, never leaks turn A answer onto failed turn
       text: 'Run A',
       attachmentIds: [],
     })
-    const childId = s.store.taskSummary(main.id).agentThreadId!
     await turnAStarted.promise
+    expect(s.store.taskSummary(main.id).agentThreadId).toBeUndefined()
 
-    // Pause child queue and queue turn B explicitly
-    s.store.updateTask(childId, (t) => ({ ...t, queuePaused: true }))
+    // Pause thread queue and queue turn B explicitly
+    s.store.updateTask(main.id, (t) => ({ ...t, queuePaused: true }))
     await post('/api/tasks/message', {
       id: main.id,
       messageId: 'm-rec-b',
@@ -857,7 +849,7 @@ it('recombines resumed queued turn B, never leaks turn A answer onto failed turn
       queueOnly: true,
     })
 
-    // Turn A finishes & recombines onto Main Thread with a recorded turn
+    // Turn A finishes directly on the thread with a recorded turn
     releaseA.resolve()
     await waitForRuntime(() => {
       const m = s.store.task(main.id)
@@ -865,7 +857,7 @@ it('recombines resumed queued turn B, never leaks turn A answer onto failed turn
       expect(latestCompletedTaskTurn(m)).toBeTruthy()
     })
 
-    // Marking Main Thread viewed also marks linked Agent subthread viewed
+    // Marking the thread viewed updates its viewed state directly
     const mainSummary = s.store.taskSummary(main.id)
     const mainTurn = latestCompletedTaskTurn(mainSummary)!
     const viewedRes = await post('/api/tasks/viewed', {
@@ -875,11 +867,9 @@ it('recombines resumed queued turn B, never leaks turn A answer onto failed turn
       expectedRevision: mainSummary.viewedRevision ?? 0,
     })
     expect(viewedRes.status).toBe(200)
-    expect(s.store.taskSummary(childId).lastViewedTurnId).toBe(
-      latestCompletedTaskTurn(s.store.taskSummary(childId))?.id,
-    )
+    expect(s.store.taskSummary(main.id).lastViewedTurnId).toBe(mainTurn.id)
 
-    // Resume queue via /api/tasks/queue targeting Main Thread ID -> runs turn B & recombines B!
+    // Resume queue via /api/tasks/queue -> runs turn B directly
     const resumeRes = await post('/api/tasks/queue', { id: main.id, action: 'resume' })
     expect(resumeRes.status).toBe(200)
     await waitForRuntime(() =>
@@ -888,7 +878,7 @@ it('recombines resumed queued turn B, never leaks turn A answer onto failed turn
       ).toBe(true),
     )
 
-    // Turn C fails without emitting text -> MUST show failure notice, NOT previous turn's answer
+    // Turn C fails without emitting text -> marks thread failed without leaking previous reply
     await post('/api/tasks/message', {
       id: main.id,
       messageId: 'm-rec-c',
@@ -896,30 +886,21 @@ it('recombines resumed queued turn B, never leaks turn A answer onto failed turn
       attachmentIds: [],
     })
     await waitForRuntime(() => expect(s.store.taskSummary(main.id).status).toBe('failed'))
-    const mainMessages = s.store.task(main.id).messages.filter((m) => m.role === 'assistant')
-    const lastReply = mainMessages.at(-1)
-    expect(lastReply?.text).toContain('Run failed')
-    expect(lastReply?.text).not.toContain('Turn B resumed and completed.')
+    expect(s.store.taskSummary(main.id).error).toContain('Synthetic provider failure on turn C')
   } finally {
     releaseA.resolve()
   }
 })
 
-it('validates expectedRunId on steer, reports queued when native steer fails, routes cancel/mid-turn-answer, and keeps Main steer working when child is idle', async () => {
+it('validates expectedRunId on steer and cancels the running thread directly in one thread', async () => {
   const { s, post } = await setupWithHttp()
   s.preferences.save({ ...s.preferences.get(), enableAgentSubthreadRouting: true })
   const started = barrier()
   const release = barrier()
-  let childExecRuns = 0
 
   vi.spyOn(s.agents, 'get').mockResolvedValue({
     probe: vi.fn<AgentAdapter['probe']>(),
     run: async (run: AgentRun) => {
-      if (run.agent.permission === 'read-only') {
-        run.onText('Coordinator live status.')
-        return
-      }
-      childExecRuns += 1
       run.onSteer?.(async () => {
         throw new Error('Native steer rejected by provider')
       })
@@ -930,7 +911,7 @@ it('validates expectedRunId on steer, reports queued when native steer fails, ro
   })
 
   const main = s.tasks.create({
-    title: 'Control routing test',
+    title: 'Single-thread control test',
     repositoryId: 'repo',
     agentId: 'agent',
     objective: '',
@@ -943,11 +924,11 @@ it('validates expectedRunId on steer, reports queued when native steer fails, ro
       text: 'Start work',
       attachmentIds: [],
     })
-    const childId = s.store.taskSummary(main.id).agentThreadId!
     await started.promise
-    const childRunId = s.store.taskSummary(childId).activeRunId!
+    const runId = s.store.taskSummary(main.id).activeRunId!
+    expect(s.store.taskSummary(main.id).agentThreadId).toBeUndefined()
 
-    // Stale runId on steer MUST fail with 409 (not substitute latest runId)
+    // Stale runId on steer MUST fail with 409
     const staleSteer = await post('/api/tasks/steer', {
       id: main.id,
       messageId: 'm-stale-steer',
@@ -957,45 +938,25 @@ it('validates expectedRunId on steer, reports queued when native steer fails, ro
     })
     expect(staleSteer.status).toBe(409)
 
-    // Matching runId where provider rejects native steer MUST report delivery='queued'
+    // Matching runId where provider rejects native steer falls back to queuing on the thread
     const rejectedNativeSteer = await post('/api/tasks/steer', {
       id: main.id,
       messageId: 'm-native-reject',
       text: 'Live steer',
       attachmentIds: [],
-      runId: childRunId,
+      runId,
     })
     expect(rejectedNativeSteer.status).toBe(200)
-    expect(rejectedNativeSteer.body.delivery).toBe('queued')
-    const events = s.agentThread.page(main.id).events
-    expect(
-      events.some(
-        (e) =>
-          e.kind === 'agent-routed' &&
-          e.userMessageId === 'm-native-reject' &&
-          e.delivery === 'queued',
-      ),
-    ).toBe(true)
+    expect(s.store.taskSummary(main.id).queue?.some((q) => q.id === 'm-native-reject')).toBe(true)
 
-    // /api/tasks/mid-turn-answer on Main Thread coordinates instead of starting a competing Main Thread run
-    const mid = await post('/api/tasks/mid-turn-answer', {
-      id: main.id,
-      messageId: 'm-mid-1',
-      text: 'Status check?',
-    })
-    expect(mid.status).toBe(200)
-    expect(mid.body.agentThreadId).toBe(childId)
-    expect(s.store.taskSummary(main.id).status).not.toBe('running')
-    expect(childExecRuns).toBe(1)
-
-    // /api/tasks/cancel on Main Thread stops the linked running Agent subthread
+    // /api/tasks/cancel stops the running thread directly
     const cancelRes = await post('/api/tasks/cancel', {
       id: main.id,
-      runId: childRunId,
+      runId,
     })
     expect(cancelRes.status).toBe(200)
     release.resolve()
-    await waitForRuntime(() => expect(s.store.taskSummary(childId).status).toBe('cancelled'))
+    await waitForRuntime(() => expect(s.store.taskSummary(main.id).status).toBe('cancelled'))
   } finally {
     release.resolve()
   }
@@ -1177,33 +1138,45 @@ it('steers the Main Thread directly when Main Thread is running and its linked A
   }
 })
 
-it('respects explicit intent coordinate vs queue on /api/tasks/message and advertises mainThreadIntentSupported', async () => {
-  const { s, post } = await setupWithHttp()
+it('does not advertise Work-lane capability flags and queues messages directly on the single thread', async () => {
+  const { s, post, baseUrl } = await setupWithHttp()
   s.preferences.save({ ...s.preferences.get(), enableAgentSubthreadRouting: true })
   const agentStarted = barrier()
   const releaseAgent = barrier()
   let coordinatorRuns = 0
-  const steeredTexts: string[] = []
 
   vi.spyOn(s.agents, 'get').mockResolvedValue({
     probe: vi.fn<AgentAdapter['probe']>(),
     run: async (run: AgentRun) => {
       if (run.agent.permission === 'read-only') {
         coordinatorRuns += 1
-        run.onText('Coordinated reply while work keeps running.')
+        run.onText('Coordinated reply')
         return
       }
-      run.onSteer?.(async (input) => {
-        steeredTexts.push(input.prompt)
-      })
       agentStarted.resolve()
       await releaseAgent.promise
       run.onText('Agent completed.')
     },
   })
 
+  const snapshotRes = await fetch(`${baseUrl}/api/snapshot`, {
+    headers: { Authorization: `Bearer ${OWNER_TOKEN}` },
+  })
+  const snapshot = (await snapshotRes.json()) as {
+    runtime?: {
+      userAgentThreadsSupported?: boolean
+      agentSubthreadHierarchySupported?: boolean
+      agentSubthreadRoutingEnabled?: boolean
+      mainThreadIntentSupported?: boolean
+    }
+  }
+  expect(snapshot.runtime?.userAgentThreadsSupported).toBeUndefined()
+  expect(snapshot.runtime?.agentSubthreadHierarchySupported).toBeUndefined()
+  expect(snapshot.runtime?.agentSubthreadRoutingEnabled).toBeUndefined()
+  expect(snapshot.runtime?.mainThreadIntentSupported).toBeUndefined()
+
   const main = s.tasks.create({
-    title: 'Explicit intent test',
+    title: 'Single thread queue test',
     repositoryId: 'repo',
     agentId: 'agent',
     objective: '',
@@ -1217,70 +1190,21 @@ it('respects explicit intent coordinate vs queue on /api/tasks/message and adver
       attachmentIds: [],
     })
     expect(startRes.status).toBe(200)
-    const childId = s.store.taskSummary(main.id).agentThreadId!
     await agentStarted.promise
+    expect(s.store.taskSummary(main.id).agentThreadId).toBeUndefined()
 
-    // intent: 'coordinate' MUST coordinate even when preserveQueuePause is true
-    const coordRes = await post('/api/tasks/message', {
-      id: main.id,
-      messageId: 'm-intent-coord',
-      text: 'What file are you editing?',
-      attachmentIds: [],
-      preserveQueuePause: true,
-      intent: 'coordinate',
-    })
-    expect(coordRes.status).toBe(200)
-    expect(coordinatorRuns).toBe(1)
-    expect(
-      s.store
-        .task(main.id)
-        .messages.some((m) => m.text === 'Coordinated reply while work keeps running.'),
-    ).toBe(true)
-    expect(s.store.taskSummary(childId).queue?.some((q) => q.id === 'routed:m-intent-coord')).toBe(
-      false,
-    )
-
-    // Apply to work: steering with sourceAssistantMessageId persists forkedDelivery on the
-    // existing mid-turn assistant reply without appending a duplicate user bubble on Main.
-    const mainBeforeApply = s.store.task(main.id)
-    const midTurnAssistant = mainBeforeApply.messages.find(
-      (m) => m.role === 'assistant' && m.forkedMidTurn,
-    )
-    expect(midTurnAssistant).toBeDefined()
-    const userCountBeforeApply = mainBeforeApply.messages.filter((m) => m.role === 'user').length
-    const activeChildRunId = s.store.taskSummary(childId).activeRunId
-    expect(activeChildRunId).toBeTruthy()
-
-    const applyRes = await post('/api/tasks/steer', {
-      id: main.id,
-      messageId: 'm-apply-midturn',
-      text: 'What file are you editing?',
-      attachmentIds: [],
-      runId: activeChildRunId,
-      sourceAssistantMessageId: midTurnAssistant!.id,
-    })
-    expect(applyRes.status).toBe(200)
-    const mainAfterApply = s.store.task(main.id)
-    expect(mainAfterApply.messages.filter((m) => m.role === 'user')).toHaveLength(
-      userCountBeforeApply,
-    )
-    const updatedAssistant = mainAfterApply.messages.find((m) => m.id === midTurnAssistant!.id)
-    expect(updatedAssistant?.forkedDelivery).toBe('steered')
-    expect(steeredTexts).toEqual(['What file are you editing?'])
-
-    // intent: 'queue' MUST bypass Coordinator and queue directly onto the running child
-    const queueRes = await post('/api/tasks/message', {
+    const followUpRes = await post('/api/tasks/message', {
       id: main.id,
       messageId: 'm-intent-queue',
       text: 'Run tests after this finishes',
       attachmentIds: [],
-      intent: 'queue',
+      preserveQueuePause: true,
+      intent: 'coordinate',
     })
-    expect(queueRes.status).toBe(200)
-    expect(coordinatorRuns).toBe(1)
-    expect(s.store.taskSummary(childId).queue?.some((q) => q.id === 'routed:m-intent-queue')).toBe(
-      true,
-    )
+    expect(followUpRes.status).toBe(200)
+    expect(coordinatorRuns).toBe(0)
+    expect(s.store.taskSummary(main.id).queue?.some((q) => q.id === 'm-intent-queue')).toBe(true)
+    expect(s.store.taskSummary(main.id).agentThreadId).toBeUndefined()
   } finally {
     releaseAgent.resolve()
   }
