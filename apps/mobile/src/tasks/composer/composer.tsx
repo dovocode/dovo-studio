@@ -452,42 +452,35 @@ export function Composer({
         updatedAt: new Date().toISOString(),
       }
       stagedFiles.current.set(key, retrying)
-      setStagedAttachments(
-        Array.from(stagedFiles.current.values()).filter((item) => item.state !== 'ready'),
-      )
+      setStagedAttachments(Array.from(stagedFiles.current.values()))
       void call('/api/tasks/attachments/stage', retrying, Schema.Unknown)
         .then(() => {
           const latest = stagedFiles.current.get(key)
-          if (latest) {
+          if (latest && latest.state === 'uploading') {
             stagedFiles.current.set(key, {
               ...latest,
               state: 'ready',
               updatedAt: new Date().toISOString(),
             })
-            setStagedAttachments(
-              Array.from(stagedFiles.current.values()).filter((item) => item.state !== 'ready'),
-            )
+            setStagedAttachments(Array.from(stagedFiles.current.values()))
           }
         })
         .catch(() => {
           const latest = stagedFiles.current.get(key)
-          if (latest) {
+          if (latest && latest.state === 'uploading') {
             stagedFiles.current.set(key, {
               ...latest,
               state: 'failed',
               updatedAt: new Date().toISOString(),
             })
-            setStagedAttachments(
-              Array.from(stagedFiles.current.values()).filter((item) => item.state !== 'ready'),
-            )
+            setStagedAttachments(Array.from(stagedFiles.current.values()))
           }
         })
     },
     [call],
   )
   useEffect(() => {
-    // Only stage newly added attachments while an upload is active; already-uploaded draft
-    // attachments are rendered by MessageAttachments and must not spawn duplicate ready pills.
+    // Publishing a stage can refresh the draft with new copies of the same files.
     const previous = stagedFiles.current
     const current = new Map<string, StagedAttachment>()
     const files =
@@ -496,26 +489,12 @@ export function Composer({
     for (const file of files ?? []) {
       const key = JSON.stringify([activeId, actions.threadScope, task.id, file.id])
       const last = previous.get(key)
-      if (!attaching) {
-        if (last?.state === 'failed') {
-          current.set(key, last)
-        } else {
-          current.set(key, {
-            id: file.id,
-            clientAttachmentId: file.id,
-            draftId: task.id,
-            taskId: task.id,
-            name: file.name,
-            mimeType: file.mime ?? 'application/octet-stream',
-            sizeBytes: file.size ?? 0,
-            state: 'ready',
-            createdAt: last?.createdAt ?? now,
-            updatedAt: last?.updatedAt ?? now,
-          })
-        }
+      if (!attaching && last?.state === 'failed') {
+        current.set(key, last)
         continue
       }
-      if (last) {
+      const state = attaching && last?.state !== 'ready' ? 'uploading' : 'ready'
+      if (last?.state === state) {
         current.set(key, last)
         continue
       }
@@ -527,41 +506,25 @@ export function Composer({
         name: file.name,
         mimeType: file.mime ?? 'application/octet-stream',
         sizeBytes: file.size ?? 0,
-        state: 'uploading',
-        createdAt: now,
+        state,
+        createdAt: last?.createdAt ?? now,
         updatedAt: now,
       }
       current.set(key, item)
-      void call('/api/tasks/attachments/stage', item, Schema.Unknown)
-        .then(() => {
-          const latest = stagedFiles.current.get(key)
-          if (latest && latest.state === 'uploading') {
-            stagedFiles.current.set(key, {
-              ...latest,
-              state: 'ready',
-              updatedAt: new Date().toISOString(),
-            })
-            setStagedAttachments(
-              Array.from(stagedFiles.current.values()).filter((entry) => entry.state !== 'ready'),
-            )
-          }
-        })
-        .catch(() => {
-          const latest = stagedFiles.current.get(key)
-          if (latest && latest.state === 'uploading') {
-            stagedFiles.current.set(key, {
-              ...latest,
-              state: 'failed',
-              updatedAt: new Date().toISOString(),
-            })
-            setStagedAttachments(
-              Array.from(stagedFiles.current.values()).filter((entry) => entry.state !== 'ready'),
-            )
-          }
-        })
+      void call('/api/tasks/attachments/stage', item, Schema.Unknown).catch(() => {
+        const latest = stagedFiles.current.get(key)
+        if (latest === item) {
+          stagedFiles.current.set(key, {
+            ...latest,
+            state: 'failed',
+            updatedAt: new Date().toISOString(),
+          })
+          setStagedAttachments(Array.from(stagedFiles.current.values()))
+        }
+      })
     }
     stagedFiles.current = current
-    const next = Array.from(current.values()).filter((item) => item.state !== 'ready')
+    const next = Array.from(current.values())
     if (
       next.length !== stagedAttachments.length ||
       next.some((item, index) => item !== stagedAttachments[index])
