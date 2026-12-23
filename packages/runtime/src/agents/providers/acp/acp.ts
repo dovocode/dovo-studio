@@ -1378,8 +1378,10 @@ export function createAcpAdapter(options?: {
           void pending.then(
             (response) => {
               run.onTextBoundary?.()
-              if (response.usage)
-                run.onEvent?.('dovo/acp/usage', { sessionId: id, usage: response.usage })
+              const responseUsage =
+                'usage' in response ? (response as { usage?: unknown }).usage : undefined
+              if (responseUsage)
+                run.onEvent?.('dovo/acp/usage', { sessionId: id, usage: responseUsage })
               if (sequence !== promptSequence) return
               settlePrompt?.({ result: response, withoutReceipt: false })
             },

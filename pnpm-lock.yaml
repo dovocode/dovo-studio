@@ -1241,11 +1241,11 @@ importers:
   packages/runtime:
     dependencies:
       '@agentclientprotocol/sdk':
-        specifier: 2.15.0
-        version: 2.15.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))
+        specifier: 2.16.0
+        version: 2.16.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))
       '@anthropic-ai/claude-agent-sdk':
-        specifier: 0.3.353
-        version: 0.3.353(@anthropic-ai/sdk@1.9.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)))(@modelcontextprotocol/sdk@1.32.3(supports-color@8.1.1)(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)))(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))
+        specifier: 0.3.357
+        version: 0.3.357(@anthropic-ai/sdk@1.9.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)))(@modelcontextprotocol/sdk@1.32.3(supports-color@8.1.1)(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)))(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))
       '@ast-grep/lang-angular':
         specifier: 0.0.11
         version: 0.0.11
@@ -1328,8 +1328,8 @@ importers:
         specifier: 0.51.4
         version: 0.51.4
       '@cursor/sdk':
-        specifier: 1.6.1
-        version: 1.6.1(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))
+        specifier: 1.7.0
+        version: 1.7.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))
       '@dovo/client-runtime':
         specifier: workspace:*
         version: link:../client-runtime
@@ -1358,14 +1358,14 @@ importers:
         specifier: 1.32.3
         version: 1.32.3(supports-color@8.1.1)(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))
       '@muse-code/sdk':
-        specifier: 1.5.1
-        version: 1.5.1(@types/node@26.6.12)
+        specifier: 1.5.4
+        version: 1.5.4(@types/node@26.6.12)
       '@opencode-ai/sdk':
         specifier: 1.19.6
         version: 1.19.6
       '@opencode/client':
-        specifier: 2.6.6
-        version: 2.6.6(effect@4.2.1)
+        specifier: 2.6.7
+        version: 2.6.7(effect@4.2.1)
       '@xmldom/xmldom':
         specifier: 0.9.12
         version: 0.9.12
@@ -1805,8 +1805,8 @@ packages:
   '@a2ui/web_core@0.18.0':
     resolution: {integrity: sha512-XI8RDE73v3y2PrIlJBbpwWEoi2tlqgrlsJpK0vt/OkK3YTnymerp42N/N47sXLU9S1nDWO/m02UK8npnr91ibQ==}
 
-  '@agentclientprotocol/sdk@2.15.0':
-    resolution: {integrity: sha512-mB6TH8bRutv8sIO6/nfUzPbTGU+8wYgrK/YCl77CZppBw+LJngYIWVqho5W5ZdkUc7gApjw973HrRIAwfu6Cbg==}
+  '@agentclientprotocol/sdk@2.16.0':
+    resolution: {integrity: sha512-5OZ8Q5YBQDMjaPyn1K6L1VjnJpPMG8x3szl1a66mKMY3a70mKdyOGoyrwZO3pguxkuM6rvIhRuX+Qr91/lF+gA==}
     peerDependencies:
       '@modelcontextprotocol/server': ^2.4.0
       zod: 4.6.7
@@ -1814,8 +1814,8 @@ packages:
       '@modelcontextprotocol/server':
         optional: true
 
-  '@anthropic-ai/claude-agent-sdk@0.3.353':
-    resolution: {integrity: sha512-hdFaGUX33nWSO+jr3wkwv48JOYfmWsyetA6u6HB5P9ig925ImL1qh613YZDW0Ut/dF5Qi1MX9kyrYA5s/fJ6qw==}
+  '@anthropic-ai/claude-agent-sdk@0.3.357':
+    resolution: {integrity: sha512-ToJ7vOvah9x9ZklHULF+sAVbiNWy9pMh7k5eAatQN2L/3Twbic3J6/CQT0C4K+EFWI0HOO312r1O9u849uOHYA==}
     engines: {node: '>=18.14.0'}
     peerDependencies:
       '@anthropic-ai/sdk': '>=0.93.0'
@@ -2774,38 +2774,38 @@ packages:
   '@canvas/image-data@1.1.0':
     resolution: {integrity: sha512-QdObRRjRbcXGmM1tmJ+MrHcaz1MftF2+W7YI+MsphnsCrmtyfS0d5qJbk0MeSbUeyM/jCb0hmnkXPsy026L7dA==}
 
-  '@cursor/sdk-darwin-arm64@1.6.1':
-    resolution: {integrity: sha512-4l0AqMjGQ6Fi6VOpdC9OzF0gJcMO/7jtGwVI4HgMolQkEmmyEXBVljc8nikYdp4LMCo6sW9EOdgjPn89C8IXmA==}
+  '@cursor/sdk-darwin-arm64@1.7.0':
+    resolution: {integrity: sha512-LNPveqfN+F+kti1qEkMAY2hpnWRSjEPDnocV+EZl5ItM6ZpYgMNGnJFvuTENzjg/OhSKmn3GIQMptz6danwZHw==}
     cpu: [arm64]
     os: [darwin]
     hasBin: true
 
-  '@cursor/sdk-darwin-x64@1.6.1':
-    resolution: {integrity: sha512-9QEZ9eGkFT+9UI6JKZ7LZ1XHkTTwFKkJhtuCf7JIY41weTNTtrJcqm2P6/jRoHv5cwjTvDlPtLB3+Jb0pr5xvg==}
+  '@cursor/sdk-darwin-x64@1.7.0':
+    resolution: {integrity: sha512-3dGn/gh3tnE/NGnuv1jvqmUWONXdC+Rn/cMAmAP7rTXJkWK42Duh+KZC91Vw9m+LQtHb4+HURJGzZrgdnFm6uA==}
     cpu: [x64]
     os: [darwin]
     hasBin: true
 
-  '@cursor/sdk-linux-arm64@1.6.1':
-    resolution: {integrity: sha512-PM4ncl9gndM5Sp5HGJ04i0H6Sas1PRHU5MBtyKRWhxtuzuH5xHqWdNlghxpjY/8cV9dbUqimul7F71/yVAYKbw==}
+  '@cursor/sdk-linux-arm64@1.7.0':
+    resolution: {integrity: sha512-iSNMTlUNm/Ibh82WA8bpYMHgFqJ36ZGLhgmYkiwUzort6IOn0oMOljvwyyh7zoQVOtcogqe+PZZQdZz0zvWZNQ==}
     cpu: [arm64]
     os: [linux]
     hasBin: true
 
-  '@cursor/sdk-linux-x64@1.6.1':
-    resolution: {integrity: sha512-NoWHr6tfBpay3IxZ8NCD12Mr5I0uGZhBCSHUxXKOWegpZwbmCma1rei8KrvFPsUySQMqFB1UfXWow9pJ9OWvLQ==}
+  '@cursor/sdk-linux-x64@1.7.0':
+    resolution: {integrity: sha512-zEVKicGNLAEDbeAKXMbX8NFOzQHaxEHLQkCuIe8oq49rh6AeAZNCfMqGcbaEqzI51Z4suPDVLGV4B2UHn2k7pw==}
     cpu: [x64]
     os: [linux]
     hasBin: true
 
-  '@cursor/sdk-win32-x64@1.6.1':
-    resolution: {integrity: sha512-Cbg6ertHocwP13KCamxYGxAcMzHEQRvvzw/R0+Id4SEkJP1BFUO5yQkXf5L2pZkAy1Zle3p0raIa+GPTtSDZhA==}
+  '@cursor/sdk-win32-x64@1.7.0':
+    resolution: {integrity: sha512-U78RlHlKYe0fqXnAav0G33tgKrw+SNb4bbRJYOMXy62wHB76m4d6tQjFrceZAwYd62ESNXFNLNy2lRpKpCgavQ==}
     cpu: [x64]
     os: [win32]
     hasBin: true
 
-  '@cursor/sdk@1.6.1':
-    resolution: {integrity: sha512-O89phXQoxJYW1r+l/r9lvw00HrrUL0GQ3o4v2C29CchZxZ+zgyK7XC3iYGp0Y1+sd0xy3syqOxWK/7mOLnuEVA==}
+  '@cursor/sdk@1.7.0':
+    resolution: {integrity: sha512-Okn8tzugWVbHpGp3FQSr/uQ2UInG7GN/aZeACIttKdYHUutRRCKxPH+Jqn45OuZWOYkibN448ycFibzuQRa8Dw==}
     engines: {node: '>=22.13'}
     peerDependencies:
       zod: 4.6.7
@@ -3815,8 +3815,8 @@ packages:
       '@cfworker/json-schema':
         optional: true
 
-  '@muse-code/sdk@1.5.1':
-    resolution: {integrity: sha512-3AyqNWZj7pjlH3mSrhPIF/HxeUtHOEZsATJXiY9wvv2kfMtvRJwi+tCvIMb4dCqm/6XdUchfWmOcyHhQPM6kLQ==}
+  '@muse-code/sdk@1.5.4':
+    resolution: {integrity: sha512-WtW8vO/L98Mp8SWlv6yos+wzMr8aUVlNpztPQ2dpe3GCBDiK3WWNCDGMSZGoT+y8w+fAS11gwyekpfKUxF6kuw==}
     engines: {node: '>=20'}
     hasBin: true
     peerDependencies:
@@ -4125,8 +4125,8 @@ packages:
   '@opencode-ai/sdk@1.19.6':
     resolution: {integrity: sha512-jYV7s+Tlc5jDILOyWFIgISkPlfk7z3ByqeC8/T9aESZBgSZosQR784U2UoM3ZrJ8S0LJ2cB+IA9xZN7Jj8tnhQ==}
 
-  '@opencode/client@2.6.6':
-    resolution: {integrity: sha512-m8X7AxB2ec/REbpHGnpalZPgzWJSgZzraGOkcza9kOObZLYcn/4VOZTzqILIe7sXXnjvxsVxeWyp0EGpMYTNNA==}
+  '@opencode/client@2.6.7':
+    resolution: {integrity: sha512-fNna0WhAGtfW6PTRwFM469bhlXDzK5JbXWQTCTVa5lJBYIEWr/fbSdeS9a2AVfXbUdD0KeD5e+0TQY5iVNhjmA==}
     peerDependencies:
       effect: 4.2.1
       solid-js: '>=1.9.0'
@@ -4136,11 +4136,11 @@ packages:
       solid-js:
         optional: true
 
-  '@opencode/protocol@2.6.6':
-    resolution: {integrity: sha512-v8oXcPVwGex6rbBZe8ds2imRK/1YS8ffPF7xH50AJ2LlfKQkPRB89WjAk8nxzw9qAEeL/0zVaVTxrx5ejE8TFA==}
+  '@opencode/protocol@2.6.7':
+    resolution: {integrity: sha512-RG/QTyeAax5sHiHyJpkhboiSHOxcrFGbMgHUGAWpLwkfcFZkBLIm2d0/sefzDb1BMyEnkltj7AOXeE4oOUBc8Q==}
 
-  '@opencode/schema@2.6.6':
-    resolution: {integrity: sha512-WafLKvbQoS/3aaVeWvpr1OiJ4bExPzv8BNov4eb3UwLthEr6VYbV6CKi9DiY1YwKLmNCOdC2G0xET9dC7adUaQ==}
+  '@opencode/schema@2.6.7':
+    resolution: {integrity: sha512-kxcds3f+0CW9Xq1muuxgroPVezREYdsEpi8mixQTXaoebEwO/1/6zDIkRq3O7DPokyYGkVkFyTz1FMbtbrDXUQ==}
 
   '@opentelemetry/api@1.10.0':
     resolution: {integrity: sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ==}
@@ -11251,11 +11251,11 @@ snapshots:
       zod: 3.25.76(patch_hash=d165a14757d34869c0f2b9cc1fb992605bed6954111d14837c4d764f640ca3e9)
       zod-to-json-schema: 3.24.6(zod@3.25.76(patch_hash=d165a14757d34869c0f2b9cc1fb992605bed6954111d14837c4d764f640ca3e9))
 
-  '@agentclientprotocol/sdk@2.15.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))':
+  '@agentclientprotocol/sdk@2.16.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))':
     dependencies:
       zod: 4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)
 
-  '@anthropic-ai/claude-agent-sdk@0.3.353(@anthropic-ai/sdk@1.9.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)))(@modelcontextprotocol/sdk@1.32.3(supports-color@8.1.1)(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)))(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))':
+  '@anthropic-ai/claude-agent-sdk@0.3.357(@anthropic-ai/sdk@1.9.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)))(@modelcontextprotocol/sdk@1.32.3(supports-color@8.1.1)(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)))(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))':
     dependencies:
       '@anthropic-ai/sdk': 1.9.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))
       '@modelcontextprotocol/sdk': 1.32.3(supports-color@8.1.1)(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))
@@ -12258,31 +12258,31 @@ snapshots:
 
   '@canvas/image-data@1.1.0': {}
 
-  '@cursor/sdk-darwin-arm64@1.6.1':
+  '@cursor/sdk-darwin-arm64@1.7.0':
     optional: true
 
-  '@cursor/sdk-darwin-x64@1.6.1':
+  '@cursor/sdk-darwin-x64@1.7.0':
     optional: true
 
-  '@cursor/sdk-linux-arm64@1.6.1':
+  '@cursor/sdk-linux-arm64@1.7.0':
     optional: true
 
-  '@cursor/sdk-linux-x64@1.6.1':
+  '@cursor/sdk-linux-x64@1.7.0':
     optional: true
 
-  '@cursor/sdk-win32-x64@1.6.1':
+  '@cursor/sdk-win32-x64@1.7.0':
     optional: true
 
-  '@cursor/sdk@1.6.1(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))':
+  '@cursor/sdk@1.7.0(zod@4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd))':
     dependencies:
       '@statsig/js-client': 3.31.0
       zod: 4.6.7(patch_hash=91ad613db081b540a88a504afdefe8b203a5d51e727e8c5b906e37664be226bd)
     optionalDependencies:
-      '@cursor/sdk-darwin-arm64': 1.6.1
-      '@cursor/sdk-darwin-x64': 1.6.1
-      '@cursor/sdk-linux-arm64': 1.6.1
-      '@cursor/sdk-linux-x64': 1.6.1
-      '@cursor/sdk-win32-x64': 1.6.1
+      '@cursor/sdk-darwin-arm64': 1.7.0
+      '@cursor/sdk-darwin-x64': 1.7.0
+      '@cursor/sdk-linux-arm64': 1.7.0
+      '@cursor/sdk-linux-x64': 1.7.0
+      '@cursor/sdk-win32-x64': 1.7.0
 
   '@effect/atom-react@4.2.1(effect@4.2.1)(react@19.3.1)(scheduler@0.28.0)':
     dependencies:
@@ -13464,7 +13464,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@muse-code/sdk@1.5.1(@types/node@26.6.12)':
+  '@muse-code/sdk@1.5.4(@types/node@26.6.12)':
     dependencies:
       esbuild: 0.28.2
     optionalDependencies:
@@ -13658,19 +13658,19 @@ snapshots:
     dependencies:
       cross-spawn: 7.1.2
 
-  '@opencode/client@2.6.6(effect@4.2.1)':
+  '@opencode/client@2.6.7(effect@4.2.1)':
     dependencies:
-      '@opencode/protocol': 2.6.6
-      '@opencode/schema': 2.6.6
+      '@opencode/protocol': 2.6.7
+      '@opencode/schema': 2.6.7
     optionalDependencies:
       effect: 4.2.1
 
-  '@opencode/protocol@2.6.6':
+  '@opencode/protocol@2.6.7':
     dependencies:
-      '@opencode/schema': 2.6.6
+      '@opencode/schema': 2.6.7
       effect: 4.2.1
 
-  '@opencode/schema@2.6.6':
+  '@opencode/schema@2.6.7':
     dependencies:
       '@standard-schema/spec': 1.1.0
       effect: 4.2.1
