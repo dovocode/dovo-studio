@@ -38,27 +38,60 @@ const COMPOUND_REASONING_SUFFIXES = new Set([
   'ultra',
 ])
 
+const ACP_MODEL_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  'gemini-4-helium': ['gemini-helium'],
+  'gemini-helium': ['gemini-4-helium'],
+}
+
+export function resolveAcpModelAlias(
+  offered: readonly string[],
+  requestedModel: string,
+): string | undefined {
+  if (!requestedModel) return undefined
+  if (offered.includes(requestedModel)) return requestedModel
+  const aliases = ACP_MODEL_ALIASES[requestedModel.toLowerCase()]
+  return aliases?.find((candidate) => offered.includes(candidate))
+}
+
 /**
- * When another harness guesses `<model>-<effort>` (e.g. `gemini-4-neon-high`) instead of passing
- * `model` and `reasoning` separately, split it only when the base model is explicitly offered.
+ * Resolve documented ACP model aliases (e.g. `gemini-4-helium` <-> `gemini-helium`) and split
+ * `<model>-<effort>` (e.g. `gemini-4-neon-high` or `gemini-4-helium-xhigh`) when the base model
+ * or its alias is explicitly offered.
  */
-export function splitAcpModelAndReasoning(
-  option: SessionConfigOption,
+export function splitAcpModelAndReasoningFromValues(
+  offered: readonly string[],
   requestedModel: string,
   requestedReasoning: string | undefined,
 ): { model: string; reasoning: string | undefined } {
-  if (!requestedModel || acpV1OptionOffers(option, requestedModel)) {
-    return { model: requestedModel, reasoning: requestedReasoning }
+  if (!requestedModel) return { model: requestedModel, reasoning: requestedReasoning }
+  const direct = resolveAcpModelAlias(offered, requestedModel)
+  if (direct) {
+    return { model: direct, reasoning: requestedReasoning }
   }
   const dash = requestedModel.lastIndexOf('-')
   if (dash > 0 && !requestedReasoning) {
     const base = requestedModel.slice(0, dash)
     const suffix = requestedModel.slice(dash + 1).toLowerCase()
-    if (COMPOUND_REASONING_SUFFIXES.has(suffix) && acpV1OptionOffers(option, base)) {
-      return { model: base, reasoning: suffix }
+    const resolvedBase = COMPOUND_REASONING_SUFFIXES.has(suffix)
+      ? resolveAcpModelAlias(offered, base)
+      : undefined
+    if (resolvedBase) {
+      return { model: resolvedBase, reasoning: suffix }
     }
   }
   return { model: requestedModel, reasoning: requestedReasoning }
+}
+
+export function splitAcpModelAndReasoning(
+  option: SessionConfigOption,
+  requestedModel: string,
+  requestedReasoning: string | undefined,
+): { model: string; reasoning: string | undefined } {
+  return splitAcpModelAndReasoningFromValues(
+    acpV1OptionValues(option),
+    requestedModel,
+    requestedReasoning,
+  )
 }
 
 export async function applyAcpV1Option(

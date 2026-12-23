@@ -30,7 +30,11 @@ import { discoverProjectIcon, peekProjectIcon } from '../../scm/repositories/pro
 import { desktopAppUpdateInfo, canUpdateDesktop } from '../desktop-updates.js'
 import { canUpdateServer } from '../server-updates.js'
 import { readLastCrash } from '../../storage/last-crash.js'
-import { modelCatalogGenerations } from '../../agents/catalogs/model-cache.js'
+import {
+  executableFingerprintEpoch,
+  modelCatalogGenerations,
+} from '../../agents/catalogs/model-cache.js'
+import { agentDiscoveryCache } from '../../agents/catalogs/discovery-cache.js'
 const projections = new WeakMap<
   Services,
   { source: WeakRef<Workspace>; workspace: WeakRef<Workspace> }
@@ -171,6 +175,9 @@ const catalogGenerationsCache = new WeakMap<
     secretGeneration: number
     policySummary: unknown
     path: string | undefined
+    catalogVersion: number
+    fingerprintEpoch: number
+    checkedAt: number
     value: Record<string, string>
   }
 >()
@@ -294,6 +301,10 @@ export function runtimeSnapshot(
     const secretGeneration = s.agents.secretGeneration
     const policySummary = s.policy.summary
     const currentPath = process.env.PATH
+    const { catalogs } = agentDiscoveryCache(s.db, s.agents)
+    const catalogVersion = catalogs.version
+    const fingerprintEpoch = executableFingerprintEpoch()
+    const now = Date.now()
     let cachedCatalog = catalogGenerationsCache.get(s)
     if (
       !cachedCatalog ||
@@ -302,7 +313,10 @@ export function runtimeSnapshot(
       cachedCatalog.acpInstallations !== acpInstallations ||
       cachedCatalog.secretGeneration !== secretGeneration ||
       cachedCatalog.policySummary !== policySummary ||
-      cachedCatalog.path !== currentPath
+      cachedCatalog.path !== currentPath ||
+      cachedCatalog.catalogVersion !== catalogVersion ||
+      cachedCatalog.fingerprintEpoch !== fingerprintEpoch ||
+      now - cachedCatalog.checkedAt >= 15_000
     ) {
       cachedCatalog = {
         commands: commandsSnapshot,
@@ -311,7 +325,12 @@ export function runtimeSnapshot(
         secretGeneration,
         policySummary,
         path: currentPath,
-        value: markImmutableSnapshotValue(modelCatalogGenerations(s.agents, acpInstallations)),
+        catalogVersion,
+        fingerprintEpoch,
+        checkedAt: now,
+        value: markImmutableSnapshotValue(
+          modelCatalogGenerations(s.agents, acpInstallations, catalogs),
+        ),
       }
       catalogGenerationsCache.set(s, cachedCatalog)
     }

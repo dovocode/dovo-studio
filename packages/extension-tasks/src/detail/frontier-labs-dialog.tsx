@@ -136,8 +136,8 @@ export function FrontierLabsDialog({
   const [outcome, setOutcome] = useState<ToolOutcome | null>(null)
   const [orchestratorPreset, setOrchestratorPreset] = useState<OrchestratorPreset>({
     enabled: false,
-    planner: { provider: 'claude', model: 'claude-opus-5.5', effort: 'high' },
-    executor: { provider: 'claude', model: 'claude-sonnet-5.5', effort: 'medium' },
+    planner: { provider: 'claude', model: 'claude-opus-5-6', effort: 'high' },
+    executor: { provider: 'claude', model: 'claude-sonnet-5-6', effort: 'medium' },
     escalateOnTestFailure: true,
     maxExecutorStepsPerPlan: 12,
   })

@@ -5,6 +5,7 @@ import {
   acpV1OptionOffers,
   applyAcpV1Option,
   setAcpV1Mode,
+  splitAcpModelAndReasoning,
 } from '../providers/acp/acp-v1-config.js'
 import { homedir } from 'node:os'
 import { isAntigravityAcp, type AgentDiscovery, type ModelCatalog } from '@dovo/protocol'
@@ -89,13 +90,17 @@ export async function acpModels(agent: AgentDiscovery, launch?: AcpLaunch): Prom
     const legacy = legacyAcpModels(session)
     let legacyModel = legacy?.currentModelId
     const modelOption = acpModelOption(config)
-    if (agent.model && modelOption && config && acpV1OptionOffers(modelOption, agent.model))
+    const resolvedModel =
+      agent.model && modelOption
+        ? splitAcpModelAndReasoning(modelOption, agent.model, undefined).model
+        : agent.model
+    if (resolvedModel && modelOption && config && acpV1OptionOffers(modelOption, resolvedModel))
       config = await applyAcpV1Option(
         connection,
         session.sessionId,
         config,
         modelOption,
-        agent.model,
+        resolvedModel,
         'model discovery',
       )
     if (

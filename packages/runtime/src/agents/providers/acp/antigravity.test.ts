@@ -1031,10 +1031,32 @@ it('splits compound <model>-<effort> guesses against offered ACP models and clas
     options: [
       { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
       { value: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
+      { value: 'gemini-helium', name: 'Gemini Helium' },
     ],
   }
   expect(splitAcpModelAndReasoning(modelOption, 'gemini-4-neon-high', '')).toEqual({
     model: 'gemini-4-neon',
+    reasoning: 'high',
+  })
+  expect(splitAcpModelAndReasoning(modelOption, 'gemini-4-helium', '')).toEqual({
+    model: 'gemini-helium',
+    reasoning: '',
+  })
+  expect(splitAcpModelAndReasoning(modelOption, 'gemini-4-helium-xhigh', '')).toEqual({
+    model: 'gemini-helium',
+    reasoning: 'xhigh',
+  })
+  expect(
+    splitAcpModelAndReasoning(
+      {
+        ...modelOption,
+        options: [{ value: 'gemini-4-helium', name: 'Gemini 4 Helium' }],
+      },
+      'gemini-helium-high',
+      '',
+    ),
+  ).toEqual({
+    model: 'gemini-4-helium',
     reasoning: 'high',
   })
   expect(splitAcpModelAndReasoning(modelOption, 'gemini-4-carbon-xhigh', 'low')).toEqual({

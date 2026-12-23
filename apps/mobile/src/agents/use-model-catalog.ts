@@ -126,11 +126,12 @@ export function useModelCatalog(agent: AgentDiscovery | undefined, active = true
     if (!canDiscover || !agent || !profile || !scope) return
     let stopped = false
     const force = requestedRefresh > lastRefresh.current
-    if (!force && cache.isFresh(scope)) {
+    if (!force && !cache.isStale(scope)) {
       setState({ key, loading: false, error: '' })
       return
     }
-    setState({ key, loading: true, error: '' })
+    const backgroundRevalidate = !force && cache.isFresh(scope)
+    setState({ key, loading: !backgroundRevalidate, error: '' })
     const timer = setTimeout(() => {
       if (force) lastRefresh.current = requestedRefresh
       void cache

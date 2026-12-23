@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ModelCatalog } from '@dovo/protocol'
@@ -8,6 +8,7 @@ import { commandsSchema, decode, defaultTaskHarness } from '@dovo/protocol'
 import { openDatabase } from '../../storage/database.js'
 import { AgentRegistry } from '../configuration/registry.js'
 import {
+  clearExecutableFingerprintCache,
   configuredModelCatalogKey,
   ModelCatalogCache,
   modelCatalogGenerations,
@@ -245,4 +246,84 @@ it('scopes managed ACP cache and generations to the selected launch and installa
   expect(changed['acp:other']).toBe(generations['acp:other'])
   expect(changed.codex).toBe(generations.codex)
   expect(JSON.stringify(changed)).not.toMatch(/new-account|private-account|managed/)
+})
+
+it('invalidates catalog keys and generations when a CLI executable is upgraded in place', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-binary-fingerprint-'))
+  cleanup.push(() => {
+    clearExecutableFingerprintCache()
+    rmSync(directory, { recursive: true, force: true })
+  })
+  const binary = join(directory, 'claude')
+  writeFileSync(binary, 'v1-binary')
+  const settings = { ...decode(commandsSchema, {}), claude: binary }
+  const registry = new AgentRegistry(() => settings)
+  cleanup.push(() => registry.dispose())
+  clearExecutableFingerprintCache()
+  const beforeKey = configuredModelCatalogKey(defaultTaskHarness('claude'), registry)
+  const beforeGen = modelCatalogGenerations(registry, []).claude
+
+  writeFileSync(binary, 'v2-upgraded-binary-payload')
+  clearExecutableFingerprintCache()
+  const afterKey = configuredModelCatalogKey(defaultTaskHarness('claude'), registry)
+  const afterGen = modelCatalogGenerations(registry, []).claude
+
+  expect(afterKey).not.toBe(beforeKey)
+  expect(afterGen).not.toBe(beforeGen)
+  expect(afterGen).toMatch(/^[a-f0-9]{64}$/)
+})
+
+it('revalidates stale catalogs in the background after 60s and bumps revision when models change', async () => {
+  const { cache } = setup()
+  let now = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => now)
+  const changed = vi.fn<() => void>()
+  cache.setOnChanged(changed)
+  const provider = key('claude-swr')
+  const opus55: ModelCatalog = {
+    models: [{ id: 'opus', name: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' }],
+    reasoning: [],
+  }
+  const opus56: ModelCatalog = {
+    models: [{ id: 'opus', name: 'Opus 5.6', resolvedModel: 'claude-opus-5-6' }],
+    reasoning: [],
+  }
+  const load = vi
+    .fn<() => Promise<ModelCatalog>>()
+    .mockResolvedValueOnce(opus55)
+    .mockResolvedValueOnce(opus56)
+
+  expect(await cache.get(provider, load)).toEqual(opus55)
+  expect(cache.revisionFor(provider)).toBe(0)
+
+  // Past 60s soft threshold: returns cached immediately while revalidating in background.
+  now = 61_000
+  expect(await cache.get(provider, load)).toEqual(opus55)
+  await vi.waitFor(() => expect(cache.revisionFor(provider)).toBe(1))
+  expect(changed).toHaveBeenCalledTimes(1)
+  expect(await cache.get(provider, load)).toEqual(opus56)
+  expect(load).toHaveBeenCalledTimes(2)
+})
+
+it('invalidates cached catalogs when a turn executes an unrecognized new model ID', async () => {
+  const { cache } = setup()
+  const changed = vi.fn<() => void>()
+  cache.setOnChanged(changed)
+  const provider = key('claude-observed')
+  await cache.get(provider, async () => ({
+    models: [{ id: 'opus', name: 'Opus 5.5', resolvedModel: 'claude-opus-5-5' }],
+    reasoning: [],
+  }))
+  expect(cache.observeExecutedModel(provider, 'claude-opus-5-5')).toBe(false)
+  expect(cache.observeExecutedModel(provider, 'claude-opus-5-6')).toBe(true)
+  expect(cache.revisionFor(provider)).toBe(1)
+  expect(changed).toHaveBeenCalledTimes(1)
+
+  const reload = vi.fn<() => Promise<ModelCatalog>>(async () => ({
+    models: [{ id: 'opus', name: 'Opus 5.6', resolvedModel: 'claude-opus-5-6' }],
+    reasoning: [],
+  }))
+  await cache.get(provider, reload)
+  expect(reload).toHaveBeenCalledTimes(1)
+  expect(cache.observeExecutedModel(provider, 'claude-opus-5-6[1m]')).toBe(false)
 })

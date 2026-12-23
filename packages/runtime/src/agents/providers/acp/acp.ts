@@ -387,11 +387,13 @@ export function createAcpAdapter(options?: {
           return false
         if (sameSelection(value)) return true
         const option = antigravity && acpModelOption(value.native.configOptions)
+        const resolved =
+          option && model ? splitAcpModelAndReasoning(option, model, reasoning) : undefined
         return (
           !!option &&
-          !!model &&
-          (model !== value.native.model || !!reasoning) &&
-          acpV1OptionOffers(option, model) &&
+          !!resolved?.model &&
+          (resolved.model !== value.native.model || !!resolved.reasoning) &&
+          acpV1OptionOffers(option, resolved.model) &&
           !value.native.agents.some(nativeAgentWorking)
         )
       }

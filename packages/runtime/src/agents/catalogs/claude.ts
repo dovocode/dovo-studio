@@ -41,6 +41,7 @@ export async function claudeModels(agent: AgentDiscovery): Promise<ModelCatalog>
         id: model.value,
         name: model.displayName,
         description: model.description,
+        ...(model.resolvedModel ? { resolvedModel: model.resolvedModel } : {}),
         reasoning: (model.supportedEffortLevels ?? []).map((id) => ({ id, name: id })),
       })),
       reasoning: (

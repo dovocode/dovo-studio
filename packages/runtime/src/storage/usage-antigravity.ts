@@ -93,7 +93,10 @@ function usageCandidates(data: Buffer, step: boolean, idx: number, fallback: num
         model:
           (modelId && metadataModelId && modelId !== metadataModelId ? '' : modelName)
             .toLowerCase()
-            .replace(/\s*\((?:extra[- ]low|low|medium|high)\)\s*$/i, '')
+            .replace(
+              /\s*\((?:extra[- ]low|low|medium|high|xhigh|extra(?:[- ]high)?|max)\)\s*$/i,
+              '',
+            )
             .replace(/\s+/g, '-') ||
           (modelId ? `antigravity-model-${modelId}` : 'antigravity-unknown'),
         usage,

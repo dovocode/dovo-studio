@@ -286,3 +286,37 @@ it('exposes only safe presentation as soon as a live TTL expires, even before an
     clock.mockRestore()
   }
 })
+
+it('serves stale-while-revalidate immediately after 60s and publishes newly discovered models', async () => {
+  const { cache } = setup()
+  let now = 1_000
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+  try {
+    const initial: Catalog = { models: [{ id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }] }
+    const updated: Catalog = {
+      models: [
+        { id: 'claude-opus-5-6', name: 'Claude Opus 5.6' },
+        { id: 'gemini-helium', name: 'Gemini Helium' },
+      ],
+    }
+    const request = vi
+      .fn<() => Promise<Catalog>>()
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce(updated)
+    await cache.load(scope(), request)
+    expect(cache.isStale(scope())).toBe(false)
+
+    now = 62_000
+    expect(cache.isFresh(scope())).toBe(true)
+    expect(cache.isStale(scope())).toBe(true)
+    const listener = vi.fn<() => void>()
+    cache.subscribe(listener)
+
+    expect(await cache.load(scope(), request)).toEqual(initial)
+    await vi.waitFor(() => expect(cache.peek(scope())).toEqual(updated))
+    expect(listener).toHaveBeenCalled()
+    expect(request).toHaveBeenCalledTimes(2)
+  } finally {
+    clock.mockRestore()
+  }
+})

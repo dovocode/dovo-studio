@@ -89,7 +89,10 @@ import { repositoryPath, safeFile } from '../../scm/repositories/paths.js'
 import { openContainedPreview } from '../../scm/repositories/file-preview-open.js'
 import { replaceFileContents, withFileWrite } from '../../scm/repositories/file-writes.js'
 import { searchRegistry } from '../../agents/catalogs/registry.js'
-import { configuredModelCatalogKey } from '../../agents/catalogs/model-cache.js'
+import {
+  clearExecutableFingerprintCache,
+  configuredModelCatalogKey,
+} from '../../agents/catalogs/model-cache.js'
 import { agentDiscoveryCache } from '../../agents/catalogs/discovery-cache.js'
 import { harnessAvailabilityCandidates, builtInAgentDefinition } from '@dovo/protocol'
 import { modelMentionReference, matchingModelMentions, type ModelMention } from '@dovo/protocol'
@@ -959,8 +962,10 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           }),
           yield* serviceResult(body(request, 32768)),
         )
-        if (path === '/api/agents/models' && input.refresh && s.agents.refreshPath)
-          yield* serviceResult(s.agents.refreshPath())
+        if (path === '/api/agents/models' && input.refresh) {
+          clearExecutableFingerprintCache()
+          if (s.agents.refreshPath) yield* serviceResult(s.agents.refreshPath())
+        }
         const agent = modelDiscoveryInput(s.agents.configure(input))
         const key = configuredModelCatalogKey(input, s.agents, s.acpInstallations.list())
         const { catalogs: cache } = agentDiscoveryCache(s.db, s.agents)

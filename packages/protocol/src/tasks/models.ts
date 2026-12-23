@@ -34,6 +34,7 @@ export const modelCatalogSchema = mutableStruct({
       ...choiceSchema.fields,
       ...{
         description: Schema.optional(Schema.String),
+        resolvedModel: Schema.optional(Schema.String),
         hidden: Schema.optional(Schema.Boolean),
         specialty: Schema.optional(Schema.String),
         defaultReasoning: Schema.optional(Schema.String),
@@ -209,8 +210,48 @@ export function modelDiscoveryInput(agent: AgentDiscovery): AgentDiscovery {
 export function serviceTierValue(value: string | undefined) {
   return value || 'default'
 }
+function normalizeCatalogModelId(id: string) {
+  return id
+    .trim()
+    .toLowerCase()
+    .replace(/^(?:anthropic|google)\//, '')
+    .replace(/\[1m\]$/, '')
+    .replace(/-\d{8}$/, '')
+    .replace(/^(claude-(?:opus|sonnet|haiku|fable)-)(\d+)\.(\d+)$/, '$1$2-$3')
+}
+
+function catalogModelAliases(normalized: string): string[] {
+  if (normalized === 'gemini-4-helium') return [normalized, 'gemini-helium']
+  if (normalized === 'gemini-helium') return [normalized, 'gemini-4-helium']
+  return [normalized]
+}
+
 export function selectedCatalogModel(catalog: ModelCatalog | null | undefined, model: string) {
-  return catalog?.models.find((entry) => (model ? entry.id === model : entry.isDefault))
+  if (!catalog?.models.length) return undefined
+  if (!model) return catalog.models.find((entry) => entry.isDefault)
+  const exact = catalog.models.find((entry) => entry.id === model)
+  if (exact) return exact
+  const candidates = new Set(catalogModelAliases(normalizeCatalogModelId(model)))
+  const nonDefaultMatch = catalog.models.find(
+    (entry) =>
+      entry.id !== 'default' &&
+      (candidates.has(normalizeCatalogModelId(entry.id)) ||
+        (!!entry.resolvedModel && candidates.has(normalizeCatalogModelId(entry.resolvedModel)))),
+  )
+  if (nonDefaultMatch) return nonDefaultMatch
+  const anyMatch = catalog.models.find(
+    (entry) =>
+      candidates.has(normalizeCatalogModelId(entry.id)) ||
+      (!!entry.resolvedModel && candidates.has(normalizeCatalogModelId(entry.resolvedModel))),
+  )
+  if (anyMatch) return anyMatch
+  const claudeFamily = /^claude-(opus|sonnet|haiku|fable)(?:-|$)/.exec(
+    normalizeCatalogModelId(model),
+  )?.[1]
+  if (claudeFamily) {
+    return catalog.models.find((entry) => entry.id.toLowerCase() === claudeFamily)
+  }
+  return undefined
 }
 export function modelReasoningLevels(catalog: ModelCatalog | null | undefined, model: string) {
   const selected = selectedCatalogModel(catalog, model)

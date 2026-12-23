@@ -1,6 +1,7 @@
 import { SessionConfigOption } from '@agentclientprotocol/sdk/experimental/v2'
 import { acpModelSetting, type AgentDiscovery, type Agent } from '@dovo/protocol'
 import type { openAcpV2Connection } from './acp-v2-connection.js'
+import { splitAcpModelAndReasoningFromValues } from './acp-v1-config.js'
 import {
   acpPermissionModeOption,
   acpReadOnlyMode,
@@ -136,9 +137,22 @@ export async function configureAcpV2(
     if (!antigravity || mode.currentValue !== value) await configure(mode.configId, value)
   }
   if (!antigravity && (restrictive || agent.acpMode)) await applyMode()
+  let resolvedModel = agent.model
+  let resolvedReasoning = agent.reasoning
+  if (resolvedModel) {
+    const modelOption = acpV2ModelOption(options)
+    if (modelOption && SessionConfigOption.isSelect(modelOption)) {
+      const offered = modelOption.options
+        .flatMap((item) => ('options' in item ? item.options : [item]))
+        .map(({ value }) => value)
+      const split = splitAcpModelAndReasoningFromValues(offered, resolvedModel, resolvedReasoning)
+      resolvedModel = split.model
+      resolvedReasoning = split.reasoning
+    }
+  }
   for (const [category, value] of [
-    ['model', agent.model],
-    ['thought_level', agent.reasoning],
+    ['model', resolvedModel],
+    ['thought_level', resolvedReasoning],
   ]) {
     if (!value) continue
     const option = category === 'model' ? acpV2ModelOption(options) : acpV2ReasoningOption(options)

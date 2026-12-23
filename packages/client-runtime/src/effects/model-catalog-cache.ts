@@ -9,8 +9,10 @@ type Options<T> = {
   decode: (value: unknown) => T | null
   presentation: (value: T) => T
 }
-type Entry<T> = { value: T; expires: number; cacheable: boolean; bytes: number }
+type Entry<T> = { value: T; expires: number; staleAt: number; cacheable: boolean; bytes: number }
 const limit = 64
+const liveTtl = 5 * 60_000
+const staleAfter = 60_000
 const maxBytes = 2 * 1024 * 1024
 const storageKey = 'dovo.model-catalogs.v2'
 const bytes = (value: string) => value.length * 2
@@ -21,6 +23,7 @@ export class ModelCatalogCache<T extends { models: readonly unknown[] }> {
   private readonly presentations = new Map<string, Entry<T>>()
   private readonly saved = new Map<string, Entry<T>>()
   private readonly pending = new Map<string, Promise<T>>()
+  private readonly revalidating = new Map<string, Promise<void>>()
   private readonly hydrating = new Map<string, Promise<string | undefined>>()
   private readonly latest = new Map<string, object>()
   private readonly listeners = new Set<() => void>()
@@ -44,14 +47,25 @@ export class ModelCatalogCache<T extends { models: readonly unknown[] }> {
     const entry = this.entries.get(scope.key)
     return !!entry?.cacheable && entry.expires > Date.now()
   }
+  isStale(scope: ModelCatalogCacheScope): boolean {
+    const entry = this.entries.get(scope.key)
+    return !entry?.cacheable || entry.staleAt <= Date.now()
+  }
   private publish() {
     for (const listener of this.listeners) listener()
   }
-  private put(map: Map<string, Entry<T>>, key: string, value: T, expires = 0, cacheable = true) {
+  private put(
+    map: Map<string, Entry<T>>,
+    key: string,
+    value: T,
+    expires = 0,
+    cacheable = true,
+    staleAt = expires,
+  ) {
     const size = bytes(JSON.stringify(value))
     if (size > maxBytes) return false
     map.delete(key)
-    map.set(key, { value, expires, cacheable, bytes: size })
+    map.set(key, { value, expires, staleAt, cacheable, bytes: size })
     let total = [...map.values()].reduce((sum, entry) => sum + entry.bytes, 0)
     while (map.size > limit || total > maxBytes) {
       const oldest = map.keys().next().value
@@ -139,6 +153,30 @@ export class ModelCatalogCache<T extends { models: readonly unknown[] }> {
       this.scheduleWrite()
     }
   }
+  private revalidateInBackground(scope: ModelCatalogCacheScope, request: () => Promise<T>) {
+    if (this.revalidating.has(scope.key) || this.pending.has(scope.key)) return
+    if (this.pending.size + this.revalidating.size >= limit) return
+    const version = this.latest.get(scope.presentationKey)
+    const current = () => this.latest.get(scope.presentationKey) === version
+    const task = Promise.resolve()
+      .then(async () => {
+        const digest = await this.ensure(scope)
+        const value = await request()
+        if (!current() || !value.models.length) return
+        const now = Date.now()
+        if (!this.put(this.entries, scope.key, value, now + liveTtl, true, now + staleAfter))
+          this.entries.delete(scope.key)
+        this.remember(scope, value, digest)
+        this.publish()
+      })
+      .catch(() => {
+        // Keep the existing cached entry until hard TTL expires; foreground loads surface errors.
+      })
+      .finally(() => {
+        this.revalidating.delete(scope.key)
+      })
+    this.revalidating.set(scope.key, task)
+  }
   load(
     scope: ModelCatalogCacheScope,
     request: () => Promise<T>,
@@ -148,7 +186,10 @@ export class ModelCatalogCache<T extends { models: readonly unknown[] }> {
     const running = this.pending.get(scope.key)
     if (running) return running
     const fresh = this.entries.get(scope.key)
-    if (!refresh && fresh && this.isFresh(scope)) return Promise.resolve(fresh.value)
+    if (!refresh && fresh && this.isFresh(scope)) {
+      if (this.isStale(scope)) this.revalidateInBackground(scope, request)
+      return Promise.resolve(fresh.value)
+    }
     if (this.pending.size >= limit)
       return Promise.reject(new Error('Too many model discoveries in progress'))
     const version = {}
@@ -182,8 +223,9 @@ export class ModelCatalogCache<T extends { models: readonly unknown[] }> {
         }
         const value = await request()
         if (!current()) return value
+        const now = Date.now()
         if (value.models.length) {
-          if (!this.put(this.entries, scope.key, value, Date.now() + 5 * 60_000))
+          if (!this.put(this.entries, scope.key, value, now + liveTtl, true, now + staleAfter))
             this.entries.delete(scope.key)
           this.remember(scope, value, digest)
         } else {
@@ -193,8 +235,9 @@ export class ModelCatalogCache<T extends { models: readonly unknown[] }> {
             this.entries,
             scope.key,
             previous ? { ...previous, ...value, models: previous.models } : value,
-            Date.now() + 5 * 60_000,
+            now + liveTtl,
             false,
+            now,
           )
         }
         this.publish()

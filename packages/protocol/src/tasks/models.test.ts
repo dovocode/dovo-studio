@@ -290,3 +290,99 @@ it('excludes provider-default aliases from model choices without hiding named de
   ])
   expect(selectedCatalogModel({ models, reasoning: [] }, 'default')?.id).toBe('default')
 })
+
+it('formats Opus 5.6, Sonnet 5.6, and Gemini Helium IDs and resolves effort levels via resolvedModel or aliases', () => {
+  expect(modelDisplayName('claude-opus-5-6')).toBe('Claude Opus 5.6')
+  expect(modelDisplayName('claude-opus-5.6')).toBe('Claude Opus 5.6')
+  expect(modelDisplayName('claude-opus-5-6[1m]')).toBe('Claude Opus 5.6 (1M)')
+  expect(modelDisplayName('claude-sonnet-5-6')).toBe('Claude Sonnet 5.6')
+  expect(modelDisplayName('claude-sonnet-5.6')).toBe('Claude Sonnet 5.6')
+  expect(modelDisplayName('claude-fable-5-2')).toBe('Claude Fable 5.2')
+  expect(modelDisplayName('claude-opus-5')).toBe('Claude Opus 5')
+  expect(modelDisplayName('gemini-4-helium')).toBe('4 Helium')
+  expect(modelDisplayName('gemini-helium')).toBe('Gemini Helium')
+  expect(modelDisplayName('google/gemini-helium')).toBe('google/Gemini Helium')
+  expect(modelDisplayName('gemini-helium', 'Gemini Helium')).toBe('Gemini Helium')
+
+  const claudeCatalog = decode(modelCatalogSchema, {
+    models: [
+      {
+        id: 'default',
+        name: 'Default',
+        resolvedModel: 'claude-opus-5-6',
+        reasoning: [{ id: 'low', name: 'low' }],
+      },
+      {
+        id: 'opus',
+        name: 'Opus',
+        resolvedModel: 'claude-opus-5-6',
+        reasoning: [
+          { id: 'low', name: 'low' },
+          { id: 'medium', name: 'medium' },
+          { id: 'high', name: 'high' },
+          { id: 'xhigh', name: 'xhigh' },
+          { id: 'max', name: 'max' },
+        ],
+      },
+      {
+        id: 'sonnet',
+        name: 'Sonnet',
+        resolvedModel: 'claude-sonnet-5-6',
+        reasoning: [
+          { id: 'low', name: 'low' },
+          { id: 'medium', name: 'medium' },
+          { id: 'high', name: 'high' },
+          { id: 'xhigh', name: 'xhigh' },
+          { id: 'max', name: 'max' },
+        ],
+      },
+    ],
+    reasoning: [],
+  })
+  expect(selectedCatalogModel(claudeCatalog, 'claude-opus-5-6')?.id).toBe('opus')
+  expect(selectedCatalogModel(claudeCatalog, 'claude-opus-5-6[1m]')?.id).toBe('opus')
+  expect(selectedCatalogModel(claudeCatalog, 'claude-sonnet-5.6')?.id).toBe('sonnet')
+  expect(modelReasoningLevels(claudeCatalog, 'claude-opus-5-6').map((r) => r.id)).toEqual([
+    'low',
+    'medium',
+    'high',
+    'xhigh',
+    'max',
+  ])
+
+  const legacyClaudeCatalog = decode(modelCatalogSchema, {
+    models: [
+      {
+        id: 'sonnet',
+        name: 'Sonnet',
+        reasoning: [
+          { id: 'medium', name: 'medium' },
+          { id: 'high', name: 'high' },
+        ],
+      },
+    ],
+    reasoning: [],
+  })
+  expect(selectedCatalogModel(legacyClaudeCatalog, 'claude-sonnet-5-6')?.id).toBe('sonnet')
+
+  const heliumCatalog = decode(modelCatalogSchema, {
+    models: [
+      {
+        id: 'gemini-helium',
+        name: 'Gemini Helium',
+        reasoning: [
+          { id: 'low', name: 'Low' },
+          { id: 'high', name: 'High' },
+          { id: 'xhigh', name: 'Extra' },
+        ],
+      },
+    ],
+    reasoning: [],
+  })
+  expect(selectedCatalogModel(heliumCatalog, 'gemini-4-helium')?.id).toBe('gemini-helium')
+  expect(modelReasoningLevels(heliumCatalog, 'gemini-4-helium').map((r) => r.id)).toEqual([
+    'low',
+    'high',
+    'xhigh',
+  ])
+})

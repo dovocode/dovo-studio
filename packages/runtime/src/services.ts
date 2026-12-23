@@ -43,6 +43,8 @@ import { RetrievalPeers } from './retrieval/peers.js'
 import { ProjectTransfers } from './scm/repositories/project-transfers.js'
 import { enabledStudioTools } from '@dovo/protocol'
 import { ModelSelection } from './agents/tasks/model-selection.js'
+import { agentDiscoveryCache } from './agents/catalogs/discovery-cache.js'
+import { configuredModelCatalogKey } from './agents/catalogs/model-cache.js'
 import { runCredentials, type RunCredentials } from './auth/run-credentials.js'
 import { permissionPolicyReadOnly } from '@dovo/protocol'
 import { resolveTaskAgent } from '@dovo/protocol'
@@ -551,6 +553,8 @@ export function createServices(
   const botIntelligence = new BotIntelligenceStore(db)
   const threadBarriers = new ThreadWaitBarrierStore(db)
   tasks.setAgentThread(agentThread)
+  const { catalogs: modelCatalogs } = agentDiscoveryCache(db, agents)
+  modelCatalogs.setOnChanged(() => store.bumpRevision())
   tasks.setTurnObserver((event) => {
     competitive.otlp.recordSpan({
       name: 'agent.turn',
@@ -581,6 +585,21 @@ export function createServices(
       })
     }
     const stopTask = store.get().tasks.find((t) => t.id === event.taskId)
+    if (stopTask && event.model && event.model !== 'Multiple models') {
+      const resolvedAgent = resolveTaskAgent(stopTask, store.agentsFor(stopTask.repositoryId))
+      if (resolvedAgent) {
+        try {
+          const catalogKey = configuredModelCatalogKey(
+            resolvedAgent,
+            agents,
+            acpInstallations.list(),
+          )
+          modelCatalogs.observeExecutedModel(catalogKey, event.model)
+        } catch {
+          // Ignore unlaunchable or removed ACP installations.
+        }
+      }
+    }
     const stopCwd = stopTask?.repositoryId
       ? store.get().repositories.find((r) => r.id === stopTask.repositoryId)?.path
       : undefined
