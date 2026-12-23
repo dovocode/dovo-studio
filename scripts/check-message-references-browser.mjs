@@ -118,7 +118,7 @@ try {
     'file.ts',
     'review',
     'docs',
-    'Custom + claude-fable-5-2',
+    'Custom + Claude Fable 5.2',
     'end.ts',
   ])
   assert.equal(await desktop.locator('[data-harness="claude"]').count(), 1)
@@ -172,7 +172,7 @@ try {
   assert.equal(await page.evaluate(() => window.messageNativeProps.text), nativeSource)
   assert.deepEqual(
     await page.evaluate(() => window.messageNativeProps.references.map(({ label }) => label)),
-    ['file.ts', 'review', 'docs', 'Custom + claude-fable-5-2', 'end.ts'],
+    ['file.ts', 'review', 'docs', 'Custom + Claude Fable 5.2', 'end.ts'],
   )
   assert.equal(
     await page.evaluate(() => window.messageNativeProps.references[3].provider),
