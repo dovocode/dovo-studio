@@ -555,7 +555,18 @@ export function buildThreadTree<Entry extends ThreadTreeEntry>(
     }
   return {
     contextKeys,
-    roots: entries.filter((entry) => !hiddenRoots.has(entry.key) && !parents.has(entry.key)),
+    roots: entries
+      .filter((entry) => !hiddenRoots.has(entry.key) && !parents.has(entry.key))
+      .map((entry) => {
+        const node = nodes.get(entry.key)
+        const rolledNeedsInput =
+          !entry.needsInput &&
+          (node?.needsInput ||
+            threadDescendants(node?.children ?? []).some(
+              (child) => child.online && !child.paused && threadNeedsInput(child),
+            ))
+        return rolledNeedsInput ? { ...entry, needsInput: true } : entry
+      }),
     nodes,
     rootKeys,
   }

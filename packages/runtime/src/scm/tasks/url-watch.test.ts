@@ -191,10 +191,15 @@ it.each([false, true])(
     expect(
       (await pipelines.command({ taskId: f.task.id, action: 'status' })).watches[0]?.error,
     ).toBeUndefined()
-    expect(f.s.store.task(f.task.id).queue?.map((item) => item.text.split('\n')[0])).toEqual([
-      `Dovo PR feedback for ${pullUrl}`,
-      `Dovo pipeline completion for ${runUrl}`,
-    ])
+    const watchChildren = f.s.store
+      .get()
+      .tasks.filter((task) => task.delegation?.parentTaskId === f.task.id)
+    expect(watchChildren).toHaveLength(2)
+    expect(
+      watchChildren.flatMap((child) => child.queue?.map((item) => item.text.split('\n')[0]) ?? []),
+    ).toEqual([`Dovo PR feedback for ${pullUrl}`, `Dovo pipeline completion for ${runUrl}`])
+    expect(watchChildren.every((child) => child.queuePaused === true)).toBe(true)
+    expect(f.s.store.task(f.task.id).queue).toEqual([])
     expect(f.s.store.task(f.task.id).queuePaused).toBe(true)
     expect(
       (await pipelines.command({ taskId: f.task.id, action: 'status', url: `${runUrl}/job/10` }))
@@ -426,7 +431,12 @@ it('restores URL watches and inherited account routing after a full runtime rest
   expect(s.store.task(f.task.id).waitingForFeedback).toBe(true)
   await s.pullRequestWatch.tick()
   await s.pipelineWatch.tick()
-  expect(s.store.task(f.task.id).queue).toHaveLength(2)
+  const watchChildren = s.store
+    .get()
+    .tasks.filter((task) => task.delegation?.parentTaskId === f.task.id)
+  expect(watchChildren).toHaveLength(2)
+  expect(watchChildren.flatMap((child) => child.queue ?? [])).toHaveLength(2)
+  expect(s.store.task(f.task.id).queue).toHaveLength(0)
   expect(
     s.store.get().repositories.some((repo) => repo.forge?.repository === 'foreign/project'),
   ).toBe(false)

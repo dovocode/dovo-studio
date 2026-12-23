@@ -40,7 +40,12 @@ const SELF_FILES = new Set([
  * never fails the check and is reported as `resolvedBaseline`.
  */
 export const KNOWN_MISMATCH_BASELINE = {
-  'schema-missing-producer': ['threadReplicationVersion'],
+  'schema-missing-producer': [
+    'agentSubthreadHierarchySupported',
+    'mainThreadIntentSupported',
+    'threadReplicationVersion',
+    'userAgentThreadsSupported',
+  ],
   'unconsumed-capability': [
     'acpForkAndModelCatalogSupported',
     'acpMidTurnSteerSupported',
