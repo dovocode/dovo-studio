@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -23,8 +23,13 @@ const env = {
     encoding: 'utf8',
   }).trim(),
 }
-const run = (command, args, cwd = root) =>
-  execFileSync(command, args, { cwd, env, stdio: 'inherit' })
+const run = (command, args, cwd = root, extraEnv = undefined) =>
+  execFileSync(command, args, {
+    cwd,
+    env: extraEnv ? { ...env, ...extraEnv } : env,
+    stdio: 'inherit',
+  })
+const shQuote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`
 const mobile = join(root, 'apps/mobile')
 
 function summarizeXcodeFailure(lines) {
@@ -48,9 +53,13 @@ function summarizeXcodeFailure(lines) {
   return summary.slice(-8)
 }
 
-function runXcodeBuild(args, cwd) {
+function runXcodeBuild(args, cwd, extraEnv = undefined) {
   return new Promise((resolveBuild, rejectBuild) => {
-    const child = spawn('xcodebuild', args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn('xcodebuild', args, {
+      cwd,
+      env: extraEnv ? { ...env, ...extraEnv } : env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
     const recent = []
     const carries = new Map()
     const capture = (stream) => (chunk) => {
@@ -102,7 +111,15 @@ run('pnpm', [
 run('pnpm', ['--filter', '@dovo/mobile', 'build'])
 // CNG regenerates the widget extension and its capabilities; CocoaPods installs native dependencies.
 run('pnpm', ['exec', 'expo', 'prebuild', '--platform', 'ios', '--no-install'], mobile)
-run('pod', ['install'], join(mobile, 'ios'))
+// Xcode normalizes /private/var -> /var in PROJECT_DIR, and with-node.sh overrides inherited
+// NODE_BINARY from PATH unless pinned in .xcode.env.local. Pin both to canonical paths so
+// ExpoWidgets / Metro watchFolders match when building inside macOS tmpdir (/var/folders).
+writeFileSync(
+  join(mobile, 'ios/.xcode.env.local'),
+  `export NODE_BINARY=${shQuote(env.NODE_BINARY)}\nexport PROJECT_ROOT=${shQuote(mobile)}\n`,
+)
+const iosEnv = { PROJECT_ROOT: mobile }
+run('pod', ['install'], join(mobile, 'ios'), iosEnv)
 await runXcodeBuild(
   [
     '-workspace',
@@ -122,6 +139,7 @@ await runXcodeBuild(
     'build',
   ],
   mobile,
+  iosEnv,
 )
 const application = join(build, 'Build/Products/Release-iphoneos/DovoStudio.app')
 if (!existsSync(application)) throw new Error('Xcode finished without the expected iPhone app.')
