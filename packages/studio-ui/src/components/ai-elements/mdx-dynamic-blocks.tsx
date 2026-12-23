@@ -25,20 +25,69 @@ const toneBarClass: Record<MdxUiTone, string> = {
 function useSignalEmit(signal?: string, event?: string) {
   const runtime = useContext(MdxSignalsContext)
   const [status, setStatus] = useState<string | null>(null)
-  const emit = (payload: unknown, overrideEvent?: string) => {
-    const ev = overrideEvent ?? event
-    if (!signal || !ev || !runtime?.supported || !runtime.dispatch) return
-    void runtime
-      .dispatch({ key: signal, event: ev, payload })
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    event: string
+    payload: unknown
+    summary: string
+    onConfirmed?: () => void
+  } | null>(null)
+  const dispatch = (
+    payload: unknown,
+    ev: string,
+    confirmed: boolean,
+    onConfirmed?: () => void,
+  ): Promise<boolean> => {
+    if (!signal || !ev || !runtime?.supported || !runtime.dispatch) return Promise.resolve(false)
+    return runtime
+      .dispatch({ key: signal, event: ev, payload, confirmed })
       .then((res) => {
-        setStatus(res.requiresConfirmation ? 'Needs confirmation' : 'Synced')
-        window.setTimeout(() => setStatus(null), 1800)
+        if (res.requiresConfirmation && !confirmed) {
+          setPendingConfirm({
+            event: ev,
+            payload,
+            summary: res.summary ?? `Confirm ${ev}`,
+            onConfirmed,
+          })
+          setStatus('Needs confirmation')
+          return false
+        }
+        setPendingConfirm(null)
+        if (res.ok) {
+          onConfirmed?.()
+          setStatus('Synced')
+          window.setTimeout(() => setStatus(null), 1800)
+          return true
+        }
+        setStatus('Sync failed')
+        return false
       })
       .catch(() => {
         setStatus('Sync failed')
+        return false
       })
   }
-  return { emit, status, signalBound: Boolean(signal && event && runtime?.supported) }
+  const emit = (payload: unknown, overrideEvent?: string, onConfirmed?: () => void) => {
+    const ev = overrideEvent ?? event
+    if (!signal || !ev || !runtime?.supported || !runtime.dispatch) return Promise.resolve(false)
+    return dispatch(payload, ev, false, onConfirmed)
+  }
+  const confirmPending = () => {
+    if (!pendingConfirm) return
+    const current = pendingConfirm
+    void dispatch(current.payload, current.event, true, current.onConfirmed)
+  }
+  const cancelPending = () => {
+    setPendingConfirm(null)
+    setStatus(null)
+  }
+  return {
+    emit,
+    status,
+    pendingConfirm,
+    confirmPending,
+    cancelPending,
+    signalBound: Boolean(signal && event && runtime?.supported),
+  }
 }
 
 function Shell({
@@ -84,17 +133,15 @@ function PollView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'poll' }> 
   const [selected, setSelected] = useState<number[]>([])
   const { emit, status } = useSignalEmit(node.signal, node.event)
   const toggle = (idx: number) => {
-    setSelected((prev) => {
-      const next = node.multi
-        ? prev.includes(idx)
-          ? prev.filter((i) => i !== idx)
-          : [...prev, idx]
-        : prev.includes(idx)
-          ? []
-          : [idx]
-      emit({ selected: next.map((i) => node.options[i]?.label) })
-      return next
-    })
+    const next = node.multi
+      ? selected.includes(idx)
+        ? selected.filter((i) => i !== idx)
+        : [...selected, idx]
+      : selected.includes(idx)
+        ? []
+        : [idx]
+    setSelected(next)
+    void emit({ selected: next.map((i) => node.options[i]?.label) })
   }
   const counts = node.options.map((o, idx) => o.votes + (selected.includes(idx) ? 1 : 0))
   const total = counts.reduce((a, b) => a + b, 0)
@@ -210,15 +257,13 @@ function OptionPickerView({
   const [picked, setPicked] = useState<string[]>(() => (node.selected ? [node.selected] : []))
   const { emit, status } = useSignalEmit(node.signal, node.event)
   const toggle = (opt: string) => {
-    setPicked((prev) => {
-      const next = node.multi
-        ? prev.includes(opt)
-          ? prev.filter((x) => x !== opt)
-          : [...prev, opt]
-        : [opt]
-      emit({ selected: node.multi ? next : next[0] })
-      return next
-    })
+    const next = node.multi
+      ? picked.includes(opt)
+        ? picked.filter((x) => x !== opt)
+        : [...picked, opt]
+      : [opt]
+    setPicked(next)
+    void emit({ selected: node.multi ? next : next[0] })
   }
   return (
     <Shell
@@ -456,11 +501,9 @@ function ScopeToggleView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'sc
   const [included, setIncluded] = useState<string[]>(() => [...node.defaultIncluded])
   const { emit, status } = useSignalEmit(node.signal, node.event)
   const toggle = (item: string) => {
-    setIncluded((prev) => {
-      const next = prev.includes(item) ? prev.filter((x) => x !== item) : [...prev, item]
-      emit({ included: next })
-      return next
-    })
+    const next = included.includes(item) ? included.filter((x) => x !== item) : [...included, item]
+    setIncluded(next)
+    void emit({ included: next })
   }
   return (
     <Shell
@@ -733,7 +776,11 @@ function LatencyBudgetView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'latency-budget' }>
 }) {
-  const [msList, setMsList] = useState<number[]>(() => node.stages.map((s) => s.ms))
+  const [msOverrides, setMsOverrides] = useState<Record<number, number>>({})
+  const msList = node.stages.map((s, idx) => {
+    const val = msOverrides[idx] ?? s.ms
+    return Number.isFinite(val) ? val : 0
+  })
   const total = msList.reduce((a, b) => a + b, 0)
   const over = total > node.budgetMs
   return (
@@ -757,7 +804,7 @@ function LatencyBudgetView({
               key={idx}
               className={cn('h-full', toneBarClass[st.tone])}
               style={{
-                width: `${Math.min(100, (msList[idx]! / Math.max(total, node.budgetMs)) * 100)}%`,
+                width: `${Math.min(100, ((msList[idx] ?? 0) / Math.max(1, total, node.budgetMs)) * 100)}%`,
               }}
             />
           ))}
@@ -770,7 +817,10 @@ function LatencyBudgetView({
                 <button
                   type="button"
                   onClick={() =>
-                    setMsList((p) => p.map((v, i) => (i === idx ? Math.max(0, v - 5) : v)))
+                    setMsOverrides((p) => ({
+                      ...p,
+                      [idx]: Math.max(0, (p[idx] ?? st.ms) - 5),
+                    }))
                   }
                   className="rounded border border-border-hairline px-1.5 py-0.5 font-mono text-[11px]"
                 >
@@ -779,7 +829,12 @@ function LatencyBudgetView({
                 <span className="w-14 text-center font-mono">{msList[idx]}ms</span>
                 <button
                   type="button"
-                  onClick={() => setMsList((p) => p.map((v, i) => (i === idx ? v + 5 : v)))}
+                  onClick={() =>
+                    setMsOverrides((p) => ({
+                      ...p,
+                      [idx]: (p[idx] ?? st.ms) + 5,
+                    }))
+                  }
                   className="rounded border border-border-hairline px-1.5 py-0.5 font-mono text-[11px]"
                 >
                   +5
@@ -1488,11 +1543,9 @@ function InteractiveChecklistView({
   const doneCount = checked.filter(Boolean).length
   const pct = Math.round((doneCount / Math.max(1, checked.length)) * 100)
   const toggle = (idx: number) => {
-    setChecked((prev) => {
-      const next = prev.map((v, i) => (i === idx ? !v : v))
-      emit({ done: next.filter(Boolean).length, total: next.length })
-      return next
-    })
+    const next = checked.map((v, i) => (i === idx ? !v : v))
+    setChecked(next)
+    void emit({ done: next.filter(Boolean).length, total: next.length })
   }
   return (
     <Shell
@@ -2095,8 +2148,10 @@ function LiveRangeView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live
 
 function LiveFeedView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-feed' }> }) {
   const [paused, setPaused] = useState(false)
+  const [frozenEntries, setFrozenEntries] = useState<typeof node.entries | null>(null)
   const [toneFilter, setToneFilter] = useState<MdxUiTone | 'all'>('all')
-  const visible = node.entries
+  const sourceEntries = paused && frozenEntries ? frozenEntries : node.entries
+  const visible = sourceEntries
     .filter((e) => toneFilter === 'all' || e.tone === toneFilter)
     .slice(0, node.maxItems)
   return (
@@ -2115,7 +2170,15 @@ function LiveFeedView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-
           </button>
           <button
             type="button"
-            onClick={() => setPaused((p) => !p)}
+            onClick={() => {
+              if (!paused) {
+                setFrozenEntries([...node.entries])
+                setPaused(true)
+              } else {
+                setFrozenEntries(null)
+                setPaused(false)
+              }
+            }}
             className="rounded border border-border-hairline px-2 py-0.5 text-[10.5px] text-ink-secondary"
           >
             {paused ? 'Resume' : 'Pause'}
@@ -2145,11 +2208,21 @@ function LiveFeedView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-
 
 function ApprovalGateView({
   node,
+  renderChildren,
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'approval-gate' }>
+  renderChildren: MdxChildrenRenderer
 }) {
   const [decision, setDecision] = useState(node.status)
-  const { emit, status } = useSignalEmit(node.signal, node.approveEvent)
+  const { emit, status, pendingConfirm, confirmPending, cancelPending, signalBound } =
+    useSignalEmit(node.signal, node.approveEvent)
+  const applyDecision = (next: typeof decision, eventName: string | undefined) => {
+    if (signalBound && eventName) {
+      void emit({ decision: next }, eventName, () => setDecision(next))
+    } else {
+      setDecision(next)
+    }
+  }
   const tone: MdxUiTone =
     decision === 'approved'
       ? 'success'
@@ -2174,31 +2247,50 @@ function ApprovalGateView({
       }
     >
       <div className="space-y-2.5 p-3.5 text-xs">
-        {node.summary && <div className="text-ink-secondary">{node.summary}</div>}
+        {node.children && node.children.length > 0 ? (
+          <div className="space-y-2 text-ink-secondary">{renderChildren(node.children)}</div>
+        ) : (
+          node.summary && <div className="text-ink-secondary">{node.summary}</div>
+        )}
+        {pendingConfirm && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border-hairline bg-surface-l2/70 px-2.5 py-2">
+            <span className="text-ink-primary">{pendingConfirm.summary}</span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={confirmPending}
+                className={cn('rounded border px-2 py-0.5 font-medium', toneBadgeClass.success)}
+              >
+                Confirm
+              </button>
+              <button
+                type="button"
+                onClick={cancelPending}
+                className="rounded border border-border-hairline px-2 py-0.5 text-ink-secondary"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
         <div className="flex flex-wrap gap-1.5">
           <button
             type="button"
-            onClick={() => {
-              setDecision('approved')
-              emit({ decision: 'approved' }, node.approveEvent)
-            }}
+            onClick={() => applyDecision('approved', node.approveEvent)}
             className={cn('rounded-lg border px-2.5 py-1 font-medium', toneBadgeClass.success)}
           >
             Approve
           </button>
           <button
             type="button"
-            onClick={() => {
-              setDecision('changes-requested')
-              emit({ decision: 'changes-requested' }, node.rejectEvent)
-            }}
+            onClick={() => applyDecision('changes-requested', node.rejectEvent)}
             className={cn('rounded-lg border px-2.5 py-1 font-medium', toneBadgeClass.danger)}
           >
             Request changes
           </button>
           <button
             type="button"
-            onClick={() => setDecision('on-hold')}
+            onClick={() => applyDecision('on-hold', 'hold')}
             className={cn('rounded-lg border px-2.5 py-1 font-medium', toneBadgeClass.warning)}
           >
             Hold
@@ -2397,7 +2489,7 @@ export function MdxDynamicNodeView({
     case 'live-feed':
       return <LiveFeedView node={node} />
     case 'approval-gate':
-      return <ApprovalGateView node={node} />
+      return <ApprovalGateView node={node} renderChildren={renderChildren} />
     case 'quick-form':
       return <QuickFormView node={node} />
   }

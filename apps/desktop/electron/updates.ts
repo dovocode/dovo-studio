@@ -52,10 +52,18 @@ export function registerUpdates(
       () => false,
     )
   let checking: Promise<boolean> | undefined
+  const setAllProgressBars = (value: number) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed?.()) window.setProgressBar(value)
+    }
+  }
   const publish = (next: DesktopUpdateState) => {
     state = { ...next, channel }
-    for (const window of BrowserWindow.getAllWindows())
-      studioContents(window).send('updates:state', state)
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (window.isDestroyed?.()) continue
+      const contents = studioContents(window)
+      if (!contents.isDestroyed?.()) contents.send('updates:state', state)
+    }
   }
   const notesText = (notes: unknown): string | undefined => {
     const text =
@@ -253,7 +261,7 @@ export function registerUpdates(
       }
       if (state.status !== 'downloaded') {
         publish({ ...state, status: 'downloading', progress: 0, error: undefined })
-        for (const window of BrowserWindow.getAllWindows()) window.setProgressBar(0)
+        setAllProgressBars(0)
         let lastProgress = 0
         const progress = (info: {
           percent: number
@@ -271,8 +279,7 @@ export function registerUpdates(
             total: info.total,
             bytesPerSecond: info.bytesPerSecond,
           })
-          for (const window of BrowserWindow.getAllWindows())
-            window.setProgressBar(info.percent / 100)
+          setAllProgressBars(info.percent / 100)
         }
         autoUpdater.on('download-progress', progress)
         try {
@@ -284,7 +291,7 @@ export function registerUpdates(
           publish({ ...state, status: 'downloaded', progress: 100 })
         } finally {
           autoUpdater.removeListener('download-progress', progress)
-          for (const window of BrowserWindow.getAllWindows()) window.setProgressBar(-1)
+          setAllProgressBars(-1)
         }
         if (remote && remote.action !== 'install') return
         if (!remote) {

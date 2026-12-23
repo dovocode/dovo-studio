@@ -25,16 +25,16 @@ export function CarComposer({ task, onType }: { task: Task; onType: () => void }
   const running = task.status === 'running'
   const canDictate = draft.ready && !busy && !task.archivedAt && !finishing
   const label = dictation.isStarting
-    ? 'Starting microphone…'
+    ? uiText('Starting microphone…')
     : dictation.isRecording
-      ? 'Listening… tap to finish'
+      ? uiText('Listening… tap to finish')
       : dictation.isStopping
-        ? 'Finishing…'
+        ? uiText('Finishing…')
         : dictation.state?.status === 'cleaning'
-          ? 'Cleaning up…'
+          ? uiText('Cleaning up…')
           : text
-            ? 'Tap to add more'
-            : 'Tap to talk'
+            ? uiText('Tap to add more')
+            : uiText('Tap to talk')
   const problem = dictation.error || dictation.state?.error || error || draft.error
   return (
     <View

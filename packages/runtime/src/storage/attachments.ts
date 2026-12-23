@@ -727,6 +727,41 @@ export class Attachments {
         .all()
         .map((row) => decode(mutableStruct({ id: Schema.String }), row).id),
     ])
+    // Keep attachments referenced by unrestored selective compaction snapshots so restoring
+    // compacted conversation history never produces dangling attachment references.
+    try {
+      const snapshotTable = this.db
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type='table' AND name='selective_compaction_snapshots'",
+        )
+        .get()
+      if (snapshotTable) {
+        const snapshotRows = this.db
+          .prepare(
+            'SELECT original_messages_json FROM selective_compaction_snapshots WHERE restored = 0',
+          )
+          .all() as Array<{ original_messages_json?: string }>
+        for (const row of snapshotRows) {
+          if (typeof row.original_messages_json !== 'string') continue
+          try {
+            const messages = JSON.parse(row.original_messages_json) as Array<{
+              attachments?: Array<{ id?: unknown }>
+            }>
+            if (!Array.isArray(messages)) continue
+            for (const msg of messages) {
+              if (!Array.isArray(msg?.attachments)) continue
+              for (const att of msg.attachments) {
+                if (typeof att?.id === 'string' && att.id) retained.add(att.id)
+              }
+            }
+          } catch {
+            // Ignore malformed snapshot JSON during prune.
+          }
+        }
+      }
+    } catch {
+      // Table may not exist in minimal test databases.
+    }
     // A task row that the runtime kept but could not load still owns its files. Its draft,
     // queue and edit references cannot be read, so keep every file it owns until the row loads
     // again or the task is deleted.

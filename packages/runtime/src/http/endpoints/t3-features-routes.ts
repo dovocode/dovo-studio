@@ -21,7 +21,7 @@ import type { Services } from '../../services.js'
 import { HttpError, type RuntimeFailure } from '../../errors.js'
 import { body } from '../support/body.js'
 import { serviceResult } from '../support/effect.js'
-import { executePrStackMerge } from '../../scm/forges/pr-stack-merge.js'
+import { executeRuntimePrStackMerge } from '../../scm/forges/pr-stack-merge.js'
 
 const T3_FEATURE_PATHS = [
   '/api/terminals/browser-open',
@@ -302,12 +302,21 @@ export function createT3FeaturesRoute(s: Services) {
             `Action "${input.event}" is not registered on signal "${input.key}".`,
           )
         }
+        // Side-effecting handlers always require explicit human confirmation and fixed arguments.
         const requiresConfirm =
-          handler.confirm ?? (handler.kind === 'mcp-tool' || handler.kind === 'send-prompt')
+          handler.kind === 'mcp-tool' || handler.kind === 'send-prompt'
+            ? true
+            : (handler.confirm ?? false)
         if (requiresConfirm && !input.confirmed) {
+          const argsPreview =
+            handler.kind === 'mcp-tool' &&
+            handler.arguments &&
+            Object.keys(handler.arguments).length > 0
+              ? ` with ${JSON.stringify(handler.arguments).slice(0, 180)}`
+              : ''
           const summary =
             handler.kind === 'mcp-tool'
-              ? `Run MCP tool ${handler.server}.${handler.tool}`
+              ? `Run MCP tool ${handler.server}.${handler.tool}${argsPreview}`
               : handler.kind === 'send-prompt'
                 ? `Send prompt to thread: "${handler.prompt.slice(0, 100)}"`
                 : handler.kind === 'update-signal'
@@ -357,15 +366,10 @@ export function createT3FeaturesRoute(s: Services) {
           yield* serviceResult(s.tasks.send(input.taskId, randomUUID(), handler.prompt))
           return { ok: true, handlerKind: handler.kind }
         }
-        // handler.kind === 'mcp-tool'
-        const mergedArgs: Record<string, unknown> = {
-          ...(handler.arguments ?? {}),
-          ...(input.payload && typeof input.payload === 'object' && !Array.isArray(input.payload)
-            ? (input.payload as Record<string, unknown>)
-            : {}),
-        }
+        // handler.kind === 'mcp-tool': use only registered handler arguments (never let untrusted caller payload override them).
+        const toolArgs: Record<string, unknown> = { ...(handler.arguments ?? {}) }
         const toolResult = yield* serviceResult(
-          s.mcpApps.callSignalTool(input.taskId, handler.server, handler.tool, mergedArgs, () => {
+          s.mcpApps.callSignalTool(input.taskId, handler.server, handler.tool, toolArgs, () => {
             const task = s.store.taskSummary(input.taskId)
             if (task.archived || task.archivedAt) {
               throw new HttpError(409, 'Thread was archived.')
@@ -399,29 +403,12 @@ export function createT3FeaturesRoute(s: Services) {
       if (path === '/api/scm/pulls/merge-stack') {
         const input = decode(mergeStackReq, raw)
         const result = yield* serviceResult(
-          executePrStackMerge({
+          executeRuntimePrStackMerge(s, input.cwd, {
             members: input.members,
             targetNumber: input.targetNumber,
             defaultBranch: input.defaultBranch,
             method: input.method,
             deleteBranches: input.deleteBranches,
-            executor: {
-              mergePull: async (number, method) => {
-                const detail = await s.pulls.detail(input.cwd, number)
-                const headSha = detail.pull.headSha ?? ''
-                await s.pulls.act(input.cwd, {
-                  number,
-                  headSha,
-                  action: 'merge',
-                  method,
-                })
-              },
-              retargetPullBase: async (number, newBaseBranch) => {
-                await s.git
-                  .command(input.cwd, ['gh', 'pr', 'edit', String(number), '--base', newBaseBranch])
-                  .catch(() => undefined)
-              },
-            },
           }),
         )
         return result

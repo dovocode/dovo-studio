@@ -198,6 +198,7 @@ export class Tasks {
   onStopChildren?: (parentId: string) => void
   onTurnFailed?: (id: string, turnId: string) => Promise<void>
   onTurnCompleted?: (id: string, turnId: string) => Promise<void>
+  onTurnCancelled?: (id: string, turnId: string) => Promise<void>
   onBeforeStart?: (id: string) => Promise<void>
   /** Optional computer-wide limit on estimated cost of unattended work. */
   spendLimit?: UnattendedSpend
@@ -2764,8 +2765,7 @@ export class Tasks {
   ): Effect.Effect<{ completion: Effect.Effect<void, RuntimeFailure> }, RuntimeFailure> {
     const task = this.store.taskSummary(id)
     const savingOnly = task.runPhase === 'finalizing' && pauseQueue && !direct
-    const before =
-      task.pendingHarness && !savingOnly && !continuingRunId && !retryFailed && this.onBeforeStart
+    const before = !savingOnly && !continuingRunId && !retryFailed && this.onBeforeStart
     return (before ? runtimeOperation(() => before(id)) : Effect.void).pipe(
       Effect.flatMap(() =>
         this.startAdmittedEffect(
@@ -3524,6 +3524,12 @@ export class Tasks {
                   yield* runtimeOperation(() => onTurnCompleted(id, run.id)).pipe(
                     Effect.catch((error) =>
                       Effect.logError('Could not run automatic second-model verification', error),
+                    ),
+                  )
+                if (completedTask.status === 'cancelled' && !this.stopping && this.onTurnCancelled)
+                  yield* runtimeOperation(() => this.onTurnCancelled!(id, run.id)).pipe(
+                    Effect.catch((error) =>
+                      Effect.logError('Could not finalize cancelled turn hooks', error),
                     ),
                   )
                 this.deliverCompletions(true, id)
@@ -5057,7 +5063,7 @@ export class Tasks {
       recentMainHistory.length
         ? `Recent Main Thread conversation:\n${recentMainHistory.join('\n')}`
         : '',
-      'You are in read-only mode. Answer directly and concisely from the live progress and repository files. Use concise Dovo MDX tags (such as <Callout>, <Checklist>, or <StatusDot>) when structured status improves clarity. Do not attempt to edit files or spawn subagents yourself.',
+      'You are in read-only mode. Answer directly and concisely from the live progress and repository files. Format structured status, progress, modified files, and open checks with Dovo MDX components by default (<StatusDot>, <Callout>, <Checklist>, <Steps>, <Grid><Metric>, <FileRef>)—keep plain text only for trivial 1-line answers. Do not attempt to edit files or spawn subagents yourself.',
       'If the user wants a code change, new requirement, or course-correction for the Agent subthread (not just a question), confirm briefly and end with a single line on its own: [[HANDOFF_TO_AGENT: <concise imperative directive for the Agent subthread>]]. Omit that tag for pure questions.',
     ].filter(Boolean)
 
@@ -5425,7 +5431,7 @@ export class Tasks {
       liveStreamedText
         ? `Live partial output from the running Agent turn:\n${liveStreamedText}`
         : '',
-      'You are answering the user in read-only mode on a cached fork of this session. Answer directly and concisely using the shared conversation, current files, and the live in-flight progress above. Use concise Dovo MDX tags (such as <Callout>, <Checklist>, or <StatusDot>) when structured status improves clarity. Do not attempt to edit files or spawn subagents yourself.',
+      'You are answering the user in read-only mode on a cached fork of this session. Answer directly and concisely using the shared conversation, current files, and the live in-flight progress above. Format structured status, progress, modified files, and open checks with Dovo MDX components by default (<StatusDot>, <Callout>, <Checklist>, <Steps>, <Grid><Metric>, <FileRef>)—keep plain text only for trivial 1-line answers. Do not attempt to edit files or spawn subagents yourself.',
       'If the user is asking for a code change, new requirement, or course-correction for the running Agent (not just asking a question), confirm briefly in your reply and end with a single line on its own: [[HANDOFF_TO_AGENT: <concise imperative directive for the Agent>]]. Omit that tag for pure questions.',
     ].filter(Boolean)
     const liveNote = liveContextLines.join('\n')
@@ -5881,7 +5887,12 @@ export class Tasks {
         this.wakeRetries.delete(id)
         return
       }
-      current.retry()
+      try {
+        current.retry()
+      } catch (error) {
+        this.wakeRetries.delete(id)
+        console.error('[tasks] wake retry callback failed:', error)
+      }
     }, delay)
     timer.unref?.()
     this.wakeRetries.set(id, { timer, attempts, retry })
@@ -5964,9 +5975,23 @@ export class Tasks {
     queueMicrotask(() => {
       this.wakeKickScheduled = false
       if (this.stopping) return
-      const retries = [...this.wakeRetries.values()].map((entry) => entry.retry)
-      if (hasPendingSubagents) this.deliverCompletions()
-      for (const retry of retries) retry()
+      const retries = [...this.wakeRetries.entries()]
+      if (hasPendingSubagents) {
+        try {
+          this.deliverCompletions()
+        } catch (error) {
+          console.error('[tasks] deliverCompletions failed:', error)
+        }
+      }
+      for (const [retryId, entry] of retries) {
+        if (this.wakeRetries.get(retryId) !== entry) continue
+        try {
+          entry.retry()
+        } catch (error) {
+          this.wakeRetries.delete(retryId)
+          console.error('[tasks] wake retry microtask failed:', error)
+        }
+      }
     })
   }
   /** Explicitly deliver pending child results and resume a parent thread from either parent or child view. */
@@ -6023,21 +6048,36 @@ export class Tasks {
   releaseBotHold(id: string) {
     // Resume is explicit consent for input that a restart held while the Bot was paused.
     // A queue paused by the user, or an interrupted turn, keeps its own controls.
-    if (this.store.taskSummary(id).restartRecovery?.kind === 'queue')
+    const initial = this.store.get().tasks.find((item) => item.id === id)
+    if (!initial) {
+      this.clearWakeRetry(id)
+      return
+    }
+    if (initial.restartRecovery?.kind === 'queue')
       this.store.updateTask(id, (current) =>
         current.restartRecovery?.kind === 'queue'
           ? { ...current, queuePaused: undefined, restartRecovery: undefined }
           : current,
       )
-    const task = this.store.taskSummary(id)
-    if (botPaused(task) || task.queuePaused || this.running.has(id) || !hasAgentInput(task)) return
+    const task = this.store.get().tasks.find((item) => item.id === id)
+    if (
+      !task ||
+      botPaused(task) ||
+      task.queuePaused ||
+      this.running.has(id) ||
+      !hasAgentInput(task)
+    ) {
+      this.clearWakeRetry(id)
+      return
+    }
     this.executor.runFork(
       this.startEffect(
         id,
         false,
         () => {
-          const current = this.store.taskSummary(id)
+          const current = this.store.get().tasks.find((item) => item.id === id)
           return (
+            !!current &&
             !current.queuePaused &&
             !botPaused(current) &&
             !this.running.has(id) &&
@@ -6141,7 +6181,12 @@ export class Tasks {
   private releaseSpendHold(id: string, consent: boolean) {
     // Continue or an owner message is consent for input that a restart held with the spend
     // pause. A queue that the user paused, or an interrupted turn, keeps its own controls.
-    if (consent && this.store.taskSummary(id).restartRecovery?.kind === 'queue')
+    const existing = this.store.get().tasks.find((item) => item.id === id)
+    if (!existing) {
+      this.clearWakeRetry(id)
+      return
+    }
+    if (consent && existing.restartRecovery?.kind === 'queue')
       this.store.updateTask(id, (current) =>
         current.restartRecovery?.kind === 'queue'
           ? { ...current, queuePaused: undefined, restartRecovery: undefined }
@@ -7144,13 +7189,15 @@ export class Tasks {
     // restart marker. Settle every orphan before a resumed parent can wait on it.
     // Primary Agent subthreads (`role === 'agent-thread'`) are durable execution threads,
     // not turn-owned orphans, so preserve and resume them like top-level threads.
+    const isDurableDelegatedChild = (delegation: Task['delegation']) =>
+      delegation?.role === 'agent-thread' || delegation?.key?.startsWith('watch:') === true
     const interruptedChildren = new Set(
       this.store
         .get()
         .tasks.filter(
           (task) =>
             task.delegation &&
-            task.delegation.role !== 'agent-thread' &&
+            !isDurableDelegatedChild(task.delegation) &&
             (task.status === 'draft' || task.restartRecovery),
         )
         .map((task) => task.id),
@@ -7158,7 +7205,7 @@ export class Tasks {
     for (const task of this.store.get().tasks) {
       if (
         !task.delegation ||
-        task.delegation.role === 'agent-thread' ||
+        isDurableDelegatedChild(task.delegation) ||
         (task.status !== 'draft' && !task.restartRecovery)
       )
         continue
@@ -7190,7 +7237,7 @@ export class Tasks {
       .get()
       .tasks.filter(
         (task) =>
-          task.restartRecovery && (!task.delegation || task.delegation.role === 'agent-thread'),
+          task.restartRecovery && (!task.delegation || isDurableDelegatedChild(task.delegation)),
       )
       .map((task) => task.id)
     const resume = (id: string) =>

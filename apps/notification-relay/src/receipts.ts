@@ -8,6 +8,7 @@ export class DeliveryReceipts {
   private readonly claimStmt: StatementSync
   private readonly selectStmt: StatementSync
   private readonly finishStmt: StatementSync
+  private readonly releaseStmt: StatementSync
   constructor(path: string) {
     this.db = new DatabaseSync(path)
     this.db.exec(`PRAGMA busy_timeout=1000;
@@ -21,6 +22,9 @@ export class DeliveryReceipts {
     )
     this.selectStmt = this.db.prepare('SELECT delivered,invalid FROM deliveries WHERE digest=?')
     this.finishStmt = this.db.prepare('UPDATE deliveries SET delivered=?,invalid=? WHERE digest=?')
+    this.releaseStmt = this.db.prepare(
+      'DELETE FROM deliveries WHERE digest=? AND delivered IS NULL',
+    )
   }
   claim(key: string, now: number): 'send' | 'unknown' | DeliveryResult {
     this.pruneStmt.run(now)
@@ -32,6 +36,9 @@ export class DeliveryReceipts {
   }
   finish(key: string, result: DeliveryResult) {
     this.finishStmt.run(Number(result.delivered), Number(result.invalidToken), key)
+  }
+  release(key: string) {
+    this.releaseStmt.run(key)
   }
   close() {
     this.db.close()

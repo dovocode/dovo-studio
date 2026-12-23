@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useMemo, useState } from 'react'
+import { createContext, lazy, Suspense, useContext, useMemo, useState, type ReactNode } from 'react'
 import * as ReactNative from 'react-native'
 import { Platform, Pressable, ScrollView, View, type TextStyle, type ViewStyle } from 'react-native'
 import Svg, { Circle, Path, Polygon, Polyline } from 'react-native-svg'
@@ -44,6 +44,23 @@ export interface MobileMdxSignalsRuntime {
 
 const MobileOpenFileContext = createContext<((path: string) => void) | undefined>(undefined)
 export const MobileMdxSignalsContext = createContext<MobileMdxSignalsRuntime | undefined>(undefined)
+const MobileMarkdownContext = createContext<((text: string) => ReactNode) | undefined>(undefined)
+
+const HAS_INLINE_MARKDOWN_RE = /[*_`~[\]]|<https?:\/\/|mailto:/i
+
+function MobileInlineMarkdown({
+  text,
+  style,
+}: {
+  text: string
+  style?: TextStyle | (TextStyle | undefined | false)[]
+}) {
+  const renderMarkdown = useContext(MobileMarkdownContext)
+  if (!renderMarkdown || !HAS_INLINE_MARKDOWN_RE.test(text)) {
+    return <Text style={style}>{text}</Text>
+  }
+  return <View style={{ flexShrink: 1 }}>{renderMarkdown(text)}</View>
+}
 
 const MermaidDiagram = lazy(() =>
   import('./mermaid-diagram').then((module) => ({ default: module.MermaidDiagram })),
@@ -862,10 +879,14 @@ function MobileChildren({ nodes }: { nodes: readonly MdxUiNode[] }) {
 function MobileMdxNode({ node }: { node: MdxUiNode }) {
   const { colors, highContrast } = useTheme()
   const uiText = useInterfaceText()
+  const renderMarkdown = useContext(MobileMarkdownContext)
   const borderWidth = highContrast ? 1 : 0.5
 
   switch (node.kind) {
     case 'text':
+      if (renderMarkdown) {
+        return <View style={{ width: '100%' }}>{renderMarkdown(node.text)}</View>
+      }
       return (
         <Text selectable style={[styles.bodyText, { color: colors.text }]}>
           {node.text}
@@ -1119,10 +1140,17 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 idx > 0 && { borderTopWidth: 0.5, borderTopColor: colors.border },
               ]}
             >
-              <Text style={{ fontSize: 13, color: colors.muted, flex: 1 }}>{item.label}</Text>
-              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
-                {item.value}
-              </Text>
+              <Text style={{ fontSize: 13, color: colors.muted, flexShrink: 0 }}>{item.label}</Text>
+              <View style={{ flex: 1, alignItems: 'flex-end', gap: 4 }}>
+                {item.children && item.children.length > 0 ? (
+                  <MobileChildren nodes={item.children} />
+                ) : (
+                  <MobileInlineMarkdown
+                    text={item.value}
+                    style={{ fontSize: 13, fontWeight: '600', color: colors.text }}
+                  />
+                )}
+              </View>
             </View>
           ))}
         </View>
@@ -1562,19 +1590,24 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   }}
                 >
                   {row.map((cell, cIdx) => (
-                    <Text
+                    <View
                       key={cIdx}
                       style={{
                         minWidth: 110,
                         paddingHorizontal: 10,
                         paddingVertical: 8,
-                        fontSize: 12.5,
-                        fontWeight: cIdx === 0 ? '600' : '400',
-                        color: colors.text,
+                        justifyContent: 'center',
                       }}
                     >
-                      {cell}
-                    </Text>
+                      <MobileInlineMarkdown
+                        text={cell}
+                        style={{
+                          fontSize: 12.5,
+                          fontWeight: cIdx === 0 ? '600' : '400',
+                          color: colors.text,
+                        }}
+                      />
+                    </View>
                   ))}
                 </View>
               ))}
@@ -1655,19 +1688,25 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               >
                 {checklistSymbol(item.status)}
               </Text>
-              <View style={{ flex: 1 }}>
-                <Text
+              <View style={{ flex: 1, gap: 4 }}>
+                <MobileInlineMarkdown
+                  text={item.label}
                   style={{
                     fontSize: 13,
                     fontWeight: '500',
                     color: item.status === 'skip' ? colors.muted : colors.text,
                     textDecorationLine: item.status === 'skip' ? 'line-through' : 'none',
                   }}
-                >
-                  {item.label}
-                </Text>
-                {item.note ? (
-                  <Text style={[styles.captionText, { color: colors.muted }]}>{item.note}</Text>
+                />
+                {item.children && item.children.length > 0 ? (
+                  <View style={styles.childStack}>
+                    <MobileChildren nodes={item.children} />
+                  </View>
+                ) : item.note ? (
+                  <MobileInlineMarkdown
+                    text={item.note}
+                    style={[styles.captionText, { color: colors.muted }]}
+                  />
                 ) : null}
               </View>
             </View>
@@ -2099,26 +2138,58 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             </View>
           )}
           <View style={{ padding: 12, gap: 10 }}>
-            <View style={{ gap: 4 }}>
+            <View style={{ gap: 6 }}>
               <Text style={{ fontSize: 12, fontWeight: '700', color: colors.success }}>
                 {uiText('+ Pros ({count})', { count: node.pros.length })}
               </Text>
-              {node.pros.map((item, idx) => (
-                <Text key={idx} style={[styles.bodyText, { color: colors.text }]}>
-                  ✓ {item}
-                </Text>
-              ))}
+              {node.pros.map((item, idx) => {
+                const richNodes = node.proNodes?.[idx]
+                return (
+                  <View
+                    key={idx}
+                    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}
+                  >
+                    <Text style={[styles.bodyText, { color: colors.success }]}>✓</Text>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      {richNodes && richNodes.length > 0 ? (
+                        <MobileChildren nodes={richNodes} />
+                      ) : (
+                        <MobileInlineMarkdown
+                          text={item}
+                          style={[styles.bodyText, { color: colors.text }]}
+                        />
+                      )}
+                    </View>
+                  </View>
+                )
+              })}
             </View>
             <View style={{ height: 0.5, backgroundColor: colors.border }} />
-            <View style={{ gap: 4 }}>
+            <View style={{ gap: 6 }}>
               <Text style={{ fontSize: 12, fontWeight: '700', color: colors.error }}>
                 {uiText('− Cons ({count})', { count: node.cons.length })}
               </Text>
-              {node.cons.map((item, idx) => (
-                <Text key={idx} style={[styles.bodyText, { color: colors.text }]}>
-                  ✕ {item}
-                </Text>
-              ))}
+              {node.cons.map((item, idx) => {
+                const richNodes = node.conNodes?.[idx]
+                return (
+                  <View
+                    key={idx}
+                    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}
+                  >
+                    <Text style={[styles.bodyText, { color: colors.error }]}>✕</Text>
+                    <View style={{ flex: 1, gap: 4 }}>
+                      {richNodes && richNodes.length > 0 ? (
+                        <MobileChildren nodes={richNodes} />
+                      ) : (
+                        <MobileInlineMarkdown
+                          text={item}
+                          style={[styles.bodyText, { color: colors.text }]}
+                        />
+                      )}
+                    </View>
+                  </View>
+                )
+              })}
             </View>
           </View>
         </View>
@@ -2465,10 +2536,28 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 >
                   {entry.type}
                 </Text>
-                <Text style={[styles.bodyText, { color: colors.text, flex: 1 }]}>
-                  {entry.scope ? `${entry.scope}: ` : ''}
-                  {entry.text}
-                </Text>
+                <View style={{ flex: 1, gap: 4 }}>
+                  {entry.scope ? (
+                    <Text
+                      style={{
+                        fontFamily: monoFont,
+                        fontSize: 11.5,
+                        fontWeight: '600',
+                        color: colors.muted,
+                      }}
+                    >
+                      {entry.scope}
+                    </Text>
+                  ) : null}
+                  {entry.children && entry.children.length > 0 ? (
+                    <MobileChildren nodes={entry.children} />
+                  ) : (
+                    <MobileInlineMarkdown
+                      text={entry.text}
+                      style={[styles.bodyText, { color: colors.text }]}
+                    />
+                  )}
+                </View>
               </View>
             )
           })}
@@ -3802,9 +3891,15 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                       gap: 3,
                     }}
                   >
-                    <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
-                      {card.title}
-                    </Text>
+                    <MobileInlineMarkdown
+                      text={card.title}
+                      style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}
+                    />
+                    {card.children && card.children.length > 0 ? (
+                      <View style={styles.childStack}>
+                        <MobileChildren nodes={card.children} />
+                      </View>
+                    ) : null}
                     {card.tag || card.priority || card.assignee ? (
                       <Text style={{ fontSize: 11, color: colors.muted }}>
                         {[card.tag, card.priority, card.assignee ? `@${card.assignee}` : undefined]
@@ -3901,8 +3996,15 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   [{item.kind.toUpperCase()}] {item.title}
                   {item.pr ? ` (${item.pr})` : ''}
                 </Text>
-                {item.detail ? (
-                  <Text style={{ fontSize: 12, color: colors.muted }}>{item.detail}</Text>
+                {item.children && item.children.length > 0 ? (
+                  <View style={styles.childStack}>
+                    <MobileChildren nodes={item.children} />
+                  </View>
+                ) : item.detail ? (
+                  <MobileInlineMarkdown
+                    text={item.detail}
+                    style={{ fontSize: 12, color: colors.muted }}
+                  />
                 ) : null}
               </View>
             ))}
@@ -4025,10 +4127,15 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           <Text style={[styles.cardTitle, { color: colors.text, textAlign: 'center' }]}>
             {node.title}
           </Text>
-          {node.description ? (
-            <Text style={[styles.captionText, { color: colors.muted, textAlign: 'center' }]}>
-              {node.description}
-            </Text>
+          {node.children && node.children.length > 0 ? (
+            <View style={[styles.childStack, { width: '100%' }]}>
+              <MobileChildren nodes={node.children} />
+            </View>
+          ) : node.description ? (
+            <MobileInlineMarkdown
+              text={node.description}
+              style={[styles.captionText, { color: colors.muted, textAlign: 'center' }]}
+            />
           ) : null}
           {node.actionLabel && node.href ? (
             <Pressable onPress={() => void openAppLink(node.href!)}>
@@ -6136,52 +6243,30 @@ function MobileAccordionCard({ node }: { node: Extract<MdxUiNode, { kind: 'accor
 
 export function MobileMdxUiBlock({
   block,
-  source,
+  source: _source,
+  renderMarkdown,
   onOpenFile,
   mdxSignals,
 }: {
   block: MdxUiBlock
   source: string
+  renderMarkdown?: (text: string) => ReactNode
   onOpenFile?: (path: string) => void
   mdxSignals?: MobileMdxSignalsRuntime
 }) {
-  const uiText = useInterfaceText()
-  const { colors } = useTheme()
-  const [showSource, setShowSource] = useState(false)
+  const inheritedSignals = useContext(MobileMdxSignalsContext)
+  const inheritedMarkdown = useContext(MobileMarkdownContext)
+  const effectiveSignals = mdxSignals ?? inheritedSignals
+  const effectiveMarkdown = renderMarkdown ?? inheritedMarkdown
   const resolvedBlock = useMemo(
-    () => resolveMdxUiBlock(block, mdxSignals?.signals),
-    [block, mdxSignals?.signals],
+    () => resolveMdxUiBlock(block, effectiveSignals?.signals),
+    [block, effectiveSignals?.signals],
   )
 
   return (
     <View style={styles.root}>
-      <View style={styles.headerRow}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={
-            showSource ? uiText('Show rendered MDX UI') : uiText('Show MDX source')
-          }
-          onPress={() => setShowSource((value) => !value)}
-          hitSlop={8}
-        >
-          <Text style={[styles.toggleText, { color: colors.muted }]}>
-            {showSource ? uiText('Preview') : 'MDX'}
-          </Text>
-        </Pressable>
-      </View>
-      {showSource ? (
-        <View
-          style={[
-            styles.sourceBox,
-            { backgroundColor: colors.elevated, borderColor: colors.border },
-          ]}
-        >
-          <Text selectable style={[styles.sourceText, { color: colors.muted }]}>
-            {source}
-          </Text>
-        </View>
-      ) : (
-        <MobileMdxSignalsContext.Provider value={mdxSignals}>
+      <MobileMarkdownContext.Provider value={effectiveMarkdown}>
+        <MobileMdxSignalsContext.Provider value={effectiveSignals}>
           <MobileOpenFileContext.Provider value={onOpenFile}>
             <View style={{ gap: 10 }}>
               {resolvedBlock.nodes.map((node, index) => (
@@ -6190,21 +6275,13 @@ export function MobileMdxUiBlock({
             </View>
           </MobileOpenFileContext.Provider>
         </MobileMdxSignalsContext.Provider>
-      )}
+      </MobileMarkdownContext.Provider>
     </View>
   )
 }
 
 const styles = {
   root: { marginVertical: 8 } as ViewStyle,
-  headerRow: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 4 } as ViewStyle,
-  toggleText: { fontSize: 11, fontWeight: '600' } as TextStyle,
-  sourceBox: {
-    borderWidth: 0.5,
-    borderRadius: 10,
-    padding: 10,
-  } as ViewStyle,
-  sourceText: { fontSize: 12, lineHeight: 18 } as TextStyle,
   cardBox: { borderRadius: 12, padding: 12 } as ViewStyle,
   cardHeader: {
     flexDirection: 'row',

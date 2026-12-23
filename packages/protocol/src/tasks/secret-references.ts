@@ -3,7 +3,15 @@ import { mutableStruct, minValue, maxValue, decodeResult } from '../shared/schem
 
 const validEnvironmentName = (name: string) =>
   /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) &&
-  !['DOVO_OWNER_TOKEN', 'ELECTRON_RUN_AS_NODE'].includes(name.toUpperCase())
+  ![
+    'DOVO_OWNER_TOKEN',
+    'DOVO_CUA_HOST_TOKEN',
+    'DOVO_CUA_HOST_URL',
+    'DOVO_CUA_HOST_FILE',
+    'DOVO_NOTIFICATION_RELAY_TOKEN',
+    'DOVO_DEVICE_TOKEN',
+    'ELECTRON_RUN_AS_NODE',
+  ].includes(name.toUpperCase())
 export const agentEnvironmentNameSchema = Schema.String.pipe(
   Schema.check(Schema.makeFilter(validEnvironmentName)),
 )

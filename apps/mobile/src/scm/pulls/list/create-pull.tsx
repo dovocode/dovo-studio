@@ -142,8 +142,19 @@ export function CreatePull({
       initializeField('expectedDestination', source.identity.destination)
   }, [expectedDestination, source.identity?.destination])
   const setRepository = (value: string) => setField('repositoryId', value)
-  const setTitle = (value: string) => setField('title', value)
-  const setBody = (value: string) => setField('body', value)
+  const titleEditRev = useRef(0)
+  const bodyEditRev = useRef(0)
+  const describeSeq = useRef(0)
+  const describeContext = useRef({ repositoryId, head, base, sourceTask })
+  describeContext.current = { repositoryId, head, base, sourceTask }
+  const setTitle = (value: string) => {
+    titleEditRev.current += 1
+    setField('title', value)
+  }
+  const setBody = (value: string) => {
+    bodyEditRev.current += 1
+    setField('body', value)
+  }
   const setHead = (value: string) => setField('head', value)
   const setBase = (value: string) => setField('base', value)
   const setDraft = (value: boolean) => setField('draft', value)
@@ -315,6 +326,10 @@ export function CreatePull({
         label={describing ? uiText('Writing…') : uiText('Write title and description')}
         disabled={busy || describing || !connected || !head.trim() || !base.trim()}
         onPress={() => {
+          const seq = ++describeSeq.current
+          const startedContext = { repositoryId, head, base, sourceTask }
+          const startedTitleRev = titleEditRev.current
+          const startedBodyRev = bodyEditRev.current
           setDescribing(true)
           setError('')
           void runClientEffect(
@@ -327,12 +342,29 @@ export function CreatePull({
               .pipe(
                 Effect.tap((result) =>
                   Effect.sync(() => {
-                    setTitle(result.title)
-                    setBody(result.body)
+                    if (describeSeq.current !== seq) return
+                    const cur = describeContext.current
+                    if (
+                      cur.repositoryId !== startedContext.repositoryId ||
+                      cur.head !== startedContext.head ||
+                      cur.base !== startedContext.base ||
+                      cur.sourceTask !== startedContext.sourceTask
+                    )
+                      return
+                    if (titleEditRev.current === startedTitleRev) setField('title', result.title)
+                    if (bodyEditRev.current === startedBodyRev) setField('body', result.body)
                   }),
                 ),
-                Effect.catch((cause) => Effect.sync(() => setError(String(cause)))),
-                Effect.ensuring(Effect.sync(() => setDescribing(false))),
+                Effect.catch((cause) =>
+                  Effect.sync(() => {
+                    if (describeSeq.current === seq) setError(String(cause))
+                  }),
+                ),
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    if (describeSeq.current === seq) setDescribing(false)
+                  }),
+                ),
               ),
           )
         }}

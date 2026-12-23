@@ -42,8 +42,27 @@ export function registerBrowserStorageIpc(rendererTarget: string, dataDirectory:
     }
     const command = raw as BrowserStorageIpcCommand
     switch (command.action) {
-      case 'boot':
-        return store.loadTieredSnapshot(command.activeWindowId)
+      case 'boot': {
+        const tiered = store.loadTieredSnapshot(command.activeWindowId)
+        const stats = store.stats()
+        const totalWindowCount = (tiered.boot.activeWindow ? 1 : 0) + tiered.deferred.windows.length
+        const totalTabCount = tiered.boot.tabs.length + tiered.deferred.tabs.length
+        return {
+          activeWindowId: tiered.boot.activeWindowId,
+          activeTabId: tiered.boot.activeWindow?.activeTabId ?? null,
+          tabs: tiered.boot.tabs,
+          totalWindowCount,
+          totalTabCount,
+          hasMoreWindows: tiered.deferred.windows.length > 0,
+          schemaVersion: tiered.boot.schemaVersion,
+          appliedSeq: tiered.boot.appliedSeq,
+          recoveredFromCorruption: Boolean(
+            stats.quarantinedCorruptPath || stats.recoveredFromBackup,
+          ),
+          boot: tiered.boot,
+          deferred: tiered.deferred,
+        }
+      }
       case 'load-full':
         return store.loadFullSnapshot()
       case 'save-window':

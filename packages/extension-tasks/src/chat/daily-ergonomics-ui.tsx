@@ -407,6 +407,7 @@ export function WorktreeCompareAndCherryPickPanel({
   rightLabel,
   files,
   busy,
+  error,
   onTakeFile,
   onClose,
 }: {
@@ -414,7 +415,8 @@ export function WorktreeCompareAndCherryPickPanel({
   rightLabel: string
   files: readonly WorktreeCompareFile[]
   busy?: boolean
-  onTakeFile: (side: 'left' | 'right', path: string) => void
+  error?: string
+  onTakeFile: (side: 'right', path: string) => void
   onClose: () => void
 }) {
   return (
@@ -436,6 +438,11 @@ export function WorktreeCompareAndCherryPickPanel({
           Close
         </Button>
       </div>
+      {error && (
+        <p role="alert" className="text-[11px] text-destructive">
+          {error}
+        </p>
+      )}
       {files.length === 0 ? (
         <p className="text-muted-foreground">No differing files between these worktrees.</p>
       ) : (
@@ -453,18 +460,6 @@ export function WorktreeCompareAndCherryPickPanel({
                 </div>
               </div>
               <div className="flex items-center gap-1">
-                {file.status !== 'only-right' && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="h-6 px-2 text-[11px]"
-                    disabled={busy}
-                    onClick={() => onTakeFile('left', file.path)}
-                  >
-                    Take from A
-                  </Button>
-                )}
                 {file.status !== 'only-left' && (
                   <Button
                     type="button"
@@ -474,7 +469,7 @@ export function WorktreeCompareAndCherryPickPanel({
                     disabled={busy}
                     onClick={() => onTakeFile('right', file.path)}
                   >
-                    Take from B
+                    Take into this thread
                   </Button>
                 )}
               </div>

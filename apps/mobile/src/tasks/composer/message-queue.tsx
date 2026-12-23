@@ -682,12 +682,12 @@ export function MessageQueue({
                           change('move', message.id, confirmed[reorderIndex + 2]?.id ?? null),
                       },
                       {
-                        title: paused ? uiText('Resume') : uiText('Pause'),
+                        title: message.paused ? uiText('Resume') : uiText('Pause'),
                         label: uiText('{value0} queued message {value1}', {
-                          value0: paused ? 'Resume' : 'Pause',
+                          value0: message.paused ? 'Resume' : 'Pause',
                           value1: index + 1,
                         }),
-                        icon: paused ? 'play' : 'pause',
+                        icon: message.paused ? 'play' : 'pause',
                         disabled:
                           !connected ||
                           busy ||
@@ -696,7 +696,7 @@ export function MessageQueue({
                           !!pendingMessage ||
                           !!message.steering,
                         onPress: () =>
-                          change(paused ? 'resume-message' : 'pause-message', message.id),
+                          change(message.paused ? 'resume-message' : 'pause-message', message.id),
                       },
                       {
                         title: uiText('Edit'),

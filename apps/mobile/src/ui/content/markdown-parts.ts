@@ -179,7 +179,9 @@ function splitRichPart(
         : null
     const mdxUiBlock =
       !svgDiagram && !cardList && (isMdxUiBlockLanguage(fence.language) || !fence.language?.trim())
-        ? parseMdxUiBlock(fence.text)
+        ? parseMdxUiBlock(fence.text, {
+            allowMixedMarkdown: isMdxUiBlockLanguage(fence.language),
+          })
         : null
     const flowDiagram =
       !svgDiagram && !cardList && !mdxUiBlock && canContainFlowDiagram(fence.language)
@@ -198,12 +200,17 @@ function splitRichPart(
                 ? { kind: 'flow', diagram: flowDiagram, text: fence.text, offset: position }
                 : { kind: 'code', text: fence.text, language: fence.language, offset: position },
     )
-    fences.push({
-      rich: index,
-      start: segmentOffset + fence.start,
-      end: segmentOffset + fence.end,
-      parts: result.length,
-    })
+    const hasUnclosedMdxLead = /(?:^|\n) {0,3}(?:`{1,2}[ \t]*)?<[A-Z][A-Za-z0-9]*(?=[\s/>]|$)/.test(
+      source.slice(0, fence.start),
+    )
+    if (!hasUnclosedMdxLead) {
+      fences.push({
+        rich: index,
+        start: segmentOffset + fence.start,
+        end: segmentOffset + fence.end,
+        parts: result.length,
+      })
+    }
     offset = fence.end
     nodes = []
   }

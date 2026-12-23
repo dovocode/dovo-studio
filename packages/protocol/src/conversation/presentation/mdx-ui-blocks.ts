@@ -327,6 +327,8 @@ export type MdxUiNode =
       readonly title?: string
       readonly pros: readonly string[]
       readonly cons: readonly string[]
+      readonly proNodes?: readonly (readonly MdxUiNode[])[]
+      readonly conNodes?: readonly (readonly MdxUiNode[])[]
     }
   | {
       readonly kind: 'definition-list'
@@ -583,6 +585,7 @@ export type MdxUiNode =
       readonly tone: MdxUiTone
       readonly actionLabel?: string
       readonly href?: string
+      readonly children?: readonly MdxUiNode[]
     }
   | {
       readonly kind: 'feature-grid'
@@ -1142,6 +1145,7 @@ export type MdxUiDynamicNode =
       readonly approveEvent: string
       readonly rejectEvent: string
       readonly confirm: boolean
+      readonly children?: readonly MdxUiNode[]
     }
   | {
       readonly kind: 'quick-form'
@@ -1158,6 +1162,7 @@ export interface MdxUiChecklistItem {
   readonly label: string
   readonly status: MdxUiChecklistStatus
   readonly note?: string
+  readonly children?: readonly MdxUiNode[]
 }
 
 export interface MdxUiLogEntry {
@@ -1231,6 +1236,7 @@ export interface MdxUiStep {
 export interface MdxUiKeyValueItem {
   readonly label: string
   readonly value: string
+  readonly children?: readonly MdxUiNode[]
 }
 
 export interface MdxUiBar {
@@ -1285,6 +1291,7 @@ export interface MdxUiChangeEntry {
   readonly type: MdxUiChangeType
   readonly scope?: string
   readonly text: string
+  readonly children?: readonly MdxUiNode[]
 }
 
 export interface MdxUiHeatRow {
@@ -1400,6 +1407,7 @@ export interface MdxUiKanbanCard {
   readonly assignee?: string
   readonly priority?: string
   readonly tone: MdxUiTone
+  readonly children?: readonly MdxUiNode[]
 }
 
 export interface MdxUiKanbanColumn {
@@ -1413,6 +1421,7 @@ export interface MdxUiReleaseItem {
   readonly title: string
   readonly pr?: string
   readonly detail?: string
+  readonly children?: readonly MdxUiNode[]
 }
 
 export interface MdxUiFeatureItem {
@@ -1711,8 +1720,8 @@ export type MdxUiMarkdownSegment =
 
 const MDX_UI_LANGUAGES = new Set(['mdx', 'mdx-ui', 'dovo-ui'])
 const MAX_SOURCE_BYTES = 128_000
-const MAX_DEPTH = 8
-const MAX_NODES = 300
+const MAX_DEPTH = 16
+const MAX_NODES = 600
 
 const TOP_LEVEL_TAGS = new Set([
   'Callout',
@@ -2297,6 +2306,7 @@ class Parser {
     // Parse children until matching </Tag>
     const children: RawNode[] = []
     let textBuffer = ''
+    const bodyStart = this.pos
     const flushText = () => {
       const cleaned = dedent(textBuffer)
       textBuffer = ''
@@ -2304,6 +2314,19 @@ class Parser {
     }
 
     while (this.pos < this.input.length) {
+      const atLineStart = this.pos === bodyStart || this.input[this.pos - 1] === '\n'
+      if (atLineStart) {
+        const fence = this.tryConsumeMarkdownFence()
+        if (fence === null) return null
+        if (fence !== undefined) {
+          textBuffer += fence
+          continue
+        }
+      }
+      if (this.input[this.pos] === '`') {
+        textBuffer += this.consumeInlineCodeSpan()
+        continue
+      }
       if (this.input.startsWith('</', this.pos)) {
         const closeMatch = /^<\/([A-Z][A-Za-z0-9]*)\s*>/.exec(this.input.slice(this.pos))
         if (!closeMatch || closeMatch[1] !== tag) return null
@@ -2318,6 +2341,11 @@ class Parser {
         continue
       }
       if (this.input[this.pos] === '<') {
+        const autolink = this.tryConsumeAutolink()
+        if (autolink !== undefined) {
+          textBuffer += autolink
+          continue
+        }
         const nextTag = /^<([A-Z][A-Za-z0-9]*)(?=[\s/>])/.exec(this.input.slice(this.pos))
         if (nextTag) {
           if (!ALL_ALLOWED_TAGS.has(nextTag[1]!)) return null
@@ -2335,6 +2363,79 @@ class Parser {
     }
     // Unclosed tag
     return null
+  }
+
+  /**
+   * Consumes a Markdown fenced code block starting at the current line start.
+   * Returns `undefined` when not at a fence, `null` when an unclosed fence reaches EOF,
+   * or the verbatim fenced block string when closed cleanly.
+   */
+  private tryConsumeMarkdownFence(): string | null | undefined {
+    const rest = this.input.slice(this.pos)
+    const openMatch = /^([ \t]{0,3}(`{3,}|~{3,})[^\r\n]*(?:\r?\n|$))/.exec(rest)
+    if (!openMatch) return undefined
+    const marker = openMatch[2]!
+    const fenceChar = marker[0]!
+    const fenceLen = marker.length
+    const start = this.pos
+    let scan = this.pos + openMatch[1]!.length
+    while (scan < this.input.length) {
+      const nl = this.input.indexOf('\n', scan)
+      const lineEnd = nl < 0 ? this.input.length : nl + 1
+      const line = this.input.slice(scan, nl < 0 ? this.input.length : nl)
+      const closeRe = new RegExp(`^[ \\t]{0,3}${fenceChar}{${fenceLen},}[ \\t]*\\r?$`)
+      scan = lineEnd
+      if (closeRe.test(line)) {
+        this.pos = scan
+        return this.input.slice(start, scan)
+      }
+    }
+    return null
+  }
+
+  /**
+   * Consumes an inline backtick code span (CommonMark matching backtick count),
+   * keeping `<T>`, `<div>`, or `<Tag>` inside code spans literal.
+   */
+  private consumeInlineCodeSpan(): string {
+    const start = this.pos
+    let ticks = 0
+    while (this.pos + ticks < this.input.length && this.input[this.pos + ticks] === '`') {
+      ticks++
+    }
+    let scan = this.pos + ticks
+    while (scan < this.input.length) {
+      if (
+        this.input[scan] === '\n' &&
+        (this.input[scan + 1] === '\n' ||
+          (this.input[scan + 1] === '\r' && this.input[scan + 2] === '\n'))
+      ) {
+        break
+      }
+      if (this.input[scan] === '`') {
+        let closeTicks = 0
+        while (scan + closeTicks < this.input.length && this.input[scan + closeTicks] === '`') {
+          closeTicks++
+        }
+        if (closeTicks === ticks) {
+          this.pos = scan + closeTicks
+          return this.input.slice(start, this.pos)
+        }
+        scan += closeTicks
+        continue
+      }
+      scan++
+    }
+    this.pos = start + ticks
+    return this.input.slice(start, this.pos)
+  }
+
+  /** Consumes safe Markdown autolinks such as `<https://dovo.dev>` or `<mailto:a@b.com>`. */
+  private tryConsumeAutolink(): string | undefined {
+    const match = /^<(?:https?:\/\/|mailto:)[^\s<>]+>/i.exec(this.input.slice(this.pos))
+    if (!match) return undefined
+    this.pos += match[0].length
+    return match[0]
   }
 
   private parseAttributeValue(): LiteralValue | undefined {
@@ -2438,16 +2539,71 @@ class Parser {
     return undefined
   }
 
-  parseDocument(): RawNode[] | null {
+  parseDocument(allowMixedMarkdown = false): RawNode[] | null {
     const nodes: RawNode[] = []
-    while (this.pos < this.input.length) {
-      if (!this.skipCommentsAndWhitespace()) return null
-      if (this.pos >= this.input.length) break
-      if (this.input[this.pos] !== '<') return null
-      const el = this.parseSingleElement(0)
-      if (!el) return null
-      nodes.push(el)
+    if (!allowMixedMarkdown) {
+      while (this.pos < this.input.length) {
+        if (!this.skipCommentsAndWhitespace()) return null
+        if (this.pos >= this.input.length) break
+        if (this.input[this.pos] !== '<') return null
+        const el = this.parseSingleElement(0)
+        if (!el) return null
+        nodes.push(el)
+      }
+      return nodes
     }
+
+    let textBuffer = ''
+    const flushText = () => {
+      const cleaned = dedent(textBuffer)
+      textBuffer = ''
+      if (cleaned) nodes.push({ kind: 'text', text: cleaned })
+    }
+
+    while (this.pos < this.input.length) {
+      const atLineStart = this.pos === 0 || this.input[this.pos - 1] === '\n'
+      if (atLineStart) {
+        const rest = this.input.slice(this.pos)
+        // Reject JS module syntax so MDX code examples with import/export stay code blocks.
+        if (/^[ \t]*(?:import|export)\s/.test(rest)) return null
+        const fence = this.tryConsumeMarkdownFence()
+        if (fence === null) return null
+        if (fence !== undefined) {
+          textBuffer += fence
+          continue
+        }
+      }
+      if (this.input[this.pos] === '`') {
+        textBuffer += this.consumeInlineCodeSpan()
+        continue
+      }
+      if (this.input.startsWith('{/*', this.pos)) {
+        const end = this.input.indexOf('*/}', this.pos + 3)
+        if (end < 0) return null
+        this.pos = end + 3
+        continue
+      }
+      if (this.input[this.pos] === '<') {
+        const autolink = this.tryConsumeAutolink()
+        if (autolink !== undefined) {
+          textBuffer += autolink
+          continue
+        }
+        const nextTag = /^<([A-Z][A-Za-z0-9]*)(?=[\s/>])/.exec(this.input.slice(this.pos))
+        if (nextTag) {
+          if (!TOP_LEVEL_TAGS.has(nextTag[1]!)) return null
+          flushText()
+          const el = this.parseSingleElement(0)
+          if (!el) return null
+          nodes.push(el)
+          continue
+        }
+        if (/^<\/?[a-zA-Z!]/.test(this.input.slice(this.pos))) return null
+      }
+      textBuffer += this.input[this.pos]!
+      this.pos++
+    }
+    flushText()
     return nodes
   }
 }
@@ -2767,9 +2923,16 @@ function convertElement(el: RawElement): MdxUiNode | null {
         if (child.kind === 'text') continue
         if (child.tag !== 'Item') return null
         const label = asString(child.attrs.label ?? child.attrs.key)
-        const value = asString(child.attrs.value) ?? (plainTextOf(child.children) || undefined)
-        if (!label || !value) return null
-        items.push({ label, value })
+        const valueAttr = asString(child.attrs.value)
+        const itemChildren = convertChildren(child.children)
+        if (!itemChildren) return null
+        const value = valueAttr ?? (plainTextOf(child.children) || '')
+        if (!label || (!value && itemChildren.length === 0)) return null
+        items.push({
+          label,
+          value,
+          ...(itemChildren.length > 0 && !valueAttr ? { children: itemChildren } : {}),
+        })
       }
       if (items.length === 0) return null
       return { kind: 'key-value', items }
@@ -2999,9 +3162,11 @@ function convertElement(el: RawElement): MdxUiNode | null {
       for (const child of el.children) {
         if (child.kind === 'text') continue
         if (child.tag !== 'CheckItem' && child.tag !== 'Item') return null
-        const label =
-          asString(child.attrs.label ?? child.attrs.title) ?? plainTextOf(child.children)
-        if (!label) return null
+        const labelAttr = asString(child.attrs.label ?? child.attrs.title)
+        const itemChildren = convertChildren(child.children)
+        if (!itemChildren) return null
+        const label = labelAttr ?? plainTextOf(child.children)
+        if (!label && itemChildren.length === 0) return null
         const rawStatus = asString(child.attrs.status)?.toLowerCase()
         let status: MdxUiChecklistStatus = 'pending'
         if (rawStatus && CHECKLIST_STATUSES.has(rawStatus as MdxUiChecklistStatus)) {
@@ -3011,10 +3176,15 @@ function convertElement(el: RawElement): MdxUiNode | null {
         }
         const note =
           asString(child.attrs.note) ??
-          (child.attrs.label || child.attrs.title
-            ? plainTextOf(child.children) || undefined
-            : undefined)
-        items.push({ label, status, note })
+          (labelAttr ? plainTextOf(child.children) || undefined : undefined)
+        items.push({
+          label,
+          status,
+          note,
+          ...(itemChildren.length > 0 && (labelAttr || itemChildren.some((c) => c.kind !== 'text'))
+            ? { children: itemChildren }
+            : {}),
+        })
       }
       if (items.length === 0) return null
       return { kind: 'checklist', title: asString(el.attrs.title), items }
@@ -3337,24 +3507,47 @@ function convertElement(el: RawElement): MdxUiNode | null {
     case 'ProsCons': {
       const pros = [...(asStringArray(el.attrs.pros) ?? [])]
       const cons = [...(asStringArray(el.attrs.cons) ?? [])]
+      const proNodes: (readonly MdxUiNode[])[] = pros.map((text) => [{ kind: 'text', text }])
+      const conNodes: (readonly MdxUiNode[])[] = cons.map((text) => [{ kind: 'text', text }])
+      let hasRichPro = false
+      let hasRichCon = false
       for (const child of el.children) {
         if (child.kind === 'text') continue
         if (child.tag === 'Pro') {
-          const text =
-            asString(child.attrs.label ?? child.attrs.text) ?? plainTextOf(child.children)
-          if (!text) return null
+          const attrText = asString(child.attrs.label ?? child.attrs.text)
+          const itemChildren = convertChildren(child.children)
+          if (!itemChildren) return null
+          const text = attrText ?? plainTextOf(child.children)
+          if (!text && itemChildren.length === 0) return null
           pros.push(text)
+          const nodes =
+            itemChildren.length > 0 && !attrText ? itemChildren : [{ kind: 'text' as const, text }]
+          if (itemChildren.some((c) => c.kind !== 'text')) hasRichPro = true
+          proNodes.push(nodes)
         } else if (child.tag === 'Con') {
-          const text =
-            asString(child.attrs.label ?? child.attrs.text) ?? plainTextOf(child.children)
-          if (!text) return null
+          const attrText = asString(child.attrs.label ?? child.attrs.text)
+          const itemChildren = convertChildren(child.children)
+          if (!itemChildren) return null
+          const text = attrText ?? plainTextOf(child.children)
+          if (!text && itemChildren.length === 0) return null
           cons.push(text)
+          const nodes =
+            itemChildren.length > 0 && !attrText ? itemChildren : [{ kind: 'text' as const, text }]
+          if (itemChildren.some((c) => c.kind !== 'text')) hasRichCon = true
+          conNodes.push(nodes)
         } else {
           return null
         }
       }
       if (pros.length === 0 && cons.length === 0) return null
-      return { kind: 'pros-cons', title: asString(el.attrs.title), pros, cons }
+      return {
+        kind: 'pros-cons',
+        title: asString(el.attrs.title),
+        pros,
+        cons,
+        ...(hasRichPro ? { proNodes } : {}),
+        ...(hasRichCon ? { conNodes } : {}),
+      }
     }
     case 'DefinitionList': {
       const items: MdxUiDefinitionItem[] = []
@@ -3479,11 +3672,17 @@ function convertElement(el: RawElement): MdxUiNode | null {
           rawType && CHANGE_TYPES.has(rawType as MdxUiChangeType)
             ? (rawType as MdxUiChangeType)
             : 'changed'
-        const text =
-          asString(child.attrs.text ?? child.attrs.title ?? child.attrs.label) ??
-          plainTextOf(child.children)
-        if (!text) return null
-        changes.push({ type, scope: asString(child.attrs.scope), text })
+        const textAttr = asString(child.attrs.text ?? child.attrs.title ?? child.attrs.label)
+        const itemChildren = convertChildren(child.children)
+        if (!itemChildren) return null
+        const text = textAttr ?? plainTextOf(child.children)
+        if (!text && itemChildren.length === 0) return null
+        changes.push({
+          type,
+          scope: asString(child.attrs.scope),
+          text,
+          ...(itemChildren.length > 0 && !textAttr ? { children: itemChildren } : {}),
+        })
       }
       if (changes.length === 0) return null
       return {
@@ -4005,15 +4204,18 @@ function convertElement(el: RawElement): MdxUiNode | null {
         for (const cardEl of child.children) {
           if (cardEl.kind === 'text') continue
           if (cardEl.tag !== 'KanbanCard' && cardEl.tag !== 'Item') return null
-          const cardTitle =
-            asString(cardEl.attrs.title ?? cardEl.attrs.label) ?? plainTextOf(cardEl.children)
-          if (!cardTitle) return null
+          const titleAttr = asString(cardEl.attrs.title ?? cardEl.attrs.label)
+          const cardChildren = convertChildren(cardEl.children)
+          if (!cardChildren) return null
+          const cardTitle = titleAttr ?? plainTextOf(cardEl.children)
+          if (!cardTitle && cardChildren.length === 0) return null
           cards.push({
             title: cardTitle,
             tag: asString(cardEl.attrs.tag ?? cardEl.attrs.badge),
             assignee: asString(cardEl.attrs.assignee),
             priority: asString(cardEl.attrs.priority),
             tone: asTone(cardEl.attrs.tone, 'neutral'),
+            ...(cardChildren.length > 0 && titleAttr ? { children: cardChildren } : {}),
           })
         }
         columns.push({ title, tone: asTone(child.attrs.tone, 'neutral'), cards })
@@ -4051,19 +4253,23 @@ function convertElement(el: RawElement): MdxUiNode | null {
       for (const child of el.children) {
         if (child.kind === 'text') continue
         if (child.tag !== 'ReleaseItem' && child.tag !== 'Item') return null
-        const title = asString(child.attrs.title) ?? plainTextOf(child.children)
+        const titleAttr = asString(child.attrs.title)
+        const itemChildren = convertChildren(child.children)
+        if (!itemChildren) return null
+        const title = titleAttr ?? plainTextOf(child.children)
         if (!title) return null
         const rawKind = asString(child.attrs.kind ?? child.attrs.type)?.toLowerCase()
         const kind: MdxUiReleaseItemKind =
           rawKind && RELEASE_ITEM_KINDS.has(rawKind as MdxUiReleaseItemKind)
             ? (rawKind as MdxUiReleaseItemKind)
             : 'feature'
-        const detailText = asString(child.attrs.title) ? plainTextOf(child.children) : ''
+        const detailText = titleAttr ? plainTextOf(child.children) : ''
         items.push({
           kind,
           title,
           pr: asString(child.attrs.pr),
           detail: detailText || undefined,
+          ...(itemChildren.length > 0 && titleAttr ? { children: itemChildren } : {}),
         })
       }
       if (items.length === 0) return null
@@ -4134,14 +4340,20 @@ function convertElement(el: RawElement): MdxUiNode | null {
       const rawHref = asString(el.attrs.href)
       const href = rawHref !== undefined ? safeHttpUrl(rawHref) : undefined
       if (rawHref !== undefined && !href) return null
+      const children = convertChildren(el.children)
+      if (!children) return null
+      const descriptionAttr = asString(el.attrs.description)
       return {
         kind: 'empty-state',
         title,
-        description: asString(el.attrs.description) ?? (plainTextOf(el.children) || undefined),
+        description: descriptionAttr ?? (plainTextOf(el.children) || undefined),
         badge: asString(el.attrs.badge),
         tone: asTone(el.attrs.tone, 'neutral'),
         actionLabel: asString(el.attrs.actionLabel),
         href,
+        ...(children.length > 0 && (descriptionAttr || children.some((c) => c.kind !== 'text'))
+          ? { children }
+          : {}),
       }
     }
     case 'FeatureGrid': {
@@ -5695,15 +5907,21 @@ function convertElement(el: RawElement): MdxUiNode | null {
         rawStatus && APPROVAL_STATUSES.has(rawStatus as MdxUiApprovalStatus)
           ? (rawStatus as MdxUiApprovalStatus)
           : 'pending'
+      const children = convertChildren(el.children)
+      if (!children) return null
+      const summaryAttr = asString(el.attrs.summary)
       return {
         kind: 'approval-gate',
         title,
-        summary: asString(el.attrs.summary) ?? (plainTextOf(el.children) || undefined),
+        summary: summaryAttr ?? (plainTextOf(el.children) || undefined),
         status,
         signal: asString(el.attrs.signal),
         approveEvent: asString(el.attrs.approveEvent) ?? 'approve',
         rejectEvent: asString(el.attrs.rejectEvent) ?? 'request-changes',
         confirm: asBoolean(el.attrs.confirm, false),
+        ...(children.length > 0 && (summaryAttr || children.some((c) => c.kind !== 'text'))
+          ? { children }
+          : {}),
       }
     }
     case 'QuickForm': {
@@ -5748,21 +5966,32 @@ function convertElement(el: RawElement): MdxUiNode | null {
  * Returns `null` if the block uses imports, exports, JS expressions, or unknown tags so
  * ordinary MDX code examples render cleanly as syntax-highlighted code.
  */
-export function parseMdxUiBlock(source: string): MdxUiBlock | null {
+export function parseMdxUiBlock(
+  source: string,
+  options?: { allowMixedMarkdown?: boolean },
+): MdxUiBlock | null {
   if (!source || source.length > MAX_SOURCE_BYTES) return null
   const trimmed = source.trim()
-  if (!trimmed.startsWith('<') && !trimmed.startsWith('{/*')) return null
+  const allowMixedMarkdown = Boolean(options?.allowMixedMarkdown)
+  if (!allowMixedMarkdown && !trimmed.startsWith('<') && !trimmed.startsWith('{/*')) return null
   const parser = new Parser(trimmed)
-  const raw = parser.parseDocument()
+  const raw = parser.parseDocument(allowMixedMarkdown)
   if (!raw || raw.length === 0) return null
   const nodes: MdxUiNode[] = []
+  let hasComponent = false
   for (const item of raw) {
-    if (item.kind !== 'element' || !TOP_LEVEL_TAGS.has(item.tag)) return null
+    if (item.kind === 'text') {
+      if (!allowMixedMarkdown) return null
+      if (item.text) nodes.push(item)
+      continue
+    }
+    if (!TOP_LEVEL_TAGS.has(item.tag)) return null
     const converted = convertElement(item)
     if (!converted) return null
+    hasComponent = true
     nodes.push(converted)
   }
-  return nodes.length > 0 ? { nodes } : null
+  return hasComponent && nodes.length > 0 ? { nodes } : null
 }
 
 /**

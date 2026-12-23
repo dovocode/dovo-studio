@@ -415,14 +415,19 @@ export class Round34RuntimeStore {
   }
 
   saveMarketplaceItems(sourceId: string, items: readonly MarketplaceCatalogItem[]): void {
-    this.db.prepare('DELETE FROM marketplace_items WHERE source_id = ?').run(sourceId)
-    const insert = this.db.prepare(
-      'INSERT INTO marketplace_items (id, source_id, payload) VALUES (?, ?, ?)',
+    const validated = items.map((item) =>
+      decode(marketplaceCatalogItemSchema, { ...item, sourceId }),
     )
-    for (const item of items) {
-      const valid = decode(marketplaceCatalogItemSchema, { ...item, sourceId })
-      insert.run(valid.id, sourceId, JSON.stringify(valid))
-    }
+    const replace = this.db.transaction(() => {
+      this.db.prepare('DELETE FROM marketplace_items WHERE source_id = ?').run(sourceId)
+      const insert = this.db.prepare(
+        'INSERT INTO marketplace_items (id, source_id, payload) VALUES (?, ?, ?)',
+      )
+      for (const valid of validated) {
+        insert.run(valid.id, sourceId, JSON.stringify(valid))
+      }
+    })
+    replace()
   }
 
   listMarketplaceItems(): { sources: MarketplaceSource[]; items: MarketplaceCatalogItem[] } {

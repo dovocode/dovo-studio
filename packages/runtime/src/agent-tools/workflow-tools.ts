@@ -1,6 +1,8 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { writeFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { promisify } from 'node:util'
 import {
   buildMobilePreviewUrl,
@@ -23,6 +25,29 @@ import { refreshTaskChanges } from '../scm/git/task-changes.js'
 import { resolveContainedPath } from './code-intel-tools.js'
 
 const runGit = promisify(execFile)
+const activeRewinds = new Set<string>()
+
+async function captureWorkingTreeBackup(cwd: string): Promise<string | undefined> {
+  const status = await runGit('git', ['status', '--porcelain'], { cwd }).catch(() => undefined)
+  if (!status?.stdout.trim()) return undefined
+  const tempIndex = join(tmpdir(), `dovo-rewind-idx-${randomUUID()}`)
+  const env = { ...process.env, GIT_INDEX_FILE: tempIndex }
+  try {
+    await runGit('git', ['read-tree', 'HEAD'], { cwd, env }).catch(() => undefined)
+    await runGit('git', ['add', '-A'], { cwd, env })
+    const { stdout } = await runGit('git', ['write-tree'], { cwd, env })
+    const tree = stdout.trim()
+    if (tree) {
+      await runGit('git', ['update-ref', `refs/dovo/rewind-backup/${Date.now()}`, tree], {
+        cwd,
+      }).catch(() => undefined)
+      return tree
+    }
+    return undefined
+  } finally {
+    await rm(tempIndex, { force: true }).catch(() => undefined)
+  }
+}
 
 function unwrapCommand(raw: unknown): unknown {
   return raw && typeof raw === 'object' && 'command' in raw
@@ -105,6 +130,13 @@ export async function runDiffHunksTool(
   const cwd = await s.checkouts.reviewDirectory(taskId)
   if (!cwd) throw new HttpError(409, 'Checkout directory is not available for this thread.')
   const fullPath = resolveContainedPath(cwd, file.path)
+  const diskContents = await readFile(fullPath, 'utf8').catch(() => undefined)
+  if (diskContents === undefined || diskContents !== file.after) {
+    throw new HttpError(
+      409,
+      `File ${file.path} changed on disk since the last diff refresh. Refresh before discarding hunks.`,
+    )
+  }
   await writeFile(fullPath, nextContents, 'utf8')
   s.store.updateTask(taskId, (current) => ({
     ...current,
@@ -231,6 +263,9 @@ export async function runCheckpointRewindTool(
   if (readOnly) {
     throw new HttpError(403, '[READ_ONLY] Rewinding a checkpoint requires write access.')
   }
+  if (task.status === 'running') {
+    throw new HttpError(409, 'Cannot rewind checkout files while the thread is running.')
+  }
   if (!command.turnId) throw new HttpError(400, 'Provide turnId to rewind to a checkpoint.')
   const target = checkpoints.find((entry) => entry.turnId === command.turnId)
   if (!target?.afterTree) {
@@ -238,16 +273,28 @@ export async function runCheckpointRewindTool(
   }
   const cwd = await s.checkouts.reviewDirectory(taskId)
   if (!cwd) throw new HttpError(409, 'Checkout directory is not available for this thread.')
-  await runGit('git', ['read-tree', '--reset', '-u', target.afterTree], { cwd })
-  await refreshTaskChanges(s.store, s.git, taskId, cwd).catch(() => undefined)
+  if (activeRewinds.has(cwd)) {
+    throw new HttpError(409, 'Another checkpoint rewind is already in progress for this checkout.')
+  }
+  activeRewinds.add(cwd)
+  let backupTree: string | undefined
+  try {
+    backupTree = await captureWorkingTreeBackup(cwd)
+    await runGit('git', ['read-tree', '--reset', '-u', target.afterTree], { cwd })
+    await refreshTaskChanges(s.store, s.git, taskId, cwd).catch(() => undefined)
+  } finally {
+    activeRewinds.delete(cwd)
+  }
   s.activity.add('task', taskId, `Rewound checkout files to turn #${target.index + 1}`, {
     turnId: target.turnId,
+    ...(backupTree ? { backupTree } : {}),
   })
   return {
     ok: true as const,
     taskId,
     turnId: target.turnId,
     restoredTree: target.afterTree,
+    ...(backupTree ? { backupTree } : {}),
   }
 }
 

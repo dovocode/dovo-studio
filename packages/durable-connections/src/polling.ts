@@ -58,7 +58,10 @@ export function startPolling<E>(work: Effect.Effect<void, E>, options: PollingOp
         if (forced || !hasBackoff() || failures === 0 || Date.now() >= nextAllowedAt) return
         continue
       }
-      if (forced) return
+      if (forced) {
+        yield* Queue.poll(wakeups)
+        return
+      }
       const remaining =
         hasBackoff() && failures > 0 && nextAllowedAt > 0
           ? Math.max(0, nextAllowedAt - Date.now())
@@ -68,7 +71,10 @@ export function startPolling<E>(work: Effect.Effect<void, E>, options: PollingOp
       if (remaining <= 0) return
       waited = true
       yield* Effect.raceFirst(Queue.take(wakeups), Effect.sleep(remaining)).pipe(Effect.asVoid)
-      if (forced) return
+      if (forced) {
+        yield* Queue.poll(wakeups)
+        return
+      }
       if (!enabled()) continue
       if (!hasBackoff() || failures === 0 || Date.now() >= nextAllowedAt) return
     }

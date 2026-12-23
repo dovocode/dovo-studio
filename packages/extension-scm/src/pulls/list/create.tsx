@@ -71,10 +71,23 @@ export function CreatePull({
   const [parents, setParents] = useApplicationState<PullSummary[]>([])
   const [parentError, setParentError] = useApplicationState('')
   const [parentBusy, setParentBusy] = useApplicationState(false)
-  const [title, setTitle] = useApplicationState('')
-  const [body, setBody] = useApplicationState('')
+  const [title, setTitleState] = useApplicationState('')
+  const [body, setBodyState] = useApplicationState('')
+  const titleEditRev = useRef(0)
+  const bodyEditRev = useRef(0)
+  const describeSeq = useRef(0)
+  const setTitle = (value: string) => {
+    titleEditRev.current += 1
+    setTitleState(value)
+  }
+  const setBody = (value: string) => {
+    bodyEditRev.current += 1
+    setBodyState(value)
+  }
   const [describing, setDescribing] = useApplicationState(false)
   const [sourceTask, setSourceTask] = useApplicationState('')
+  const describeContext = useRef({ repositoryId, head, base, sourceTask })
+  describeContext.current = { repositoryId, head, base, sourceTask }
   const sourceTasks = workspace.tasks.filter(
     (task) => task.repositoryId === repositoryId && task.workItem && task.checkoutBranch,
   )
@@ -320,6 +333,10 @@ export function CreatePull({
                 disabled={busy || describing || !connected || !head.trim() || !base.trim()}
                 title="Write the title and description from the branch’s changes and its thread"
                 onClick={() => {
+                  const seq = ++describeSeq.current
+                  const startedContext = { repositoryId, head, base, sourceTask }
+                  const startedTitleRev = titleEditRev.current
+                  const startedBodyRev = bodyEditRev.current
                   setDescribing(true)
                   setError('')
                   void request(
@@ -328,13 +345,25 @@ export function CreatePull({
                     describedSchema,
                   )
                     .then((result) => {
-                      setTitle(result.title)
-                      setBody(result.body)
+                      if (!mounted.current || describeSeq.current !== seq) return
+                      const cur = describeContext.current
+                      if (
+                        cur.repositoryId !== startedContext.repositoryId ||
+                        cur.head !== startedContext.head ||
+                        cur.base !== startedContext.base ||
+                        cur.sourceTask !== startedContext.sourceTask
+                      )
+                        return
+                      if (titleEditRev.current === startedTitleRev) setTitleState(result.title)
+                      if (bodyEditRev.current === startedBodyRev) setBodyState(result.body)
                     })
-                    .catch((cause: unknown) =>
-                      setError(cause instanceof Error ? cause.message : String(cause)),
-                    )
-                    .finally(() => setDescribing(false))
+                    .catch((cause: unknown) => {
+                      if (!mounted.current || describeSeq.current !== seq) return
+                      setError(cause instanceof Error ? cause.message : String(cause))
+                    })
+                    .finally(() => {
+                      if (mounted.current && describeSeq.current === seq) setDescribing(false)
+                    })
                 }}
               >
                 <Sparkles className="size-3.5" />

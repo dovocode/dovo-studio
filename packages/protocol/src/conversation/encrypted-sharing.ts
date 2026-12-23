@@ -257,12 +257,13 @@ export function sharingReaderKeys(vault: SharingVault) {
 export function encryptSuggestion(
   value: typeof sharedSuggestionSchema.Type,
   recipient: string,
+  suggestionId?: string,
 ): EncryptedSuggestion {
   const input = decode(sharedSuggestionSchema, value),
     pair = nacl.box.keyPair(),
     nonce = nacl.randomBytes(24)
   return {
-    id: sharingUUID(),
+    id: suggestionId ?? sharingUUID(),
     revision: input.revision,
     publicKey: bytesToHex(pair.publicKey),
     box: {

@@ -80,6 +80,7 @@ export class Approvals {
     private store?: WorkspaceStore,
     private preferences?: Pick<RuntimePreferences, 'get'>,
     private onRequested?: (taskId: string, requestId: string) => void,
+    private onResolved?: (taskId: string, requestId: string) => void,
   ) {}
   private webFetchSkipChecker?: (url: string) => boolean
   private timeoutPolicyReader?: () => { defaultTimeoutMs: number }
@@ -94,6 +95,7 @@ export class Approvals {
     {
       info: Approval
       web: boolean
+      editable: boolean
       command?: string
       policy?: PermissionPolicy
       resolve: (decision: ApprovalDecision, end?: ApprovalEnd, recorded?: ApprovalDecision) => void
@@ -115,7 +117,7 @@ export class Approvals {
     kind?: 'web' | 'command',
     scopes?: ApprovalScopes,
   ): Promise<ApprovalDecision> {
-    return this.requestWithEdits(taskId, title, detail, signal, kind, scopes).then(
+    return this.requestInternal(taskId, title, detail, signal, kind, scopes, false).then(
       (outcome) => outcome.decision,
     )
   }
@@ -126,6 +128,20 @@ export class Approvals {
     signal: AbortSignal,
     kind?: 'web' | 'command',
     scopes?: ApprovalScopes,
+  ): Promise<{
+    decision: ApprovalDecision
+    editedArgs?: Record<string, string | boolean | number>
+  }> {
+    return this.requestInternal(taskId, title, detail, signal, kind, scopes, true)
+  }
+  private requestInternal(
+    taskId: string,
+    title: string,
+    detail: string,
+    signal: AbortSignal,
+    kind: 'web' | 'command' | undefined,
+    scopes: ApprovalScopes | undefined,
+    editable: boolean,
   ): Promise<{
     decision: ApprovalDecision
     editedArgs?: Record<string, string | boolean | number>
@@ -170,8 +186,9 @@ export class Approvals {
         signal.removeEventListener('abort', abort)
         this.requests.delete(id)
         this._revision++
-        const editedArgs = decision !== 'deny' ? this.consumeEditedArgs(id) : undefined
-        if (decision === 'deny') this.consumeEditedArgs(id)
+        this.onResolved?.(taskId, id)
+        const editedArgs = decision !== 'deny' && editable ? this.consumeEditedArgs(id) : undefined
+        if (decision === 'deny' || !editable) this.consumeEditedArgs(id)
         if (end === 'expired') this.recordTimeout(taskId)
         else if (end === 'decided') this.resetTimeouts(taskId)
         this.outcomes.set(id, { end, decision: recorded })
@@ -204,6 +221,7 @@ export class Approvals {
       const timer = setTimeout(() => finish('deny', 'expired'), timeoutMs)
       this.requests.set(id, {
         web,
+        editable,
         command,
         policy: task && this.store ? resolveTaskAgent(task, this.store.get().agents) : undefined,
         info: {
@@ -213,6 +231,7 @@ export class Approvals {
           detail,
           createdAt: new Date(createdAtMs).toISOString(),
           expiresAt: new Date(createdAtMs + timeoutMs).toISOString(),
+          ...(editable ? { editable: true } : {}),
           ...(scopes
             ? {
                 scopes: {
@@ -332,6 +351,11 @@ export class Approvals {
 
   /** #4: Record user-edited/checked approval arguments alongside approval decision. */
   recordEditedArgs(id: string, editedArgs: Record<string, string | boolean | number>) {
+    const request = this.requests.get(id)
+    if (!request) throw new HttpError(404, 'Approval expired')
+    if (!request.editable) {
+      throw new HttpError(400, 'This approval does not support editing arguments.')
+    }
     this.editedArgsByApproval.set(id, { ...editedArgs })
   }
 

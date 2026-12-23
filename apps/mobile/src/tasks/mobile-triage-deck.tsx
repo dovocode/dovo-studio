@@ -50,7 +50,8 @@ export function MobileTriageDeck({
 }) {
   const [index, setIndex] = useState(0)
   const [voiceInput, setVoiceInput] = useState('')
-  const current = items[index] ?? items[0]
+  const clampedIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0
+  const current = items[clampedIndex]
 
   const emptyText = 'All caught up — no pending decisions.'
   const headerPrefix = 'Triage Deck'
@@ -69,11 +70,15 @@ export function MobileTriageDeck({
     )
   }
 
-  const counterText = `${headerPrefix} · ${Math.min(index + 1, items.length)} / ${items.length}`
+  const counterText = `${headerPrefix} · ${clampedIndex + 1} / ${items.length}`
   const parsedPreview = voiceInput.trim() ? parseVoiceTriageCommand(voiceInput) : null
   const previewLabel = parsedPreview ? `Intent: ${parsedPreview.action}` : ''
 
-  const advance = () => setIndex((prev) => (prev + 1 < items.length ? prev + 1 : 0))
+  const advance = () =>
+    setIndex((prev) => {
+      const currentIdx = Math.min(prev, Math.max(0, items.length - 1))
+      return currentIdx + 1 < items.length ? currentIdx + 1 : 0
+    })
 
   return (
     <View style={{ gap: 10, padding: 14, borderWidth: 1, borderRadius: 14 }}>
@@ -86,7 +91,7 @@ export function MobileTriageDeck({
           <Pressable
             onPress={() => {
               onAction(current, 'approve')
-              advance()
+              setIndex(clampedIndex)
             }}
             style={{ borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}
           >
@@ -97,7 +102,7 @@ export function MobileTriageDeck({
           <Pressable
             onPress={() => {
               onAction(current, 'reject')
-              advance()
+              setIndex(clampedIndex)
             }}
             style={{ borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}
           >

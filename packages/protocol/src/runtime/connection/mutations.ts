@@ -75,6 +75,7 @@ const mutations = new Set([
   '/api/bots/create',
   '/api/bots/update',
   '/api/bots/lifecycle',
+  '/api/bots/mention-handoff',
   '/api/thread-actions/send',
   '/api/thread-actions/dismiss',
   '/api/tasks/queue',
@@ -436,6 +437,12 @@ export class RuntimeMutations {
     const key = connectionKey(connection)
     let state = this.states.get(key)
     if (!state) {
+      // Evict old replaced connection states with no pending work so the map does not grow unboundedly.
+      for (const [existingKey, existingState] of this.states) {
+        if (existingState.replaced && existingState.pending.length === 0) {
+          this.states.delete(existingKey)
+        }
+      }
       state = {
         workspaceVersion: 0,
         refreshedWorkspaceVersion: 0,
@@ -1701,7 +1708,9 @@ export class RuntimeMutations {
           const finishedTurn =
             error instanceof RuntimeRequestError &&
             error.status === 409 &&
-            /turn finished|no active run|not running|run has ended/i.test(error.message)
+            /turn finished|no active run|not running|run has ended|this run ended|already ended/i.test(
+              error.message,
+            )
           if (!finishedTurn || !item.input || typeof item.input !== 'object')
             return Effect.fail(error)
           const { runId: _runId, ...followUpInput } = item.input as Record<string, unknown>

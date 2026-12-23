@@ -11,6 +11,7 @@ import {
 } from './runtime-fleet.js'
 
 type WriteRegistry = (registry: RuntimeRegistry) => Effect.Effect<void, Error>
+type ReadRegistry = () => Effect.Effect<RuntimeRegistry, Error>
 type BeforeReplace = (previous: RuntimeConnection) => Effect.Effect<void, Error>
 const checkReplacement = (
   previous: RuntimeConnection | undefined,
@@ -52,6 +53,7 @@ export function saveRuntimePairing(
   entry: PendingRuntimePairing,
   write: WriteRegistry,
   beforeReplace?: BeforeReplace,
+  readLatest?: ReadRegistry,
 ) {
   return Effect.gen(function* () {
     // Validate conflicts before issuing or durably staging a new credential.
@@ -82,12 +84,20 @@ export function saveRuntimePairing(
     }
     yield* write(staged)
     yield* confirm(entry)
+    const base = readLatest ? yield* readLatest() : staged
+    const latestPrev = base.profiles.find((item) => item.id === entry.profile.id)?.connection
+    const samePrev =
+      latestPrev?.address === entry.previousConnection?.address &&
+      latestPrev?.token === entry.previousConnection?.token
+    if (readLatest && !samePrev && latestPrev?.address !== entry.profile.connection.address) {
+      return yield* Effect.fail(new Error('Computer connection changed while pairing. Try again.'))
+    }
     yield* checkReplacement(
       entry.previousConnection ?? undefined,
       entry.profile.connection,
       beforeReplace,
     )
-    const next = confirmed(staged, entry)
+    const next = confirmed(base, entry)
     yield* write(next)
     return next
   }).pipe(Effect.uninterruptible)
@@ -98,6 +108,7 @@ export function recoverRuntimePairings(
   registry: RuntimeRegistry,
   write: WriteRegistry,
   beforeReplace?: BeforeReplace,
+  readLatest?: ReadRegistry,
 ) {
   return Effect.gen(function* () {
     let next = registry
@@ -136,8 +147,22 @@ export function recoverRuntimePairings(
               .pipe(Effect.asVoid)
           : confirm(entry).pipe(Effect.asVoid),
       )
+      if (readLatest) {
+        next = yield* readLatest()
+      }
+      const latestCurrent = next.profiles.find((item) => item.id === entry.profile.id)?.connection
+      const stillMatches =
+        same(latestCurrent, entry.profile.connection) ||
+        (entry.previousConnection !== undefined
+          ? same(latestCurrent, entry.previousConnection)
+          : !latestCurrent)
+      if (!stillMatches) {
+        next = removePending(next, entry.proof.id, entry.profile.connection.address)
+        yield* write(next)
+        continue
+      }
       if (Result.isSuccess(result)) {
-        yield* checkReplacement(current, entry.profile.connection, beforeReplace)
+        yield* checkReplacement(latestCurrent, entry.profile.connection, beforeReplace)
         next = { ...confirmed(next, entry), activeId: next.activeId ?? entry.profile.id }
       } else if (
         expired &&

@@ -236,10 +236,13 @@ class PersistedMap<V> extends Map<string, V> {
     if (this.upsertStmt) {
       try {
         this.upsertStmt.run(this.collection, key, JSON.stringify(value), new Date().toISOString())
-      } catch {
-        // Ignore if database has been closed during teardown.
+      } catch (error) {
+        if (!/database connection is not open/i.test(String(error))) {
+          console.error(`[agent-primitives] failed to persist ${this.collection}/${key}:`, error)
+        }
       }
     }
+    if (this.size > MAX_ITEMS) this.trimExcess()
     return this
   }
 
@@ -248,8 +251,10 @@ class PersistedMap<V> extends Map<string, V> {
     if (existed && this.deleteStmt) {
       try {
         this.deleteStmt.run(this.collection, key)
-      } catch {
-        // Ignore if database has been closed during teardown.
+      } catch (error) {
+        if (!/database connection is not open/i.test(String(error))) {
+          console.error(`[agent-primitives] failed to delete ${this.collection}/${key}:`, error)
+        }
       }
     }
     return existed
@@ -260,9 +265,43 @@ class PersistedMap<V> extends Map<string, V> {
     if (this.clearStmt) {
       try {
         this.clearStmt.run(this.collection)
-      } catch {
-        // Ignore if database has been closed during teardown.
+      } catch (error) {
+        if (!/database connection is not open/i.test(String(error))) {
+          console.error(`[agent-primitives] failed to clear ${this.collection}:`, error)
+        }
       }
+    }
+  }
+
+  private isProtected(value: V): boolean {
+    if (!value || typeof value !== 'object') return false
+    const record = value as Record<string, unknown>
+    if (this.collection === 'proposals') {
+      const consumedAt = record.consumedAt
+      const expiresAt = typeof record.expiresAt === 'string' ? Date.parse(record.expiresAt) : 0
+      return !consumedAt && expiresAt > Date.now()
+    }
+    if (this.collection === 'operations') {
+      return (
+        record.status === 'running' ||
+        record.status === 'pending_approval' ||
+        record.status === 'queued'
+      )
+    }
+    if (this.collection === 'watches') {
+      return record.paused === false && !record.matchedAt
+    }
+    if (this.collection === 'botAsks') {
+      return record.status === 'open'
+    }
+    return false
+  }
+
+  private trimExcess(): void {
+    for (const [key, value] of this.entries()) {
+      if (this.size <= MAX_ITEMS) break
+      if (this.isProtected(value)) continue
+      this.delete(key)
     }
   }
 }
@@ -467,12 +506,8 @@ export class AgentPrimitiveRuntimeStore {
     for (const cb of [...set]) cb()
   }
 
-  private trimMap<T>(map: Map<string, T>) {
-    while (map.size > MAX_ITEMS) {
-      const first = map.keys().next().value
-      if (first === undefined) break
-      map.delete(first)
-    }
+  private trimMap<T>(_map: Map<string, T>) {
+    // Retention with active-record protection is enforced directly inside PersistedMap.set().
   }
 }
 

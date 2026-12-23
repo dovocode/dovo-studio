@@ -63,6 +63,7 @@ import { CodeReviewCard } from '../../scm/review/code-review-card'
 import { TaskProjectSheet } from './task-project-sheet'
 import { TaskLinkedPullSheet } from './task-linked-pull-sheet'
 import { TaskThreadBehavior } from './task-thread-behavior'
+import { dismissComposerKeyboard } from '../composer/native-composer-input'
 import { chooseSnoozeDuration } from './use-task-lifecycle'
 import { Effect, Schema } from 'effect'
 import { useCarMode } from '../../runtime/preferences/app-preferences'
@@ -95,7 +96,6 @@ import {
   ActivityIndicator,
   Alert,
   BackHandler,
-  Keyboard,
   Platform,
   View,
   useWindowDimensions,
@@ -1018,7 +1018,7 @@ function TaskDetailContent({
           overflow: true,
           disabled: !connected,
           onPress: () => {
-            Keyboard.dismiss()
+            dismissComposerKeyboard()
             setAsking(true)
           },
         },
@@ -1141,7 +1141,7 @@ function TaskDetailContent({
             overflow: true,
             disabled: !connected || !!task.archivedAt || !!task.machineHandoff,
             onPress: () => {
-              Keyboard.dismiss()
+              dismissComposerKeyboard()
               setContinuing('choose')
             },
           },
@@ -1159,7 +1159,7 @@ function TaskDetailContent({
             overflow: true,
             disabled: !connected,
             onPress: () => {
-              Keyboard.dismiss()
+              dismissComposerKeyboard()
               setTransferring(true)
             },
           },
@@ -1232,14 +1232,14 @@ function TaskDetailContent({
     const owner = resolveThreadRuntime(params, profiles, runtimeRef.current.overviews)
     if (!inspectorWidth || !owner || (owner.id === activeId && params.taskId === task.id))
       return false
-    Keyboard.dismiss()
+    dismissComposerKeyboard()
     setExpandedPreview(false)
     setNativeThread(undefined)
     setChildThread(params)
     return true
   }
   const closeChild = () => {
-    Keyboard.dismiss()
+    dismissComposerKeyboard()
     setChildThread(undefined)
   }
   const inspectedPane =
@@ -1259,7 +1259,7 @@ function TaskDetailContent({
     url: string
   } | null>(null)
   const backToChat = () => {
-    Keyboard.dismiss()
+    dismissComposerKeyboard()
     if (childThread) {
       setChildThread(undefined)
       return
@@ -1427,7 +1427,7 @@ function TaskDetailContent({
                   // Bots keep the header for identity; all tools stay in More.
                   overflow: compactToolbar || !!task.bot || car || tab !== 'diff',
                   onPress: () => {
-                    Keyboard.dismiss()
+                    dismissComposerKeyboard()
                     setAsking(false)
                     setChildThread(undefined)
                     setNativeThread(undefined)
@@ -1473,7 +1473,7 @@ function TaskDetailContent({
                       overflow: compactToolbar || car || !hasProject,
                       selected: projectInfo,
                       onPress: () => {
-                        Keyboard.dismiss()
+                        dismissComposerKeyboard()
                         setProjectInfo(!projectInfo)
                       },
                     },
@@ -1485,7 +1485,7 @@ function TaskDetailContent({
                             icon: 'pulls' as const,
                             overflow: true,
                             onPress: () => {
-                              Keyboard.dismiss()
+                              dismissComposerKeyboard()
                               setLinkedPulls(true)
                             },
                           },
@@ -1508,7 +1508,7 @@ function TaskDetailContent({
                       icon: 'projects',
                       overflow: true,
                       onPress: () => {
-                        Keyboard.dismiss()
+                        dismissComposerKeyboard()
                         setLinkingProjects(true)
                       },
                     },
@@ -1551,58 +1551,51 @@ function TaskDetailContent({
                       },
                     },
                     ...(copyStudioId ? [{ ...copyStudioId, group: 'Thread', overflow: true }] : []),
-                    {
-                      label: uiText('Regenerate title'),
-                      group: 'Advanced',
-                      icon: 'refresh',
-                      overflow: true,
-                      disabled: !connected || newSession.busy || task.status === 'running',
-                      onPress: () =>
-                        newSession.act(() =>
-                          callEffect(
-                            '/api/tasks/title',
-                            { taskId: task.id },
-                            generatedTitleSchema,
-                          ).pipe(
-                            Effect.flatMap((generated) =>
-                              callEffect(
-                                '/api/workspace',
-                                {
-                                  collection: 'tasks',
-                                  id: task.id,
-                                  changes: {
-                                    title: { before: task.title, after: generated.title },
-                                  },
-                                },
-                                workspacePatchResultSchema,
-                                'PATCH',
+                    ...(!task.bot
+                      ? [
+                          {
+                            label: uiText('Regenerate title'),
+                            group: 'Advanced',
+                            icon: 'refresh' as const,
+                            overflow: true,
+                            disabled: !connected || newSession.busy || task.status === 'running',
+                            onPress: () =>
+                              newSession.act(() =>
+                                callEffect(
+                                  '/api/tasks/title',
+                                  { taskId: task.id },
+                                  generatedTitleSchema,
+                                ).pipe(
+                                  Effect.flatMap((generated) =>
+                                    callEffect(
+                                      '/api/workspace',
+                                      {
+                                        collection: 'tasks',
+                                        id: task.id,
+                                        changes: {
+                                          title: { before: task.title, after: generated.title },
+                                        },
+                                      },
+                                      workspacePatchResultSchema,
+                                      'PATCH',
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
-                        ),
-                    },
-                    {
-                      label: task.bot
-                        ? task.pinned
-                          ? uiText('Unpin Bot')
-                          : uiText('Pin Bot')
-                        : task.pinned
-                          ? uiText('Unpin thread')
-                          : uiText('Pin thread'),
-                      group: 'Thread',
-                      icon: 'pin',
-                      overflow: true,
-                      disabled: !lifecycle.enabled || lifecycle.busy,
-                      onPress: lifecycle.togglePinned,
-                    },
-                    {
-                      label: task.archived ? uiText('Reopen thread') : uiText('Settle thread'),
-                      group: 'Thread',
-                      icon: 'check',
-                      overflow: true,
-                      disabled: !lifecycle.enabled || lifecycle.busy || task.status === 'running',
-                      onPress: lifecycle.toggleSettled,
-                    },
+                          },
+                          {
+                            label: task.archived
+                              ? uiText('Reopen thread')
+                              : uiText('Settle thread'),
+                            group: 'Thread',
+                            icon: 'check' as const,
+                            overflow: true,
+                            disabled:
+                              !lifecycle.enabled || lifecycle.busy || task.status === 'running',
+                            onPress: lifecycle.toggleSettled,
+                          },
+                        ]
+                      : []),
                     {
                       label: lifecycle.unread ? uiText('Mark as read') : uiText('Mark as unread'),
                       group: 'Thread',
@@ -1611,54 +1604,60 @@ function TaskDetailContent({
                       disabled: !lifecycle.readStateEnabled || lifecycle.busy,
                       onPress: lifecycle.toggleRead,
                     },
-                    {
-                      label: task.snoozedUntil
-                        ? uiText('Unsnooze thread')
-                        : uiText('Snooze thread'),
-                      group: 'Thread',
-                      icon: 'snooze',
-                      overflow: true,
-                      disabled: !lifecycle.enabled || lifecycle.busy || !!task.archivedAt,
-                      onPress: () =>
-                        task.snoozedUntil
-                          ? lifecycle.snooze(null)
-                          : chooseSnoozeDuration('Snooze thread', (until) =>
-                              lifecycle.snooze(until),
-                            ),
-                    },
-                    {
-                      label: uiText('Auto-settle & auto-archive'),
-                      group: 'Advanced',
-                      icon: 'archive',
-                      overflow: true,
-                      disabled: !connected,
-                      onPress: () => setThreadBehavior(true),
-                    },
-                    {
-                      label: task.archivedAt ? uiText('Restore thread') : uiText('Archive thread'),
-                      group: 'Thread',
-                      icon: 'archive',
-                      overflow: true,
-                      disabled:
-                        !lifecycle.enabled ||
-                        lifecycle.busy ||
-                        task.status === 'running' ||
-                        (!!task.archivedAt && task.machineHandoff?.state === 'moved'),
-                      onPress: lifecycle.toggleArchived,
-                    },
-                    {
-                      label: uiText('Delete thread…'),
-                      group: 'Delete',
-                      destructive: true,
-                      icon: 'trash',
-                      overflow: true,
-                      disabled:
-                        !lifecycle.enabled ||
-                        lifecycle.busy ||
-                        task.status === 'running' ||
-                        task.machineHandoff?.state === 'preparing',
-                      onPress: lifecycle.deleteThread,
-                    },
+                    ...(!task.bot
+                      ? [
+                          {
+                            label: task.snoozedUntil
+                              ? uiText('Unsnooze thread')
+                              : uiText('Snooze thread'),
+                            group: 'Thread',
+                            icon: 'snooze' as const,
+                            overflow: true,
+                            disabled: !lifecycle.enabled || lifecycle.busy || !!task.archivedAt,
+                            onPress: () =>
+                              task.snoozedUntil
+                                ? lifecycle.snooze(null)
+                                : chooseSnoozeDuration('Snooze thread', (until) =>
+                                    lifecycle.snooze(until),
+                                  ),
+                          },
+                          {
+                            label: uiText('Auto-settle & auto-archive'),
+                            group: 'Advanced',
+                            icon: 'archive' as const,
+                            overflow: true,
+                            disabled: !connected,
+                            onPress: () => setThreadBehavior(true),
+                          },
+                          {
+                            label: task.archivedAt
+                              ? uiText('Restore thread')
+                              : uiText('Archive thread'),
+                            group: 'Thread',
+                            icon: 'archive' as const,
+                            overflow: true,
+                            disabled:
+                              !lifecycle.enabled ||
+                              lifecycle.busy ||
+                              task.status === 'running' ||
+                              (!!task.archivedAt && task.machineHandoff?.state === 'moved'),
+                            onPress: lifecycle.toggleArchived,
+                          },
+                          {
+                            label: uiText('Delete thread…'),
+                            group: 'Delete',
+                            destructive: true,
+                            icon: 'trash' as const,
+                            overflow: true,
+                            disabled:
+                              !lifecycle.enabled ||
+                              lifecycle.busy ||
+                              task.status === 'running' ||
+                              task.machineHandoff?.state === 'preparing',
+                            onPress: lifecycle.deleteThread,
+                          },
+                        ]
+                      : []),
                     ...(task.sessionId
                       ? [
                           {
@@ -1674,21 +1673,25 @@ function TaskDetailContent({
                           },
                         ]
                       : []),
-                    {
-                      label: uiText('Edit project instructions'),
-                      group: 'Advanced',
-                      icon: 'settings',
-                      overflow: true,
-                      onPress: () => setEditingInstructions(true),
-                    },
-                    {
-                      label: uiText('Project approval rules'),
-                      group: 'Advanced',
-                      icon: 'settings',
-                      overflow: true,
-                      disabled: !task.repositoryId,
-                      onPress: () => setEditingApprovalRules(true),
-                    },
+                    ...(!task.bot
+                      ? [
+                          {
+                            label: uiText('Edit project instructions'),
+                            group: 'Advanced',
+                            icon: 'settings' as const,
+                            overflow: true,
+                            onPress: () => setEditingInstructions(true),
+                          },
+                          {
+                            label: uiText('Project approval rules'),
+                            group: 'Advanced',
+                            icon: 'settings' as const,
+                            overflow: true,
+                            disabled: !task.repositoryId,
+                            onPress: () => setEditingApprovalRules(true),
+                          },
+                        ]
+                      : []),
                   ] satisfies HeaderAction[],
                   projectActions,
                   checkpointReview ? [checkpointReview] : [],
@@ -1701,24 +1704,7 @@ function TaskDetailContent({
                   transferActions,
                   continueActions,
                 )
-                .filter(
-                  (action) =>
-                    !task.bot ||
-                    (action.group !== 'Project' &&
-                      ![
-                        'Edit project instructions',
-                        'Project approval rules',
-                        'Regenerate title',
-                        'Settle thread',
-                        'Reopen thread',
-                        'Snooze thread',
-                        'Unsnooze thread',
-                        'Auto-settle & auto-archive',
-                        'Archive thread',
-                        'Restore thread',
-                        'Delete thread…',
-                      ].includes(action.label)),
-                )
+                .filter((action) => !task.bot || action.group !== 'Project')
                 .sort((a, b) => {
                   const order = ['Tools', 'Navigate', 'Thread', 'Project', 'Advanced', 'Delete']
                   return order.indexOf(a.group ?? '') - order.indexOf(b.group ?? '')
@@ -1794,7 +1780,7 @@ function TaskDetailContent({
           onShare={
             !task.example && !startup?.temporary && canShare
               ? () => {
-                  Keyboard.dismiss()
+                  dismissComposerKeyboard()
                   setProjectInfo(false)
                   setSharingTaskId(task.id)
                 }
@@ -2176,7 +2162,7 @@ function TaskDetailContent({
               onSelectRemote={startup?.temporary ? startup.onSelectRemote : undefined}
               onAsk={(chatId) => {
                 if (chatId) setSelectedSideChat(chatId)
-                Keyboard.dismiss()
+                dismissComposerKeyboard()
                 setAsking(true)
               }}
             />
@@ -2228,7 +2214,7 @@ function TaskDetailContent({
                 task={task}
                 onOpenChild={openChild}
                 onOpenThread={(thread) => {
-                  Keyboard.dismiss()
+                  dismissComposerKeyboard()
                   setNativeThread({ ...thread, parentKey: JSON.stringify([activeId, task.id]) })
                 }}
               />

@@ -91,10 +91,10 @@ export function createDocumentPipWindow(
     returning = true
     void Promise.resolve()
       .then(returnToTab)
-      .then(dismiss)
       .catch((error) => console.error('Could not return the call to its tab.', error))
       .finally(() => {
         returning = false
+        dismiss()
       })
   }
   // Cmd+W and Window > Close bypass the HTML header. Restore the owner before

@@ -368,7 +368,9 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
   )
   const openRepository = useRepositoryOpen()
   const hasMdxMarkup =
-    /<[A-Z]/.test(children) || children.includes('$signal:') || children.includes('{{signal:')
+    /(?:^|[\s(>])<[A-Z][A-Za-z0-9]*(?:[\s/>]|$)/.test(children) ||
+    children.includes('$signal:') ||
+    children.includes('{{signal:')
   const mdxSignalSnapshot = useWorkspaceSelector(
     useCallback(
       (value: ReturnType<typeof useWorkspace>) => {

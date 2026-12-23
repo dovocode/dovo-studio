@@ -259,8 +259,7 @@ export class PullRequestWatch {
         .parse(this.db.prepare('SELECT DISTINCT task_id FROM task_pull_watch_stops').all())
       for (const { task_id: taskId } of stoppedTasks) {
         const task = available.get(taskId)
-        if (!task || task.archived || task.archivedAt)
-          this.db.prepare('DELETE FROM task_pull_watch_stops WHERE task_id=?').run(taskId)
+        if (!task) this.db.prepare('DELETE FROM task_pull_watch_stops WHERE task_id=?').run(taskId)
       }
       const watching = new Set<string>()
       const streamKeys = new Set<string>()
@@ -965,6 +964,14 @@ export class PullRequestWatch {
               append(
                 `PR revision changed. Head: ${detail.pull.headSha}. Target: ${detail.pull.base} (${detail.pull.baseSha}). Recheck branch freshness and checks.`,
               )
+            const hasRunningChild = () =>
+              this.s.store
+                .get()
+                .tasks.some(
+                  (child) =>
+                    child.delegation?.parentTaskId === state.taskId &&
+                    (child.status === 'running' || Boolean(child.activeRunId)),
+                )
             const updateKey = JSON.stringify([detail.pull.headSha, detail.pull.baseSha])
             if (
               behind !== undefined &&
@@ -972,6 +979,7 @@ export class PullRequestWatch {
               !latest.queuePaused &&
               !latest.activeRunId &&
               latest.status !== 'running' &&
+              !hasRunningChild() &&
               state.updateAttempt !== updateKey
             ) {
               if (
@@ -1008,7 +1016,8 @@ export class PullRequestWatch {
                   !this.canBabysit(saved, detail) ||
                   currentTask.queuePaused ||
                   currentTask.activeRunId ||
-                  currentTask.status === 'running'
+                  currentTask.status === 'running' ||
+                  hasRunningChild()
                 )
                   continue
                 if (append(notice)) next.updateNotice = undefined

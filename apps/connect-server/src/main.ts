@@ -75,7 +75,13 @@ const server = createConnectServer({
     .filter(Boolean),
 })
 server.listen(Number(process.env.PORT ?? 8080), '0.0.0.0')
-const cleanup = setInterval(() => store.cleanup(), 60_000)
+const cleanup = setInterval(() => {
+  try {
+    store.cleanup()
+  } catch (error) {
+    console.error('Account store cleanup failed', error)
+  }
+}, 60_000)
 cleanup.unref()
 for (const signal of ['SIGTERM', 'SIGINT'])
   process.on(signal, () => {

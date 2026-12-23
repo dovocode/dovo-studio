@@ -510,6 +510,7 @@ export async function resolveRuntimeEndpoint(
     }
     // Overlap Dovo Connect tunnel negotiation with slow/blackholed LAN probes after a 250ms
     // head start while strictly preferring LAN/VPN whenever direct succeeds.
+    const attemptStartedAt = Date.now()
     const peerAbort = new AbortController()
     let peerAttempt: Promise<string> | undefined
     const staggerTimer = setTimeout(() => {
@@ -540,6 +541,18 @@ export async function resolveRuntimeEndpoint(
     const address = await (peerAttempt ??
       resolvePeerTransport(internet.address, internet.peer, signal))
     checkGeneration()
+    // If another concurrent request verified a direct LAN/VPN route while this WebRTC tunnel
+    // was negotiating, keep the newer direct route instead of downgrading to internet fallback.
+    const latestDirect = routes.get(routeKey)
+    const latestSelection = purpose === 'stream' ? latestDirect?.stream : latestDirect
+    const freshDirect = freshRouteAddress(latestSelection, Date.now())
+    if (
+      freshDirect &&
+      latestDirect?.runtimeId === connection.runtimeId &&
+      (latestSelection?.checkedAt ?? 0) > attemptStartedAt
+    ) {
+      return { address: freshDirect, token: connection.token }
+    }
     const reason =
       purpose === 'stream' && routes.get(routeKey)?.streamCooldowns?.size
         ? 'direct-stream-unavailable'

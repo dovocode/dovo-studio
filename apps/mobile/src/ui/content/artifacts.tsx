@@ -807,6 +807,8 @@ export function ArtifactBrowser({
                 <ArtifactWebView
                   key={`${id}:${artifact.revision}`}
                   content={artifact.content}
+                  format={artifact.format}
+                  taskId={artifact.taskId}
                   onError={() => setPreviewError('Could not load artifact preview')}
                 />
               </View>

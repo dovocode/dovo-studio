@@ -21,7 +21,7 @@ import { statSync } from 'node:fs'
 import { basename } from 'node:path'
 import type * as pty from 'node-pty'
 import type { TerminalInfo, UpdateTerminal } from '@dovo/protocol'
-import { processEnvironment } from '../process.js'
+import { processEnvironment, stripRuntimeSecretEnv } from '../process.js'
 import { HttpError, errorMessage } from '../errors.js'
 import { canSleepTerminal, stopUnixTerminal } from './stop-terminal.js'
 import { TerminalMetadata, updateChildActivities } from './metadata.js'
@@ -303,7 +303,13 @@ export class Terminals {
         this.persist(session)
       }
     }
-    this.recoveryTimer = setInterval(() => this.syncRecovery(), 500)
+    this.recoveryTimer = setInterval(() => {
+      try {
+        this.syncRecovery()
+      } catch (error) {
+        console.error('[terminals] recovery sync failed:', error)
+      }
+    }, 500)
     this.recoveryTimer.unref()
   }
   private sessions = new Map<string, Session>()
@@ -1069,15 +1075,13 @@ export class Terminals {
       : undefined
     const inherited = processEnvironment()
     delete inherited.PORT
-    const env = {
+    const env = stripRuntimeSecretEnv({
       ...inherited,
       ...launch.env,
       ...this.serverEnvironment(taskId),
       ...(this.browserOpen?.environmentForTerminal(id, taskId) ?? {}),
-    }
-    delete env.DOVO_OWNER_TOKEN
+    })
     delete env.DOVO_TERMINAL_ID
-    delete env.ELECTRON_RUN_AS_NODE
     // A shell is not the runtime. Programs started from it must not manage the holder's service.
     delete env.DOVO_TERMINAL_HOLDER_SUPERVISOR
     delete env.DOVO_TERMINAL_RECOVERY_DIRECTORY

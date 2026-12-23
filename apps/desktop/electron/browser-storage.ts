@@ -25,6 +25,7 @@ export type StoredBrowserTab = {
   position: number
   visitedAt: number
   extra?: Record<string, unknown>
+  payloadJson?: string
 }
 
 export type StoredBrowserHistoryRow = {
@@ -42,6 +43,8 @@ export type StoredBrowserBookmark = {
   folder?: string
   position: number
   updatedAt: number
+  extra?: Record<string, unknown>
+  payloadJson?: string
 }
 
 function safeText(value: unknown, fallback = ''): string {
@@ -114,19 +117,41 @@ function escapeFtsPrefixQuery(raw: string): string {
   return tokens.map((t) => `"${t}"*`).join(' AND ')
 }
 
-function parseTabRow(row: Record<string, unknown>): StoredBrowserTab {
-  let extra: Record<string, unknown> | undefined
-  const rawExtra = typeof row.extra_json === 'string' ? row.extra_json : '{}'
-  if (rawExtra && rawExtra !== '{}') {
-    try {
-      const parsed = JSON.parse(rawExtra)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        extra = parsed as Record<string, unknown>
-      }
-    } catch {
-      /* Ignore corrupt extra_json on individual row while preserving core tab fields. */
-    }
+function encodeExtraJson(extra?: Record<string, unknown>, payloadJson?: string): string {
+  if (!extra && !payloadJson) return '{}'
+  const out: Record<string, unknown> = extra ? { ...extra } : {}
+  if (typeof payloadJson === 'string' && payloadJson.length > 0) {
+    out.__payloadJson = payloadJson
   }
+  return JSON.stringify(out)
+}
+
+function parseExtraJson(raw: unknown): {
+  extra?: Record<string, unknown>
+  payloadJson?: string
+} {
+  const rawExtra = typeof raw === 'string' ? raw : '{}'
+  if (!rawExtra || rawExtra === '{}') return {}
+  try {
+    const parsed = JSON.parse(rawExtra)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const record = { ...(parsed as Record<string, unknown>) }
+      const payloadJson =
+        typeof record.__payloadJson === 'string' ? record.__payloadJson : undefined
+      delete record.__payloadJson
+      return {
+        ...(Object.keys(record).length > 0 ? { extra: record } : {}),
+        ...(payloadJson ? { payloadJson } : {}),
+      }
+    }
+  } catch {
+    /* Ignore corrupt extra_json on individual row while preserving core fields. */
+  }
+  return {}
+}
+
+function parseTabRow(row: Record<string, unknown>): StoredBrowserTab {
+  const { extra, payloadJson } = parseExtraJson(row.extra_json)
   return {
     id: String(row.id),
     windowId: String(row.window_id),
@@ -138,10 +163,12 @@ function parseTabRow(row: Record<string, unknown>): StoredBrowserTab {
     position: Number(row.position),
     visitedAt: Number(row.visited_at),
     ...(extra ? { extra } : {}),
+    ...(payloadJson ? { payloadJson } : {}),
   }
 }
 
 function parseBookmarkRow(row: Record<string, unknown>): StoredBrowserBookmark {
+  const { extra, payloadJson } = parseExtraJson(row.extra_json)
   return {
     id: String(row.id),
     url: String(row.url),
@@ -149,6 +176,8 @@ function parseBookmarkRow(row: Record<string, unknown>): StoredBrowserBookmark {
     folder: String(row.folder),
     position: Number(row.position),
     updatedAt: Number(row.updated_at),
+    ...(extra ? { extra } : {}),
+    ...(payloadJson ? { payloadJson } : {}),
   }
 }
 
@@ -259,13 +288,18 @@ function ensureSchema(db: DatabaseSync) {
       title TEXT NOT NULL,
       folder TEXT NOT NULL DEFAULT '',
       position REAL NOT NULL,
-      updated_at INTEGER NOT NULL
+      updated_at INTEGER NOT NULL,
+      extra_json TEXT NOT NULL DEFAULT '{}'
     );
     CREATE INDEX IF NOT EXISTS idx_bookmarks_pos ON bookmarks(position, id);
 
     INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', '${BROWSER_STORAGE_SCHEMA_VERSION}');
     INSERT OR IGNORE INTO meta(key, value) VALUES ('applied_seq', '0');
   `)
+  const bookmarkCols = db.prepare('PRAGMA table_info(bookmarks)').all() as Array<{ name?: string }>
+  if (!bookmarkCols.some((c) => c.name === 'extra_json')) {
+    db.exec("ALTER TABLE bookmarks ADD COLUMN extra_json TEXT NOT NULL DEFAULT '{}'")
+  }
 }
 
 export type BrowserStorageStats = {
@@ -407,7 +441,7 @@ export function openBrowserStorage(
           safeNullableText(tab.groupId),
           safeNumber(tab.position, index),
           safeNumber(tab.visitedAt, 0),
-          JSON.stringify(tab.extra ?? {}),
+          encodeExtraJson(tab.extra, tab.payloadJson),
         )
       })
       const upsertHistory = db.prepare(`
@@ -432,14 +466,15 @@ export function openBrowserStorage(
         )
       }
       const upsertBookmark = db.prepare(`
-        INSERT INTO bookmarks(id, url, title, folder, position, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO bookmarks(id, url, title, folder, position, updated_at, extra_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           url = excluded.url,
           title = excluded.title,
           folder = excluded.folder,
           position = excluded.position,
-          updated_at = excluded.updated_at
+          updated_at = excluded.updated_at,
+          extra_json = excluded.extra_json
       `)
       bookmarks.forEach((bm, index) => {
         upsertBookmark.run(
@@ -449,6 +484,7 @@ export function openBrowserStorage(
           safeText(bm.folder),
           safeNumber(bm.position, index),
           safeNumber(bm.updatedAt, now),
+          encodeExtraJson(bm.extra, bm.payloadJson),
         )
       })
       bumpAppliedSeq()
@@ -510,7 +546,7 @@ export function openBrowserStorage(
           safeNullableText(tab.groupId),
           safeNumber(tab.position, index),
           safeNumber(tab.visitedAt, 0),
-          JSON.stringify(tab.extra ?? {}),
+          encodeExtraJson(tab.extra, tab.payloadJson),
         )
       })
       const seq = bumpAppliedSeq()
@@ -524,7 +560,7 @@ export function openBrowserStorage(
     return runTransaction(() => {
       db.prepare('DELETE FROM bookmarks').run()
       const insert = db.prepare(
-        'INSERT INTO bookmarks(id, url, title, folder, position, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+        'INSERT INTO bookmarks(id, url, title, folder, position, updated_at, extra_json) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
       bookmarks.forEach((bm, index) => {
         insert.run(
@@ -534,6 +570,7 @@ export function openBrowserStorage(
           safeText(bm.folder),
           safeNumber(bm.position, index),
           safeNumber(bm.updatedAt, now),
+          encodeExtraJson(bm.extra, bm.payloadJson),
         )
       })
       const seq = bumpAppliedSeq()

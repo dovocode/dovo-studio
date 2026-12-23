@@ -107,6 +107,7 @@ export async function dispatchBotRoomPost(
             'failed',
             'Could not start local room turn.',
           )
+          s.store.bumpRevision()
         })
       }
     } else {
@@ -131,6 +132,7 @@ export async function dispatchBotRoomPost(
       forwardedRemote.push(dispatch.dispatchId)
       void fetch(new URL('/api/bots/mention-handoff', peer.connection.address), {
         method: 'POST',
+        signal: AbortSignal.timeout(15_000),
         headers: {
           'content-type': 'application/json',
           'x-dovo-mutation-id': dispatch.dispatchId,
@@ -183,11 +185,27 @@ export function completeBotRoomDispatchOnTurnEnd(s: Services, taskId: string): b
     mentionDepth: number
   }
   const task = s.store.task(taskId)
+  const targetStatus =
+    task.status === 'cancelled'
+      ? ('stopped' as const)
+      : task.status === 'failed'
+        ? ('failed' as const)
+        : ('completed' as const)
+  const updated = s.botRooms.updateDispatchStatus(
+    meta.roomId,
+    meta.dispatchId,
+    targetStatus,
+    task.status === 'failed'
+      ? task.error
+      : task.status === 'cancelled'
+        ? 'Stopped by owner'
+        : undefined,
+  )
   const reply = [...task.messages]
     .reverse()
     .find((m) => m.role === 'assistant')
     ?.text?.trim()
-  if (reply) {
+  if (reply && updated.status === 'completed') {
     s.botRooms.postMessage({
       roomId: meta.roomId,
       isOwnerPost: false,
@@ -201,12 +219,6 @@ export function completeBotRoomDispatchOnTurnEnd(s: Services, taskId: string): b
       memberAvailability: () => 'active',
     })
   }
-  s.botRooms.updateDispatchStatus(
-    meta.roomId,
-    meta.dispatchId,
-    task.status === 'failed' ? 'failed' : 'completed',
-    task.status === 'failed' ? task.error : undefined,
-  )
   s.db.prepare('DELETE FROM documents WHERE id = ?').run(docId)
   s.store.bumpRevision()
   return true

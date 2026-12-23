@@ -163,15 +163,15 @@ export function opencodeJobs(
             { signal: AbortSignal.timeout(5000) },
           )
           const inventory = await api.experimental.job.list(
-            { sessionID: job.info.sessionID, kind: 'image' },
+            { sessionID: job.info.sessionID, kind: job.info.kind },
             { signal: AbortSignal.timeout(5000) },
           )
           const current = inventory.find((item) => item.id === job.info.id)
-          if (!current || current.status === 'running')
+          if (current && current.status === 'running')
             throw new OwnedProcessShutdownError(
-              'OpenCode image job shutdown was not confirmed. Review it before continuing.',
+              `OpenCode ${job.info.kind} job shutdown was not confirmed. Review it before continuing.`,
             )
-          job.info = { ...job.info, status: current.status }
+          job.info = { ...job.info, status: current?.status ?? 'cancelled' }
           publish(job)
         }
       }

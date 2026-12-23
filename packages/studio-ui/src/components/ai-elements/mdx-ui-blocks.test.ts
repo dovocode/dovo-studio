@@ -434,5 +434,50 @@ describe('MdxUiBlockView and backtick MDX rendering', () => {
     expect(html).toContain('Up to 2–4× less prefill SSD traffic')
     expect(html).not.toContain('&lt;TradeoffMatrix')
     expect(html).not.toContain('<blockquote')
+    expect(html).not.toContain('Show MDX source')
+    expect(html).not.toContain('>MDX<')
+  })
+
+  it('renders Markdown and deeply nested components inside MDX blocks without an MDX label', () => {
+    const markdown = [
+      '```mdx',
+      '### Status overview',
+      '',
+      '<Card title="Release">',
+      'Verify **`sync.ts`** (`Array<string>`) and <https://dovo.dev/docs>:',
+      '',
+      '<KeyValue>',
+      '  <Item label="Health"><StatusDot status="online" label="Healthy" /></Item>',
+      '  <Item label="Docs">Read **guide**</Item>',
+      '</KeyValue>',
+      '',
+      '<Checklist title="Checks">',
+      '  <CheckItem status="pass" label="Run **tests**">',
+      '    Passed on `32/32` packages <Badge label="Green" tone="success" />',
+      '  </CheckItem>',
+      '</Checklist>',
+      '',
+      '<Table headers={["Check", "Result"]}>',
+      '  <TableRow cells={["**Typecheck**", "`32/32`"]} />',
+      '</Table>',
+      '</Card>',
+      '```',
+    ].join('\n')
+
+    const html = renderToStaticMarkup(createElement(MessageResponseImpl, null, markdown))
+    expect(html).toContain('data-mdx-ui-block="true"')
+    expect(html).toContain('Status overview')
+    expect(html).toContain('Healthy')
+    expect(html).toContain('sync.ts')
+    expect(html).toContain('Array&lt;string&gt;')
+    expect(html).toContain('https://dovo.dev/docs')
+    expect(html).toContain('Green')
+    expect(html).toContain('32/32')
+    // Bold markdown inside MDX components renders as strong/semibold markup rather than literal asterisks
+    expect(html).not.toContain('**guide**')
+    expect(html).not.toContain('**Typecheck**')
+    // No MDX label or source toggle above the component
+    expect(html).not.toContain('Show MDX source')
+    expect(html).not.toContain('>MDX<')
   })
 })

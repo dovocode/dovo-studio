@@ -583,6 +583,8 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
             botId: maxValue(minValue(Schema.String, 1), 200),
             prompt: maxValue(minValue(Schema.String, 1), 16000),
             sourceTaskId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+            sourceRoomId: Schema.optional(maxValue(minValue(Schema.String, 1), 200)),
+            dispatchId: Schema.optional(maxValue(minValue(Schema.String, 1), 240)),
           }),
           value,
         )

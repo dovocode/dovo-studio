@@ -1,3 +1,13 @@
+const FORBIDDEN_AGENT_ENV_NAMES = new Set([
+  'DOVO_OWNER_TOKEN',
+  'DOVO_CUA_HOST_TOKEN',
+  'DOVO_CUA_HOST_URL',
+  'DOVO_CUA_HOST_FILE',
+  'DOVO_NOTIFICATION_RELAY_TOKEN',
+  'DOVO_DEVICE_TOKEN',
+  'ELECTRON_RUN_AS_NODE',
+])
+
 /** Environment values are configuration, not encrypted credentials. Split on the first equals. */
 export function parseAgentEnvironment(text: string): Record<string, string> {
   const env: Record<string, string> = {}
@@ -7,7 +17,7 @@ export function parseAgentEnvironment(text: string): Record<string, string> {
     const name = line.slice(0, index).trim()
     if (index < 1 || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
       throw new Error('Environment variables must use NAME=value, one per line')
-    if (name === 'DOVO_OWNER_TOKEN' || name === 'ELECTRON_RUN_AS_NODE')
+    if (FORBIDDEN_AGENT_ENV_NAMES.has(name.toUpperCase()))
       throw new Error(`${name} cannot be passed to an agent`)
     env[name] = line.slice(index + 1)
   }

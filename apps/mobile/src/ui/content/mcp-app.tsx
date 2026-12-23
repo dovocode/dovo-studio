@@ -135,15 +135,29 @@ export const McpAppView = memo(function McpAppView({
     reference.id,
   ])
   useEffect(() => tools.current?.setVisible(visible), [visible])
+  const pendingNotify = useRef(false)
   const load = () => {
-    if (ready.current && app)
+    if (ready.current && app) {
       view.current?.injectJavaScript(
         `window.dovoMcpLoad(${JSON.stringify(app)},${JSON.stringify(nonce.current)},${JSON.stringify(mode)});true;`,
       )
+      if (pendingNotify.current) {
+        pendingNotify.current = false
+        view.current?.injectJavaScript('window.dovoMcpNotify?.();true;')
+      }
+    }
   }
+  useEffect(() => {
+    ready.current = false
+  }, [full])
   useEffect(load, [app?.id, mode])
   useEffect(() => {
-    if (reference.revision) view.current?.injectJavaScript('window.dovoMcpNotify();true;')
+    if (!reference.revision) return
+    if (ready.current && app) {
+      view.current?.injectJavaScript('window.dovoMcpNotify?.();true;')
+    } else {
+      pendingNotify.current = true
+    }
   }, [reference.revision])
   const browser =
     error && !app ? (
@@ -169,6 +183,9 @@ export const McpAppView = memo(function McpAppView({
           request.url === 'about:blank' ||
           (!request.isTopFrame && /^(https?:|blob:|data:|about:)/.test(request.url))
         }
+        onLoadStart={() => {
+          ready.current = false
+        }}
         onLoad={() => {
           ready.current = true
           load()

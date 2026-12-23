@@ -9,7 +9,8 @@ import { SettingsScrollView } from './settings-search'
 import { router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { useEffect, useState } from 'react'
-import { View } from 'react-native'
+import { Alert, View } from 'react-native'
+import { authenticateBiometricLock, isBiometricLockAvailable } from '../ui/security/biometric-lock'
 import { requireOptionalNativeModule } from 'expo'
 import type { ExpoSpeechRecognitionModule } from 'expo-speech-recognition'
 import { getAvailableVoicesAsync, type Voice } from 'expo-speech'
@@ -148,6 +149,16 @@ export default function GeneralScreen() {
 
   const preferences = useMobilePreferences()
   const { styles } = useTheme()
+  const [biometricAvailable, setBiometricAvailable] = useState(false)
+  useEffect(() => {
+    let active = true
+    void isBiometricLockAvailable().then((available) => {
+      if (active) setBiometricAvailable(available)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
   return (
     <LocalSettingsPage title={uiText('General')}>
       <SettingsGroup title={uiText('Accessibility')}>
@@ -205,7 +216,20 @@ export default function GeneralScreen() {
         <SettingsSwitchRow
           label={uiText('Security')}
           value={preferences.biometricAppLock}
-          onValueChange={(biometricAppLock) => updateMobilePreferences({ biometricAppLock })}
+          disabled={!biometricAvailable && !preferences.biometricAppLock}
+          onValueChange={(biometricAppLock) => {
+            if (!biometricAppLock) {
+              updateMobilePreferences({ biometricAppLock: false })
+              return
+            }
+            void authenticateBiometricLock('Unlock Dovo Studio').then((result) => {
+              if (result.success) {
+                updateMobilePreferences({ biometricAppLock: true })
+              } else if (result.error) {
+                Alert.alert(uiText('Security'), result.error)
+              }
+            })
+          }}
         />
       </SettingsGroup>
       <SettingsGroup

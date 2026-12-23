@@ -122,8 +122,8 @@ final class ComposerTextView: UITextView {
   }
   override func paste(_ sender: Any?) {
     guard isEditable else { return }
-    if let handler = richContentImageReceived {
-      let pb = UIPasteboard.general
+    let pb = UIPasteboard.general
+    if let handler = richContentImageReceived, !pb.hasStrings || pb.hasImages {
       for candidate in Self.pasteImageTypes {
         if let data = pb.data(forPasteboardType: candidate.uti), !data.isEmpty, data.count <= 12 * 1024 * 1024 {
           let filename = "pasted-\(UUID().uuidString.prefix(8).lowercased()).\(candidate.ext)"
@@ -135,7 +135,7 @@ final class ComposerTextView: UITextView {
         }
       }
     }
-    guard let text = UIPasteboard.general.string, let range = selectedTextRange else { return }
+    guard let text = pb.string, let range = selectedTextRange else { return }
     replace(range, withText: text)
   }
   func source(in range: NSRange? = nil) -> String {

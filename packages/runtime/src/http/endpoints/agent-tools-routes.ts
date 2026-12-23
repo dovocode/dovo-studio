@@ -1,8 +1,6 @@
 import type { IncomingMessage } from 'node:http'
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
-import { promisify } from 'node:util'
 import { Effect, Schema } from 'effect'
 import {
   agentWidgetsToolInputSchema,
@@ -14,7 +12,7 @@ import {
 import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError } from '../../errors.js'
 import { isUnrestrictedCommandGrant } from '../../auth/agent-operation-policies.js'
-import { executePrStackMerge } from '../../scm/forges/pr-stack-merge.js'
+import { executeRuntimePrStackMerge } from '../../scm/forges/pr-stack-merge.js'
 import { body } from '../support/body.js'
 import { routeProgram, serviceResult } from '../support/effect.js'
 import { runBotMcpTool } from '../../agent-tools/bot-mcp.js'
@@ -70,8 +68,6 @@ import {
   runWatchTool,
   runWorkspaceBundleTool,
 } from '../../agent-tools/agent-primitives.js'
-
-const runExecFile = promisify(execFile)
 
 const AGENT_TOOLS_ROUTE_PATHS = new Set([
   '/api/agent/bot-mcp',
@@ -136,6 +132,7 @@ export function agentToolsRoute(
         runId?: string
         readOnly?: boolean
         sandboxMode?: SandboxMode
+        signal?: AbortSignal
         codeDirectories?: {
           cwd: string
           linked: Array<{
@@ -404,32 +401,12 @@ export function agentToolsRoute(
           )
         }
         return yield* serviceResult(
-          executePrStackMerge({
+          executeRuntimePrStackMerge(s, requestedCwd, {
             members: command.members,
             targetNumber: command.targetNumber,
             defaultBranch: command.defaultBranch,
             method: command.method,
             deleteBranches: command.deleteBranches,
-            executor: {
-              mergePull: async (number, method) => {
-                const detail = await s.pulls.detail(requestedCwd, number)
-                const headSha = detail.pull.headSha ?? ''
-                await s.pulls.act(requestedCwd, {
-                  number,
-                  headSha,
-                  action: 'merge',
-                  method,
-                })
-              },
-              retargetPullBase: async (number, newBaseBranch) => {
-                const ghEnv = await s.pulls.githubEnvironment(requestedCwd).catch(() => ({}))
-                await runExecFile('gh', ['pr', 'edit', String(number), '--base', newBaseBranch], {
-                  cwd: requestedCwd,
-                  timeout: 30_000,
-                  env: { ...process.env, ...ghEnv },
-                }).catch(() => undefined)
-              },
-            },
           }),
         )
       }
@@ -543,6 +520,7 @@ export function agentToolsRoute(
               readOnly: Boolean(run.readOnly),
               sandboxMode: run.sandboxMode,
             }),
+            ...(run.signal ? { signal: run.signal } : {}),
           }),
         )
       }
@@ -658,6 +636,13 @@ export function agentToolsRoute(
             run.taskId,
             yield* serviceResult(body(request, 64 * 1024)),
             Boolean(run.readOnly),
+            {
+              terminalsDisabled: !isUnrestrictedCommandGrant({
+                readOnly: Boolean(run.readOnly),
+                sandboxMode: run.sandboxMode,
+              }),
+              ...(run.signal ? { signal: run.signal } : {}),
+            },
           ),
         )
       }

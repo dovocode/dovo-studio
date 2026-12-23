@@ -146,7 +146,11 @@ function Media({
     ...new Set(
       [url, posterUrl].flatMap((source) => {
         if (!source || !/^https?:/i.test(source)) return []
-        return [new URL(source).host]
+        try {
+          return [new URL(source).host]
+        } catch {
+          return []
+        }
       }),
     ),
   ]

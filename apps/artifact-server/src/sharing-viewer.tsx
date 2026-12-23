@@ -93,7 +93,13 @@ function Artifact({ content }: { content: Extract<SharedContent, { kind: 'artifa
       },
       '*',
     )
-  useEffect(send, [content.feed])
+  useEffect(() => {
+    send()
+    if (!content.feed) return
+    const intervalMs = Math.max(1000, Math.min(30_000, content.feed.seconds * 1000))
+    const timer = window.setInterval(send, intervalMs)
+    return () => window.clearInterval(timer)
+  }, [content.feed])
   return (
     <iframe
       ref={frame}
@@ -263,6 +269,18 @@ function App() {
       clearTimeout(timer)
     }
   }, [attempt])
+  const pendingSubmissionRef = useRef<{ fingerprint: string; id: string } | null>(null)
+  const submissionIdFor = (fingerprint: string) => {
+    if (pendingSubmissionRef.current?.fingerprint === fingerprint) {
+      return pendingSubmissionRef.current.id
+    }
+    const nextId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    pendingSubmissionRef.current = { fingerprint, id: nextId }
+    return nextId
+  }
   const act = async (run: () => Promise<void>) => {
     if (busy) return
     setBusy(true)
@@ -513,6 +531,18 @@ function App() {
                     void act(async () => {
                       if (!keys || !view)
                         throw new Error('Reload this Brief before sending feedback')
+                      const submitted = text.trim()
+                      if (!submitted) return
+                      const submittedName = name.trim()
+                      const submissionId = submissionIdFor(
+                        JSON.stringify([
+                          'brief',
+                          id,
+                          view.packet.revision,
+                          submittedName,
+                          submitted,
+                        ]),
+                      )
                       await request(
                         path + '/suggestions?access=' + encodeURIComponent(access),
                         'POST',
@@ -520,13 +550,15 @@ function App() {
                           {
                             shareId: id,
                             revision: view.packet.revision,
-                            name: name.trim(),
-                            text: text.trim(),
+                            name: submittedName,
+                            text: submitted,
                           },
                           keys.suggestionKey,
+                          submissionId,
                         ),
                       )
-                      setText('')
+                      pendingSubmissionRef.current = null
+                      setText((current) => (current.trim() === submitted ? '' : current))
                       setNotice('Feedback sent to the Brief owner.')
                     })
                   }}
@@ -617,6 +649,18 @@ function App() {
                     void act(async () => {
                       if (!keys || !view)
                         throw new Error('Reload this thread before suggesting a prompt')
+                      const submitted = text.trim()
+                      if (!submitted) return
+                      const submittedName = name.trim()
+                      const submissionId = submissionIdFor(
+                        JSON.stringify([
+                          'thread',
+                          id,
+                          view.packet.revision,
+                          submittedName,
+                          submitted,
+                        ]),
+                      )
                       await request(
                         path + '/suggestions?access=' + encodeURIComponent(access),
                         'POST',
@@ -624,13 +668,15 @@ function App() {
                           {
                             shareId: id,
                             revision: view.packet.revision,
-                            name: name.trim(),
-                            text: text.trim(),
+                            name: submittedName,
+                            text: submitted,
                           },
                           keys.suggestionKey,
+                          submissionId,
                         ),
                       )
-                      setText('')
+                      pendingSubmissionRef.current = null
+                      setText((current) => (current.trim() === submitted ? '' : current))
                       setNotice('Suggestion sent to the owner.')
                     })
                   }}

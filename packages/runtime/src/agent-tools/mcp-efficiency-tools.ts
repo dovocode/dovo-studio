@@ -8,6 +8,7 @@ import {
   buildMobilePreviewUrl,
   buildUnifiedHunksFromTexts,
   codeReviewToolInputSchema,
+  containerSandboxEnabled,
   contextControlToolInputSchema,
   decode,
   devServersToolInputSchema,
@@ -24,6 +25,7 @@ import {
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { resolveContainedPath, resolveToolCheckoutDir } from './code-intel-tools.js'
+import { threadContainerSandbox } from '../sandbox/thread-terminal.js'
 import {
   checkTaskModelFit,
   computeTaskContextBreakdown,
@@ -600,7 +602,7 @@ export function runTerminalQueryTool(s: Services, taskId: string, raw: unknown) 
   const fullText = blockText || readLiveTerminalBuffer(s, taskId, terminalId)
   const cursorKey = `${taskId}:${terminalId}`
   const offset = command.sinceOffset ?? terminalReadCursors.get(cursorKey) ?? 0
-  const safeOffset = Math.min(offset, fullText.length)
+  const safeOffset = offset < 0 || offset > fullText.length ? 0 : offset
   const delta = fullText.slice(safeOffset, safeOffset + 12_000)
   const nextOffset = safeOffset + delta.length
   terminalReadCursors.set(cursorKey, nextOffset)
@@ -658,10 +660,23 @@ export function runContextControlTool(s: Services, taskId: string, raw: unknown,
 
   if (command.action === 'selective_compact') {
     const task = s.store.task(taskId)
+    if (task.status === 'running') {
+      throw new HttpError(409, 'Cannot compact thread history while the thread is running.')
+    }
     const direction = command.direction ?? 'up_to_here'
-    const anchorId =
-      command.anchorMessageId ??
-      task.messages[Math.max(0, task.messages.length - (command.keepRecentMessages ?? 4))]?.id
+    const keepRecent = command.keepRecentMessages ?? 4
+    let anchorId = command.anchorMessageId
+    if (!anchorId) {
+      const defaultIdx =
+        direction === 'up_to_here' ? task.messages.length - keepRecent - 1 : Math.max(0, keepRecent)
+      if (defaultIdx < 0 || defaultIdx >= task.messages.length) {
+        throw new HttpError(
+          400,
+          'Not enough older messages to compact while keeping recent messages.',
+        )
+      }
+      anchorId = task.messages[defaultIdx]?.id
+    }
     if (!anchorId) throw new HttpError(400, 'No messages available to compact.')
     const idx = task.messages.findIndex((m) => m.id === anchorId)
     if (idx < 0) throw new HttpError(404, `Message "${anchorId}" not found in thread.`)
@@ -679,11 +694,11 @@ export function runContextControlTool(s: Services, taskId: string, raw: unknown,
       taskId,
       direction,
       anchorMessageId: anchorId,
-      originalMessages: task.messages,
+      originalMessages: compactedSlice,
       summaryText,
     })
     const summaryMessage = {
-      id: `compact-${snapshot.compactionId}`,
+      id: `compact:${snapshot.compactionId}`,
       role: 'assistant' as const,
       text: summaryText,
       createdAt: new Date().toISOString(),
@@ -704,6 +719,10 @@ export function runContextControlTool(s: Services, taskId: string, raw: unknown,
     if (!command.compactionId) {
       throw new HttpError(400, 'Provide compactionId to restore a compaction snapshot.')
     }
+    const existingTask = s.store.get().tasks.find((item) => item.id === taskId)
+    if (existingTask?.status === 'running') {
+      throw new HttpError(409, 'Cannot restore compacted history while the thread is running.')
+    }
     const restored = s.dailyErgonomics.restoreSelectiveCompactionSnapshot(
       command.compactionId,
       taskId,
@@ -711,14 +730,38 @@ export function runContextControlTool(s: Services, taskId: string, raw: unknown,
     if (!restored) {
       throw new HttpError(404, 'Compaction snapshot not found for this thread.')
     }
-    s.store.updateTaskHistory(taskId, (current) => ({
-      ...current,
-      messages: restored.originalMessages as typeof current.messages,
-    }))
+    const markerIds = new Set([
+      `compact:${restored.compactionId}`,
+      `compact-${restored.compactionId}`,
+    ])
+    const originalMessages = Array.isArray(restored.originalMessages)
+      ? (restored.originalMessages as ReturnType<typeof s.store.task>['messages'])
+      : []
+    let finalCount = originalMessages.length
+    s.store.updateTaskHistory(taskId, (current) => {
+      const pos = current.messages.findIndex((m) => markerIds.has(m.id))
+      if (pos === -1) {
+        finalCount = current.messages.length
+        return current
+      }
+      const existingIds = new Set(current.messages.filter((_, i) => i !== pos).map((m) => m.id))
+      const deduped = originalMessages.filter((m) => !existingIds.has(m.id))
+      const next = [
+        ...current.messages.slice(0, pos),
+        ...deduped,
+        ...current.messages.slice(pos + 1),
+      ]
+      finalCount = next.length
+      return {
+        ...current,
+        messages: next,
+      }
+    })
+    s.competitive?.markSelectiveCompactionRestored(restored.taskId, restored.compactionId)
     return {
       ok: true as const,
       compactionId: command.compactionId,
-      restoredMessages: restored.originalMessages.length,
+      restoredMessages: finalCount,
     }
   }
 
@@ -1768,12 +1811,39 @@ export async function runGuardrailsBenchTool(
 
   // benchmark_worktrees
   if (readOnly) throw new HttpError(403, 'Benchmarking worktrees requires write/command access.')
+  if (
+    s.store.get().tasks.some((task) => task.id === taskId) &&
+    containerSandboxEnabled(threadContainerSandbox(s.store, taskId))
+  ) {
+    throw new HttpError(
+      403,
+      '[CONTAINER_SANDBOX] benchmark_worktrees cannot execute host commands for a container-sandboxed thread.',
+    )
+  }
   if (!command.benchmarkCommand) {
     throw new HttpError(400, 'Provide benchmarkCommand for action="benchmark_worktrees".')
   }
   const ids = command.taskIds?.length ? command.taskIds : [taskId]
   const candidates: Array<{ id: string; label: string; cwd: string; benchmarkCommand: string }> = []
   for (const id of ids) {
+    if (id !== taskId) {
+      const target = s.store.get().tasks.find((task) => task.id === id)
+      const owned =
+        target &&
+        (target.groupedParent?.threadId === taskId || target.spawnParent?.threadId === taskId)
+      if (!owned) {
+        throw new HttpError(
+          403,
+          `[OUTSIDE_SCOPE] benchmark_worktrees may only benchmark this thread or its child threads ("${id}").`,
+        )
+      }
+      if (containerSandboxEnabled(threadContainerSandbox(s.store, id))) {
+        throw new HttpError(
+          403,
+          `[CONTAINER_SANDBOX] Cannot run host benchmark commands against container-sandboxed thread "${id}".`,
+        )
+      }
+    }
     const dir = await s.checkouts.reviewDirectory(id).catch(() => undefined)
     if (!dir) continue
     const t = s.store.taskSummary(id)

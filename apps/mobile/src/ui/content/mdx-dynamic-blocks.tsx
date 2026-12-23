@@ -1,6 +1,6 @@
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as ReactNative from 'react-native'
-import { Platform, Pressable, View, type TextInputProps } from 'react-native'
+import { Alert, Platform, Pressable, View, type TextInputProps } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { MdxUiDynamicNode, MdxUiNode, MdxUiTone } from '@dovo/protocol'
 import { Text } from './text'
@@ -46,10 +46,39 @@ function formatDowntime(seconds: number): string {
 
 function useMobileSignalEmit(signal?: string, event?: string) {
   const runtime = useContext(MobileMdxSignalsContext)
-  return (payload: unknown, overrideEvent?: string) => {
+  const uiText = useInterfaceText()
+  return (payload: unknown, overrideEvent?: string, onSuccess?: () => void) => {
     const ev = overrideEvent ?? event
-    if (!signal || !ev || !runtime?.supported || !runtime.dispatch) return
-    void runtime.dispatch({ key: signal, event: ev, payload }).catch(() => {})
+    if (!signal || !ev || !runtime?.supported || !runtime.dispatch) {
+      onSuccess?.()
+      return
+    }
+    const dispatch = runtime.dispatch
+    void dispatch({ key: signal, event: ev, payload, confirmed: false })
+      .then((res) => {
+        if (res.requiresConfirmation) {
+          Alert.alert(
+            uiText('Confirm action'),
+            res.summary ?? uiText('Run {event} on {signal}?', { event: ev, signal }),
+            [
+              { text: uiText('Cancel'), style: 'cancel' },
+              {
+                text: uiText('Confirm'),
+                onPress: () => {
+                  void dispatch({ key: signal, event: ev, payload, confirmed: true })
+                    .then((confirmedRes) => {
+                      if (confirmedRes.ok) onSuccess?.()
+                    })
+                    .catch(() => {})
+                },
+              },
+            ],
+          )
+          return
+        }
+        if (res.ok) onSuccess?.()
+      })
+      .catch(() => {})
   }
 }
 
@@ -171,17 +200,15 @@ function MobilePoll({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'poll' }
             <Pressable
               key={idx}
               onPress={() => {
-                setSelected((prev) => {
-                  const next = node.multi
-                    ? prev.includes(idx)
-                      ? prev.filter((i) => i !== idx)
-                      : [...prev, idx]
-                    : prev.includes(idx)
-                      ? []
-                      : [idx]
-                  emit({ selected: next.map((i) => node.options[i]?.label) })
-                  return next
-                })
+                const next = node.multi
+                  ? selected.includes(idx)
+                    ? selected.filter((i) => i !== idx)
+                    : [...selected, idx]
+                  : selected.includes(idx)
+                    ? []
+                    : [idx]
+                setSelected(next)
+                emit({ selected: next.map((i) => node.options[i]?.label) })
               }}
               style={{
                 borderRadius: 8,
@@ -286,15 +313,13 @@ function MobileOptionPicker({
             <Pressable
               key={opt}
               onPress={() => {
-                setPicked((prev) => {
-                  const next = node.multi
-                    ? prev.includes(opt)
-                      ? prev.filter((x) => x !== opt)
-                      : [...prev, opt]
-                    : [opt]
-                  emit({ selected: node.multi ? next : next[0] })
-                  return next
-                })
+                const next = node.multi
+                  ? picked.includes(opt)
+                    ? picked.filter((x) => x !== opt)
+                    : [...picked, opt]
+                  : [opt]
+                setPicked(next)
+                emit({ selected: node.multi ? next : next[0] })
               }}
               style={{
                 borderRadius: 8,
@@ -461,13 +486,11 @@ function MobileScopeToggle({
             <Pressable
               key={item}
               onPress={() => {
-                setIncluded((prev) => {
-                  const next = prev.includes(item)
-                    ? prev.filter((x) => x !== item)
-                    : [...prev, item]
-                  emit({ included: next })
-                  return next
-                })
+                const next = included.includes(item)
+                  ? included.filter((x) => x !== item)
+                  : [...included, item]
+                setIncluded(next)
+                emit({ included: next })
               }}
               style={{
                 borderRadius: 999,
@@ -649,7 +672,11 @@ function MobileLatencyBudget({
   node: Extract<MdxUiDynamicNode, { kind: 'latency-budget' }>
 }) {
   const uiText = useInterfaceText()
-  const [msList, setMsList] = useState<number[]>(() => node.stages.map((s) => s.ms))
+  const [msOverrides, setMsOverrides] = useState<Record<number, number>>({})
+  const msList = node.stages.map((s, idx) => {
+    const val = msOverrides[idx] ?? s.ms
+    return Number.isFinite(val) ? val : 0
+  })
   const total = msList.reduce((a, b) => a + b, 0)
   return (
     <CardShell title={node.title ?? uiText('Latency budget')} meta={`${total}/${node.budgetMs}ms`}>
@@ -659,8 +686,18 @@ function MobileLatencyBudget({
             key={idx}
             label={st.name}
             valueText={`${msList[idx]}ms`}
-            onDec={() => setMsList((p) => p.map((v, i) => (i === idx ? Math.max(0, v - 5) : v)))}
-            onInc={() => setMsList((p) => p.map((v, i) => (i === idx ? v + 5 : v)))}
+            onDec={() =>
+              setMsOverrides((p) => ({
+                ...p,
+                [idx]: Math.max(0, (p[idx] ?? st.ms) - 5),
+              }))
+            }
+            onInc={() =>
+              setMsOverrides((p) => ({
+                ...p,
+                [idx]: (p[idx] ?? st.ms) + 5,
+              }))
+            }
           />
         ))}
       </View>
@@ -1164,11 +1201,9 @@ function MobileInteractiveChecklist({
         <Pressable
           key={idx}
           onPress={() => {
-            setChecked((prev) => {
-              const next = prev.map((v, i) => (i === idx ? !v : v))
-              emit({ done: next.filter(Boolean).length, total: next.length })
-              return next
-            })
+            const next = checked.map((v, i) => (i === idx ? !v : v))
+            setChecked(next)
+            emit({ done: next.filter(Boolean).length, total: next.length })
           }}
           style={{
             paddingHorizontal: 12,
@@ -1616,18 +1651,30 @@ function MobileLiveFeed({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'liv
   const { colors } = useTheme()
   const uiText = useInterfaceText()
   const [paused, setPaused] = useState(false)
+  const [frozenEntries, setFrozenEntries] = useState<typeof node.entries | null>(null)
+  const visibleEntries = paused && frozenEntries ? frozenEntries : node.entries
   return (
     <CardShell
       title={node.title ?? uiText('Live feed')}
       meta={paused ? uiText('Paused') : uiText('Live')}
     >
       <View style={{ padding: 10, gap: 6 }}>
-        <Pressable onPress={() => setPaused((p) => !p)}>
+        <Pressable
+          onPress={() => {
+            if (!paused) {
+              setFrozenEntries([...node.entries])
+              setPaused(true)
+            } else {
+              setFrozenEntries(null)
+              setPaused(false)
+            }
+          }}
+        >
           <Text style={{ fontSize: 12, color: colors.accent }}>
             {paused ? uiText('Resume') : uiText('Pause')}
           </Text>
         </Pressable>
-        {node.entries.slice(0, node.maxItems).map((e, idx) => (
+        {visibleEntries.slice(0, node.maxItems).map((e, idx) => (
           <Text key={idx} style={{ fontSize: 12, color: colors.text }}>
             {e.time ? `${e.time} · ` : ''}
             {e.label}
@@ -1641,8 +1688,10 @@ function MobileLiveFeed({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'liv
 
 function MobileApprovalGate({
   node,
+  renderChildren,
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'approval-gate' }>
+  renderChildren: (nodes: readonly MdxUiNode[]) => ReactNode
 }) {
   const { colors } = useTheme()
   const uiText = useInterfaceText()
@@ -1651,14 +1700,15 @@ function MobileApprovalGate({
   return (
     <CardShell title={node.title} meta={decision}>
       <View style={{ padding: 12, gap: 8 }}>
-        {node.summary ? (
+        {node.children && node.children.length > 0 ? (
+          <View style={{ gap: 6 }}>{renderChildren(node.children)}</View>
+        ) : node.summary ? (
           <Text style={{ fontSize: 12, color: colors.muted }}>{node.summary}</Text>
         ) : null}
         <View style={{ flexDirection: 'row', gap: 12 }}>
           <Pressable
             onPress={() => {
-              setDecision('approved')
-              emit({ decision: 'approved' }, node.approveEvent)
+              emit({ decision: 'approved' }, node.approveEvent, () => setDecision('approved'))
             }}
           >
             <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.success }}>
@@ -1667,15 +1717,20 @@ function MobileApprovalGate({
           </Pressable>
           <Pressable
             onPress={() => {
-              setDecision('changes-requested')
-              emit({ decision: 'changes-requested' }, node.rejectEvent)
+              emit({ decision: 'changes-requested' }, node.rejectEvent, () =>
+                setDecision('changes-requested'),
+              )
             }}
           >
             <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.error }}>
               {uiText('Request changes')}
             </Text>
           </Pressable>
-          <Pressable onPress={() => setDecision('on-hold')}>
+          <Pressable
+            onPress={() => {
+              emit({ decision: 'on-hold' }, 'hold', () => setDecision('on-hold'))
+            }}
+          >
             <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.warning }}>
               {uiText('Hold')}
             </Text>
@@ -1849,7 +1904,7 @@ export function MobileMdxDynamicNode({
     case 'live-feed':
       return <MobileLiveFeed node={node} />
     case 'approval-gate':
-      return <MobileApprovalGate node={node} />
+      return <MobileApprovalGate node={node} renderChildren={renderChildren} />
     case 'quick-form':
       return <MobileQuickForm node={node} />
   }

@@ -23,6 +23,7 @@ export interface ThreadBarrierRuntimeHooks {
     prompt: string,
   ) => Promise<{ taskId: string; messageId: string }>
   createThreadAndSend: (input: {
+    barrierId: string
     repositoryId?: string
     title?: string
     prompt: string
@@ -197,7 +198,11 @@ export class ThreadWaitBarrierStore {
     const delayMs = Math.max(0, Math.min(next.release_at - nowMs, MAX_SCHEDULE_TIMEOUT_MS))
     this.scheduleTimer = setTimeout(() => {
       this.scheduleTimer = undefined
-      this.sweepScheduledQueueReleases()
+      try {
+        this.sweepScheduledQueueReleases()
+      } catch (error) {
+        console.error('[thread-barriers] scheduled queue release sweep failed:', error)
+      }
     }, delayMs)
     this.scheduleTimer.unref()
   }
@@ -442,6 +447,7 @@ export class ThreadWaitBarrierStore {
               barrier.action.prompt,
             )
           : await this.hooks.createThreadAndSend({
+              barrierId: barrier.id,
               repositoryId: barrier.action.repositoryId,
               title: barrier.action.title,
               prompt: barrier.action.prompt,

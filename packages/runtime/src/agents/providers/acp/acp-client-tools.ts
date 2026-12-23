@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { quote } from 'shell-quote'
 import type { ClientCapabilities, TerminalExitStatus } from '@agentclientprotocol/sdk/unstable'
 import type { AgentRun } from '../../execution/types.js'
-import { processEnvironment } from '../../../process.js'
+import { processEnvironment, stripRuntimeSecretEnv } from '../../../process.js'
 import { stopAcpChild } from './acp-process.js'
 
 type Terminal = {
@@ -191,12 +191,10 @@ export async function acpClientTools(
           // Paths and approvals yield; admission must share the spawn/map registration turn.
           checkSession(params.sessionId)
           if (terminals.size >= 8) throw new Error('ACP terminal limit reached')
-          const env = {
+          const env = stripRuntimeSecretEnv({
             ...processEnvironment(),
             ...Object.fromEntries((params.env ?? []).map(({ name, value }) => [name, value])),
-          }
-          delete env.DOVO_OWNER_TOKEN
-          delete env.ELECTRON_RUN_AS_NODE
+          })
           // A sandboxed thread runs the agent's terminal commands in its container.
           const child = spawnHarness(run.sandbox, params.command, params.args ?? [], {
             windowsHide: true,

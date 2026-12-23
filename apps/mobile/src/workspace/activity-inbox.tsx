@@ -71,13 +71,20 @@ export function MobileActivityInbox({
 }) {
   const uiText = useInterfaceText()
   const { colors, styles, highContrast } = useTheme()
-  const { connected, snapshot, call } = useRuntime()
+  const { connected, snapshot, call, profile } = useRuntime()
   const [filter, setFilter] = useState<InboxFilter>('all')
   const { inboxReadKeys: readKeys, inboxDismissedKeys: dismissedKeys } = useMobilePreferences()
   const lastSyncSig = useRef('')
+  const pendingUnreadKeys = useRef<Set<string>>(new Set())
+  const pendingRestoredDismissed = useRef<Set<string>>(new Set())
+  const pendingReplaceDismissed = useRef(false)
   useEffect(() => {
     if (!connected || !snapshot?.inboxStateSyncSupported) return
-    const sig = `${readKeys.length}:${dismissedKeys.length}:${readKeys[readKeys.length - 1] ?? ''}:${dismissedKeys[dismissedKeys.length - 1] ?? ''}`
+    const runtimeKey = profile?.id ?? ''
+    const unreadList = [...pendingUnreadKeys.current]
+    const restoredList = [...pendingRestoredDismissed.current]
+    const replaceDismissed = pendingReplaceDismissed.current
+    const sig = `${runtimeKey}|${readKeys.length}:${dismissedKeys.length}:${readKeys[readKeys.length - 1] ?? ''}:${dismissedKeys[dismissedKeys.length - 1] ?? ''}:${unreadList.length}:${restoredList.length}:${replaceDismissed ? 1 : 0}`
     if (sig === lastSyncSig.current) return
     lastSyncSig.current = sig
     let active = true
@@ -87,22 +94,34 @@ export function MobileActivityInbox({
         readKeys: readKeys.slice(-2000),
         dismissedKeys: dismissedKeys.slice(-2000),
         updatedAt: new Date().toISOString(),
+        ...(unreadList.length ? { unreadKeys: unreadList.slice(-2000) } : {}),
+        ...(restoredList.length ? { restoredDismissedKeys: restoredList.slice(-2000) } : {}),
+        ...(replaceDismissed ? { replaceDismissed: true } : {}),
       },
       inboxStateSyncSchema,
     )
       .then((remote) => {
         if (!active) return
+        const currentPrefs = readMobilePreferences()
         const merged = mergeInboxState(
           {
-            readKeys: readMobilePreferences().inboxReadKeys,
-            dismissedKeys: readMobilePreferences().inboxDismissedKeys,
+            readKeys: currentPrefs.inboxReadKeys,
+            dismissedKeys: currentPrefs.inboxDismissedKeys,
             updatedAt: new Date().toISOString(),
+            unreadKeys: unreadList,
+            restoredDismissedKeys: restoredList,
+            replaceDismissed,
           },
           remote,
         )
+        pendingUnreadKeys.current.clear()
+        pendingRestoredDismissed.current.clear()
+        pendingReplaceDismissed.current = false
         if (
-          merged.readKeys.length !== readMobilePreferences().inboxReadKeys.length ||
-          merged.dismissedKeys.length !== readMobilePreferences().inboxDismissedKeys.length
+          merged.readKeys.length !== currentPrefs.inboxReadKeys.length ||
+          merged.dismissedKeys.length !== currentPrefs.inboxDismissedKeys.length ||
+          merged.readKeys.some((k, i) => k !== currentPrefs.inboxReadKeys[i]) ||
+          merged.dismissedKeys.some((k, i) => k !== currentPrefs.inboxDismissedKeys[i])
         ) {
           updateMobilePreferences({
             inboxReadKeys: merged.readKeys,
@@ -114,7 +133,7 @@ export function MobileActivityInbox({
     return () => {
       active = false
     }
-  }, [connected, snapshot?.inboxStateSyncSupported, call, readKeys, dismissedKeys])
+  }, [connected, snapshot?.inboxStateSyncSupported, call, profile?.id, readKeys, dismissedKeys])
   const setReadKeys = (next: (prev: string[]) => string[]) =>
     updateMobilePreferences({
       inboxReadKeys: next(readMobilePreferences().inboxReadKeys).slice(-2000),
@@ -123,6 +142,21 @@ export function MobileActivityInbox({
     updateMobilePreferences({
       inboxDismissedKeys: next(readMobilePreferences().inboxDismissedKeys).slice(-2000),
     })
+  const markKeysRead = (keys: readonly string[]) => {
+    for (const key of keys) pendingUnreadKeys.current.delete(key)
+    setReadKeys((prev) => Array.from(new Set([...prev, ...keys])))
+  }
+  const markKeysUnread = (keys: readonly string[]) => {
+    const removeSet = new Set(keys)
+    for (const key of keys) pendingUnreadKeys.current.add(key)
+    setReadKeys((prev) => prev.filter((k) => !removeSet.has(k)))
+  }
+  const restoreDismissed = () => {
+    const previous = readMobilePreferences().inboxDismissedKeys
+    for (const key of previous) pendingRestoredDismissed.current.add(key)
+    pendingReplaceDismissed.current = true
+    setDismissedKeys(() => [])
+  }
 
   const [selectedKeys, setSelectedKeys] = useState<string[]>([])
   const [notice, setNotice] = useState('')
@@ -155,8 +189,9 @@ export function MobileActivityInbox({
   const runBulk = async (action: AttentionBulkAction) => {
     const plan = planAttentionBulkAction(visibleEntries, selectedKeys, action)
     if (action === 'mark-read') {
-      setReadKeys((prev) => Array.from(new Set([...prev, ...plan.appliedKeys])))
+      markKeysRead(plan.appliedKeys)
     } else if (action === 'dismiss') {
+      for (const key of plan.appliedKeys) pendingRestoredDismissed.current.delete(key)
       setDismissedKeys((prev) => Array.from(new Set([...prev, ...plan.appliedKeys])))
     } else if (action === 'settle' && onSettleTask) {
       for (const key of plan.appliedKeys) {
@@ -255,11 +290,7 @@ export function MobileActivityInbox({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={uiText('Mark read')}
-              onPress={() =>
-                setReadKeys((prev) =>
-                  Array.from(new Set([...prev, ...unreadVisible.map((entry) => entry.key)])),
-                )
-              }
+              onPress={() => markKeysRead(unreadVisible.map((entry) => entry.key))}
               style={({ pressed }) => ({
                 minHeight: 32,
                 paddingHorizontal: 8,
@@ -291,6 +322,15 @@ export function MobileActivityInbox({
           }}
         >
           <Action label={uiText('Mark read')} onPress={() => void runBulk('mark-read')} />
+          <Action
+            secondary
+            label={uiText('Mark unread')}
+            onPress={() => {
+              markKeysUnread(selectedKeys)
+              setSelectedKeys([])
+              setNotice('')
+            }}
+          />
           <Action secondary label={uiText('Dismiss')} onPress={() => void runBulk('dismiss')} />
           {!!onSettleTask && (
             <Action secondary label={uiText('Settle')} onPress={() => void runBulk('settle')} />
@@ -300,11 +340,7 @@ export function MobileActivityInbox({
       )}
 
       {dismissedKeys.length > 0 && (
-        <Action
-          secondary
-          label={uiText('Restore dismissed items')}
-          onPress={() => setDismissedKeys(() => [])}
-        />
+        <Action secondary label={uiText('Restore dismissed items')} onPress={restoreDismissed} />
       )}
       {!!notice && (
         <Text style={[styles.muted, { paddingHorizontal: 6, fontSize: 12 }]}>{notice}</Text>
@@ -362,7 +398,7 @@ export function MobileActivityInbox({
                     )
                     return
                   }
-                  setReadKeys((prev) => (prev.includes(item.key) ? prev : [...prev, item.key]))
+                  markKeysRead([item.key])
                   onOpenEntry(item)
                 }}
                 style={({ pressed }) => ({

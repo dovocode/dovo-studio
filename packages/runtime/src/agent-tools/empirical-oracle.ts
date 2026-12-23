@@ -1,12 +1,13 @@
 import { execFile } from 'node:child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { decode, maxValue, minValue, mutableArray, mutableStruct } from '@dovo/protocol'
 import { Schema } from 'effect'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
+import { processEnvironment } from '../process.js'
 
 const runExec = promisify(execFile)
 
@@ -54,6 +55,7 @@ export async function runEmpiricalExperimentInRepo(input: {
   let added = false
   let cleanedUp = false
   const started = Date.now()
+  let result: Omit<EmpiricalExperimentResult, 'cleanedUp'> | undefined
   try {
     await runExec('git', ['worktree', 'add', '--detach', worktreeDir, 'HEAD'], {
       cwd: input.repoCwd,
@@ -61,19 +63,24 @@ export async function runEmpiricalExperimentInRepo(input: {
     })
     added = true
 
+    const resolvedWorktreeDir = resolve(worktreeDir)
     for (const edit of input.edits) {
       if (edit.relativePath.includes('..') || edit.relativePath.startsWith('/')) {
         throw new HttpError(400, `Invalid relativePath: ${edit.relativePath}`)
       }
       const filePath = resolve(worktreeDir, edit.relativePath)
-      if (!filePath.startsWith(resolve(worktreeDir))) {
+      if (!filePath.startsWith(`${resolvedWorktreeDir}${sep}`)) {
         throw new HttpError(400, `Path escapes worktree: ${edit.relativePath}`)
       }
       const before = await readFile(filePath, 'utf8')
       if (!before.includes(edit.target)) {
         throw new HttpError(400, `Target text not found in ${edit.relativePath}`)
       }
-      await writeFile(filePath, before.replace(edit.target, edit.replacement), 'utf8')
+      await writeFile(
+        filePath,
+        before.replace(edit.target, () => edit.replacement),
+        'utf8',
+      )
     }
 
     let exitCode = 0
@@ -82,6 +89,7 @@ export async function runEmpiricalExperimentInRepo(input: {
     try {
       const res = await runExec('bash', ['-lc', input.command], {
         cwd: worktreeDir,
+        env: processEnvironment(),
         timeout: input.timeoutMs ?? 20000,
         maxBuffer: 512 * 1024,
       })
@@ -95,14 +103,13 @@ export async function runEmpiricalExperimentInRepo(input: {
     }
 
     const durationMs = Date.now() - started
-    return {
+    result = {
       hypothesis: input.hypothesis,
       passed: exitCode === 0,
       exitCode,
       durationMs,
       stdoutTail: stdout.slice(-2000),
       stderrTail: stderr.slice(-2000),
-      cleanedUp: true,
     }
   } finally {
     if (added) {
@@ -121,7 +128,10 @@ export async function runEmpiricalExperimentInRepo(input: {
     } catch {
       cleanedUp = false
     }
-    cleanedUp
+  }
+  return {
+    ...result,
+    cleanedUp,
   }
 }
 

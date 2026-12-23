@@ -4177,7 +4177,9 @@ export function registerBrowser(
         contents.beginFrameSubscription(false, (image) => {
           if (
             !source.stopFrames ||
+            contents.isDestroyed() ||
             window.isDestroyed() ||
+            studioContents(window).isDestroyed() ||
             window.isMinimized() ||
             !window.isVisible()
           )

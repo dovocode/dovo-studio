@@ -83,6 +83,8 @@ export const approvalSchema = mutableStruct({
   ),
   /** Null means unsupported; omitted by older runtimes that only remember command rules. */
   rememberRule: Schema.optional(Schema.NullOr(Schema.Literals(['command', 'web']))),
+  /** True only when the runtime caller actually applies edited approval arguments. */
+  editable: Schema.optional(Schema.Boolean),
   createdAt: Schema.String,
   /** Authoritative expiration timestamp emitted by runtimes that publish approval deadlines. */
   expiresAt: Schema.optional(Schema.String),

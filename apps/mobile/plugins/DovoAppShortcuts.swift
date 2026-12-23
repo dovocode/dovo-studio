@@ -54,12 +54,15 @@ private enum DovoShortcutURLRouter {
     return launcherURL(components)
   }
 
-  static func threadURL(threadId: String, message: String? = nil) -> URL? {
+  static func threadURL(threadId: String, runtimeId: String? = nil, message: String? = nil) -> URL? {
     guard let cleanedId = clamped(threadId, limit: 200) else { return nil }
     var components = URLComponents()
     components.scheme = "dovo"
     components.host = "thread"
     var items: [URLQueryItem] = [URLQueryItem(name: "id", value: cleanedId)]
+    if let cleanedRuntimeId = clamped(runtimeId, limit: 200) {
+      items.append(URLQueryItem(name: "runtimeId", value: cleanedRuntimeId))
+    }
     if let cleanedMessage = clamped(message, limit: maxQuickAiTextLength) {
       items.append(URLQueryItem(name: "draft", value: cleanedMessage))
     }
@@ -301,7 +304,7 @@ enum DovoSpotlightIndexer {
       attrs.contentDescription = thread.subtitle
       attrs.keywords = ["Dovo", "Thread", thread.title, thread.subtitle]
       return CSSearchableItem(
-        uniqueIdentifier: "dovo-thread:\(thread.id)",
+        uniqueIdentifier: "dovo-thread:\(thread.runtimeId):\(thread.id)",
         domainIdentifier: domainIdentifier,
         attributeSet: attrs
       )
@@ -380,6 +383,7 @@ private enum DovoShortcutThreadCache {
     return (parsed.recentThreads ?? []).map {
       DovoThreadEntity(
         id: $0.id,
+        runtimeId: $0.runtimeId,
         title: $0.title,
         subtitle: "\($0.projectName) · \($0.machineName)"
       )
@@ -393,6 +397,7 @@ struct DovoThreadEntity: AppEntity, Identifiable {
   static var defaultQuery = DovoThreadQuery()
 
   let id: String
+  let runtimeId: String
   let title: String
   let subtitle: String
 
@@ -442,7 +447,11 @@ struct OpenRecentThreadIntent: AppIntent {
 
   @MainActor
   func perform() async throws -> some IntentResult {
-    if let url = DovoShortcutURLRouter.threadURL(threadId: thread.id, message: message) {
+    if let url = DovoShortcutURLRouter.threadURL(
+      threadId: thread.id,
+      runtimeId: thread.runtimeId,
+      message: message
+    ) {
       DovoShortcutURLRouter.open(url)
     }
     return .result()
@@ -515,6 +524,7 @@ struct DovoLiveActivityActionIntent: LiveActivityIntent {
       let file = dir.appendingPathComponent("pending-live-action.json")
       let record: [String: Any] = [
         "runtimeId": runtimeId,
+        "taskId": normalized == "stop" ? targetId : "",
         "targetId": targetId,
         "action": normalized,
         "createdAt": ISO8601DateFormatter().string(from: Date()),

@@ -9,7 +9,8 @@ import {
 import { Redirect, router, useLocalSearchParams } from 'expo-router'
 import { useEffect, useState } from 'react'
 import { randomUUID } from 'expo-crypto'
-import { ActivityIndicator, Keyboard, ScrollView, View } from 'react-native'
+import { ActivityIndicator, ScrollView, View } from 'react-native'
+import { dismissComposerKeyboard } from '../composer/native-composer-input'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { RuntimeScope } from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
@@ -29,7 +30,7 @@ import { ReplicatedThread } from './replicated-thread'
 import { LinkedThreadPreview } from './linked-thread-preview'
 
 function backToTasks() {
-  Keyboard.dismiss()
+  dismissComposerKeyboard()
   if (router.canGoBack()) router.back()
   else router.replace('/')
 }
@@ -45,6 +46,8 @@ type ThreadRouteParams = {
   nativeAgentKey?: string
   questionId?: string
   draft?: string
+  initialProject?: string
+  initialDraft?: string
 }
 
 export function TaskRouteScreen() {
@@ -199,10 +202,20 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
       <StartupThread
         taskId={params.taskId}
         runtimeId={params.runtimeId}
+        initialProject={params.initialProject}
+        initialDraft={params.initialDraft}
         onBrowse={backToTasks}
         onNewThread={() => router.push('/new', { withAnchor: true })}
         onDraft={(runtimeId, taskId) => router.setParams({ runtimeId, taskId, draft: 'true' })}
-        onCommit={(runtimeId, taskId) => router.setParams({ runtimeId, taskId, draft: undefined })}
+        onCommit={(runtimeId, taskId) =>
+          router.setParams({
+            runtimeId,
+            taskId,
+            draft: undefined,
+            initialProject: undefined,
+            initialDraft: undefined,
+          })
+        }
       />
     )
   const parent =
@@ -372,10 +385,22 @@ export function NewTaskScreen() {
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
+  const { project, draft } = useLocalSearchParams<{ project?: string; draft?: string }>()
 
   const [id] = useState(randomUUID)
   const { ready, ownerProfileId } = useSelectedRuntime(runtimeProvider, (runtime) => {
+    const matchingProject = project
+      ? runtime.overviews.find((entry) =>
+          entry.snapshot?.workspace.repositories.some(
+            (repo) =>
+              repo.id === project ||
+              repo.name.toLowerCase() === project.toLowerCase() ||
+              repo.path === project,
+          ),
+        )
+      : undefined
     const found =
+      matchingProject ??
       runtime.overviews.find((entry) => entry.snapshot && entry.profile.id === runtime.activeId) ??
       runtime.overviews.find((entry) => entry.connected && entry.snapshot) ??
       runtime.overviews.find((entry) => entry.snapshot)
@@ -408,5 +433,17 @@ export function NewTaskScreen() {
       </View>
     )
   const href = taskHref(ownerProfileId, id)
-  return <Redirect href={{ ...href, params: { ...href.params, draft: 'true' } }} />
+  return (
+    <Redirect
+      href={{
+        ...href,
+        params: {
+          ...href.params,
+          draft: 'true',
+          ...(typeof project === 'string' && project ? { initialProject: project } : {}),
+          ...(typeof draft === 'string' && draft ? { initialDraft: draft } : {}),
+        },
+      }}
+    />
+  )
 }

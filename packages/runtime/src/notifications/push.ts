@@ -177,10 +177,15 @@ export async function managedNotification(
       signal: AbortSignal.timeout(10_000),
     },
   )
-  if (response.status === 401 || response.status === 410)
-    return { delivered: false, invalidToken: true }
+  if (response.status === 410) return { delivered: false, invalidToken: true }
+  if (response.status === 401)
+    return { delivered: false, invalidToken: false, grantExpired: true as const }
   if (!response.ok) throw new Error('Managed notification delivery failed')
-  return decode(relayResultSchema, await response.json())
+  return decode(relayResultSchema, await response.json()) as {
+    delivered: boolean
+    invalidToken: boolean
+    grantExpired?: true
+  }
 }
 const clipText = (text: string, limit: number) =>
   text.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, '')
@@ -701,7 +706,7 @@ export class PushNotifications {
     if (!registrations.length) return 0
     const now = Date.now()
     const insertOutbox = this.db.prepare(
-      'INSERT OR IGNORE INTO push_outbox (id,device_id,value,expires) VALUES (?,?,?,?)',
+      'INSERT OR IGNORE INTO push_outbox (id,device_id,value,expires,attempt,next) VALUES (?,?,?,?,0,0)',
     )
     let queued = 0
     for (const registration of registrations) {
@@ -727,8 +732,13 @@ export class PushNotifications {
           project: input.project === undefined ? undefined : clipText(input.project, 200),
         },
       }
-      insertOutbox.run(id, registration.deviceId, JSON.stringify(message), now + 900_000)
-      queued += 1
+      const res = insertOutbox.run(
+        id,
+        registration.deviceId,
+        JSON.stringify(message),
+        now + 900_000,
+      )
+      if (res.changes > 0) queued += 1
     }
     if (queued > 0) void this.flush()
     return queued
@@ -872,9 +882,40 @@ export class PushNotifications {
             : await this.managedSend(value, registration.managedToken)
           : await this.relay.send?.(value)
         if (!result) throw new Error('Notification relay is not configured')
-        if (result.invalidToken) {
-          if (!this.removeInvalidRegistration(entry.deviceId, registration))
-            this.db.prepare('DELETE FROM push_outbox WHERE id=?').run(entry.id)
+        if ('grantExpired' in result && result.grantExpired) {
+          const current = this.registration(entry.deviceId)
+          if (
+            current &&
+            current.token === registration.token &&
+            current.platform === registration.platform &&
+            current.environment === registration.environment &&
+            current.managedToken !== registration.managedToken
+          ) {
+            this.db.prepare('UPDATE push_outbox SET next=? WHERE id=?').run(Date.now(), entry.id)
+            return 'failed' as const
+          }
+          if (entry.attempt >= 3) {
+            if (!this.removeInvalidRegistration(entry.deviceId, registration))
+              this.db.prepare('DELETE FROM push_outbox WHERE id=?').run(entry.id)
+          } else {
+            throw new Error('Managed push grant expired or rotated; waiting for renewal')
+          }
+        } else if (result.invalidToken) {
+          if (!this.removeInvalidRegistration(entry.deviceId, registration)) {
+            const current = this.registration(entry.deviceId)
+            const renewedManagedGrant =
+              Boolean(registration.managedToken) &&
+              current &&
+              current.token === registration.token &&
+              current.platform === registration.platform &&
+              current.environment === registration.environment &&
+              current.managedToken !== registration.managedToken
+            if (renewedManagedGrant) {
+              this.db.prepare('UPDATE push_outbox SET next=? WHERE id=?').run(Date.now(), entry.id)
+            } else {
+              this.db.prepare('DELETE FROM push_outbox WHERE id=?').run(entry.id)
+            }
+          }
         } else if (result.delivered)
           this.db.prepare('DELETE FROM push_outbox WHERE id=?').run(entry.id)
         else throw new Error('Notification was not delivered')

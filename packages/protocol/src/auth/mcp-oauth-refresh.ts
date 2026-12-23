@@ -4,6 +4,8 @@ import { isoDateTime, mutableStruct } from '../shared/schema.js'
 export const DEFAULT_MCP_OAUTH_REFRESH_LEAD_MS = 5 * 60_000
 export const MIN_MCP_OAUTH_REFRESH_DELAY_MS = 5_000
 export const MAX_MCP_OAUTH_REFRESH_BACKOFF_MS = 15 * 60_000
+/** Cap individual setTimeout waits safely below Node's 32-bit signed int limit (~24.8 days). */
+export const MAX_MCP_OAUTH_TIMER_DELAY_MS = 24 * 60 * 60_000
 
 export const mcpOAuthRefreshStatusSchema = mutableStruct({
   scheduledAt: Schema.optional(isoDateTime(Schema.String)),

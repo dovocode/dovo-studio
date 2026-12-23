@@ -179,7 +179,7 @@ import { homedir } from 'node:os';
 const [entry, directory] = process.argv.slice(1);
 mkdirSync(directory, { recursive: true, mode: 0o700 });
 const environment = { ...process.env };
-for (const key of ['DOVO_OWNER_TOKEN', 'ELECTRON_RUN_AS_NODE', 'DOVO_RUNTIME_ENV_FILE', 'DOVO_DATABASE_PATH', 'DOVO_SETTINGS_PATH']) delete environment[key];
+for (const key of ['DOVO_OWNER_TOKEN', 'DOVO_CUA_HOST_TOKEN', 'DOVO_CUA_HOST_URL', 'DOVO_CUA_HOST_FILE', 'DOVO_NOTIFICATION_RELAY_TOKEN', 'DOVO_DEVICE_TOKEN', 'ELECTRON_RUN_AS_NODE', 'DOVO_RUNTIME_ENV_FILE', 'DOVO_DATABASE_PATH', 'DOVO_SETTINGS_PATH']) delete environment[key];
 // --exec bypasses login-shell PATH setup. Retain existing CLI precedence, then
 // expose user-installed Linux tools (including acli/Claude) and bundled Node.
 environment.PATH = [...(environment.PATH ? [environment.PATH] : []), join(homedir(), '.local', 'bin'), dirname(process.execPath)].join(':');

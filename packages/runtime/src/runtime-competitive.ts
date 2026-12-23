@@ -273,6 +273,7 @@ export class CompetitiveRuntimeStore {
   }
 
   createSelectiveCompaction(input: {
+    id?: string
     taskId: string
     messageIds: readonly string[]
     anchorMessageId: string
@@ -283,7 +284,7 @@ export class CompetitiveRuntimeStore {
     const plan = planSelectiveCompaction(input.messageIds, input.anchorMessageId, input.direction)
     if (!plan) throw new HttpError(404, 'Anchor message not found in thread.')
     const record: SelectiveCompactionRecord = {
-      id: randomUUID(),
+      id: input.id ?? randomUUID(),
       taskId: input.taskId,
       anchorMessageId: input.anchorMessageId,
       direction: input.direction,
@@ -306,6 +307,14 @@ export class CompetitiveRuntimeStore {
     const next = list.map((r, i) => (i === idx ? updated : r))
     this.writeKv(`selcompact:${taskId}`, next)
     return updated
+  }
+
+  markSelectiveCompactionRestored(taskId: string, compactionId: string): void {
+    const list = this.listSelectiveCompactions(taskId)
+    const idx = list.findIndex((r) => r.id === compactionId)
+    if (idx < 0 || list[idx]?.restored) return
+    const next = list.map((r, i) => (i === idx ? { ...r, restored: true } : r))
+    this.writeKv(`selcompact:${taskId}`, next)
   }
 
   // ---- #26 HTML artifact annotations ----

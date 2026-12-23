@@ -67,9 +67,6 @@ export function registerTaskLauncher(
   let pending = false
   let quitting = false
   let registry: RuntimeRegistry = { version: 1, activeId: null, profiles: [] }
-  app.on('before-quit', () => {
-    quitting = true
-  })
   const authorizeMain = (event: Electron.IpcMainInvokeEvent) => {
     requireTrustedRenderer(event, rendererPath)
     if (new URL(event.sender.getURL()).hash)
@@ -214,7 +211,7 @@ export function registerTaskLauncher(
           !quitting &&
           blurPolicy === 'dismiss' &&
           popup &&
-          !popup.isDestroyed() &&
+          !popup.isDestroyed?.() &&
           popup.isVisible()
         ) {
           popup.hide()
@@ -223,7 +220,12 @@ export function registerTaskLauncher(
       popup.on('close', (event) => {
         if (quitting) return
         event.preventDefault()
-        popup?.hide()
+        if (popup && !popup.isDestroyed?.()) popup.hide()
+      })
+      popup.on('closed', () => {
+        popup = undefined
+        ready = false
+        pending = false
       })
       if (process.env.VITE_DEV_SERVER_URL) {
         const url = new URL(process.env.VITE_DEV_SERVER_URL)
@@ -233,7 +235,7 @@ export function registerTaskLauncher(
     }
     applyWindowPreset(initialPreset, wasActivePopup)
     const display = () => {
-      if (current !== ticket || !popup || popup.isDestroyed()) return
+      if (current !== ticket || !popup || popup.isDestroyed?.()) return
       popup.show()
       popup.focus()
       if (ready) popup.webContents.send('task-launcher:open')
@@ -594,7 +596,8 @@ export function registerTaskLauncher(
     dispose: () => {
       if (shortcut) globalShortcut.unregister(shortcut)
       palette.dispose()
-      popup?.destroy()
+      if (popup && !popup.isDestroyed()) popup.destroy()
+      popup = undefined
     },
   }
 }

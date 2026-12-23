@@ -71,6 +71,19 @@ function claudeToolDisposition(run: AgentRun, name: string) {
       'mcp__dovo_task__a2ui',
       'mcp__dovo_task__todos',
       'mcp__dovo_task__skill_read',
+      'mcp__dovo_task__code_intel',
+      'mcp__dovo_task__git_context',
+      'mcp__dovo_task__terminal_query',
+      'mcp__dovo_task__usage_telemetry',
+      'mcp__dovo_task__workspace_intel',
+      'mcp__dovo_task__doc_extract',
+      'mcp__dovo_task__semantic_search',
+      'mcp__dovo_task__artifact_list',
+      'mcp__dovo_task__artifact_read',
+      'mcp__dovo_task__subagent_list',
+      'mcp__dovo_task__subagent_read',
+      'mcp__dovo_task__dovo_help',
+      'mcp__dovo_task__conversation_read',
     ].includes(name) &&
       run.taskId &&
       run.agent.resources?.mcpServers.some(

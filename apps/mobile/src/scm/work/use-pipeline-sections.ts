@@ -270,7 +270,7 @@ function useSection(input: Input, section: Section) {
         } else {
           const wanted = section === 'jobs' ? depth.current : 1
           let pages = 1
-          await publish(value, pages)
+          if (!existing) await publish(value, pages)
           while (
             !stopped &&
             value.next &&
@@ -292,8 +292,10 @@ function useSection(input: Input, section: Section) {
               refreshError: value.refreshError ?? next.refreshError,
             }
             swrPending = !!value.stale && !value.refreshError
-            await publish(value, ++pages)
+            pages++
+            if (!existing) await publish(value, pages)
           }
+          if (existing) await publish(value, pages)
         }
       } catch (error) {
         swrPending = false

@@ -125,6 +125,8 @@ export function InlineArtifact({
               <View style={{ flex: 1, display: source ? 'none' : 'flex' }}>
                 <ArtifactWebView
                   content={artifact.content}
+                  format={artifact.format}
+                  taskId={artifact.taskId}
                   onError={() => setError(uiText('Could not load artifact preview'))}
                 />
               </View>

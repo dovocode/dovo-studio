@@ -7,9 +7,7 @@ import {
   CheckCircle2,
   ChevronRight,
   Circle,
-  Code2,
   Copy,
-  Eye,
   FileCode2,
   Folder as FolderIcon,
   FolderOpen,
@@ -67,6 +65,25 @@ export interface MdxSignalsRuntime {
 
 const MdxUiOpenFileContext = createContext<((path: string) => void) | undefined>(undefined)
 export const MdxSignalsContext = createContext<MdxSignalsRuntime | undefined>(undefined)
+
+const HAS_INLINE_MARKDOWN_RE = /[*_`~[\]]|<https?:\/\/|mailto:/i
+
+function MdxInlineMarkdown({
+  text,
+  renderMarkdown,
+}: {
+  text: string
+  renderMarkdown?: (text: string) => ReactNode
+}) {
+  if (!renderMarkdown || !HAS_INLINE_MARKDOWN_RE.test(text)) {
+    return <>{text}</>
+  }
+  return (
+    <span className="inline [&_.studio-markdown]:inline [&_.studio-markdown]:space-y-0 [&_.studio-markdown_p]:m-0 [&_.studio-markdown_p]:inline">
+      {renderMarkdown(text)}
+    </span>
+  )
+}
 
 const toneTextClass: Record<MdxUiTone, string> = {
   neutral: 'text-ink-primary',
@@ -1075,11 +1092,15 @@ function MdxNodeView({
           {node.items.map((item, idx) => (
             <div
               key={`${item.label}-${idx}`}
-              className="flex items-baseline justify-between gap-4 px-3.5 py-2 text-xs"
+              className="flex flex-wrap items-center justify-between gap-4 px-3.5 py-2 text-xs"
             >
               <dt className="text-ink-secondary">{item.label}</dt>
-              <dd className="m-0 text-right font-semibold tabular-nums text-ink-primary">
-                {item.value}
+              <dd className="m-0 flex flex-wrap items-center justify-end gap-1.5 text-right font-semibold tabular-nums text-ink-primary">
+                {item.children && item.children.length > 0 ? (
+                  <MdxChildren nodes={item.children} renderMarkdown={renderMarkdown} />
+                ) : (
+                  <MdxInlineMarkdown text={item.value} renderMarkdown={renderMarkdown} />
+                )}
               </dd>
             </div>
           ))}
@@ -1395,7 +1416,7 @@ function MdxNodeView({
                         key={cIdx}
                         className="px-3.5 py-2 text-ink-primary first:font-medium tabular-nums"
                       >
-                        {cell}
+                        <MdxInlineMarkdown text={cell} renderMarkdown={renderMarkdown} />
                       </td>
                     ))}
                   </tr>
@@ -1453,10 +1474,18 @@ function MdxNodeView({
                         : 'text-ink-primary',
                     )}
                   >
-                    {item.label}
+                    <MdxInlineMarkdown text={item.label} renderMarkdown={renderMarkdown} />
                   </div>
-                  {item.note && (
-                    <div className="mt-0.5 text-[11.5px] text-ink-secondary">{item.note}</div>
+                  {item.children && item.children.length > 0 ? (
+                    <div className="mt-1 space-y-1.5 text-[11.5px] text-ink-secondary">
+                      <MdxChildren nodes={item.children} renderMarkdown={renderMarkdown} />
+                    </div>
+                  ) : (
+                    item.note && (
+                      <div className="mt-0.5 text-[11.5px] text-ink-secondary">
+                        <MdxInlineMarkdown text={item.note} renderMarkdown={renderMarkdown} />
+                      </div>
+                    )
                   )}
                 </div>
               </li>
@@ -1840,15 +1869,24 @@ function MdxNodeView({
                 <span>Pros ({node.pros.length})</span>
               </div>
               <ul className="m-0 space-y-1.5 pl-0 list-none text-xs leading-relaxed text-ink-primary">
-                {node.pros.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <CheckCircle2
-                      className="mt-0.5 size-3.5 shrink-0 text-status-success"
-                      aria-hidden="true"
-                    />
-                    <span>{item}</span>
-                  </li>
-                ))}
+                {node.pros.map((item, idx) => {
+                  const richNodes = node.proNodes?.[idx]
+                  return (
+                    <li key={idx} className="flex items-start gap-2">
+                      <CheckCircle2
+                        className="mt-0.5 size-3.5 shrink-0 text-status-success"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        {richNodes && richNodes.length > 0 ? (
+                          <MdxChildren nodes={richNodes} renderMarkdown={renderMarkdown} />
+                        ) : (
+                          <MdxInlineMarkdown text={item} renderMarkdown={renderMarkdown} />
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
             <div className="space-y-2 p-3.5">
@@ -1857,15 +1895,24 @@ function MdxNodeView({
                 <span>Cons ({node.cons.length})</span>
               </div>
               <ul className="m-0 space-y-1.5 pl-0 list-none text-xs leading-relaxed text-ink-primary">
-                {node.cons.map((item, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <XCircle
-                      className="mt-0.5 size-3.5 shrink-0 text-status-danger"
-                      aria-hidden="true"
-                    />
-                    <span>{item}</span>
-                  </li>
-                ))}
+                {node.cons.map((item, idx) => {
+                  const richNodes = node.conNodes?.[idx]
+                  return (
+                    <li key={idx} className="flex items-start gap-2">
+                      <XCircle
+                        className="mt-0.5 size-3.5 shrink-0 text-status-danger"
+                        aria-hidden="true"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        {richNodes && richNodes.length > 0 ? (
+                          <MdxChildren nodes={richNodes} renderMarkdown={renderMarkdown} />
+                        ) : (
+                          <MdxInlineMarkdown text={item} renderMarkdown={renderMarkdown} />
+                        )}
+                      </div>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           </div>
@@ -2087,14 +2134,18 @@ function MdxNodeView({
                 >
                   {entry.type}
                 </span>
-                <span className="min-w-0 flex-1 leading-relaxed text-ink-primary">
+                <div className="min-w-0 flex-1 space-y-1 leading-relaxed text-ink-primary">
                   {entry.scope && (
                     <strong className="mr-1 font-mono text-[11px] font-semibold text-ink-secondary">
                       {entry.scope}:
                     </strong>
                   )}
-                  {entry.text}
-                </span>
+                  {entry.children && entry.children.length > 0 ? (
+                    <MdxChildren nodes={entry.children} renderMarkdown={renderMarkdown} />
+                  ) : (
+                    <MdxInlineMarkdown text={entry.text} renderMarkdown={renderMarkdown} />
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -3239,7 +3290,14 @@ function MdxNodeView({
                       key={cIdx}
                       className="space-y-1 rounded-lg border border-border-hairline bg-surface-l1 p-2 text-xs"
                     >
-                      <div className="font-medium text-ink-primary">{card.title}</div>
+                      <div className="font-medium text-ink-primary">
+                        <MdxInlineMarkdown text={card.title} renderMarkdown={renderMarkdown} />
+                      </div>
+                      {card.children && card.children.length > 0 && (
+                        <div className="space-y-1 text-ink-secondary">
+                          <MdxChildren nodes={card.children} renderMarkdown={renderMarkdown} />
+                        </div>
+                      )}
                       {(card.tag || card.assignee || card.priority) && (
                         <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-ink-tertiary">
                           {card.tag && (
@@ -3367,12 +3425,24 @@ function MdxNodeView({
                   >
                     {item.kind}
                   </span>
-                  <span className="font-medium text-ink-primary">{item.title}</span>
+                  <span className="font-medium text-ink-primary">
+                    <MdxInlineMarkdown text={item.title} renderMarkdown={renderMarkdown} />
+                  </span>
                   {item.pr && (
                     <span className="font-mono text-[11px] text-ink-tertiary">{item.pr}</span>
                   )}
                 </div>
-                {item.detail && <div className="text-ink-secondary">{item.detail}</div>}
+                {item.children && item.children.length > 0 ? (
+                  <div className="space-y-1 text-ink-secondary">
+                    <MdxChildren nodes={item.children} renderMarkdown={renderMarkdown} />
+                  </div>
+                ) : (
+                  item.detail && (
+                    <div className="text-ink-secondary">
+                      <MdxInlineMarkdown text={item.detail} renderMarkdown={renderMarkdown} />
+                    </div>
+                  )
+                )}
               </div>
             ))}
           </div>
@@ -3521,10 +3591,16 @@ function MdxNodeView({
             </span>
           )}
           <div className="text-sm font-semibold text-ink-primary">{node.title}</div>
-          {node.description && (
-            <p className="m-0 max-w-md text-xs leading-relaxed text-ink-secondary">
-              {node.description}
-            </p>
+          {node.children && node.children.length > 0 ? (
+            <div className="max-w-md space-y-2 text-xs leading-relaxed text-ink-secondary">
+              <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
+            </div>
+          ) : (
+            node.description && (
+              <p className="m-0 max-w-md text-xs leading-relaxed text-ink-secondary">
+                <MdxInlineMarkdown text={node.description} renderMarkdown={renderMarkdown} />
+              </p>
+            )
           )}
           {node.actionLabel &&
             (node.href ? (
@@ -5653,7 +5729,7 @@ const INLINE_FRIENDLY_NODE_KINDS = new Set<MdxUiNode['kind']>([
 
 export function MdxUiBlockView({
   block,
-  source,
+  source: _source,
   renderMarkdown,
   onOpenFile,
   mdxSignals,
@@ -5674,15 +5750,6 @@ export function MdxUiBlockView({
     () => resolveMdxUiBlock(block, effectiveSignals?.signals),
     [block, effectiveSignals?.signals],
   )
-  const [showSource, setShowSource] = useState(false)
-  const [copied, setCopied] = useState(false)
-
-  const handleCopy = () => {
-    void navigator.clipboard?.writeText(source).then(() => {
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1600)
-    })
-  }
 
   if (inline) {
     const isPhrasingOnly = resolvedBlock.nodes.every((node) =>
@@ -5712,60 +5779,16 @@ export function MdxUiBlockView({
   }
 
   return (
-    <div
-      data-mdx-ui-block
-      className={cn('group/mdx-ui not-prose relative my-3 min-w-0', className)}
-    >
-      <div className="absolute right-2 top-2 z-10 flex items-center gap-1 opacity-0 motion-safe:transition-opacity group-hover/mdx-ui:opacity-100 focus-within:opacity-100">
-        <button
-          type="button"
-          aria-label={showSource ? 'Show rendered MDX UI' : 'Show MDX source'}
-          title={showSource ? 'Show rendered UI' : 'View MDX source'}
-          onClick={() => setShowSource((value) => !value)}
-          className="inline-flex h-6 items-center gap-1 rounded-md border border-border-hairline bg-surface-l3/95 px-2 text-[11px] font-medium text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
-        >
-          {showSource ? (
-            <>
-              <Eye className="size-3" aria-hidden="true" />
-              <span>Preview</span>
-            </>
-          ) : (
-            <>
-              <Code2 className="size-3" aria-hidden="true" />
-              <span>MDX</span>
-            </>
-          )}
-        </button>
-        <button
-          type="button"
-          aria-label="Copy MDX source"
-          title="Copy MDX"
-          onClick={handleCopy}
-          className="inline-flex size-6 items-center justify-center rounded-md border border-border-hairline bg-surface-l3/95 text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
-        >
-          {copied ? (
-            <Check className="size-3 text-status-success" aria-hidden="true" />
-          ) : (
-            <Copy className="size-3" aria-hidden="true" />
-          )}
-        </button>
-      </div>
-
-      {showSource ? (
-        <pre className="m-0 max-h-96 overflow-auto rounded-xl border border-border-hairline bg-surface-l2/80 p-3.5 font-mono text-xs leading-relaxed text-ink-secondary">
-          <code>{source}</code>
-        </pre>
-      ) : (
-        <MdxSignalsContext.Provider value={effectiveSignals}>
-          <MdxUiOpenFileContext.Provider value={onOpenFile}>
-            <div className="space-y-3">
-              {resolvedBlock.nodes.map((node, index) => (
-                <MdxNodeView key={index} node={node} renderMarkdown={renderMarkdown} />
-              ))}
-            </div>
-          </MdxUiOpenFileContext.Provider>
-        </MdxSignalsContext.Provider>
-      )}
+    <div data-mdx-ui-block className={cn('not-prose my-3 min-w-0', className)}>
+      <MdxSignalsContext.Provider value={effectiveSignals}>
+        <MdxUiOpenFileContext.Provider value={onOpenFile}>
+          <div className="space-y-3">
+            {resolvedBlock.nodes.map((node, index) => (
+              <MdxNodeView key={index} node={node} renderMarkdown={renderMarkdown} />
+            ))}
+          </div>
+        </MdxUiOpenFileContext.Provider>
+      </MdxSignalsContext.Provider>
     </div>
   )
 }

@@ -16,16 +16,25 @@ type SyncNowResult = {
   malformedFiles: string[]
 }
 
+export type FolderSyncMergedPayload = {
+  bookmarks: BrowserTab[]
+  removedBookmarkIds: string[]
+  pins: BrowserTab[]
+  removedPinIds: string[]
+}
+
 export function BrowserFolderSyncPanel({
   bridge,
   bookmarks,
   pins,
   onMergeBookmarks,
+  onApplySync,
 }: {
   bridge?: BrowserFolderSyncBridge
   bookmarks: readonly BrowserTab[]
   pins: readonly BrowserTab[]
   onMergeBookmarks: (incoming: BrowserTab[]) => void
+  onApplySync?: (merged: FolderSyncMergedPayload) => void
 }) {
   const browserSyncV2Supported = useSelectedWorkspace(
     (store) => store.snapshot?.browserSyncV2Supported === true,
@@ -57,18 +66,26 @@ export function BrowserFolderSyncPanel({
 
   const pickFolder = async () => {
     setError('')
-    const picked = (await bridge({ action: 'pick-folder' })) as { folderPath: string | null }
-    if (picked?.folderPath) setFolderPath(picked.folderPath)
+    try {
+      const picked = (await bridge({ action: 'pick-folder' })) as { folderPath: string | null }
+      if (picked?.folderPath) setFolderPath(picked.folderPath)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    }
   }
 
   const createPhrase = async () => {
     setError('')
-    const generated = (await bridge({ action: 'generate-phrase' })) as { phrase: string }
-    if (generated?.phrase) {
-      setPhrase(generated.phrase)
-      setNotice(
-        'Save this recovery phrase offline. It unlocks encrypted sync on your other devices.',
-      )
+    try {
+      const generated = (await bridge({ action: 'generate-phrase' })) as { phrase: string }
+      if (generated?.phrase) {
+        setPhrase(generated.phrase)
+        setNotice(
+          'Save this recovery phrase offline. It unlocks encrypted sync on your other devices.',
+        )
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
     }
   }
 
@@ -127,11 +144,28 @@ export function BrowserFolderSyncPanel({
         })),
       })) as SyncNowResult
       setStatus(result.status)
-      const incoming = result.merged.bookmarks
+      const incomingBookmarks = result.merged.bookmarks
         .filter((item) => !item.deleted && item.payload && typeof item.payload === 'object')
         .map((item) => item.payload as BrowserTab)
         .filter((tab) => typeof tab.id === 'string' && typeof tab.url === 'string')
-      if (incoming.length) onMergeBookmarks(incoming)
+      const removedBookmarkIds = result.merged.bookmarks
+        .filter((item) => item.deleted)
+        .map((item) => item.id)
+      const incomingPins = result.merged.pins
+        .filter((item) => !item.deleted && item.payload && typeof item.payload === 'object')
+        .map((item) => item.payload as BrowserTab)
+        .filter((tab) => typeof tab.id === 'string' && typeof tab.url === 'string')
+      const removedPinIds = result.merged.pins.filter((item) => item.deleted).map((item) => item.id)
+      if (onApplySync) {
+        onApplySync({
+          bookmarks: incomingBookmarks,
+          removedBookmarkIds,
+          pins: incomingPins,
+          removedPinIds,
+        })
+      } else if (incomingBookmarks.length) {
+        onMergeBookmarks(incomingBookmarks)
+      }
       setNotice(
         `Synced ${result.status.lastMergedCount} encrypted record(s)${
           result.rejectedCount ? ` (${result.rejectedCount} rejected)` : ''

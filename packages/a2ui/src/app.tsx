@@ -1,4 +1,4 @@
-import { useContext, useId, type ComponentProps } from 'react'
+import { Component, useContext, useId, type ComponentProps, type ReactNode } from 'react'
 import { disabledContext, workbenchComponents } from './workbench'
 import { basicComponents, modalTriggerContext } from './basic-components'
 import { createRoot } from 'react-dom/client'
@@ -163,6 +163,52 @@ let disposed = false
 let saveFailed = false
 let replaceRequested = false
 
+class SurfaceErrorBoundary extends Component<
+  { resetKey: string; children: ReactNode },
+  { error: string; lastResetKey: string }
+> {
+  constructor(props: { resetKey: string; children: ReactNode }) {
+    super(props)
+    this.state = { error: '', lastResetKey: props.resetKey }
+  }
+  static getDerivedStateFromError(cause: unknown) {
+    return { error: cause instanceof Error ? cause.message : String(cause) }
+  }
+  static getDerivedStateFromProps(
+    props: { resetKey: string },
+    state: { error: string; lastResetKey: string },
+  ) {
+    if (state.error && props.resetKey !== state.lastResetKey) {
+      return { error: '', lastResetKey: props.resetKey }
+    }
+    return null
+  }
+  override render() {
+    if (this.state.error) {
+      return <p role="alert">Could not render interactive surface: {this.state.error}</p>
+    }
+    return this.props.children
+  }
+}
+
+function unwrapToolResult(response: {
+  isError?: boolean
+  structuredContent?: unknown
+  content?: Array<{ type: string; text?: string }>
+}): unknown {
+  if (response.isError) {
+    const message = (response.content ?? [])
+      .filter(
+        (part): part is { type: 'text'; text: string } =>
+          part.type === 'text' && typeof part.text === 'string',
+      )
+      .map((part) => part.text)
+      .join('\n')
+    throw new Error(message || 'The tool call returned an error.')
+  }
+  return response.structuredContent
+}
+
 function render() {
   root.render(
     <main>
@@ -170,10 +216,14 @@ function render() {
       <disabledContext.Provider value={busy || loading || !!state?.submitted || !!state?.readOnly}>
         {processor &&
           [...processor.model.surfacesMap.values()].map((surface) => (
-            <A2uiSurface
+            <SurfaceErrorBoundary
               key={surface.id}
-              surface={surface as unknown as ComponentProps<typeof A2uiSurface>['surface']}
-            />
+              resetKey={`${surface.id}:${state?.revision ?? 0}:${state?.draftVersion ?? 0}`}
+            >
+              <A2uiSurface
+                surface={surface as unknown as ComponentProps<typeof A2uiSurface>['surface']}
+              />
+            </SurfaceErrorBoundary>
           ))}
       </disabledContext.Provider>
       {busy && <p role="status">Waiting for approval…</p>}
@@ -322,7 +372,7 @@ async function refresh(replace = false) {
       return
     }
     const response = await app.callServerTool({ name: 'a2ui_read', arguments: {} })
-    load(response.structuredContent)
+    load(unwrapToolResult(response))
   } finally {
     loading = false
     render()
@@ -334,7 +384,7 @@ async function retrySave() {
   render()
   try {
     const response = await app.callServerTool({ name: 'a2ui_read', arguments: {} })
-    const latest = a2uiStateSchema.parse(response.structuredContent)
+    const latest = a2uiStateSchema.parse(unwrapToolResult(response))
     const local = a2uiInputValues(processor)
     if (latest.revision !== state.revision || latest.submitted)
       throw new Error(
@@ -389,14 +439,7 @@ async function submit(event: ActionPayload) {
         sourceComponentId: event.sourceComponentId,
       },
     })
-    if (response.isError)
-      throw new Error(
-        response.content
-          .filter((part) => part.type === 'text')
-          .map((part) => part.text)
-          .join('\n'),
-      )
-    load(response.structuredContent)
+    load(unwrapToolResult(response))
   } catch (cause) {
     fail(cause)
   } finally {
@@ -440,7 +483,7 @@ async function synchronize() {
     while (syncRequested && !disposed) {
       syncRequested = false
       const response = await app.callServerTool({ name: 'a2ui_read', arguments: {} })
-      receive(response.structuredContent)
+      receive(unwrapToolResult(response))
     }
   } finally {
     syncing = false
@@ -451,7 +494,7 @@ app.setNotificationHandler('notifications/tools/list_changed', () => {
 })
 app.ontoolresult = (response) => {
   try {
-    receive(response.structuredContent)
+    receive(unwrapToolResult(response))
   } catch (cause) {
     fail(cause)
   }

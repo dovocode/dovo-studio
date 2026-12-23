@@ -217,6 +217,8 @@ export class ArtifactStore {
   }
   invite(id: string, owner: string, user: string) {
     this.own(id, owner)
+    if (this.db.prepare('SELECT 1 FROM invites WHERE publication=? AND user=?').get(id, user))
+      return
     if (
       Number(this.db.prepare('SELECT count(*) AS n FROM invites WHERE publication=?').get(id)?.n) >=
       100

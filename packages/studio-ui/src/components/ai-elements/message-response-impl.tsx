@@ -1,5 +1,6 @@
 // Adapted from Vercel AI Elements (MIT), packages/elements/src/message.tsx.
 import {
+  Component,
   memo,
   lazy,
   isValidElement,
@@ -54,6 +55,41 @@ function extractCodeText(children: ReactNode): string {
   }
   return ''
 }
+
+class RichBlockErrorBoundary extends Component<
+  { fallbackLabel: string; resetKey?: string; children: ReactNode },
+  { hasError: boolean; lastResetKey?: string }
+> {
+  constructor(props: { fallbackLabel: string; resetKey?: string; children: ReactNode }) {
+    super(props)
+    this.state = { hasError: false, lastResetKey: props.resetKey }
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+  static getDerivedStateFromProps(
+    props: { resetKey?: string },
+    state: { hasError: boolean; lastResetKey?: string },
+  ) {
+    if (state.hasError && props.resetKey !== state.lastResetKey) {
+      return { hasError: false, lastResetKey: props.resetKey }
+    }
+    return null
+  }
+  override render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          role="alert"
+          className="my-2 rounded-lg border border-border-hairline bg-surface-l2/70 px-3 py-2 text-xs text-ink-secondary"
+        >
+          Could not render {this.props.fallbackLabel}.
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
 const MermaidResponse = lazy(() => import('./mermaid-response'))
 const markdownControls = {
   code: { copy: true, download: false },
@@ -81,7 +117,11 @@ export type MessageResponseProps = {
   studioOnly?: boolean
   previewLink?: (href: string, link: ReactNode) => ReactNode
   mdxSignals?: MdxSignalsRuntime
+  /** Internal recursion depth guard for Markdown rendered inside MDX components. */
+  mdxDepth?: number
 }
+
+const MAX_NESTED_MDX_DEPTH = 8
 
 const MessageResponseImpl = memo(function MessageResponseImpl({
   children,
@@ -94,6 +134,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
   studioOnly = false,
   previewLink,
   mdxSignals,
+  mdxDepth = 0,
 }: MessageResponseProps) {
   const inheritedMdxSignals = useContext(MdxSignalsContext)
   const effectiveMdxSignals = mdxSignals ?? inheritedMdxSignals
@@ -257,40 +298,64 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
             if (rawCode) {
               if (isSvgBlockLanguage(language)) {
                 const svg = parseSvgDiagram(rawCode, language)
-                if (svg) return <SvgDiagramView diagram={svg} source={rawCode} />
+                if (svg)
+                  return (
+                    <RichBlockErrorBoundary fallbackLabel="SVG diagram" resetKey={rawCode}>
+                      <SvgDiagramView diagram={svg} source={rawCode} />
+                    </RichBlockErrorBoundary>
+                  )
               }
               if (isRichCardLanguage(language)) {
                 const cards = parseRichCardList(rawCode, language)
-                if (cards) return <RichCardListView list={cards} />
+                if (cards)
+                  return (
+                    <RichBlockErrorBoundary fallbackLabel="card list" resetKey={rawCode}>
+                      <RichCardListView list={cards} />
+                    </RichBlockErrorBoundary>
+                  )
               }
               if (isMdxUiBlockLanguage(language) || language === '') {
-                const mdxUi = parseMdxUiBlock(rawCode)
+                const mdxUi = parseMdxUiBlock(rawCode, {
+                  allowMixedMarkdown: isMdxUiBlockLanguage(language),
+                })
                 if (mdxUi) {
                   return (
-                    <MdxUiBlockView
-                      block={mdxUi}
-                      source={rawCode}
-                      onOpenFile={localFiles?.open}
-                      renderMarkdown={(nested) => (
-                        <MessageResponseImpl
-                          preserveLineBreaks={preserveLineBreaks}
-                          baseURL={baseURL}
-                          fileBaseURL={fileBaseURL}
-                          localFiles={localFiles}
-                          referenceResources={referenceResources}
-                          studioOnly={studioOnly}
-                          previewLink={previewLink}
-                        >
-                          {nested}
-                        </MessageResponseImpl>
-                      )}
-                    />
+                    <RichBlockErrorBoundary fallbackLabel="interactive block" resetKey={rawCode}>
+                      <MdxUiBlockView
+                        block={mdxUi}
+                        source={rawCode}
+                        onOpenFile={localFiles?.open}
+                        renderMarkdown={
+                          mdxDepth < MAX_NESTED_MDX_DEPTH
+                            ? (nested) => (
+                                <MessageResponseImpl
+                                  preserveLineBreaks={preserveLineBreaks}
+                                  baseURL={baseURL}
+                                  fileBaseURL={fileBaseURL}
+                                  localFiles={localFiles}
+                                  referenceResources={referenceResources}
+                                  studioOnly={studioOnly}
+                                  previewLink={previewLink}
+                                  mdxDepth={mdxDepth + 1}
+                                >
+                                  {nested}
+                                </MessageResponseImpl>
+                              )
+                            : undefined
+                        }
+                      />
+                    </RichBlockErrorBoundary>
                   )
                 }
               }
               if (canContainFlowDiagram(language)) {
                 const diagram = parseFlowDiagram(rawCode, language)
-                if (diagram) return <FlowDiagramView diagram={diagram} source={rawCode} />
+                if (diagram)
+                  return (
+                    <RichBlockErrorBoundary fallbackLabel="flow diagram" resetKey={rawCode}>
+                      <FlowDiagramView diagram={diagram} source={rawCode} />
+                    </RichBlockErrorBoundary>
+                  )
               }
             }
           }
@@ -301,25 +366,32 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
             const mdxUi = parseMdxUiBlock(inlineText)
             if (mdxUi) {
               return (
-                <MdxUiBlockView
-                  block={mdxUi}
-                  source={inlineText}
-                  inline
-                  onOpenFile={localFiles?.open}
-                  renderMarkdown={(nested) => (
-                    <MessageResponseImpl
-                      preserveLineBreaks={preserveLineBreaks}
-                      baseURL={baseURL}
-                      fileBaseURL={fileBaseURL}
-                      localFiles={localFiles}
-                      referenceResources={referenceResources}
-                      studioOnly={studioOnly}
-                      previewLink={previewLink}
-                    >
-                      {nested}
-                    </MessageResponseImpl>
-                  )}
-                />
+                <RichBlockErrorBoundary fallbackLabel="interactive block" resetKey={inlineText}>
+                  <MdxUiBlockView
+                    block={mdxUi}
+                    source={inlineText}
+                    inline
+                    onOpenFile={localFiles?.open}
+                    renderMarkdown={
+                      mdxDepth < MAX_NESTED_MDX_DEPTH
+                        ? (nested) => (
+                            <MessageResponseImpl
+                              preserveLineBreaks={preserveLineBreaks}
+                              baseURL={baseURL}
+                              fileBaseURL={fileBaseURL}
+                              localFiles={localFiles}
+                              referenceResources={referenceResources}
+                              studioOnly={studioOnly}
+                              previewLink={previewLink}
+                              mdxDepth={mdxDepth + 1}
+                            >
+                              {nested}
+                            </MessageResponseImpl>
+                          )
+                        : undefined
+                    }
+                  />
+                </RichBlockErrorBoundary>
               )
             }
           }
@@ -371,6 +443,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
       baseURL,
       fileBaseURL,
       localFiles,
+      mdxDepth,
       preserveLineBreaks,
       previewLink,
       referenceResources,
@@ -393,6 +466,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
         referenceResources={referenceResources}
         studioOnly={studioOnly}
         previewLink={previewLink}
+        mdxDepth={mdxDepth + 1}
       >
         {nested}
       </MessageResponseImpl>
@@ -401,6 +475,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
       baseURL,
       fileBaseURL,
       localFiles,
+      mdxDepth,
       preserveLineBreaks,
       previewLink,
       referenceResources,
@@ -441,13 +516,18 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
     <div className="min-w-0 max-w-full">
       {mdxSegments.map((segment, index) =>
         segment.kind === 'mdx-ui' ? (
-          <MdxUiBlockView
+          <RichBlockErrorBoundary
             key={`mdx-${segment.offset}`}
-            block={segment.block}
-            source={segment.source}
-            onOpenFile={localFiles?.open}
-            renderMarkdown={renderNestedMarkdown}
-          />
+            fallbackLabel="interactive block"
+            resetKey={segment.source}
+          >
+            <MdxUiBlockView
+              block={segment.block}
+              source={segment.source}
+              onOpenFile={localFiles?.open}
+              renderMarkdown={mdxDepth < MAX_NESTED_MDX_DEPTH ? renderNestedMarkdown : undefined}
+            />
+          </RichBlockErrorBoundary>
         ) : (
           <div key={`md-${segment.offset}`}>
             {renderMarkdownBlock(segment.text, isStreaming && index === mdxSegments.length - 1)}

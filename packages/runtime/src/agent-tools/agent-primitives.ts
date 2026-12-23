@@ -1,6 +1,16 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
@@ -114,7 +124,14 @@ function isTaskAncestor(s: Services, ancestorTaskId: string, descendantTaskId: s
 
 function canAccessBundle(s: Services, taskId: string, bundle: WorkspaceBundleRecord): boolean {
   if (bundle.taskId === taskId) return true
-  if (bundle.receivedFromRuntimeId) return true
+  if (bundle.receivedFromRuntimeId) {
+    const targetRepo = bundle.targetRepositoryId ?? bundle.repositoryId
+    if (!targetRepo) return false
+    const task = s.store.get().tasks.find((entry) => entry.id === taskId)
+    if (!task) return false
+    if (task.repositoryId === targetRepo) return true
+    return Boolean(task.linkedCheckouts?.some((link) => link.repositoryId === targetRepo))
+  }
   return isTaskAncestor(s, bundle.taskId, taskId)
 }
 
@@ -160,10 +177,42 @@ async function cleanupBundleMaterialization(bundle: WorkspaceBundleRecord): Prom
   bundle.baseCommitMatched = undefined
 }
 
+const SYMLINK_PATCH_MODE_RE =
+  /(?:^|\n)(?:(?:new file mode|old mode|new mode)\s+120\d{3}|index\s+[0-9a-f]+\.\.[0-9a-f]+\s+120\d{3})\b/i
+
+async function writeContainedBundleFile(root: string, rel: string, data: Buffer): Promise<void> {
+  const rootReal = await realpath(root)
+  const targetPath = resolveContainedPath(root, rel)
+  const relPath = relative(resolve(root), targetPath)
+  const segments = relPath.split(sep).filter(Boolean)
+  let current = resolve(root)
+  for (let i = 0; i < segments.length; i++) {
+    current = join(current, segments[i]!)
+    const entry = await lstat(current).catch(() => undefined)
+    if (entry?.isSymbolicLink()) {
+      throw new HttpError(400, `Bundle path "${rel}" traverses a symbolic link.`)
+    }
+  }
+  const parent = dirname(targetPath)
+  await mkdir(parent, { recursive: true })
+  const parentReal = await realpath(parent)
+  if (parentReal !== rootReal && !parentReal.startsWith(`${rootReal}${sep}`)) {
+    throw new HttpError(400, `Bundle path "${rel}" escapes the target directory.`)
+  }
+  const existingTarget = await lstat(targetPath).catch(() => undefined)
+  if (existingTarget?.isSymbolicLink()) {
+    throw new HttpError(400, `Bundle target "${rel}" is a symbolic link.`)
+  }
+  await writeFile(targetPath, data)
+}
+
 async function applyGitPatch(
   workDir: string,
   patchText: string,
 ): Promise<{ ok: boolean; error?: string }> {
+  if (SYMLINK_PATCH_MODE_RE.test(patchText)) {
+    return { ok: false, error: 'Bundle patches may not create or modify symbolic links.' }
+  }
   const runApply = (args: string[]) =>
     new Promise<void>((resolvePromise, rejectPromise) => {
       const child = execFile(
@@ -336,10 +385,39 @@ export async function runOperationTool(
   }
 }
 
+/** Filter diff sections targeting sensitive paths from an incoming git patch. */
+function filterSensitivePatchSections(
+  patchText: string,
+  excludedSensitivePaths: Set<string>,
+): string {
+  if (!patchText.trim()) return patchText
+  const sections = patchText.split(/(?=^diff --git )/m)
+  const kept: string[] = []
+  for (const section of sections) {
+    if (!section.startsWith('diff --git ')) {
+      kept.push(section)
+      continue
+    }
+    const header = section.split('\n', 1)[0] ?? ''
+    const match = /^diff --git a\/(.+?) b\/(.+)$/.exec(header.trim())
+    const paths = match ? [match[1]!, match[2]!] : []
+    const blocked = paths.find((p) => isSensitiveBundlePath(p))
+    if (blocked) {
+      excludedSensitivePaths.add(blocked)
+      continue
+    }
+    kept.push(section)
+  }
+  return kept.join('')
+}
+
 /** Receive a sanitized workspace bundle transferred from a paired Dovo runtime. */
 export function receiveWorkspaceBundle(s: Services, raw: unknown) {
   const input = decode(workspaceBundleReceiveSchema, raw)
   const store = agentPrimitiveStore(s)
+  if (store.bundles.has(input.id)) {
+    throw new HttpError(409, `Workspace bundle "${input.id}" already exists on this runtime.`)
+  }
   const excludedSensitivePaths = new Set(input.excludedSensitivePaths)
   const files = input.files.filter((entry) => {
     if (isSensitiveBundlePath(entry.path)) {
@@ -356,6 +434,7 @@ export function receiveWorkspaceBundle(s: Services, raw: unknown) {
     }
     untrackedContents[rel] = b64
   }
+  const patchText = filterSensitivePatchSections(input.patchText, excludedSensitivePaths)
   const now = new Date().toISOString()
   const record: WorkspaceBundleRecord = {
     id: input.id,
@@ -366,7 +445,7 @@ export function receiveWorkspaceBundle(s: Services, raw: unknown) {
     ...(input.gitRepo !== undefined ? { gitRepo: input.gitRepo } : {}),
     ...(input.label ? { label: input.label } : {}),
     files,
-    patchText: input.patchText,
+    patchText,
     untrackedContents,
     excludedSensitivePaths: [...excludedSensitivePaths],
     ...(input.skippedFiles?.length ? { skippedFiles: [...input.skippedFiles] } : {}),
@@ -917,9 +996,7 @@ export async function runWorkspaceBundleTool(
           }
           for (const [rel, b64] of Object.entries(bundle.untrackedContents)) {
             if (isSensitiveBundlePath(rel)) continue
-            const targetPath = resolveContainedPath(workDir, rel)
-            await mkdir(dirname(targetPath), { recursive: true })
-            await writeFile(targetPath, Buffer.from(b64, 'base64'))
+            await writeContainedBundleFile(workDir, rel, Buffer.from(b64, 'base64'))
           }
           bundle.materializedPath = workDir
           bundle.materializedMode = 'worktree'
@@ -928,6 +1005,7 @@ export async function runWorkspaceBundleTool(
           bundle.patchApplied = patchApplied
           bundle.patchError = patchError
           bundle.status = 'materialized'
+          store.bundles.set(bundle.id, { ...bundle })
           return {
             ok: true as const,
             bundleId: bundle.id,
@@ -954,9 +1032,7 @@ export async function runWorkspaceBundleTool(
     // Fallback when no git repository or HEAD commit is available: write untracked files + patch file.
     for (const [rel, b64] of Object.entries(bundle.untrackedContents)) {
       if (isSensitiveBundlePath(rel)) continue
-      const targetPath = resolveContainedPath(parentTemp, rel)
-      await mkdir(dirname(targetPath), { recursive: true })
-      await writeFile(targetPath, Buffer.from(b64, 'base64'))
+      await writeContainedBundleFile(parentTemp, rel, Buffer.from(b64, 'base64'))
     }
     if (bundle.patchText) {
       await writeFile(join(parentTemp, 'bundle.patch'), bundle.patchText, 'utf8')
@@ -966,6 +1042,7 @@ export async function runWorkspaceBundleTool(
     bundle.baseCommitMatched = false
     bundle.patchApplied = !bundle.patchText
     bundle.status = 'materialized'
+    store.bundles.set(bundle.id, { ...bundle })
     return {
       ok: true as const,
       bundleId: bundle.id,
@@ -1135,6 +1212,7 @@ async function evaluateWatchSubscription(s: Services, sub: WatchSubscription) {
     sub.matchedAt = sub.updatedAt
     sub.cursor += 1
   }
+  agentPrimitiveStore(s).watches.set(sub.id, { ...sub })
   return { matched, snapshot }
 }
 
@@ -1201,16 +1279,19 @@ export async function runWatchTool(s: Services, taskId: string, raw: unknown, re
   if (command.action === 'ack') {
     sub.ackedCursor = Math.max(sub.ackedCursor, command.cursor ?? sub.cursor)
     sub.updatedAt = new Date().toISOString()
+    store.watches.set(sub.id, { ...sub })
     return { watch: sub }
   }
   if (command.action === 'pause') {
     sub.paused = true
     sub.updatedAt = new Date().toISOString()
+    store.watches.set(sub.id, { ...sub })
     return { watch: sub }
   }
   if (command.action === 'resume') {
     sub.paused = false
     sub.updatedAt = new Date().toISOString()
+    store.watches.set(sub.id, { ...sub })
     return { watch: sub, ...(await evaluateWatchSubscription(s, sub)) }
   }
   // unsubscribe
@@ -1681,6 +1762,7 @@ export async function runUiFlowTool(s: Services, taskId: string, raw: unknown, r
     evidenceIds: [evidence.id],
   }
   flow.updatedAt = flow.lastRun.at
+  store.uiFlows.set(flow.id, { ...flow })
   return {
     ok: !executionError && failedCount === 0,
     flowId: flow.id,
@@ -1943,6 +2025,7 @@ export function runBotAskTool(s: Services, taskId: string, raw: unknown, readOnl
     ask.response = command.response.trim()
     ask.status = 'answered'
     ask.updatedAt = new Date().toISOString()
+    store.botAsks.set(ask.id, { ...ask })
     return { ask }
   }
 
@@ -1955,6 +2038,7 @@ export function runBotAskTool(s: Services, taskId: string, raw: unknown, readOnl
   }
   ask.status = 'cancelled'
   ask.updatedAt = new Date().toISOString()
+  store.botAsks.set(ask.id, { ...ask })
   return { ask }
 }
 

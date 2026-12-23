@@ -43,6 +43,7 @@ import {
   promoteSubthreadResultSchema,
   removableThreadParent,
   taskHasParentLink,
+  worktreeCherryPickResponseSchema,
   threadWaitBarrierListResponseSchema,
   threadWaitBarrierSingleResponseSchema,
   type SelectiveCompactionRecord,
@@ -239,9 +240,11 @@ export function TaskConversation({
   const [mediaItems, setMediaItems] = useState<ThreadMediaItem[]>([])
   const [mediaTotal, setMediaTotal] = useState(0)
   const [mediaCursor, setMediaCursor] = useState<string | undefined>(undefined)
+  const mediaLoadingRef = useRef(false)
   const [compareOpen, setCompareOpen] = useState(false)
   const [compareFiles, setCompareFiles] = useState<WorktreeCompareFile[]>([])
   const [compareBusy, setCompareBusy] = useState(false)
+  const [compareError, setCompareError] = useState('')
   const [completionWatches, setCompletionWatches] = useState<ThreadCompletionWatch[]>([])
   const [threadBarriers, setThreadBarriers] = useState<ThreadWaitBarrier[]>([])
   const [linkParentDialogOpen, setLinkParentDialogOpen] = useState(false)
@@ -544,7 +547,8 @@ export function TaskConversation({
 
   const loadMediaPage = useCallback(
     (cursor?: string) => {
-      if (!connected || !threadMediaIndexSupported) return
+      if (!connected || !threadMediaIndexSupported || mediaLoadingRef.current) return
+      mediaLoadingRef.current = true
       void request(
         '/api/tasks/media',
         { taskId: task.id, ...(cursor ? { cursor } : {}), limit: 24 },
@@ -557,11 +561,18 @@ export function TaskConversation({
             nextCursor?: string
           }
           const next = data.items ?? []
-          setMediaItems((prev) => (cursor ? [...prev, ...next] : next))
+          setMediaItems((prev) => {
+            if (!cursor) return next
+            const seen = new Set(prev.map((item) => item.id))
+            return [...prev, ...next.filter((item) => !seen.has(item.id))]
+          })
           setMediaTotal(data.total ?? next.length)
           setMediaCursor(data.nextCursor)
         })
         .catch(() => undefined)
+        .finally(() => {
+          mediaLoadingRef.current = false
+        })
     },
     [connected, threadMediaIndexSupported, task.id, request],
   )
@@ -570,6 +581,7 @@ export function TaskConversation({
     if (!connected || !siblingCompareTaskId || !worktreeCherryPickSupported) return
     setCompareOpen(true)
     setCompareBusy(true)
+    setCompareError('')
     void request(
       '/api/tasks/compare-worktrees',
       { leftTaskId: task.id, rightTaskId: siblingCompareTaskId },
@@ -578,7 +590,9 @@ export function TaskConversation({
       .then((res) => {
         setCompareFiles((res as { files?: WorktreeCompareFile[] })?.files ?? [])
       })
-      .catch(() => undefined)
+      .catch((cause: unknown) => {
+        setCompareError(cause instanceof Error ? cause.message : String(cause))
+      })
       .finally(() => setCompareBusy(false))
   }, [connected, siblingCompareTaskId, worktreeCherryPickSupported, task.id, request])
   const savedPending = useMemo(() => savedMessages?.(task) ?? [], [savedMessages, task])
@@ -1227,9 +1241,11 @@ export function TaskConversation({
                       rightLabel={siblingCompareTaskLabel ?? siblingCompareTaskId}
                       files={compareFiles}
                       busy={compareBusy}
-                      onTakeFile={(side, path) => {
-                        if (!connected || side === 'left') return
+                      error={compareError}
+                      onTakeFile={(_side, path) => {
+                        if (!connected) return
                         setCompareBusy(true)
+                        setCompareError('')
                         void request(
                           '/api/tasks/cherry-pick-files',
                           {
@@ -1238,9 +1254,19 @@ export function TaskConversation({
                             paths: [path],
                             createCheckpoint: true,
                           },
-                          Schema.Unknown,
+                          worktreeCherryPickResponseSchema,
                         )
-                          .then(() => openCompare())
+                          .then((res) => {
+                            if (!res.ok || res.conflictedPaths.length > 0) {
+                              setCompareError(
+                                `Could not apply ${res.conflictedPaths.join(', ') || path}.`,
+                              )
+                            }
+                            openCompare()
+                          })
+                          .catch((cause: unknown) => {
+                            setCompareError(cause instanceof Error ? cause.message : String(cause))
+                          })
                           .finally(() => setCompareBusy(false))
                       }}
                       onClose={() => setCompareOpen(false)}

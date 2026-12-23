@@ -400,54 +400,80 @@ function PullDetailContent({
     return () => cancelAnimationFrame(frame)
   }, [initialFragment, detail, tab, discussionFilter, changesOpened])
   const [mergingStack, setMergingStack] = useApplicationState(false)
+  const [stackMergeError, setStackMergeError] = useApplicationState('')
   const stackControls = detail && repository && (
-    <PullStack
-      detail={detail}
-      connected={connected}
-      stackMergeSupported={prStackMergeSupported}
-      mergingStack={mergingStack}
-      onSelect={selectPull}
-      onCreate={() => setCreatingStack(true)}
-      onUpdate={() => {
-        setStackAction('update')
-        setStarting(true)
-      }}
-      onMergeStack={
-        detail.stack
-          ? () => {
-              if (!prStackMergeSupported || mergingStack) return
-              setMergingStack(true)
-              const rootMember =
-                detail.stack!.members.find((m) => !m.parentNumber) ?? detail.stack!.members[0]
-              const defaultBranch = rootMember?.base ?? detail.pull.base ?? 'main'
-              const members = detail.stack!.members.map((m) => ({
-                number: m.number,
-                headBranch: m.head,
-                baseBranch: m.base,
-                state:
-                  m.number === detail.pull.number && detail.pull.state !== 'open'
-                    ? detail.pull.state
-                    : ('open' as const),
-                checksPassing: true,
-                mergeable: !m.draft,
-              }))
-              void request(
-                '/api/scm/pulls/merge-stack',
-                {
-                  cwd: repository.path,
-                  targetNumber: detail.pull.number,
-                  defaultBranch,
-                  members,
-                },
-                prStackMergeResultSchema,
-              )
-                .then(() => changed())
-                .catch(() => undefined)
-                .finally(() => setMergingStack(false))
-            }
-          : undefined
-      }
-    />
+    <>
+      <PullStack
+        detail={detail}
+        connected={connected}
+        stackMergeSupported={prStackMergeSupported}
+        mergingStack={mergingStack}
+        onSelect={selectPull}
+        onCreate={() => setCreatingStack(true)}
+        onUpdate={() => {
+          setStackAction('update')
+          setStarting(true)
+        }}
+        onMergeStack={
+          detail.stack
+            ? () => {
+                if (!prStackMergeSupported || mergingStack) return
+                setMergingStack(true)
+                setStackMergeError('')
+                const rootMember =
+                  detail.stack!.members.find((m) => !m.parentNumber) ?? detail.stack!.members[0]
+                const defaultBranch = rootMember?.base ?? detail.pull.base ?? 'main'
+                const members = detail.stack!.members.map((m) => ({
+                  number: m.number,
+                  headBranch: m.head,
+                  baseBranch: m.base,
+                  state:
+                    m.number === detail.pull.number && detail.pull.state !== 'open'
+                      ? detail.pull.state
+                      : ('open' as const),
+                  checksPassing: true,
+                  mergeable: !m.draft,
+                }))
+                void request(
+                  '/api/scm/pulls/merge-stack',
+                  {
+                    cwd: repository.path,
+                    targetNumber: detail.pull.number,
+                    defaultBranch,
+                    members,
+                  },
+                  prStackMergeResultSchema,
+                )
+                  .then((result) => {
+                    if (result.error) {
+                      setStackMergeError(
+                        result.failedNumber !== undefined
+                          ? `PR #${result.failedNumber}: ${result.error}`
+                          : result.error,
+                      )
+                    }
+                    if (
+                      !result.error ||
+                      result.mergedNumbers.length > 0 ||
+                      result.retargetedNumbers.length > 0
+                    ) {
+                      changed()
+                    }
+                  })
+                  .catch((cause: unknown) => {
+                    setStackMergeError(cause instanceof Error ? cause.message : String(cause))
+                  })
+                  .finally(() => setMergingStack(false))
+              }
+            : undefined
+        }
+      />
+      {stackMergeError && (
+        <p role="alert" className="mt-1.5 text-xs text-destructive">
+          {stackMergeError}
+        </p>
+      )}
+    </>
   )
   const resolvedBackLabel = backLabel ?? (embedded ? 'Close preview' : 'Back to PRs')
   return (
@@ -1388,22 +1414,29 @@ function PullQuickApproveButton({
       prQuickApproveSupported: Boolean(store.snapshot?.prQuickApproveSupported),
     }),
   )
-  const [armed, setArmed] = useState(false)
+  const [armedSha, setArmedSha] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const gate = canQuickApprovePull({ state, draft, headSha })
   if (!prQuickApproveSupported || !gate.allowed || !headSha) return null
+  const armed = armedSha !== null && armedSha === headSha
 
   const submit = () => {
+    const expectedHeadSha = armedSha
+    if (!expectedHeadSha || expectedHeadSha !== headSha) {
+      setArmedSha(null)
+      setNotice('New commits pushed — review and arm approval again.')
+      return
+    }
     setBusy(true)
     setNotice('')
     void request(
       '/api/scm/pulls/quick-approve',
-      { repositoryId, number, expectedHeadSha: headSha },
+      { repositoryId, number, expectedHeadSha },
       prQuickApproveResponseSchema,
     )
       .then((res) => {
-        setArmed(false)
+        setArmedSha(null)
         if (res.staleHead) {
           setNotice('New commits pushed — refresh before approving.')
         } else if (res.approved) {
@@ -1412,7 +1445,7 @@ function PullQuickApproveButton({
         }
       })
       .catch((cause) => {
-        setArmed(false)
+        setArmedSha(null)
         setNotice(cause instanceof Error ? cause.message : String(cause))
       })
       .finally(() => setBusy(false))
@@ -1437,7 +1470,7 @@ function PullQuickApproveButton({
             variant="ghost"
             className="h-7 text-xs"
             disabled={busy}
-            onClick={() => setArmed(false)}
+            onClick={() => setArmedSha(null)}
           >
             Cancel
           </Button>
@@ -1452,7 +1485,7 @@ function PullQuickApproveButton({
           title={`Approve head ${headSha.slice(0, 7)} in two clicks`}
           onClick={() => {
             setNotice('')
-            setArmed(true)
+            setArmedSha(headSha)
           }}
         >
           Approve

@@ -1,7 +1,7 @@
 import { spawnHarness } from '../../../sandbox/launcher.js'
 import { basename } from 'node:path'
 import { ndJsonStream, type Stream } from '@agentclientprotocol/sdk/unstable'
-import { processEnvironment } from '../../../process.js'
+import { processEnvironment, stripRuntimeSecretEnv } from '../../../process.js'
 import { stopAcpChild } from './acp-process.js'
 import type { AcpLaunch } from '../../execution/types.js'
 
@@ -19,9 +19,7 @@ export function openAcpTransport<T extends Lifecycle>(
   onStderr?: (text: string) => void,
 ) {
   signal?.throwIfAborted()
-  const env = { ...processEnvironment(), ...launch.env }
-  delete env.DOVO_OWNER_TOKEN
-  delete env.ELECTRON_RUN_AS_NODE
+  const env = stripRuntimeSecretEnv({ ...processEnvironment(), ...launch.env })
   const child = spawnHarness(launch.sandbox, launch.command, launch.args, {
     windowsHide: true,
     cwd,

@@ -77,8 +77,14 @@ export function createStudioWindow(options: BrowserWindowConstructorOptions) {
   }
   window.on('focus', focus)
   if (window.isVisible()) focus()
-  contents.on('page-title-updated', (_event, title) => window.setTitle(title))
+  contents.on('page-title-updated', (_event, title) => {
+    if (!window.isDestroyed()) window.setTitle(title)
+  })
   return window
+}
+
+export function isStudioWindow(window: BrowserWindow) {
+  return views.has(window)
 }
 
 /** Plain website/extension windows still use their built-in renderer. */

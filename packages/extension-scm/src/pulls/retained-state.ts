@@ -31,6 +31,11 @@ export function createPullStateCache<T>(limit: number) {
       }
       for (const listener of listeners) listener()
     },
+    delete(key: string) {
+      if (entries.delete(key)) {
+        for (const listener of listeners) listener()
+      }
+    },
   }
 }
 
@@ -49,7 +54,8 @@ export function useRetainedPullState<T>(
       setState((current) => {
         const previous = current.key === key ? current.value : (cache.read(key) ?? initial)
         const next = typeof update === 'function' ? (update as (value: T) => T)(previous) : update
-        cache.write(key, next)
+        if (Object.is(next, initial)) cache.delete(key)
+        else cache.write(key, next)
         return { key, value: next }
       })
     },

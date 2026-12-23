@@ -27,9 +27,6 @@ export function registerInputPreview(rendererPath: string, preload: string) {
   let popup: BrowserWindow | undefined
   let items: InputPreviewItem[] = []
   let quitting = false
-  app.on('before-quit', () => {
-    quitting = true
-  })
   let enabled = false
   let showWhileFocused = false
   let selected: string | undefined
@@ -49,15 +46,18 @@ export function registerInputPreview(rendererPath: string, preload: string) {
       const next = items.find((item) => !dismissed.has(inputPreviewKey(item)))
       selected = next ? inputPreviewKey(next) : undefined
     }
-    const show = owner?.isFocused()
-      ? showWhileFocused
-      : enabled || (showWhileFocused && popup?.isFocused())
+    const ownerFocused = Boolean(owner && !owner.isDestroyed?.() && owner.isFocused())
+    const popupAlive = Boolean(popup && !popup.isDestroyed?.())
+    const popupFocused = Boolean(popupAlive && popup?.isFocused())
+    const show = ownerFocused ? showWhileFocused : enabled || (showWhileFocused && popupFocused)
     if (!show || !current()) {
-      popup?.webContents.send('input-preview:state', payload())
-      popup?.hide()
+      if (popupAlive && popup && !popup.webContents.isDestroyed?.()) {
+        popup.webContents.send('input-preview:state', payload())
+      }
+      if (popupAlive) popup?.hide()
       return
     }
-    if (!popup || popup.isDestroyed()) {
+    if (!popup || popup.isDestroyed?.()) {
       const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
       popup = new BrowserWindow({
         width: 480,
@@ -90,7 +90,10 @@ export function registerInputPreview(rendererPath: string, preload: string) {
         if (quitting) return
         event.preventDefault()
         if (selected) dismissed.add(selected)
-        popup?.hide()
+        if (popup && !popup.isDestroyed?.()) popup.hide()
+      })
+      popup.on('closed', () => {
+        popup = undefined
       })
       popup.on('blur', () => setImmediate(reconcile))
       popup.webContents.once('did-finish-load', () => reconcile())
@@ -100,6 +103,7 @@ export function registerInputPreview(rendererPath: string, preload: string) {
         void popup.loadURL(url.href)
       } else void popup.loadFile(rendererPath, { hash: 'input-preview' })
     }
+    if (popup.isDestroyed?.() || popup.webContents.isDestroyed?.()) return
     popup.webContents.send('input-preview:state', payload())
     if (!popup.isVisible()) {
       const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -122,7 +126,7 @@ export function registerInputPreview(rendererPath: string, preload: string) {
       // A native focus transfer to the preview settles after the owner's blur event.
       owner.on('blur', () => setImmediate(reconcile))
       owner.on('closed', () => {
-        popup?.destroy()
+        if (popup && !popup.isDestroyed()) popup.destroy()
         popup = undefined
         owner = undefined
         items = []
@@ -154,9 +158,9 @@ export function registerInputPreview(rendererPath: string, preload: string) {
   ipcMain.handle('input-preview:open', (event, key: unknown) => {
     requirePopup(event)
     const item = current()
-    if (!item || !owner || inputPreviewKey(item) !== key) return
+    if (!item || !owner || owner.isDestroyed() || inputPreviewKey(item) !== key) return
     dismissed.add(inputPreviewKey(item))
-    popup?.hide()
+    if (popup && !popup.isDestroyed()) popup.hide()
     if (owner.isMinimized()) owner.restore()
     const entityId = item.parentTaskId ?? item.request.value.taskId
     const target: InputPreviewThreadTarget = {
@@ -168,7 +172,8 @@ export function registerInputPreview(rendererPath: string, preload: string) {
         requestId: item.request.value.id,
       },
     }
-    studioContents(owner).send('input-preview:open-thread', target)
+    const ownerContents = studioContents(owner)
+    if (!ownerContents.isDestroyed?.()) ownerContents.send('input-preview:open-thread', target)
     owner.show()
     owner.focus()
   })
@@ -213,6 +218,8 @@ export function registerInputPreview(rendererPath: string, preload: string) {
     setQuitting: (ready: boolean) => {
       quitting = ready
     },
-    dispose: () => popup?.destroy(),
+    dispose: () => {
+      if (popup && !popup.isDestroyed()) popup.destroy()
+    },
   }
 }

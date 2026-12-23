@@ -32,9 +32,10 @@ export function MobileQuickApprovePullButton({
   onApprove: (expectedHeadSha: string) => void
 }) {
   const uiText = useInterfaceText()
-  const [armed, setArmed] = useState(false)
+  const [armedSha, setArmedSha] = useState<string | null>(null)
   const gate = canQuickApprovePull({ state, draft, headSha })
   if (!supported || !gate.allowed || !headSha) return null
+  const armed = armedSha !== null && armedSha === headSha
 
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -44,19 +45,20 @@ export function MobileQuickApprovePullButton({
             label={uiText('Confirm')}
             disabled={busy}
             onPress={() => {
-              setArmed(false)
-              onApprove(headSha)
+              const expected = armedSha
+              setArmedSha(null)
+              if (expected && expected === headSha) onApprove(expected)
             }}
           />
           <Action
             secondary
             label={uiText('Cancel')}
             disabled={busy}
-            onPress={() => setArmed(false)}
+            onPress={() => setArmedSha(null)}
           />
         </>
       ) : (
-        <Action label={uiText('Confirm')} disabled={busy} onPress={() => setArmed(true)} />
+        <Action label={uiText('Approve')} disabled={busy} onPress={() => setArmedSha(headSha)} />
       )}
     </View>
   )

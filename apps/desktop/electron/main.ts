@@ -483,10 +483,19 @@ ipcMain.handle('os:notify-approval', (event, raw: unknown) => {
   }
   notification.on('close', release)
   notification.on('failed', release)
+  const resolveNotificationTarget = () => {
+    if (!sender.isDestroyed()) return sender
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const contents = studioContents(mainWindow)
+      if (!contents.isDestroyed()) return contents
+    }
+    return undefined
+  }
   notification.on('action', (_ev, index) => {
     release()
-    if (sender.isDestroyed()) return
-    sender.send('os:approval-action', {
+    const target = resolveNotificationTarget()
+    if (!target) return
+    target.send('os:approval-action', {
       runtimeId,
       approvalId,
       taskId,
@@ -499,8 +508,9 @@ ipcMain.handle('os:notify-approval', (event, raw: unknown) => {
       if (mainWindow.isMinimized()) mainWindow.restore()
       mainWindow.focus()
     }
-    if (!sender.isDestroyed()) {
-      sender.send('os:notification-open', { runtimeId, taskId, approvalId })
+    const target = resolveNotificationTarget()
+    if (target) {
+      target.send('os:notification-open', { runtimeId, taskId, approvalId })
     }
   })
   notification.show()
@@ -952,10 +962,10 @@ const startup = Effect.gen(function* () {
     openPrompt: openBrowserAuthPrompt,
     findParentWindow: (contents) => resolveAuthPromptParent(contents as never),
   })
+  browserAuthRef = browserAuth
   app.on('login', (event, webContents, details, authInfo, callback) => {
     browserAuth.handleLogin(event, webContents, details, authInfo, callback)
   })
-  app.once('before-quit', () => browserAuth.dispose())
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
@@ -973,6 +983,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' && !preparingUpdate) app.quit()
 })
 
+let browserAuthRef: ReturnType<typeof createBrowserAuthCoordinator> | undefined
 let quitting = false
 let shuttingDown = false
 let preparingUpdate = false
@@ -1001,9 +1012,15 @@ app.on('before-quit', (event) => {
       })
       return
     }
-    await Promise.all([stopLocalRuntime(), runDesktop(disposeRuntime)]).catch((error) =>
-      console.error('Desktop shutdown failed', error),
-    )
+    taskLauncher.setQuitting(true)
+    inputPreview.setQuitting(true)
+    browserAuthRef?.dispose()
+    await Promise.all([
+      stopLocalRuntime(),
+      runDesktop(disposeRuntime),
+      cuaHost.dispose(),
+      browserBridge.dispose(),
+    ]).catch((error) => console.error('Desktop shutdown failed', error))
     quitting = true
     browserWindows.setQuitting(true)
     app.quit()

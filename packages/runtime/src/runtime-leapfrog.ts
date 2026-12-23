@@ -408,7 +408,13 @@ export class LeapfrogStore {
     return rows.map((r) => JSON.parse(r.payload) as LocalEvalCase)
   }
 
-  async runLocalEval(s: Services, taskId: string, evalId: string, readOnly = false) {
+  async runLocalEval(
+    s: Services,
+    taskId: string,
+    evalId: string,
+    readOnly = false,
+    options?: { terminalsDisabled?: boolean; signal?: AbortSignal },
+  ) {
     const row = this.db
       .prepare('SELECT payload FROM leapfrog_local_evals WHERE id = ?')
       .get(evalId) as { payload: string } | undefined
@@ -418,7 +424,13 @@ export class LeapfrogStore {
       s,
       taskId,
       { kind: 'custom', command: evalCase.verifyCommand },
-      { readOnly },
+      {
+        readOnly,
+        ...(options?.terminalsDisabled !== undefined
+          ? { terminalsDisabled: options.terminalsDisabled }
+          : {}),
+        ...(options?.signal ? { signal: options.signal } : {}),
+      },
     )
     const updated: LocalEvalCase = {
       ...evalCase,
@@ -915,6 +927,11 @@ export class LeapfrogStore {
       verifyCommand?: string
     },
     readOnly = false,
+    options?: {
+      terminalsDisabled?: boolean
+      enforceChildOwnership?: boolean
+      signal?: AbortSignal
+    },
   ): Promise<MergeTrainRecord> {
     if (readOnly) throw new HttpError(403, 'Running a merge train requires write access.')
     const parent = s.store.task(input.parentTaskId)
@@ -937,14 +954,33 @@ export class LeapfrogStore {
       throw new HttpError(400, 'No subthreads found to merge.')
     }
 
+    // Resolve and validate every child (and ownership when called from an agent run) before
+    // mutating any files in the parent checkout.
+    const resolvedChildren: Array<{ child: ReturnType<Services['store']['task']>; dir: string }> =
+      []
+    for (const childId of childIds) {
+      const child = s.store.task(childId)
+      if (
+        options?.enforceChildOwnership &&
+        child.groupedParent?.threadId !== parent.id &&
+        child.spawnParent?.threadId !== parent.id
+      ) {
+        throw new HttpError(
+          403,
+          `[OUTSIDE_SCOPE] Thread "${childId}" is not a child of "${parent.id}" and cannot be merged by this agent run.`,
+        )
+      }
+      const dir = await resolveToolCheckoutDir(s, child.id)
+      resolvedChildren.push({ child, dir })
+    }
+
     const trainId = randomUUID()
     const backups: Record<string, { encoding: 'base64'; data: string } | string | null> = {}
     const steps: MergeTrainStep[] = []
     let overallStatus: MergeTrainRecord['status'] = 'completed'
 
-    for (let i = 0; i < childIds.length; i++) {
-      const childId = childIds[i]!
-      const child = s.store.task(childId)
+    for (let i = 0; i < resolvedChildren.length; i++) {
+      const { child, dir: childDir } = resolvedChildren[i]!
       const childFiles = child.files.map((f) => f.path)
       const step: MergeTrainStep = {
         order: i + 1,
@@ -956,15 +992,18 @@ export class LeapfrogStore {
       steps.push(step)
 
       try {
-        const childDir = await resolveToolCheckoutDir(s, child.id)
         for (const rel of childFiles) {
           const dst = resolveContainedPath(parentDir, rel)
           if (!(rel in backups)) {
             try {
               const buf = await readFile(dst)
               backups[rel] = { encoding: 'base64', data: buf.toString('base64') }
-            } catch {
-              backups[rel] = null
+            } catch (readErr) {
+              if ((readErr as NodeJS.ErrnoException)?.code === 'ENOENT') {
+                backups[rel] = null
+              } else {
+                throw readErr
+              }
             }
           }
           const src = resolveContainedPath(childDir, rel)
@@ -982,10 +1021,21 @@ export class LeapfrogStore {
         step.status = 'applied'
 
         if (input.verifyCommand) {
-          const check = await runVerifyRunTool(s, parent.id, {
-            kind: 'custom',
-            command: input.verifyCommand,
-          })
+          const check = await runVerifyRunTool(
+            s,
+            parent.id,
+            {
+              kind: 'custom',
+              command: input.verifyCommand,
+            },
+            {
+              readOnly,
+              ...(options?.terminalsDisabled !== undefined
+                ? { terminalsDisabled: options.terminalsDisabled }
+                : {}),
+              ...(options?.signal ? { signal: options.signal } : {}),
+            },
+          )
           if (!check.ok) {
             step.status = 'failed'
             step.error =
@@ -1081,7 +1131,13 @@ export class LeapfrogStore {
   // Unified MCP tool entrypoint (`studio_leapfrog`)
   // -------------------------------------------------------------------------
 
-  async runMcpTool(s: Services, callerTaskId: string, raw: unknown, readOnly = false) {
+  async runMcpTool(
+    s: Services,
+    callerTaskId: string,
+    raw: unknown,
+    readOnly = false,
+    options?: { terminalsDisabled?: boolean; signal?: AbortSignal },
+  ) {
     const command = decode(studioLeapfrogToolInputSchema, unwrapCommand(raw))
     const taskId = command.taskId ?? callerTaskId
 
@@ -1138,7 +1194,7 @@ export class LeapfrogStore {
       }
       case 'run_eval':
         if (!command.evalId) throw new HttpError(400, 'Provide evalId.')
-        return this.runLocalEval(s, taskId, command.evalId, readOnly)
+        return this.runLocalEval(s, taskId, command.evalId, readOnly, options)
       case 'offload_rules':
         return { rules: this.listComputeOffloadRules() }
       case 'triage_deck':
@@ -1193,6 +1249,13 @@ export class LeapfrogStore {
             ...(command.verifyCommand ? { verifyCommand: command.verifyCommand } : {}),
           },
           readOnly,
+          {
+            ...(options?.terminalsDisabled !== undefined
+              ? { terminalsDisabled: options.terminalsDisabled }
+              : {}),
+            enforceChildOwnership: true,
+            ...(options?.signal ? { signal: options.signal } : {}),
+          },
         )
       case 'rollback_train':
         if (!command.trainId) throw new HttpError(400, 'Provide trainId.')

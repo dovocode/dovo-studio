@@ -11,6 +11,9 @@ import { applicationDefault, initializeApp } from 'firebase-admin/app'
 import { getMessaging } from 'firebase-admin/messaging'
 
 export type DeliveryResult = { delivered: boolean; invalidToken: boolean }
+
+/** Thrown before any provider network request is sent, so retries are safe. */
+export class RelayConfigurationError extends Error {}
 export function appleNotificationPayload(value: RelayNotification) {
   const question = parseNotificationQuestion(value.data)
   return {
@@ -71,7 +74,9 @@ export function createDelivery(env = process.env) {
       if (value.platform === 'ios') {
         const provider = apple[value.environment]
         if (!provider)
-          throw new Error(`Apple ${value.environment} push is not configured on this relay`)
+          throw new RelayConfigurationError(
+            `Apple ${value.environment} push is not configured on this relay`,
+          )
         const result =
           'kind' in value
             ? await provider.sendLiveActivity(
@@ -90,7 +95,8 @@ export function createDelivery(env = process.env) {
           return { delivered: false, invalidToken: true }
         throw new Error('Apple rejected the notification; check relay credentials')
       }
-      if (!firebase) throw new Error('Firebase push is not configured on this relay')
+      if (!firebase)
+        throw new RelayConfigurationError('Firebase push is not configured on this relay')
       try {
         await firebase.send(androidNotificationPayload(value))
         return { delivered: true, invalidToken: false }

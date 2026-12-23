@@ -1356,6 +1356,12 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
           if (input.action === 'resume-message') {
             if (!resolvedMessageId) throw new HttpError(400, 'Choose a queued message to resume')
             s.tasks.queue.setPaused(targetId, resolvedMessageId, false)
+            const afterUnpause = s.store.taskSummary(targetId)
+            const head = nextQueuedMessage(afterUnpause)
+            // Only unpause the whole queue / auto-start if the resumed message is the head item.
+            if (!head || head.id !== resolvedMessageId) {
+              return yield* serviceResult({ ok: true })
+            }
           }
           if (!nextQueuedMessage(s.store.taskSummary(targetId))) {
             s.store.updateTask(targetId, (task) => ({ ...task, queuePaused: false }))

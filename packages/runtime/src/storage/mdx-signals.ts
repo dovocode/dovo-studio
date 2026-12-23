@@ -389,6 +389,7 @@ export class MdxSignalStore {
           ? resolveMdxSignalPointer(occurrence.data, row.mdx_pointer)
           : undefined
         const nextMdx = typeof rawMdx === 'string' && rawMdx.trim().length > 0 ? rawMdx : undefined
+        if (row.pointer && nextValue === undefined && nextMdx === undefined) continue
         try {
           if (row.merge && isPlainObject(nextValue)) {
             updated.push(
@@ -406,7 +407,7 @@ export class MdxSignalStore {
               this.set({
                 taskId,
                 key: row.signal_key,
-                value: nextValue,
+                value: nextValue === undefined && row.pointer ? existing?.value : nextValue,
                 mdx: nextMdx !== undefined ? nextMdx : existing?.mdx,
                 source: `mcp-event:${subscriptionId.slice(0, 12)}`,
               }),

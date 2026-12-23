@@ -5,6 +5,7 @@ import { SafeModal } from './safe-modal'
 import { Surface } from './surface'
 import { designTokens } from '@dovo/design'
 import { NativeIcon, NativeMenuButton } from '../controls/native-icon'
+import { dismissComposerKeyboard } from '../../tasks/composer/native-composer-input'
 import { useApplicationState } from '../../runtime/state/application-state'
 import {
   createContext,
@@ -102,7 +103,7 @@ export function Sheet({
   closeCallback.current = onClose
   useEffect(() => {
     // Opening a sheet must release the field on the screen underneath it.
-    Keyboard.dismiss()
+    dismissComposerKeyboard()
     const show = Keyboard.addListener('keyboardDidShow', () => setKeyboard(true))
     const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboard(false))
     return () => {
@@ -120,7 +121,7 @@ export function Sheet({
     if (closed.current || dismissing.current) return
     dismissing.current = true
     afterDismiss.current = after
-    Keyboard.dismiss()
+    dismissComposerKeyboard()
     setPresented(false)
     if (Platform.OS !== 'ios' || presentation === 'inline') finishClose()
   }
@@ -297,7 +298,7 @@ export function Sheet({
                       testID="Dismiss keyboard"
                       label={uiText('Dismiss keyboard')}
                       icon="keyboard"
-                      onPress={() => Keyboard.dismiss()}
+                      onPress={() => dismissComposerKeyboard()}
                       modifiers={[
                         labelStyle('iconOnly'),
                         accessibilityLabel(uiText('Dismiss keyboard')),
@@ -349,7 +350,7 @@ export function Sheet({
               <IconButton
                 label={uiText('Dismiss keyboard')}
                 icon="keyboard"
-                onPress={() => Keyboard.dismiss()}
+                onPress={() => dismissComposerKeyboard()}
               />
             )}
           </View>

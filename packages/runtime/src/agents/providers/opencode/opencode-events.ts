@@ -98,6 +98,7 @@ export async function* opencodeEvents(
               yield { id: form.id, created: Date.now(), type: 'form.created', data: { form } }
           }
           reconnect = false
+          attempts = 0
           continue
         }
         const root =

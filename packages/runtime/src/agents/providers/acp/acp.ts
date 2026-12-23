@@ -311,9 +311,15 @@ export function createAcpAdapter(options?: {
   )
   const close = async (value: WarmAcp) => {
     value.native.lifetime.abort()
-    await value.connection.close()
-    await value.native.tools.close()
-    value.native.owner.onSubagentEvent?.('dovo/session/closed', {}, value.sessionId)
+    try {
+      await value.connection.close()
+    } finally {
+      try {
+        await value.native.tools.close()
+      } finally {
+        value.native.owner.onSubagentEvent?.('dovo/session/closed', {}, value.sessionId)
+      }
+    }
   }
   return {
     releaseTask: async (taskId) => {
@@ -1387,6 +1393,13 @@ export function createAcpAdapter(options?: {
             },
             (error) => {
               if (sequence !== promptSequence) return
+              if (isSteer && !connection.signal.aborted) {
+                run.onActivity?.(
+                  `Steer could not be delivered: ${error instanceof Error ? error.message : String(error)}`,
+                  'status',
+                )
+                return
+              }
               failPrompt?.(error)
             },
           )
@@ -1574,7 +1587,7 @@ export function createAcpAdapter(options?: {
         (agent.endpoint
           ? { ...legacyAcpLaunch(agent.endpoint, agent.args ?? []), env: agent.env ?? {} }
           : undefined)
-      if (!launch || acpV2Enabled(launch)) return
+      if (!launch) return
       const canWrite = agent.permission !== 'read-only'
       const capabilities: ClientCapabilities = {
         fs: { readTextFile: true, writeTextFile: canWrite },

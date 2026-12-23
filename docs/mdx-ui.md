@@ -10,9 +10,17 @@ Dovo Studio supports MDX in two places:
 
 ## Inline thread MDX rules
 
-- Write normal Markdown prose and use top-level declarative tags, backtick-wrapped components
-  (`` `<Badge label="Ready" tone="success" />` `` or `` `<Kbd keys={["⌘", "K"]} />` ``), or
-  ` ```mdx ` / ` ```mdx-ui ` / unlabeled ` ``` ` blocks when structured UI improves clarity.
+- **Default to Dovo MDX components** over plain Markdown tables, checklists, status lists, step
+  lists, pros/cons, metric summaries, and review lists. Keep plain prose for brief 1–2 sentence
+  answers or short transitions between components.
+- **Emit top-level tags directly in your reply** (no ` ```mdx ` fence needed — components render
+  seamlessly inline without an `MDX` label). Backtick-wrapped single components
+  (`` `<Badge label="Ready" tone="success" />` `` or `` `<Kbd keys={["⌘", "K"]} />` ``) and explicit
+  ` ```mdx ` / ` ```mdx-ui ` fences also work.
+- **Markdown and nesting work inside components**: bold, inline code, links, fenced code blocks,
+  lists, and nested child components work inside `<Card>`, `<Tabs>`, `<Grid>`, `<Stack>`, `<Row>`,
+  `<Details>`, `<Callout>`, `<Steps>`, `<Checklist>`, `<KeyValue>`, `<ProsCons>`, `<Changelog>`,
+  `<Kanban>`, `<ReleaseNotes>`, `<EmptyState>`, `<ApprovalGate>`, and other containers.
 - Incomplete tag mentions in backticks (such as `` `<Callout>` ``) stay plain inline code.
 - Inline tags execute **no JavaScript**: only static string, number, boolean, and static
   string/number array props (`values={[1, 2, 3]}`, `columns={["A", "B"]}`) are accepted.

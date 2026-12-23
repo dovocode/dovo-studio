@@ -103,6 +103,19 @@ const DOVO_TASK_READ_ONLY_GATED_TOOLS = new Set([
   'diff_hunks',
   'second_model_review',
   'checkpoint_rewind',
+  'context_control',
+  'terminal_query',
+  'forge_work',
+  'code_review',
+  'worktree_ops',
+  'operation',
+  'watch',
+  'usage_telemetry',
+  'workspace_intel',
+  'doc_extract',
+  'dev_servers',
+  'verify_run',
+  'ui_flow',
 ])
 
 /** Merge ACP tool updates without letting null/undefined patch fields erase earlier metadata. */
@@ -129,6 +142,8 @@ function extractDovoTaskToolName(
   allowSingleUnderscore: boolean,
 ): string | undefined {
   const trimmed = candidate.trim().replace(/^default_api:/i, '')
+  const mcpCall = /^mcp\(\s*dovo_task\s*[:/]\s*([a-z0-9_]+)\s*\)$/i.exec(trimmed)
+  if (mcpCall) return mcpCall[1]!.toLowerCase()
   const qualified =
     /^(?:mcp__dovo_task__|mcp[:/]\s*dovo_task\s*[:/]\s*|@?dovo_task(?:___|__|\s*[./:·-]\s*))([a-z0-9_]+)(?:\s*\(\s*mcp\s*\))?$/i.exec(
       trimmed,
@@ -208,9 +223,32 @@ function ownedDovoTaskTool(
   }
   if (typeof tool.name === 'string' && tool.name.trim()) {
     const parsed = extractDovoTaskToolName(tool.name, allowSingleUnderscore)
-    return parsed ? { name: parsed, readOnly } : undefined
+    if (parsed) return { name: parsed, readOnly }
   }
-  // Older ACP v1 adapters may omit `name` and put the exact qualified MCP tool name in `title`.
+  // Lazy MCP wrapper tools (e.g. Antigravity `call_mcp_tool`) pass server/tool in rawInput.
+  const rawInput = record(tool.rawInput)
+  if (rawInput) {
+    const inputServer =
+      typeof rawInput.ServerName === 'string'
+        ? rawInput.ServerName
+        : typeof rawInput.serverName === 'string'
+          ? rawInput.serverName
+          : typeof rawInput.server === 'string'
+            ? rawInput.server
+            : undefined
+    const inputTool =
+      typeof rawInput.ToolName === 'string'
+        ? rawInput.ToolName
+        : typeof rawInput.toolName === 'string'
+          ? rawInput.toolName
+          : typeof rawInput.tool === 'string'
+            ? rawInput.tool
+            : undefined
+    if (inputServer === 'dovo_task' && inputTool && /^[a-z0-9_]+$/i.test(inputTool)) {
+      return { name: inputTool.toLowerCase(), readOnly }
+    }
+  }
+  // Older ACP v1 adapters or wrapper tools may put the exact qualified MCP tool name in `title`.
   // Never trust display titles when the call carries a native mutating/execution kind or file locations.
   if (
     (tool.kind == null || ['other', 'read', 'search', 'think', 'fetch'].includes(tool.kind)) &&
@@ -219,7 +257,7 @@ function ownedDovoTaskTool(
     tool.title.trim()
   ) {
     const parsed = extractDovoTaskToolName(tool.title, allowSingleUnderscore)
-    return parsed ? { name: parsed, readOnly } : undefined
+    if (parsed) return { name: parsed, readOnly }
   }
   return undefined
 }

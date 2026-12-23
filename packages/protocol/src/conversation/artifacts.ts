@@ -367,6 +367,8 @@ export function artifactPrintDocument(content: string) {
   return { html: document.html, policy: `sandbox allow-scripts; ${document.policy}` }
 }
 
+const ARTIFACT_SIGNAL_WRAPPER_SCRIPT = `<script>(function(){var up=['dovo:signals-ready','dovo:signal-action'];var down=['dovo:signals','dovo:signal-action-result'];window.addEventListener('message',function(e){var frame=document.getElementById('artifact-preview');var inner=frame&&frame.contentWindow;var d=e.data;if(!d||typeof d!=='object'||typeof d.type!=='string')return;if(e.source===inner&&up.indexOf(d.type)!==-1){if(window.parent&&window.parent!==window){window.parent.postMessage(d,'*')}else if(window.ReactNativeWebView){try{window.ReactNativeWebView.postMessage(JSON.stringify(d))}catch{}}}else if(e.source===window.parent&&inner&&down.indexOf(d.type)!==-1){inner.postMessage(d,'*')}});window.dovoRelayToArtifact=function(d){var frame=document.getElementById('artifact-preview');if(frame&&frame.contentWindow)frame.contentWindow.postMessage(d,'*')}})();</script>`
+
 /** Guest gets no host APIs, runtime credentials, network or navigation privileges. */
 export function artifactPreviewHtml(
   content: string,
@@ -379,9 +381,9 @@ export function artifactPreviewHtml(
     .replace(/"/g, '&quot;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-  // The trusted wrapper exposes only the optional file relay, isolating the native WebView channel.
+  // The trusted wrapper exposes only the optional file relay and strict signal message forwarding, isolating the native WebView channel.
   const outerPolicy = policy.replace("frame-src 'none'", 'frame-src about:')
-  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${outerPolicy}"><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;height:100%;background:${background};color:${foreground};color-scheme:${dark ? 'dark' : 'light'}}iframe{border:0;width:100%;height:100%;display:block}</style>${downloads ? artifactDownloadScripts(downloads.nonce).wrapper : ''}</head><body><iframe id="artifact-preview" title="Artifact preview" sandbox="allow-scripts allow-downloads" allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-write 'none'" srcdoc="${escaped}"></iframe></body></html>`
+  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${outerPolicy}"><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;height:100%;background:${background};color:${foreground};color-scheme:${dark ? 'dark' : 'light'}}iframe{border:0;width:100%;height:100%;display:block}</style>${ARTIFACT_SIGNAL_WRAPPER_SCRIPT}${downloads ? artifactDownloadScripts(downloads.nonce).wrapper : ''}</head><body><iframe id="artifact-preview" title="Artifact preview" sandbox="allow-scripts allow-downloads" allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-write 'none'" srcdoc="${escaped}"></iframe></body></html>`
 }
 
 /** Fence arbitrary source without allowing embedded fences to become Markdown markup. */

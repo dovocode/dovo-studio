@@ -7,6 +7,7 @@ import {
   type RuntimeOverview,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
+import { processEnvironment } from '../process.js'
 import { buildModelScorecard, evaluateShadowCiEligibility } from './empirical-oracle.js'
 
 const runExec = promisify(execFile)
@@ -100,6 +101,7 @@ export async function runQuantumBenchmarks(
             cwd: candidate.cwd,
             timeout: remaining,
             maxBuffer: 256 * 1024,
+            env: processEnvironment(),
           })
         } catch {
           break

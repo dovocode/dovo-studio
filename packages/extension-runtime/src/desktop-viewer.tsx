@@ -398,6 +398,11 @@ export function DesktopViewer({
           socketRef.current = null
           setStreaming(false)
           setStats(null)
+          for (const [key, item] of pendingWs.current) {
+            clearTimeout(item.timer)
+            item.reject(new Error('Desktop stream disconnected.'))
+            pendingWs.current.delete(key)
+          }
           if (live.current.id && currentStreamUrl.current) {
             setPollingFallback(true)
             setStreamRetryCount((count) => {
@@ -415,10 +420,12 @@ export function DesktopViewer({
       })
       ws.addEventListener('error', () => {
         if (socketRef.current === ws) {
-          socketRef.current = null
           setStreaming(false)
           setStats(null)
           if (live.current.id && currentStreamUrl.current) setPollingFallback(true)
+          try {
+            ws.close()
+          } catch {}
         }
       })
     } catch {

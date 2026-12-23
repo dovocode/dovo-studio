@@ -996,4 +996,154 @@ SELECT id, title FROM threads WHERE archived = false AND priority > 1 LIMIT 20;
     const backtickWrapped = '`<Callout\n  variant="info"\n  title="Multi-line"\n>Body</Callout>`'
     expect(splitMdxUiMarkdown(backtickWrapped).map((s) => s.kind)).toEqual(['mdx-ui'])
   })
+
+  it('allows Markdown code fences, inline code spans with generics/tags, and autolinks inside MDX components while still rejecting raw HTML', () => {
+    const source = [
+      '<Card title="Migration">',
+      'Update `Array<string>` and avoid `<div>` or `<Callout>` leaks. See <https://dovo.dev/docs>.',
+      '',
+      '```ts',
+      'const value: Record<string, Array<number>> = { ok: [1] }',
+      'const literal = "</Card><div>test</div>"',
+      '```',
+      '</Card>',
+    ].join('\n')
+
+    const parsed = parseMdxUiBlock(source)
+    expect(parsed).not.toBeNull()
+    expect(parsed?.nodes).toHaveLength(1)
+    const card = parsed?.nodes[0]
+    expect(card?.kind).toBe('card')
+    if (card?.kind === 'card') {
+      expect(card.children).toHaveLength(1)
+      expect(card.children[0]).toMatchObject({ kind: 'text' })
+      if (card.children[0]?.kind === 'text') {
+        expect(card.children[0].text).toContain('`Array<string>`')
+        expect(card.children[0].text).toContain('<https://dovo.dev/docs>')
+        expect(card.children[0].text).toContain('Record<string, Array<number>>')
+      }
+    }
+
+    // Raw HTML outside backticks/code fences is still rejected
+    expect(parseMdxUiBlock('<Card title="Unsafe"><div>raw</div></Card>')).toBeNull()
+    expect(parseMdxUiBlock('<Card title="Unsafe"><script>alert(1)</script></Card>')).toBeNull()
+
+    // splitMdxUiMarkdown splits a bare component containing a fenced code block cleanly
+    const segments = splitMdxUiMarkdown(`Intro\n\n${source}\n\nOutro`)
+    expect(segments.map((s) => s.kind)).toEqual(['markdown', 'mdx-ui', 'markdown'])
+  })
+
+  it('supports nested components inside KeyValue, Checklist, ProsCons, Changelog, ReleaseNotes, Kanban, EmptyState, ApprovalGate, and deep nesting', () => {
+    const source = `
+<Tabs>
+  <Tab label="Nested">
+    <Grid cols={2}>
+      <Card title="Outer">
+        <Stack gap="sm">
+          <Details summary="More" open>
+            <Callout variant="success" title="Deep">
+              <KeyValue>
+                <Item label="Health"><StatusDot status="online" label="Ready" /></Item>
+                <Item label="Commit">**abc123**</Item>
+              </KeyValue>
+              <Checklist title="Gates">
+                <CheckItem status="pass" label="Typecheck">
+                  All **32** packages passed <Badge label="CI" tone="success" />
+                </CheckItem>
+              </Checklist>
+              <ProsCons>
+                <Pro>**Zero JS** <Badge label="Safe" tone="success" /></Pro>
+                <Con>Static AST only <FileRef path="packages/protocol/src/index.ts" line={1} /></Con>
+              </ProsCons>
+              <Changelog>
+                <Change type="fixed" scope="mdx">Rendered **markdown** in <FileRef path="src/app.ts" /></Change>
+              </Changelog>
+              <ApprovalGate title="Deploy">
+                Ready with <Badge label="Green" tone="success" />
+              </ApprovalGate>
+            </Callout>
+          </Details>
+        </Stack>
+      </Card>
+    </Grid>
+  </Tab>
+</Tabs>
+`
+    const parsed = parseMdxUiBlock(source)
+    expect(parsed).not.toBeNull()
+    expect(parsed?.nodes[0]?.kind).toBe('tabs')
+    const tab = parsed?.nodes[0]?.kind === 'tabs' ? parsed.nodes[0].tabs[0] : undefined
+    const grid = tab?.children[0]
+    expect(grid?.kind).toBe('grid')
+    const card = grid?.kind === 'grid' ? grid.children[0] : undefined
+    const stack = card?.kind === 'card' ? card.children[0] : undefined
+    const details = stack?.kind === 'stack' ? stack.children[0] : undefined
+    const callout = details?.kind === 'details' ? details.children[0] : undefined
+    expect(callout?.kind).toBe('callout')
+    if (callout?.kind === 'callout') {
+      const [kv, checklist, prosCons, changelog, gate] = callout.children
+      expect(kv).toMatchObject({
+        kind: 'key-value',
+        items: [
+          { label: 'Health', children: [{ kind: 'status-dot', status: 'online', label: 'Ready' }] },
+          { label: 'Commit', value: '**abc123**' },
+        ],
+      })
+      expect(checklist).toMatchObject({
+        kind: 'checklist',
+        items: [
+          {
+            label: 'Typecheck',
+            status: 'pass',
+            children: [
+              { kind: 'text', text: 'All **32** packages passed' },
+              { kind: 'badge', label: 'CI', tone: 'success' },
+            ],
+          },
+        ],
+      })
+      expect(prosCons?.kind).toBe('pros-cons')
+      if (prosCons?.kind === 'pros-cons') {
+        expect(prosCons.proNodes?.[0]?.[1]).toMatchObject({ kind: 'badge', label: 'Safe' })
+        expect(prosCons.conNodes?.[0]?.[1]).toMatchObject({ kind: 'file-ref' })
+      }
+      expect(changelog?.kind).toBe('changelog')
+      if (changelog?.kind === 'changelog') {
+        expect(changelog.changes[0]?.children?.[1]).toMatchObject({ kind: 'file-ref' })
+      }
+      expect(gate?.kind).toBe('approval-gate')
+      if (gate?.kind === 'approval-gate') {
+        expect(gate.children?.[1]).toMatchObject({ kind: 'badge', label: 'Green' })
+      }
+    }
+  })
+
+  it('allows mixed Markdown and components in explicit mdx fences while keeping unlabeled mode strict', () => {
+    const mixed = [
+      '### Release health',
+      '',
+      '<Grid cols={2}>',
+      '  <Metric label="Pass" value="100%" tone="success" />',
+      '  <Metric label="Errors" value="0" tone="success" />',
+      '</Grid>',
+      '',
+      'All **checks** passed.',
+    ].join('\n')
+
+    expect(parseMdxUiBlock(mixed)).toBeNull()
+    const parsed = parseMdxUiBlock(mixed, { allowMixedMarkdown: true })
+    expect(parsed).not.toBeNull()
+    expect(parsed?.nodes.map((n) => n.kind)).toEqual(['text', 'grid', 'text'])
+
+    // JS imports still fail even in mixed-markdown mode
+    expect(
+      parseMdxUiBlock('import Foo from "./foo"\n<Card title="Hi">Body</Card>', {
+        allowMixedMarkdown: true,
+      }),
+    ).toBeNull()
+    // Plain markdown without any MDX component still returns null
+    expect(
+      parseMdxUiBlock('### Only markdown\n\nNo components here.', { allowMixedMarkdown: true }),
+    ).toBeNull()
+  })
 })

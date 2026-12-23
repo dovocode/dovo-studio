@@ -51,7 +51,13 @@ export class WorkerCapacity {
       this.waiting.forEach((entry, index) => entry.position(index + 1))
     } finally {
       if (this.waiting.length && !this.timer) {
-        this.timer = setTimeout(() => this.drain(), 1000)
+        this.timer = setTimeout(() => {
+          try {
+            this.drain()
+          } catch (error) {
+            console.error('[worker-capacity] drain failed:', error)
+          }
+        }, 1000)
         this.timer.unref()
       }
     }

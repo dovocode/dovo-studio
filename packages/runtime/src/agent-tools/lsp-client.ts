@@ -1,4 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { processEnvironment } from '../process.js'
 import { accessSync, constants } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import { extname, join, relative, resolve, sep } from 'node:path'
@@ -334,7 +335,7 @@ export class LspStdioClient {
     this.proc = spawn(command, [...args], {
       cwd: rootDir,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: process.env,
+      env: processEnvironment(),
     })
 
     this.proc.stdout.on('data', (chunk: Buffer) => {
@@ -351,13 +352,25 @@ export class LspStdioClient {
       this.pending.clear()
     })
     this.proc.once('error', (err) => {
-      this.closed = true
-      for (const [, req] of this.pending) {
-        clearTimeout(req.timer)
-        req.reject(err)
-      }
-      this.pending.clear()
+      this.failAll(err)
     })
+    this.proc.stdin.on('error', (err) => {
+      this.failAll(err)
+      try {
+        this.proc.kill()
+      } catch {
+        /* already exited */
+      }
+    })
+  }
+
+  private failAll(err: Error): void {
+    this.closed = true
+    for (const [, req] of this.pending) {
+      clearTimeout(req.timer)
+      req.reject(err)
+    }
+    this.pending.clear()
   }
 
   get idleMs(): number {

@@ -1,4 +1,4 @@
-import { Linking, Pressable, StyleSheet, View } from 'react-native'
+import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Schema } from 'effect'
 import {
@@ -39,12 +39,20 @@ export function AgentWidgetsPanel({
   if (!supported || !widgets.length) return null
 
   const trigger = async (interaction: AgentWidgetInteraction, openUrl?: string) => {
-    const res = await onInteract(interaction)
-    if (res.outcome.allowed && res.outcome.effect === 'open-url' && openUrl) {
-      const routed = resolveTerminalBrowserOpen({ rawUrl: openUrl, hasBrowserWorkspace: false })
-      if (routed.route !== 'reject' && routed.url) {
-        await Linking.openURL(routed.url)
+    try {
+      const res = await onInteract(interaction)
+      if (!res.outcome.allowed) {
+        if (res.outcome.reason) Alert.alert(uiText('Agent widgets'), res.outcome.reason)
+        return
       }
+      if (res.outcome.effect === 'open-url' && openUrl) {
+        const routed = resolveTerminalBrowserOpen({ rawUrl: openUrl, hasBrowserWorkspace: false })
+        if (routed.route !== 'reject' && routed.url) {
+          await Linking.openURL(routed.url)
+        }
+      }
+    } catch (cause) {
+      Alert.alert(uiText('Agent widgets'), cause instanceof Error ? cause.message : String(cause))
     }
   }
 

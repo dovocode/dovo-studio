@@ -29,6 +29,8 @@ export function StartupThread({
   onNewThread,
   taskId,
   runtimeId: initialRuntimeId,
+  initialProject,
+  initialDraft,
 }: {
   onDraft?: (runtimeId: string, taskId: string) => void
   onCommit: (runtimeId: string, taskId: string) => void
@@ -36,6 +38,8 @@ export function StartupThread({
   onNewThread: () => void
   taskId: string
   runtimeId: string
+  initialProject?: string
+  initialDraft?: string
 }) {
   const uiText = useInterfaceText()
 
@@ -69,14 +73,30 @@ export function StartupThread({
     runtime.overviews.find((entry) => entry.connected)
   const runtimeId = selection?.runtimeId ?? selected?.profile.id ?? ''
   const entry = runtime.overviews.find((item) => item.profile.id === runtimeId)
-  const repository = entry?.snapshot?.workspace.repositories.find((item) => item.kind === 'scratch')
+  const matchedProject = initialProject
+    ? entry?.snapshot?.workspace.repositories.find(
+        (item) =>
+          item.id === initialProject ||
+          item.name.toLowerCase() === initialProject.toLowerCase() ||
+          item.path === initialProject,
+      )
+    : undefined
+  const repository =
+    matchedProject ??
+    entry?.snapshot?.workspace.repositories.find((item) => item.kind === 'scratch')
   const [id] = useState(() => taskId)
+  const seededDraftRef = useRef(false)
+  useEffect(() => {
+    if (seededDraftRef.current || !initialDraft || !runtimeId) return
+    seededDraftRef.current = true
+    void saveRuntimeDraft(runtimeId, id, initialDraft).catch(() => {})
+  }, [initialDraft, runtimeId, id])
   const task: Task | null =
     selection?.task ??
     (repository
       ? {
           ...resolveTaskDefaults(entry?.snapshot?.defaults, repository),
-          ...defaultTaskProjectSelection(entry?.snapshot, repository),
+          ...(matchedProject ? {} : defaultTaskProjectSelection(entry?.snapshot, repository)),
           id,
           title: uiText('New thread'),
           repositoryId: repository.id,
@@ -85,7 +105,7 @@ export function StartupThread({
           createdAt: new Date().toISOString(),
           messages: [],
           files: [],
-          draft: '',
+          draft: initialDraft ?? '',
           example: false,
         }
       : null)
@@ -174,6 +194,7 @@ export function StartupThread({
                   await saveRuntimeDraft(targetId, next.id, text)
                   await runClientEffect(drafts.flushEffect())
                   setSelection({ runtimeId: targetId, task: next })
+                  onDraft?.(targetId, next.id)
                 },
               }}
             />

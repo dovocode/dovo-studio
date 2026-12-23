@@ -19,9 +19,12 @@ export function pushApi(accounts: AccountStore, store: PushStore, delivery?: Pus
     if (!url.pathname.startsWith('/v1/push/')) return false
     const token = bearerToken(req)
     if (req.method === 'POST' && url.pathname === '/v1/push/activities/send') {
+      const initialTarget = store.activity(token)
+      if (!initialTarget)
+        throw new RequestError(401, 'Live Activity permission expired or was revoked')
+      const value = decode(relayLiveActivitySchema, await readJson(req))
       const target = store.activity(token)
       if (!target) throw new RequestError(401, 'Live Activity permission expired or was revoked')
-      const value = decode(relayLiveActivitySchema, await readJson(req))
       if (
         value.runtimeId !== target.runtimeId ||
         value.activityId !== target.activityId ||
@@ -39,9 +42,11 @@ export function pushApi(accounts: AccountStore, store: PushStore, delivery?: Pus
       return true
     }
     if (req.method === 'POST' && url.pathname === '/v1/push/send') {
+      const initialTarget = store.subscription(token)
+      if (!initialTarget) throw new RequestError(401, 'Push permission expired or was revoked')
+      const value = decode(relayNotificationSchema, await readJson(req))
       const target = store.subscription(token)
       if (!target) throw new RequestError(401, 'Push permission expired or was revoked')
-      const value = decode(relayNotificationSchema, await readJson(req))
       if (
         value.data.runtimeId !== target.runtimeId ||
         value.token !== target.token ||

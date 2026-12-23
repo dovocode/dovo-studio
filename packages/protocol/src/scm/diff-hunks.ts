@@ -12,12 +12,16 @@ const HUNK_HEADER = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$/
 
 /** Parse unified diff hunks for a single file patch. */
 export function parseUnifiedHunks(patch: string): UnifiedDiffHunk[] {
-  const rawLines = patch.split('\n')
+  const rawLines = patch.replace(/\r\n/g, '\n').split('\n')
   const hunks: UnifiedDiffHunk[] = []
   let current: UnifiedDiffHunk | null = null
+  let oldSeen = 0
+  let newSeen = 0
 
   for (const line of rawLines) {
-    const match = HUNK_HEADER.exec(line)
+    const hunkComplete: boolean =
+      current !== null && oldSeen >= current.oldLines && newSeen >= current.newLines
+    const match: RegExpExecArray | null = !current || hunkComplete ? HUNK_HEADER.exec(line) : null
     if (match) {
       if (current) hunks.push(current)
       current = {
@@ -29,19 +33,29 @@ export function parseUnifiedHunks(patch: string): UnifiedDiffHunk[] {
         newLines: match[4] === undefined ? 1 : Number(match[4]),
         lines: [],
       }
+      oldSeen = 0
+      newSeen = 0
       continue
     }
     if (!current) continue
-    if (line.startsWith('diff --git ') || line.startsWith('--- ') || line.startsWith('+++ ')) {
+    if (
+      hunkComplete &&
+      (line.startsWith('diff --git ') || line.startsWith('--- ') || line.startsWith('+++ '))
+    ) {
       break
     }
-    if (
-      line.startsWith(' ') ||
-      line.startsWith('+') ||
-      line.startsWith('-') ||
-      line === '\\ No newline at end of file'
-    ) {
+    if (line === '\\ No newline at end of file') {
       current.lines.push(line)
+    } else if (line.startsWith(' ')) {
+      current.lines.push(line)
+      oldSeen++
+      newSeen++
+    } else if (line.startsWith('-')) {
+      current.lines.push(line)
+      oldSeen++
+    } else if (line.startsWith('+')) {
+      current.lines.push(line)
+      newSeen++
     }
   }
   if (current) hunks.push(current)

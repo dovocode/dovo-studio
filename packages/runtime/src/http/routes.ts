@@ -1560,10 +1560,10 @@ export function route(
         return yield* createRound2Route(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && isRound34Route(path))
         return yield* createRound34Route(s)(request, path, agentDeviceAccess, device.id)
-      if (method === 'POST' && isCompetitiveRoute(path))
-        return yield* createCompetitiveRoute(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && isDailyErgonomicsRoute(path))
         return yield* createDailyErgonomicsRoute(s)(request, path, agentDeviceAccess, device.id)
+      if (method === 'POST' && isCompetitiveRoute(path))
+        return yield* createCompetitiveRoute(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && isT3FeatureRoute(path))
         return yield* createT3FeaturesRoute(s)(request, path, agentDeviceAccess, device.id)
       if (method === 'POST' && path.startsWith('/api/bots/'))
@@ -2312,6 +2312,12 @@ export function route(
             'stopped',
             'Stopped by owner',
           )
+          const worker = s.store
+            .get()
+            .tasks.find((task) => task.botJob?.runId === dispatchId && !task.archivedAt)
+          if (worker) {
+            s.tasks.cancel(worker.id)
+          }
           s.store.bumpRevision()
           return yield* serviceResult({ dispatch })
         }

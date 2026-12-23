@@ -17,6 +17,7 @@ const selectContextMeterWorkspace = (store: WorkspaceContextValue) => ({
   request: store.request,
   connected: store.connected,
   contextCategoriesSupported: Boolean(store.snapshot?.contextCategoriesSupported),
+  liveSwarmExecutionSupported: Boolean(store.snapshot?.liveSwarmExecutionSupported),
   threadHandoffSupported: Boolean(store.snapshot?.threadHandoffSupported),
 })
 
@@ -38,8 +39,13 @@ const selectiveCompactRestoreResponseSchema = mutableStruct({ ok: Schema.Boolean
  * pre-switch model context-fit warning, and reversible selective compaction. */
 export function ContextMeter({ task }: { task: Task }) {
   const { showContextUsage } = useAppPreferences()
-  const { request, connected, contextCategoriesSupported, threadHandoffSupported } =
-    useSelectedWorkspace(selectContextMeterWorkspace)
+  const {
+    request,
+    connected,
+    contextCategoriesSupported,
+    liveSwarmExecutionSupported,
+    threadHandoffSupported,
+  } = useSelectedWorkspace(selectContextMeterWorkspace)
   const [expanded, setExpanded] = useState(false)
   const [handoffNotice, setHandoffNotice] = useState('')
   const [breakdown, setBreakdown] = useState<ContextCategoryBreakdown | undefined>(undefined)
@@ -100,7 +106,9 @@ export function ContextMeter({ task }: { task: Task }) {
         : 'text-muted-foreground'
 
   const compactAnchor =
-    task.messages.length >= 4 ? task.messages[Math.floor(task.messages.length / 2)] : undefined
+    liveSwarmExecutionSupported && task.messages.length >= 4
+      ? task.messages[Math.floor(task.messages.length / 2)]
+      : undefined
 
   const handleSelectiveCompact = () => {
     if (!compactAnchor || !connected || compacting) return

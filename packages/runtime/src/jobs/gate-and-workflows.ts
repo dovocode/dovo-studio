@@ -19,6 +19,7 @@ import {
 } from '@dovo/protocol'
 import { randomUUID } from 'node:crypto'
 import { HttpError } from '../errors.js'
+import { processEnvironment } from '../process.js'
 
 const MAX_GATE_OUTPUT_BYTES = 32 * 1024
 
@@ -46,12 +47,11 @@ export async function runAutomationGateScript(input: {
     let settled = false
     const child = spawn(shell, shellArgs, {
       cwd: input.cwd,
-      env: {
-        ...process.env,
+      env: processEnvironment({
         ...(input.env ?? {}),
         DOVO_GATE_STATE_FILE: stateFile,
         DOVO_AUTOMATION_ID: input.automationId,
-      },
+      }),
       stdio: ['ignore', 'pipe', 'pipe'],
     })
 

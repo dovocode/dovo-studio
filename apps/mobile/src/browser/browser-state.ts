@@ -303,11 +303,18 @@ export function toggleBookmark(state: BrowserState, tab: BrowserTab): BrowserSta
   if (!exists && state.bookmarks.length >= 100)
     throw new Error('Remove a bookmark before saving more than 100 pages.')
   const { groupName: _groupName, groupColor: _groupColor, ...bookmark } = tab
+  const existingIds = new Set(state.bookmarks.map((item) => item.id))
+  let bookmarkId = bookmark.id
+  if (!exists && existingIds.has(bookmarkId)) {
+    let suffix = 1
+    while (existingIds.has(`${bookmark.id}-bm-${suffix}`)) suffix++
+    bookmarkId = `${bookmark.id}-bm-${suffix}`
+  }
   return {
     ...state,
     bookmarks: exists
       ? state.bookmarks.filter((item) => pageKey(item) !== pageKey(tab))
-      : [...state.bookmarks, bookmark],
+      : [...state.bookmarks, { ...bookmark, id: bookmarkId }],
   }
 }
 

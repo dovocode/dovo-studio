@@ -344,10 +344,13 @@ export function SwarmBoardPanel({
 }: {
   supported: boolean
   swarm: SwarmSession
-  onPost: (body: string) => void
+  onPost: (body: string) => void | boolean | Promise<void | boolean>
   onSwapModel?: (memberName: string, nextModel: string) => void
 }) {
   const [draft, setDraft] = useState('')
+  const [posting, setPosting] = useState(false)
+  const [swapMember, setSwapMember] = useState<string | null>(null)
+  const [swapModelDraft, setSwapModelDraft] = useState('')
   if (!supported) return null
   return (
     <section aria-label="Swarm board" className="space-y-2 rounded-lg border p-3 text-xs">
@@ -358,6 +361,7 @@ export function SwarmBoardPanel({
       <div className="flex flex-wrap gap-1.5">
         {swarm.members.map((m) => {
           const swappable = canHotSwapSwarmModel(m).allowed
+          const editingThis = swapMember === m.name
           return (
             <span
               key={m.name}
@@ -367,14 +371,42 @@ export function SwarmBoardPanel({
               <span className="text-muted-foreground">
                 ({m.state} · {m.model})
               </span>
-              {swappable && onSwapModel && (
+              {swappable && onSwapModel && !editingThis && (
                 <button
                   type="button"
                   className="underline"
-                  onClick={() => onSwapModel(m.name, m.model)}
+                  onClick={() => {
+                    setSwapMember(m.name)
+                    setSwapModelDraft(m.model)
+                  }}
                 >
                   Swap
                 </button>
+              )}
+              {editingThis && onSwapModel && (
+                <span className="inline-flex items-center gap-1">
+                  <input
+                    aria-label={`New model for ${m.name}`}
+                    value={swapModelDraft}
+                    onChange={(e) => setSwapModelDraft(e.target.value)}
+                    className="h-5 w-28 rounded border bg-background px-1 text-[11px]"
+                  />
+                  <button
+                    type="button"
+                    className="underline"
+                    disabled={!swapModelDraft.trim() || swapModelDraft.trim() === m.model}
+                    onClick={() => {
+                      const next = swapModelDraft.trim()
+                      if (next && next !== m.model) onSwapModel(m.name, next)
+                      setSwapMember(null)
+                    }}
+                  >
+                    Apply
+                  </button>
+                  <button type="button" className="underline" onClick={() => setSwapMember(null)}>
+                    Cancel
+                  </button>
+                </span>
               )}
             </span>
           )
@@ -398,10 +430,19 @@ export function SwarmBoardPanel({
         <Button
           type="button"
           size="sm"
-          disabled={!draft.trim()}
+          disabled={!draft.trim() || posting}
           onClick={() => {
-            onPost(draft.trim())
-            setDraft('')
+            const text = draft.trim()
+            if (!text) return
+            setPosting(true)
+            void Promise.resolve(onPost(text))
+              .then((res) => {
+                if (res !== false) setDraft('')
+              })
+              .catch(() => {
+                // Keep draft on failed post so user intent is not lost.
+              })
+              .finally(() => setPosting(false))
           }}
         >
           Post

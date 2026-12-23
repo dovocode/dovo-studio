@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { processEnvironment } from '../process.js'
 import type {
   DynamicWorkflowRun,
   OrchestratorPreset,
@@ -109,6 +110,17 @@ export class SidecarSupervisor {
 
   private start(config: SidecarConfig): SidecarStatus {
     const prev = this.procs.get(config.id)
+    if (prev) {
+      prev.stopping = true
+      if (prev.restartTimer) {
+        clearTimeout(prev.restartTimer)
+        prev.restartTimer = undefined
+      }
+      if (prev.child && !prev.child.killed) {
+        prev.child.kill()
+        prev.child = undefined
+      }
+    }
     const entry = {
       config,
       child: undefined as ChildProcess | undefined,
@@ -131,12 +143,13 @@ export class SidecarSupervisor {
     try {
       const child = spawn(config.command, config.args, {
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, DOVO_SIDECAR_ID: config.id },
+        env: processEnvironment({ DOVO_SIDECAR_ID: config.id }),
       })
       entry.child = child
       child.stdout?.on('data', (chunk: Buffer) => pushLog(chunk.toString('utf8').trim()))
       child.stderr?.on('data', (chunk: Buffer) => pushLog(chunk.toString('utf8').trim()))
       child.on('error', (err) => {
+        if (this.procs.get(config.id) !== entry) return
         entry.status = {
           ...entry.status,
           state: 'crashed',
@@ -145,6 +158,7 @@ export class SidecarSupervisor {
       })
       child.on('exit', (code, signal) => {
         if (entry.child === child) entry.child = undefined
+        if (this.procs.get(config.id) !== entry) return
         if (entry.stopping) {
           entry.status = { ...entry.status, state: 'stopped' }
           return
@@ -156,7 +170,8 @@ export class SidecarSupervisor {
           ...(failed ? { lastError: `Exited with code ${code ?? signal ?? 'unknown'}` } : {}),
         }
         const shouldRestart =
-          config.restartPolicy === 'always' || (config.restartPolicy === 'on-failure' && failed)
+          entry.config.restartPolicy === 'always' ||
+          (entry.config.restartPolicy === 'on-failure' && failed)
         if (shouldRestart && entry.config.enabled && entry.config.trusted) {
           entry.status = { ...entry.status, restartCount: entry.status.restartCount + 1 }
           const delay = Math.min(
@@ -164,10 +179,17 @@ export class SidecarSupervisor {
             500 * 2 ** Math.min(entry.status.restartCount - 1, 6),
           )
           entry.restartTimer = setTimeout(() => {
-            if (!entry.stopping && entry.config.enabled && entry.config.trusted) {
+            entry.restartTimer = undefined
+            if (
+              this.procs.get(config.id) === entry &&
+              !entry.stopping &&
+              entry.config.enabled &&
+              entry.config.trusted
+            ) {
               this.start(entry.config)
             }
           }, delay)
+          entry.restartTimer.unref?.()
         }
       })
     } catch (err) {

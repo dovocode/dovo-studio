@@ -17,7 +17,17 @@ import { runClientEffect } from '@dovo/client-runtime'
 import { Effect } from 'effect'
 import { markdownParts } from './markdown-parts'
 import { RichFile, TemplateCard } from './rich-file'
-import { memo, lazy, Suspense, useCallback, useMemo, useRef, useState } from 'react'
+import {
+  Component,
+  memo,
+  lazy,
+  Suspense,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { Alert, Platform, View } from 'react-native'
 import { EnrichedMarkdownText, type MarkdownStyle } from 'react-native-enriched-markdown'
 import {
@@ -48,6 +58,26 @@ const NO_MDX_SIGNAL_SNAPSHOT = {
   supported: false,
   entries: undefined,
 } as const
+
+class MobileBlockErrorBoundary extends Component<
+  { fallbackLabel: string; fallbackColor: string; children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false }
+  static getDerivedStateFromError() {
+    return { hasError: true }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <Text style={{ color: this.props.fallbackColor, fontSize: 13, paddingVertical: 6 }}>
+          {this.props.fallbackLabel}
+        </Text>
+      )
+    }
+    return this.props.children
+  }
+}
 function createMarkdownStyles({ colors, styles, code, typography, highContrast }: MobileTheme) {
   const monoFont = typography?.monospaceFontFamily ?? monospace
   const scale = typography?.textScale ?? 1
@@ -256,27 +286,87 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
       borderColor: colors.border,
     },
   }
+  // Compact reading inside MDX components (Callout, Card, Tabs, Steps, etc.).
+  const embeddedMarkdownStyle: MarkdownStyle = {
+    ...markdownStyle,
+    paragraph: {
+      ...markdownStyle.paragraph,
+      fontSize: sz(14.5),
+      lineHeight: sz(21),
+      marginTop: 0,
+      marginBottom: 4,
+    },
+    h1: { ...heading, fontSize: sz(19), lineHeight: sz(25), marginTop: 8, marginBottom: 4 },
+    h2: { ...heading, fontSize: sz(17), lineHeight: sz(23), marginTop: 8, marginBottom: 4 },
+    h3: { ...heading, fontSize: sz(15.5), lineHeight: sz(21), marginTop: 6, marginBottom: 4 },
+    h4: { ...heading, fontSize: sz(14.5), lineHeight: sz(20), marginTop: 6, marginBottom: 2 },
+    h5: { ...heading, fontSize: sz(14), lineHeight: sz(19), marginTop: 4, marginBottom: 2 },
+    h6: {
+      ...heading,
+      fontSize: sz(13.5),
+      lineHeight: sz(19),
+      marginTop: 4,
+      marginBottom: 2,
+      color: colors.muted,
+    },
+    list: {
+      ...markdownStyle.list,
+      fontSize: sz(14.5),
+      lineHeight: sz(21),
+      marginTop: 0,
+      marginBottom: 4,
+      itemSpacing: 3,
+      marginLeft: 0,
+      gapWidth: 12,
+      markerMinWidth: 8,
+      bulletSize: 4,
+    },
+    blockquote: {
+      ...markdownStyle.blockquote,
+      fontSize: sz(14.5),
+      lineHeight: sz(21),
+      padding: 8,
+      marginTop: 2,
+      marginBottom: 6,
+    },
+    code: {
+      fontFamily: monoFont,
+      fontSize: sz(13),
+      color: colors.text,
+      backgroundColor: colors.elevated,
+      borderColor: colors.border,
+    },
+  }
   return {
     markdownStyle,
     chatMarkdownStyle,
+    embeddedMarkdownStyle,
   }
 }
 type CachedMarkdownStyles = {
   markdownStyle: MarkdownStyle
   chatMarkdownStyle: MarkdownStyle
+  embeddedMarkdownStyle: MarkdownStyle
   carMarkdownStyle?: MarkdownStyle
   carChatMarkdownStyle?: MarkdownStyle
+  carEmbeddedMarkdownStyle?: MarkdownStyle
 }
 const markdownStylesCache = new WeakMap<MobileTheme, CachedMarkdownStyles>()
 function resolveMarkdownStyle(
   theme: MobileTheme,
   variant: 'default' | 'chat',
   car: boolean,
+  embedded = false,
 ): MarkdownStyle {
   let cached = markdownStylesCache.get(theme)
   if (!cached) {
     cached = createMarkdownStyles(theme)
     markdownStylesCache.set(theme, cached)
+  }
+  if (embedded) {
+    if (!car) return cached.embeddedMarkdownStyle
+    cached.carEmbeddedMarkdownStyle ??= zoomMarkdown(cached.embeddedMarkdownStyle)
+    return cached.carEmbeddedMarkdownStyle
   }
   if (!car) return variant === 'chat' ? cached.chatMarkdownStyle : cached.markdownStyle
   if (variant === 'chat') {
@@ -287,6 +377,8 @@ function resolveMarkdownStyle(
   return cached.carMarkdownStyle
 }
 const markdownWrapperStyle = { width: '100%' as const, gap: 8 }
+const embeddedWrapperStyle = { width: '100%' as const, gap: 6 }
+const MAX_NESTED_MDX_DEPTH = 8
 const enrichedContainerStyle = {
   width: '100%' as const,
   maxWidth: '100%' as const,
@@ -363,11 +455,17 @@ export const Markdown = memo(function Markdown({
   taskId,
   onUseTemplate,
   streaming = false,
+  embedded = false,
+  mdxDepth = 0,
 }: {
   text: string
   taskId?: string
   /** Text still growing; its intermediate prefixes are split without being cached. */
   streaming?: boolean
+  /** Compact typography when rendered inside an MDX component container. */
+  embedded?: boolean
+  /** Internal recursion depth guard for nested Markdown inside MDX components. */
+  mdxDepth?: number
   onUseTemplate?: (prompt: string) => void
   baseURL?: string
   fileBaseURL?: string
@@ -381,7 +479,9 @@ export const Markdown = memo(function Markdown({
 
   const hasStudioReference = text.includes('studio:') || text.includes('runtime:')
   const hasMdxMarkup =
-    /<[A-Z]/.test(text) || text.includes('$signal:') || text.includes('{{signal:')
+    /(?:^|[\s(>])<[A-Z][A-Za-z0-9]*(?:[\s/>]|$)/.test(text) ||
+    text.includes('$signal:') ||
+    text.includes('{{signal:')
   const { connection, connected, studioItemsSig } = useRuntimeSelector(
     (value) => selectMarkdownConnection(value, hasStudioReference),
     sameRuntimeFields,
@@ -443,7 +543,7 @@ export const Markdown = memo(function Markdown({
     [text, taskId, baseURL, fileBaseURL, streaming],
   )
   const car = useCarMode()
-  const style = resolveMarkdownStyle(theme, variant, car)
+  const style = resolveMarkdownStyle(theme, variant, car, embedded)
   const md4cFlags = preserveLineBreaks ? md4cFlagsHardBreaks : md4cFlagsDefault
   const linkHandlerState = useRef({
     taskId,
@@ -537,8 +637,38 @@ export const Markdown = memo(function Markdown({
         )
     })
   }, [])
+  const renderNestedMarkdown = useCallback(
+    (nested: string) => (
+      <Markdown
+        text={nested}
+        taskId={taskId}
+        baseURL={baseURL}
+        fileBaseURL={fileBaseURL}
+        preserveLineBreaks={preserveLineBreaks}
+        variant={variant}
+        onLinkPress={onLinkPress}
+        onLinkLongPress={onLinkLongPress}
+        onQuoteSelection={onQuoteSelection}
+        onUseTemplate={onUseTemplate}
+        embedded
+        mdxDepth={mdxDepth + 1}
+      />
+    ),
+    [
+      taskId,
+      baseURL,
+      fileBaseURL,
+      preserveLineBreaks,
+      variant,
+      onLinkPress,
+      onLinkLongPress,
+      onQuoteSelection,
+      onUseTemplate,
+      mdxDepth,
+    ],
+  )
   return (
-    <View style={markdownWrapperStyle}>
+    <View style={embedded ? embeddedWrapperStyle : markdownWrapperStyle}>
       {previewPath && (
         <RichFile
           key={previewPath}
@@ -562,30 +692,70 @@ export const Markdown = memo(function Markdown({
         ) : part.kind === 'file' || part.kind === 'video' ? (
           <RichFile key={part.offset} taskId={taskId} path={part.path} label={part.label} />
         ) : part.kind === 'svg' ? (
-          <MobileSvgDiagram key={part.offset} diagram={part.diagram} source={part.text} />
-        ) : part.kind === 'cards' ? (
-          <MobileRichCardList key={part.offset} list={part.list} />
-        ) : part.kind === 'mdx-ui' ? (
-          <MobileMdxUiBlock
+          <MobileBlockErrorBoundary
             key={part.offset}
-            block={part.block}
-            source={part.text}
-            onOpenFile={taskId ? (path) => void previewFile(path) : undefined}
-            mdxSignals={mdxSignals}
-          />
-        ) : part.kind === 'flow' ? (
-          <MobileFlowDiagram key={part.offset} diagram={part.diagram} source={part.text} />
-        ) : part.kind === 'mermaid' ? (
-          <Suspense
-            key={part.offset}
-            fallback={
-              <Text style={styles.muted}>
-                <InterfaceText>{'Rendering diagram…'}</InterfaceText>
-              </Text>
-            }
+            fallbackLabel={uiText('Could not load visualization')}
+            fallbackColor={theme.colors.muted}
           >
-            <MermaidDiagram chart={part.text} />
-          </Suspense>
+            <MobileSvgDiagram diagram={part.diagram} source={part.text} />
+          </MobileBlockErrorBoundary>
+        ) : part.kind === 'cards' ? (
+          <MobileBlockErrorBoundary
+            key={part.offset}
+            fallbackLabel={uiText('Could not load visualization')}
+            fallbackColor={theme.colors.muted}
+          >
+            <MobileRichCardList list={part.list} />
+          </MobileBlockErrorBoundary>
+        ) : part.kind === 'mdx-ui' ? (
+          <MobileBlockErrorBoundary
+            key={part.offset}
+            fallbackLabel={uiText('Could not load visualization')}
+            fallbackColor={theme.colors.muted}
+          >
+            <MobileMdxUiBlock
+              block={part.block}
+              source={part.text}
+              renderMarkdown={mdxDepth < MAX_NESTED_MDX_DEPTH ? renderNestedMarkdown : undefined}
+              onOpenFile={
+                taskId
+                  ? (path) => {
+                      void previewFile(path).catch((cause: unknown) => {
+                        Alert.alert(
+                          uiText('Could not open file'),
+                          cause instanceof Error ? cause.message : String(cause),
+                        )
+                      })
+                    }
+                  : undefined
+              }
+              mdxSignals={mdxSignals}
+            />
+          </MobileBlockErrorBoundary>
+        ) : part.kind === 'flow' ? (
+          <MobileBlockErrorBoundary
+            key={part.offset}
+            fallbackLabel={uiText('Could not load visualization')}
+            fallbackColor={theme.colors.muted}
+          >
+            <MobileFlowDiagram diagram={part.diagram} source={part.text} />
+          </MobileBlockErrorBoundary>
+        ) : part.kind === 'mermaid' ? (
+          <MobileBlockErrorBoundary
+            key={part.offset}
+            fallbackLabel={uiText('Could not load visualization')}
+            fallbackColor={theme.colors.muted}
+          >
+            <Suspense
+              fallback={
+                <Text style={styles.muted}>
+                  <InterfaceText>{'Rendering diagram…'}</InterfaceText>
+                </Text>
+              }
+            >
+              <MermaidDiagram chart={part.text} />
+            </Suspense>
+          </MobileBlockErrorBoundary>
         ) : part.kind === 'code' ? (
           part.language?.toLowerCase() === 'math' ? (
             <MathBlock key={part.offset} content={part.text} />

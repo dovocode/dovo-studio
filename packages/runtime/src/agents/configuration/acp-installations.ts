@@ -354,10 +354,20 @@ async function extractArchive(
   await rename(file, executable)
 }
 
+const FORBIDDEN_ACP_ENV_KEYS = new Set([
+  'DOVO_OWNER_TOKEN',
+  'DOVO_CUA_HOST_TOKEN',
+  'DOVO_CUA_HOST_URL',
+  'DOVO_CUA_HOST_FILE',
+  'DOVO_NOTIFICATION_RELAY_TOKEN',
+  'DOVO_DEVICE_TOKEN',
+  'ELECTRON_RUN_AS_NODE',
+])
+
 function isSafeEnvironment(value: Record<string, string> | undefined) {
   const env: Record<string, string> = {}
   for (const [key, item] of Object.entries(value ?? {})) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || key === 'DOVO_OWNER_TOKEN') continue
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || FORBIDDEN_ACP_ENV_KEYS.has(key)) continue
     env[key] = item
   }
   return env

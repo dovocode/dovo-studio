@@ -1729,7 +1729,11 @@ export class Jobs {
   private reuseWorkerTask(run: StoredRun, node: AutomationNode): TaskSummary | undefined {
     if (run.flow.policy?.sessionReuse !== 'reuse-until-compact') return undefined
     if (node.data.resultSchema !== undefined) return undefined
+    if (node.data.inputFiles) return undefined
     const target = node.data.botId ? this.botTarget(node.data.botId) : undefined
+    const expectedTitle = target ? `${target.bot.title} · ${node.data.label}` : node.data.label
+    const expectedRepo = target ? SCRATCH_PROJECT_ID : node.data.repositoryId
+    const expectedExecution = target ? 'main' : (node.data.execution ?? 'main')
     const candidates = this.store
       .get()
       .tasks.filter((item) => {
@@ -1738,6 +1742,10 @@ export class Jobs {
         if (!item.sessionId) return false
         if (node.data.botId ? item.botJob?.botId !== node.data.botId : Boolean(item.botJob))
           return false
+        if (item.title !== expectedTitle) return false
+        if (expectedRepo !== undefined && item.repositoryId !== expectedRepo) return false
+        if ((item.execution ?? 'main') !== expectedExecution) return false
+        if (!target && node.data.agentId && item.agentId !== node.data.agentId) return false
         if (
           item.contextUsage?.used !== undefined &&
           item.contextUsage.limit !== undefined &&
@@ -1746,9 +1754,11 @@ export class Jobs {
         ) {
           return false
         }
+        const worker = resolveTaskAgent(item, this.store.get().agents)
         if (target) {
-          const worker = resolveTaskAgent(item, this.store.get().agents)
           if (!worker || !permissionPolicyWithinCeiling(target.agent, worker)) return false
+        } else if (node.data.harness) {
+          if (!worker || !permissionPolicyWithinCeiling(node.data.harness, worker)) return false
         }
         return true
       })

@@ -268,6 +268,43 @@ function resolvePlainValue(
   return value
 }
 
+function resolveNestedArray(
+  items: readonly unknown[],
+  signals: ReadonlyMap<string, MdxSignalEntry>,
+  depth: number,
+  ancestors: ReadonlySet<string>,
+): unknown[] {
+  return items.map((item) => {
+    if (item && typeof item === 'object') {
+      const record = item as Record<string, unknown>
+      const hasNestedNodeField = Object.entries(record).some(
+        ([fieldKey, fieldValue]) =>
+          (fieldKey === 'children' && Array.isArray(fieldValue)) ||
+          (fieldKey === 'cards' && Array.isArray(fieldValue)),
+      )
+      if (hasNestedNodeField) {
+        const nextItem: Record<string, unknown> = {}
+        for (const [fieldKey, fieldValue] of Object.entries(record)) {
+          if (fieldKey === 'children' && Array.isArray(fieldValue)) {
+            nextItem[fieldKey] = resolveNodeList(
+              fieldValue as MdxUiNode[],
+              signals,
+              depth,
+              ancestors,
+            )
+          } else if (fieldKey === 'cards' && Array.isArray(fieldValue)) {
+            nextItem[fieldKey] = resolveNestedArray(fieldValue, signals, depth, ancestors)
+          } else {
+            nextItem[fieldKey] = resolvePlainValue(fieldValue, signals, fieldKey)
+          }
+        }
+        return nextItem
+      }
+    }
+    return resolvePlainValue(item, signals)
+  })
+}
+
 function resolveNodeList(
   nodes: readonly MdxUiNode[],
   signals: ReadonlyMap<string, MdxSignalEntry>,
@@ -280,7 +317,7 @@ function resolveNodeList(
       const entry = signals.get(node.name)
       const liveMdx = entry?.mdx?.trim()
       if (liveMdx && depth < MDX_SIGNAL_MAX_SLOT_DEPTH && !ancestors.has(node.name)) {
-        const parsed = parseMdxUiBlock(liveMdx)
+        const parsed = parseMdxUiBlock(liveMdx, { allowMixedMarkdown: true })
         if (parsed && parsed.nodes.length > 0) {
           const nextAncestors = new Set(ancestors)
           nextAncestors.add(node.name)
@@ -311,44 +348,16 @@ function resolveNodeList(
     // Resolve nested child arrays on container nodes while recursively resolving string bindings.
     const nextRecord: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(node)) {
-      if (k === 'children' && Array.isArray(v)) {
+      if ((k === 'children' || k === 'findings') && Array.isArray(v)) {
         nextRecord[k] = resolveNodeList(v as MdxUiNode[], signals, depth, ancestors)
-      } else if ((k === 'tabs' || k === 'variants' || k === 'stops') && Array.isArray(v)) {
-        nextRecord[k] = v.map((tab) =>
-          tab && typeof tab === 'object' && Array.isArray((tab as { children?: unknown }).children)
-            ? {
-                ...(resolvePlainValue(tab, signals) as Record<string, unknown>),
-                children: resolveNodeList(
-                  (tab as { children: MdxUiNode[] }).children,
-                  signals,
-                  depth,
-                  ancestors,
-                ),
-              }
-            : resolvePlainValue(tab, signals),
+      } else if ((k === 'proNodes' || k === 'conNodes') && Array.isArray(v)) {
+        nextRecord[k] = v.map((group) =>
+          Array.isArray(group)
+            ? resolveNodeList(group as MdxUiNode[], signals, depth, ancestors)
+            : group,
         )
-      } else if (
-        k === 'items' &&
-        Array.isArray(v) &&
-        (node.kind === 'accordion' ||
-          node.kind === 'open-questions' ||
-          node.kind === 'inspect-drawer')
-      ) {
-        nextRecord[k] = v.map((item) =>
-          item &&
-          typeof item === 'object' &&
-          Array.isArray((item as { children?: unknown }).children)
-            ? {
-                ...(resolvePlainValue(item, signals) as Record<string, unknown>),
-                children: resolveNodeList(
-                  (item as { children: MdxUiNode[] }).children,
-                  signals,
-                  depth,
-                  ancestors,
-                ),
-              }
-            : resolvePlainValue(item, signals),
-        )
+      } else if (Array.isArray(v) && node.kind !== 'file-tree') {
+        nextRecord[k] = resolveNestedArray(v, signals, depth, ancestors)
       } else if (k === 'kind') {
         nextRecord[k] = v
       } else {

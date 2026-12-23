@@ -589,6 +589,31 @@ export async function createBrowserCdp(
     save()
   }
 
+  const detachTargetDebugger = (target: Target) => {
+    target.detachListeners?.()
+    target.detachListeners = undefined
+    try {
+      if (!target.contents.isDestroyed() && target.contents.debugger.isAttached()) {
+        target.contents.debugger.detach()
+      }
+    } catch {
+      // Ignore debugger detach errors on already-closing targets.
+    }
+  }
+
+  const closeClientOnRevoke = (client: WebSocket) => {
+    try {
+      client.close(4001, 'Consent revoked')
+    } catch {
+      client.terminate()
+      return
+    }
+    const timer = setTimeout(() => {
+      if (client.readyState !== WebSocket.CLOSED) client.terminate()
+    }, 250)
+    timer.unref?.()
+  }
+
   /** Immediately revoke active automation sessions and fence any in-flight replies. */
   const revokeConsent = (targetId?: string) => {
     if (targetId !== undefined) {
@@ -596,8 +621,9 @@ export async function createBrowserCdp(
       if (!target) return consentGeneration
       target.epoch = ++nextEpoch
       const hadClients = target.clients.size > 0
-      for (const client of target.clients) client.close(4001, 'Automation consent revoked')
+      for (const client of target.clients) closeClientOnRevoke(client)
       target.clients.clear()
+      detachTargetDebugger(target)
       if (hadClients) connectionChanged?.(targetId, false)
       save()
       return consentGeneration
@@ -606,8 +632,9 @@ export async function createBrowserCdp(
     for (const [id, target] of targets) {
       target.epoch = ++nextEpoch
       const hadClients = target.clients.size > 0
-      for (const client of target.clients) client.close(4001, 'Automation consent revoked')
+      for (const client of target.clients) closeClientOnRevoke(client)
       target.clients.clear()
+      detachTargetDebugger(target)
       if (hadClients) connectionChanged?.(id, false)
     }
     save()

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { compiledCharacterSkins } from '@dovo/design'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -15,7 +16,12 @@ import { useRuntime } from '../runtime/connection/context'
 import { SettingsScrollView } from './settings-search'
 import { CircleCheck, CircleX, TriangleAlert } from 'lucide-react-native'
 import { Pressable, View } from 'react-native'
-import { studioThemeIds, studioThemes, type StudioThemeColors } from '@dovo/studio-core/themes'
+import {
+  studioThemeIds,
+  studioThemes,
+  type StudioThemeColors,
+  type StudioThemeId,
+} from '@dovo/studio-core/themes'
 import {
   customSkinEffectsCopy,
   customSkinPreview,
@@ -76,21 +82,85 @@ export default function AppearanceScreen() {
     syncAppearanceAcrossDevices,
     codeTheme,
   } = useMobilePreferences()
-  const { connected, snapshot, call } = useRuntime()
+  const { connected, snapshot, call, profile } = useRuntime()
+  const lastSyncedAppearance = useRef('')
+  const lastSyncedRuntime = useRef<string | null>(null)
+  useEffect(() => {
+    if (!syncAppearanceAcrossDevices) {
+      lastSyncedAppearance.current = ''
+      lastSyncedRuntime.current = null
+      return
+    }
+    const runtimeKey = profile?.id ?? null
+    if (lastSyncedRuntime.current !== runtimeKey) {
+      lastSyncedRuntime.current = runtimeKey
+      lastSyncedAppearance.current = ''
+    }
+    if (!connected || !snapshot?.appearanceSyncSupported) return
+    const key = `${theme}:${themePalette}:${threadDensity}:${codeTheme}`
+    if (lastSyncedAppearance.current === key) return
+    let cancelled = false
+    const responseSchema = mutableStruct({
+      appearance: Schema.NullOr(appearanceSyncPayloadSchema),
+    })
+    const payload =
+      lastSyncedAppearance.current === ''
+        ? {}
+        : {
+            theme,
+            themePalette,
+            threadDensity,
+            codeTheme,
+            updatedAt: new Date().toISOString(),
+          }
+    void call('/api/preferences/appearance-sync', payload, responseSchema)
+      .then((res) => {
+        if (cancelled) return
+        if (res.appearance && lastSyncedAppearance.current === '') {
+          const syncedPalette = (studioThemeIds as readonly string[]).includes(
+            res.appearance.themePalette,
+          )
+            ? (res.appearance.themePalette as StudioThemeId)
+            : themePalette
+          const syncedCodeTheme = res.appearance.codeTheme || codeTheme
+          lastSyncedAppearance.current = `${res.appearance.theme}:${syncedPalette}:${res.appearance.threadDensity}:${syncedCodeTheme}`
+          if (
+            res.appearance.theme !== theme ||
+            syncedPalette !== themePalette ||
+            res.appearance.threadDensity !== threadDensity ||
+            syncedCodeTheme !== codeTheme
+          ) {
+            updateMobilePreferences({
+              theme: res.appearance.theme,
+              themePalette: syncedPalette,
+              threadDensity: res.appearance.threadDensity,
+              ...(res.appearance.codeTheme ? { codeTheme: res.appearance.codeTheme } : {}),
+            })
+          }
+        } else {
+          lastSyncedAppearance.current = key
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [
+    syncAppearanceAcrossDevices,
+    profile?.id,
+    connected,
+    snapshot?.appearanceSyncSupported,
+    theme,
+    themePalette,
+    threadDensity,
+    codeTheme,
+    call,
+  ])
   const syncAppearanceNow = (enabled: boolean) => {
     updateMobilePreferences({ syncAppearanceAcrossDevices: enabled })
-    if (enabled && connected && snapshot?.appearanceSyncSupported) {
-      void call(
-        '/api/preferences/appearance-sync',
-        {
-          theme,
-          themePalette,
-          threadDensity,
-          codeTheme,
-          updatedAt: new Date().toISOString(),
-        },
-        mutableStruct({ appearance: Schema.NullOr(appearanceSyncPayloadSchema) }),
-      ).catch(() => {})
+    if (!enabled) {
+      lastSyncedAppearance.current = ''
+      lastSyncedRuntime.current = null
     }
   }
   const effectiveTerminalSize = terminalCustomFontSize

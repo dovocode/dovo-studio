@@ -1,6 +1,6 @@
 import { Effect } from 'effect'
-import { copyFile, mkdir } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import {
   appearanceSyncPayloadSchema,
   canQuickApprovePull,
@@ -42,6 +42,7 @@ import { HttpError, type RuntimeFailure } from '../../errors.js'
 import { body } from '../support/body.js'
 import { serviceResult } from '../support/effect.js'
 import { refreshTaskChanges } from '../../scm/git/task-changes.js'
+import { resolveContainedPath } from '../../agent-tools/code-intel-tools.js'
 
 const DAILY_ERGONOMICS_PREFIXES = [
   '/api/tasks/hunk/',
@@ -53,6 +54,7 @@ const DAILY_ERGONOMICS_PREFIXES = [
   '/api/tasks/cherry-pick-files',
   '/api/tasks/spawn-shared-worktree',
   '/api/terminals/command-blocks',
+  '/api/terminals/command-blocks/',
   '/api/terminals/search',
   '/api/previews/smart-clip/plan',
   '/api/mcp/import-server-json',
@@ -131,7 +133,10 @@ export function createDailyErgonomicsRoute(s: Services) {
         if (!repo) throw new HttpError(404, 'Repository not found.')
         const detail = yield* serviceResult(s.pulls.detail(repo.path, input.number))
         const headSha = detail.pull.headSha
-        if (headSha && headSha !== input.expectedHeadSha) {
+        if (!headSha) {
+          throw new HttpError(409, 'Pull request head commit SHA could not be verified.')
+        }
+        if (headSha !== input.expectedHeadSha) {
           return {
             ok: false,
             approved: false,
@@ -366,11 +371,15 @@ export function createDailyErgonomicsRoute(s: Services) {
           yield* serviceResult(body(request, 64 * 1024)),
         )
         const task = s.store.task(input.taskId)
+        if (task.status === 'running') {
+          throw new HttpError(409, 'Cannot compact thread history while the thread is running.')
+        }
         const idx = task.messages.findIndex((m) => m.id === input.anchorMessageId)
         if (idx === -1) throw new HttpError(404, 'Anchor message not found in thread.')
         const stoppedRunningProcesses: string[] = []
         if (input.stopRunningProcesses) {
           for (const term of s.terminals.list().filter((t) => t.taskId === task.id && !t.exited)) {
+            yield* serviceResult(s.terminals.close(term.id))
             stoppedRunningProcesses.push(term.id)
           }
         }
@@ -404,6 +413,7 @@ export function createDailyErgonomicsRoute(s: Services) {
           messages: nextMessages,
         }))
         const record = s.competitive.createSelectiveCompaction({
+          id: snapshot.compactionId,
           taskId: task.id,
           anchorMessageId: input.anchorMessageId,
           direction: input.direction,
@@ -419,27 +429,9 @@ export function createDailyErgonomicsRoute(s: Services) {
           selectiveCompactRestoreRequestSchema,
           yield* serviceResult(body(request, 16 * 1024)),
         )
-        const restored = s.dailyErgonomics.restoreSelectiveCompactionSnapshot(input.compactionId)
+        const restored = restoreSelectiveCompactionSnapshotIntoTask(s, input.compactionId)
         if (!restored)
           throw new HttpError(404, 'Compaction snapshot not found or already restored.')
-        const markerId = `compact:${restored.compactionId}`
-        const originalMessages = Array.isArray(restored.originalMessages)
-          ? (restored.originalMessages as ReturnType<typeof s.store.task>['messages'])
-          : []
-        if (originalMessages.length) {
-          s.store.updateTaskHistory(restored.taskId, (current) => {
-            const pos = current.messages.findIndex((m) => m.id === markerId)
-            if (pos === -1) return current
-            return {
-              ...current,
-              messages: [
-                ...current.messages.slice(0, pos),
-                ...originalMessages,
-                ...current.messages.slice(pos + 1),
-              ],
-            }
-          })
-        }
         return { ok: true, restored }
       }
 
@@ -488,12 +480,24 @@ export function createDailyErgonomicsRoute(s: Services) {
         yield* serviceResult(
           s.tasks.withCheckoutMutation(targetDir, async () => {
             if (input.createCheckpoint !== false) {
-              checkpointId = `pre-cherry-pick-${Date.now()}`
-              await s.git.command(targetDir, ['stash', 'create', checkpointId]).catch(() => '')
+              const ref = `refs/dovo/cherry-pick/${Date.now()}-${randomUUID().slice(0, 8)}`
+              const snapshot = await s.git.snapshot(targetDir, ref)
+              if (!snapshot) {
+                throw new HttpError(
+                  409,
+                  'Could not create a pre-cherry-pick checkpoint. Aborted before modifying files.',
+                )
+              }
+              checkpointId = snapshot
             }
             for (const relPath of input.paths) {
+              const dst = resolveContainedPath(targetDir, relPath)
               const patches = input.hunkPatches?.[relPath]
               if (patches && patches.length > 0) {
+                const previousBytes = await readFile(dst).catch((err: NodeJS.ErrnoException) => {
+                  if (err?.code === 'ENOENT') return undefined
+                  throw err
+                })
                 let allOk = true
                 for (const patch of patches) {
                   const res = await s.git.applyWorkingPatch(targetDir, patch)
@@ -502,11 +506,18 @@ export function createDailyErgonomicsRoute(s: Services) {
                     break
                   }
                 }
-                if (allOk) appliedPaths.push(relPath)
-                else conflictedPaths.push(relPath)
+                if (allOk) {
+                  appliedPaths.push(relPath)
+                } else {
+                  if (previousBytes !== undefined) {
+                    await writeFile(dst, previousBytes)
+                  } else {
+                    await rm(dst, { force: true })
+                  }
+                  conflictedPaths.push(relPath)
+                }
               } else {
-                const src = join(sourceDir, relPath)
-                const dst = join(targetDir, relPath)
+                const src = resolveContainedPath(sourceDir, relPath)
                 try {
                   await mkdir(dirname(dst), { recursive: true })
                   await copyFile(src, dst)
@@ -534,6 +545,9 @@ export function createDailyErgonomicsRoute(s: Services) {
         requireHuman()
         const input = decode(sharedWorktreeThreadRequestSchema, yield* serviceResult(body(request)))
         const source = s.store.task(input.sourceTaskId)
+        if (source.bot) {
+          throw new HttpError(409, 'Bots keep one conversation. Reset its context instead.')
+        }
         if (source.status === 'running' && !input.allowWhileSiblingRunning) {
           throw new HttpError(
             409,
@@ -541,24 +555,34 @@ export function createDailyErgonomicsRoute(s: Services) {
           )
         }
         const sourceDir = yield* serviceResult(s.checkouts.directory(input.sourceTaskId))
+        const sharedWorktreePath = source.existingWorktreePath ?? sourceDir
         const now = new Date().toISOString()
-        const id = `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+        const id = randomUUID()
         s.store.update((workspace) => ({
           ...workspace,
           tasks: [
             {
-              ...source,
               id,
-              title: input.title?.trim() || `${source.title} (clean thread)`,
+              title: input.title?.trim() || `${source.title} (clean thread)`.slice(0, 200),
+              repositoryId: source.repositoryId,
+              agentId: source.agentId,
+              agentName: source.agentName,
+              agentIcon: source.agentIcon,
+              linkedCheckouts: source.linkedCheckouts,
+              harness: source.harness,
+              agentOverrides: source.agentOverrides,
+              execution: 'worktree',
+              existingWorktreePath: sharedWorktreePath,
+              checkoutBranch: source.checkoutBranch,
               status: 'draft',
-              existingWorktreePath: source.existingWorktreePath ?? sourceDir,
+              draft: '',
+              example: false,
               messages: [],
               turns: [],
               queue: [],
+              files: [],
               createdAt: now,
               updatedAt: now,
-              archived: false,
-              archivedAt: undefined,
             },
             ...workspace.tasks,
           ],
@@ -569,7 +593,7 @@ export function createDailyErgonomicsRoute(s: Services) {
         return {
           ok: true,
           taskId: id,
-          sharedWorktreePath: source.existingWorktreePath ?? sourceDir,
+          sharedWorktreePath,
           branch: source.checkoutBranch,
         }
       }
@@ -766,4 +790,53 @@ export function createDailyErgonomicsRoute(s: Services) {
       throw new HttpError(404, `Unknown daily-ergonomics route: ${path}`)
     })
   }
+}
+
+/**
+ * Shared restore helper used by `/api/tasks/selective-compact/restore`,
+ * `/api/tasks/selective-compact` (`action: 'restore'`), and `context_control` so banner
+ * records and persisted thread messages always stay in sync.
+ */
+export function restoreSelectiveCompactionSnapshotIntoTask(
+  s: Services,
+  compactionId: string,
+  expectedTaskId?: string,
+) {
+  const targetTaskId = s.dailyErgonomics.peekSelectiveCompactionTaskId(compactionId)
+  if (!targetTaskId) return undefined
+  if (expectedTaskId && targetTaskId !== expectedTaskId) return undefined
+  const existingTask = s.store.get().tasks.find((item) => item.id === targetTaskId)
+  if (existingTask?.status === 'running') {
+    throw new HttpError(409, 'Cannot restore compacted history while the thread is running.')
+  }
+  const restored = s.dailyErgonomics.restoreSelectiveCompactionSnapshot(
+    compactionId,
+    expectedTaskId,
+  )
+  if (!restored) return undefined
+  const markerIds = new Set([
+    `compact:${restored.compactionId}`,
+    `compact-${restored.compactionId}`,
+  ])
+  const originalMessages = Array.isArray(restored.originalMessages)
+    ? (restored.originalMessages as ReturnType<typeof s.store.task>['messages'])
+    : []
+  if (originalMessages.length) {
+    s.store.updateTaskHistory(restored.taskId, (current) => {
+      const pos = current.messages.findIndex((m) => markerIds.has(m.id))
+      if (pos === -1) return current
+      const existingIds = new Set(current.messages.filter((_, i) => i !== pos).map((m) => m.id))
+      const deduped = originalMessages.filter((m) => !existingIds.has(m.id))
+      return {
+        ...current,
+        messages: [
+          ...current.messages.slice(0, pos),
+          ...deduped,
+          ...current.messages.slice(pos + 1),
+        ],
+      }
+    })
+  }
+  s.competitive.markSelectiveCompactionRestored(restored.taskId, restored.compactionId)
+  return restored
 }

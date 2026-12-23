@@ -1034,6 +1034,7 @@ export function applySnapshotDelta(
     } else {
       before = tasks!.get(change.id)
     }
+    if (!before && !taskDelta?.order) throw new Error('Sync task baseline is missing')
     if (change.fieldDelta && (!before || change.fields))
       throw new Error('Sync field baseline is missing or ambiguous')
     const fields =
@@ -1122,7 +1123,7 @@ export function applySnapshotDelta(
           }
         }
         const old = msgIdx >= 0 ? ordered[msgIdx] : undefined
-        if (!('fields' in message) && !old) throw new Error('Sync message baseline is missing')
+        if (!old) throw new Error('Sync message baseline is missing')
         if (typeof message.text !== 'string' && (!old || old.text.length !== message.text.length))
           throw new Error('Sync text baseline does not match')
         const text =
@@ -1138,6 +1139,7 @@ export function applySnapshotDelta(
         for (const message of change.messages.changes) {
           const id = 'fields' in message ? message.fields.id : message.id
           const old = messages.get(id)
+          if (!old && !change.messages.order) throw new Error('Sync message baseline is missing')
           if (!('fields' in message) && !old) throw new Error('Sync message baseline is missing')
           if (typeof message.text !== 'string' && (!old || old.text.length !== message.text.length))
             throw new Error('Sync text baseline does not match')

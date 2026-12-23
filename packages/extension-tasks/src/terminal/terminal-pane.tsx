@@ -143,9 +143,11 @@ export function TerminalPane({
   const [inlineFindOpen, setInlineFindOpen] = useApplicationState(false)
   const [inlineFindQuery, setInlineFindQuery] = useApplicationState('')
   const [commandBlocksOpen, setCommandBlocksOpen] = useApplicationState(false)
-  const [commandBlocks, setCommandBlocks] = useApplicationState<
-    Array<{ id: string; command: string; exitCode?: number; outputPreview: string }>
-  >([])
+  const [commandBlocksState, setCommandBlocksState] = useApplicationState<{
+    terminalId: string
+    blocks: Array<{ id: string; command: string; exitCode?: number; outputPreview: string }>
+  }>({ terminalId: '', blocks: [] })
+  const activeTerminalIdRef = useRef<string | undefined>(undefined)
   useEffect(() => {
     closeTarget.current = null
     setClosing(null)
@@ -218,6 +220,30 @@ export function TerminalPane({
   )
   const liveSessions = useRef(sessions)
   liveSessions.current = sessions
+  activeTerminalIdRef.current = active?.id
+  const commandBlocks =
+    active?.id && commandBlocksState.terminalId === active.id ? commandBlocksState.blocks : []
+  useEffect(() => {
+    if (
+      !commandBlocksOpen ||
+      !connected ||
+      !active?.id ||
+      !snapshot?.terminalCommandBlocksSupported
+    )
+      return
+    const terminalId = active.id
+    let cancelled = false
+    void request('/api/terminals/command-blocks', { terminalId }, Schema.Unknown)
+      .then((res) => {
+        if (cancelled || activeTerminalIdRef.current !== terminalId) return
+        const list = (res as { blocks?: typeof commandBlocks })?.blocks ?? []
+        setCommandBlocksState({ terminalId, blocks: list })
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [commandBlocksOpen, connected, active?.id, snapshot?.terminalCommandBlocksSupported, request])
   const group = groups.find((group) => group.sessions.includes(active?.id ?? ''))
   const checkoutLabel = (session: (typeof sessions)[number]) => {
     if (taskId === STUDIO_TERMINAL_SCOPE)
@@ -669,18 +695,6 @@ export function TerminalPane({
                   onClick={() => {
                     const next = !commandBlocksOpen
                     setCommandBlocksOpen(next)
-                    if (next && connected && active) {
-                      void request(
-                        '/api/terminals/command-blocks',
-                        { terminalId: active.id },
-                        Schema.Unknown,
-                      )
-                        .then((res) => {
-                          const list = (res as { blocks?: typeof commandBlocks })?.blocks ?? []
-                          setCommandBlocks(list)
-                        })
-                        .catch(() => undefined)
-                    }
                   }}
                 >
                   Blocks

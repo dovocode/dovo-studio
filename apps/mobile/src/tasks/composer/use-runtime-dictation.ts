@@ -22,6 +22,7 @@ type Session = {
   language: DictationLanguage
   recorder?: AudioRecorder
   cancelled: boolean
+  stopRequested: boolean
   finishing: boolean
   callbacks: DictationCallbacks
   timer?: ReturnType<typeof setTimeout>
@@ -109,7 +110,14 @@ export function useRuntimeDictation() {
   }
   const stop = async () => {
     const session = active.current
-    if (!session?.recorder || session.cancelled || session.finishing) return
+    if (!session || session.cancelled || session.finishing) return
+    session.stopRequested = true
+    if (!session.recorder) {
+      // User tapped Stop while still starting (before recorder initialized); abort cleanly so
+      // startup never turns the microphone on after Stop was requested.
+      await cancel()
+      return
+    }
     session.finishing = true
     clearTimeout(session.timer)
     update({ isRecording: false, isStopping: true })
@@ -146,6 +154,7 @@ export function useRuntimeDictation() {
       taskId,
       language: language.success ? language.data : 'auto',
       cancelled: false,
+      stopRequested: false,
       finishing: false,
       callbacks,
       setup: Promise.resolve(),
@@ -180,7 +189,7 @@ export function useRuntimeDictation() {
         update({ permissionDenied: true })
         throw new Error('Allow microphone access for Dovo in system settings.')
       }
-      if (session.cancelled) return
+      if (session.cancelled || session.stopRequested) return
       const status = await call(
         '/api/dictation/status',
         modelId ? { modelId } : {},
@@ -188,10 +197,10 @@ export function useRuntimeDictation() {
       )
       if (!status.engine || !status.model)
         throw new Error('Download the speech model on the selected computer in Speech settings.')
-      if (session.cancelled) return
+      if (session.cancelled || session.stopRequested) return
       session.audioMode = true
       await audio.setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true })
-      if (session.cancelled) {
+      if (session.cancelled || session.stopRequested) {
         await audio.setAudioModeAsync({ allowsRecording: false })
         return
       }
@@ -223,7 +232,7 @@ export function useRuntimeDictation() {
         ...(Platform.OS === 'ios' ? options.ios : options.android),
       })
       await session.recorder.prepareToRecordAsync()
-      if (session.cancelled) return
+      if (session.cancelled || session.stopRequested) return
       session.recorder.record()
       session.timer = setTimeout(() => void stop(), 299000)
       update({ isStarting: false, isRecording: true })
@@ -242,6 +251,8 @@ export function useRuntimeDictation() {
   }
   const cancelRef = useRef(cancel)
   cancelRef.current = cancel
+  const stopRef = useRef(stop)
+  stopRef.current = stop
   useEffect(() => {
     mounted.current = true
     const cancelCurrent = () =>
@@ -251,7 +262,14 @@ export function useRuntimeDictation() {
           update({ error: `Could not confirm dictation stopped: ${String(cause)}` }),
         )
     const subscription = AppState.addEventListener('change', (value) => {
-      if (value === 'background') cancelCurrent()
+      if (value === 'background') {
+        const session = active.current
+        if (session?.recorder && !session.finishing && !session.cancelled) {
+          void stopRef.current().catch(() => {})
+        } else {
+          cancelCurrent()
+        }
+      }
     })
     return () => {
       mounted.current = false

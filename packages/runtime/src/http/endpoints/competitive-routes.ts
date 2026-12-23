@@ -36,6 +36,7 @@ import type { Services } from '../../services.js'
 import { body } from '../support/body.js'
 import { serviceResult } from '../support/effect.js'
 import { assertSafeGitRef, sweepStaleCheckpointLocks } from '../../scm/git/hardened-git.js'
+import { restoreSelectiveCompactionSnapshotIntoTask } from './daily-ergonomics-routes.js'
 
 const COMPETITIVE_PREFIXES = [
   '/api/tasks/attachments/stage',
@@ -153,9 +154,14 @@ export function createCompetitiveRoute(s: Services) {
           taskId?: string
           titlePrefix?: string
         }
+        const taskId = typeof input.taskId === 'string' ? input.taskId.trim() : ''
+        const titlePrefix = typeof input.titlePrefix === 'string' ? input.titlePrefix.trim() : ''
+        if (!taskId && !titlePrefix) {
+          throw new HttpError(400, 'Provide taskId or titlePrefix to withdraw MCP approvals.')
+        }
         const withdrawn = s.approvals.withdrawMatching((a) => {
-          if (input.taskId && a.taskId !== input.taskId) return false
-          if (input.titlePrefix && !a.title.startsWith(input.titlePrefix)) return false
+          if (taskId && a.taskId !== taskId) return false
+          if (titlePrefix && !a.title.startsWith(titlePrefix)) return false
           return true
         })
         return { withdrawn }
@@ -177,11 +183,10 @@ export function createCompetitiveRoute(s: Services) {
           return { records: s.competitive.listSelectiveCompactions(input.taskId) }
         }
         if (input.action === 'restore') {
+          const compactionId = input.compactionId ?? ''
+          restoreSelectiveCompactionSnapshotIntoTask(s, compactionId, input.taskId)
           return {
-            record: s.competitive.restoreSelectiveCompaction(
-              input.taskId,
-              input.compactionId ?? '',
-            ),
+            record: s.competitive.restoreSelectiveCompaction(input.taskId, compactionId),
           }
         }
         const direction = decode(
@@ -365,12 +370,50 @@ export function createCompetitiveRoute(s: Services) {
         if (agentDeviceAccess)
           throw new HttpError(403, 'Human approval required to run workflow scripts.')
         const input = (yield* serviceResult(body(request, 8 * 1024))) as { id: string }
-        return { workflow: s.competitive.approveDynamicWorkflow(input.id) }
+        const workflow = s.competitive.approveDynamicWorkflow(input.id)
+        const targetTask = s.store
+          .get()
+          .tasks.find((task) => task.id === workflow.taskId && !task.archivedAt)
+        let dispatched = false
+        if (targetTask) {
+          yield* serviceResult(
+            s.tasks
+              .send(
+                workflow.taskId,
+                `workflow-approve:${workflow.id}:${Date.now()}`,
+                `Dynamic workflow "${workflow.title}" approved. Execute the approved workflow phases now.`,
+              )
+              .then(() => {
+                dispatched = true
+              })
+              .catch(() => undefined),
+          )
+        }
+        return { workflow, dispatched }
       }
 
       if (path === '/api/workflows/dynamic/resume') {
         const input = (yield* serviceResult(body(request, 8 * 1024))) as { id: string }
-        return s.competitive.resumeDynamicWorkflow(input.id)
+        const result = s.competitive.resumeDynamicWorkflow(input.id)
+        const targetTask = s.store
+          .get()
+          .tasks.find((task) => task.id === result.run.taskId && !task.archivedAt)
+        let dispatched = false
+        if (targetTask) {
+          yield* serviceResult(
+            s.tasks
+              .send(
+                result.run.taskId,
+                `workflow-resume:${result.run.id}:${Date.now()}`,
+                `Resume dynamic workflow "${result.run.title}" for agents: ${result.plan.rerunAgentIds.join(', ') || 'pending phases'}.`,
+              )
+              .then(() => {
+                dispatched = true
+              })
+              .catch(() => undefined),
+          )
+        }
+        return { ...result, dispatched }
       }
 
       // #34 Shared-Board Agent Swarms (/swarm)
@@ -432,7 +475,26 @@ export function createCompetitiveRoute(s: Services) {
           }
         }
         if (input.action === 'resume') {
-          return { subagent: s.competitive.markSubagentResumed(input.subagentId ?? '') }
+          const subagent = s.competitive.markSubagentResumed(input.subagentId ?? '')
+          let dispatched = false
+          const targetTask = s.store
+            .get()
+            .tasks.find((task) => task.id === subagent.parentTaskId && !task.archivedAt)
+          if (targetTask) {
+            yield* serviceResult(
+              s.tasks
+                .send(
+                  subagent.parentTaskId,
+                  `subagent-resume:${subagent.subagentId}:${Date.now()}`,
+                  `Resume preserved subagent "${subagent.role}" (${subagent.subagentId})${subagent.worktreePath ? ` in worktree ${subagent.worktreePath}` : ''}.`,
+                )
+                .then(() => {
+                  dispatched = true
+                })
+                .catch(() => undefined),
+            )
+          }
+          return { subagent, dispatched }
         }
         return { subagents: s.competitive.listPreservedSubagents(input.parentTaskId) }
       }

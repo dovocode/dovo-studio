@@ -241,3 +241,37 @@ it('renders standalone backtick-wrapped MDX and unlabeled MDX fences while strea
   expect(codeParts[0]).toMatchObject({ language: 'tsx' })
   expect(codeParts[1]).toMatchObject({ text: 'const plain = 42' })
 })
+
+it('splits MDX blocks with embedded Markdown fences, nested components, and mixed mdx fences while streaming', () => {
+  const sample = [
+    'Before',
+    '',
+    '<Card title="Nested">',
+    'Use `Array<string>` and:',
+    '',
+    '```ts',
+    'const x: Array<number> = [1]',
+    '```',
+    '',
+    '<KeyValue>',
+    '  <Item label="State"><StatusDot status="online" label="Ready" /></Item>',
+    '</KeyValue>',
+    '</Card>',
+    '',
+    '```mdx',
+    '### Summary',
+    '',
+    '<Metric label="Pass" value="100%" tone="success" />',
+    '```',
+  ].join('\n')
+
+  for (let end = 0; end <= sample.length; end++) {
+    const slice = sample.slice(0, end)
+    expect(markdownParts(slice, true, true)).toEqual(splitMarkdownParts(slice, true))
+  }
+  const parts = splitMarkdownParts(sample, true)
+  const mdxParts = parts.filter((part) => part.kind === 'mdx-ui')
+  expect(mdxParts).toHaveLength(2)
+  expect(mdxParts[0]?.block.nodes[0]?.kind).toBe('card')
+  expect(mdxParts[1]?.block.nodes.map((n) => n.kind)).toEqual(['text', 'metric'])
+})

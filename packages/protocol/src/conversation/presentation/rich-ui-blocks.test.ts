@@ -21,6 +21,24 @@ describe('parseSvgDiagram', () => {
     expect(result!.svg).not.toMatch(/<script|foreignObject|onload|onclick|javascript:/i)
   })
 
+  it('blocks regex-bypass SVG XSS payloads, unquoted hrefs, entity-encoded scripts, and animations', () => {
+    const raw = `<svg viewBox="0 0 100 100" onfocus=alert(1)>
+  <scr<script>ipt>alert(1)</script>
+  <image href=http://169.254.169.254/latest/meta-data />
+  <a xlink:href="&#106;avascript:alert(1)"><text x="10" y="20">Click</text></a>
+  <animate attributeName=href to="javascript:alert(1)" />
+  <style>@import url("https://evil.example/a.css"); .a { fill: url("https://evil.example/b"); }</style>
+  <rect x="0" y="0" width="10" height="10" fill="url(#grad)" />
+</svg>`
+    const result = parseSvgDiagram(raw, 'svg')
+    expect(result).not.toBeNull()
+    expect(result!.svg).not.toMatch(
+      /script|onfocus|javascript:|169\.254|animate|@import|evil\.example|<image/i,
+    )
+    expect(result!.svg).toContain('fill="url(#grad)"')
+    expect(result!.svg).toContain('Click')
+  })
+
   it('rejects incomplete or non-svg code blocks', () => {
     expect(parseSvgDiagram('<svg viewBox="0 0 100 100"><rect />', 'svg')).toBeNull()
     expect(parseSvgDiagram('<svg viewBox="0 0 100 100"></svg>', 'html')).toBeNull()

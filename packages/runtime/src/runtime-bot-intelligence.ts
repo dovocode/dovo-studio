@@ -674,7 +674,15 @@ export class BotIntelligenceStore {
         `INSERT OR REPLACE INTO bot_adopted_threads (task_id, previous_bot_job_json, adopted_at)
          VALUES (?, ?, ?)`,
       )
-      .run(taskId, JSON.stringify(task.botJob), now)
+      .run(
+        taskId,
+        JSON.stringify({
+          botJob: task.botJob,
+          repositoryId: task.repositoryId,
+          groupedParent: task.groupedParent,
+        }),
+        now,
+      )
 
     s.store.updateTask(taskId, (current) => ({
       ...current,
@@ -693,11 +701,25 @@ export class BotIntelligenceStore {
       .prepare('SELECT previous_bot_job_json FROM bot_adopted_threads WHERE task_id = ?')
       .get(taskId) as { previous_bot_job_json: string } | undefined
     if (!row) throw new HttpError(404, 'No adoption record found for this thread.')
-    const botJob = JSON.parse(row.previous_bot_job_json) as { botId: string; runId: string }
+    const parsed = JSON.parse(row.previous_bot_job_json) as
+      | { botId: string; runId: string }
+      | {
+          botJob: { botId: string; runId: string }
+          repositoryId?: string
+          groupedParent?: { threadId: string; label?: string }
+        }
+    const hasEnvelope = 'botJob' in parsed
+    const botJob = hasEnvelope ? parsed.botJob : parsed
     this.db.prepare('DELETE FROM bot_adopted_threads WHERE task_id = ?').run(taskId)
     s.store.updateTask(taskId, (current) => ({
       ...current,
       botJob,
+      ...(hasEnvelope
+        ? {
+            repositoryId: parsed.repositoryId,
+            groupedParent: parsed.groupedParent,
+          }
+        : {}),
       updatedAt: new Date().toISOString(),
     }))
     return { ok: true as const, reverted: true, taskId }

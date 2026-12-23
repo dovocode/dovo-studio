@@ -55,8 +55,8 @@ function fromStoredTab(record: BrowserStorageTabRecord): BrowserTab | null {
     id: record.id,
     url: record.url,
     title: record.title,
-    kind: record.kind,
-    profileId: record.profileId,
+    kind: record.kind ?? 'web',
+    profileId: record.profileId ?? 'default',
     ...(record.runtimeId ? { runtimeId: record.runtimeId } : {}),
     ...(record.folder ? { folder: record.folder } : {}),
     ...(record.favicon ? { favicon: record.favicon } : {}),
@@ -329,20 +329,32 @@ export async function hydrateSharedBrowserStorage(
   bridge = defaultBrowserStorageBridge(),
 ): Promise<HydratedBrowserStorageResult> {
   if (!bridge || windowId !== 'main') return { migrated: false, recoveredFromCorruption: false }
-  const boot = (await bridge({
+  const rawBoot = (await bridge({
     action: 'boot',
     activeWindowId: windowId,
-  })) as BrowserStorageTieredSnapshot | null
-  if (!boot || typeof boot !== 'object') return { migrated: false, recoveredFromCorruption: false }
+  })) as
+    | (BrowserStorageTieredSnapshot & {
+        boot?: {
+          activeWindow?: { activeTabId: string | null } | null
+          tabs?: BrowserStorageTabRecord[]
+        }
+      })
+    | null
+  if (!rawBoot || typeof rawBoot !== 'object')
+    return { migrated: false, recoveredFromCorruption: false }
 
-  const storedTabs = (boot.tabs ?? [])
-    .map(fromStoredTab)
-    .filter((tab): tab is BrowserTab => tab !== null)
+  const rawTabs = Array.isArray(rawBoot.tabs)
+    ? rawBoot.tabs
+    : Array.isArray(rawBoot.boot?.tabs)
+      ? rawBoot.boot.tabs
+      : []
+  const bootActiveTabId = rawBoot.activeTabId ?? rawBoot.boot?.activeWindow?.activeTabId ?? null
+  const storedTabs = rawTabs.map(fromStoredTab).filter((tab): tab is BrowserTab => tab !== null)
 
   if (storedTabs.length > 0) {
     const active =
-      boot.activeTabId && storedTabs.some((tab) => tab.id === boot.activeTabId)
-        ? boot.activeTabId
+      bootActiveTabId && storedTabs.some((tab) => tab.id === bootActiveTabId)
+        ? bootActiveTabId
         : storedTabs[0]!.id
     const hydratedTabs = validatedTabs({ active, tabs: storedTabs })
     let bookmarks: BrowserTab[] | undefined
@@ -360,7 +372,7 @@ export async function hydrateSharedBrowserStorage(
       tabs: hydratedTabs,
       ...(bookmarks ? { bookmarks } : {}),
       migrated: false,
-      recoveredFromCorruption: Boolean(boot.recoveredFromCorruption),
+      recoveredFromCorruption: Boolean(rawBoot.recoveredFromCorruption),
     }
   }
 
@@ -389,7 +401,7 @@ export async function hydrateSharedBrowserStorage(
   if (migrated) await bridge({ action: 'flush' })
   return {
     migrated,
-    recoveredFromCorruption: Boolean(boot.recoveredFromCorruption),
+    recoveredFromCorruption: Boolean(rawBoot.recoveredFromCorruption),
   }
 }
 

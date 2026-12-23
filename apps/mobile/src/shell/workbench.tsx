@@ -456,10 +456,13 @@ export function Workbench() {
       const { launchTab, carMode } = readMobilePreferences()
       // Car mode only has Tasks and Settings, so it always opens on Tasks.
       const tab = carMode ? 'tasks' : launchTab
-      if (currentPath.current === '/' && !launchRouteClaimed() && tab !== 'tasks')
-        router.replace(
-          tab === 'jobs' ? '/settings/automations' : tab === 'inbox' ? '/tasks' : `/${tab}`,
-        )
+      if (
+        currentPath.current === '/' &&
+        !launchRouteClaimed() &&
+        tab !== 'tasks' &&
+        tab !== 'inbox'
+      )
+        router.replace(tab === 'jobs' ? '/settings/automations' : `/${tab}`)
     })
   }, [runtime.ready, runtime.profiles.length])
   // Car mode: Tasks and Settings only.

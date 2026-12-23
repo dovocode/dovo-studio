@@ -439,8 +439,55 @@ export function Composer({
   const stashRuntimeId = activeId
   const [stagedAttachments, setStagedAttachments] = useState<StagedAttachment[]>([])
   const stagedFiles = useRef(new Map<string, StagedAttachment>())
+  const retryStageAttachment = useCallback(
+    (clientAttachmentId: string) => {
+      const entry = [...stagedFiles.current.entries()].find(
+        ([, item]) => item.clientAttachmentId === clientAttachmentId,
+      )
+      if (!entry) return
+      const [key, existing] = entry
+      const retrying: StagedAttachment = {
+        ...existing,
+        state: 'uploading',
+        updatedAt: new Date().toISOString(),
+      }
+      stagedFiles.current.set(key, retrying)
+      setStagedAttachments(
+        Array.from(stagedFiles.current.values()).filter((item) => item.state !== 'ready'),
+      )
+      void call('/api/tasks/attachments/stage', retrying, Schema.Unknown)
+        .then(() => {
+          const latest = stagedFiles.current.get(key)
+          if (latest) {
+            stagedFiles.current.set(key, {
+              ...latest,
+              state: 'ready',
+              updatedAt: new Date().toISOString(),
+            })
+            setStagedAttachments(
+              Array.from(stagedFiles.current.values()).filter((item) => item.state !== 'ready'),
+            )
+          }
+        })
+        .catch(() => {
+          const latest = stagedFiles.current.get(key)
+          if (latest) {
+            stagedFiles.current.set(key, {
+              ...latest,
+              state: 'failed',
+              updatedAt: new Date().toISOString(),
+            })
+            setStagedAttachments(
+              Array.from(stagedFiles.current.values()).filter((item) => item.state !== 'ready'),
+            )
+          }
+        })
+    },
+    [call],
+  )
   useEffect(() => {
-    // Publishing a stage can refresh the draft with new copies of the same files.
+    // Only stage newly added attachments while an upload is active; already-uploaded draft
+    // attachments are rendered by MessageAttachments and must not spawn duplicate ready pills.
     const previous = stagedFiles.current
     const current = new Map<string, StagedAttachment>()
     const files =
@@ -449,8 +496,26 @@ export function Composer({
     for (const file of files ?? []) {
       const key = JSON.stringify([activeId, actions.threadScope, task.id, file.id])
       const last = previous.get(key)
-      const state = attaching && last?.state !== 'ready' ? 'uploading' : 'ready'
-      if (last?.state === state) {
+      if (!attaching) {
+        if (last?.state === 'failed') {
+          current.set(key, last)
+        } else {
+          current.set(key, {
+            id: file.id,
+            clientAttachmentId: file.id,
+            draftId: task.id,
+            taskId: task.id,
+            name: file.name,
+            mimeType: file.mime ?? 'application/octet-stream',
+            sizeBytes: file.size ?? 0,
+            state: 'ready',
+            createdAt: last?.createdAt ?? now,
+            updatedAt: last?.updatedAt ?? now,
+          })
+        }
+        continue
+      }
+      if (last) {
         current.set(key, last)
         continue
       }
@@ -462,15 +527,41 @@ export function Composer({
         name: file.name,
         mimeType: file.mime ?? 'application/octet-stream',
         sizeBytes: file.size ?? 0,
-        state,
-        createdAt: last?.createdAt ?? now,
+        state: 'uploading',
+        createdAt: now,
         updatedAt: now,
       }
       current.set(key, item)
-      void call('/api/tasks/attachments/stage', item, Schema.Unknown).catch(() => {})
+      void call('/api/tasks/attachments/stage', item, Schema.Unknown)
+        .then(() => {
+          const latest = stagedFiles.current.get(key)
+          if (latest && latest.state === 'uploading') {
+            stagedFiles.current.set(key, {
+              ...latest,
+              state: 'ready',
+              updatedAt: new Date().toISOString(),
+            })
+            setStagedAttachments(
+              Array.from(stagedFiles.current.values()).filter((entry) => entry.state !== 'ready'),
+            )
+          }
+        })
+        .catch(() => {
+          const latest = stagedFiles.current.get(key)
+          if (latest && latest.state === 'uploading') {
+            stagedFiles.current.set(key, {
+              ...latest,
+              state: 'failed',
+              updatedAt: new Date().toISOString(),
+            })
+            setStagedAttachments(
+              Array.from(stagedFiles.current.values()).filter((entry) => entry.state !== 'ready'),
+            )
+          }
+        })
     }
     stagedFiles.current = current
-    const next = Array.from(current.values())
+    const next = Array.from(current.values()).filter((item) => item.state !== 'ready')
     if (
       next.length !== stagedAttachments.length ||
       next.some((item, index) => item !== stagedAttachments[index])
@@ -945,7 +1036,7 @@ export function Composer({
     ...runningMenuActions,
   ]
   const showMessageMenu = !editing && messageMenuActions.length > 0
-  const draftMenuActions: MenuAction[] = [
+  const draftMenuActions: Array<MenuAction & { botAllowed?: boolean }> = [
     {
       title: uiText('Message history'),
       label: uiText('Message history'),
@@ -974,6 +1065,7 @@ export function Composer({
       title,
       label: title,
       icon,
+      botAllowed: true,
       disabled:
         (!!editing && !snapshot?.fullTurnSettingsSupported) ||
         !connected ||
@@ -987,6 +1079,7 @@ export function Composer({
       title: uiText('Paste Image'),
       label: uiText('Paste Image'),
       icon: 'fileImage',
+      botAllowed: true,
       disabled:
         (!!editing && !snapshot?.fullTurnSettingsSupported) ||
         !connected ||
@@ -1028,10 +1121,8 @@ export function Composer({
       onPress: () => setDraftTools('context'),
     },
   ]
-  const visibleDraftMenuActions = task.bot
-    ? draftMenuActions.filter((item) =>
-        ['Camera', 'Photos', 'Files', 'Paste Image'].includes(item.title),
-      )
+  const visibleDraftMenuActions: MenuAction[] = task.bot
+    ? draftMenuActions.filter((item) => item.botAllowed)
     : draftMenuActions
   const canDictate = draft.ready && !busy && !task.archivedAt && !attaching
   const dictationStatus = dictation.isStarting
@@ -1510,7 +1601,10 @@ export function Composer({
           />
           {stagedAttachments.length > 0 && (
             <View style={{ paddingHorizontal: 10 }}>
-              <MobileStagedUploadsStrip attachments={stagedAttachments} />
+              <MobileStagedUploadsStrip
+                attachments={stagedAttachments}
+                onRetry={retryStageAttachment}
+              />
             </View>
           )}
           {!task.bot && nextPrompt.text && (
@@ -1657,7 +1751,12 @@ export function Composer({
                   onSelectionChange={select}
                   onPasteCopiedImages={attachmentPicker.pasteCopiedImages}
                   onRichContentImage={(image) => {
-                    void attachmentPicker.upload([image])
+                    void attachmentPicker.upload([image]).catch((cause: unknown) => {
+                      Alert.alert(
+                        uiText('Could not attach dropped files'),
+                        cause instanceof Error ? cause.message : String(cause),
+                      )
+                    })
                   }}
                   placeholder={
                     editing

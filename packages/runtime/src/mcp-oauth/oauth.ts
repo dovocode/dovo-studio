@@ -11,6 +11,7 @@ import type {
 import type { OAuthDiscoveryState } from '@modelcontextprotocol/sdk/client/auth.js'
 import {
   DEFAULT_MCP_OAUTH_REFRESH_LEAD_MS,
+  MAX_MCP_OAUTH_TIMER_DELAY_MS,
   MIN_MCP_OAUTH_REFRESH_DELAY_MS,
   decode,
   mutableStruct,
@@ -97,6 +98,7 @@ interface Flow {
 }
 
 class StoredProvider implements OAuthClientProvider {
+  private lastReadTokenSnapshot?: string
   constructor(
     protected readonly store: McpOAuth,
     protected readonly key: string,
@@ -133,21 +135,30 @@ class StoredProvider implements OAuthClientProvider {
     this.store.update(this.key, this.server, { clientInformation })
   }
   tokens() {
-    return this.current()?.tokens as OAuthTokens | undefined
+    const tokens = this.current()?.tokens as OAuthTokens | undefined
+    this.lastReadTokenSnapshot = tokens ? JSON.stringify(tokens) : undefined
+    return tokens
   }
   saveTokens(tokens: OAuthTokens) {
     this.requireCurrent()
+    this.lastReadTokenSnapshot = JSON.stringify(tokens)
     this.store.saveTokens(this.key, this.server, tokens)
   }
   redirectToAuthorization(_url: URL): void {
     // A running agent can refresh tokens but never starts a consent flow.
-    // A speculative proactive refresh must not invalidate a still-unexpired token.
+    // A speculative proactive refresh must not invalidate a still-unexpired or refreshable token on transient failure.
     const saved = this.current()
+    const currentSnapshot = saved?.tokens ? JSON.stringify(saved.tokens) : undefined
+    const rotatedConcurrently =
+      this.lastReadTokenSnapshot !== undefined &&
+      currentSnapshot !== undefined &&
+      currentSnapshot !== this.lastReadTokenSnapshot
     const stillValid =
       this.proactive &&
       saved?.expiresAt !== undefined &&
       Date.parse(saved.expiresAt) > this.store.currentTime()
-    if (saved && !stillValid) this.store.update(this.key, this.server, { needsSignIn: true })
+    if (saved && !stillValid && !this.proactive && !rotatedConcurrently)
+      this.store.update(this.key, this.server, { needsSignIn: true })
     throw new McpOAuthRequired(this.server.name)
   }
   saveCodeVerifier(_verifier: string) {}
@@ -163,12 +174,20 @@ class StoredProvider implements OAuthClientProvider {
     this.store.update(this.key, this.server, { discoveryState })
   }
   invalidateCredentials(scope: 'all' | 'client' | 'tokens' | 'verifier' | 'discovery') {
-    if (scope === 'verifier' || !this.current()) return
-    this.store.update(this.key, this.server, {
-      ...(scope === 'all' || scope === 'tokens' ? { tokens: undefined, expiresAt: undefined } : {}),
+    const saved = this.current()
+    if (scope === 'verifier' || !saved) return
+    const currentSnapshot = saved.tokens ? JSON.stringify(saved.tokens) : undefined
+    const tokensRotatedConcurrently =
+      this.lastReadTokenSnapshot !== undefined &&
+      currentSnapshot !== undefined &&
+      currentSnapshot !== this.lastReadTokenSnapshot
+    const clearTokens = (scope === 'all' || scope === 'tokens') && !tokensRotatedConcurrently
+    const patch: Partial<Credential> = {
+      ...(clearTokens ? { tokens: undefined, expiresAt: undefined } : {}),
       ...(scope === 'all' || scope === 'client' ? { clientInformation: undefined } : {}),
       ...(scope === 'all' || scope === 'discovery' ? { discoveryState: undefined } : {}),
-    })
+    }
+    if (Object.keys(patch).length > 0) this.store.update(this.key, this.server, patch)
   }
 }
 
@@ -370,11 +389,17 @@ export class McpOAuth {
       return
     }
     this.refreshScheduledAt.set(key, new Date(this.now() + action.delayMs).toISOString())
+    const timerDelay = Math.min(action.delayMs, MAX_MCP_OAUTH_TIMER_DELAY_MS)
+    const chunked = action.delayMs > MAX_MCP_OAUTH_TIMER_DELAY_MS
     const handle = this.timers.setTimeout(() => {
       this.refreshTimers.delete(key)
       this.refreshScheduledAt.delete(key)
-      void this.runBackgroundRefresh(key)
-    }, action.delayMs)
+      if (chunked) {
+        this.scheduleBackgroundRefresh(key)
+      } else {
+        void this.runBackgroundRefresh(key)
+      }
+    }, timerDelay)
     handle.unref?.()
     this.refreshTimers.set(key, handle)
   }
@@ -444,6 +469,7 @@ export class McpOAuth {
   accessToken(server: Pick<McpOAuthServer, 'name' | 'url'>): string | undefined {
     const saved = this.read(mcpOAuthKey(server))
     if (!saved?.tokens || saved.needsSignIn) return undefined
+    if (saved.expiresAt && Date.parse(saved.expiresAt) <= this.now()) return undefined
     const tokens =
       typeof saved.tokens === 'object' ? (saved.tokens as { access_token?: unknown }) : undefined
     return typeof tokens?.access_token === 'string' ? tokens.access_token : undefined

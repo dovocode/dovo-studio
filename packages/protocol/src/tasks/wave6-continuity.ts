@@ -6,16 +6,33 @@ export const inboxStateSyncSchema = mutableStruct({
   readKeys: maxValue(mutableArray(maxValue(Schema.String, 300)), 2000),
   dismissedKeys: maxValue(mutableArray(maxValue(Schema.String, 300)), 2000),
   updatedAt: Schema.String,
+  unreadKeys: Schema.optional(maxValue(mutableArray(maxValue(Schema.String, 300)), 2000)),
+  restoredDismissedKeys: Schema.optional(
+    maxValue(mutableArray(maxValue(Schema.String, 300)), 2000),
+  ),
+  replaceDismissed: Schema.optional(Schema.Boolean),
 })
 export type InboxStateSync = Schema.Schema.Type<typeof inboxStateSyncSchema>
 
-/** Merge local and remote Activity Inbox read/dismissed keys monotonically (#24). */
+/** Merge local and remote Activity Inbox read/dismissed keys while honoring explicit reversals (#24). */
 export function mergeInboxState(
-  local: Pick<InboxStateSync, 'readKeys' | 'dismissedKeys' | 'updatedAt'>,
+  local: Pick<
+    InboxStateSync,
+    | 'readKeys'
+    | 'dismissedKeys'
+    | 'updatedAt'
+    | 'unreadKeys'
+    | 'restoredDismissedKeys'
+    | 'replaceDismissed'
+  >,
   remote: Pick<InboxStateSync, 'readKeys' | 'dismissedKeys' | 'updatedAt'>,
 ): InboxStateSync {
   const readSet = new Set<string>([...remote.readKeys, ...local.readKeys])
-  const dismissedSet = new Set<string>([...remote.dismissedKeys, ...local.dismissedKeys])
+  for (const key of local.unreadKeys ?? []) readSet.delete(key)
+  const dismissedSet = local.replaceDismissed
+    ? new Set<string>(local.dismissedKeys)
+    : new Set<string>([...remote.dismissedKeys, ...local.dismissedKeys])
+  for (const key of local.restoredDismissedKeys ?? []) dismissedSet.delete(key)
   return {
     readKeys: [...readSet].slice(-2000),
     dismissedKeys: [...dismissedSet].slice(-2000),

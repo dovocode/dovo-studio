@@ -515,7 +515,13 @@ export function attachPeerSignaling(
   }, 25000)
   heartbeat.unref()
   const revocations = setInterval(() => {
-    for (const room of rooms.values()) if (!authorized(room)) room.host.terminate()
+    for (const room of rooms.values()) {
+      try {
+        if (!authorized(room)) room.host.terminate()
+      } catch (error) {
+        console.error('Peer revocation check failed', error)
+      }
+    }
   }, 1000)
   revocations.unref()
   // Node emits the server close event only after upgraded sockets end, so a healthy host would

@@ -59,6 +59,10 @@ export function SvgDiagramView({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
+  // Render SVG via an inert data URI <img> instead of innerHTML so browsers never execute
+  // embedded scripts, event handlers, or active SMIL/foreignObject payloads in host DOM.
+  const svgDataUri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(diagram.svg)}`
+
   return (
     <figure
       data-svg-diagram
@@ -127,10 +131,13 @@ export function SvgDiagramView({
         </pre>
       ) : (
         <>
-          <div
-            className="flex w-full items-center justify-center overflow-x-auto [&_svg]:mx-auto [&_svg]:block [&_svg]:h-auto [&_svg]:max-w-full"
-            dangerouslySetInnerHTML={{ __html: diagram.svg }}
-          />
+          <div className="flex w-full items-center justify-center overflow-x-auto">
+            <img
+              src={svgDataUri}
+              alt={diagram.caption ?? 'SVG diagram'}
+              className="mx-auto block h-auto max-w-full"
+            />
+          </div>
           {diagram.caption && (
             <figcaption className="mt-3 text-xs leading-relaxed text-ink-secondary">
               {diagram.caption}
@@ -171,12 +178,13 @@ export function SvgDiagramView({
               </button>
             </div>
             <div
-              className="flex max-h-[85vh] w-full max-w-5xl flex-col items-center justify-center overflow-auto rounded-2xl border border-border-hairline bg-surface-l1 p-6 [&_svg]:h-auto [&_svg]:max-h-[75vh] [&_svg]:max-w-full"
+              className="flex max-h-[85vh] w-full max-w-5xl flex-col items-center justify-center overflow-auto rounded-2xl border border-border-hairline bg-surface-l1 p-6"
               onClick={(event) => event.stopPropagation()}
             >
-              <div
-                className="w-full [&_svg]:mx-auto [&_svg]:block"
-                dangerouslySetInnerHTML={{ __html: diagram.svg }}
+              <img
+                src={svgDataUri}
+                alt={diagram.caption ?? 'SVG diagram'}
+                className="mx-auto block h-auto max-h-[75vh] max-w-full"
               />
               {diagram.caption && (
                 <p className="mt-4 text-center text-xs text-ink-secondary">{diagram.caption}</p>

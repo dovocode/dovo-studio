@@ -287,7 +287,11 @@ export class ArtifactFeeds {
   }
   start() {
     this.timer ??= setInterval(() => {
-      this.tick()
+      try {
+        this.tick()
+      } catch (error) {
+        console.error('[artifact-feeds] tick failed:', error)
+      }
     }, 5000)
     this.timer.unref()
   }

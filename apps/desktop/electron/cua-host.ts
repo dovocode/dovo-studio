@@ -232,6 +232,7 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
   let lastError: string | null = null
   let lastDiagnostics: EmbeddedCuaDiagnosticsSnapshot | null = null
   let pendingStart: Promise<EmbeddedCuaHostSnapshot> | undefined
+  let opGeneration = 0
   let disposed = false
 
   const token = randomBytes(32).toString('hex')
@@ -240,7 +241,15 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
 
   const resolveBinary = () => (checkBinary(candidateBinary) ? candidateBinary : null)
 
-  const getSdk = () => (sdkPromise ??= loadSdk())
+  const getSdk = () => {
+    if (!sdkPromise) {
+      sdkPromise = loadSdk().catch((error) => {
+        sdkPromise = undefined
+        throw error
+      })
+    }
+    return sdkPromise
+  }
 
   const readPermissions = async (): Promise<EmbeddedCuaPermissionsSnapshot> => {
     if (platform !== 'darwin') {
@@ -306,8 +315,13 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
     return host
   }
 
-  const startInternal = async (forceRestart: boolean): Promise<EmbeddedCuaHostSnapshot> => {
-    if (disposed) throw new Error('Cua Driver host has been disposed.')
+  const startInternal = async (
+    forceRestart: boolean,
+    generation: number,
+  ): Promise<EmbeddedCuaHostSnapshot> => {
+    if (disposed || generation !== opGeneration) {
+      throw new Error('Cua Driver start was cancelled.')
+    }
     const binary = resolveBinary()
     if (!binary) {
       state = 'failed'
@@ -315,6 +329,9 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
       throw new Error(lastError)
     }
     const permissions = await readPermissions()
+    if (disposed || generation !== opGeneration) {
+      throw new Error('Cua Driver start was cancelled.')
+    }
     if (permissions.supported && !permissions.granted) {
       state = 'stopped'
       const missing = [
@@ -328,37 +345,55 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
     lastError = null
     try {
       const instance = await ensureHost(binary)
+      if (disposed || generation !== opGeneration) {
+        throw new Error('Cua Driver start was cancelled.')
+      }
       const connection = forceRestart ? await instance.restart() : await instance.start()
+      if (disposed || generation !== opGeneration) {
+        await instance.stop().catch(() => undefined)
+        throw new Error('Cua Driver start was cancelled.')
+      }
       activeConnection = serializeConnection(connection)
       lastDiagnostics = serializeDiagnostics(instance.lastDiagnostics())
       state = 'running'
       watchExit(instance, activeConnection.generation)
       return await snapshot()
     } catch (error) {
-      activeConnection = null
-      state = 'failed'
-      lastDiagnostics = serializeDiagnostics(host?.lastDiagnostics())
-      const detail = formatCuaHostError(error)
-      const stderr = lastDiagnostics?.stderrTail?.trim()
-      lastError = stderr ? `${detail}\n${stderr}` : detail
-      throw new Error(lastError)
+      if (!disposed && generation === opGeneration) {
+        activeConnection = null
+        state = 'failed'
+        lastDiagnostics = serializeDiagnostics(host?.lastDiagnostics())
+        const detail = formatCuaHostError(error)
+        const stderr = lastDiagnostics?.stderrTail?.trim()
+        lastError = stderr ? `${detail}\n${stderr}` : detail
+        throw new Error(lastError)
+      }
+      throw error
     }
   }
 
   const start = (): Promise<EmbeddedCuaHostSnapshot> => {
     if (activeConnection && state === 'running') return snapshot()
-    return (pendingStart ??= startInternal(false).finally(() => {
-      pendingStart = undefined
-    }))
+    if (pendingStart) return pendingStart
+    const generation = ++opGeneration
+    const run = startInternal(false, generation).finally(() => {
+      if (pendingStart === run) pendingStart = undefined
+    })
+    pendingStart = run
+    return run
   }
 
   const restart = (): Promise<EmbeddedCuaHostSnapshot> => {
-    return (pendingStart ??= startInternal(Boolean(host)).finally(() => {
-      pendingStart = undefined
-    }))
+    const generation = ++opGeneration
+    const run = startInternal(Boolean(host), generation).finally(() => {
+      if (pendingStart === run) pendingStart = undefined
+    })
+    pendingStart = run
+    return run
   }
 
   const stop = async (): Promise<EmbeddedCuaHostSnapshot> => {
+    opGeneration++
     pendingStart = undefined
     if (host) {
       try {
@@ -439,6 +474,9 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
           writeJson(response, 409, { error: formatCuaHostError(error) })
         })
     })
+    http.on('error', (error) => {
+      console.error('Cua host control server failed:', error)
+    })
     http.listen(0, '127.0.0.1', () => {
       const address = http.address()
       if (!address || typeof address === 'string') return
@@ -484,8 +522,10 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
         host = undefined
       }
       if (server) {
-        await new Promise<void>((resolveClose) => server?.close(() => resolveClose()))
+        const closing = server
         server = undefined
+        closing.closeAllConnections?.()
+        await new Promise<void>((resolveClose) => closing.close(() => resolveClose()))
       }
       if (options.stateFilePath) {
         await rm(options.stateFilePath, { force: true }).catch(() => undefined)

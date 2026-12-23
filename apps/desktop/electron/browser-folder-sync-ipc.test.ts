@@ -104,6 +104,69 @@ describe('browser-folder-sync IPC', () => {
     expect(syncedB.merged.bookmarks).toHaveLength(1)
     expect(syncedB.merged.bookmarks[0]!.payload.url).toBe('https://private.internal/secret-roadmap')
 
+    // Device B edits the bookmark and syncs; Device A still has the old unchanged bookmark
+    // and must receive Device B's edit rather than clobbering it with a freshly ticked HLC.
+    await callB(trustedEvent, {
+      action: 'sync-now',
+      bookmarks: [
+        {
+          id: 'bm-secret',
+          payload: {
+            id: 'bm-secret',
+            url: 'https://private.internal/secret-roadmap-v2',
+            title: 'Roadmap v2',
+          },
+          updatedAt: 2000,
+        },
+      ],
+      pins: [],
+    })
+    const syncedAAfterEdit = (await callA(trustedEvent, {
+      action: 'sync-now',
+      bookmarks: [
+        {
+          id: 'bm-secret',
+          payload: {
+            id: 'bm-secret',
+            url: 'https://private.internal/secret-roadmap',
+            title: 'Roadmap',
+          },
+          updatedAt: 1000,
+        },
+      ],
+      pins: [],
+    })) as {
+      merged: { bookmarks: Array<{ id: string; deleted: boolean; payload: { url: string } }> }
+    }
+    expect(syncedAAfterEdit.merged.bookmarks[0]!.payload.url).toBe(
+      'https://private.internal/secret-roadmap-v2',
+    )
+
+    // Device A removes the bookmark locally and syncs; Device B receives the tombstone.
+    await callA(trustedEvent, {
+      action: 'sync-now',
+      bookmarks: [],
+      pins: [],
+    })
+    const syncedBAfterDelete = (await callB(trustedEvent, {
+      action: 'sync-now',
+      bookmarks: [
+        {
+          id: 'bm-secret',
+          payload: {
+            id: 'bm-secret',
+            url: 'https://private.internal/secret-roadmap-v2',
+            title: 'Roadmap v2',
+          },
+          updatedAt: 2000,
+        },
+      ],
+      pins: [],
+    })) as { merged: { bookmarks: Array<{ id: string; deleted: boolean }> } }
+    expect(syncedBAfterDelete.merged.bookmarks.find((b) => b.id === 'bm-secret')?.deleted).toBe(
+      true,
+    )
+
     // Reversible disable
     const paused = (await callA(trustedEvent, { action: 'disable' })) as { enabled: boolean }
     expect(paused.enabled).toBe(false)

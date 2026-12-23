@@ -354,16 +354,47 @@ export class LoopbackPortForwarder {
 
 export function registerPortForwards(rendererPath: string) {
   const forwarder = new LoopbackPortForwarder()
-  ipcMain.handle(
-    'port-forwards:list',
-    (event, pairing?: Pick<StartPortForwardInput, 'runtimeId' | 'address' | 'token'>) => {
-      requireTrustedRenderer(event, rendererPath)
-      return forwarder.list(pairing)
-    },
-  )
-  ipcMain.handle('port-forwards:start', (event, input: StartPortForwardInput) => {
+  ipcMain.handle('port-forwards:list', (event, pairing?: unknown) => {
     requireTrustedRenderer(event, rendererPath)
-    return forwarder.start(input)
+    if (pairing === undefined || pairing === null) return forwarder.list()
+    if (typeof pairing !== 'object' || Array.isArray(pairing)) {
+      throw new Error('Invalid port-forward pairing filter.')
+    }
+    const record = pairing as Record<string, unknown>
+    if (
+      typeof record.runtimeId !== 'string' ||
+      typeof record.address !== 'string' ||
+      typeof record.token !== 'string'
+    ) {
+      throw new Error('Invalid port-forward pairing filter.')
+    }
+    return forwarder.list({
+      runtimeId: record.runtimeId,
+      address: record.address,
+      token: record.token,
+    })
+  })
+  ipcMain.handle('port-forwards:start', (event, input: unknown) => {
+    requireTrustedRenderer(event, rendererPath)
+    if (!input || typeof input !== 'object' || Array.isArray(input)) {
+      throw new Error('Invalid port-forward request.')
+    }
+    const record = input as Record<string, unknown>
+    if (
+      typeof record.runtimeId !== 'string' ||
+      typeof record.address !== 'string' ||
+      typeof record.token !== 'string' ||
+      typeof record.remotePort !== 'number'
+    ) {
+      throw new Error('Invalid port-forward request.')
+    }
+    if (record.localPort !== undefined && typeof record.localPort !== 'number') {
+      throw new Error('Local port must be a number.')
+    }
+    if (record.label !== undefined && typeof record.label !== 'string') {
+      throw new Error('Label must be a string.')
+    }
+    return forwarder.start(record as unknown as StartPortForwardInput)
   })
   ipcMain.handle('port-forwards:stop', (event, id: unknown) => {
     requireTrustedRenderer(event, rendererPath)

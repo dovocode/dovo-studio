@@ -32,6 +32,8 @@ let nonce = ''
 let loading = 0
 let loadedApp: Pick<McpApp, 'id' | 'taskId'> | undefined
 let hostContext: McpUiHostContext | undefined
+let pendingNotify = false
+let initialized = false
 const pending = new Map<
   string,
   {
@@ -123,6 +125,8 @@ async function cleanup() {
   rootElement.replaceChildren()
   loadedApp = undefined
   hostContext = undefined
+  pendingNotify = false
+  initialized = false
 }
 async function load(app: McpApp, nextNonce: string, theme: 'dark' | 'light', mobile: boolean) {
   document.documentElement.style.colorScheme = theme
@@ -309,6 +313,13 @@ async function load(app: McpApp, nextNonce: string, theme: 'dark' | 'light', mob
     await current.sendToolInput({ arguments: record(app.input) })
     await current.sendToolResult(CallToolResultSchema.parse(app.result))
     await publishTools()
+    if (bridge === current) {
+      initialized = true
+      if (pendingNotify) {
+        pendingNotify = false
+        notify()
+      }
+    }
   }
   current.onsandboxready = async () => {
     await current.sendSandboxResourceReady({
@@ -329,7 +340,11 @@ async function load(app: McpApp, nextNonce: string, theme: 'dark' | 'light', mob
   frame.src = proxyURL
 }
 function notify() {
-  if (!bridge) return
+  if (!bridge || !initialized) {
+    pendingNotify = true
+    return
+  }
+  pendingNotify = false
   void Promise.all([
     bridge.sendToolListChanged(),
     bridge.sendResourceListChanged(),

@@ -687,10 +687,22 @@ export function evaluateAgentEndpointPolicy(
     }
   }
   const action = extractCommandAction(path, command)
-  if (policy.commandActions?.length) {
+  const mergeTrainWithCommand =
+    path === '/api/agent/studio-leapfrog' &&
+    action === 'merge_train' &&
+    Boolean(
+      command &&
+      typeof command === 'object' &&
+      typeof (command as { verifyCommand?: unknown }).verifyCommand === 'string' &&
+      (command as { verifyCommand: string }).verifyCommand.trim(),
+    )
+  if (policy.commandActions?.length || mergeTrainWithCommand) {
     const needsCommand =
-      policy.commandActions.includes('*') ||
-      (action !== undefined && policy.commandActions.includes(action))
+      mergeTrainWithCommand ||
+      Boolean(
+        policy.commandActions?.includes('*') ||
+        (action !== undefined && policy.commandActions?.includes(action)),
+      )
     if (needsCommand && !isUnrestrictedCommandGrant(grant)) {
       return {
         allowed: false,

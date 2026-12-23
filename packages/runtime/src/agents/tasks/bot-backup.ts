@@ -193,6 +193,11 @@ export async function applyBotBackup(s: Services, id: string, turnId: string) {
       )
       await s.tasks.start(id)
     } catch (error) {
+      try {
+        s.providerAccounts.setActiveAccount(activeAccount.id)
+      } catch {
+        // Ignore rollback failure if account was removed concurrently.
+      }
       s.activity.add(
         'task',
         id,

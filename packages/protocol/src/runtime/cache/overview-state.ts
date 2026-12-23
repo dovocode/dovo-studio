@@ -47,6 +47,26 @@ export function sameRuntimeConnection(
   return !!previous && !!next && previous.address === next.address && previous.token === next.token
 }
 
+function retainMdxSignals(
+  previous: RuntimeSnapshot['mdxSignals'],
+  next: RuntimeSnapshot['mdxSignals'],
+): RuntimeSnapshot['mdxSignals'] {
+  if (!previous || !next || previous.length !== next.length) return next
+  for (let i = 0; i < previous.length; i++) {
+    const a = previous[i]!
+    const b = next[i]!
+    if (
+      a.taskId !== b.taskId ||
+      a.key !== b.key ||
+      a.revision !== b.revision ||
+      a.updatedAt !== b.updatedAt
+    ) {
+      return next
+    }
+  }
+  return previous
+}
+
 export function retainRuntimeSnapshot(
   previous: RuntimeSnapshot | null,
   previousConnection: RuntimeConnection | null,
@@ -68,8 +88,9 @@ export function retainRuntimeSnapshot(
   if (!tag || !previousTag) return next
   if (tag === previousTag) return previous
   const workspace = retainWorkspace(previous.workspace, next.workspace)
-  if (workspace === next.workspace) return next
-  const retained = { ...next, workspace }
+  const mdxSignals = retainMdxSignals(previous.mdxSignals, next.mdxSignals)
+  if (workspace === next.workspace && mdxSignals === next.mdxSignals) return next
+  const retained = { ...next, workspace, ...(mdxSignals !== undefined ? { mdxSignals } : {}) }
   copyRuntimeSnapshotTag(next, retained)
   return retained
 }

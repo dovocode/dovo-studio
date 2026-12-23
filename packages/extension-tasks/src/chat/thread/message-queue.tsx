@@ -457,6 +457,7 @@ export function MessageQueue({
         >
           {displayQueue.map((message, index) => {
             const source = messageSourceFor(message)
+            const messagePaused = !!message.paused
             const paused = !!(message.paused || task.queuePaused)
             const disabled =
               !connected ||
@@ -750,14 +751,14 @@ export function MessageQueue({
                       </MenuItem>
                       <MenuSeparator />
                       <MenuItem
-                        aria-label={`${paused ? 'Resume' : 'Pause'} queued message ${index + 1}`}
+                        aria-label={`${messagePaused ? 'Resume' : 'Pause'} queued message ${index + 1}`}
                         disabled={disabled}
                         onSelect={() =>
-                          void act(paused ? 'resume-message' : 'pause-message', message.id)
+                          void act(messagePaused ? 'resume-message' : 'pause-message', message.id)
                         }
                       >
-                        {paused ? <Play /> : <Pause />}
-                        {paused ? 'Resume' : 'Pause'}
+                        {messagePaused ? <Play /> : <Pause />}
+                        {messagePaused ? 'Resume' : 'Pause'}
                       </MenuItem>
                       <MenuItem
                         aria-label={`Edit queued message ${index + 1}`}

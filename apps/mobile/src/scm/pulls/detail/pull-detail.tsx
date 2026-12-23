@@ -35,7 +35,7 @@ import { Markdown } from '../../../ui/content/markdown'
 import { router } from 'expo-router'
 import { pipelineRunsHref } from '../../../shell/source-route'
 import { type ComponentRef, useEffect, useRef, useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, View } from 'react-native'
+import { Alert, Pressable, RefreshControl, ScrollView, View } from 'react-native'
 import { Text } from '../../../ui/content/text'
 import { pullState, forgeLabels } from '@dovo/protocol'
 import { useRuntime } from '../../../runtime/connection/provider'
@@ -930,10 +930,21 @@ export function PullDetail({
                         prQuickApproveResponseSchema,
                       ),
                     )
-                      .then(() => {
+                      .then((res) => {
+                        if (res.staleHead) {
+                          Alert.alert(
+                            uiText('New commits pushed'),
+                            uiText('Refresh and review the latest commits before approving.'),
+                          )
+                        }
                         refresh()
                       })
-                      .catch(() => undefined)
+                      .catch((cause) => {
+                        Alert.alert(
+                          uiText('Approval failed'),
+                          cause instanceof Error ? cause.message : String(cause),
+                        )
+                      })
                       .finally(() => setQuickApproveBusy(false))
                   }}
                 />

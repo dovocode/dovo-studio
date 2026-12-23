@@ -222,7 +222,12 @@ function launch(
 ) {
   const env = { ...processEnvironment(agent.env), MUSE_NO_AUTO_UPDATE: '1' }
   const resolved = museLaunch(agent.endpoint || 'muse', process.platform, env)
-  const args = [...resolved.args, ...(agent.args?.length ? agent.args : museServeArgs(options))]
+  const customArgs = agent.args?.length ? [...agent.args] : undefined
+  if (customArgs && options.readOnly) {
+    if (!customArgs.includes('--disable-shell')) customArgs.push('--disable-shell')
+    if (!customArgs.includes('--disable-write')) customArgs.push('--disable-write')
+  }
+  const args = [...resolved.args, ...(customArgs ?? museServeArgs(options))]
   if (!sandbox)
     return spawnMspConnection({
       command: resolved.command,

@@ -117,7 +117,7 @@ export function registerBrowserWindows(rendererPath: string, preload: string) {
         window.focus()
       }
     } catch (cause) {
-      window.destroy()
+      if (!window.isDestroyed()) window.destroy()
       throw cause
     }
     return window
@@ -142,7 +142,9 @@ export function registerBrowserWindows(rendererPath: string, preload: string) {
           if (!window.isDestroyed() && !transientWindows.has(window)) await returnTabs(window)
     },
     dispose: () => {
-      for (const window of windows) window.destroy()
+      for (const window of windows) {
+        if (!window.isDestroyed()) window.destroy()
+      }
       windows.clear()
       pageWindows.clear()
       transientWindows.clear()

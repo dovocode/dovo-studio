@@ -272,30 +272,31 @@ function useSection(input: Input, section: Section) {
         } else {
           const wanted = section === 'jobs' ? depth.current : 1
           let pages = 1
-          await publish(value, pages)
+          let accumulated = value
           while (
             !stopped &&
-            value.next &&
+            accumulated.next &&
             pages < wanted &&
-            matchingPipelineSection(overview, value)
+            matchingPipelineSection(overview, accumulated)
           ) {
-            const next = await loadRef.current(section, value.next, refresh, revision)
+            const next = await loadRef.current(section, accumulated.next, refresh, revision)
             if (stopped) return
-            if (!matchingPipelineSection(value, next)) {
+            if (!matchingPipelineSection(accumulated, next)) {
               await publish(next, 1)
               throw new Error(
                 'The pipeline attempt changed while jobs were loading. Refresh its overview.',
               )
             }
-            value = {
+            accumulated = {
               ...next,
-              jobs: appendUniqueRows(value.jobs, next.jobs),
-              stale: value.stale || next.stale,
-              refreshError: value.refreshError ?? next.refreshError,
+              jobs: appendUniqueRows(accumulated.jobs, next.jobs),
+              stale: accumulated.stale || next.stale,
+              refreshError: accumulated.refreshError ?? next.refreshError,
             }
-            swrPending = !!value.stale && !value.refreshError
-            await publish(value, ++pages)
+            swrPending = !!accumulated.stale && !accumulated.refreshError
+            pages++
           }
+          await publish(accumulated, pages)
         }
       } catch (error) {
         swrPending = false

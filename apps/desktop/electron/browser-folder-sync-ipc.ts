@@ -25,6 +25,12 @@ import {
 import { createFolderSyncAdapter } from './browser-folder-sync.js'
 import { trustedRendererUrl } from './renderer-trust.js'
 
+type SyncedRecordState = {
+  digest: string
+  hlc: string
+  deleted?: boolean
+}
+
 type StoredFolderSyncConfig = {
   enabled: boolean
   folderPath: string | null
@@ -34,6 +40,15 @@ type StoredFolderSyncConfig = {
   phrasePlainFallback?: string
   lastSyncedAt: number | null
   lastMergedCount: number
+  syncedRecords?: Record<string, SyncedRecordState>
+}
+
+function stableSyncDigest(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? ''
+  } catch {
+    return ''
+  }
 }
 
 function atomicWritePrivateJson(targetPath: string, value: unknown) {
@@ -93,6 +108,9 @@ function loadConfig(configPath: string): StoredFolderSyncConfig {
         ...(parsed.phrasePlainFallback ? { phrasePlainFallback: parsed.phrasePlainFallback } : {}),
         lastSyncedAt: typeof parsed.lastSyncedAt === 'number' ? parsed.lastSyncedAt : null,
         lastMergedCount: typeof parsed.lastMergedCount === 'number' ? parsed.lastMergedCount : 0,
+        ...(parsed.syncedRecords && typeof parsed.syncedRecords === 'object'
+          ? { syncedRecords: parsed.syncedRecords }
+          : {}),
       }
     } catch {
       /* Start clean on corrupted config without crashing startup. */
@@ -197,6 +215,7 @@ export function registerBrowserFolderSyncIpc(rendererTarget: string, dataDirecto
           ...nextProtected,
           lastSyncedAt: config.lastSyncedAt,
           lastMergedCount: config.lastMergedCount,
+          ...(config.syncedRecords ? { syncedRecords: config.syncedRecords } : {}),
         }
         saveConfig()
         return toStatus(config)
@@ -219,35 +238,115 @@ export function registerBrowserFolderSyncIpc(rendererTarget: string, dataDirecto
         const keys = await deriveSyncKeyHierarchy(asSecret(phrase, 'sync-recovery-phrase'))
         const adapter = createFolderSyncAdapter(config.folderPath, keys)
 
-        const currentMap = new Map<string, SyncPlaintextRecord<unknown>>()
-        const pushScope = async (
+        // Pull and merge remote state FIRST so local stale items never overwrite newer remote
+        // edits or remote tombstones with freshly ticked HLC timestamps.
+        const remoteOutcome = await adapter.pullAndMerge<unknown>(new Map())
+        for (const record of remoteOutcome.records.values()) {
+          try {
+            clock.receive(record.hlc)
+          } catch {
+            /* Ignore remote HLC drift errors; mergeSealedSyncEnvelopes already vetted them. */
+          }
+        }
+
+        const prevSynced = config.syncedRecords ?? {}
+        const currentMap = new Map<string, SyncPlaintextRecord<unknown>>(remoteOutcome.records)
+        const reconcileScope = async (
           scope: 'bookmarks' | 'pins',
           items: Array<{ id: string; payload: unknown; deleted?: boolean; updatedAt?: number }>,
         ) => {
+          const seenKeys = new Set<string>()
           for (const item of items) {
+            const key = `${scope}:${item.id}`
+            seenKeys.add(key)
+            const digest = stableSyncDigest(item.payload)
+            const prev = prevSynced[key]
+            const remote = remoteOutcome.records.get(key)
+            if (item.deleted) {
+              if (!remote || remote.kind !== 'tombstone') {
+                const hlc = formatHlc(clock.tick())
+                const seq = ++config.nextSeq
+                const record: SyncPlaintextRecord<unknown> = {
+                  id: item.id,
+                  scope,
+                  kind: 'tombstone',
+                  hlc,
+                  deviceId: config.deviceId,
+                  seq,
+                  data: item.payload,
+                }
+                currentMap.set(key, record)
+                await adapter.pushRecord(record)
+              }
+              continue
+            }
+            // If this local record has not changed since the last sync, let remote edits or
+            // remote tombstones win rather than resurrecting or overwriting them.
+            if (prev && !prev.deleted && prev.digest === digest && remote) {
+              continue
+            }
+            // If remote already holds the exact same live payload, skip redundant push.
+            if (
+              !prev &&
+              remote &&
+              remote.kind === 'record' &&
+              stableSyncDigest(remote.data) === digest
+            ) {
+              continue
+            }
             const hlc = formatHlc(clock.tick())
             const seq = ++config.nextSeq
             const record: SyncPlaintextRecord<unknown> = {
               id: item.id,
               scope,
-              kind: item.deleted ? 'tombstone' : 'record',
+              kind: 'record',
               hlc,
               deviceId: config.deviceId,
               seq,
               data: item.payload,
             }
-            currentMap.set(`${scope}:${item.id}`, record)
+            currentMap.set(key, record)
             await adapter.pushRecord(record)
+          }
+
+          // Emit tombstones for previously synced records that were removed locally, unless
+          // remote already tombstoned them or concurrently updated them after our last sync.
+          const prefix = `${scope}:`
+          for (const [key, prev] of Object.entries(prevSynced)) {
+            if (!key.startsWith(prefix) || prev.deleted || seenKeys.has(key)) continue
+            const remote = remoteOutcome.records.get(key)
+            if (remote?.kind === 'tombstone') continue
+            if (remote && remote.hlc !== prev.hlc) continue
+            const id = key.slice(prefix.length)
+            const hlc = formatHlc(clock.tick())
+            const seq = ++config.nextSeq
+            const tombstone: SyncPlaintextRecord<unknown> = {
+              id,
+              scope,
+              kind: 'tombstone',
+              hlc,
+              deviceId: config.deviceId,
+              seq,
+              data: null,
+            }
+            currentMap.set(key, tombstone)
+            await adapter.pushRecord(tombstone)
           }
         }
 
-        await pushScope('bookmarks', command.bookmarks ?? [])
-        await pushScope('pins', command.pins ?? [])
+        await reconcileScope('bookmarks', command.bookmarks ?? [])
+        await reconcileScope('pins', command.pins ?? [])
 
         const outcome = await adapter.pullAndMerge<unknown>(currentMap)
         const mergedBookmarks: Array<{ id: string; payload: unknown; deleted: boolean }> = []
         const mergedPins: Array<{ id: string; payload: unknown; deleted: boolean }> = []
-        for (const record of outcome.records.values()) {
+        const nextSynced: Record<string, SyncedRecordState> = {}
+        for (const [key, record] of outcome.records.entries()) {
+          nextSynced[key] = {
+            digest: stableSyncDigest(record.data),
+            hlc: record.hlc,
+            ...(record.kind === 'tombstone' ? { deleted: true } : {}),
+          }
           if (record.scope === 'bookmarks') {
             mergedBookmarks.push({
               id: record.id,
@@ -267,6 +366,7 @@ export function registerBrowserFolderSyncIpc(rendererTarget: string, dataDirecto
           ...config,
           lastSyncedAt: Date.now(),
           lastMergedCount: outcome.records.size,
+          syncedRecords: nextSynced,
         }
         saveConfig()
         return {

@@ -383,10 +383,28 @@ export function useAttachmentPicker(
       ),
     )
   }
+  const cleanupRejectedTemporaryAssets = (assets: AttachmentAsset[]) => {
+    for (const asset of assets) {
+      if (typeof asset.uri !== 'string' || !asset.uri.startsWith('file://')) continue
+      if (!/\/(?:tmp|cache)\/.*\/?dovo-[^/]+$/i.test(asset.uri) && !asset.uri.includes('/dovo-'))
+        continue
+      try {
+        const file = new File(asset.uri)
+        if (file.exists) file.delete()
+      } catch {
+        // Ignore already-evicted temporary files.
+      }
+    }
+  }
   const upload = (assets: AttachmentAsset[], editChatImage = false, replaceId?: string) => {
-    if (!connected) return Promise.reject(new Error('Reconnect to attach files.'))
-    if (busy || uploading.current)
+    if (!connected) {
+      cleanupRejectedTemporaryAssets(assets)
+      return Promise.reject(new Error('Reconnect to attach files.'))
+    }
+    if (busy || uploading.current) {
+      cleanupRejectedTemporaryAssets(assets)
       return Promise.reject(new Error('Wait for the current attachment operation to finish.'))
+    }
     uploading.current = true
     return run(() => uploadAssets(assets, replaceId, editChatImage)).finally(() => {
       uploading.current = false

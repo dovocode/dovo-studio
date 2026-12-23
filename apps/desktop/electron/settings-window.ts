@@ -62,7 +62,7 @@ function displayWorkAreas() {
 
 /** Single reusable desktop Settings window. Repeated requests focus and deep-link it in place. */
 export function registerSettingsWindow(rendererPath: string, preload: string) {
-  let active: { window: BrowserWindow; ready: Promise<void> } | undefined
+  let active: { window: BrowserWindow; ready: Promise<void>; flushBounds: () => void } | undefined
   let lastBounds: SettingsWindowBounds | undefined = readPersistedBounds()
 
   const focus = (window: BrowserWindow) => {
@@ -135,15 +135,29 @@ export function registerSettingsWindow(rendererPath: string, preload: string) {
         : { titleBarOverlay: titleBarOverlay(colors), autoHideMenuBar: true }),
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, preload },
     })
+    let boundsTimer: ReturnType<typeof setTimeout> | undefined
+    const flushBounds = () => {
+      if (boundsTimer) {
+        clearTimeout(boundsTimer)
+        boundsTimer = undefined
+      }
+      if (lastBounds) writePersistedBounds(lastBounds)
+    }
     const rememberBounds = () => {
       if (!window.isDestroyed() && !window.isMinimized() && !window.isMaximized()) {
         lastBounds = window.getBounds()
-        writePersistedBounds(lastBounds)
+        if (boundsTimer) clearTimeout(boundsTimer)
+        boundsTimer = setTimeout(flushBounds, 250)
       }
     }
     window.on('resize', rememberBounds)
     window.on('move', rememberBounds)
+    window.once('close', flushBounds)
     const release = () => {
+      if (boundsTimer) {
+        clearTimeout(boundsTimer)
+        boundsTimer = undefined
+      }
       if (active?.window === window) active = undefined
     }
     window.once('closed', release)
@@ -177,7 +191,7 @@ export function registerSettingsWindow(rendererPath: string, preload: string) {
         throw error
       },
     )
-    active = { window, ready }
+    active = { window, ready, flushBounds }
     await ready
   }
 
@@ -190,7 +204,10 @@ export function registerSettingsWindow(rendererPath: string, preload: string) {
     open,
     window: () => (active && !active.window.isDestroyed() ? active.window : undefined),
     dispose: () => {
-      if (active && !active.window.isDestroyed()) active.window.destroy()
+      if (active) {
+        active.flushBounds()
+        if (!active.window.isDestroyed()) active.window.destroy()
+      }
       active = undefined
     },
   }

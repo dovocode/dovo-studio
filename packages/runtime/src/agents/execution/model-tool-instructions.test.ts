@@ -138,7 +138,8 @@ it('selects one PR policy and preserves opt-outs, manual merge and remaining wor
   const mdx =
     automatic.split('\n\n').find((line) => line.startsWith('Thread replies default to MDX:')) ?? ''
   expect(mdx.length).toBeGreaterThan(0)
-  expect(mdx.length).toBeLessThan(860)
+  expect(mdx.length).toBeLessThan(1700)
+  expect(automatic.startsWith('Thread replies default to MDX:')).toBe(true)
   expect(automatic.length - code.length - vision.length - mdx.length).toBeLessThan(8300)
 })
 
@@ -159,8 +160,13 @@ it.each([false, true])(
 it('defaults thread replies and artifacts to MDX and indexes mdx-ui in dovo_help', () => {
   const text = modelToolInstructions(enabled).join('\n')
   expect(text).toContain(DEFAULT_THREAD_MDX_INSTRUCTION)
-  expect(text).toContain('Thread replies default to MDX')
-  expect(text).toContain('readability for the user')
+  expect(text).toContain(
+    'Thread replies default to MDX: ALWAYS use Dovo declarative MDX components',
+  )
+  expect(text).toContain(
+    'Markdown (bold, links, inline code, fenced code blocks, lists) works inside components',
+  )
+  expect(text).toContain('components nest freely')
   expect(text).toContain('format defaults to mdx')
   const help = productHelp({
     taskId: 'test-task',
@@ -211,6 +217,11 @@ it('defaults thread replies and artifacts to MDX and indexes mdx-ui in dovo_help
     '<TradeoffMatrix title="Mode" options={["Subthread", "Fork"]} recommended="Subthread"><Row label="Memory" values={["Continuous", "Ephemeral"]} /></TradeoffMatrix>',
     '<Finding severity="medium" title="Stale state" file="src/app.ts" line={12}>Fix it.</Finding>',
     '<FileRef path="packages/runtime/src/agents/tasks/tasks.ts" line={10} />',
+    '<Table columns={["Area", "Status"]}><TableRow cells={["Parser", "`ready`"]} /></Table>',
+    '<KeyValue><Item label="Owner">**Runtime** <Badge label="Active" tone="success" /></Item></KeyValue>',
+    '<Card title="Rollout"><Checklist><CheckItem status="pass">**Lint** clean</CheckItem></Checklist></Card>',
+    '<Tabs><Tab label="Summary"><Callout variant="success" title="Done">All **54** tests passed.</Callout></Tab></Tabs>',
+    '<Details summary="Logs"><CodeBlock lang="ts">const ok = true</CodeBlock></Details>',
   ]
   for (const snippet of samples) {
     const blocks = splitMdxUiMarkdown(snippet).filter((segment) => segment.kind === 'mdx-ui')

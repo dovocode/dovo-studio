@@ -112,25 +112,37 @@ export async function createAuth(options: {
       connectOrigin: new URL(options.connectOrigin).origin,
       db,
       ownerId,
-      async checkReadiness(): Promise<AuthReadiness> {
+      async checkReadiness(timeoutMs?: number): Promise<AuthReadiness> {
         let database = false
         let oauthClient = false
         let authReady = false
         if (!closed) {
+          const probeBusyMs = Math.max(10, Math.min(250, Math.floor(timeoutMs ?? 250)))
           try {
-            database = (stmtHealthCheck ??= db.prepare('SELECT 1 AS ok')).get()?.ok === 1
-          } catch {
-            database = false
+            db.exec(`PRAGMA busy_timeout=${probeBusyMs};`)
+            try {
+              database = (stmtHealthCheck ??= db.prepare('SELECT 1 AS ok')).get()?.ok === 1
+            } catch {
+              database = false
+            }
+            if (database) {
+              try {
+                const row = (stmtOauthClient ??= db.prepare(
+                  'SELECT disabled FROM oauthClient WHERE clientId=?',
+                )).get(options.clientId)
+                oauthClient = !!row && !row.disabled
+              } catch {
+                oauthClient = false
+              }
+            }
+          } finally {
+            try {
+              db.exec('PRAGMA busy_timeout=5000;')
+            } catch {
+              // Database may be closing.
+            }
           }
           if (database) {
-            try {
-              const row = (stmtOauthClient ??= db.prepare(
-                'SELECT disabled FROM oauthClient WHERE clientId=?',
-              )).get(options.clientId)
-              oauthClient = !!row && !row.disabled
-            } catch {
-              oauthClient = false
-            }
             try {
               const authContext = await auth.$context
               authReady = typeof authContext?.secret === 'string' && authContext.secret.length >= 32

@@ -1010,6 +1010,7 @@ export function WorkspaceProvider({
                         { profile: named, proof },
                         persistRegistryEffect,
                         beforeReplace,
+                        () => Effect.sync(() => registryRef.current),
                       ).pipe(Effect.asVoid)
                     : (replacing && previousConnection
                         ? beforeReplace(previousConnection)
@@ -1104,6 +1105,7 @@ export function WorkspaceProvider({
             before,
             persistRegistryEffect,
             beforeRecoveredReplacement,
+            () => Effect.sync(() => registryRef.current),
           ).pipe(
             Effect.map((saved) => {
               const selected = selectRegistry(saved)

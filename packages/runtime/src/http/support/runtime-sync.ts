@@ -121,7 +121,11 @@ class RuntimeSync {
     this.wakeup = setTimeout(() => {
       this.wakeup = undefined
       this.lastWake = Date.now()
-      this.tick()
+      try {
+        this.tick()
+      } catch (error) {
+        console.error('[runtime-sync] wakeup tick failed:', error)
+      }
     }, delay)
     this.wakeup.unref()
   }
@@ -1017,8 +1021,13 @@ class RuntimeSync {
     )
     this.timer = setTimeout(
       () => {
-        this.tick()
-        this.scheduleTick()
+        try {
+          this.tick()
+        } catch (error) {
+          console.error('[runtime-sync] periodic tick failed:', error)
+        } finally {
+          this.scheduleTick()
+        }
       },
       catchingUp ? 200 : 500,
     )

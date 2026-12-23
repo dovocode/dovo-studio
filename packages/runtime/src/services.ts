@@ -338,19 +338,33 @@ export function createServices(
     mcpActionReceipts = new McpActionReceiptStore(db),
     moonshots = new MoonshotStore(db),
     revisionChecks = new RevisionCheckStore(db),
-    approvals = new Approvals(activity, store, preferences, (taskId, requestId) => {
-      const task = store.get().tasks.find((item) => item.id === taskId)
-      if (task) {
-        activity.remoteMcpEvents.needsInput(task, requestId, 'approval')
+    approvals = new Approvals(
+      activity,
+      store,
+      preferences,
+      (taskId, requestId) => {
+        const task = store.get().tasks.find((item) => item.id === taskId)
+        if (task) {
+          activity.remoteMcpEvents.needsInput(task, requestId, 'approval')
+          fleetDelta.record({
+            kind: 'approval_added',
+            entityId: requestId,
+            taskId,
+            summary: task.title,
+          })
+        }
+        scheduleInputNotificationCheck?.()
+      },
+      (taskId, requestId) => {
+        const task = store.get().tasks.find((item) => item.id === taskId)
         fleetDelta.record({
-          kind: 'approval_added',
+          kind: 'approval_removed',
           entityId: requestId,
           taskId,
-          summary: task.title,
+          summary: task?.title,
         })
-      }
-      scheduleInputNotificationCheck?.()
-    }),
+      },
+    ),
     questions = new Questions(activity, store, (taskId, requestId) => {
       const task = store.get().tasks.find((item) => item.id === taskId)
       if (task) {
@@ -1125,6 +1139,10 @@ export function createServices(
       runAutoWaitReconcile()
     }
   }
+  tasks.onTurnCancelled = async (id) => {
+    completeBotRoomDispatchOnTurnEnd(services, id)
+    runAutoWaitReconcile()
+  }
   tasks.spendLimit = new UnattendedSpend(db, store, () => preferences.get().unattendedSpendLimitUsd)
   tasks.spendLimit.prune()
   tasks.spendLimit.limitUsd()
@@ -1159,6 +1177,7 @@ export function createServices(
         }
       })
       .catch(() => {})
+    if (!startTask?.pendingHarness) return Promise.resolve()
     const existing = pendingChanges.get(id)
     if (existing) return existing
     const work = applyPendingHarness(services, id).finally(() => pendingChanges.delete(id))
@@ -1473,34 +1492,40 @@ export function createServices(
       await tasks.send(taskId, messageId, prompt, [], { kind: 'system', label: 'Wait barrier' })
       return { taskId, messageId }
     },
-    createThreadAndSend: async ({ repositoryId, title, prompt, messageId }) => {
+    createThreadAndSend: async ({ barrierId, repositoryId, title, prompt, messageId }) => {
       const now = new Date().toISOString()
-      const taskId = `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+      const taskId = `barrier-thread:${barrierId}`
       const workspace = store.get()
-      const repo = repositoryId
-        ? workspace.repositories.find((r) => r.id === repositoryId)
-        : workspace.repositories[0]
-      const agentId = workspace.agents[0]?.id ?? 'default'
-      store.update((current) => ({
-        ...current,
-        tasks: [
-          {
-            id: taskId,
-            title: title?.trim() || prompt.slice(0, 72),
-            repositoryId: repo?.id ?? '',
-            agentId,
-            execution: repo ? 'worktree' : 'main',
-            status: 'draft',
-            draft: '',
-            example: false,
-            messages: [],
-            files: [],
-            createdAt: now,
-            updatedAt: now,
-          },
-          ...current.tasks,
-        ],
-      }))
+      if (!workspace.tasks.some((t) => t.id === taskId)) {
+        const repo = repositoryId
+          ? workspace.repositories.find((r) => r.id === repositoryId)
+          : workspace.repositories[0]
+        const agentId = workspace.agents[0]?.id ?? 'default'
+        store.update((current) =>
+          current.tasks.some((t) => t.id === taskId)
+            ? current
+            : {
+                ...current,
+                tasks: [
+                  {
+                    id: taskId,
+                    title: title?.trim() || prompt.slice(0, 72),
+                    repositoryId: repo?.id ?? '',
+                    agentId,
+                    execution: repo ? 'worktree' : 'main',
+                    status: 'draft',
+                    draft: '',
+                    example: false,
+                    messages: [],
+                    files: [],
+                    createdAt: now,
+                    updatedAt: now,
+                  },
+                  ...current.tasks,
+                ],
+              },
+        )
+      }
       await tasks.send(taskId, messageId, prompt)
       return { taskId, messageId }
     },
@@ -1535,6 +1560,16 @@ export function createServices(
         tasks.clearWakeRetry(`completion-watch:${watch.id}`)
       })
       .catch((error: unknown) => {
+        const callerExists = store
+          .get()
+          .tasks.some(
+            (item) => item.id === watch.callerTaskId && !item.archived && !item.archivedAt,
+          )
+        if (!callerExists) {
+          tasks.clearWakeRetry(`completion-watch:${watch.id}`)
+          dailyErgonomics.cancelCompletionWatch(watch.id)
+          return
+        }
         if (
           tasks.scheduleWakeRetry(`completion-watch:${watch.id}`, error, () =>
             deliverCompletionWatch(watch, message),
@@ -1542,7 +1577,7 @@ export function createServices(
         ) {
           return
         }
-        dailyErgonomics.requeueCompletionWatch(watch.id, watch.targetTaskId)
+        dailyErgonomics.cancelCompletionWatch(watch.id)
         activity.add('task', watch.callerTaskId, 'Could not deliver thread completion notice', {
           watchId: watch.id,
           targetTaskId: watch.targetTaskId,

@@ -420,12 +420,21 @@ export function createCodexAdapter(
           if (turnFinished || goalHandoff || activeTurnId !== expectedTurnId)
             throw new Error('This Codex turn has ended')
           promptAccepted = true
-          await rpc.sendRequest('turn/steer', {
-            threadId,
-            expectedTurnId,
-            clientUserMessageId: input.id,
-            input: turnInput(input),
-          })
+          await Promise.race([
+            rpc.sendRequest('turn/steer', {
+              threadId,
+              expectedTurnId,
+              clientUserMessageId: input.id,
+              input: turnInput(input),
+            }),
+            new Promise<never>((_, reject) => {
+              const timer = setTimeout(
+                () => reject(new Error('Codex steer timed out after 30s')),
+                30_000,
+              )
+              timer.unref?.()
+            }),
+          ])
         })
       }
       // Attach a rejection handler immediately; the turn may fail during initialization.
@@ -1247,12 +1256,19 @@ export function createCodexAdapter(
           idle.set(run.taskId, transport)
           await idle.prune(releaseIdleProvider())
           if (isPrewarmEnabled() && !run.sandbox) {
+            const cleanEnv = run.agent.env
+              ? Object.fromEntries(
+                  Object.entries(run.agent.env).filter(
+                    ([key]) => !key.startsWith('DOVO_STUDIO_SERVER_'),
+                  ),
+                )
+              : undefined
             spares.remember({
               key: spareKey,
               endpoint,
               args: [...(run.agent.args ?? []), ...providerArgs],
               cwd: tmpdir(),
-              env: run.agent.env,
+              env: cleanEnv,
             })
             spares.prepare()
           }

@@ -337,6 +337,15 @@ export class BotRoomStore {
     const row = this.getDispatchStmt.get(roomId, dispatchId)
     if (!row) throw new HttpError(404, 'Room dispatch not found.')
     const current = decode(botRoomDispatchSchema, JSON.parse(row.payload))
+    // Terminal dispatch states are final so a late worker completion cannot overwrite an owner Stop.
+    if (
+      current.status === 'stopped' ||
+      current.status === 'completed' ||
+      current.status === 'failed' ||
+      current.status === 'removed'
+    ) {
+      return current
+    }
     const now = new Date().toISOString()
     const next: BotRoomDispatch = {
       ...current,

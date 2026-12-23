@@ -103,8 +103,15 @@ export const agentPresetSchema = mutableStruct({
           Object.keys(env).every(
             (name) =>
               /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) &&
-              name !== 'DOVO_OWNER_TOKEN' &&
-              name !== 'ELECTRON_RUN_AS_NODE',
+              ![
+                'DOVO_OWNER_TOKEN',
+                'DOVO_CUA_HOST_TOKEN',
+                'DOVO_CUA_HOST_URL',
+                'DOVO_CUA_HOST_FILE',
+                'DOVO_NOTIFICATION_RELAY_TOKEN',
+                'DOVO_DEVICE_TOKEN',
+                'ELECTRON_RUN_AS_NODE',
+              ].includes(name.toUpperCase()),
           ),
         ),
       ),

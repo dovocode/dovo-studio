@@ -177,10 +177,47 @@ function summarizeFileChange(file: Task['files'][number]) {
     endBefore--
     endAfter--
   }
-  const removed = Math.max(0, endBefore - start + 1)
-  const added = Math.max(0, endAfter - start + 1)
+  const midBefore = beforeLines.slice(start, endBefore + 1)
+  const midAfter = afterLines.slice(start, endAfter + 1)
+  let removed = midBefore.length
+  let added = midAfter.length
   const diffLines: string[] = []
-  if (removed || added) {
+  if (midBefore.length && midAfter.length && midBefore.length * midAfter.length <= 250_000) {
+    const n = midBefore.length
+    const m = midAfter.length
+    const dp: Int32Array[] = Array.from({ length: n + 1 }, () => new Int32Array(m + 1))
+    for (let i = n - 1; i >= 0; i--) {
+      const row = dp[i]!
+      const nextRow = dp[i + 1]!
+      for (let j = m - 1; j >= 0; j--) {
+        row[j] =
+          midBefore[i] === midAfter[j] ? nextRow[j + 1]! + 1 : Math.max(nextRow[j]!, row[j + 1]!)
+      }
+    }
+    const common = dp[0]![0]!
+    removed = n - common
+    added = m - common
+    if (removed || added) {
+      diffLines.push(`@@ -${start + 1},${n} +${start + 1},${m} @@`)
+      let i = 0
+      let j = 0
+      while (i < n && j < m) {
+        if (midBefore[i] === midAfter[j]) {
+          diffLines.push(` ${midBefore[i]}`)
+          i++
+          j++
+        } else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) {
+          diffLines.push(`-${midBefore[i]}`)
+          i++
+        } else {
+          diffLines.push(`+${midAfter[j]}`)
+          j++
+        }
+      }
+      while (i < n) diffLines.push(`-${midBefore[i++]}`)
+      while (j < m) diffLines.push(`+${midAfter[j++]}`)
+    }
+  } else if (removed || added) {
     diffLines.push(`@@ -${start + 1},${removed} +${start + 1},${added} @@`)
     for (let i = start; i <= endBefore; i++) diffLines.push(`-${beforeLines[i]}`)
     for (let i = start; i <= endAfter; i++) diffLines.push(`+${afterLines[i]}`)

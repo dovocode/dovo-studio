@@ -129,16 +129,21 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
 
   // #46: Execute Live Activity Allow/Deny/Stop actions from `dovo://live-action/*` deep links
   // and from `pending-live-action.json` written by `DovoLiveActivityActionIntent`.
+  const pendingLiveActions = useRef<
+    Array<{ action: string; runtimeId: string; taskId: string; targetId: string }>
+  >([])
+  const drainLiveActions = useRef<() => Promise<void>>(async () => {})
   useEffect(() => {
     const executeLiveAction = async (
       action: string,
       runtimeId: string,
       taskId: string,
       targetId: string,
-    ) => {
-      if (!runtimeId || (!taskId && !targetId)) return
+    ): Promise<'done' | 'retry'> => {
+      if (!runtimeId || (!taskId && !targetId)) return 'done'
+      if (!latest.current.ready) return 'retry'
       const entry = latest.current.overviews.find((item) => item.profile.id === runtimeId)
-      if (!entry) return
+      if (!entry) return 'retry'
       const client = createRuntimeClient(entry.profile.connection)
       try {
         if (action === 'allow' || action === 'deny') {
@@ -154,6 +159,28 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
       } catch {
         // Leave state intact; next snapshot reconciles.
       }
+      return 'done'
+    }
+
+    const flushQueuedUrlActions = async () => {
+      if (!latest.current.ready || pendingLiveActions.current.length === 0) return
+      const remaining: Array<{
+        action: string
+        runtimeId: string
+        taskId: string
+        targetId: string
+      }> = []
+      const queued = pendingLiveActions.current.splice(0)
+      for (const item of queued) {
+        const outcome = await executeLiveAction(
+          item.action,
+          item.runtimeId,
+          item.taskId,
+          item.targetId,
+        )
+        if (outcome === 'retry') remaining.push(item)
+      }
+      if (remaining.length > 0) pendingLiveActions.current.unshift(...remaining)
     }
 
     const handleUrl = (rawUrl: string | null | undefined) => {
@@ -164,13 +191,23 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
         const runtimeId = parsed.searchParams.get('runtimeId') ?? ''
         const taskId = parsed.searchParams.get('taskId') ?? ''
         const targetId = parsed.searchParams.get('targetId') ?? ''
-        void executeLiveAction(action, runtimeId, taskId, targetId)
+        if (!runtimeId || (!taskId && !targetId)) return
+        if (!latest.current.ready) {
+          pendingLiveActions.current.push({ action, runtimeId, taskId, targetId })
+          return
+        }
+        void executeLiveAction(action, runtimeId, taskId, targetId).then((outcome) => {
+          if (outcome === 'retry') {
+            pendingLiveActions.current.push({ action, runtimeId, taskId, targetId })
+          }
+        })
       } catch {
         // Ignore malformed deep link.
       }
     }
 
     const drainPendingFile = async () => {
+      if (!latest.current.ready) return
       const keyboard = requireOptionalNativeModule<{
         readFile?: (name: string) => Promise<string | null>
         writeFile?: (name: string, content: string) => Promise<boolean>
@@ -179,31 +216,56 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
       try {
         const raw = await keyboard.readFile('pending-live-action.json')
         if (!raw || raw.trim() === '{}' || raw.trim() === '') return
-        const parsed = JSON.parse(raw) as {
+        let parsed: {
           runtimeId?: string
+          taskId?: string
           targetId?: string
           action?: string
         }
-        await keyboard.writeFile('pending-live-action.json', '{}')
-        if (parsed.action && parsed.runtimeId && parsed.targetId) {
-          await executeLiveAction(parsed.action, parsed.runtimeId, parsed.targetId, parsed.targetId)
+        try {
+          parsed = JSON.parse(raw) as typeof parsed
+        } catch {
+          await keyboard.writeFile('pending-live-action.json', '{}')
+          return
+        }
+        if (!parsed.action || !parsed.runtimeId || (!parsed.taskId && !parsed.targetId)) {
+          await keyboard.writeFile('pending-live-action.json', '{}')
+          return
+        }
+        const outcome = await executeLiveAction(
+          parsed.action,
+          parsed.runtimeId,
+          parsed.taskId ?? parsed.targetId ?? '',
+          parsed.targetId ?? parsed.taskId ?? '',
+        )
+        if (outcome === 'done') {
+          await keyboard.writeFile('pending-live-action.json', '{}')
         }
       } catch {
         // Non-fatal if file does not exist yet.
       }
     }
 
+    drainLiveActions.current = async () => {
+      await flushQueuedUrlActions()
+      await drainPendingFile()
+    }
+
     void Linking.getInitialURL().then(handleUrl)
-    void drainPendingFile()
+    void drainLiveActions.current()
     const urlSub = Linking.addEventListener('url', ({ url }) => handleUrl(url))
     const appSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void drainPendingFile()
+      if (state === 'active') void drainLiveActions.current()
     })
     return () => {
       urlSub.remove()
       appSub.remove()
     }
   }, [])
+  useEffect(() => {
+    if (!ready) return
+    void drainLiveActions.current()
+  }, [ready, overviews.length])
   useEffect(() => {
     // Coalesce streamed workspace updates while reacting promptly to status and input changes.
     if (!active || refreshTimer.current) return

@@ -2,7 +2,7 @@ import { DeliveryReceipts } from './receipts.js'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { decode, relayMessageSchema, ValidationError, type RelayMessage } from '@dovo/protocol'
-import type { DeliveryResult } from './delivery.js'
+import { RelayConfigurationError, type DeliveryResult } from './delivery.js'
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
 export function createRelay(options: {
@@ -69,10 +69,16 @@ export function createRelay(options: {
             error: 'Unconfirmed provider delivery. Duplicate suppressed.',
           })
         if (claim && claim !== 'send') return respond(response, 200, claim)
-        delivery = options.send(value).then((result) => {
-          receipts?.finish(key, result)
-          return result
-        })
+        delivery = options
+          .send(value)
+          .then((result) => {
+            receipts?.finish(key, result)
+            return result
+          })
+          .catch((error: unknown) => {
+            if (error instanceof RelayConfigurationError) receipts?.release(key)
+            throw error
+          })
         pending.set(key, delivery)
         void delivery
           .finally(() => {
@@ -93,10 +99,13 @@ export function createRelay(options: {
     }
   }
   const server = createServer((request, response) => {
-    void handle(request, response).catch(() => {
+    void handle(request, response).catch((error: unknown) => {
       if (!response.headersSent)
-        respond(response, 502, {
-          error: 'Push delivery failed; check relay provider configuration',
+        respond(response, error instanceof RelayConfigurationError ? 503 : 502, {
+          error:
+            error instanceof RelayConfigurationError
+              ? error.message
+              : 'Push delivery failed; check relay provider configuration',
         })
       else response.destroy()
     })

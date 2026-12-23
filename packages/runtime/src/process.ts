@@ -90,10 +90,23 @@ export function exec(
   return runClientEffect(execEffect(command, args, { ...options, encoding }))
 }
 
-export function processEnvironment(overrides: Record<string, string> = {}) {
-  const env = { ...process.env, ...overrides }
-  delete env.DOVO_OWNER_TOKEN
+export const RUNTIME_SECRET_ENV_KEYS = [
+  'DOVO_OWNER_TOKEN',
+  'DOVO_CUA_HOST_TOKEN',
+  'DOVO_CUA_HOST_URL',
+  'DOVO_CUA_HOST_FILE',
+  'DOVO_NOTIFICATION_RELAY_TOKEN',
+  'DOVO_DEVICE_TOKEN',
+] as const
+
+export function stripRuntimeSecretEnv<T extends Record<string, string | undefined>>(env: T): T {
+  for (const key of RUNTIME_SECRET_ENV_KEYS) delete env[key]
   delete env.ELECTRON_RUN_AS_NODE
+  return env
+}
+
+export function processEnvironment(overrides: Record<string, string> = {}) {
+  const env = stripRuntimeSecretEnv({ ...process.env, ...overrides })
   for (const key of Object.keys(env)) if (key.toUpperCase() === 'META_API_KEY') delete env[key]
   for (const key of [
     'GH_REPO',

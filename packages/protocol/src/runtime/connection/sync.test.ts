@@ -768,3 +768,37 @@ it('sends keyed collection deltas and minimal message appends in format 8 while 
   expect(dupeDelta.workspace.repositories).toEqual(withDupes.workspace.repositories)
   expect(applySnapshotDelta(next, dupeDelta)).toEqual(withDupes)
 })
+
+it('throws instead of silently dropping an unseen task or message ID when order is omitted', () => {
+  const previous = snapshot()
+  expect(() =>
+    applySnapshotDelta(previous, {
+      revision: 2,
+      workspace: {
+        tasks: {
+          changes: [
+            { id: 'missing-task', fieldDelta: { values: { title: 'Ghost' }, removed: [] } },
+          ],
+        },
+      },
+    }),
+  ).toThrow(/task baseline/i)
+
+  expect(() =>
+    applySnapshotDelta(previous, {
+      revision: 2,
+      workspace: {
+        tasks: {
+          changes: [
+            {
+              id: 'one',
+              messages: {
+                changes: [{ id: 'missing-msg', text: { length: 0, append: 'hello' } }],
+              },
+            },
+          ],
+        },
+      },
+    }),
+  ).toThrow(/message baseline/i)
+})

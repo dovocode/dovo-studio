@@ -26,6 +26,7 @@ import {
 } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { studioThemeIds, type StudioThemeId } from '@dovo/studio-core/themes'
 import { AppInterfaceLanguage } from './interface-language'
 import { PreferenceSaveNotice } from './preference-save-notice'
 import { previewUrl, browserLinkProfile } from '@dovo/protocol'
@@ -514,10 +515,21 @@ function WorkbenchContent({
   const [incomingHandoff, setIncomingHandoff] = useState<ThreadHandoffEvent | null>(null)
   const dismissedHandoffIds = useRef(new Set<string>())
   const lastSyncedAppearance = useRef('')
+  const lastSyncedRuntime = useRef<string | null>(null)
 
   // #29: Opt-in Desktop appearance sync with paired runtime.
   useEffect(() => {
-    if (!syncAppearanceAcrossDevices || !connected || !appearanceSyncSupported) return
+    if (!syncAppearanceAcrossDevices) {
+      lastSyncedAppearance.current = ''
+      lastSyncedRuntime.current = null
+      return
+    }
+    const runtimeKey = activeRuntimeIdentity ?? null
+    if (lastSyncedRuntime.current !== runtimeKey) {
+      lastSyncedRuntime.current = runtimeKey
+      lastSyncedAppearance.current = ''
+    }
+    if (!connected || !appearanceSyncSupported) return
     const key = `${theme}:${themePalette}:${threadDensity}`
     if (lastSyncedAppearance.current === key) return
     let cancelled = false
@@ -537,10 +549,20 @@ function WorkbenchContent({
       .then((res) => {
         if (cancelled) return
         if (res.appearance && lastSyncedAppearance.current === '') {
-          lastSyncedAppearance.current = `${res.appearance.theme}:${res.appearance.themePalette}:${res.appearance.threadDensity}`
-          if (res.appearance.theme !== theme || res.appearance.threadDensity !== threadDensity) {
+          const syncedPalette = (studioThemeIds as readonly string[]).includes(
+            res.appearance.themePalette,
+          )
+            ? (res.appearance.themePalette as StudioThemeId)
+            : themePalette
+          lastSyncedAppearance.current = `${res.appearance.theme}:${syncedPalette}:${res.appearance.threadDensity}`
+          if (
+            res.appearance.theme !== theme ||
+            syncedPalette !== themePalette ||
+            res.appearance.threadDensity !== threadDensity
+          ) {
             updateAppPreferences({
               theme: res.appearance.theme,
+              themePalette: syncedPalette,
               threadDensity: res.appearance.threadDensity,
             })
           }
@@ -554,6 +576,7 @@ function WorkbenchContent({
     }
   }, [
     syncAppearanceAcrossDevices,
+    activeRuntimeIdentity,
     connected,
     appearanceSyncSupported,
     theme,

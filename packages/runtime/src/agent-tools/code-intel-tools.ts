@@ -1,4 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -7,6 +7,7 @@ import { basename, isAbsolute, join, matchesGlob, relative, resolve, sep } from 
 import { promisify } from 'node:util'
 import {
   codeIntelToolInputSchema,
+  containerSandboxEnabled,
   decode,
   extractCodeOutline,
   parseVerifyOutput,
@@ -18,7 +19,10 @@ import {
   type VerifyFailureItem,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
+import { stopOwnedChild } from '../agents/execution/stop-owned-child.js'
 import { HttpError } from '../errors.js'
+import { processEnvironment } from '../process.js'
+import { threadContainerSandbox } from '../sandbox/thread-terminal.js'
 import {
   inferAstGrepNapiLangsFromPaths,
   loadAstGrepNapi,
@@ -33,6 +37,94 @@ import { findRipgrepBinary } from './ripgrep.js'
 export { loadAstGrepNapi }
 
 const runExec = promisify(execFile)
+
+function isContainerSandboxedTask(s: Services, taskId: string): boolean {
+  if (!s.store.get().tasks.some((task) => task.id === taskId)) return false
+  return containerSandboxEnabled(threadContainerSandbox(s.store, taskId))
+}
+
+function requireHostCommandAllowed(s: Services, taskId: string, operation: string): void {
+  if (isContainerSandboxedTask(s, taskId)) {
+    throw new HttpError(
+      403,
+      `[CONTAINER_SANDBOX] ${operation} cannot execute host commands for a container-sandboxed thread.`,
+    )
+  }
+}
+
+async function runCancellableCommand(
+  command: string,
+  args: readonly string[],
+  options: {
+    cwd: string
+    timeoutMs: number
+    maxBuffer: number
+    env: NodeJS.ProcessEnv
+    signal?: AbortSignal
+  },
+): Promise<{
+  stdout: string
+  stderr: string
+  exitCode: number
+  timedOut: boolean
+  aborted: boolean
+}> {
+  if (options.signal?.aborted) {
+    return { stdout: '', stderr: '[cancelled]', exitCode: 130, timedOut: false, aborted: true }
+  }
+  const child = spawn(command, [...args], {
+    cwd: options.cwd,
+    env: options.env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    detached: process.platform !== 'win32',
+  })
+  let stdout = ''
+  let stderr = ''
+  let bytes = 0
+  let timedOut = false
+  let aborted = false
+  let stopping: Promise<void> | undefined
+  const stopGroup = () => (stopping ??= stopOwnedChild(child).catch(() => undefined))
+
+  const append = (chunk: Buffer, target: 'stdout' | 'stderr') => {
+    if (bytes >= options.maxBuffer) return
+    const slice = chunk.subarray(0, Math.max(0, options.maxBuffer - bytes))
+    bytes += slice.byteLength
+    const text = slice.toString('utf8')
+    if (target === 'stdout') stdout += text
+    else stderr += text
+  }
+  child.stdout?.on('data', (chunk: Buffer) => append(chunk, 'stdout'))
+  child.stderr?.on('data', (chunk: Buffer) => append(chunk, 'stderr'))
+
+  return await new Promise((resolvePromise) => {
+    let settled = false
+    const finish = (exitCode: number) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      options.signal?.removeEventListener('abort', onAbort)
+      resolvePromise({ stdout, stderr, exitCode, timedOut, aborted })
+    }
+    const onAbort = () => {
+      aborted = true
+      void stopGroup().finally(() => finish(130))
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      void stopGroup().finally(() => finish(1))
+    }, options.timeoutMs)
+    timer.unref()
+    options.signal?.addEventListener('abort', onAbort, { once: true })
+    child.once('error', (error) => {
+      stderr = stderr ? `${stderr}\n${error.message}` : error.message
+      finish(1)
+    })
+    child.once('close', (code) => {
+      finish(typeof code === 'number' ? code : timedOut || aborted ? 1 : 0)
+    })
+  })
+}
 
 function unwrapCommand(raw: unknown): unknown {
   if (raw && typeof raw === 'object' && 'command' in raw) {
@@ -771,6 +863,14 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
   }
 
   // Tier 2: Auto-detected multi-language CLI compiler/linter diagnostics
+  if (isContainerSandboxedTask(s, taskId)) {
+    return {
+      ok: true,
+      tool: 'none',
+      diagnostics: [],
+      note: 'Host CLI diagnostics are disabled for container-sandboxed threads.',
+    }
+  }
   const detected = detectCliDiagnosticsCommand(root)
   if (!detected) {
     return {
@@ -787,6 +887,7 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
       cwd: root,
       timeout: 45_000,
       maxBuffer: 2 * 1024 * 1024,
+      env: processEnvironment(),
     })
     combined = `${stdout}\n${stderr}`
   } catch (error: unknown) {
@@ -892,7 +993,7 @@ export async function runVerifyRunTool(
   s: Services,
   taskId: string,
   raw: unknown,
-  options?: { readOnly?: boolean; terminalsDisabled?: boolean },
+  options?: { readOnly?: boolean; terminalsDisabled?: boolean; signal?: AbortSignal },
 ): Promise<VerifyRunToolResult> {
   const command = decode(verifyRunToolInputSchema, unwrapCommand(raw))
   const store = agentPrimitiveStore(s)
@@ -989,6 +1090,7 @@ export async function runVerifyRunTool(
       `[${options?.readOnly ? 'READ_ONLY' : 'COMMAND_ACCESS_REQUIRED'}] verify_run.${command.kind} requires unrestricted command access in this thread.`,
     )
   }
+  requireHostCommandAllowed(s, taskId, `verify_run.${command.kind}`)
 
   if (command.kind === 'run_eval') {
     const data = await s.leapfrog.runMcpTool(
@@ -996,6 +1098,7 @@ export async function runVerifyRunTool(
       taskId,
       { action: 'run_eval', ...(command.evalId ? { evalId: command.evalId } : {}) },
       false,
+      { terminalsDisabled: Boolean(options?.terminalsDisabled), signal: options?.signal },
     )
     return {
       kind: 'run_eval',
@@ -1021,12 +1124,18 @@ export async function runVerifyRunTool(
     try {
       await runExec('git', ['worktree', 'add', '--detach', tempDir, badRef], { cwd: root })
       await runExec('git', ['bisect', 'start', badRef, command.goodRef], { cwd: tempDir })
-      const { stdout, stderr } = await runExec(
+      const bisectResult = await runCancellableCommand(
         'git',
         ['bisect', 'run', 'bash', '-lc', command.command.trim()],
-        { cwd: tempDir, timeout: command.timeoutMs ?? 120_000, maxBuffer: 4 * 1024 * 1024 },
+        {
+          cwd: tempDir,
+          timeoutMs: command.timeoutMs ?? 120_000,
+          maxBuffer: 4 * 1024 * 1024,
+          env: processEnvironment(),
+          signal: options?.signal,
+        },
       )
-      const combined = `${stdout}\n${stderr}`
+      const combined = `${bisectResult.stdout}\n${bisectResult.stderr}${bisectResult.timedOut ? '\n[timed out]' : ''}${bisectResult.aborted ? '\n[cancelled]' : ''}`
       const match = /([0-9a-f]{7,40}) is the first bad commit/i.exec(combined)
       const evidence = store.recordEvidence({
         taskId,
@@ -1089,28 +1198,15 @@ export async function runVerifyRunTool(
   const tree = () => s.git.workingTreeId(root).catch(() => undefined)
   const before = bindRevision ? await tree() : undefined
   const started = Date.now()
-  let combined = ''
-  let exitCode = 0
-  try {
-    const { stdout, stderr } = await runExec('bash', ['-lc', cmdString], {
-      cwd: root,
-      timeout: command.timeoutMs ?? 90_000,
-      maxBuffer: 4 * 1024 * 1024,
-      env: { ...process.env, CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' },
-    })
-    combined = `${stdout}\n${stderr}`
-  } catch (error: unknown) {
-    const err = error as {
-      code?: number | string
-      stdout?: string
-      stderr?: string
-      killed?: boolean
-      message?: string
-    }
-    exitCode = typeof err.code === 'number' ? err.code : 1
-    combined = `${err.stdout ?? ''}\n${err.stderr ?? ''}${err.killed ? '\n[timed out]' : ''}`
-    if (!combined.trim() && err.message) combined = err.message
-  }
+  const runResult = await runCancellableCommand('bash', ['-lc', cmdString], {
+    cwd: root,
+    timeoutMs: command.timeoutMs ?? 90_000,
+    maxBuffer: 4 * 1024 * 1024,
+    env: processEnvironment({ CI: '1', FORCE_COLOR: '0', NO_COLOR: '1' }),
+    signal: options?.signal,
+  })
+  const exitCode = runResult.exitCode
+  const combined = `${runResult.stdout}\n${runResult.stderr}${runResult.timedOut ? '\n[timed out]' : ''}${runResult.aborted ? '\n[cancelled]' : ''}`
 
   const durationMs = Date.now() - started
   const parsed = parseVerifyOutput(effectiveKind, combined, exitCode, command.maxFailures ?? 25)

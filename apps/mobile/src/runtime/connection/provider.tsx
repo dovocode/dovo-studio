@@ -1091,8 +1091,19 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         yield* refreshProfileEffect(next)
         if (proof)
           yield* storageLock.withPermits(1)(
-            Effect.suspend(() =>
-              saveRuntimePairing(
+            Effect.suspend(() => {
+              if (value.accountSession && accountSession.current !== value.accountSession)
+                return Effect.fail(new Error('Account changed while connecting. Sign in again.'))
+              const savedProfile = current.current.profiles.find((item) => item.id === next.id)
+              if (
+                previous &&
+                (!savedProfile ||
+                  !sameRuntimeConnection(savedProfile.connection, previous.connection))
+              )
+                return Effect.fail(
+                  new Error('Computer connection changed while connecting. Try again.'),
+                )
+              return saveRuntimePairing(
                 current.current,
                 {
                   profile: next,
@@ -1101,8 +1112,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
                 },
                 persistRegistryEffect,
                 beforeReplace,
-              ),
-            ),
+                () => Effect.sync(() => current.current),
+              )
+            }),
           )
         else
           yield* changeRegistryEffect((saved) => {
@@ -2533,6 +2545,18 @@ export function RuntimeScope({ runtimeId, children }: { runtimeId: string; child
       previous.refreshRuntimeEffect === next.refreshRuntimeEffect,
   )
   const profile = entry?.profile
+  const wokenRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!runtime.ready || !profile || entry?.connected) return
+    const key = `${profile.id}:${profile.connection.address}`
+    if (wokenRef.current === key) return
+    wokenRef.current = key
+    void runClientEffect(
+      Effect.sync(() => retryRuntimeSync(profile.connection)).pipe(
+        Effect.andThen(refreshRuntimeEffect(profile)),
+      ),
+    ).catch(() => undefined)
+  }, [runtime.ready, profile, entry?.connected, refreshRuntimeEffect])
   const readEffect = useCallback<CallEffect>(
     (path, input, schema, method, options) =>
       profile

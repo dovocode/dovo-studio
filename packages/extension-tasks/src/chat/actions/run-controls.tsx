@@ -373,7 +373,7 @@ export function RunControls({
                         </p>
                       </div>
                     </div>
-                    {editableFields.length > 0 && (
+                    {approval.editable && editableFields.length > 0 && (
                       <Button
                         type="button"
                         size="sm"

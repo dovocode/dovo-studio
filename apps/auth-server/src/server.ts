@@ -91,7 +91,10 @@ export function createAuthServer(
         let ready = false
         if (!closing) {
           try {
-            const base = await runWithTimeout(() => identity.checkReadiness(), readinessTimeoutMs)
+            const base = await runWithTimeout(
+              () => identity.checkReadiness(readinessTimeoutMs),
+              readinessTimeoutMs,
+            )
             checks = { ...base.checks }
             if (options.checkDependencies) {
               const extra = await runWithTimeout(

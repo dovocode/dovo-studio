@@ -197,9 +197,23 @@ export class DailyErgonomicsStore {
     targetTaskId?: string
     onlyActive?: boolean
   }): ThreadCompletionWatch[] {
+    const clauses: string[] = []
+    const params: unknown[] = []
+    if (filter?.callerTaskId) {
+      clauses.push('caller_task_id = ?')
+      params.push(filter.callerTaskId)
+    }
+    if (filter?.targetTaskId) {
+      clauses.push('target_task_id = ?')
+      params.push(filter.targetTaskId)
+    }
+    if (filter?.onlyActive) {
+      clauses.push(`status = 'watching'`)
+    }
+    const where = clauses.length ? ` WHERE ${clauses.join(' AND ')}` : ''
     const rows = this.db
-      .prepare('SELECT * FROM thread_completion_watches ORDER BY created_at DESC LIMIT 200')
-      .all() as Array<{
+      .prepare(`SELECT * FROM thread_completion_watches${where} ORDER BY created_at DESC LIMIT 200`)
+      .all(...params) as Array<{
       id: string
       caller_task_id: string
       target_task_id: string
@@ -209,23 +223,16 @@ export class DailyErgonomicsStore {
       created_at: string
       notified_at: string | null
     }>
-    return rows
-      .filter((row) => {
-        if (filter?.callerTaskId && row.caller_task_id !== filter.callerTaskId) return false
-        if (filter?.targetTaskId && row.target_task_id !== filter.targetTaskId) return false
-        if (filter?.onlyActive && row.status !== 'watching') return false
-        return true
-      })
-      .map((row) => ({
-        id: row.id,
-        callerTaskId: row.caller_task_id,
-        targetTaskId: row.target_task_id,
-        ...(row.target_runtime_id ? { targetRuntimeId: row.target_runtime_id } : {}),
-        status: row.status,
-        createdAt: row.created_at,
-        ...(row.notified_at ? { notifiedAt: row.notified_at } : {}),
-        ...(row.summary ? { summary: row.summary } : {}),
-      }))
+    return rows.map((row) => ({
+      id: row.id,
+      callerTaskId: row.caller_task_id,
+      targetTaskId: row.target_task_id,
+      ...(row.target_runtime_id ? { targetRuntimeId: row.target_runtime_id } : {}),
+      status: row.status,
+      createdAt: row.created_at,
+      ...(row.notified_at ? { notifiedAt: row.notified_at } : {}),
+      ...(row.summary ? { summary: row.summary } : {}),
+    }))
   }
 
   cancelCompletionWatch(watchId: string): boolean {
@@ -535,6 +542,13 @@ export class DailyErgonomicsStore {
     }
   }
 
+  peekSelectiveCompactionTaskId(compactionId: string): string | null {
+    const row = this.db
+      .prepare('SELECT task_id FROM selective_compaction_snapshots WHERE id = ? AND restored = 0')
+      .get(compactionId) as { task_id: string } | undefined
+    return row?.task_id ?? null
+  }
+
   restoreSelectiveCompactionSnapshot(
     compactionId: string,
     expectedTaskId?: string,
@@ -628,10 +642,16 @@ export class DailyErgonomicsStore {
   // -------------------------------------------------------------------------
   // Wave 6 Continuity: Inbox State Sync, Thread Handoffs & Appearance Sync
   // -------------------------------------------------------------------------
-  syncInboxState(
-    incoming: { readKeys: string[]; dismissedKeys: string[]; updatedAt: string },
+  syncInboxState<
+    T extends {
+      readKeys: string[]
+      dismissedKeys: string[]
+      updatedAt: string
+    },
+  >(
+    incoming: T,
     merge: (
-      local: { readKeys: string[]; dismissedKeys: string[]; updatedAt: string },
+      local: T,
       remote: { readKeys: string[]; dismissedKeys: string[]; updatedAt: string },
     ) => { readKeys: string[]; dismissedKeys: string[]; updatedAt: string },
   ) {

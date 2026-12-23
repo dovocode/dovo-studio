@@ -81,9 +81,13 @@ export function recoverTaskContextOverflow(
   compactedCount: number
   preservedCount: number
   summaryPreview: string
+  compactionId?: string
 } {
   const task = s.store.task(taskId)
   if (!task) throw new HttpError(404, 'Thread not found.')
+  if (task.status === 'running') {
+    throw new HttpError(409, 'Cannot recover context overflow while the thread is running.')
+  }
   const keepRecent = Math.max(2, Math.min(options?.keepRecentMessages ?? 4, 12))
   if (task.messages.length <= keepRecent) {
     return {
@@ -109,13 +113,22 @@ export function recoverTaskContextOverflow(
     highlights || 'Earlier turns summarized to fit the target model context window.',
   ].join('\n')
 
+  const anchorId = earlier[earlier.length - 1]?.id ?? randomUUID()
+  const snapshot = s.dailyErgonomics.saveSelectiveCompactionSnapshot({
+    taskId,
+    direction: 'up_to_here',
+    anchorMessageId: anchorId,
+    originalMessages: earlier,
+    summaryText,
+  })
+
   s.store.updateTaskHistory(taskId, (current) => ({
     ...current,
     sessionId: undefined,
     updatedAt: now,
     messages: [
       {
-        id: randomUUID(),
+        id: `compact:${snapshot.compactionId}`,
         role: 'assistant' as const,
         text: summaryText,
         createdAt: now,
@@ -127,6 +140,7 @@ export function recoverTaskContextOverflow(
   s.activity.add('task', taskId, 'Recovered thread from context overflow', {
     compactedCount: earlier.length,
     preservedCount: recent.length,
+    compactionId: snapshot.compactionId,
   })
 
   return {
@@ -135,5 +149,6 @@ export function recoverTaskContextOverflow(
     compactedCount: earlier.length,
     preservedCount: recent.length,
     summaryPreview: summaryText.slice(0, 400),
+    compactionId: snapshot.compactionId,
   }
 }

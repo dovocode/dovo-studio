@@ -71,3 +71,19 @@ it('routes cold and warm Quick AI and launcher Search deep links to the workbenc
     expect(redirectSystemPath({ path: 'dovo://search-other', initial })).toBe('dovo://search-other')
   }
 })
+
+it('routes Siri Shortcut deep links for agents, automations, new threads, and id-based threads', () => {
+  for (const initial of [true, false]) {
+    expect(redirectSystemPath({ path: 'dovo://agents', initial })).toBe('/')
+    expect(redirectSystemPath({ path: '/agents', initial })).toBe('/')
+    expect(redirectSystemPath({ path: 'dovo://automation?id=flow-1', initial })).toBe(
+      '/settings/automations?id=flow-1',
+    )
+    expect(redirectSystemPath({ path: 'dovo://new?project=dovo&draft=hello', initial })).toBe(
+      '/new?project=dovo&draft=hello',
+    )
+    expect(redirectSystemPath({ path: 'dovo://thread?id=task-9&draft=hi', initial })).toBe(
+      '/open-thread?threadId=task-9&draft=hi',
+    )
+  }
+})

@@ -9,7 +9,13 @@ import Constants from 'expo-constants'
 import type { NotificationResponse } from 'expo-notifications'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { router, useRootNavigationState } from 'expo-router'
-import { createRuntimeClient, pushStatusSchema, responses } from '@dovo/protocol'
+import {
+  createRuntimeClient,
+  notificationQuestion,
+  notificationQuestionCategory,
+  pushStatusSchema,
+  responses,
+} from '@dovo/protocol'
 import { runClientEffect } from '@dovo/client-runtime'
 import { notificationHref, notificationRemoteInput, notificationTarget } from './target'
 import * as runtimeProvider from '../runtime/connection/provider'
@@ -135,22 +141,24 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
           options: { opensAppToForeground: true },
         },
       ])
-      await Notifications.setNotificationCategoryAsync('dovo-approval', [
-        {
-          identifier: 'approve-once',
-          buttonTitle: 'Allow once',
-          options: { opensAppToForeground: false, isAuthenticationRequired: true },
-        },
-        {
-          identifier: 'deny-approval',
-          buttonTitle: 'Deny',
-          options: {
-            opensAppToForeground: false,
-            isAuthenticationRequired: true,
-            isDestructive: true,
+      if (Platform.OS !== 'ios') {
+        await Notifications.setNotificationCategoryAsync('dovo-approval', [
+          {
+            identifier: 'approve-once',
+            buttonTitle: 'Allow once',
+            options: { opensAppToForeground: false, isAuthenticationRequired: true },
           },
-        },
-      ])
+          {
+            identifier: 'deny-approval',
+            buttonTitle: 'Deny',
+            options: {
+              opensAppToForeground: false,
+              isAuthenticationRequired: true,
+              isDestructive: true,
+            },
+          },
+        ])
+      }
       if (disposed) return
       Notifications.setNotificationHandler({
         handleNotification: async (notification) => {
@@ -217,7 +225,7 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
           response.actionIdentifier === 'approve-once' ||
           response.actionIdentifier === 'deny-approval'
         ) {
-          const decision = response.actionIdentifier === 'approve-once' ? 'once' : 'deny'
+          const decision = response.actionIdentifier === 'approve-once' ? 'approve' : 'deny'
           const target = notificationTarget(response.notification.request.content.data)
           const profile =
             target && latest.current.profiles.find((entry) => entry.id === target.runtimeId)
@@ -281,18 +289,21 @@ export function PushNotificationProvider({ children }: { children: ReactNode }) 
                 : [],
             )
             if (questionActions && Platform.OS === 'ios') {
+              const registeredCategories = new Map<string, string[]>()
               for (const entry of latest.current.overviews) {
                 for (const question of entry.snapshot?.questions ?? []) {
-                  const first = question.prompt.questions[0]
-                  if (!first?.options?.length || first.options.length > 3) continue
-                  const labels = first.options.map((opt) => opt.label).filter(Boolean)
+                  const parsed = notificationQuestion(question.prompt)
+                  if (!parsed || parsed.mode !== 'choice') continue
+                  const categoryId = notificationQuestionCategory(parsed)
+                  if (registeredCategories.has(categoryId)) continue
+                  const labels = parsed.choices.map((choice) => choice.label).filter(Boolean)
                   if (labels.length > 0) {
-                    await registerQuestionNotificationCategory(
-                      `dovo-question-choice-${labels.length}`,
-                      labels,
-                    )
+                    registeredCategories.set(categoryId, labels)
                   }
                 }
+              }
+              for (const [categoryId, labels] of registeredCategories) {
+                await registerQuestionNotificationCategory(categoryId, labels)
               }
             }
           } catch {

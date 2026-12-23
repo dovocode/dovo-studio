@@ -3022,7 +3022,21 @@ function BrowserContent({
       )
       if (!bookmarked && others.length >= bookmarkLimit)
         throw new Error(`Remove a bookmark before saving more than ${bookmarkLimit} pages.`)
-      return { ...state, bookmarks: bookmarked ? others : [...others, { ...selectedTab }] }
+      return {
+        ...state,
+        bookmarks: bookmarked
+          ? others
+          : [
+              ...others,
+              {
+                ...selectedTab,
+                id:
+                  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                    ? `bm-${crypto.randomUUID()}`
+                    : `bm-${Date.now()}-${others.length}`,
+              },
+            ],
+      }
     })
   }
   const tabShortcut = (key: 't' | 'w' | 'd', shift: boolean) => {
@@ -5390,6 +5404,53 @@ function BrowserContent({
                     bookmarks: mergeBookmarks(state.bookmarks, incoming, selectedTab),
                   }))
                 }
+                onApplySync={({
+                  bookmarks: incomingBookmarks,
+                  removedBookmarkIds,
+                  pins: incomingPins,
+                  removedPinIds,
+                }) => {
+                  const removedBookmarkSet = new Set(removedBookmarkIds)
+                  if (incomingBookmarks.length || removedBookmarkSet.size) {
+                    changeLibrary((state) => {
+                      const remaining = removedBookmarkSet.size
+                        ? state.bookmarks.filter((item) => !removedBookmarkSet.has(item.id))
+                        : state.bookmarks
+                      return {
+                        ...state,
+                        bookmarks: incomingBookmarks.length
+                          ? mergeBookmarks(remaining, incomingBookmarks, selectedTab)
+                          : remaining,
+                      }
+                    })
+                  }
+                  const removedPinSet = new Set(removedPinIds)
+                  if (incomingPins.length || removedPinSet.size) {
+                    setTabs((previous) => {
+                      const updated = previous.map((tab) =>
+                        removedPinSet.has(tab.id) && tab.pinned ? { ...tab, pinned: false } : tab,
+                      )
+                      const existingIds = new Set(updated.map((tab) => tab.id))
+                      const existingKeys = new Set(updated.map((tab) => browserPageKey(tab)))
+                      const added: BrowserTab[] = []
+                      for (const pin of incomingPins) {
+                        if (existingIds.has(pin.id) || existingKeys.has(browserPageKey(pin))) {
+                          continue
+                        }
+                        added.push({
+                          ...pin,
+                          kind: pin.kind === 'remote' ? 'remote' : 'web',
+                          profileId: pin.profileId || selectedTab.profileId,
+                          pinned: true,
+                          homeUrl: pin.homeUrl || pin.url,
+                        })
+                      }
+                      const next = added.length ? [...updated, ...added] : updated
+                      currentTabs.current = next
+                      return next
+                    })
+                  }
+                }}
               />
             </>
           }
