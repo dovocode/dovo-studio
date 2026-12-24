@@ -19,7 +19,7 @@ delete mocks['./composer-editor'];
 mocks['@dovo/studio-core'] += "export {createTask} from '../studio-core/src/workspace/actions';export {TemporaryTaskWorkspace} from '../studio-core/src/workspace/temporary-task';";
 mocks['@dovo/studio-ui'] += "export {ComposerTextarea} from '../studio-ui/src/composer-surface';";
 mocks['./context'] = "export {useWorkspace} from '@dovo/studio-core';";
-mocks['./selector'] = "export {WorkspaceHarness as WorkspaceValueProvider} from '@dovo/studio-core';";
+mocks['./selector'] = "export {WorkspaceHarness as WorkspaceValueProvider,useWorkspaceSelector} from '@dovo/studio-core';";
 mocks['../chat/composer/composer-workspace'] = mocks['./composer-workspace'];
 mocks['./task-empty-state'] = "import {useWorkspace,updateTask,changeTaskAutoProject} from '@dovo/studio-core';export const TaskEmptyState=({task})=>{const store=useWorkspace();const scratch=store.workspace.repositories.find(r=>r.kind==='scratch');return task&&scratch?<button type='button' aria-label='Start in Scope' onClick={()=>store.setWorkspace(w=>updateTask(w,task.id,d=>changeTaskAutoProject(d,w.repositories.find(r=>r.id===d.repositoryId),scratch,store.snapshot?.defaults,w.agents,store.snapshot?.autoProjectModelSelection??'inherit')))}>Scope</button>:null};";
 `

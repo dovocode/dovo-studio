@@ -19,7 +19,7 @@ delete mocks['./composer-editor'];
 mocks['@dovo/studio-core'] += "export {createTask} from '../studio-core/src/workspace/actions';export {TemporaryTaskWorkspace} from '../studio-core/src/workspace/temporary-task';";
 mocks['@dovo/studio-ui'] += "export {ComposerTextarea} from '../studio-ui/src/composer-surface';";
 mocks['./context'] = "export {useWorkspace} from '@dovo/studio-core';";
-mocks['./selector'] = "import {WorkspaceHarness} from '@dovo/studio-core';export const WorkspaceValueProvider=({value,children})=>{window.temporaryWorkspace=value;return <WorkspaceHarness value={value}>{children}</WorkspaceHarness>};";
+mocks['./selector'] = "import {WorkspaceHarness} from '@dovo/studio-core';export {useWorkspaceSelector} from '@dovo/studio-core';export const WorkspaceValueProvider=({value,children})=>{window.temporaryWorkspace=value;return <WorkspaceHarness value={value}>{children}</WorkspaceHarness>};";
 mocks['../chat/composer/composer-workspace'] = mocks['./composer-workspace'];
 mocks['./task-empty-state'] = "export const TaskEmptyState=()=>null;";
 `

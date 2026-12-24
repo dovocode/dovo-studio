@@ -5357,7 +5357,7 @@ try {
     }
   })
   assert.ok(type.title > type.site && type.titleWeight > type.siteWeight)
-  assert.equal(type.padding, '5px')
+  assert.equal(type.padding, '4px')
   assert.equal(type.spacing, '0px')
   const regularFavicon = await regularTab.locator('.studio-browser-tab-favicon').boundingBox()
   assert.ok(
