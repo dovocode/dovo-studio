@@ -1534,12 +1534,12 @@ function WorkspaceContent({
                       <summary className="mx-auto w-fit cursor-pointer rounded-full px-3 py-1.5 text-xs text-muted-foreground/75 outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
                         Browse workspace
                       </summary>
-                      <div className="pt-4">
-                        <div className="mb-3 grid grid-cols-3 gap-2">
+                      <div className="pt-3">
+                        <div className="mb-3 grid grid-cols-3 gap-1.5">
                           <Button
                             size="sm"
-                            variant="outline"
-                            className="min-h-11 gap-2 rounded-xl border-border/60 text-xs text-muted-foreground"
+                            variant="ghost"
+                            className="h-8 gap-1.5 rounded-[var(--radius-control)] border border-border-hairline text-xs text-muted-foreground hover:text-foreground"
                             disabled={switching || !store.activeRuntimeId}
                             onClick={() =>
                               open({
@@ -1554,8 +1554,8 @@ function WorkspaceContent({
                           </Button>
                           <Button
                             size="sm"
-                            variant="outline"
-                            className="min-h-11 gap-2 rounded-xl border-border/60 text-xs text-muted-foreground"
+                            variant="ghost"
+                            className="h-8 gap-1.5 rounded-[var(--radius-control)] border border-border-hairline text-xs text-muted-foreground hover:text-foreground"
                             onClick={newBrowser}
                           >
                             <Globe2 className="size-3.5" />
@@ -1563,8 +1563,8 @@ function WorkspaceContent({
                           </Button>
                           <Button
                             size="sm"
-                            variant="outline"
-                            className="min-h-11 gap-2 rounded-xl border-border/60 text-xs text-muted-foreground"
+                            variant="ghost"
+                            className="h-8 gap-1.5 rounded-[var(--radius-control)] border border-border-hairline text-xs text-muted-foreground hover:text-foreground"
                             onClick={() => setCreatingTerminal(true)}
                           >
                             <Terminal className="size-3.5" />
@@ -1574,7 +1574,7 @@ function WorkspaceContent({
 
                         {!!continueWorking.length && (
                           <section aria-label="Continue working">
-                            <h2 className="mb-2 px-1 text-xs font-medium text-muted-foreground">
+                            <h2 className="mb-1.5 px-1 text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                               Continue working
                             </h2>
                             {continueWorking.map((item) => renderResource(item))}

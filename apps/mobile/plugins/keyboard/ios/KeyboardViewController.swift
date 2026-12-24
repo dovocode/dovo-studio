@@ -36,6 +36,7 @@ private enum ThreadPickerMode: Equatable {
 
 private enum DictationPhase: Equatable {
   case idle
+  case armed
   case preparing
   case recording
   case transcribing
@@ -168,6 +169,19 @@ private extension UIColor {
       let b = CGFloat((value >> 8) & 0xff) / 255.0
       let a = CGFloat(value & 0xff) / 255.0
       self.init(red: r, green: g, blue: b, alpha: a)
+    }
+  }
+}
+
+private final class StripActionButton: UIButton {
+  var normalBg: UIColor = .clear {
+    didSet { if !isHighlighted { backgroundColor = normalBg } }
+  }
+  var pressedBg: UIColor = .clear
+
+  override var isHighlighted: Bool {
+    didSet {
+      backgroundColor = isHighlighted ? pressedBg : normalBg
     }
   }
 }
@@ -444,69 +458,6 @@ private final class KeyCalloutView: UIView {
 
   func hide() {
     isHidden = true
-  }
-}
-
-// MARK: - QWERTY Spatial Distance Scoring
-
-private enum TypingGeometry {
-  // Normalized QWERTY key positions (column, row) for fast spatial proximity scoring.
-  static let positions: [Character: (x: Double, y: Double)] = [
-    "q": (0.0, 0), "w": (1.0, 0), "e": (2.0, 0), "r": (3.0, 0), "t": (4.0, 0),
-    "y": (5.0, 0), "u": (6.0, 0), "i": (7.0, 0), "o": (8.0, 0), "p": (9.0, 0),
-    "a": (0.5, 1), "s": (1.5, 1), "d": (2.5, 1), "f": (3.5, 1), "g": (4.5, 1),
-    "h": (5.5, 1), "j": (6.5, 1), "k": (7.5, 1), "l": (8.5, 1),
-    "z": (1.5, 2), "x": (2.5, 2), "c": (3.5, 2), "v": (4.5, 2), "b": (5.5, 2),
-    "n": (6.5, 2), "m": (7.5, 2),
-  ]
-
-  static func keyDistance(_ a: Character, _ b: Character) -> Double {
-    if a == b { return 0 }
-    guard let pa = positions[a], let pb = positions[b] else { return 1.5 }
-    let dx = pa.x - pb.x
-    let dy = pa.y - pb.y
-    return hypot(dx, dy)
-  }
-
-  /// Weighted QWERTY Damerau-Levenshtein distance between typed word and candidate.
-  static func spatialEditCost(typed: String, candidate: String) -> Double {
-    let a = Array(typed.lowercased())
-    let b = Array(candidate.lowercased())
-    let n = a.count
-    let m = b.count
-    guard abs(n - m) <= 2 else { return 99.0 }
-    var dp = Array(repeating: Array(repeating: 0.0, count: m + 1), count: n + 1)
-    for i in 0...n { dp[i][0] = Double(i) * 0.85 }
-    for j in 0...m { dp[0][j] = Double(j) * 0.85 }
-    for i in 1...n {
-      for j in 1...m {
-        let subCost: Double
-        if a[i - 1] == b[j - 1] {
-          subCost = 0
-        } else {
-          let dist = keyDistance(a[i - 1], b[j - 1])
-          if dist <= 1.25 {
-            subCost = 0.38
-          } else if dist <= 1.85 {
-            subCost = 0.72
-          } else {
-            subCost = 1.45
-          }
-        }
-        var best = min(
-          dp[i - 1][j] + 0.80,       // extra letter typed
-          min(
-            dp[i][j - 1] + 0.80,     // missed letter
-            dp[i - 1][j - 1] + subCost
-          )
-        )
-        if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-          best = min(best, dp[i - 2][j - 2] + 0.45) // adjacent transposition
-        }
-        dp[i][j] = best
-      }
-    }
-    return dp[n][m]
   }
 }
 
@@ -1528,6 +1479,11 @@ private final class KeyboardTouchGridView: UIView, UIInputViewAudioFeedback {
 
 final class KeyboardViewController: UIInputViewController {
   private let store = KeyboardSharedStore()
+  private let predictionEngine = KeyboardPredictionEngine()
+  private let predictionSaveQueue = DispatchQueue(
+    label: "com.dovo.keyboard.predictions.io",
+    qos: .utility
+  )
   private let localTranscriber = KeyboardLocalSpeechTranscriber()
   private let lexiconQueue = DispatchQueue(
     label: "com.dovo.keyboard.suggestions",
@@ -1674,25 +1630,33 @@ final class KeyboardViewController: UIInputViewController {
   private var bottomStripHeightConstraint: NSLayoutConstraint?
   private let rootStack = UIStackView()
   private let topBar = UIView()
+  private let topBarRow = UIStackView()
+  private let topBarHairline = UIView()
+  private let toolsToggleButton = StripActionButton(type: .system)
   private let leftStatusArea = UIView()
   private let suggestionsStack = UIStackView()
-  private var suggestionButtons: [UIButton] = []
-  private let languageButton = UIButton(type: .system)
-  private let quickPasteButton = UIButton(type: .system)
-  private let pendingDictationButton = UIButton(type: .system)
+  private var suggestionButtons: [StripActionButton] = []
+  private var suggestionDividers: [UIView] = []
+  private let languageButton = StripActionButton(type: .system)
+  private let quickPasteButton = StripActionButton(type: .system)
+  private let pendingDictationButton = StripActionButton(type: .system)
   private let dictationHudStack = UIStackView()
   private let dictationDotView = UIView()
   private let dictationStatusLabel = UILabel()
   private let dictationCancelButton = UIButton(type: .system)
 
   private let toolbarButtonsStack = UIStackView()
-  private var toolbarPanelButtons: [(OverlayPanel, UIButton)] = []
+  private let toolbarMicDivider = UIView()
+  private var toolbarPanelButtons: [(OverlayPanel, StripActionButton)] = []
+  private var toolbarManuallyExpanded = false
   private let micButtonContainer = UIView()
   private let micBackdropView = UIView()
   private let micIconView = UIImageView()
   private let micSpinner = UIActivityIndicatorView(style: .medium)
   private let micWakeButton = UIButton(type: .custom)
   private var pendingMicWakeStart = false
+  private var micPrewarmWorkItem: DispatchWorkItem?
+  private var micWakeTimeoutWorkItem: DispatchWorkItem?
   private var micIdleTeardownWorkItem: DispatchWorkItem?
 
   private let overlayContainer = UIView()
@@ -1761,6 +1725,7 @@ final class KeyboardViewController: UIInputViewController {
 
   override func didReceiveMemoryWarning() {
     super.didReceiveMemoryWarning()
+    persistPredictionsIfNeeded(force: true)
     currentSuggestions = []
     currentKeepEscapeIndex = nil
     cachedAutoCorrect = nil
@@ -1787,6 +1752,7 @@ final class KeyboardViewController: UIInputViewController {
     super.viewDidAppear(animated)
     disableSystemEdgeGestureDelay()
     setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+    scheduleMicrophonePrewarm()
   }
 
   override func viewDidLayoutSubviews() {
@@ -1799,6 +1765,7 @@ final class KeyboardViewController: UIInputViewController {
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    persistPredictionsIfNeeded(force: true)
     stopEmojiBackspaceRepeat()
     dismissEmojiSkinTonePopup()
     deferredTextChangeWorkItem?.cancel()
@@ -1889,12 +1856,33 @@ final class KeyboardViewController: UIInputViewController {
   private func reloadSharedState() {
     config = store.loadConfig()
     activeLanguage = config.language == "nl" ? "nl" : "en"
+    predictionEngine.replaceUserData(store.loadUserPredictions())
     isOtpField = config.quickPasteBar && textDocumentProxy.textContentType == .oneTimeCode
     refreshPasteboardQuickSuggestion()
     snippets = store.loadSnippets()
     catalog = store.loadCatalog()
     pendingDictation = store.peekPendingDictation()
     ensureValidThreadSelections()
+  }
+
+  private func persistPredictionsIfNeeded(force: Bool = false) {
+    guard predictionEngine.hasUnsavedChanges else { return }
+    guard force || predictionEngine.shouldFlushNow() else { return }
+    let snapshot = predictionEngine.exportUserData()
+    predictionEngine.markSaved()
+    predictionSaveQueue.async { [store, snapshot] in
+      store.saveUserPredictions(snapshot)
+    }
+  }
+
+  private func recordCommittedWordIfAllowed(_ word: String, beforeWordContext: String) {
+    guard !fieldPolicy.isSensitive,
+      fieldPolicy.allowSuggestions,
+      !isTypingInInlinePrompt,
+      !word.isEmpty
+    else { return }
+    predictionEngine.recordCommittedWord(word, beforeWordContext: beforeWordContext)
+    persistPredictionsIfNeeded(force: false)
   }
 
   private func loadSupplementaryLexicon() {
@@ -2074,8 +2062,22 @@ final class KeyboardViewController: UIInputViewController {
 
   // MARK: - Typeless-Style In-Keyboard WebKit Microphone + Dovo Studio Dictation
 
+  private func scheduleMicrophonePrewarm() {
+    micPrewarmWorkItem?.cancel()
+    micPrewarmWorkItem = nil
+    guard config.dictationEnabled, hasFullAccess, microphone == nil else { return }
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, self.config.dictationEnabled, self.hasFullAccess, self.view.window != nil else { return }
+      self.ensureMicrophoneIfEnabled()
+    }
+    micPrewarmWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+  }
+
   private func ensureMicrophoneIfEnabled() {
     guard config.dictationEnabled else { return }
+    micPrewarmWorkItem?.cancel()
+    micPrewarmWorkItem = nil
     micIdleTeardownWorkItem?.cancel()
     micIdleTeardownWorkItem = nil
     if microphone == nil {
@@ -2089,7 +2091,7 @@ final class KeyboardViewController: UIInputViewController {
       webView.isOpaque = false
       webView.backgroundColor = .clear
       webView.scrollView.backgroundColor = .clear
-      micButtonContainer.addSubview(webView)
+      micButtonContainer.insertSubview(webView, belowSubview: micWakeButton)
       NSLayoutConstraint.activate([
         webView.topAnchor.constraint(equalTo: micButtonContainer.topAnchor),
         webView.bottomAnchor.constraint(equalTo: micButtonContainer.bottomAnchor),
@@ -2097,10 +2099,15 @@ final class KeyboardViewController: UIInputViewController {
         webView.trailingAnchor.constraint(equalTo: micButtonContainer.trailingAnchor),
       ])
     }
-    micWakeButton.isHidden = true
+    let directTapReady = (microphone?.isPageReady == true) && hasFullAccess && config.dictationEnabled
+    micWakeButton.isHidden = directTapReady || pendingMicWakeStart
   }
 
   private func teardownMicrophone() {
+    micPrewarmWorkItem?.cancel()
+    micPrewarmWorkItem = nil
+    micWakeTimeoutWorkItem?.cancel()
+    micWakeTimeoutWorkItem = nil
     micIdleTeardownWorkItem?.cancel()
     micIdleTeardownWorkItem = nil
     pendingMicWakeStart = false
@@ -2117,7 +2124,39 @@ final class KeyboardViewController: UIInputViewController {
       self.teardownMicrophone()
     }
     micIdleTeardownWorkItem = work
-    DispatchQueue.main.asyncAfter(deadline: .now() + 25.0, execute: work)
+    DispatchQueue.main.asyncAfter(deadline: .now() + 90.0, execute: work)
+  }
+
+  private func armWakeStartTimeout() {
+    micWakeTimeoutWorkItem?.cancel()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self else { return }
+      guard self.dictationPhase == .preparing || self.pendingMicWakeStart else { return }
+      self.pendingMicWakeStart = false
+      if self.microphone?.isPageReady == true {
+        self.dictationSessionId = nil
+        self.showArmedDictationHint()
+      } else {
+        self.teardownMicrophone()
+        self.showDictationError("Couldn't start mic. Tap to retry.")
+      }
+    }
+    micWakeTimeoutWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 4.0, execute: work)
+  }
+
+  private func showArmedDictationHint() {
+    dictationErrorResetWorkItem?.cancel()
+    dictationPhase = .armed
+    syncMicrophoneAvailability()
+    updateTopBarLeftContent()
+    let work = DispatchWorkItem { [weak self] in
+      guard let self, self.dictationPhase == .armed else { return }
+      self.dictationPhase = .idle
+      self.updateTopBarLeftContent()
+    }
+    dictationErrorResetWorkItem = work
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5.0, execute: work)
   }
 
   private func handleMicWakeButtonTapped() {
@@ -2135,36 +2174,60 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     dictationErrorResetWorkItem?.cancel()
-    pendingMicWakeStart = true
     dictationPhase = .preparing
     updateTopBarLeftContent()
-    ensureMicrophoneIfEnabled()
+    armWakeStartTimeout()
+    if microphone?.isPageReady == true {
+      pendingMicWakeStart = false
+      micWakeButton.isHidden = true
+      microphone?.wakeAndStart()
+    } else {
+      pendingMicWakeStart = true
+      ensureMicrophoneIfEnabled()
+    }
   }
 
   private func syncMicrophoneAvailability() {
     let isBusy = dictationPhase == .preparing || dictationPhase == .recording || dictationPhase == .transcribing
-    if !isBusy {
-      microphone?.setReady(hasFullAccess && config.dictationEnabled, hasPendingDictation: pendingDictation != nil)
+    if isBusy {
+      micWakeButton.isHidden = true
+      return
     }
+    let canUseDirectTap = (microphone?.isPageReady == true) && hasFullAccess && config.dictationEnabled
+    microphone?.setReady(hasFullAccess && config.dictationEnabled, hasPendingDictation: pendingDictation != nil)
+    micWakeButton.isHidden = canUseDirectTap
   }
 
   private func updateMicButtonAppearance() {
     let p = palette
+    let hairline = 1.0 / max(UIScreen.main.scale, 1.0)
     micBackdropView.layer.borderWidth = 0
+    micBackdropView.layer.borderColor = UIColor.clear.cgColor
     switch dictationPhase {
     case .idle, .error:
-      micBackdropView.backgroundColor = p.modifierBg
+      micBackdropView.backgroundColor = .clear
       micIconView.image = UIImage(
         systemName: "mic.fill",
-        withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.5, weight: .medium)
       )
-      micIconView.tintColor = hasFullAccess ? p.textPrimary : p.textMuted
+      micIconView.tintColor = hasFullAccess ? p.textSecondary : p.textMuted
+      micIconView.isHidden = false
+      micSpinner.stopAnimating()
+    case .armed:
+      micBackdropView.backgroundColor = p.selectionBg
+      micBackdropView.layer.borderWidth = hairline
+      micBackdropView.layer.borderColor = p.accentBg.withAlphaComponent(0.45).cgColor
+      micIconView.image = UIImage(
+        systemName: "mic.fill",
+        withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.5, weight: .semibold)
+      )
+      micIconView.tintColor = p.accentBg
       micIconView.isHidden = false
       micSpinner.stopAnimating()
     case .preparing, .transcribing:
       micBackdropView.backgroundColor = p.selectionBg
-      micBackdropView.layer.borderWidth = 1
-      micBackdropView.layer.borderColor = p.accentBg.cgColor
+      micBackdropView.layer.borderWidth = hairline
+      micBackdropView.layer.borderColor = p.accentBg.withAlphaComponent(0.4).cgColor
       micIconView.isHidden = true
       micSpinner.color = p.accentBg
       micSpinner.startAnimating()
@@ -2225,22 +2288,28 @@ final class KeyboardViewController: UIInputViewController {
   private func handleMicrophoneEvent(_ event: KeyboardMicrophone.Event) {
     switch event {
     case .ready:
-      syncMicrophoneAvailability()
       if pendingMicWakeStart {
         pendingMicWakeStart = false
         if hasFullAccess && config.dictationEnabled {
-          microphone?.startFromWake()
+          micWakeButton.isHidden = true
+          armWakeStartTimeout()
+          microphone?.wakeAndStart()
         } else {
+          micWakeTimeoutWorkItem?.cancel()
+          micWakeTimeoutWorkItem = nil
           dictationPhase = .idle
           updateTopBarLeftContent()
           teardownMicrophone()
         }
+      } else {
+        syncMicrophoneAvailability()
       }
 
     case .needTap:
+      micWakeTimeoutWorkItem?.cancel()
+      micWakeTimeoutWorkItem = nil
       dictationSessionId = nil
-      showDictationError("Mic ready — tap again to record")
-      syncMicrophoneAvailability()
+      showArmedDictationHint()
       scheduleMicrophoneIdleTeardown()
 
     case .terminated:
@@ -2257,6 +2326,8 @@ final class KeyboardViewController: UIInputViewController {
       triggerHaptic()
       dictationErrorResetWorkItem?.cancel()
       if let pending = pendingDictation {
+        micWakeTimeoutWorkItem?.cancel()
+        micWakeTimeoutWorkItem = nil
         insertDictatedText(pending.text)
         store.clearPendingDictation()
         pendingDictation = nil
@@ -2276,6 +2347,8 @@ final class KeyboardViewController: UIInputViewController {
       updateTopBarLeftContent()
 
     case .recording:
+      micWakeTimeoutWorkItem?.cancel()
+      micWakeTimeoutWorkItem = nil
       guard dictationPhase == .preparing else {
         microphone?.abort()
         return
@@ -2293,6 +2366,8 @@ final class KeyboardViewController: UIInputViewController {
       if dictationSamples.count == limit { microphone?.finishCapture() }
 
     case .stopped:
+      micWakeTimeoutWorkItem?.cancel()
+      micWakeTimeoutWorkItem = nil
       guard dictationPhase == .recording, let sessionId = dictationSessionId else {
         cancelDictation()
         return
@@ -2312,6 +2387,8 @@ final class KeyboardViewController: UIInputViewController {
       runDictationTranscription(samples: capturedSamples, sessionId: sessionId)
 
     case .error(let detail):
+      micWakeTimeoutWorkItem?.cancel()
+      micWakeTimeoutWorkItem = nil
       showDictationError(detail)
       microphone?.abort()
       syncMicrophoneAvailability()
@@ -2386,6 +2463,8 @@ final class KeyboardViewController: UIInputViewController {
 
   private func cancelDictation() {
     dictationErrorResetWorkItem?.cancel()
+    micWakeTimeoutWorkItem?.cancel()
+    micWakeTimeoutWorkItem = nil
     pendingMicWakeStart = false
     dictationSessionId = nil
     dictationSamples.removeAll()
@@ -2560,7 +2639,7 @@ final class KeyboardViewController: UIInputViewController {
     let stripGap: CGFloat = needsInputModeSwitchKey ? 6 : 0
     let overlayGap: CGFloat = activeOverlay == .none ? 0 : 6
     let grid: CGFloat = hidesKeyGridForOverlay ? 0 : keyGridHeight() + 6
-    return 8 + 38 + grid + stripGap + stripH + overlayGap + overlayHeight()
+    return 8 + 42 + grid + stripGap + stripH + overlayGap + overlayHeight()
   }
 
   private var isPickingThreadOption: Bool {
@@ -2609,54 +2688,98 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func setupTopBar() {
+    let hairline = 1.0 / max(UIScreen.main.scale, 1.0)
     topBar.translatesAutoresizingMaskIntoConstraints = false
-    topBar.heightAnchor.constraint(equalToConstant: 38).isActive = true
+    topBar.heightAnchor.constraint(equalToConstant: 42).isActive = true
+
+    topBarRow.axis = .horizontal
+    topBarRow.alignment = .center
+    topBarRow.spacing = 4
+    topBarRow.translatesAutoresizingMaskIntoConstraints = false
+    topBar.addSubview(topBarRow)
+
+    topBarHairline.translatesAutoresizingMaskIntoConstraints = false
+    topBarHairline.isUserInteractionEnabled = false
+    topBar.addSubview(topBarHairline)
+
+    NSLayoutConstraint.activate([
+      topBarRow.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 8),
+      topBarRow.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -8),
+      topBarRow.topAnchor.constraint(equalTo: topBar.topAnchor, constant: 3),
+      topBarRow.bottomAnchor.constraint(equalTo: topBar.bottomAnchor, constant: -4),
+
+      topBarHairline.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 10),
+      topBarHairline.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -10),
+      topBarHairline.bottomAnchor.constraint(equalTo: topBar.bottomAnchor),
+      topBarHairline.heightAnchor.constraint(equalToConstant: hairline),
+    ])
+
+    // Compact tools toggle shown on the left edge when predictions expand full-width.
+    toolsToggleButton.translatesAutoresizingMaskIntoConstraints = false
+    toolsToggleButton.layer.cornerRadius = 10
+    toolsToggleButton.layer.cornerCurve = .continuous
+    toolsToggleButton.isHidden = true
+    let toolsToggleWidth = toolsToggleButton.widthAnchor.constraint(equalToConstant: 32)
+    toolsToggleWidth.priority = UILayoutPriority(999)
+    toolsToggleWidth.isActive = true
+    toolsToggleButton.heightAnchor.constraint(equalToConstant: 32).isActive = true
+    toolsToggleButton.setContentHuggingPriority(.required, for: .horizontal)
+    toolsToggleButton.addAction(
+      UIAction { [weak self] _ in
+        guard let self = self else { return }
+        self.triggerHaptic()
+        self.toolbarManuallyExpanded.toggle()
+        self.updateTopBarLeftContent()
+      },
+      for: .touchUpInside
+    )
+    topBarRow.addArrangedSubview(toolsToggleButton)
 
     leftStatusArea.translatesAutoresizingMaskIntoConstraints = false
+    leftStatusArea.heightAnchor.constraint(equalToConstant: 34).isActive = true
+    leftStatusArea.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    leftStatusArea.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    topBarRow.addArrangedSubview(leftStatusArea)
+
     toolbarButtonsStack.axis = .horizontal
     toolbarButtonsStack.spacing = 2
     toolbarButtonsStack.alignment = .center
     toolbarButtonsStack.translatesAutoresizingMaskIntoConstraints = false
-
-    topBar.addSubview(leftStatusArea)
-    topBar.addSubview(toolbarButtonsStack)
-
-    NSLayoutConstraint.activate([
-      leftStatusArea.leadingAnchor.constraint(equalTo: topBar.leadingAnchor, constant: 6),
-      leftStatusArea.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      leftStatusArea.heightAnchor.constraint(equalToConstant: 32),
-
-      toolbarButtonsStack.leadingAnchor.constraint(equalTo: leftStatusArea.trailingAnchor, constant: 5),
-      toolbarButtonsStack.trailingAnchor.constraint(equalTo: topBar.trailingAnchor, constant: -6),
-      toolbarButtonsStack.centerYAnchor.constraint(equalTo: topBar.centerYAnchor),
-      toolbarButtonsStack.heightAnchor.constraint(equalToConstant: 32),
-    ])
-    leftStatusArea.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    toolbarButtonsStack.heightAnchor.constraint(equalToConstant: 34).isActive = true
     toolbarButtonsStack.setContentHuggingPriority(.required, for: .horizontal)
+    topBarRow.addArrangedSubview(toolbarButtonsStack)
 
-    // Reuse three suggestion buttons.
+    toolbarMicDivider.translatesAutoresizingMaskIntoConstraints = false
+    toolbarMicDivider.isUserInteractionEnabled = false
+    toolbarMicDivider.widthAnchor.constraint(equalToConstant: hairline).isActive = true
+    toolbarMicDivider.heightAnchor.constraint(equalToConstant: 16).isActive = true
+    toolbarMicDivider.setContentHuggingPriority(.required, for: .horizontal)
+    toolbarMicDivider.setContentCompressionResistancePriority(.required, for: .horizontal)
+    topBarRow.addArrangedSubview(toolbarMicDivider)
+
+    // Reuse three clean borderless suggestion buttons with subtle vertical hairlines.
     suggestionsStack.axis = .horizontal
-    suggestionsStack.spacing = 3
+    suggestionsStack.spacing = 4
     suggestionsStack.distribution = .fillEqually
     suggestionsStack.translatesAutoresizingMaskIntoConstraints = false
     leftStatusArea.addSubview(suggestionsStack)
     NSLayoutConstraint.activate([
-      suggestionsStack.topAnchor.constraint(equalTo: leftStatusArea.topAnchor),
-      suggestionsStack.bottomAnchor.constraint(equalTo: leftStatusArea.bottomAnchor),
+      suggestionsStack.topAnchor.constraint(equalTo: leftStatusArea.topAnchor, constant: 1),
+      suggestionsStack.bottomAnchor.constraint(equalTo: leftStatusArea.bottomAnchor, constant: -1),
       suggestionsStack.leadingAnchor.constraint(equalTo: leftStatusArea.leadingAnchor),
       suggestionsStack.trailingAnchor.constraint(equalTo: leftStatusArea.trailingAnchor),
     ])
 
     suggestionButtons = (0..<3).map { index in
-      let btn = UIButton(type: .system)
-      btn.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+      let btn = StripActionButton(type: .system)
+      btn.titleLabel?.font = .systemFont(ofSize: 15, weight: .regular)
       btn.titleLabel?.lineBreakMode = .byTruncatingTail
       btn.titleLabel?.adjustsFontSizeToFitWidth = true
-      btn.titleLabel?.minimumScaleFactor = 0.78
+      btn.titleLabel?.minimumScaleFactor = 0.80
       btn.titleLabel?.numberOfLines = 1
-      btn.layer.cornerRadius = 8
+      btn.layer.cornerRadius = 10
       btn.layer.cornerCurve = .continuous
-      btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 4, bottom: 4, right: 4)
+      btn.contentEdgeInsets = UIEdgeInsets(top: 4, left: 6, bottom: 4, right: 6)
       btn.isHidden = true
       btn.addAction(
         UIAction { [weak self] _ in
@@ -2668,25 +2791,44 @@ final class KeyboardViewController: UIInputViewController {
       return btn
     }
 
+    suggestionDividers = (0..<2).map { idx in
+      let div = UIView()
+      div.translatesAutoresizingMaskIntoConstraints = false
+      div.isUserInteractionEnabled = false
+      div.isHidden = true
+      leftStatusArea.addSubview(div)
+      let leftBtn = suggestionButtons[idx]
+      NSLayoutConstraint.activate([
+        div.centerXAnchor.constraint(equalTo: leftBtn.trailingAnchor, constant: 2),
+        div.centerYAnchor.constraint(equalTo: suggestionsStack.centerYAnchor),
+        div.widthAnchor.constraint(equalToConstant: hairline),
+        div.heightAnchor.constraint(equalToConstant: 16),
+      ])
+      return div
+    }
+
     languageButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
-    languageButton.layer.cornerRadius = 9
+    languageButton.layer.cornerRadius = 14
     languageButton.layer.cornerCurve = .continuous
+    languageButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 10)
     languageButton.translatesAutoresizingMaskIntoConstraints = false
     languageButton.addAction(UIAction { [weak self] _ in self?.handleLanguageSwitchTap() }, for: .touchUpInside)
     leftStatusArea.addSubview(languageButton)
     NSLayoutConstraint.activate([
       languageButton.leadingAnchor.constraint(equalTo: leftStatusArea.leadingAnchor),
+      languageButton.trailingAnchor.constraint(lessThanOrEqualTo: leftStatusArea.trailingAnchor),
       languageButton.centerYAnchor.constraint(equalTo: leftStatusArea.centerYAnchor),
-      languageButton.widthAnchor.constraint(equalToConstant: 80),
-      languageButton.heightAnchor.constraint(equalToConstant: 30),
+      languageButton.heightAnchor.constraint(equalToConstant: 28),
     ])
 
-    // One-tap iOS Clipboard / OTP paste suggestion pill
-    quickPasteButton.titleLabel?.font = .systemFont(ofSize: 12, weight: .semibold)
+    // One-tap iOS Clipboard / OTP paste suggestion capsule
+    quickPasteButton.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
     quickPasteButton.titleLabel?.lineBreakMode = .byTruncatingTail
-    quickPasteButton.layer.cornerRadius = 8
+    quickPasteButton.layer.cornerRadius = 14
     quickPasteButton.layer.cornerCurve = .continuous
-    quickPasteButton.contentEdgeInsets = UIEdgeInsets(top: 4, left: 8, bottom: 4, right: 8)
+    quickPasteButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 13)
+    quickPasteButton.imageEdgeInsets = UIEdgeInsets(top: 0, left: -1, bottom: 0, right: 1)
+    quickPasteButton.titleEdgeInsets = UIEdgeInsets(top: 0, left: 3, bottom: 0, right: -3)
     quickPasteButton.translatesAutoresizingMaskIntoConstraints = false
     quickPasteButton.isHidden = true
     quickPasteButton.addAction(
@@ -2703,12 +2845,18 @@ final class KeyboardViewController: UIInputViewController {
       quickPasteButton.heightAnchor.constraint(equalToConstant: 28),
     ])
 
-    // Pending dictation one-tap insert pill
+    // Pending dictation one-tap insert capsule
     pendingDictationButton.setTitle("Insert dictation", for: .normal)
-    pendingDictationButton.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
-    pendingDictationButton.layer.cornerRadius = 8
+    pendingDictationButton.setImage(
+      UIImage(systemName: "waveform", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11.5, weight: .semibold)),
+      for: .normal
+    )
+    pendingDictationButton.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
+    pendingDictationButton.layer.cornerRadius = 14
     pendingDictationButton.layer.cornerCurve = .continuous
-    pendingDictationButton.contentEdgeInsets = UIEdgeInsets(top: 4, left: 10, bottom: 4, right: 10)
+    pendingDictationButton.contentEdgeInsets = UIEdgeInsets(top: 0, left: 10, bottom: 0, right: 13)
+    pendingDictationButton.imageEdgeInsets = UIEdgeInsets(top: 0, left: -1, bottom: 0, right: 1)
+    pendingDictationButton.titleEdgeInsets = UIEdgeInsets(top: 0, left: 3, bottom: 0, right: -3)
     pendingDictationButton.translatesAutoresizingMaskIntoConstraints = false
     pendingDictationButton.isHidden = true
     pendingDictationButton.addAction(
@@ -2743,7 +2891,7 @@ final class KeyboardViewController: UIInputViewController {
     dictationDotView.widthAnchor.constraint(equalToConstant: 8).isActive = true
     dictationDotView.heightAnchor.constraint(equalToConstant: 8).isActive = true
 
-    dictationStatusLabel.font = .systemFont(ofSize: 12, weight: .semibold)
+    dictationStatusLabel.font = .systemFont(ofSize: 12.5, weight: .semibold)
     dictationStatusLabel.lineBreakMode = .byTruncatingTail
     dictationStatusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
@@ -2752,7 +2900,7 @@ final class KeyboardViewController: UIInputViewController {
       for: .normal
     )
     dictationCancelButton.accessibilityLabel = "Cancel dictation"
-    dictationCancelButton.layer.cornerRadius = 7
+    dictationCancelButton.layer.cornerRadius = 12
     dictationCancelButton.layer.cornerCurve = .continuous
     dictationCancelButton.translatesAutoresizingMaskIntoConstraints = false
     dictationCancelButton.widthAnchor.constraint(equalToConstant: 24).isActive = true
@@ -2775,7 +2923,7 @@ final class KeyboardViewController: UIInputViewController {
       dictationHudStack.centerYAnchor.constraint(equalTo: leftStatusArea.centerYAnchor),
     ])
 
-    // Persistent toolbar buttons + persistent WKWebView mic button (never torn down!)
+    // Persistent borderless ghost toolbar buttons + persistent WKWebView mic button (never torn down!)
     let specs: [(String, OverlayPanel, String)] = [
       ("face.smiling", .emoji, "Emoji & GIF"),
       ("doc.on.clipboard", .clipboard, "Clipboard"),
@@ -2784,19 +2932,19 @@ final class KeyboardViewController: UIInputViewController {
       ("plus.bubble.fill", .quickThread, "New Thread"),
     ]
     toolbarPanelButtons = specs.map { (symbol, panel, label) in
-      let btn = UIButton(type: .system)
+      let btn = StripActionButton(type: .system)
       btn.setImage(
-        UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 14, weight: .medium)),
+        UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15.5, weight: .medium)),
         for: .normal
       )
       btn.accessibilityLabel = label
-      btn.layer.cornerRadius = 9
+      btn.layer.cornerRadius = 10
       btn.layer.cornerCurve = .continuous
       btn.translatesAutoresizingMaskIntoConstraints = false
-      let width = btn.widthAnchor.constraint(equalToConstant: 28)
+      let width = btn.widthAnchor.constraint(equalToConstant: 32)
       width.priority = UILayoutPriority(999)
       width.isActive = true
-      btn.heightAnchor.constraint(equalToConstant: 30).isActive = true
+      btn.heightAnchor.constraint(equalToConstant: 32).isActive = true
       btn.addAction(
         UIAction { [weak self] _ in
           self?.toggleOverlay(panel)
@@ -2808,20 +2956,21 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     micButtonContainer.translatesAutoresizingMaskIntoConstraints = false
-    micButtonContainer.layer.cornerRadius = 9
+    micButtonContainer.layer.cornerRadius = 10
     micButtonContainer.layer.cornerCurve = .continuous
     micButtonContainer.clipsToBounds = true
-    let micWidth = micButtonContainer.widthAnchor.constraint(equalToConstant: 28)
+    let micWidth = micButtonContainer.widthAnchor.constraint(equalToConstant: 32)
     micWidth.priority = UILayoutPriority(999)
     micWidth.isActive = true
-    micButtonContainer.heightAnchor.constraint(equalToConstant: 30).isActive = true
+    micButtonContainer.heightAnchor.constraint(equalToConstant: 32).isActive = true
+    micButtonContainer.setContentHuggingPriority(.required, for: .horizontal)
 
     // Crisp native UIKit backdrop, SF Symbol, and spinner rendered underneath the transparent
     // WKWebView hit-target so dictation icons are razor-sharp at native Retina scale while
     // preserving WebKit's genuine user-tap gesture for getUserMedia.
     micBackdropView.translatesAutoresizingMaskIntoConstraints = false
     micBackdropView.isUserInteractionEnabled = false
-    micBackdropView.layer.cornerRadius = 9
+    micBackdropView.layer.cornerRadius = 10
     micBackdropView.layer.cornerCurve = .continuous
     micButtonContainer.addSubview(micBackdropView)
 
@@ -2870,7 +3019,7 @@ final class KeyboardViewController: UIInputViewController {
       webView.isOpaque = false
       webView.backgroundColor = .clear
       webView.scrollView.backgroundColor = .clear
-      micButtonContainer.addSubview(webView)
+      micButtonContainer.insertSubview(webView, belowSubview: micWakeButton)
       NSLayoutConstraint.activate([
         webView.topAnchor.constraint(equalTo: micButtonContainer.topAnchor),
         webView.bottomAnchor.constraint(equalTo: micButtonContainer.bottomAnchor),
@@ -2878,31 +3027,56 @@ final class KeyboardViewController: UIInputViewController {
         webView.trailingAnchor.constraint(equalTo: micButtonContainer.trailingAnchor),
       ])
     }
-    toolbarButtonsStack.addArrangedSubview(micButtonContainer)
+    topBarRow.addArrangedSubview(micButtonContainer)
     updateToolbarButtonStyles()
     updateMicButtonAppearance()
   }
 
-  private func updateToolbarButtonStyles() {
+  private func updateToolbarButtonStyles(collapsePanels: Bool = false, showBackToSuggestions: Bool = false) {
     let p = palette
-    var anyVisible = false
+    let hairline = 1.0 / max(UIScreen.main.scale, 1.0)
+    var anyPanelVisible = false
     for (panel, btn) in toolbarPanelButtons {
-      let hidden =
-        !config.showToolbar
-        || (panel == .quickAI && !config.quickAiEnabled)
-        || (panel == .quickThread && !config.quickThreadEnabled)
-      btn.isHidden = hidden
-      if !hidden { anyVisible = true }
+      let enabled =
+        config.showToolbar
+        && !(panel == .quickAI && !config.quickAiEnabled)
+        && !(panel == .quickThread && !config.quickThreadEnabled)
+      btn.isHidden = !enabled
+      if enabled { anyPanelVisible = true }
       let isActive = activeOverlay == panel
-      btn.backgroundColor = isActive ? p.selectionBg : p.modifierBg
-      btn.tintColor = isActive ? p.accentBg : p.textPrimary
-      btn.layer.borderWidth = isActive ? 1 : 0
-      btn.layer.borderColor = isActive ? p.accentBg.cgColor : UIColor.clear.cgColor
+      btn.normalBg = isActive ? p.selectionBg : .clear
+      btn.pressedBg = isActive ? p.accentBg.withAlphaComponent(0.28) : p.modifierBg
+      btn.tintColor = isActive ? p.accentBg : p.textSecondary
+      btn.layer.borderWidth = isActive ? hairline : 0
+      btn.layer.borderColor = (isActive ? p.accentBg.withAlphaComponent(0.4) : UIColor.clear).cgColor
     }
+
+    let showPanels = anyPanelVisible && !collapsePanels
+    toolbarButtonsStack.isHidden = !showPanels
+
     let showMic = config.dictationEnabled
     micButtonContainer.isHidden = !showMic
-    if showMic { anyVisible = true }
-    toolbarButtonsStack.isHidden = !anyVisible
+    toolbarMicDivider.isHidden = !(showPanels && showMic)
+    toolbarMicDivider.backgroundColor = p.border.withAlphaComponent(isDarkAppearance ? 0.65 : 0.85)
+
+    let showToolsToggle = anyPanelVisible && (collapsePanels || showBackToSuggestions) && dictationPhase == .idle
+    toolsToggleButton.isHidden = !showToolsToggle
+    if showToolsToggle {
+      let symbol = showBackToSuggestions ? "chevron.left" : "square.grid.2x2"
+      let weight: UIImage.SymbolWeight = showBackToSuggestions ? .semibold : .medium
+      let pointSize: CGFloat = showBackToSuggestions ? 13.5 : 15
+      toolsToggleButton.setImage(
+        UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: pointSize, weight: weight)),
+        for: .normal
+      )
+      toolsToggleButton.accessibilityLabel = showBackToSuggestions ? "Back to suggestions" : "Show Dovo tools"
+      toolsToggleButton.normalBg = showBackToSuggestions ? p.selectionBg : .clear
+      toolsToggleButton.pressedBg = p.modifierBg
+      toolsToggleButton.tintColor = showBackToSuggestions ? p.accentBg : p.textSecondary
+      toolsToggleButton.layer.borderWidth = showBackToSuggestions ? hairline : 0
+      toolsToggleButton.layer.borderColor =
+        (showBackToSuggestions ? p.accentBg.withAlphaComponent(0.35) : UIColor.clear).cgColor
+    }
   }
 
   private func setupBottomStrip() {
@@ -3197,22 +3371,31 @@ final class KeyboardViewController: UIInputViewController {
 
     keyGrid.applyPalette(p)
     globeButton.tintColor = p.textPrimary
-    languageButton.setTitleColor(p.textPrimary, for: .normal)
-    languageButton.backgroundColor = p.modifierBg
+    let hairline = 1.0 / max(UIScreen.main.scale, 1.0)
+    topBarHairline.backgroundColor = p.border.withAlphaComponent(isDarkAppearance ? 0.55 : 0.72)
+
+    languageButton.normalBg = p.modifierBg.withAlphaComponent(isDarkAppearance ? 0.52 : 0.42)
+    languageButton.pressedBg = p.modifierPressedBg
+    languageButton.layer.borderWidth = hairline
+    languageButton.layer.borderColor = p.border.withAlphaComponent(isDarkAppearance ? 0.65 : 0.80).cgColor
+
     pendingDictationButton.setTitleColor(p.accentBg, for: .normal)
-    pendingDictationButton.backgroundColor = p.accentBg.withAlphaComponent(0.18)
-    dictationCancelButton.backgroundColor = p.modifierBg
+    pendingDictationButton.tintColor = p.accentBg
+    pendingDictationButton.normalBg = p.selectionBg
+    pendingDictationButton.pressedBg = p.accentBg.withAlphaComponent(0.28)
+    pendingDictationButton.layer.borderWidth = hairline
+    pendingDictationButton.layer.borderColor = p.accentBg.withAlphaComponent(0.40).cgColor
+
+    dictationCancelButton.backgroundColor = p.modifierBg.withAlphaComponent(0.75)
     dictationCancelButton.tintColor = p.textPrimary
 
-    for btn in suggestionButtons {
-      btn.setTitleColor(p.textPrimary, for: .normal)
-      btn.backgroundColor = p.modifierBg
+    for div in suggestionDividers {
+      div.backgroundColor = p.border.withAlphaComponent(isDarkAppearance ? 0.70 : 0.90)
     }
 
     updateLanguageBadge()
     updateShiftAppearance(force: true)
     updateReturnKeyAppearance(force: true)
-    updateToolbarButtonStyles()
     updateMicButtonAppearance()
     updateTopBarLeftContent()
   }
@@ -3266,6 +3449,12 @@ final class KeyboardViewController: UIInputViewController {
       handleEmojiSearchChanged()
       return
     }
+    if dictationPhase == .armed {
+      dictationErrorResetWorkItem?.cancel()
+      dictationPhase = .idle
+      updateTopBarLeftContent()
+    }
+    toolbarManuallyExpanded = false
     deferredTextChangeWorkItem?.cancel()
     deferredTextChangeWorkItem = nil
     ownEditTimestamp = CACurrentMediaTime()
@@ -3327,6 +3516,12 @@ final class KeyboardViewController: UIInputViewController {
       }
       return
     }
+    if dictationPhase == .armed {
+      dictationErrorResetWorkItem?.cancel()
+      dictationPhase = .idle
+      updateTopBarLeftContent()
+    }
+    toolbarManuallyExpanded = false
     let proxy = textDocumentProxy
     // Instant 1-tap Backspace undo for an auto-correction that just happened on Space.
     if !byWord, let undo = lastAutoCorrection {
@@ -3336,7 +3531,11 @@ final class KeyboardViewController: UIInputViewController {
         before.hasSuffix(undo.corrected + " ")
       {
         rejectedAutoCorrections.insert(undo.original.lowercased())
-        let sentenceStart = Self.isSentenceStartContext(String(before.dropLast(undo.corrected.count + 1)))
+        if !fieldPolicy.isSensitive && fieldPolicy.allowSuggestions {
+          predictionEngine.recordRejectedAutoCorrection(undo.original)
+          persistPredictionsIfNeeded(force: true)
+        }
+        let sentenceStart = KeyboardPredictionEngine.isSentenceStartContext(String(before.dropLast(undo.corrected.count + 1)))
         cachedAutoCorrect = (word: undo.original, language: activeLanguage, sentenceStart: sentenceStart, decision: .unchanged)
         ownEditTimestamp = CACurrentMediaTime()
         for _ in 0..<(undo.corrected.count + 1) { proxy.deleteBackward() }
@@ -3439,27 +3638,36 @@ final class KeyboardViewController: UIInputViewController {
       lastAutoCorrection = nil
       insertTypedText(" ")
     } else {
+      if dictationPhase == .armed {
+        dictationErrorResetWorkItem?.cancel()
+        dictationPhase = .idle
+        updateTopBarLeftContent()
+      }
+      toolbarManuallyExpanded = false
       let proxy = textDocumentProxy
       let checkShortcut = config.textReplacements && fieldPolicy.allowTextReplacements && !replacements.isEmpty
       let checkAutoCorrect = config.autoCorrection && fieldPolicy.allowAutoCorrect && proxy.autocorrectionType != .no
       let doubleTap = config.doubleSpacePeriod && fieldPolicy.allowDoubleSpacePeriod && now - lastSpaceTapTime < 0.30
-      let needsContext = checkShortcut || checkAutoCorrect || doubleTap || config.autoCapitalization
+      let canLearn = !fieldPolicy.isSensitive && fieldPolicy.allowSuggestions
+      let needsContext = checkShortcut || checkAutoCorrect || doubleTap || config.autoCapitalization || canLearn
       let before = needsContext ? (proxy.documentContextBeforeInput ?? "") : ""
-      let word = (checkShortcut || checkAutoCorrect) ? Self.extractTrailingWord(from: before) : ""
+      let word = (checkShortcut || checkAutoCorrect || canLearn) ? KeyboardPredictionEngine.extractTrailingWord(from: before) : ""
       let isMidWord =
-        (checkShortcut || checkAutoCorrect)
-        && !word.isEmpty
+        !word.isEmpty
         && (proxy.documentContextAfterInput?.first?.isLetter == true)
       var insertion = " "
       var deleteCount = 0
       var appliedAutoCorrection: (original: String, corrected: String)?
-      let sentenceStart =
-        !word.isEmpty ? Self.isSentenceStartContext(String(before.dropLast(word.count))) : false
+      var appliedReplacement: String?
+      let prefixBeforeWord = !word.isEmpty ? String(before.dropLast(word.count)) : before
+      let sentenceStart = !word.isEmpty ? KeyboardPredictionEngine.isSentenceStartContext(prefixBeforeWord) : false
       if !isMidWord, checkShortcut, let replacement = replacements[word.lowercased()] {
         insertion = replacement + " "
         deleteCount = word.count
+        appliedReplacement = replacement
       } else if !isMidWord, checkAutoCorrect, !word.isEmpty,
         !rejectedAutoCorrections.contains(word.lowercased()),
+        !predictionEngine.isRejectedAutoCorrection(word),
         let cached = cachedAutoCorrect,
         cached.word == word,
         cached.language == activeLanguage,
@@ -3482,10 +3690,15 @@ final class KeyboardViewController: UIInputViewController {
         insertion = " "
         deleteCount = 0
         appliedAutoCorrection = nil
+        appliedReplacement = nil
       }
       ownEditTimestamp = CACurrentMediaTime()
       for _ in 0..<deleteCount { proxy.deleteBackward() }
       proxy.insertText(insertion)
+      if !isMidWord, !word.isEmpty, proxy.selectedText?.isEmpty != false {
+        let committedWord = appliedAutoCorrection?.corrected ?? appliedReplacement ?? word
+        recordCommittedWordIfAllowed(committedWord, beforeWordContext: prefixBeforeWord)
+      }
       lastAutoCorrection = appliedAutoCorrection
       lastSpaceTapTime = insertion == ". " ? 0 : now
       keyGrid.expectedNextCharWeights = [:]
@@ -3495,7 +3708,7 @@ final class KeyboardViewController: UIInputViewController {
         applyAutoCapitalizationIfNeeded(before: updatedBefore)
       }
       if config.showSuggestions && fieldPolicy.allowSuggestions && dictationPhase == .idle && pendingDictation == nil {
-        let nextWords = Self.nextWordPredictions(for: updatedBefore, language: activeLanguage)
+        let nextWords = predictionEngine.predictNextWords(for: updatedBefore, preferredLanguage: activeLanguage)
         currentSuggestionWord = ""
         currentKeepEscapeIndex = nil
         cachedAutoCorrect = nil
@@ -3533,6 +3746,14 @@ final class KeyboardViewController: UIInputViewController {
         rebuildOverlay()
       }
       return
+    }
+    if !fieldPolicy.isSensitive && fieldPolicy.allowSuggestions {
+      let before = textDocumentProxy.documentContextBeforeInput ?? ""
+      let trailingWord = KeyboardPredictionEngine.extractTrailingWord(from: before)
+      if !trailingWord.isEmpty {
+        recordCommittedWordIfAllowed(trailingWord, beforeWordContext: String(before.dropLast(trailingWord.count)))
+      }
+      persistPredictionsIfNeeded(force: false)
     }
     ownEditTimestamp = CACurrentMediaTime()
     textDocumentProxy.insertText("\n")
@@ -3586,7 +3807,7 @@ final class KeyboardViewController: UIInputViewController {
       return
     case .sentences:
       guard shiftMode != .capsLock else { return }
-      let shouldCap = Self.isSentenceStartContext(before)
+      let shouldCap = KeyboardPredictionEngine.isSentenceStartContext(before)
       let nextMode: ShiftMode = shouldCap ? .once : .lower
       if nextMode != shiftMode {
         shiftMode = nextMode
@@ -3611,9 +3832,9 @@ final class KeyboardViewController: UIInputViewController {
         !self.isTypingInInlinePrompt
       else { return }
       let before = self.textDocumentProxy.documentContextBeforeInput ?? ""
-      let word = Self.extractTrailingWord(from: before)
+      let word = KeyboardPredictionEngine.extractTrailingWord(from: before)
       guard !word.isEmpty else { return }
-      let sentenceStart = Self.isSentenceStartContext(String(before.dropLast(word.count)))
+      let sentenceStart = KeyboardPredictionEngine.isSentenceStartContext(String(before.dropLast(word.count)))
       if let cached = self.cachedAutoCorrect,
         cached.word == word,
         cached.language == self.activeLanguage,
@@ -3631,18 +3852,6 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  private static func extractTrailingWord(from before: String) -> String {
-    var chars: [UnicodeScalar] = []
-    for scalar in before.unicodeScalars.reversed() {
-      if CharacterSet.letters.contains(scalar) || scalar == "'" || scalar == "-" {
-        chars.append(scalar)
-      } else {
-        break
-      }
-    }
-    return String(String.UnicodeScalarView(chars.reversed()))
-  }
-
   private func cancelSuggestionWork() {
     suggestionDebounceWorkItem?.cancel()
     suggestionDebounceWorkItem = nil
@@ -3657,136 +3866,6 @@ final class KeyboardViewController: UIInputViewController {
     guard !currentSuggestions.isEmpty else { return }
     currentSuggestions = []
     updateTopBarLeftContent()
-  }
-
-  private static let nextWordPredictionsEn: [String: [String]] = [
-    "i": ["am", "have", "think"],
-    "i'm": ["going", "not", "working"],
-    "im": ["going", "not", "working"],
-    "we": ["can", "should", "need"],
-    "you": ["can", "want", "know"],
-    "it": ["is", "works", "looks"],
-    "it's": ["a", "not", "working"],
-    "this": ["is", "looks", "works"],
-    "that": ["is", "works", "sounds"],
-    "the": ["new", "same", "next"],
-    "can": ["you", "we", "also"],
-    "could": ["you", "we", "be"],
-    "would": ["be", "you", "like"],
-    "should": ["be", "we", "work"],
-    "please": ["check", "send", "let"],
-    "thanks": ["for", "a", "so"],
-    "thank": ["you", "you!"],
-    "let": ["me", "us", "know"],
-    "let's": ["do", "check", "try"],
-    "lets": ["do", "check", "try"],
-    "hey": ["there", "can", "how"],
-    "hi": ["there", "everyone", "can"],
-    "hello": ["there", "everyone"],
-    "good": ["morning", "idea", "point"],
-    "how": ["are", "does", "about"],
-    "what": ["do", "is", "about"],
-    "where": ["is", "are", "can"],
-    "when": ["you", "we", "is"],
-    "just": ["pushed", "checked", "a"],
-    "going": ["to", "well", "on"],
-    "want": ["to", "me", "the"],
-    "need": ["to", "a", "more"],
-    "have": ["a", "to", "you"],
-    "do": ["you", "we", "not"],
-    "don't": ["think", "know", "worry"],
-    "dont": ["think", "know", "worry"],
-    "are": ["you", "we", "there"],
-    "is": ["it", "this", "working"],
-    "will": ["be", "do", "check"],
-    "sounds": ["good", "great", "like"],
-    "looks": ["good", "great", "like"],
-    "push": ["to", "it", "the"],
-    "add": ["a", "the", "this"],
-    "fix": ["the", "this", "it"],
-    "make": ["sure", "it", "the"],
-    "check": ["the", "if", "this"],
-    "for": ["the", "now", "sure"],
-    "on": ["the", "my", "it"],
-    "in": ["the", "a", "this"],
-    "to": ["the", "be", "do"],
-    "with": ["the", "a", "this"],
-  ]
-
-  private static let nextWordPredictionsNl: [String: [String]] = [
-    "ik": ["heb", "ben", "wil"],
-    "je": ["kan", "hebt", "bent"],
-    "jij": ["kan", "hebt", "bent"],
-    "we": ["kunnen", "hebben", "gaan"],
-    "wij": ["kunnen", "hebben", "gaan"],
-    "het": ["is", "werkt", "ziet"],
-    "dit": ["is", "werkt", "ziet"],
-    "dat": ["is", "klopt", "klinkt"],
-    "de": ["nieuwe", "eerste", "volgende"],
-    "een": ["nieuwe", "paar", "kleine"],
-    "kan": ["je", "het", "ik"],
-    "kun": ["je", "jij"],
-    "kunnen": ["we", "je", "ook"],
-    "wil": ["je", "ik", "graag"],
-    "zou": ["je", "het", "ik"],
-    "dank": ["je", "jewel", "wel"],
-    "bedankt": ["voor", "alvast"],
-    "hoi": ["hoe", "kan", "alles"],
-    "hey": ["hoe", "kan", "alles"],
-    "hallo": ["hoe", "allemaal"],
-    "goed": ["idee", "bezig", "om"],
-    "hoe": ["gaat", "werkt", "is"],
-    "wat": ["denk", "is", "een"],
-    "waar": ["is", "kun", "staat"],
-    "wanneer": ["kan", "is", "we"],
-    "even": ["kijken", "testen", "checken"],
-    "gaan": ["we", "naar", "doen"],
-    "heb": ["je", "ik", "het"],
-    "hebt": ["je", "het", "een"],
-    "hebben": ["we", "een", "het"],
-    "ben": ["je", "er", "bezig"],
-    "is": ["het", "dat", "er"],
-    "zijn": ["we", "er", "nog"],
-    "met": ["de", "het", "een"],
-    "voor": ["de", "het", "nu"],
-    "naar": ["de", "het", "mijn"],
-    "van": ["de", "het", "een"],
-    "op": ["de", "het", "mijn"],
-    "in": ["de", "het", "een"],
-    "aan": ["de", "het", "te"],
-    "als": ["je", "het", "we"],
-    "maar": ["het", "ik", "dat"],
-    "nog": ["even", "een", "niet"],
-    "niet": ["meer", "goed", "echt"],
-    "wel": ["goed", "even", "een"],
-    "graag": ["even", "gedaan", "zien"],
-  ]
-
-  private static func nextWordPredictions(for before: String, language: String) -> [String] {
-    guard !before.isEmpty else { return [] }
-    guard before.last?.isWhitespace == true else { return [] }
-    let trimmed = before.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty else { return [] }
-    let sentenceStart = Self.isSentenceStartContext(before)
-    if sentenceStart {
-      return language == "nl" ? ["Ik", "Het", "Kun"] : ["I", "The", "Can"]
-    }
-    let prevWord = Self.extractTrailingWord(from: trimmed).lowercased()
-    guard !prevWord.isEmpty else { return [] }
-    let primary = language == "nl" ? nextWordPredictionsNl : nextWordPredictionsEn
-    let secondary = language == "nl" ? nextWordPredictionsEn : nextWordPredictionsNl
-    return primary[prevWord] ?? secondary[prevWord] ?? []
-  }
-
-  private static func matchCase(of typed: String, to candidate: String) -> String {
-    guard !typed.isEmpty, !candidate.isEmpty else { return candidate }
-    if typed.count >= 2 && typed.allSatisfy({ !$0.isLetter || $0.isUppercase }) {
-      return candidate.uppercased()
-    }
-    if typed.first?.isUppercase == true, let first = candidate.first, first.isLowercase {
-      return first.uppercased() + candidate.dropFirst()
-    }
-    return candidate
   }
 
   private func scheduleSuggestionsRefresh(immediate: Bool, updateCapitalization: Bool = false) {
@@ -3816,10 +3895,10 @@ final class KeyboardViewController: UIInputViewController {
       let before = self.textDocumentProxy.documentContextBeforeInput ?? ""
       if capitalize { self.applyAutoCapitalizationIfNeeded(before: before) }
       guard runTextPipeline else { return }
-      let word = Self.extractTrailingWord(from: before)
+      let word = KeyboardPredictionEngine.extractTrailingWord(from: before)
       guard !word.isEmpty else {
         if showSuggestions {
-          let nextWords = Self.nextWordPredictions(for: before, language: self.activeLanguage)
+          let nextWords = self.predictionEngine.predictNextWords(for: before, preferredLanguage: self.activeLanguage)
           self.currentSuggestionWord = ""
           self.currentKeepEscapeIndex = nil
           self.cachedAutoCorrect = nil
@@ -3878,39 +3957,38 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  private static func isSentenceStartContext(_ prefix: String) -> Bool {
-    prefix.allSatisfy { $0.isWhitespace && !$0.isNewline }
-      || prefix.hasSuffix("\n")
-      || prefix.hasSuffix(". ")
-      || prefix.hasSuffix("! ")
-      || prefix.hasSuffix("? ")
-  }
-
-  /// Bilingual EN/NL spatial QWERTY auto-correction.
-  /// Never alters words valid in either English or Dutch, user lexicon entries,
-  /// previously undone words, mid-sentence proper nouns, acronyms, or camelCase identifiers.
+  /// Bilingual EN/NL spatial QWERTY auto-correction with contraction handling,
+  /// context language detection, and frequency/personal-model ranking.
+  /// Never alters words valid in either English or Dutch, user-learned words,
+  /// lexicon entries, previously undone words, mid-sentence proper nouns, acronyms, or camelCase identifiers.
   private func bestAutoCorrection(for word: String, before: String, requireConfig: Bool = true) -> String? {
-    guard (!requireConfig || config.autoCorrection), word.count >= 2, word.count <= 24 else { return nil }
+    guard (!requireConfig || config.autoCorrection), !word.isEmpty, word.count <= 24 else { return nil }
     guard word.allSatisfy({ $0.isLetter || $0 == "'" }) else { return nil }
-    if rejectedAutoCorrections.contains(word.lowercased()) { return nil }
-    // Skip all-caps acronyms (API, PR, SSH) and camelCase identifiers (viewDidLoad).
-    let tail = word.dropFirst()
-    if tail.contains(where: { $0.isUppercase }) { return nil }
-    // Skip mid-sentence capitalized proper nouns (e.g. Dominic, Tailscale, GitHub).
-    let prefixBeforeWord = String(before.dropLast(word.count))
-    if word.first?.isUppercase == true && !Self.isSentenceStartContext(prefixBeforeWord) {
-      return nil
-    }
-    // Never alter contacts or custom words from iOS supplementary lexicon.
-    if lexiconEntries.contains(where: {
+    let lower = word.lowercased()
+    if rejectedAutoCorrections.contains(lower) || predictionEngine.isRejectedAutoCorrection(lower) { return nil }
+
+    let lexiconContains = lexiconEntries.contains(where: {
       $0.input.caseInsensitiveCompare(word) == .orderedSame
         || $0.output.caseInsensitiveCompare(word) == .orderedSame
-    }) {
-      return nil
+    })
+    if lexiconContains { return nil }
+
+    // Unambiguous contractions (e.g. "dont" -> "don't", "im" -> "I'm") and standalone EN "i" -> "I".
+    if let contractionFix = predictionEngine.contractionAutoCorrection(
+      for: word,
+      before: before,
+      preferredLanguage: activeLanguage
+    ) {
+      return contractionFix
     }
 
-    let primaryLang = activeLanguage == "nl" ? "nl_NL" : "en_US"
-    let secondaryLang = activeLanguage == "nl" ? "en_US" : "nl_NL"
+    guard word.count >= 2 else { return nil }
+    if predictionEngine.isKnownUserWord(word) { return nil }
+
+    let prefixBeforeWord = String(before.dropLast(word.count))
+    let detectedLang = KeyboardPredictionEngine.detectLanguage(before: prefixBeforeWord, preferredLanguage: activeLanguage)
+    let primaryLang = detectedLang == "nl" ? "nl_NL" : "en_US"
+    let secondaryLang = detectedLang == "nl" ? "en_US" : "nl_NL"
     let range = NSRange(word.startIndex..., in: word)
 
     // If valid in primary OR secondary language, do not autocorrect.
@@ -3932,30 +4010,14 @@ final class KeyboardViewController: UIInputViewController {
         guessPool.append(g)
       }
     }
-    guard !guessPool.isEmpty else { return nil }
 
-    var bestGuess: String?
-    var bestScore = Double.greatestFiniteMagnitude
-    for (idx, candidate) in guessPool.enumerated() {
-      let spaceCount = candidate.filter { $0 == " " }.count
-      guard !candidate.contains("-"), spaceCount <= 1 else { continue }
-      let spatial = TypingGeometry.spatialEditCost(typed: word, candidate: candidate)
-      // Allow single-space word-split repairs (e.g. "thequick" -> "the quick") only for exact splits.
-      if spaceCount == 1 && spatial > 0.90 { continue }
-      // Slight rank bias favors Apple's language-model ordering when spatial distance ties.
-      let score = spatial + Double(idx) * 0.04
-      if score < bestScore {
-        bestScore = score
-        bestGuess = candidate
-      }
-    }
-
-    let maxAllowed = word.count <= 4 ? 1.15 : 1.55
-    guard let chosen = bestGuess, bestScore <= maxAllowed else { return nil }
-    if word.first?.isUppercase == true, let first = chosen.first, first.isLowercase {
-      return first.uppercased() + chosen.dropFirst()
-    }
-    return chosen
+    return predictionEngine.selectBestAutoCorrection(
+      for: word,
+      before: before,
+      preferredLanguage: detectedLang,
+      systemGuesses: guessPool,
+      lexiconContainsWord: false
+    )
   }
 
   private func finishSuggestions(
@@ -3964,12 +4026,12 @@ final class KeyboardViewController: UIInputViewController {
     lexicon: SuggestionCandidates,
     showSuggestions: Bool
   ) {
-    var candidates = lexicon
+    let prefixBeforeWord = String(before.dropLast(word.count))
+    let sentenceStart = KeyboardPredictionEngine.isSentenceStartContext(prefixBeforeWord)
     let autoFix: String?
     let canSilentAutoReplace =
       fieldPolicy.allowAutoCorrect && config.autoCorrection && textDocumentProxy.autocorrectionType != .no
     if canSilentAutoReplace {
-      let sentenceStart = Self.isSentenceStartContext(String(before.dropLast(word.count)))
       if let cached = cachedAutoCorrect,
         cached.word == word,
         cached.language == activeLanguage,
@@ -3992,63 +4054,21 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     guard showSuggestions else { return }
-    let range = NSRange(word.startIndex..., in: word)
-    let primaryLang = activeLanguage == "nl" ? "nl_NL" : "en_US"
-    let secondaryLang = activeLanguage == "nl" ? "en_US" : "nl_NL"
+    let tapFix: String? =
+      autoFix == nil ? bestAutoCorrection(for: word, before: before, requireConfig: false) : nil
 
-    var ordered = SuggestionCandidates()
-    var keepIndex: Int?
-    if let autoFix, autoFix != word {
-      // Apple QuickType 3-slot bar: [ “typed” keep-escape | highlighted auto-fix | top completion/alt ]
-      ordered.values.append("“\(word)”")
-      keepIndex = 0
-      ordered.append(Self.matchCase(of: word, to: autoFix))
-    } else if let tapFix = bestAutoCorrection(for: word, before: before, requireConfig: false), tapFix != word {
-      // Opt-in 1-tap typo fix for fields where silent Space auto-replace is off (e.g. Dovo chat composer).
-      ordered.append(Self.matchCase(of: word, to: tapFix))
-    }
-    for lex in candidates.values {
-      ordered.append(lex)
-      if ordered.isFull { break }
-    }
+    let detectedLang = KeyboardPredictionEngine.detectLanguage(before: prefixBeforeWord, preferredLanguage: activeLanguage)
+    let range = NSRange(word.startIndex..., in: word)
+    let primaryLang = detectedLang == "nl" ? "nl_NL" : "en_US"
+    let secondaryLang = detectedLang == "nl" ? "en_US" : "nl_NL"
+
     let primaryCompletions =
       textChecker.completions(forPartialWordRange: range, in: word, language: primaryLang) ?? []
     let secondaryCompletions =
       textChecker.completions(forPartialWordRange: range, in: word, language: secondaryLang) ?? []
 
-    if fieldPolicy.allowDynamicHitTargets && layerMode == .letters {
-      var weights = keyGrid.expectedNextCharWeights
-      let prefixLen = word.count
-      let mergeCompletions: ([String], Double) -> Void = { list, baseWeight in
-        for (idx, comp) in list.prefix(10).enumerated() {
-          guard comp.count > prefixLen else { continue }
-          let nextIdx = comp.index(comp.startIndex, offsetBy: prefixLen)
-          guard let ch = comp[nextIdx].lowercased().first, ch.isLetter else { continue }
-          let score = max(0.35, baseWeight - Double(idx) * 0.06)
-          weights[ch] = max(weights[ch] ?? 0, score)
-        }
-      }
-      mergeCompletions(primaryCompletions, 1.0)
-      mergeCompletions(secondaryCompletions, 0.85)
-      keyGrid.expectedNextCharWeights = weights
-    } else {
-      keyGrid.expectedNextCharWeights = [:]
-    }
-
-    if !ordered.isFull {
-      for completion in primaryCompletions.prefix(6) {
-        ordered.append(Self.matchCase(of: word, to: completion))
-        if ordered.isFull { break }
-      }
-    }
-    if !ordered.isFull {
-      for completion in secondaryCompletions.prefix(4) {
-        ordered.append(Self.matchCase(of: word, to: completion))
-        if ordered.isFull { break }
-      }
-    }
-    if !ordered.isFull {
-      var guessPool: [String] = []
+    var guessPool: [String] = []
+    if word.count >= 2 {
       let missPrimary = textChecker.rangeOfMisspelledWord(
         in: word, range: range, startingAt: 0, wrap: false, language: primaryLang
       )
@@ -4067,19 +4087,34 @@ final class KeyboardViewController: UIInputViewController {
           guessPool.append(g)
         }
       }
-      let rankedGuesses = guessPool.enumerated().sorted { lhs, rhs in
-        let lCost = TypingGeometry.spatialEditCost(typed: word, candidate: lhs.element) + Double(lhs.offset) * 0.04
-        let rCost = TypingGeometry.spatialEditCost(typed: word, candidate: rhs.element) + Double(rhs.offset) * 0.04
-        return lCost < rCost
-      }
-      for (_, guess) in rankedGuesses {
-        ordered.append(Self.matchCase(of: word, to: guess))
-        if ordered.isFull { break }
-      }
     }
+
+    let result = predictionEngine.buildWordSuggestions(
+      for: word,
+      before: before,
+      preferredLanguage: detectedLang,
+      lexiconMatches: lexicon.values,
+      systemCompletionsPrimary: primaryCompletions,
+      systemCompletionsSecondary: secondaryCompletions,
+      systemGuesses: guessPool,
+      autoFix: autoFix,
+      tapFix: tapFix,
+      allowKeepEscape: canSilentAutoReplace
+    )
+
+    if fieldPolicy.allowDynamicHitTargets && layerMode == .letters {
+      var weights = keyGrid.expectedNextCharWeights
+      for (ch, score) in result.nextCharWeights {
+        weights[ch] = max(weights[ch] ?? 0, score)
+      }
+      keyGrid.expectedNextCharWeights = weights
+    } else {
+      keyGrid.expectedNextCharWeights = [:]
+    }
+
     currentSuggestionWord = word
-    currentKeepEscapeIndex = keepIndex
-    currentSuggestions = ordered.values
+    currentKeepEscapeIndex = result.keepEscapeIndex
+    currentSuggestions = result.suggestions
     updateTopBarLeftContent()
   }
 
@@ -4099,17 +4134,58 @@ final class KeyboardViewController: UIInputViewController {
     updateTopBarLeftContent()
   }
 
+  private func styledLanguageBadgeTitle(language: String, palette p: KeyboardPalette) -> NSAttributedString {
+    let attr = NSMutableAttributedString(
+      string: "Dovo ",
+      attributes: [
+        .font: UIFont.systemFont(ofSize: 12, weight: .medium),
+        .foregroundColor: p.textSecondary,
+      ]
+    )
+    attr.append(
+      NSAttributedString(
+        string: "· ",
+        attributes: [
+          .font: UIFont.systemFont(ofSize: 12, weight: .regular),
+          .foregroundColor: p.textMuted,
+        ]
+      )
+    )
+    attr.append(
+      NSAttributedString(
+        string: language == "nl" ? "NL" : "EN",
+        attributes: [
+          .font: UIFont.systemFont(ofSize: 12, weight: .semibold),
+          .foregroundColor: p.textPrimary,
+        ]
+      )
+    )
+    return attr
+  }
+
   private func updateTopBarLeftContent() {
     let p = palette
+    let hairline = 1.0 / max(UIScreen.main.scale, 1.0)
+    func hideSuggestionDividers() {
+      for div in suggestionDividers { div.isHidden = true }
+    }
+
     if dictationPhase != .idle {
       suggestionsStack.isHidden = true
+      hideSuggestionDividers()
       languageButton.isHidden = true
       quickPasteButton.isHidden = true
       pendingDictationButton.isHidden = true
       dictationHudStack.isHidden = false
+      updateToolbarButtonStyles(collapsePanels: true, showBackToSuggestions: false)
       switch dictationPhase {
       case .idle:
         break
+      case .armed:
+        dictationDotView.backgroundColor = p.accentBg
+        dictationDotView.transform = .identity
+        dictationStatusLabel.text = "Mic ready · tap to speak"
+        dictationStatusLabel.textColor = p.textPrimary
       case .preparing:
         dictationDotView.backgroundColor = p.accentBg
         dictationDotView.transform = .identity
@@ -4138,9 +4214,11 @@ final class KeyboardViewController: UIInputViewController {
 
     if pendingDictation != nil {
       suggestionsStack.isHidden = true
+      hideSuggestionDividers()
       languageButton.isHidden = true
       quickPasteButton.isHidden = true
       pendingDictationButton.isHidden = false
+      updateToolbarButtonStyles(collapsePanels: false, showBackToSuggestions: false)
       return
     }
     pendingDictationButton.isHidden = true
@@ -4149,69 +4227,112 @@ final class KeyboardViewController: UIInputViewController {
     // Prioritize OTP chip over word/next-word suggestions when focused on a one-time-code field.
     if config.quickPasteBar, !fieldPolicy.isSensitive, !isTypingInInlinePrompt, isOtpField, let otp = quickPasteOtpCode {
       suggestionsStack.isHidden = true
+      hideSuggestionDividers()
       languageButton.isHidden = true
       quickPasteButton.isHidden = false
+      quickPasteButton.setImage(
+        UIImage(systemName: "key.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)),
+        for: .normal
+      )
       quickPasteButton.setTitle("OTP · \(otp)", for: .normal)
       quickPasteButton.setTitleColor(p.accentBg, for: .normal)
-      quickPasteButton.backgroundColor = p.selectionBg
-      quickPasteButton.layer.borderWidth = 1
-      quickPasteButton.layer.borderColor = p.accentBg.cgColor
+      quickPasteButton.tintColor = p.accentBg
+      quickPasteButton.normalBg = p.selectionBg
+      quickPasteButton.pressedBg = p.accentBg.withAlphaComponent(0.28)
+      quickPasteButton.layer.borderWidth = hairline
+      quickPasteButton.layer.borderColor = p.accentBg.withAlphaComponent(0.42).cgColor
+      updateToolbarButtonStyles(collapsePanels: false, showBackToSuggestions: false)
       return
     }
-    quickPasteButton.layer.borderWidth = 0
-    quickPasteButton.layer.borderColor = UIColor.clear.cgColor
 
-    if config.showSuggestions && !isTypingInInlinePrompt && !currentSuggestions.isEmpty {
+    let canShowSuggestions = config.showSuggestions && !isTypingInInlinePrompt && !currentSuggestions.isEmpty
+    if !canShowSuggestions {
+      toolbarManuallyExpanded = false
+    }
+
+    if canShowSuggestions && activeOverlay == .none && !toolbarManuallyExpanded {
       languageButton.isHidden = true
       quickPasteButton.isHidden = true
       suggestionsStack.isHidden = false
+      updateToolbarButtonStyles(collapsePanels: true, showBackToSuggestions: false)
+      var autoFixIndices = Set<Int>()
       UIView.performWithoutAnimation {
         for (idx, btn) in suggestionButtons.enumerated() {
           if idx < currentSuggestions.count {
             let title = currentSuggestions[idx]
             let isKeepEscape = (currentKeepEscapeIndex == idx)
             let isAutoFix = (!isKeepEscape && currentAutoCorrectCandidate != nil && title.caseInsensitiveCompare(currentAutoCorrectCandidate!) == .orderedSame)
+            if isAutoFix { autoFixIndices.insert(idx) }
             btn.setTitle(title, for: .normal)
-            btn.backgroundColor = isAutoFix ? p.selectionBg : p.modifierBg
+            btn.titleLabel?.font = .systemFont(ofSize: 15, weight: isAutoFix ? .semibold : .regular)
+            btn.normalBg = isAutoFix ? p.selectionBg : .clear
+            btn.pressedBg = isAutoFix ? p.accentBg.withAlphaComponent(0.28) : p.modifierBg
             btn.setTitleColor(isAutoFix ? p.accentBg : (isKeepEscape ? p.textSecondary : p.textPrimary), for: .normal)
-            btn.layer.borderWidth = isAutoFix ? 1 : 0
-            btn.layer.borderColor = (isAutoFix ? p.accentBg : UIColor.clear).cgColor
+            btn.layer.borderWidth = isAutoFix ? hairline : 0
+            btn.layer.borderColor = (isAutoFix ? p.accentBg.withAlphaComponent(0.35) : UIColor.clear).cgColor
             btn.isHidden = false
           } else {
             btn.isHidden = true
           }
+        }
+        for (idx, div) in suggestionDividers.enumerated() {
+          let leftVisible = idx < currentSuggestions.count
+          let rightVisible = (idx + 1) < currentSuggestions.count
+          let adjacentToPill = autoFixIndices.contains(idx) || autoFixIndices.contains(idx + 1)
+          div.isHidden = !(leftVisible && rightVisible && !adjacentToPill)
+          div.backgroundColor = p.border.withAlphaComponent(isDarkAppearance ? 0.70 : 0.90)
         }
       }
       return
     }
 
     suggestionsStack.isHidden = true
+    hideSuggestionDividers()
+    let showBackToWords = canShowSuggestions && activeOverlay == .none && toolbarManuallyExpanded
+    updateToolbarButtonStyles(collapsePanels: false, showBackToSuggestions: showBackToWords)
 
-    // Surface one-tap OTP code or iOS clipboard quick-paste pill when not mid-word (never in password fields).
-    if config.quickPasteBar, !fieldPolicy.isSensitive, !isTypingInInlinePrompt, let otp = quickPasteOtpCode, (hasFreshPaste || isOtpField) {
+    // Surface one-tap OTP code or iOS clipboard quick-paste capsule when not mid-word (never in password fields).
+    if !showBackToWords, config.quickPasteBar, !fieldPolicy.isSensitive, !isTypingInInlinePrompt, let otp = quickPasteOtpCode, (hasFreshPaste || isOtpField) {
       languageButton.isHidden = true
       quickPasteButton.isHidden = false
+      quickPasteButton.setImage(
+        UIImage(systemName: "key.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .semibold)),
+        for: .normal
+      )
       quickPasteButton.setTitle("OTP · \(otp)", for: .normal)
       quickPasteButton.setTitleColor(p.accentBg, for: .normal)
-      quickPasteButton.backgroundColor = p.selectionBg
-      quickPasteButton.layer.borderWidth = 1
-      quickPasteButton.layer.borderColor = p.accentBg.cgColor
+      quickPasteButton.tintColor = p.accentBg
+      quickPasteButton.normalBg = p.selectionBg
+      quickPasteButton.pressedBg = p.accentBg.withAlphaComponent(0.28)
+      quickPasteButton.layer.borderWidth = hairline
+      quickPasteButton.layer.borderColor = p.accentBg.withAlphaComponent(0.42).cgColor
       return
     }
-    if config.quickPasteBar, !fieldPolicy.isSensitive, !isTypingInInlinePrompt, hasFreshPaste, let clip = quickPasteText, !clip.isEmpty {
+    if !showBackToWords, config.quickPasteBar, !fieldPolicy.isSensitive, !isTypingInInlinePrompt, hasFreshPaste, let clip = quickPasteText, !clip.isEmpty {
       languageButton.isHidden = true
       quickPasteButton.isHidden = false
-      let preview = String(clip.replacingOccurrences(of: "\n", with: " ").prefix(22))
-      let suffix = clip.count > 22 ? "…" : ""
-      quickPasteButton.setTitle("Paste · \(preview)\(suffix)", for: .normal)
+      let preview = String(clip.replacingOccurrences(of: "\n", with: " ").prefix(20))
+      let suffix = clip.count > 20 ? "…" : ""
+      quickPasteButton.setImage(
+        UIImage(systemName: "doc.on.clipboard", withConfiguration: UIImage.SymbolConfiguration(pointSize: 11, weight: .medium)),
+        for: .normal
+      )
+      quickPasteButton.setTitle(preview + suffix, for: .normal)
       quickPasteButton.setTitleColor(p.textPrimary, for: .normal)
-      quickPasteButton.backgroundColor = p.modifierBg
+      quickPasteButton.tintColor = p.textSecondary
+      quickPasteButton.normalBg = p.modifierBg.withAlphaComponent(isDarkAppearance ? 0.58 : 0.45)
+      quickPasteButton.pressedBg = p.modifierPressedBg
+      quickPasteButton.layer.borderWidth = hairline
+      quickPasteButton.layer.borderColor = p.border.withAlphaComponent(isDarkAppearance ? 0.65 : 0.80).cgColor
       return
     }
 
     quickPasteButton.isHidden = true
     languageButton.isHidden = isTypingInInlinePrompt
-    languageButton.setTitle(activeLanguage == "nl" ? "Dovo · NL" : "Dovo · EN", for: .normal)
+    UIView.performWithoutAnimation {
+      languageButton.setAttributedTitle(styledLanguageBadgeTitle(language: activeLanguage, palette: p), for: .normal)
+      languageButton.layoutIfNeeded()
+    }
     languageButton.accessibilityLabel = activeLanguage == "nl" ? "Switch to English" : "Switch to Dutch"
   }
 
@@ -4226,7 +4347,7 @@ final class KeyboardViewController: UIInputViewController {
       return
     }
     let before = proxy.documentContextBeforeInput ?? ""
-    if !word.isEmpty && Self.extractTrailingWord(from: before) != word {
+    if !word.isEmpty && KeyboardPredictionEngine.extractTrailingWord(from: before) != word {
       clearSuggestions()
       return
     }
@@ -4236,7 +4357,11 @@ final class KeyboardViewController: UIInputViewController {
     let updatedBefore: String
     if isKeepEscape && !word.isEmpty {
       rejectedAutoCorrections.insert(word.lowercased())
-      let sentenceStart = Self.isSentenceStartContext(String(before.dropLast(word.count)))
+      if !fieldPolicy.isSensitive && fieldPolicy.allowSuggestions {
+        predictionEngine.recordRejectedAutoCorrection(word)
+        persistPredictionsIfNeeded(force: true)
+      }
+      let sentenceStart = KeyboardPredictionEngine.isSentenceStartContext(String(before.dropLast(word.count)))
       cachedAutoCorrect = (word: word, language: activeLanguage, sentenceStart: sentenceStart, decision: .unchanged)
       proxy.insertText(" ")
       updatedBefore = before + " "
@@ -4244,17 +4369,20 @@ final class KeyboardViewController: UIInputViewController {
       let needsLeading = !before.isEmpty && before.last?.isWhitespace == false && before.last?.isNewline == false
       let payload = (needsLeading ? " " : "") + suggestion + " "
       proxy.insertText(payload)
+      recordCommittedWordIfAllowed(suggestion, beforeWordContext: before)
       updatedBefore = before + payload
     } else {
+      let prefixBeforeWord = String(before.dropLast(word.count))
       for _ in 0..<word.count { proxy.deleteBackward() }
       proxy.insertText(suggestion + " ")
-      updatedBefore = String(before.dropLast(word.count)) + suggestion + " "
+      recordCommittedWordIfAllowed(suggestion, beforeWordContext: prefixBeforeWord)
+      updatedBefore = prefixBeforeWord + suggestion + " "
     }
     triggerHaptic()
     if config.autoCapitalization {
       applyAutoCapitalizationIfNeeded(before: updatedBefore)
     }
-    let nextWords = Self.nextWordPredictions(for: updatedBefore, language: activeLanguage)
+    let nextWords = predictionEngine.predictNextWords(for: updatedBefore, preferredLanguage: activeLanguage)
     currentSuggestionWord = ""
     currentKeepEscapeIndex = nil
     cachedAutoCorrect = nil
@@ -4283,11 +4411,13 @@ final class KeyboardViewController: UIInputViewController {
     if dictationSessionId != nil && (activeOverlay == .quickThread || panel == .quickThread) { cancelDictation() }
     if activeOverlay == panel {
       activeOverlay = .none
+      toolbarManuallyExpanded = false
       quickAiCustomMode = false
       emojiSearchActive = false
       threadPickerMode = .none
     } else {
       activeOverlay = panel
+      toolbarManuallyExpanded = false
       quickAiCustomMode = false
       emojiSearchActive = false
       threadPickerMode = .none
@@ -4335,7 +4465,6 @@ final class KeyboardViewController: UIInputViewController {
         quickAiError = nil
       }
     }
-    updateToolbarButtonStyles()
     updateReturnKeyAppearance(force: true)
     rebuildOverlay()
     updateTopBarLeftContent()

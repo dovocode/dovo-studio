@@ -17,8 +17,6 @@ import {
   Bot,
   ChevronRight,
   Clock,
-  Folder,
-  Monitor,
   Pause,
   Plus,
   RefreshCw,
@@ -429,7 +427,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
             <div
               className={cn(
                 'shrink-0',
-                selected ? 'border-b border-border-hairline px-3 py-2.5' : 'px-4 pb-2 pt-5 sm:px-6',
+                selected ? 'border-b border-border-hairline px-3 py-2' : 'px-4 pb-2 pt-3 sm:px-6',
               )}
             >
               <div
@@ -448,10 +446,10 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                 />
                 <ToggleButton
                   variant="ghost"
-                  size={selected ? 'sm' : 'default'}
+                  size="sm"
                   aria-label={uiText('Needs attention')}
                   className={cn(
-                    'studio-list-quick-filter shrink-0 gap-1.5 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs font-medium text-ink-secondary hover:bg-control-bg-hover hover:text-ink-primary focus-visible:outline-2 focus-visible:outline-primary aria-pressed:border-status-warning/45 aria-pressed:bg-status-warning/15 aria-pressed:text-status-warning',
+                    'studio-list-quick-filter h-8 shrink-0 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-ink-secondary hover:bg-control-bg-hover hover:text-ink-primary focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-status-warning/15 aria-pressed:text-status-warning',
                     selected && 'w-full justify-start',
                   )}
                   pressed={attentionOnly}
@@ -460,15 +458,15 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                   <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                   <span>{uiText('Needs attention')}</span>
                   {attentionCount > 0 && (
-                    <span className="ml-0.5 rounded-full bg-status-warning/20 px-1.5 py-px text-[11px] font-medium tabular-nums text-status-warning">
+                    <span className="tabular-nums text-[11px] font-medium text-status-warning">
                       {attentionCount}
                     </span>
                   )}
                 </ToggleButton>
               </div>
               {!selected && (
-                <div className="mx-auto mt-3 flex w-full max-w-4xl items-center justify-between gap-2">
-                  <p role="status" className="text-xs text-ink-secondary">
+                <div className="mx-auto mt-2 flex w-full max-w-4xl items-center justify-between gap-2">
+                  <p role="status" className="text-[11px] text-ink-tertiary">
                     {loading && !rows.length ? (
                       uiText('Loading automations…')
                     ) : (
@@ -546,7 +544,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                     className={cn(
                       selected
                         ? 'space-y-0.5'
-                        : 'overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 divide-y divide-border-hairline',
+                        : 'divide-y divide-border-hairline border-y border-border-hairline',
                     )}
                   >
                     {visible.map((row) => {
@@ -600,33 +598,31 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                               'min-w-0 flex-1 text-left outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-focus disabled:opacity-60',
                               selected
                                 ? 'studio-collection-row'
-                                : 'flex items-center gap-3.5 px-4 py-3.5',
+                                : 'flex items-center gap-3 px-2.5 py-2.5',
                             )}
                           >
                             {!selected && (
-                              <span
+                              <RowIcon
                                 aria-hidden="true"
                                 className={cn(
-                                  'flex size-9 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
+                                  'size-4 shrink-0',
                                   isWarning
-                                    ? 'border-status-warning/30 bg-status-warning/10 text-status-warning'
+                                    ? 'text-status-warning'
                                     : isFailed
-                                      ? 'border-destructive/30 bg-destructive/10 text-destructive'
+                                      ? 'text-destructive'
                                       : isRunning
-                                        ? 'border-ink-accent/30 bg-surface-selection text-ink-accent'
+                                        ? 'text-ink-accent'
                                         : paused
-                                          ? 'border-border-hairline bg-control-bg/50 text-ink-tertiary'
-                                          : 'border-border-hairline bg-surface-l2/80 text-ink-secondary',
+                                          ? 'text-ink-tertiary'
+                                          : 'text-ink-secondary',
                                 )}
-                              >
-                                <RowIcon className="size-4" />
-                              </span>
+                              />
                             )}
                             <span className="studio-collection-body min-w-0 flex-1">
                               <span
                                 className={cn(
                                   'studio-collection-title truncate',
-                                  !selected && 'text-[0.875rem] font-medium leading-snug',
+                                  !selected && 'text-[0.8125rem] font-medium leading-snug',
                                 )}
                               >
                                 {row.flow.name}
@@ -664,39 +660,40 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                                       : uiText('Not run yet')}
                                 </span>
                                 {paused && (
-                                  <span className="rounded-full border border-border-hairline bg-control-bg/60 px-2 py-px text-[11px] font-normal text-ink-secondary">
-                                    {uiText('Triggers paused')}
+                                  <span className="text-[11px] font-normal text-ink-tertiary">
+                                    · {uiText('Triggers paused')}
                                   </span>
                                 )}
                                 {!row.runtime.connected && (
-                                  <span className="rounded-full border border-border-hairline bg-control-bg/60 px-2 py-px text-[11px] font-normal text-ink-secondary">
-                                    {uiText(row.runtime.error ? 'Offline' : 'Connecting…')} ·{' '}
+                                  <span className="text-[11px] font-normal text-ink-tertiary">
+                                    · {uiText(row.runtime.error ? 'Offline' : 'Connecting…')} ·{' '}
                                     {uiText('Last saved state')}
                                   </span>
                                 )}
                               </span>
-                              <span className="studio-collection-context mt-1">
+                              <span className="studio-collection-context mt-0.5 gap-x-1.5">
                                 {row.botJob && (
-                                  <span className="inline-flex min-w-0 items-center gap-1 rounded-[var(--radius-xs)] border border-border-hairline bg-control-bg/50 px-1.5 py-px text-[11px] text-ink-secondary">
-                                    <Bot className="size-3 shrink-0" aria-hidden="true" />
-                                    <span className="truncate">{row.botJob}</span>
-                                  </span>
+                                  <>
+                                    <span className="truncate text-ink-secondary">
+                                      {row.botJob}
+                                    </span>
+                                    <span aria-hidden="true">·</span>
+                                  </>
                                 )}
-                                <span className="inline-flex min-w-0 items-center gap-1.5">
-                                  <Monitor className="size-3 shrink-0" aria-hidden="true" />
-                                  <span className="truncate">{row.runtimeName}</span>
-                                </span>
+                                <span className="truncate">{row.runtimeName}</span>
                                 {row.projects.length > 0 && (
-                                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                                    <Folder className="size-3 shrink-0" aria-hidden="true" />
+                                  <>
+                                    <span aria-hidden="true">·</span>
                                     <span className="truncate">{row.projects.join(', ')}</span>
-                                  </span>
+                                  </>
                                 )}
                                 {!selected && scheduleText && (
-                                  <span className="inline-flex min-w-0 items-center gap-1 font-mono text-[11px] text-ink-tertiary">
-                                    <Clock className="size-3 shrink-0" aria-hidden="true" />
-                                    <span className="truncate">{scheduleText}</span>
-                                  </span>
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="truncate font-mono text-[11px] text-ink-tertiary">
+                                      {scheduleText}
+                                    </span>
+                                  </>
                                 )}
                               </span>
                             </span>

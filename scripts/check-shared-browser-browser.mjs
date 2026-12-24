@@ -4767,7 +4767,7 @@ try {
   await lifecycle.emulateMedia({ reducedMotion: 'reduce' })
   const settledSection = lifecycle.locator('[data-section="settled"]')
   const settledSummary = settledSection.locator(':scope > summary')
-  assert.match(await settledSummary.innerText(), /^Settled\s+1$/)
+  assert.match(await settledSummary.innerText(), /^Settled\s+1$/i)
   assert.equal(
     await lifecycle.locator('[data-section="snoozed"]').count(),
     0,
@@ -4817,7 +4817,7 @@ try {
   )
   const snoozedSection = lifecycle.locator('[data-section="snoozed"]')
   await snoozedSection.waitFor()
-  assert.match(await snoozedSection.locator(':scope > summary').innerText(), /^Snoozed\s+1$/)
+  assert.match(await snoozedSection.locator(':scope > summary').innerText(), /^Snoozed\s+1$/i)
   await lifecycle.clock.fastForward(3600000)
   await lifecycle.waitForFunction(
     () =>

@@ -228,3 +228,20 @@ it('defaults thread replies and artifacts to MDX and indexes mdx-ui in dovo_help
     expect({ snippet, count: blocks.length }).toEqual({ snippet, count: 1 })
   }
 })
+
+it('prefers dovo_task ask_question over built-in ask_question when preferDovoQuestionTool is enabled', () => {
+  const standard = modelToolInstructions(disabled).join('\n')
+  expect(standard).toContain('Use native question tools for simple questions')
+  expect(standard).toContain(
+    'Questions/progress: prefer native question/checklist tools; otherwise use dovo_task ask_question/todos.',
+  )
+
+  const antigravity = modelToolInstructions({
+    ...disabled,
+    preferDovoQuestionTool: true,
+  }).join('\n')
+  expect(antigravity).toContain('Use dovo_task ask_question for simple questions')
+  expect(antigravity).toContain('ALWAYS use dovo_task ask_question for user questions')
+  expect(antigravity).toContain('do not use the built-in ask_question tool')
+  expect(antigravity).not.toContain('prefer native question/checklist tools')
+})

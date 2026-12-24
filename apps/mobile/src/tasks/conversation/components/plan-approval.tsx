@@ -25,7 +25,7 @@ import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 
 /** Interactive plan approval: tap a step to strike it, long-press to add a note, then implement. */
-export function PlanApproval({ task }: { task: Task }) {
+export function PlanApproval({ task, embedded = false }: { task: Task; embedded?: boolean }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
   const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectPlanApprovalRuntime)
@@ -45,16 +45,20 @@ export function PlanApproval({ task }: { task: Task }) {
 
   return (
     <View
-      style={{
-        marginHorizontal: 16,
-        marginBottom: 6,
-        padding: 10,
-        borderRadius: 12,
-        backgroundColor: colors.surface,
-        borderWidth: 0.5,
-        borderColor: colors.border,
-        gap: 8,
-      }}
+      style={
+        embedded
+          ? { gap: 8 }
+          : {
+              marginHorizontal: 16,
+              marginBottom: 6,
+              padding: 10,
+              borderRadius: 12,
+              backgroundColor: colors.surface,
+              borderWidth: 0.5,
+              borderColor: colors.border,
+              gap: 8,
+            }
+      }
     >
       {steps.length > 0 && (
         <View style={{ gap: 6 }}>

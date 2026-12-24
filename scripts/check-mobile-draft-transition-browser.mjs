@@ -47,7 +47,7 @@ const mocks = {
   'expo-crypto': `let id=0;export const randomUUID=()=> 'thread-'+(++id);`,
   '../../ui/content/open-link':
     'export const openAppLink=async()=>{};export const useOpenAppLink=()=>openAppLink;',
-  '../../ui/controls/icon': 'export const Icon=()=>null;',
+  '../../ui/controls/icon': 'export const Icon=({name})=><span data-icon={name}/>;',
   '../controls/icon': 'export const Icon=()=>null;',
   '../ui/controls/icon':
     'export const Icon=({name})=><span aria-label={name==="bot"?"Bot avatar":name}>{name}</span>;',
@@ -1272,6 +1272,60 @@ try {
   )
   console.log(
     'Mobile Bot route: real thread history, paused identity and composer drafts use the owning runtime without creating work.',
+  )
+  // Forked thread: title omits downward chevron and moves Forked from into the header overflow menu.
+  await page.evaluate(() => {
+    window.navigation = []
+    window.publish('b', {
+      id: 'forked-thread',
+      title: 'Forked exploration',
+      repositoryId: 'r1',
+      agentId: '',
+      status: 'review',
+      createdAt: '',
+      messages: [{ id: 'f1', role: 'user', text: 'Continue from fork' }],
+      files: [],
+      draft: '',
+      example: false,
+      forkedFrom: { taskId: 'source-thread', title: 'Original plan', messageId: 'm1' },
+    })
+    window.openRoute({ pathname: '/thread', params: { runtimeId: 'b', taskId: 'forked-thread' } })
+  })
+  await page.locator('header').getByText('Forked exploration', { exact: true }).waitFor()
+  assert.equal(await page.locator('header [data-icon="down"]').count(), 0)
+  assert.equal(
+    await page.getByRole('button', { name: 'Forked from Original plan', exact: true }).count(),
+    0,
+  )
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const action = window.headerActions?.find((item) => item.label.startsWith('Forked from '))
+      return action
+        ? { label: action.label, group: action.group, icon: action.icon, overflow: action.overflow }
+        : null
+    }),
+    {
+      label: 'Forked from Original plan',
+      group: 'Thread',
+      icon: 'changes',
+      overflow: true,
+    },
+  )
+  await page.locator('header').getByRole('button', { name: 'Thread tools', exact: true }).click()
+  await page
+    .locator('header')
+    .getByRole('button', { name: 'Forked from Original plan', exact: true })
+    .click()
+  assert.ok(
+    await page.evaluate(() =>
+      window.navigation.some(
+        (entry) =>
+          entry.kind === 'push' &&
+          (typeof entry.href === 'string'
+            ? entry.href.includes('source-thread')
+            : entry.href?.params?.taskId === 'source-thread'),
+      ),
+    ),
   )
   await page.evaluate(async () => {
     await Promise.all(Object.values(window.caches).map((cache) => cache.close()))

@@ -20,6 +20,7 @@ internal object DovoKeyboardStore {
   const val FILE_PENDING_DICTATION = "pending-dictation.json"
   const val FILE_RECENT_EMOJIS = "recent-emojis.json"
   const val FILE_EMOJI_SKIN_TONES = "emoji-skin-tones.json"
+  const val FILE_USER_PREDICTIONS = "user-predictions.json"
 
   private const val MAX_CLIPBOARD_ITEMS = 50
   private const val MAX_CLIPBOARD_CHARS = 8000
@@ -33,6 +34,7 @@ internal object DovoKeyboardStore {
     FILE_PENDING_DICTATION,
     FILE_RECENT_EMOJIS,
     FILE_EMOJI_SKIN_TONES,
+    FILE_USER_PREDICTIONS,
   )
 
   // Store tokens and clipboard history in noBackupFilesDir so Android Auto Backup never uploads them.
@@ -627,5 +629,89 @@ internal object DovoKeyboardStore {
     for (item in next) array.put(item)
     writeText(context, FILE_RECENT_EMOJIS, array.toString())
     return next
+  }
+
+  fun loadUserPredictions(context: Context): DovoPredictionEngine.UserPredictionData {
+    val raw = readText(context, FILE_USER_PREDICTIONS) ?: return DovoPredictionEngine.UserPredictionData.EMPTY
+    if (raw.isBlank()) return DovoPredictionEngine.UserPredictionData.EMPTY
+    return runCatching {
+      val obj = JSONObject(raw)
+      val unigrams = linkedMapOf<String, DovoPredictionEngine.WordEntry>()
+      obj.optJSONObject("unigrams")?.let { uniObj ->
+        val keys = uniObj.keys()
+        while (keys.hasNext()) {
+          val k = keys.next()
+          val entry = uniObj.optJSONObject(k) ?: continue
+          val count = entry.optInt("count", 0)
+          val display = entry.optString("display", k)
+          if (k.isNotEmpty() && count > 0) {
+            unigrams[k] = DovoPredictionEngine.WordEntry(count, display.ifEmpty { k })
+          }
+        }
+      }
+      val bigrams = linkedMapOf<String, MutableMap<String, Int>>()
+      obj.optJSONObject("bigrams")?.let { biObj ->
+        val keys = biObj.keys()
+        while (keys.hasNext()) {
+          val src = keys.next()
+          val targetsObj = biObj.optJSONObject(src) ?: continue
+          val targets = linkedMapOf<String, Int>()
+          val tKeys = targetsObj.keys()
+          while (tKeys.hasNext()) {
+            val t = tKeys.next()
+            val c = targetsObj.optInt(t, 0)
+            if (t.isNotEmpty() && c > 0) targets[t] = c
+          }
+          if (targets.isNotEmpty()) bigrams[src] = targets
+        }
+      }
+      val starters = linkedMapOf<String, Int>()
+      obj.optJSONObject("sentenceStarters")?.let { stObj ->
+        val keys = stObj.keys()
+        while (keys.hasNext()) {
+          val s = keys.next()
+          val c = stObj.optInt(s, 0)
+          if (s.isNotEmpty() && c > 0) starters[s] = c
+        }
+      }
+      val rejected = mutableListOf<String>()
+      obj.optJSONArray("rejectedAutoCorrections")?.let { arr ->
+        for (i in 0 until arr.length()) {
+          val item = arr.optString(i).trim()
+          if (item.isNotEmpty()) rejected.add(item)
+        }
+      }
+      DovoPredictionEngine.UserPredictionData(
+        version = obj.optInt("version", 1),
+        unigrams = unigrams,
+        bigrams = bigrams,
+        sentenceStarters = starters,
+        rejectedAutoCorrections = rejected,
+      )
+    }.getOrElse { DovoPredictionEngine.UserPredictionData.EMPTY }
+  }
+
+  fun saveUserPredictions(context: Context, data: DovoPredictionEngine.UserPredictionData) {
+    val uniObj = JSONObject()
+    for ((k, entry) in data.unigrams) {
+      uniObj.put(k, JSONObject().put("count", entry.count).put("display", entry.display))
+    }
+    val biObj = JSONObject()
+    for ((src, targets) in data.bigrams) {
+      val tObj = JSONObject()
+      for ((t, c) in targets) tObj.put(t, c)
+      biObj.put(src, tObj)
+    }
+    val stObj = JSONObject()
+    for ((s, c) in data.sentenceStarters) stObj.put(s, c)
+    val rejArr = JSONArray()
+    for (r in data.rejectedAutoCorrections) rejArr.put(r)
+    val root = JSONObject()
+      .put("version", data.version)
+      .put("unigrams", uniObj)
+      .put("bigrams", biObj)
+      .put("sentenceStarters", stObj)
+      .put("rejectedAutoCorrections", rejArr)
+    writeText(context, FILE_USER_PREDICTIONS, root.toString())
   }
 }

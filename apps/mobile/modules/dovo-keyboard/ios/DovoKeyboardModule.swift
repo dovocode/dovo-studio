@@ -43,6 +43,7 @@ public class DovoKeyboardModule: Module {
     "pending-live-action.json",
     "recent-emojis.json",
     "emoji-skin-tones.json",
+    "user-predictions.json",
   ]
 
   private static func decodeBase64Flexible(_ value: String) -> Data? {

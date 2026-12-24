@@ -13,7 +13,7 @@ import { selectRequestConnection } from './workspace-selection'
 import { Button } from '@dovo/studio-ui'
 
 /** Interactive plan approval: strike steps to skip, attach inline notes, and send a compact delta. */
-export function PlanApproval({ task }: { task: Task }) {
+export function PlanApproval({ task, embedded = false }: { task: Task; embedded?: boolean }) {
   const { request, connected } = useWorkspaceSelector(selectRequestConnection, sameWorkspaceFields)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -58,8 +58,17 @@ export function PlanApproval({ task }: { task: Task }) {
   }
 
   return (
-    <section aria-label="Plan ready" className="mx-auto w-full max-w-[var(--chat-max)] px-5 pb-2">
-      <div className="flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+    <section
+      aria-label="Plan ready"
+      className={embedded ? 'w-full' : 'mx-auto w-full max-w-[var(--chat-max)] px-5 pb-2'}
+    >
+      <div
+        className={
+          embedded
+            ? 'flex flex-col gap-2 text-xs'
+            : 'flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs'
+        }
+      >
         {steps.length > 0 && (
           <ol className="space-y-1">
             {steps.map((step) => {

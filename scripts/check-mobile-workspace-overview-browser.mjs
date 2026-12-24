@@ -21,7 +21,7 @@ export const StyleSheet={create:s=>s,flatten:s=>s};
 export const Linking={openURL:async()=>{}};
 export const AccessibilityInfo={announceForAccessibility:message=>{window.clipboardAnnouncement=message}};
 export const Icon=({name,size,color})=><i data-icon={name} style={window.previewModes?{width:size,height:size,flexShrink:0,background:color,borderRadius:4}:undefined}/>;
-export const ScreenHeader=({title,buttons})=><header><h1>{title}</h1>{buttons.map(button=><button key={button.label} onClick={button.onPress}>{button.label}</button>)}</header>;
+export const ScreenHeader=({title,titleContent,buttons})=><header><h1>{title}</h1>{titleContent}{buttons.map(button=><button key={button.label} onClick={button.onPress}>{button.label}</button>)}</header>;
 export const SearchField=({label,value,onChangeText})=><input aria-label={label} value={value} onChange={event=>onChangeText(event.target.value)}/>;
 export const Choice=({label,value,items,onChange})=><select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;

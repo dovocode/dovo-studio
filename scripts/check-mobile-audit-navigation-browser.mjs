@@ -88,7 +88,7 @@ window.renderReview=()=>flushSync(()=>root.render(<Review/>));
     {
       path: '../controls/icon',
       importer: mobile + 'src/ui/layout/',
-      contents: `export const Icon=()=>null;`,
+      contents: `export const Icon=({name})=><span data-icon={name}/>;`,
     },
     {
       path: './icon',
@@ -292,9 +292,11 @@ try {
   await page.getByRole('button', { name: 'Compact agent context', exact: true }).click()
   assert.equal(await page.evaluate(() => window.events.at(-1)), 'compact')
   await page.evaluate(() => window.renderHeader({ threadContext: 'Claude Code · Work Mac' }))
+  const threadActions = page.getByRole('button', { name: 'Thread actions', exact: true })
+  assert.equal(await threadActions.locator('[data-icon="down"]').count(), 0)
   const threadContext = page.getByText('Claude Code · Work Mac', { exact: true })
   assert.equal(await threadContext.count(), 0)
-  await page.getByRole('button', { name: 'Thread actions', exact: true }).click()
+  await threadActions.click()
   await threadContext.waitFor()
   await page.getByRole('button', { name: 'Devices', exact: true }).click()
   await threadContext.waitFor({ state: 'detached' })

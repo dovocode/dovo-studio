@@ -654,6 +654,26 @@ final class KeyboardSharedStore {
     return map
   }
 
+  // MARK: - On-Device Personal Prediction Model
+
+  func loadUserPredictions() -> KeyboardUserPredictionData {
+    guard let url = fileURL("user-predictions.json"),
+      let data = try? Data(contentsOf: url),
+      !data.isEmpty,
+      let model = try? decoder.decode(KeyboardUserPredictionData.self, from: data)
+    else {
+      return .empty
+    }
+    return model
+  }
+
+  func saveUserPredictions(_ model: KeyboardUserPredictionData) {
+    guard let url = fileURL("user-predictions.json"),
+      let data = try? encoder.encode(model)
+    else { return }
+    try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+  }
+
   private static var cachedEmojiCatalog: [BundledEmojiCategory]?
 
   func loadBundledEmojiCatalog() -> [BundledEmojiCategory] {

@@ -3,8 +3,17 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { contentColumn } from '../ui/layout/content-column'
 import { EmptyState } from '../ui/content/empty-state'
 import { useNavigation } from '../shell/navigation'
-import { projectOrganizationSections, runtimeComputerName } from '@dovo/protocol'
+import {
+  projectDisplayName,
+  projectIcon,
+  projectIconColor,
+  projectIconInitials,
+  projectOrganizationSections,
+  runtimeComputerName,
+} from '@dovo/protocol'
 import { Fragment, useEffect } from 'react'
+import { Image, Pressable, ScrollView, View } from 'react-native'
+import { Icon } from '../ui/controls/icon'
 import { mobileWorkflow, nativeEffect } from '../runtime/state/native-effect'
 import { Effect } from 'effect'
 import { useApplicationState } from '../runtime/state/application-state'
@@ -17,7 +26,6 @@ import { DirectoryPicker } from '../scm/connections/directory-picker'
 import { GithubRepositoryPicker } from '../scm/connections/github-repository-picker'
 import { CreateGithub } from '../scm/connections/create-github'
 import { suggestedProjectName } from '../scm/connections/project-name'
-import { Pressable, ScrollView, View } from 'react-native'
 import { Text } from '../ui/content/text'
 import {
   addRepositorySchema,
@@ -60,7 +68,8 @@ const sameProjectsOverviews = (a: readonly RuntimeOverview[], b: readonly Runtim
 export default function RepositoriesScreen() {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
 
   const overviews = useSelectedRuntime(
     runtimeProvider,
@@ -70,6 +79,9 @@ export default function RepositoriesScreen() {
   const { navigate } = useNavigation()
   const [adding, setAdding] = useApplicationState(false)
   const [organizationRuntime, setOrganizationRuntime] = useApplicationState<string | null>(null)
+  const [expandedProjects, setExpandedProjects] = useApplicationState<Record<string, boolean>>({})
+  const toggleProject = (key: string) =>
+    setExpandedProjects((current) => ({ ...current, [key]: !current[key] }))
   return (
     <View style={styles.screen}>
       <ScreenHeader
@@ -119,15 +131,16 @@ export default function RepositoriesScreen() {
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 8,
-                paddingTop: 4,
+                paddingTop: 6,
+                paddingBottom: 2,
               }}
             >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
                 <View
                   style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: 4,
+                    width: 5,
+                    height: 5,
+                    borderRadius: 2.5,
                     backgroundColor: entry.connected ? colors?.success : colors?.muted,
                   }}
                 />
@@ -136,10 +149,10 @@ export default function RepositoriesScreen() {
                   style={[
                     styles.muted,
                     {
-                      fontSize: 12,
-                      fontWeight: '600',
+                      fontSize: 11.5,
+                      fontWeight: '500',
                       textTransform: 'uppercase',
-                      letterSpacing: 0.4,
+                      letterSpacing: 0.5,
                     },
                   ]}
                 >
@@ -192,18 +205,121 @@ export default function RepositoriesScreen() {
               ({ name, projects }) => (
                 <Fragment key={name ?? ''}>
                   {name && (
-                    <Text accessibilityRole="header" style={styles.text}>
+                    <Text
+                      accessibilityRole="header"
+                      style={[
+                        styles.muted,
+                        {
+                          fontSize: 11.5,
+                          fontWeight: '500',
+                          textTransform: 'uppercase',
+                          letterSpacing: 0.5,
+                          paddingTop: 6,
+                        },
+                      ]}
+                    >
                       {name}
                     </Text>
                   )}
-                  {projects.map((repository) => (
-                    <View key={repository.id} style={{ gap: 8 }}>
-                      <RepositoryCheckouts repository={repository} />
-                      {repository.kind !== 'scratch' && (
-                        <DeleteProjectAction repository={repository} />
-                      )}
-                    </View>
-                  ))}
+                  <View
+                    style={{
+                      borderTopWidth: hairline,
+                      borderTopColor: colors.border,
+                    }}
+                  >
+                    {projects.map((repository) => {
+                      const projectKey = `${entry.profile.id}:${repository.id}`
+                      const expanded = Boolean(expandedProjects[projectKey])
+                      const iconUri = projectIcon(repository)
+                      const subtitle = [repository.branch, repository.path]
+                        .filter(Boolean)
+                        .join(' · ')
+                      return (
+                        <View
+                          key={repository.id}
+                          style={{
+                            borderBottomWidth: hairline,
+                            borderBottomColor: colors.border,
+                          }}
+                        >
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityState={{ expanded }}
+                            onPress={() => toggleProject(projectKey)}
+                            style={({ pressed }) => ({
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 10,
+                              minHeight: 48,
+                              paddingVertical: 9,
+                              opacity: pressed ? 0.65 : 1,
+                            })}
+                          >
+                            <View
+                              style={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: 7,
+                                overflow: 'hidden',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                backgroundColor:
+                                  repository.kind === 'scratch'
+                                    ? colors.elevated
+                                    : projectIconColor(repository),
+                                flexShrink: 0,
+                              }}
+                            >
+                              {iconUri ? (
+                                <Image
+                                  source={{ uri: iconUri }}
+                                  style={{ width: '100%', height: '100%' }}
+                                />
+                              ) : repository.kind === 'scratch' ? (
+                                <Icon name="chat" size={14} color={colors.muted} />
+                              ) : (
+                                <Text
+                                  style={{
+                                    color: colors.onSaturated,
+                                    fontSize: 10.5,
+                                    fontWeight: '700',
+                                  }}
+                                >
+                                  {projectIconInitials(repository)}
+                                </Text>
+                              )}
+                            </View>
+                            <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+                              <Text
+                                numberOfLines={1}
+                                style={[styles.text, { fontSize: 15, fontWeight: '500' }]}
+                              >
+                                {projectDisplayName(repository)}
+                              </Text>
+                              {!!subtitle && (
+                                <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
+                                  {subtitle}
+                                </Text>
+                              )}
+                            </View>
+                            <Icon
+                              name={expanded ? 'down' : 'next'}
+                              size={12}
+                              color={colors.muted}
+                            />
+                          </Pressable>
+                          {expanded && (
+                            <View style={{ gap: 8, paddingBottom: 12 }}>
+                              <RepositoryCheckouts repository={repository} />
+                              {repository.kind !== 'scratch' && (
+                                <DeleteProjectAction repository={repository} />
+                              )}
+                            </View>
+                          )}
+                        </View>
+                      )
+                    })}
+                  </View>
                 </Fragment>
               ),
             )}

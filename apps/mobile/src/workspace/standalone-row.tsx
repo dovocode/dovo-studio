@@ -41,7 +41,7 @@ export function StandaloneRow({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
   const { threadDensity } = useMobilePreferences()
   const layout = useWorkspaceRowLayout(item.kind === 'browser' ? 'website' : 'terminal')
   const actions = useStandaloneActions(item)
@@ -176,27 +176,19 @@ export function StandaloneRow({
           }
       : undefined
   const groupedCard = !tile && !borderless && !!cardPosition
-  const isCardFirst = !cardPosition || cardPosition === 'single' || cardPosition === 'first'
   const isCardLast = !cardPosition || cardPosition === 'single' || cardPosition === 'last'
-  const cardTopRadius = borderless ? 12 : groupedCard ? (isCardFirst ? 16 : 0) : 14
-  const cardBottomRadius = borderless ? 12 : groupedCard ? (isCardLast ? 16 : 0) : 14
+  const hairline = highContrast ? 1 : 0.5
   const showStatus =
     item.kind === 'terminal' || item.offline || settled || item.section === 'snoozed'
   const content = (
     <View
       style={{
-        marginTop: tile ? 0 : groupedCard ? 0 : dense || minimal ? 1 : 2,
-        marginBottom: tile ? 0 : groupedCard ? (isCardLast ? 10 : 0) : dense || minimal ? 1 : 2,
-        borderTopLeftRadius: tile ? 12 : cardTopRadius,
-        borderTopRightRadius: tile ? 12 : cardTopRadius,
-        borderBottomLeftRadius: tile ? 12 : cardBottomRadius,
-        borderBottomRightRadius: tile ? 12 : cardBottomRadius,
-        borderLeftWidth: tile || borderless ? 0 : 1,
-        borderRightWidth: tile || borderless ? 0 : 1,
-        borderTopWidth: tile || borderless ? 0 : isCardFirst ? 1 : 0,
-        borderBottomWidth: tile || borderless ? 0 : 1,
-        borderColor: item.section === 'needs-input' ? colors.warning : colors.border,
-        backgroundColor: tile ? colors.elevated : borderless ? 'transparent' : colors.surface,
+        marginTop: tile ? 0 : groupedCard ? 0 : 1,
+        marginBottom: tile ? 0 : groupedCard ? (isCardLast ? 4 : 0) : 1,
+        borderRadius: tile ? 10 : 0,
+        borderBottomWidth: tile || borderless || (groupedCard && isCardLast) ? 0 : hairline,
+        borderColor: colors.border,
+        backgroundColor: tile ? colors.elevated : 'transparent',
         overflow: 'hidden',
       }}
     >
@@ -215,13 +207,13 @@ export function StandaloneRow({
           nativeEvent.actionName === 'longpress' ? onActions() : onOpen()
         }
         style={({ pressed }) => ({
-          paddingVertical: tile ? 12 : minimal ? 7 : comfortable ? 11 : 8,
-          paddingLeft: tile ? 12 : comfortable ? 13 : 12,
-          paddingRight: 12,
-          gap: tile ? 4 : minimal ? 9 : comfortable ? 11 : 10,
-          minHeight: tile ? 44 : minimal ? 44 : comfortable ? 62 : 52,
+          paddingVertical: tile ? 10 : minimal ? 7 : comfortable ? 9 : 7,
+          paddingLeft: tile ? 10 : 10,
+          paddingRight: 10,
+          gap: tile ? 4 : minimal ? 9 : 10,
+          minHeight: tile ? 44 : minimal ? 44 : comfortable ? 54 : 48,
           opacity: pressed ? 0.55 : 1,
-          width: tile ? 88 : undefined,
+          width: tile ? 84 : undefined,
           alignItems: tile || layout ? 'center' : comfortable ? 'flex-start' : 'center',
           flexDirection: tile ? 'column' : 'row',
         })}
@@ -286,9 +278,9 @@ export function StandaloneRow({
                   numberOfLines={comfortable ? 2 : 1}
                   style={{
                     color: colors.text,
-                    fontSize: dense ? 16.5 : 17.5,
-                    lineHeight: dense ? 22 : 23,
-                    letterSpacing: comfortable ? -0.2 : 0,
+                    fontSize: dense ? 15.5 : 16,
+                    lineHeight: dense ? 21 : 22,
+                    letterSpacing: comfortable ? -0.15 : 0,
                     fontWeight: '500',
                     flex: 1,
                   }}
@@ -296,30 +288,17 @@ export function StandaloneRow({
                   {item.title}
                 </Text>
                 {showStatus && (
-                  <View
-                    style={
-                      comfortable
-                        ? {
-                            paddingHorizontal: 7,
-                            paddingVertical: 1.5,
-                            borderRadius: 999,
-                            backgroundColor: colors.elevated,
-                            maxWidth: '45%',
-                          }
-                        : { maxWidth: '45%' }
-                    }
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      color: statusColor,
+                      fontSize: 12.5,
+                      fontWeight: '500',
+                      maxWidth: '45%',
+                    }}
                   >
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        color: statusColor,
-                        fontSize: 13,
-                        fontWeight: comfortable ? '600' : '400',
-                      }}
-                    >
-                      {status}
-                    </Text>
-                  </View>
+                    {status}
+                  </Text>
                 )}
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>

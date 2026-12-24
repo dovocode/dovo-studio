@@ -1,287 +1,621 @@
-import { NativeGoal } from './native-goal'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { ActivityIndicator, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
+import { useLocalSearchParams } from 'expo-router'
+import {
+  buildComposerPillModel,
+  formatComposerPillElapsed,
+  resolveComposerPillOpen,
+  type ComposerPillEntry,
+  type ComposerPillKind,
+  type ComposerPillToggle,
+} from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Pressable, View } from 'react-native'
-import { nativeTodoSummary, responses, type Task } from '@dovo/protocol'
+import {
+  latestPlanMarkdown,
+  nativeTodoSummary,
+  parsePlanSteps,
+  planAwaitingApproval,
+  providerStartupLabel,
+  responses,
+  taskInputVisible,
+  taskRemoteHumanInputs,
+  type Task,
+} from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
-import { Icon } from '../../ui/controls/icon'
+import { useForegroundInterval } from '../../runtime/state/app-active'
 import { Text } from '../../ui/content/text'
-import { Surface } from '../../ui/layout/surface'
+import { Icon } from '../../ui/controls/icon'
 import { useTheme } from '../../ui/theme'
-import { useTaskConversation } from '../conversation/state/provider'
 import { NativeTodos } from '../conversation/components/native-todos'
+import { PlanApproval } from '../conversation/components/plan-approval'
+import { useTaskConversation } from '../conversation/state/provider'
+import { TaskApprovals } from '../detail/approvals'
+import { InlineThreadInputContext } from '../detail/inline-thread-input'
+import { TaskQuestions } from '../detail/task-questions'
+import { TaskSecureInputs } from '../detail/task-secure-inputs'
 import { MessageQueue } from './message-queue'
+import { NativeGoal } from './native-goal'
 import { pendingQueue } from './pending-send'
 
-const selectQueuedActivityRuntime = (runtime: Runtime) => ({
-  call: runtime.call,
-  connected: runtime.connected,
-})
-
-function QueuedActivity({ task, attached = false }: { task: Task; attached?: boolean }) {
-  const uiText = useInterfaceText()
-
+function MobilePillElapsed({ startedAtMs }: { startedAtMs: number }) {
   const { colors, styles } = useTheme()
+  const [now, setNow] = useState(() => Date.now())
+  useForegroundInterval(() => setNow(Date.now()), 1000)
+  return (
+    <Text
+      numberOfLines={1}
+      style={[
+        styles.muted,
+        {
+          fontSize: 12,
+          lineHeight: 16,
+          fontVariant: ['tabular-nums'],
+          color: colors.muted,
+          flexShrink: 0,
+        },
+      ]}
+    >
+      {formatComposerPillElapsed(now - startedAtMs)}
+    </Text>
+  )
+}
+
+function MobilePillIcon({ entry, paused }: { entry: ComposerPillEntry; paused?: boolean }) {
+  const { colors } = useTheme()
+  switch (entry.kind) {
+    case 'question':
+      return <Icon name="chat" size={14} color={colors.warning} />
+    case 'secure-input':
+      return <Icon name="lock" size={14} color={colors.warning} />
+    case 'approval':
+      return <Icon name="error" size={14} color={colors.warning} />
+    case 'plan':
+      return <Icon name="fileText" size={14} color={colors.accent} />
+    case 'status':
+      return (
+        <ActivityIndicator
+          size="small"
+          color={colors.muted}
+          style={{ transform: [{ scale: 0.72 }] }}
+        />
+      )
+    case 'checklist':
+      return (
+        <Icon
+          name={entry.tone === 'warning' ? 'error' : 'checklist'}
+          size={14}
+          color={entry.tone === 'warning' ? colors.warning : colors.muted}
+        />
+      )
+    case 'queue':
+      return (
+        <Icon
+          name={paused ? 'pause' : 'queue'}
+          size={14}
+          color={paused ? colors.warning : colors.muted}
+        />
+      )
+    case 'goal':
+      return (
+        <Icon
+          name="star"
+          size={14}
+          color={entry.tone === 'warning' ? colors.warning : colors.muted}
+        />
+      )
+  }
+}
+
+export function ComposerActivity({
+  task,
+  questionId: propQuestionId,
+  secureInputActive = true,
+}: {
+  task: Task
+  attached?: boolean
+  questionId?: string
+  secureInputActive?: boolean
+}) {
+  const uiText = useInterfaceText()
+  const { colors, mode, styles, highContrast } = useTheme()
+  const { height: windowHeight } = useWindowDimensions()
   const { actions } = useTaskConversation()
-  const { call, connected } = useSelectedRuntime(runtimeProvider, selectQueuedActivityRuntime)
-  const [selected, setSelected] = useState('queue')
-  const [collapsed, setCollapsed] = useState(false)
-  const previousInputs = useRef(new Set<string>())
-  const questions = actions.questions ?? actions.snapshot?.questions
-  const approvals = actions.approvals ?? actions.snapshot?.approvals
-  useEffect(() => {
-    const inputs = [
-      ...(questions ?? []).filter((item) => item.taskId === task.id).map((item) => item.id),
-      ...(approvals ?? []).filter((item) => item.taskId === task.id).map((item) => item.id),
-    ]
-    if (inputs.some((id) => !previousInputs.current.has(id))) setCollapsed(true)
-    previousInputs.current = new Set(inputs)
-  }, [task.id, questions, approvals])
+  const route = useLocalSearchParams<{ approvalId?: string }>()
+  const inline = useContext(InlineThreadInputContext)
+  const questionId = inline ? inline.questionId : propQuestionId
+  const approvalId = inline ? inline.approvalId : route.approvalId
+
+  const [toggle, setToggle] = useState<ComposerPillToggle | null>(null)
+  const [selectedKind, setSelectedKind] = useState<ComposerPillKind | null>(null)
+
+  const {
+    call,
+    connected,
+    firstQuestionId,
+    questionCount,
+    firstSecureInputId,
+    secureInputCount,
+    firstApprovalId,
+    approvalCount,
+  } = useSelectedRuntime(runtimeProvider, (runtime: Runtime) => {
+    const snap = runtime.snapshot
+    const tasks = snap?.workspace.tasks ?? []
+    const visibleQuestions = snap?.questions.length
+      ? snap.questions.filter((item) => taskInputVisible(tasks, task.id, item))
+      : []
+    const targetedQuestion = questionId
+      ? visibleQuestions.find((item) => item.id === questionId)
+      : (visibleQuestions.find((item) => item.prompt.blocking !== false) ?? visibleQuestions[0])
+    const visibleSecureInputs =
+      secureInputActive && snap?.secureInputs?.length
+        ? snap.secureInputs.filter((item) => taskInputVisible(tasks, task.id, item))
+        : []
+    const visibleApprovals = snap?.approvals?.length
+      ? snap.approvals.filter((item) => taskInputVisible(tasks, task.id, item))
+      : []
+    const targetedApproval = approvalId
+      ? visibleApprovals.find((item) => item.id === approvalId)
+      : visibleApprovals[0]
+    return {
+      call: runtime.call,
+      connected: runtime.connected,
+      firstQuestionId: targetedQuestion?.id ?? (questionId || ''),
+      questionCount: visibleQuestions.length,
+      firstSecureInputId: visibleSecureInputs[0]?.id ?? '',
+      secureInputCount: visibleSecureInputs.length,
+      firstApprovalId: targetedApproval?.id ?? (approvalId || ''),
+      approvalCount: visibleApprovals.length,
+    }
+  })
+
+  const remoteInputCount = !approvalId ? taskRemoteHumanInputs(task).length : 0
+  const totalApprovals = approvalCount + remoteInputCount
+  const hasQuestion = questionCount > 0 || Boolean(questionId)
+  const hasSecureInput = secureInputCount > 0
+  const hasApproval = totalApprovals > 0 || Boolean(approvalId)
+
+  const planPending = planAwaitingApproval(task)
+  const planSteps = useMemo(() => {
+    if (!planPending) return []
+    const md = latestPlanMarkdown(task.messages)
+    return md ? parsePlanSteps(md) : []
+  }, [planPending, task.messages])
+
   const summary = nativeTodoSummary(task)
+  const activeChecklistItem = summary
+    ? task.nativeTodos?.find((item) => item.status === 'in-progress')?.text
+    : undefined
   const queue = pendingQueue(task, actions.pendingMessages)
+  const queueCount = queue.length
   const pausedCount = task.queuePaused
-    ? queue.length
+    ? queueCount
     : queue.filter((message) => message.paused).length
-  const hasQueue = !!queue.length
-  const both = hasQueue && !!summary
-  const active = hasQueue ? (summary ? selected : 'queue') : 'checklist'
-  if (!hasQueue && !summary) return null
-  const renderHeader = (playback?: ReactNode) => (
+  const goal =
+    task.nativeGoal && task.nativeGoal.sessionId === task.sessionId ? task.nativeGoal : null
+
+  const startup = providerStartupLabel(task)
+  let runningTurn: NonNullable<Task['turns']>[number] | undefined
+  if (task.turns) {
+    for (let i = task.turns.length - 1; i >= 0; i--) {
+      if (task.turns[i]?.status === 'running') {
+        runningTurn = task.turns[i]
+        break
+      }
+    }
+  }
+  const isRunning = task.status === 'running' || Boolean(startup)
+  const startedAtMs = runningTurn?.startedAt ? Date.parse(runningTurn.startedAt) : null
+
+  const model = useMemo(
+    () =>
+      buildComposerPillModel({
+        question: hasQuestion
+          ? {
+              id: firstQuestionId || task.id,
+              count: Math.max(questionCount, 1),
+              label: uiText('Question'),
+              targeted: Boolean(questionId),
+            }
+          : null,
+        secureInput: hasSecureInput
+          ? {
+              id: firstSecureInputId || task.id,
+              count: secureInputCount,
+              label: uiText('Needs input'),
+            }
+          : null,
+        approval: hasApproval
+          ? {
+              id: firstApprovalId || task.id,
+              count: Math.max(totalApprovals, 1),
+              label: uiText('Permission request'),
+              targeted: Boolean(approvalId),
+            }
+          : null,
+        plan: planPending
+          ? {
+              id: `${task.id}:${planSteps.length}`,
+              stepCount: planSteps.length,
+              label: uiText('Plan'),
+            }
+          : null,
+        status: isRunning
+          ? {
+              id: task.activeRunId ?? runningTurn?.id ?? task.id,
+              label: startup ? uiText(startup) : uiText('Working'),
+              startedAtMs: startedAtMs && Number.isFinite(startedAtMs) ? startedAtMs : null,
+              detail: activeChecklistItem,
+            }
+          : null,
+        checklist: summary
+          ? {
+              id: task.id,
+              completed: summary.completed,
+              total: summary.total,
+              unfinished: summary.unfinished,
+              label: uiText('Checklist'),
+            }
+          : null,
+        queue:
+          queueCount > 0
+            ? {
+                id: task.id,
+                count: queueCount,
+                pausedCount,
+                label: uiText('Queue'),
+              }
+            : null,
+        goal: goal
+          ? {
+              id: `${task.id}:${goal.sessionId}`,
+              status: goal.status,
+              rounds: goal.rounds,
+              label: uiText('Goal'),
+            }
+          : null,
+      }),
+    [
+      hasQuestion,
+      firstQuestionId,
+      questionCount,
+      questionId,
+      hasSecureInput,
+      firstSecureInputId,
+      secureInputCount,
+      hasApproval,
+      firstApprovalId,
+      totalApprovals,
+      approvalId,
+      planPending,
+      planSteps.length,
+      isRunning,
+      task.id,
+      task.activeRunId,
+      runningTurn?.id,
+      startup,
+      startedAtMs,
+      activeChecklistItem,
+      summary,
+      queueCount,
+      pausedCount,
+      goal,
+      uiText,
+    ],
+  )
+
+  const face = model.face
+  const open = resolveComposerPillOpen(model, toggle)
+
+  const activeEntry = useMemo(() => {
+    if (!face) return null
+    if (selectedKind) {
+      const picked = model.entries.find((entry) => entry.kind === selectedKind && entry.expandable)
+      if (picked) return picked
+    }
+    if (face.expandable) return face
+    return model.secondary.find((entry) => entry.expandable) ?? face
+  }, [face, model.entries, model.secondary, selectedKind])
+
+  const prevFaceId = useRef<string | null>(null)
+  useEffect(() => {
+    const nextId = face?.id ?? null
+    if (prevFaceId.current !== nextId) {
+      prevFaceId.current = nextId
+      setSelectedKind(null)
+    }
+  }, [face?.id])
+
+  if (!face) {
+    return <TaskQuestions taskId={task.id} questionId={questionId} />
+  }
+
+  const expandableEntries = model.entries.filter((entry) => entry.expandable)
+  const hairline = highContrast ? 1 : 0.5
+  const pillBg = mode === 'dark' ? colors.surface : colors.surface
+  const maxPanelHeight = Math.min(Math.round(windowHeight * 0.46), 380)
+
+  const showQuestionPanel = open && activeEntry?.kind === 'question'
+  const showSecureInputPanel = open && activeEntry?.kind === 'secure-input'
+  const showApprovalPanel = open && activeEntry?.kind === 'approval'
+  const showPlanPanel = open && activeEntry?.kind === 'plan'
+  const showStatusPanel = open && activeEntry?.kind === 'status'
+  const showChecklistPanel = open && activeEntry?.kind === 'checklist'
+  const showQueuePanel = open && activeEntry?.kind === 'queue'
+  const showGoalPanel = open && activeEntry?.kind === 'goal'
+
+  return (
     <View
+      accessibilityLabel={uiText('Composer activity')}
       style={{
-        flexDirection: 'row',
         alignItems: 'center',
-        paddingHorizontal: 4,
-        paddingVertical: 2,
-        borderBottomWidth: collapsed ? 0 : 1,
-        borderBottomColor: colors.border,
+        paddingHorizontal: 12,
+        marginBottom: 8,
       }}
     >
       <View
-        accessibilityRole={both ? 'tablist' : undefined}
-        style={{ flexDirection: 'row', minWidth: 0, flexShrink: 1, flex: 1, gap: 2 }}
+        style={{
+          width: open ? '100%' : undefined,
+          maxWidth: '100%',
+          borderRadius: 18,
+          backgroundColor: pillBg,
+          borderWidth: hairline,
+          borderColor: colors.border,
+          overflow: 'hidden',
+          shadowColor: '#000000',
+          shadowOpacity: mode === 'dark' ? 0.28 : 0.08,
+          shadowRadius: open ? 14 : 6,
+          shadowOffset: { width: 0, height: open ? 4 : 2 },
+          elevation: open ? 4 : 2,
+        }}
       >
-        {[
-          ...(hasQueue
-            ? [
-                {
-                  value: 'queue',
-                  title: uiText('Queue'),
-                  count: String(queue.length),
-                  notice: pausedCount > 0,
-                  label: uiText('Queue · {value0}{value1}', {
-                    value0: queue.length,
-                    value1: pausedCount
-                      ? pausedCount === queue.length
-                        ? ' · Paused'
-                        : ` · ${pausedCount} paused`
-                      : '',
-                  }),
-                },
-              ]
-            : []),
-          ...(summary
-            ? [
-                {
-                  value: 'checklist',
-                  title: uiText('Checklist'),
-                  count: `${summary.completed}/${summary.total}`,
-                  notice: summary.unfinished,
-                  label: uiText('Checklist · {value0}/{value1}{value2}', {
-                    value0: summary.completed,
-                    value1: summary.total,
-                    value2: summary.unfinished ? ' · Unfinished' : '',
-                  }),
-                },
-              ]
-            : []),
-        ].map(({ value, label, title, count, notice }) => {
-          const content = (
-            <>
+        {open && expandableEntries.length > 1 && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+            }}
+            style={{
+              flexGrow: 0,
+              borderBottomWidth: hairline,
+              borderBottomColor: colors.border,
+            }}
+          >
+            {expandableEntries.map((entry) => {
+              const selected = activeEntry?.kind === entry.kind
+              return (
+                <Pressable
+                  key={entry.kind}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  onPress={() => setSelectedKind(entry.kind)}
+                  style={({ pressed }) => ({
+                    minHeight: 32,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    paddingHorizontal: 10,
+                    borderRadius: 999,
+                    backgroundColor: selected ? colors.selection : 'transparent',
+                    opacity: pressed ? 0.7 : 1,
+                  })}
+                >
+                  <MobilePillIcon entry={entry} paused={pausedCount > 0} />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.muted,
+                      {
+                        fontSize: 12,
+                        fontWeight: selected ? '600' : '500',
+                        color: selected ? colors.text : colors.muted,
+                      },
+                    ]}
+                  >
+                    {entry.label}
+                  </Text>
+                  {entry.badge ? (
+                    <Text
+                      style={[
+                        styles.muted,
+                        {
+                          fontSize: 11,
+                          fontVariant: ['tabular-nums'],
+                          color: colors.muted,
+                        },
+                      ]}
+                    >
+                      {entry.badge}
+                    </Text>
+                  ) : null}
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+        )}
+
+        {model.expandable && (
+          <View
+            style={{
+              display: open ? 'flex' : 'none',
+              maxHeight: maxPanelHeight,
+              borderBottomWidth: hairline,
+              borderBottomColor: colors.border,
+            }}
+          >
+            <ScrollView
+              nestedScrollEnabled
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 10, gap: 8 }}
+            >
+              {/* Keep question and plan forms mounted while collapsed so draft answers persist. */}
+              {(hasQuestion || showQuestionPanel) && (
+                <View style={{ display: showQuestionPanel ? 'flex' : 'none' }}>
+                  <TaskQuestions taskId={task.id} questionId={questionId} />
+                </View>
+              )}
+              {hasSecureInput && (
+                <View style={{ display: showSecureInputPanel ? 'flex' : 'none' }}>
+                  <TaskSecureInputs taskId={task.id} />
+                </View>
+              )}
+              {hasApproval && (
+                <View style={{ display: showApprovalPanel ? 'flex' : 'none' }}>
+                  <TaskApprovals taskId={task.id} />
+                </View>
+              )}
+              {planPending && (
+                <View style={{ display: showPlanPanel ? 'flex' : 'none' }}>
+                  <PlanApproval task={task} embedded />
+                </View>
+              )}
+              {showStatusPanel && activeEntry?.detail ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'flex-start',
+                    gap: 8,
+                    paddingHorizontal: 4,
+                  }}
+                >
+                  <Icon name="checklist" size={14} color={colors.muted} />
+                  <Text style={[styles.text, { flex: 1, fontSize: 13, lineHeight: 18 }]}>
+                    {activeEntry.detail}
+                  </Text>
+                </View>
+              ) : null}
+              {summary && (
+                <View style={{ display: showChecklistPanel ? 'flex' : 'none' }}>
+                  <NativeTodos
+                    key={task.id}
+                    task={task}
+                    embedded
+                    clearDisabled={!connected}
+                    onClear={(expectedItems) =>
+                      call(
+                        '/api/tasks/checklist/clear',
+                        { id: task.id, expectedItems },
+                        responses.ok,
+                      )
+                    }
+                  />
+                </View>
+              )}
+              {queueCount > 0 && (
+                <View style={{ display: showQueuePanel ? 'flex' : 'none' }}>
+                  <MessageQueue task={task} embedded visible={showQueuePanel} />
+                </View>
+              )}
+              {goal && (
+                <View style={{ display: showGoalPanel ? 'flex' : 'none' }}>
+                  <NativeGoal key={`${task.id}:${task.sessionId}`} task={task} embedded />
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        )}
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={
+            model.expandable
+              ? open
+                ? uiText('Collapse composer activity')
+                : uiText('Expand composer activity')
+              : face.label
+          }
+          accessibilityState={model.expandable ? { expanded: open } : undefined}
+          disabled={!model.expandable}
+          hitSlop={6}
+          onPress={() => {
+            if (!model.expandable) return
+            setToggle({ key: face.id, open: !open })
+          }}
+          style={({ pressed }) => ({
+            minHeight: 36,
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: open ? 'space-between' : 'center',
+            paddingHorizontal: 14,
+            gap: 8,
+            backgroundColor: pressed && model.expandable ? colors.selection : 'transparent',
+          })}
+        >
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 7,
+              flexShrink: 1,
+              minWidth: 0,
+            }}
+          >
+            <MobilePillIcon entry={face} paused={pausedCount > 0} />
+            <Text
+              numberOfLines={1}
+              style={{
+                fontSize: 13,
+                lineHeight: 18,
+                fontWeight: '600',
+                color: colors.text,
+                flexShrink: 1,
+              }}
+            >
+              {face.label}
+            </Text>
+            {face.badge ? (
               <Text
                 numberOfLines={1}
                 style={[
                   styles.muted,
                   {
                     fontSize: 12,
-                    flexShrink: 1,
-                    color: active === value ? colors.text : colors.muted,
+                    lineHeight: 16,
+                    fontVariant: ['tabular-nums'],
+                    color: face.tone === 'warning' ? colors.warning : colors.muted,
+                    flexShrink: 0,
                   },
                 ]}
               >
-                {title}
+                {face.badge}
               </Text>
-              <View
-                style={{
-                  flexShrink: 0,
-                  borderRadius: 6,
-                  paddingHorizontal: 4,
-                  paddingVertical: 2,
-                  backgroundColor: colors.selection,
-                }}
+            ) : null}
+            {face.kind === 'status' && startedAtMs && Number.isFinite(startedAtMs) ? (
+              <MobilePillElapsed startedAtMs={startedAtMs} />
+            ) : null}
+            {!open && model.suffix ? (
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.muted,
+                  {
+                    fontSize: 12,
+                    lineHeight: 16,
+                    fontVariant: ['tabular-nums'],
+                    color: colors.muted,
+                    flexShrink: 1,
+                  },
+                ]}
               >
-                <Text
-                  style={[
-                    styles.muted,
-                    {
-                      fontSize: 10,
-                      fontWeight: '600',
-                      fontVariant: ['tabular-nums'],
-                      color: notice ? colors.warning : colors.text,
-                    },
-                  ]}
-                >
-                  {count}
-                </Text>
-              </View>
-            </>
-          )
-          return both ? (
-            <Pressable
-              key={value}
-              accessibilityRole="tab"
-              accessibilityLabel={label}
-              accessibilityState={{ selected: active === value }}
-              onPress={() => {
-                setSelected(value)
-                setCollapsed(false)
-              }}
-              style={{
-                minHeight: 44,
-                flexShrink: 1,
-                justifyContent: 'center',
-                paddingHorizontal: 3,
-                minWidth: 0,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 2,
-                borderRadius: 6,
-                backgroundColor: active === value ? colors.selection : 'transparent',
-              }}
-            >
-              {content}
-            </Pressable>
-          ) : (
-            <View
-              key={value}
-              accessible
-              accessibilityRole="text"
-              accessibilityLabel={label}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-                minWidth: 0,
-                flexShrink: 1,
-                minHeight: 44,
-                paddingHorizontal: 4,
-              }}
-            >
-              {content}
+                {model.suffix.badge
+                  ? `· ${model.suffix.label} ${model.suffix.badge}`
+                  : `· ${model.suffix.label}`}
+              </Text>
+            ) : null}
+          </View>
+          {model.expandable ? (
+            <View style={{ transform: [{ rotate: open ? '0deg' : '180deg' }], flexShrink: 0 }}>
+              <Icon name="down" size={14} color={colors.muted} />
             </View>
-          )
-        })}
+          ) : null}
+        </Pressable>
       </View>
-      {playback}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={
-          collapsed ? uiText('Expand composer activity') : uiText('Collapse composer activity')
-        }
-        accessibilityState={{ expanded: !collapsed }}
-        onPress={() => setCollapsed((value) => !value)}
-        style={({ pressed }) => ({
-          width: 44,
-          minHeight: 44,
-          flexShrink: 0,
-          alignItems: 'center',
-          justifyContent: 'center',
-          opacity: pressed ? 0.6 : 1,
-        })}
-      >
-        <View style={{ transform: [{ rotate: collapsed ? '0deg' : '180deg' }] }}>
-          <Icon name="down" size={18} color={colors.text} />
-        </View>
-      </Pressable>
     </View>
-  )
-  const ActivitySurface = attached ? View : Surface
-  return (
-    <View
-      accessibilityLabel={uiText('Composer activity')}
-      style={{
-        marginHorizontal: attached ? 20 : 12,
-        marginTop: 0,
-        marginBottom: attached ? -1 : 8,
-      }}
-    >
-      <ActivitySurface
-        style={{
-          borderRadius: attached ? 16 : 12,
-          ...(attached ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : {}),
-          backgroundColor: attached ? colors.surface : undefined,
-          overflow: 'hidden',
-          ...(attached ? { borderWidth: 1, borderBottomWidth: 0, borderColor: colors.border } : {}),
-        }}
-      >
-        {hasQueue ? (
-          <MessageQueue
-            task={task}
-            embedded
-            renderHeader={renderHeader}
-            visible={!collapsed && active === 'queue'}
-          />
-        ) : (
-          renderHeader()
-        )}
-        {collapsed && summary && (
-          <View
-            accessibilityRole="progressbar"
-            accessibilityLabel={uiText('Checklist completion')}
-            accessibilityValue={{ min: 0, max: summary.total, now: summary.completed }}
-            style={{
-              marginHorizontal: 10,
-              marginBottom: 6,
-              height: 4,
-              borderRadius: 2,
-              backgroundColor: colors.selection,
-              overflow: 'hidden',
-            }}
-          >
-            <View
-              style={{
-                height: 4,
-                width: `${(summary.completed / summary.total) * 100}%`,
-                backgroundColor: colors.success,
-              }}
-            />
-          </View>
-        )}
-        {summary && (
-          <View style={{ display: !collapsed && active === 'checklist' ? 'flex' : 'none' }}>
-            <NativeTodos
-              key={task.id}
-              task={task}
-              embedded
-              clearDisabled={!connected}
-              onClear={(expectedItems) =>
-                call('/api/tasks/checklist/clear', { id: task.id, expectedItems }, responses.ok)
-              }
-            />
-          </View>
-        )}
-      </ActivitySurface>
-    </View>
-  )
-}
-
-export function ComposerActivity(props: { task: Task; attached?: boolean }) {
-  return (
-    <>
-      <NativeGoal key={`${props.task.id}:${props.task.sessionId}`} task={props.task} />
-      <QueuedActivity {...props} />
-    </>
   )
 }

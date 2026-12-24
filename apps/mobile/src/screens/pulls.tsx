@@ -316,8 +316,10 @@ export default function PullsScreen() {
         ListHeaderComponent={
           <View
             style={{
-              gap: 8,
-              paddingBottom: 10,
+              gap: 6,
+              paddingBottom: 6,
+              borderBottomWidth: hairline,
+              borderBottomColor: colors.border,
             }}
           >
             <SearchField
@@ -367,7 +369,7 @@ export default function PullsScreen() {
                 styles.row,
                 {
                   flexWrap: 'wrap',
-                  gap: 6,
+                  gap: 4,
                 },
               ]}
             >
@@ -384,16 +386,18 @@ export default function PullsScreen() {
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 5,
-                  minHeight: 32,
+                  gap: 4,
+                  minHeight: 30,
                   maxWidth: '100%',
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: 999,
-                  backgroundColor: repositoryId ? colors.selection : colors.surface,
-                  borderWidth: hairline,
-                  borderColor: repositoryId ? colors.accent : colors.border,
-                  opacity: pressed ? 0.65 : 1,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 8,
+                  backgroundColor: repositoryId
+                    ? colors.selection
+                    : pressed
+                      ? colors.elevated
+                      : 'transparent',
+                  opacity: pressed ? 0.72 : 1,
                 })}
               >
                 <Icon
@@ -407,7 +411,7 @@ export default function PullsScreen() {
                     flexShrink: 1,
                     fontSize: 12.5,
                     fontWeight: '500',
-                    color: repositoryId ? colors.accent : colors.text,
+                    color: repositoryId ? colors.accent : colors.muted,
                   }}
                 >
                   {repositoryId
@@ -433,24 +437,26 @@ export default function PullsScreen() {
                   style={({ pressed }) => ({
                     flexDirection: 'row',
                     alignItems: 'center',
-                    gap: 6,
+                    gap: 5,
                     flexShrink: 1,
                     maxWidth: '100%',
-                    minHeight: 32,
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
-                    borderRadius: 999,
-                    backgroundColor: attention ? colors.selection : colors.surface,
-                    borderWidth: hairline,
-                    borderColor: attention ? colors.accent : colors.border,
-                    opacity: pressed ? 0.65 : 1,
+                    minHeight: 30,
+                    paddingHorizontal: 8,
+                    paddingVertical: 4,
+                    borderRadius: 8,
+                    backgroundColor: attention
+                      ? colors.selection
+                      : pressed
+                        ? colors.elevated
+                        : 'transparent',
+                    opacity: pressed ? 0.72 : 1,
                   })}
                 >
                   <View
                     style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: 3,
+                      width: 5,
+                      height: 5,
+                      borderRadius: 2.5,
                       backgroundColor: colors.accent,
                       flexShrink: 0,
                     }}
@@ -482,16 +488,18 @@ export default function PullsScreen() {
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 5,
-                  minHeight: 32,
+                  gap: 4,
+                  minHeight: 30,
                   maxWidth: '100%',
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                  borderRadius: 999,
-                  backgroundColor: savedViewsOpen ? colors.selection : colors.surface,
-                  borderWidth: hairline,
-                  borderColor: savedViewsOpen ? colors.accent : colors.border,
-                  opacity: pressed ? 0.65 : 1,
+                  paddingHorizontal: 8,
+                  paddingVertical: 4,
+                  borderRadius: 8,
+                  backgroundColor: savedViewsOpen
+                    ? colors.selection
+                    : pressed
+                      ? colors.elevated
+                      : 'transparent',
+                  opacity: pressed ? 0.72 : 1,
                 })}
               >
                 <Icon name="star" size={12} color={savedViewsOpen ? colors.accent : colors.muted} />
@@ -501,7 +509,7 @@ export default function PullsScreen() {
                     flexShrink: 1,
                     fontSize: 12.5,
                     fontWeight: '500',
-                    color: savedViewsOpen ? colors.accent : colors.text,
+                    color: savedViewsOpen ? colors.accent : colors.muted,
                   }}
                 >
                   {uiText(savedViewsOpen ? 'Hide saved views' : 'Saved views')}
@@ -678,12 +686,9 @@ export default function PullsScreen() {
           return (
             <View
               style={{
-                backgroundColor: isMarked ? colors.selection : colors.surface,
-                borderRadius: 14,
-                borderWidth: isMarked ? 1 : hairline,
-                borderColor: isMarked ? colors.accent : colors.border,
-                marginBottom: 8,
-                overflow: 'hidden',
+                backgroundColor: isMarked ? colors.selection : 'transparent',
+                borderBottomWidth: hairline,
+                borderBottomColor: colors.border,
               }}
             >
               <Pressable
@@ -719,9 +724,9 @@ export default function PullsScreen() {
                 }}
                 onLongPress={() => setRowActions(p)}
                 style={({ pressed }) => ({
-                  gap: 6,
-                  paddingVertical: 11,
-                  paddingHorizontal: 12,
+                  gap: 4,
+                  paddingVertical: 10,
+                  paddingHorizontal: 2,
                   opacity: pressed ? 0.72 : 1,
                 })}
               >
@@ -901,21 +906,15 @@ export default function PullsScreen() {
                   </View>
                 )}
                 {(statusSignals.length > 0 || p.labels.length > 0) && (
-                  <View style={[styles.row, { flexWrap: 'wrap', gap: 5, paddingTop: 1 }]}>
+                  <View style={[styles.row, { flexWrap: 'wrap', gap: 8, paddingTop: 1 }]}>
                     {statusSignals.map((signal, index) => (
                       <View
                         key={`${signal.label}-${index}`}
                         style={{
                           flexDirection: 'row',
                           alignItems: 'center',
-                          gap: 5,
+                          gap: 4,
                           maxWidth: '100%',
-                          borderRadius: 999,
-                          backgroundColor: colors.background,
-                          borderWidth: hairline,
-                          borderColor: colors.border,
-                          paddingHorizontal: 8,
-                          paddingVertical: 2,
                         }}
                       >
                         <View
@@ -933,25 +932,16 @@ export default function PullsScreen() {
                     {!!p.labels.length && (
                       <View
                         accessibilityLabel={uiText('Labels')}
-                        style={[styles.row, { flexWrap: 'wrap', gap: 5 }]}
+                        style={[styles.row, { flexWrap: 'wrap', gap: 6 }]}
                       >
                         {p.labels.slice(0, 2).map((label) => (
-                          <View
+                          <Text
                             key={label}
-                            style={{
-                              maxWidth: 160,
-                              borderRadius: 999,
-                              backgroundColor: colors.background,
-                              borderWidth: hairline,
-                              borderColor: colors.border,
-                              paddingHorizontal: 8,
-                              paddingVertical: 2,
-                            }}
+                            numberOfLines={1}
+                            style={[styles.muted, { maxWidth: 160, fontSize: 11.5 }]}
                           >
-                            <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5 }]}>
-                              {label}
-                            </Text>
-                          </View>
+                            {label}
+                          </Text>
                         ))}
                         {p.labels.length > 2 && (
                           <Text style={[styles.muted, { fontSize: 11.5 }]}>
@@ -970,10 +960,8 @@ export default function PullsScreen() {
                     flexWrap: 'wrap',
                     alignItems: 'center',
                     gap: 8,
-                    paddingHorizontal: 12,
-                    paddingVertical: 7,
-                    borderTopWidth: hairline,
-                    borderTopColor: colors.border,
+                    paddingHorizontal: 2,
+                    paddingBottom: 8,
                   }}
                 >
                   {failedChecks && (

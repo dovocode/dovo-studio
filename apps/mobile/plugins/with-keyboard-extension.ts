@@ -37,6 +37,7 @@ function separateExtensionPlists(project: XcodeProject) {
 export const KEYBOARD_TARGET_NAME = 'DovoKeyboard'
 export const KEYBOARD_APP_GROUP = 'group.com.dovo.studio'
 const KEYBOARD_SOURCE_FILES = [
+  'KeyboardPredictionEngine.swift',
   'KeyboardSharedStore.swift',
   'KeyboardMicrophone.swift',
   'KeyboardTranscriber.swift',

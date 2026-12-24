@@ -6,7 +6,7 @@ import { CodeReviewCard } from '../review/code-review-card'
 import type { CodeFinding } from '@dovo/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Bot, LoaderCircle, GitFork, Folder } from 'lucide-react'
+import { LoaderCircle } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useScopedError } from '@dovo/studio-core/scoped-error'
 import {
@@ -15,7 +15,6 @@ import {
   taskBudgetUsage,
   taskFailureVersion,
   taskPreparation,
-  providerStartupLabel,
   mergePendingMessages,
   isPendingMessageReconciledBySnapshot,
   pendingMessageQueue,
@@ -25,8 +24,6 @@ import {
   type ArtifactReference,
 } from '@dovo/protocol'
 import { ComposerActivity } from '../chat/composer/composer-activity'
-import { TaskQuestions } from '../chat/thread/task-questions'
-import { TaskSecureInputs } from '../chat/thread/task-secure-inputs'
 import { RunControls } from '../chat/actions/run-controls'
 import { ActiveSessionGrantsBanner } from '../chat/approval-action-card'
 import { FloatingMiniComposer, SelectiveCompactionBanner } from '../chat/competitive-workspace-ui'
@@ -71,7 +68,6 @@ import type { SelectRemoteProject } from '../chat/composer/composer-project'
 import { TaskEmptyState } from '../task-creation/task-empty-state'
 import { PreparationProgress } from '../chat/thread/preparation-progress'
 import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
-import { PlanApproval } from '../chat/thread/plan-approval'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { ActiveSubagentsStrip } from './active-subagents-strip'
 import { useTaskViewed } from '../chat/thread/use-task-viewed'
@@ -738,12 +734,6 @@ export function TaskConversation({
     !historyError
   const viewed = useTaskViewed(task, visible && loaded && !temporary)
   const preparation = taskPreparation(task)
-  const startup = providerStartupLabel(task)
-  const hasRunningTurnHeader = !!displayedTask.turns?.some(
-    (turn) =>
-      turn.status === 'running' &&
-      displayedTask.messages.some((message) => message.id === turn.assistantId),
-  )
   const budget = taskBudgetUsage(task)
   const [retrying, setRetrying] = useApplicationState(false)
   const [retryError, setRetryError] = useScopedError(
@@ -879,40 +869,8 @@ export function TaskConversation({
               retrying={retrying || !!task.activeRunId}
               retryError={retryError}
             />
-          ) : startup && !hasRunningTurnHeader ? (
-            <div
-              role="status"
-              className="mx-auto flex w-full max-w-[var(--chat-max)] items-center gap-2 px-5 py-2 text-xs text-muted-foreground"
-            >
-              {task.runPhase === 'provider' ? (
-                <Bot className="size-4" />
-              ) : task.execution === 'worktree' ? (
-                <GitFork className="size-4" />
-              ) : (
-                <Folder className="size-4" />
-              )}
-              <span className="flex-1">{uiText(startup)}</span>
-              <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" />
-            </div>
           ) : null}
           <SpendPauseNotice task={task} />
-          <TaskQuestions
-            taskId={task.id}
-            questionId={questionId}
-            questionNavigation={questionNavigation}
-            onUseDraft={(text, done) => {
-              setComposerCollapsed(false)
-              setRecoveryInsert({
-                id: randomUUID(),
-                taskId: task.id,
-                scope: runtimeRecoveryScope(connection),
-                text,
-                once: true,
-                done,
-              })
-            }}
-          />
-          {visible && <TaskSecureInputs taskId={task.id} />}
           {actionApprovalsSupported && activeSessionGrants.length > 0 && (
             <div className="mx-auto w-full max-w-[var(--chat-max)] px-5 pb-1.5">
               <ActiveSessionGrantsBanner
@@ -951,8 +909,7 @@ export function TaskConversation({
               />
             </div>
           )}
-          <RunControls task={task} showFailure={!preparation?.failed} approvalId={approvalId} />
-          <PlanApproval task={task} />
+          <RunControls task={task} showFailure={!preparation?.failed} mode="non-approvals" />
           {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
             <QuotaResumeNotice task={task} command={visible && quotaCommand} />
           )}
@@ -1301,6 +1258,21 @@ export function TaskConversation({
                     task={queueTask}
                     pending={visiblePending}
                     onSteer={followLatest}
+                    visible={visible}
+                    questionId={questionId}
+                    questionNavigation={questionNavigation}
+                    approvalId={approvalId}
+                    onUseDraft={(text, done) => {
+                      setComposerCollapsed(false)
+                      setRecoveryInsert({
+                        id: randomUUID(),
+                        taskId: task.id,
+                        scope: runtimeRecoveryScope(connection),
+                        text,
+                        once: true,
+                        done,
+                      })
+                    }}
                   />
                 }
                 onPending={onPending}

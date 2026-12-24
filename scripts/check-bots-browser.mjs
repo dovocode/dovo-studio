@@ -531,7 +531,10 @@ try {
   await page.waitForFunction(
     () => window.all.one.tasks.find((t) => t.id === 'bot').harness.model === 'next-model',
   )
-  await page.getByRole('button', { name: 'Set Bot read-only', exact: true }).click()
+  await page
+    .getByLabel('Settings panel', { exact: true })
+    .getByRole('button', { name: 'Set Bot read-only', exact: true })
+    .click()
   await page.waitForFunction(
     () => window.all.one.tasks.find((t) => t.id === 'bot').harness.permission === 'read-only',
   )

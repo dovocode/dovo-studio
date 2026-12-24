@@ -38,6 +38,18 @@ class DovoFileDropView(context: Context, private val dropContext: AppContext) : 
   private val onDropError by EventDispatcher()
   var dropEnabled = true
   private var receiving = false
+
+  override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+    setMeasuredDimension(
+      MeasureSpec.getSize(widthMeasureSpec),
+      MeasureSpec.getSize(heightMeasureSpec),
+    )
+  }
+
+  override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+    // React Native's UIManager lays out children directly from Yoga; skip LinearLayout's horizontal pass.
+  }
+
   init {
     setOnDragListener { _, event ->
       when (event.action) {

@@ -1,5 +1,15 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
+import * as navigation from '../../shell/navigation'
+
+const navigationModule: {
+  NavigationContext?: typeof navigation.NavigationContext
+  useNavigation?: typeof navigation.useNavigation
+} = navigation
+const navigationContext = navigationModule.NavigationContext
+const useNavigationFocused: () => boolean = navigationContext
+  ? () => useContext(navigationContext)?.focused ?? true
+  : () => navigationModule.useNavigation?.()?.focused ?? true
 
 const subscribe = (notify: () => void) => {
   const subscription = AppState.addEventListener('change', notify)
@@ -12,16 +22,23 @@ export function useAppActive() {
   return useSyncExternalStore(subscribe, active, active)
 }
 
+/** Tabs and stacks keep covered screens mounted, so their timers, polling and animations must stop
+ * when another screen takes focus. UI outside a screen follows the app alone. */
+export function useScreenActive() {
+  return useAppActive() && useNavigationFocused()
+}
+
+/** Runs at once whenever the screen becomes active, so returning to it never shows a stale value. */
 export function useForegroundInterval(callback: () => void, interval: number | null) {
   const latest = useRef(callback)
   latest.current = callback
-  const foreground = useAppActive()
+  const screenActive = useScreenActive()
   useEffect(() => {
-    if (!foreground || interval === null) return
+    if (!screenActive || interval === null) return
     latest.current()
     const timer = setInterval(() => latest.current(), interval)
     return () => clearInterval(timer)
-  }, [foreground, interval])
+  }, [screenActive, interval])
 }
 
 /** iOS reports `inactive` for Face ID, Control Center, the app switcher and permission prompts.

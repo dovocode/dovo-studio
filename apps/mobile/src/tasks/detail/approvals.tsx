@@ -1,6 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { router, useLocalSearchParams } from 'expo-router'
 import { InlineThreadInputContext } from './inline-thread-input'
+import { useForegroundInterval } from '../../runtime/state/app-active'
 import { useOperationGuard } from '../../runtime/state/use-operation-guard'
 import {
   runtimeComputerName,
@@ -181,12 +182,7 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
   const pendingCount = approvals.length + remoteInputs.length
   const hasApprovalCountdown = approvals.some((item) => Boolean(item.expiresAt))
   const [countdownNow, setCountdownNow] = useState(() => Date.now())
-  useEffect(() => {
-    if (!hasApprovalCountdown) return
-    setCountdownNow(Date.now())
-    const timer = setInterval(() => setCountdownNow(Date.now()), 15_000)
-    return () => clearInterval(timer)
-  }, [hasApprovalCountdown])
+  useForegroundInterval(() => setCountdownNow(Date.now()), hasApprovalCountdown ? 15_000 : null)
   return (
     <>
       {pendingCount > 1 && (

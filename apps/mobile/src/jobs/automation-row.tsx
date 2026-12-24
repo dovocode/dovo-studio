@@ -81,57 +81,36 @@ export function AutomationRow({
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 12,
-          paddingVertical: 10,
-          minHeight: 64,
+          gap: 10,
+          paddingVertical: 9,
+          minHeight: 52,
           flex: 1,
           minWidth: 0,
           opacity: pressed ? 0.6 : 1,
         })}
       >
-        <View
-          style={{
-            width: 34,
-            height: 34,
-            borderRadius: 9,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: colors.elevated,
-            flexShrink: 0,
-          }}
-        >
-          <Icon name="jobs" size={18} color={color} />
-        </View>
-        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <Icon name="jobs" size={16} color={color} />
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <View
             style={{
               flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'center',
+              alignItems: 'baseline',
               columnGap: 8,
-              rowGap: 3,
+              rowGap: 2,
             }}
           >
             <Text
-              numberOfLines={2}
-              style={[styles.text, { flexGrow: 1, flexShrink: 1, fontSize: 15, fontWeight: '600' }]}
+              numberOfLines={1}
+              style={[styles.text, { flex: 1, minWidth: 0, fontSize: 15, fontWeight: '500' }]}
             >
               {flow.name}
             </Text>
-            <View
-              style={{
-                paddingHorizontal: 8,
-                paddingVertical: 2,
-                borderRadius: 999,
-                backgroundColor: colors.surface,
-                borderWidth: 0.5,
-                borderColor: colors.border,
-              }}
+            <Text
+              numberOfLines={1}
+              style={[styles.muted, { color, fontSize: 11.5, fontWeight: '500', flexShrink: 0 }]}
             >
-              <Text style={[styles.muted, { color, fontSize: 11, fontWeight: '600' }]}>
-                {status}
-              </Text>
-            </View>
+              {status}
+            </Text>
           </View>
           {botJob && (
             <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>

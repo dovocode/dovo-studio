@@ -1,258 +1,546 @@
-import { NativeGoal } from './native-goal'
-import { useEffect, useId, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp, Pause, CircleAlert } from 'lucide-react'
-import type { WorkspaceContextValue } from '@dovo/studio-core'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import {
+  ChevronDown,
+  ChevronUp,
+  CircleAlert,
+  ClipboardCheck,
+  ListChecks,
+  ListOrdered,
+  Lock,
+  MessageCircleQuestion,
+  Pause,
+  Shield,
+  Target,
+} from 'lucide-react'
+import {
+  buildComposerPillModel,
+  formatComposerPillElapsed,
+  resolveComposerPillOpen,
+  type ComposerPillEntry,
+  type ComposerPillKind,
+  type ComposerPillToggle,
+  type WorkspaceContextValue,
+} from '@dovo/studio-core'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import {
+  latestPlanMarkdown,
+  nativeTodoSummary,
+  parsePlanSteps,
+  planAwaitingApproval,
+  providerStartupLabel,
+  responses,
+  taskInputVisible,
+  taskRemoteHumanInputs,
+  type PendingMessage,
+  type Task,
+} from '@dovo/protocol'
 import { useSelectedWorkspace } from '../../workspace-selector'
-import { nativeTodoSummary, responses, type PendingMessage, type Task } from '@dovo/protocol'
+import { RunControls } from '../actions/run-controls'
 import { MessageQueue } from '../thread/message-queue'
 import { NativeTodos } from '../thread/native-todos'
+import { PlanApproval } from '../thread/plan-approval'
+import { TaskQuestions } from '../thread/task-questions'
+import { TaskSecureInputs } from '../thread/task-secure-inputs'
+import { NativeGoal } from './native-goal'
 
-/** Keep progress and queued follow-ups above the input, with one visible panel. */
-function QueuedActivity({
-  task,
-  pending,
-  onSteer,
-}: {
-  task: Task
-  pending?: readonly PendingMessage[]
-  onSteer?: () => void
-}) {
-  const section = useRef<HTMLElement>(null)
-  const [selected, setSelected] = useState('queue')
-  const [collapsed, setCollapsed] = useState(false)
-  const previousInputs = useRef(new Set<string>())
-  const { inputIdsKey, request, connected } = useSelectedWorkspace(
-    (store: WorkspaceContextValue) => {
-      const snap = store.snapshot
-      const ids: string[] = []
-      if (snap?.secureInputs?.length)
-        for (const item of snap.secureInputs) if (item.taskId === task.id) ids.push(item.id)
-      if (snap?.questions?.length)
-        for (const item of snap.questions) if (item.taskId === task.id) ids.push(item.id)
-      if (snap?.approvals?.length)
-        for (const item of snap.approvals) if (item.taskId === task.id) ids.push(item.id)
-      return {
-        inputIdsKey: ids.length ? ids.join('\0') : '',
-        request: store.request,
-        connected: store.connected,
-      }
-    },
-  )
-  useEffect(() => {
-    const inputs = inputIdsKey ? inputIdsKey.split('\0') : []
-    if (inputs.some((id) => !previousInputs.current.has(id))) setCollapsed(true)
-    previousInputs.current = new Set(inputs)
-  }, [task.id, inputIdsKey])
-  const id = useId()
-  const summary = nativeTodoSummary(task)
-  const pausedCount = task.queuePaused
-    ? (task.queue?.length ?? 0)
-    : (task.queue?.filter((message) => message.paused).length ?? 0)
-  const hasQueue = !!task.queue?.length
-  const both = hasQueue && !!summary
-  const active = hasQueue ? (summary ? selected : 'queue') : 'checklist'
-  useEffect(() => {
-    const pane = section.current?.closest('[data-conversation-pane]')
-    if (!pane) return
-    let compact = false
-    const measure = () => {
-      const next = pane.getBoundingClientRect().height < 620
-      if (next && !compact) setCollapsed(true)
-      compact = next
-    }
-    const observer = new ResizeObserver(measure)
-    observer.observe(pane)
-    measure()
-    return () => observer.disconnect()
-  }, [task.id, hasQueue, !!summary])
-  if (!hasQueue && !summary) return null
+function PillSpinner() {
   return (
-    <section
-      ref={section}
-      aria-label="Composer activity"
-      className="studio-composer-activity relative mx-auto overflow-hidden text-[0.8125rem]"
-    >
-      <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-        {`${task.queue?.length ?? 0} queued ${(task.queue?.length ?? 0) === 1 ? 'message' : 'messages'}${pausedCount ? `, ${pausedCount} paused` : ''}`}
-      </span>
-      <div
-        className={`flex min-h-8 min-w-0 items-center gap-1 px-2 py-0.5 ${collapsed ? '' : 'border-b border-border/40'}`}
-      >
-        <div
-          role={both ? 'tablist' : undefined}
-          aria-label={both ? 'Queue and checklist' : undefined}
-          className={`flex min-w-0 flex-1 items-center gap-1 pr-8 ${both ? 'studio-segmented' : ''}`}
-        >
-          {[
-            ...(hasQueue
-              ? [
-                  {
-                    value: 'queue',
-                    title: `${task.queue?.length ?? 0} queued`,
-                    count: '',
-                    notice: pausedCount ? `${pausedCount} queued messages paused` : '',
-                    label: `Queue · ${task.queue?.length ?? 0}${pausedCount ? (pausedCount === task.queue?.length ? ' · Paused' : ` · ${pausedCount} paused`) : ''}`,
-                  },
-                ]
-              : []),
-            ...(summary
-              ? [
-                  {
-                    value: 'checklist',
-                    title: 'Checklist',
-                    count: `${summary.completed}/${summary.total}`,
-                    notice: summary.unfinished ? 'Checklist unfinished' : '',
-                    label: `Checklist · ${summary.completed}/${summary.total}${summary.unfinished ? ' · Unfinished' : ''}`,
-                  },
-                ]
-              : []),
-          ].map(({ value, label, title, count, notice }) => {
-            const content = (
-              <>
-                <span className="shrink-0">{title}</span>
-                {count && (
-                  <span className="shrink-0 tabular-nums text-muted-foreground">{count}</span>
-                )}
-                {(both || notice) && (
-                  <span aria-hidden className="flex size-3 shrink-0 items-center justify-center">
-                    {notice &&
-                      (value === 'queue' ? (
-                        <Pause className="size-3 text-status-warning" />
-                      ) : (
-                        <CircleAlert className="size-3 text-status-warning" />
-                      ))}
-                  </span>
-                )}
-              </>
-            )
-            return both ? (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                id={`${id}-${value}`}
-                aria-label={label}
-                title={notice || label}
-                aria-controls={`${id}-${value}-panel`}
-                aria-selected={active === value}
-                tabIndex={active === value ? 0 : -1}
-                className="inline-flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 text-xs text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring aria-selected:bg-muted aria-selected:text-foreground"
-                onClick={() => {
-                  setSelected(value)
-                  setCollapsed(false)
-                }}
-                onKeyDown={(event) => {
-                  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-                  event.preventDefault()
-                  const next =
-                    event.key === 'Home'
-                      ? 'queue'
-                      : event.key === 'End'
-                        ? 'checklist'
-                        : value === 'queue'
-                          ? 'checklist'
-                          : 'queue'
-                  setSelected(next)
-                  setCollapsed(false)
-                  document.getElementById(`${id}-${next}`)?.focus()
-                }}
-              >
-                {content}
-              </button>
-            ) : (
-              <span
-                key={value}
-                aria-label={label}
-                title={label}
-                className="inline-flex min-w-0 items-center gap-1.5 pl-1 text-xs font-medium"
-              >
-                {content}
-              </span>
-            )
-          })}
-          {hasQueue && !both && (
-            <span className="truncate text-xs text-muted-foreground">
-              ·{' '}
-              {task.queuePaused || task.queue?.[0]?.paused
-                ? 'paused'
-                : task.status === 'running'
-                  ? 'after this turn'
-                  : 'ready to send'}
-            </span>
-          )}
-        </div>
-        <button
-          type="button"
-          aria-label={collapsed ? 'Expand composer activity' : 'Collapse composer activity'}
-          title={collapsed ? 'Expand queue and checklist' : 'Collapse queue and checklist'}
-          aria-expanded={!collapsed}
-          aria-controls={`${id}-${active}-panel`}
-          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={() => setCollapsed((value) => !value)}
-        >
-          {collapsed ? (
-            <ChevronDown aria-hidden="true" className="size-4" />
-          ) : (
-            <ChevronUp aria-hidden="true" className="size-4" />
-          )}
-        </button>
-      </div>
-      {collapsed && summary && (
-        <div
-          role="progressbar"
-          aria-label="Checklist completion"
-          aria-valuemin={0}
-          aria-valuemax={summary.total}
-          aria-valuenow={summary.completed}
-          className="mx-3 h-1 rounded-full bg-muted"
-        >
-          <div
-            className="h-full rounded-full bg-status-success"
-            style={{ width: `${(summary.completed / summary.total) * 100}%` }}
-          />
-        </div>
-      )}
-      {hasQueue && (
-        <div
-          role={both ? 'tabpanel' : undefined}
-          id={`${id}-queue-panel`}
-          aria-labelledby={both ? `${id}-queue` : undefined}
-          hidden={collapsed || active !== 'queue'}
-        >
-          <MessageQueue task={task} pending={pending} onSteer={onSteer} embedded />
-        </div>
-      )}
-      {summary && (
-        <div
-          role={both ? 'tabpanel' : undefined}
-          id={`${id}-checklist-panel`}
-          aria-labelledby={both ? `${id}-checklist` : undefined}
-          hidden={collapsed || active !== 'checklist'}
-        >
-          <NativeTodos
-            key={task.id}
-            task={task}
-            embedded
-            clearDisabled={!connected}
-            onClear={(expectedItems) =>
-              request('/api/tasks/checklist/clear', { id: task.id, expectedItems }, responses.ok)
-            }
-          />
-        </div>
-      )}
-    </section>
+    <span aria-hidden="true" className="studio-composer-pill-spark text-muted-foreground">
+      {Array.from({ length: 10 }, (_, index) => (
+        <i
+          key={index}
+          style={{
+            transform: `rotate(${index * 36}deg)`,
+            opacity: 0.22 + index * 0.086,
+          }}
+        />
+      ))}
+    </span>
   )
 }
 
-export function ComposerActivity(props: {
+function PillElapsed({ startedAtMs }: { startedAtMs: number }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [startedAtMs])
+  return (
+    <span className="shrink-0 tabular-nums text-muted-foreground">
+      {formatComposerPillElapsed(now - startedAtMs)}
+    </span>
+  )
+}
+
+function PillEntryIcon({ entry, paused }: { entry: ComposerPillEntry; paused?: boolean }) {
+  switch (entry.kind) {
+    case 'question':
+      return (
+        <MessageCircleQuestion
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-status-warning"
+        />
+      )
+    case 'secure-input':
+      return <Lock aria-hidden="true" className="size-3.5 shrink-0 text-status-warning" />
+    case 'approval':
+      return <Shield aria-hidden="true" className="size-3.5 shrink-0 text-status-warning" />
+    case 'plan':
+      return <ClipboardCheck aria-hidden="true" className="size-3.5 shrink-0 text-primary" />
+    case 'status':
+      return <PillSpinner />
+    case 'checklist':
+      return entry.tone === 'warning' ? (
+        <CircleAlert aria-hidden="true" className="size-3.5 shrink-0 text-status-warning" />
+      ) : (
+        <ListChecks aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      )
+    case 'queue':
+      return paused ? (
+        <Pause aria-hidden="true" className="size-3.5 shrink-0 text-status-warning" />
+      ) : (
+        <ListOrdered aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+      )
+    case 'goal':
+      return <Target aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+  }
+}
+
+export interface ComposerActivityProps {
   task: Task
   pending?: readonly PendingMessage[]
   onSteer?: () => void
-}) {
+  visible?: boolean
+  questionId?: string
+  questionNavigation?: string
+  approvalId?: string
+  onUseDraft?: (text: string, done: () => void) => void
+}
+
+/**
+ * Unified floating composer activity pill inspired by Maria's ComposerActivityPill.
+ * Combines live status, pending questions, secure inputs, approvals, plan approval,
+ * checklists, queue, and active goals into one centered pill above the composer.
+ */
+export function ComposerActivity({
+  task,
+  pending,
+  onSteer,
+  visible = true,
+  questionId,
+  questionNavigation,
+  approvalId,
+  onUseDraft,
+}: ComposerActivityProps) {
+  const uiText = useInterfaceText()
+  const frameRef = useRef<HTMLElement>(null)
+  const panelId = useId()
+  const [toggle, setToggle] = useState<ComposerPillToggle | null>(null)
+  const [selectedKind, setSelectedKind] = useState<ComposerPillKind | null>(null)
+
+  const {
+    request,
+    connected,
+    firstQuestionId,
+    questionCount,
+    firstSecureInputId,
+    secureInputCount,
+    firstApprovalId,
+    approvalCount,
+  } = useSelectedWorkspace((store: WorkspaceContextValue) => {
+    const snap = store.snapshot
+    const tasks = snap?.workspace.tasks ?? []
+    const visibleQuestions = snap?.questions.length
+      ? snap.questions.filter((item) => taskInputVisible(tasks, task.id, item))
+      : []
+    const targetedQuestion = questionId
+      ? visibleQuestions.find((item) => item.id === questionId)
+      : (visibleQuestions.find((item) => item.prompt.blocking !== false) ?? visibleQuestions[0])
+    const visibleSecureInputs =
+      visible && snap?.secureInputs?.length
+        ? snap.secureInputs.filter((item) => taskInputVisible(tasks, task.id, item))
+        : []
+    const visibleApprovals = snap?.approvals?.length
+      ? snap.approvals.filter((item) => taskInputVisible(tasks, task.id, item))
+      : []
+    const targetedApproval = approvalId
+      ? visibleApprovals.find((item) => item.id === approvalId)
+      : visibleApprovals[0]
+    return {
+      request: store.request,
+      connected: store.connected,
+      firstQuestionId: targetedQuestion?.id ?? (questionId || ''),
+      questionCount: visibleQuestions.length,
+      firstSecureInputId: visibleSecureInputs[0]?.id ?? '',
+      secureInputCount: visibleSecureInputs.length,
+      firstApprovalId: targetedApproval?.id ?? (approvalId || ''),
+      approvalCount: visibleApprovals.length,
+    }
+  })
+
+  const remoteInputCount = taskRemoteHumanInputs(task).length
+  const totalApprovals = approvalCount + remoteInputCount
+  const hasQuestion = questionCount > 0 || Boolean(questionId)
+  const hasSecureInput = secureInputCount > 0
+  const hasApproval = totalApprovals > 0 || Boolean(approvalId)
+
+  const planPending = planAwaitingApproval(task)
+  const planSteps = useMemo(() => {
+    if (!planPending) return []
+    const md = latestPlanMarkdown(task.messages)
+    return md ? parsePlanSteps(md) : []
+  }, [planPending, task.messages])
+
+  const summary = nativeTodoSummary(task)
+  const activeChecklistItem = summary
+    ? task.nativeTodos?.find((item) => item.status === 'in-progress')?.text
+    : undefined
+  const queueCount = task.queue?.length ?? 0
+  const pausedCount = task.queuePaused
+    ? queueCount
+    : (task.queue?.filter((message) => message.paused).length ?? 0)
+  const goal =
+    task.nativeGoal && task.nativeGoal.sessionId === task.sessionId ? task.nativeGoal : null
+
+  const startup = providerStartupLabel(task)
+  let runningTurn: NonNullable<Task['turns']>[number] | undefined
+  if (task.turns) {
+    for (let i = task.turns.length - 1; i >= 0; i--) {
+      if (task.turns[i]?.status === 'running') {
+        runningTurn = task.turns[i]
+        break
+      }
+    }
+  }
+  const isRunning = task.status === 'running' || Boolean(startup)
+  const startedAtMs = runningTurn?.startedAt ? Date.parse(runningTurn.startedAt) : null
+
+  const model = useMemo(
+    () =>
+      buildComposerPillModel({
+        question: hasQuestion
+          ? {
+              id: firstQuestionId || task.id,
+              count: Math.max(questionCount, 1),
+              label: uiText('Question'),
+              targeted: Boolean(questionId),
+            }
+          : null,
+        secureInput: hasSecureInput
+          ? {
+              id: firstSecureInputId || task.id,
+              count: secureInputCount,
+              label: uiText('Needs input'),
+            }
+          : null,
+        approval: hasApproval
+          ? {
+              id: firstApprovalId || task.id,
+              count: Math.max(totalApprovals, 1),
+              label: uiText('Permission request'),
+              targeted: Boolean(approvalId),
+            }
+          : null,
+        plan: planPending
+          ? {
+              id: `${task.id}:${planSteps.length}`,
+              stepCount: planSteps.length,
+              label: uiText('Plan'),
+            }
+          : null,
+        status: isRunning
+          ? {
+              id: task.activeRunId ?? runningTurn?.id ?? task.id,
+              label: startup ? uiText(startup) : uiText('Working'),
+              startedAtMs: startedAtMs && Number.isFinite(startedAtMs) ? startedAtMs : null,
+              detail: activeChecklistItem,
+            }
+          : null,
+        checklist: summary
+          ? {
+              id: task.id,
+              completed: summary.completed,
+              total: summary.total,
+              unfinished: summary.unfinished,
+              label: uiText('Checklist'),
+            }
+          : null,
+        queue:
+          queueCount > 0
+            ? {
+                id: task.id,
+                count: queueCount,
+                pausedCount,
+                label: uiText('Queue'),
+              }
+            : null,
+        goal: goal
+          ? {
+              id: `${task.id}:${goal.sessionId}`,
+              status: goal.status,
+              rounds: goal.rounds,
+              label: uiText('Goal'),
+            }
+          : null,
+      }),
+    [
+      hasQuestion,
+      firstQuestionId,
+      questionCount,
+      questionId,
+      hasSecureInput,
+      firstSecureInputId,
+      secureInputCount,
+      hasApproval,
+      firstApprovalId,
+      totalApprovals,
+      approvalId,
+      planPending,
+      planSteps.length,
+      isRunning,
+      task.id,
+      task.activeRunId,
+      runningTurn?.id,
+      startup,
+      startedAtMs,
+      activeChecklistItem,
+      summary,
+      queueCount,
+      pausedCount,
+      goal,
+      uiText,
+    ],
+  )
+
+  const face = model.face
+  const open = resolveComposerPillOpen(model, toggle)
+
+  const activeEntry = useMemo(() => {
+    if (!face) return null
+    if (selectedKind) {
+      const picked = model.entries.find((entry) => entry.kind === selectedKind && entry.expandable)
+      if (picked) return picked
+    }
+    if (face.expandable) return face
+    return model.secondary.find((entry) => entry.expandable) ?? face
+  }, [face, model.entries, model.secondary, selectedKind])
+
+  const prevFaceId = useRef<string | null>(null)
+  useEffect(() => {
+    const nextId = face?.id ?? null
+    if (prevFaceId.current !== nextId) {
+      prevFaceId.current = nextId
+      setSelectedKind(null)
+    }
+  }, [face?.id])
+
+  const closesOnOutside = Boolean(open && face?.closesOnOutsidePress)
+  useEffect(() => {
+    if (!closesOnOutside || !face) return
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target
+      if (!(target instanceof Element) || frameRef.current?.contains(target)) return
+      if (target.closest('[data-radix-popper-content-wrapper], [role="dialog"], [role="menu"]'))
+        return
+      setToggle({ key: face.id, open: false })
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setToggle({ key: face.id, open: false })
+    }
+    document.addEventListener('pointerdown', handlePointerDown, true)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown, true)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [closesOnOutside, face])
+
+  // Keep TaskQuestions mounted even when nothing else is active so RecoveredAnswers can render.
+  if (!face) {
+    return onUseDraft ? (
+      <TaskQuestions
+        taskId={task.id}
+        questionId={questionId}
+        questionNavigation={questionNavigation}
+        onUseDraft={onUseDraft}
+      />
+    ) : null
+  }
+
+  const expandableEntries = model.entries.filter((entry) => entry.expandable)
+  const wide = Boolean(
+    activeEntry &&
+    (activeEntry.kind === 'question' ||
+      activeEntry.kind === 'secure-input' ||
+      activeEntry.kind === 'approval' ||
+      activeEntry.kind === 'plan'),
+  )
+  const toggleOpen = () => {
+    if (!model.expandable) return
+    setToggle({ key: face.id, open: !open })
+  }
+
+  const showQuestionPanel = open && activeEntry?.kind === 'question'
+  const showSecureInputPanel = open && activeEntry?.kind === 'secure-input'
+  const showApprovalPanel = open && activeEntry?.kind === 'approval'
+  const showPlanPanel = open && activeEntry?.kind === 'plan'
+  const showStatusPanel = open && activeEntry?.kind === 'status'
+  const showChecklistPanel = open && activeEntry?.kind === 'checklist'
+  const showQueuePanel = open && activeEntry?.kind === 'queue'
+  const showGoalPanel = open && activeEntry?.kind === 'goal'
+
   return (
-    <>
-      <NativeGoal key={`${props.task.id}:${props.task.sessionId}`} task={props.task} />
-      <QueuedActivity {...props} />
-    </>
+    <div className="studio-composer-activity-anchor">
+      <section
+        ref={frameRef}
+        aria-label={uiText('Composer activity')}
+        data-expanded={open ? 'true' : 'false'}
+        data-wide={wide ? 'true' : 'false'}
+        className="studio-composer-activity text-[0.8125rem]"
+      >
+        {queueCount > 0 && (
+          <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+            {`${queueCount} queued ${queueCount === 1 ? 'message' : 'messages'}${pausedCount ? `, ${pausedCount} paused` : ''}`}
+          </span>
+        )}
+
+        {open && expandableEntries.length > 1 && (
+          <div
+            role="tablist"
+            aria-label={uiText('Composer activity')}
+            className="studio-composer-activity-tabs"
+          >
+            {expandableEntries.map((entry) => {
+              const isSelected = activeEntry?.kind === entry.kind
+              return (
+                <button
+                  key={entry.kind}
+                  type="button"
+                  role="tab"
+                  aria-selected={isSelected}
+                  className="studio-composer-activity-tab"
+                  onClick={() => setSelectedKind(entry.kind)}
+                >
+                  <PillEntryIcon entry={entry} paused={pausedCount > 0} />
+                  <span>{entry.label}</span>
+                  {entry.badge && <span className="tabular-nums opacity-75">{entry.badge}</span>}
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {model.expandable && (
+          <div id={panelId} hidden={!open} className="studio-composer-activity-panel">
+            {/* Keep blocking forms mounted while collapsed so partial answers and edits persist. */}
+            {onUseDraft && (hasQuestion || showQuestionPanel) && (
+              <div hidden={!showQuestionPanel}>
+                <TaskQuestions
+                  taskId={task.id}
+                  questionId={questionId}
+                  questionNavigation={questionNavigation}
+                  onUseDraft={onUseDraft}
+                  embedded
+                />
+              </div>
+            )}
+            {hasSecureInput && (
+              <div hidden={!showSecureInputPanel}>
+                <TaskSecureInputs taskId={task.id} embedded />
+              </div>
+            )}
+            {hasApproval && (
+              <div hidden={!showApprovalPanel}>
+                <RunControls task={task} approvalId={approvalId} mode="approvals-only" embedded />
+              </div>
+            )}
+            {planPending && (
+              <div hidden={!showPlanPanel}>
+                <PlanApproval task={task} embedded />
+              </div>
+            )}
+            {showStatusPanel && activeEntry?.detail && (
+              <div className="flex items-start gap-2 text-xs text-muted-foreground">
+                <ListChecks aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+                <span className="min-w-0 flex-1 break-words text-foreground">
+                  {activeEntry.detail}
+                </span>
+              </div>
+            )}
+            {summary && (
+              <div hidden={!showChecklistPanel}>
+                <NativeTodos
+                  key={task.id}
+                  task={task}
+                  embedded
+                  clearDisabled={!connected}
+                  onClear={(expectedItems) =>
+                    request(
+                      '/api/tasks/checklist/clear',
+                      { id: task.id, expectedItems },
+                      responses.ok,
+                    )
+                  }
+                />
+              </div>
+            )}
+            {queueCount > 0 && (
+              <div hidden={!showQueuePanel}>
+                <MessageQueue task={task} pending={pending} onSteer={onSteer} embedded />
+              </div>
+            )}
+            {goal && (
+              <div hidden={!showGoalPanel}>
+                <NativeGoal key={`${task.id}:${task.sessionId}`} task={task} embedded />
+              </div>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="studio-composer-activity-face"
+          disabled={!model.expandable}
+          aria-expanded={model.expandable ? open : undefined}
+          aria-controls={model.expandable ? panelId : undefined}
+          aria-label={
+            model.expandable
+              ? open
+                ? uiText('Collapse composer activity')
+                : uiText('Expand composer activity')
+              : face.label
+          }
+          onClick={toggleOpen}
+        >
+          <PillEntryIcon entry={face} paused={pausedCount > 0} />
+          <span className="max-w-56 truncate">{face.label}</span>
+          {face.badge && (
+            <span className="shrink-0 tabular-nums text-muted-foreground">{face.badge}</span>
+          )}
+          {face.kind === 'status' && startedAtMs && Number.isFinite(startedAtMs) && (
+            <PillElapsed startedAtMs={startedAtMs} />
+          )}
+          {!open && model.suffix && (
+            <span className="flex min-w-0 items-center gap-1 truncate text-muted-foreground">
+              <span aria-hidden="true">·</span>
+              <span className="truncate">{model.suffix.label}</span>
+              {model.suffix.badge && (
+                <span className="shrink-0 tabular-nums">{model.suffix.badge}</span>
+              )}
+            </span>
+          )}
+          {model.expandable && (
+            <span className="ml-auto flex shrink-0 items-center text-muted-foreground">
+              {open ? (
+                <ChevronDown aria-hidden="true" className="size-3.5" />
+              ) : (
+                <ChevronUp aria-hidden="true" className="size-3.5" />
+              )}
+            </span>
+          )}
+        </button>
+      </section>
+    </div>
   )
 }

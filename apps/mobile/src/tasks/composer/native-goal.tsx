@@ -15,7 +15,7 @@ import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 
-export function NativeGoal({ task }: { task: Task }) {
+export function NativeGoal({ task, embedded = false }: { task: Task; embedded?: boolean }) {
   const { call, connected } = useSelectedRuntime(runtimeProvider, selectNativeGoalRuntime)
   const uiText = useInterfaceText()
   const { styles, colors } = useTheme()
@@ -41,7 +41,11 @@ export function NativeGoal({ task }: { task: Task }) {
   return (
     <View
       accessibilityLabel={uiText('Native goal')}
-      style={{ gap: 6, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 12 }}
+      style={
+        embedded
+          ? { gap: 6 }
+          : { gap: 6, padding: 10, borderWidth: 1, borderColor: colors.border, borderRadius: 12 }
+      }
     >
       <Text style={styles.muted}>
         {uiText('Goal')} · {uiText(goal.status)} · {goal.rounds}

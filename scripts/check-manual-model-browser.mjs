@@ -33,7 +33,7 @@ const mocks = {
     export {useCodexSessionImport} from '../studio-core/src/use-codex-session-import';
     export const WorkspaceScope=({children})=>children;
     export const useStudioHost=()=>window.host;
-    export const readAppPreferences=()=>({shortcutOverrides:{},savedFilterViews:[],taskSort:'priority',taskGrouping:'status',workingSection:true,collapsedThreadSections:['working','waiting','snoozed','settled'],threadInfoSections:{},followUp:'queue'});
+    export const readAppPreferences=()=>({shortcutOverrides:{},savedFilterViews:[],taskSort:'priority',taskGrouping:'status',workingSection:true,collapsedThreadSections:['working','waiting','snoozed','settled'],threadInfoSections:{},projectPanelOpen:false,followUp:'queue'});
     export const useAppPreferences=readAppPreferences;
     export const updateAppPreferences=()=>{};
     export const useResolvedTheme=()=> 'dark';
@@ -126,7 +126,7 @@ for (const [path, names] of [
   mocks[path] = names.map((name) => `export const ${name}=()=>null;`).join('\n')
 for (const path of ['./composer-workspace', '../chat/composer/composer-workspace'])
   mocks[path] =
-    `import {ComposerProject} from '../extension-tasks/src/chat/composer/composer-project';export const ComposerWorkspace=props=><ComposerProject {...props} onMoving={props.onMachineMoving}/>;`
+    `import {ComposerProject} from '../extension-tasks/src/chat/composer/composer-project';export const ComposerWorkspace=props=>props.layout==='details-card'?null:<ComposerProject {...props} onMoving={props.onMachineMoving}/>;`
 
 const built = await build({
   stdin: {
@@ -337,7 +337,10 @@ try {
         await page.getByRole('combobox', { name: 'Project', exact: true }).click()
         await page.getByRole('option', { name: 'Project with Sonnet default', exact: true }).click()
       } else {
-        await page.getByRole('button', { name: 'Thread project' }).click()
+        await page
+          .locator('[data-composer-above]')
+          .getByRole('button', { name: 'Thread project' })
+          .click()
         await page.getByRole('button', { name: 'Project with Sonnet default' }).click()
         await page.waitForFunction(() =>
           window.saved.some((task) => task.repositoryId === 'project'),

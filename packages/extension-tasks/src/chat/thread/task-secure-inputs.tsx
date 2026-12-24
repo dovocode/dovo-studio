@@ -10,7 +10,13 @@ import {
   type SecureInputReply,
 } from '@dovo/protocol/secure-input'
 
-export function TaskSecureInputs({ taskId }: { taskId: string }) {
+export function TaskSecureInputs({
+  taskId,
+  embedded = false,
+}: {
+  taskId: string
+  embedded?: boolean
+}) {
   const { connection, connected, inputsKey } = useSelectedWorkspace(
     (store: WorkspaceContextValue) => {
       const snap = store.snapshot
@@ -40,6 +46,7 @@ export function TaskSecureInputs({ taskId }: { taskId: string }) {
         input={input}
         connection={connection}
         connected={connected}
+        embedded={embedded}
       />
     ))
 }
@@ -48,10 +55,12 @@ export function SecureInputCard({
   input,
   connection,
   connected,
+  embedded = false,
 }: {
   input: PendingSecureInput
   connection: RuntimeConnection
   connected: boolean
+  embedded?: boolean
 }) {
   const field = useRef<HTMLInputElement>(null)
   const envelope = useRef<SecureInputReply | null>(null)
@@ -140,7 +149,11 @@ export function SecureInputCard({
   const pending = input.status === 'pending'
   return (
     <section
-      className="mx-5 mb-3 space-y-3 rounded-xl border border-border bg-card p-4"
+      className={
+        embedded
+          ? 'space-y-2.5 p-1'
+          : 'mx-5 mb-3 space-y-3 rounded-xl border border-border bg-card p-4'
+      }
       data-private="true"
       data-studio-human-only="true"
     >

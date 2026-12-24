@@ -648,7 +648,7 @@ function WorkView({
               </Button>
             </PageHeader>
             <div
-              className={`shrink-0 ${selected ? 'border-b border-border-hairline px-3 py-2.5' : 'px-4 pb-3 pt-4 sm:px-5'}`}
+              className={`shrink-0 ${selected ? 'border-b border-border-hairline px-3 py-2' : 'px-4 pb-2.5 pt-3 sm:px-5'}`}
             >
               <span className="sr-only">
                 {rows.length === matchingRows.length
@@ -656,7 +656,7 @@ function WorkView({
                   : `${rows.length} of ${matchingRows.length} loaded`}{' '}
                 · {visibleSources.length} {visibleSources.length === 1 ? 'source' : 'sources'}
               </span>
-              <div className={`${containerClass} space-y-2.5`}>
+              <div className={`${containerClass} space-y-2`}>
                 {isJira ? (
                   <>
                     <SearchField
@@ -1095,8 +1095,8 @@ function WorkView({
                     <div
                       className={
                         selected
-                          ? 'space-y-1'
-                          : 'studio-work-list overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3'
+                          ? 'space-y-0.5'
+                          : 'studio-work-list divide-y divide-border-hairline border-y border-border-hairline'
                       }
                     >
                       {rows.map(({ source, item, stale, provider }) => {
@@ -1111,7 +1111,7 @@ function WorkView({
                             data-work-item={jiraIssueRowKey(source, item.id)}
                             disabled={opening}
                             aria-current={active ? 'true' : undefined}
-                            className={`studio-collection-row w-full text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:opacity-60 ${selected ? 'rounded-[var(--radius-control)] py-2 pl-3.5 pr-2.5' : 'px-4 py-3'} ${active ? 'studio-nav-selected' : ''}`}
+                            className={`studio-collection-row w-full text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary disabled:opacity-60 ${selected ? 'rounded-[var(--radius-control)] py-2 pl-3 pr-2.5' : 'px-2.5 py-2'} ${active ? 'studio-nav-selected' : ''}`}
                             onClick={() => void open(source, item.id, item.url)}
                           >
                             <div className="studio-collection-body space-y-1">
@@ -1197,7 +1197,7 @@ function WorkView({
                                     </span>
                                     {item.labels.slice(0, 3).map((label) => (
                                       <span
-                                        className="max-w-44 truncate rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] leading-none text-ink-secondary"
+                                        className="max-w-44 truncate text-[11px] leading-none text-ink-tertiary"
                                         key={label}
                                         title={label}
                                       >

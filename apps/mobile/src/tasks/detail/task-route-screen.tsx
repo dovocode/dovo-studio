@@ -248,12 +248,9 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
       : undefined
   // Forks have no parent; their source opens as a separate thread on the same computer.
   const forkSource = task?.forkedFrom
-  const forkButton =
-    forkSource && !parent ? (
-      <Action
-        label={uiText('Forked from {value0}', { value0: forkSource.title })}
-        secondary
-        onPress={() => {
+  const onOpenForkSource =
+    forkSource && !parent
+      ? () => {
           if (owner && forkSource.messageId)
             requestMessageReveal(owner.connection, forkSource.taskId, forkSource.messageId)
           router.push(
@@ -265,9 +262,8 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
               snapshotRuntimeId ?? params.runtimeIdentity,
             ),
           )
-        }}
-      />
-    ) : null
+        }
+      : undefined
   if (task?.replica)
     return (
       <ReplicatedThread key={`${params.runtimeId}:${task.id}`} task={task} onBack={backToTasks} />
@@ -293,7 +289,8 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
                 )
             : backToTasks
         }
-        parentNavigation={parentButton ?? forkButton}
+        parentNavigation={parentButton}
+        onOpenForkSource={onOpenForkSource}
       />
     )
   return (

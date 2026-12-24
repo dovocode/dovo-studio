@@ -1,4 +1,5 @@
 export * from './frontend'
+export * from './composer-activity-pill'
 export * from './dashboards'
 export * from './studio-extensions'
 export * from './extension-marketplace'

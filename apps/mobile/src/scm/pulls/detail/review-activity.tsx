@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { Animated, Easing, View } from 'react-native'
 import type { PullCodeReview } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useScreenActive } from '../../../runtime/state/app-active'
 import { useTheme } from '../../../ui/theme'
 import { Text } from '../../../ui/content/text'
 
@@ -15,9 +16,10 @@ export function ReviewActivity({
 }) {
   const uiText = useInterfaceText()
   const { colors, styles, reduceMotion } = useTheme()
+  const animate = useScreenActive() && !reduceMotion
   const pulse = useRef(new Animated.Value(0)).current
   useEffect(() => {
-    if (reduceMotion) {
+    if (!animate) {
       pulse.setValue(0)
       return
     }
@@ -39,7 +41,7 @@ export function ReviewActivity({
     )
     animation.start()
     return () => animation.stop()
-  }, [pulse, reduceMotion])
+  }, [pulse, animate])
   const { phase, label, completed, batches, count, activeBatch, percent } = pullReviewActivity(
     review,
     reviewers,

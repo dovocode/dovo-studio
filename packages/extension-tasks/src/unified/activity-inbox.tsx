@@ -1,7 +1,6 @@
 import { AgentActionInfo } from '../agent-action-info'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  Activity,
   AlertTriangle,
   ArrowUpRight,
   BellOff,
@@ -15,9 +14,6 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
-  FileDiff,
-  FolderGit2,
-  GitBranch,
   GitPullRequest,
   HelpCircle,
   Inbox,
@@ -27,9 +23,7 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
-  Server,
   ShieldAlert,
-  ShieldCheck,
   Sparkles,
   Trash2,
   UserCheck,
@@ -110,20 +104,12 @@ const KIND_META: Record<InboxItemKind, KindMeta> = {
   'finished-turn': { label: 'Finished', icon: CheckCircle2, tone: 'positive' },
 }
 
-const ICON_TONE: Record<KindMeta['tone'], string> = {
-  accent: 'border-ink-accent/30 bg-surface-selection text-ink-accent',
-  danger: 'border-status-error/30 bg-status-error/10 text-status-error',
-  warning: 'border-status-warning/30 bg-status-warning/10 text-status-warning',
-  positive: 'border-status-success/30 bg-status-success/10 text-status-success',
-  neutral: 'border-border-hairline bg-surface-l2 text-ink-secondary',
-}
-
-const BADGE_TONE: Record<KindMeta['tone'], string> = {
-  accent: 'border-ink-accent/25 bg-surface-selection/70 text-ink-accent',
-  danger: 'border-status-error/25 bg-status-error/10 text-status-error',
-  warning: 'border-status-warning/25 bg-status-warning/10 text-status-warning',
-  positive: 'border-status-success/25 bg-status-success/10 text-status-success',
-  neutral: 'border-border-hairline bg-surface-l2 text-ink-secondary',
+const TEXT_TONE: Record<KindMeta['tone'], string> = {
+  accent: 'text-ink-accent',
+  danger: 'text-status-error',
+  warning: 'text-status-warning',
+  positive: 'text-status-success',
+  neutral: 'text-ink-secondary',
 }
 
 function fixChecksPrompt(pull?: Task['pullStatus']): string {
@@ -610,17 +596,17 @@ export function UnifiedActivityInbox({
         key={item.key}
         onMouseEnter={() => setActiveKey(item.key)}
         className={cn(
-          'group relative flex flex-col gap-2.5 px-4 py-3 motion-safe:transition-colors',
+          'group relative flex flex-col gap-1.5 px-2.5 py-2.5 motion-safe:transition-colors',
           selected
             ? 'bg-surface-selection/65'
             : active
-              ? 'bg-control-hover/70'
-              : 'hover:bg-control-hover/55',
-          item.dismissed && 'opacity-65',
+              ? 'bg-control-hover/65'
+              : 'hover:bg-control-hover/45',
+          item.dismissed && 'opacity-60',
         )}
       >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:gap-3">
-          <div className="flex min-w-0 flex-1 items-start gap-3">
+        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-start sm:gap-2.5">
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
             <div className="flex shrink-0 items-center gap-2 pt-0.5">
               <Checkbox
                 checked={selected}
@@ -629,21 +615,16 @@ export function UnifiedActivityInbox({
                   'motion-safe:transition-opacity',
                   selectedKeys.length > 0 || selected
                     ? 'opacity-100'
-                    : 'opacity-40 group-hover:opacity-100 focus-visible:opacity-100',
+                    : 'opacity-35 group-hover:opacity-100 focus-visible:opacity-100',
                 )}
                 onCheckedChange={() => toggleSelect(item, index, false)}
               />
-              <span
-                className={cn(
-                  'relative flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
-                  ICON_TONE[meta.tone],
-                )}
-              >
-                <Icon className="size-4" aria-hidden="true" />
+              <span className="relative flex size-4 shrink-0 items-center justify-center">
+                <Icon className={cn('size-4', TEXT_TONE[meta.tone])} aria-hidden="true" />
                 {!item.read && !item.dismissed && (
                   <span
                     aria-label="Unread"
-                    className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-ink-accent ring-2 ring-surface-l3"
+                    className="absolute -right-1 -top-1 size-1.5 rounded-full bg-ink-accent"
                   />
                 )}
               </span>
@@ -661,27 +642,22 @@ export function UnifiedActivityInbox({
               }}
               className="min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:outline-primary"
             >
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex items-baseline gap-2">
                 <span
                   className={cn(
-                    'inline-flex items-center rounded-full border px-2 py-px text-[11px] font-medium leading-snug',
-                    BADGE_TONE[meta.tone],
-                  )}
-                >
-                  {uiText(meta.label)}
-                </span>
-                <span
-                  className={cn(
-                    'min-w-0 truncate text-sm leading-snug',
+                    'min-w-0 truncate text-[13px] leading-snug',
                     item.read ? 'font-normal text-ink-secondary' : 'font-medium text-ink-primary',
                   )}
                   title={item.title}
                 >
                   {item.title}
                 </span>
+                <span className={cn('shrink-0 text-[11px] font-medium', TEXT_TONE[meta.tone])}>
+                  {uiText(meta.label)}
+                </span>
                 {item.dismissed && (
-                  <span className="rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-px text-[10px] text-ink-tertiary">
-                    {uiText('Dismissed')}
+                  <span className="shrink-0 text-[11px] text-ink-tertiary">
+                    · {uiText('Dismissed')}
                   </span>
                 )}
               </div>
@@ -689,10 +665,10 @@ export function UnifiedActivityInbox({
               {item.subtitle && (
                 <p
                   className={cn(
-                    'mt-1 text-xs leading-relaxed text-ink-secondary',
+                    'mt-0.5 text-xs leading-relaxed text-ink-secondary',
                     item.kind === 'approval' || item.kind === 'question'
                       ? 'whitespace-pre-wrap break-all'
-                      : 'line-clamp-2',
+                      : 'line-clamp-1',
                   )}
                   title={item.subtitle}
                 >
@@ -700,74 +676,85 @@ export function UnifiedActivityInbox({
                 </p>
               )}
 
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-ink-tertiary">
+              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-tertiary">
                 {item.repositoryName && (
-                  <span className="inline-flex items-center gap-1 font-medium text-ink-secondary">
-                    <FolderGit2 className="size-3 shrink-0 text-ink-tertiary" aria-hidden="true" />
-                    <span className="max-w-36 truncate">{item.repositoryName}</span>
+                  <span className="max-w-36 truncate font-medium text-ink-secondary">
+                    {item.repositoryName}
                   </span>
                 )}
                 {item.branch && (
-                  <span className="inline-flex max-w-44 items-center gap-1 font-mono text-[10px] text-ink-tertiary">
-                    <GitBranch className="size-3 shrink-0" aria-hidden="true" />
-                    <span className="truncate">{item.branch}</span>
-                  </span>
+                  <>
+                    {item.repositoryName && <span aria-hidden="true">·</span>}
+                    <span className="max-w-44 truncate font-mono text-[10.5px]">{item.branch}</span>
+                  </>
                 )}
                 {item.pull?.number && (
-                  <span
-                    className={cn(
-                      'inline-flex items-center gap-1 rounded-full border px-1.5 py-px font-mono text-[10px]',
-                      item.pull.checks === 'failed'
-                        ? 'border-status-error/30 bg-status-error/10 text-status-error'
-                        : item.pull.checks === 'passed'
-                          ? 'border-status-success/30 bg-status-success/10 text-status-success'
-                          : 'border-border-hairline bg-surface-l2 text-ink-secondary',
-                    )}
-                  >
-                    <GitPullRequest className="size-2.5 shrink-0" aria-hidden="true" />
-                    <span>#{item.pull.number}</span>
-                  </span>
+                  <>
+                    {(item.repositoryName || item.branch) && <span aria-hidden="true">·</span>}
+                    <span
+                      className={cn(
+                        'font-mono text-[10.5px] font-medium',
+                        item.pull.checks === 'failed'
+                          ? 'text-status-error'
+                          : item.pull.checks === 'passed'
+                            ? 'text-status-success'
+                            : 'text-ink-secondary',
+                      )}
+                    >
+                      #{item.pull.number}
+                    </span>
+                  </>
                 )}
                 {item.changedFiles && item.changedFiles > 0 ? (
-                  <span className="inline-flex items-center gap-1 tabular-nums">
-                    <FileDiff className="size-3 shrink-0" aria-hidden="true" />
-                    <span>
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="tabular-nums">
                       {item.changedFiles} {item.changedFiles === 1 ? 'file' : 'files'}
                     </span>
-                  </span>
+                  </>
                 ) : null}
                 {item.proofLabel && (
-                  <span
-                    className={cn(
-                      'inline-flex items-center gap-1',
-                      item.proofStatus === 'passed'
-                        ? 'text-status-success'
-                        : item.proofStatus === 'failed'
-                          ? 'text-status-error'
-                          : 'text-ink-tertiary',
-                    )}
-                  >
-                    <ShieldCheck className="size-3 shrink-0" aria-hidden="true" />
-                    <span className="max-w-40 truncate">{item.proofLabel}</span>
-                  </span>
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span
+                      className={cn(
+                        'max-w-40 truncate',
+                        item.proofStatus === 'passed'
+                          ? 'text-status-success'
+                          : item.proofStatus === 'failed'
+                            ? 'text-status-error'
+                            : 'text-ink-tertiary',
+                      )}
+                    >
+                      {item.proofLabel}
+                    </span>
+                  </>
                 )}
-                <span className="inline-flex items-center gap-1">
-                  <Server className="size-3 shrink-0" aria-hidden="true" />
-                  <span>{item.runtimeName}</span>
-                </span>
+                {(item.repositoryName ||
+                  item.branch ||
+                  item.pull?.number ||
+                  (item.changedFiles && item.changedFiles > 0) ||
+                  item.proofLabel) && <span aria-hidden="true">·</span>}
+                <span>{item.runtimeName}</span>
                 {item.offline && (
-                  <span className="text-status-warning">{uiText('Offline · last saved')}</span>
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="text-status-warning">{uiText('Offline · last saved')}</span>
+                  </>
                 )}
                 {timestamp && (
-                  <time dateTime={item.updatedAt} title={formatDateTime(item.updatedAt)}>
-                    {timestamp}
-                  </time>
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <time dateTime={item.updatedAt} title={formatDateTime(item.updatedAt)}>
+                      {timestamp}
+                    </time>
+                  </>
                 )}
               </div>
             </button>
           </div>
 
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 pl-11 sm:pl-0">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-1 pl-9 sm:pl-0">
             {item.kind === 'approval' && onDecideApproval && !item.offline && !item.dismissed && (
               <>
                 {item.allowOnce === false ? (
@@ -1094,38 +1081,29 @@ export function UnifiedActivityInbox({
         )}
       </PageHeader>
 
-      <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-8 pt-4 md:px-6">
-        <div className="mx-auto w-full max-w-[100rem] space-y-5">
-          {/* Top summary strip */}
+      <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-8 pt-3 md:px-6">
+        <div className="mx-auto w-full max-w-[96rem] space-y-3.5">
+          {/* Lean inline summary strip */}
           <div
             aria-label={uiText('Inbox summary')}
-            className="grid grid-cols-2 gap-2.5 sm:grid-cols-4"
+            className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-border-hairline pb-2.5 text-xs"
           >
             <button
               type="button"
               onClick={() => setFilter(filter === 'needs-you' ? 'all' : 'needs-you')}
               className={cn(
-                'flex items-center justify-between gap-3 rounded-[var(--radius-card)] border px-3.5 py-2.5 text-left motion-safe:transition-colors',
+                'inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 motion-safe:transition-colors',
                 filter === 'needs-you'
-                  ? 'border-ink-accent/40 bg-surface-selection/60'
-                  : 'border-border-hairline bg-surface-l3 hover:bg-control-hover',
+                  ? 'bg-surface-selection text-ink-primary'
+                  : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
               )}
             >
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
-                  {uiText('Needs you')}
-                </p>
-                <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink-primary">
-                  {counts['needs-you']}
-                </p>
-              </div>
-              <span
-                className={cn(
-                  'flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
-                  counts['needs-you'] > 0 ? ICON_TONE.accent : ICON_TONE.neutral,
-                )}
-              >
-                <ShieldAlert className="size-4" aria-hidden="true" />
+              {counts['needs-you'] > 0 && (
+                <span className="size-1.5 rounded-full bg-ink-accent" aria-hidden="true" />
+              )}
+              <span>{uiText('Needs you')}</span>
+              <span className="font-medium tabular-nums text-ink-primary">
+                {counts['needs-you']}
               </span>
             </button>
 
@@ -1133,31 +1111,18 @@ export function UnifiedActivityInbox({
               type="button"
               onClick={() => setFilter(filter === 'ci-pr' ? 'all' : 'ci-pr')}
               className={cn(
-                'flex items-center justify-between gap-3 rounded-[var(--radius-card)] border px-3.5 py-2.5 text-left motion-safe:transition-colors',
+                'inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 motion-safe:transition-colors',
                 filter === 'ci-pr'
-                  ? 'border-ink-accent/40 bg-surface-selection/60'
-                  : 'border-border-hairline bg-surface-l3 hover:bg-control-hover',
+                  ? 'bg-surface-selection text-ink-primary'
+                  : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
               )}
             >
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
-                  {uiText('Open PRs')}
-                </p>
-                <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink-primary">
-                  {scopedPulls.length}
-                </p>
-              </div>
-              <span
-                className={cn(
-                  'flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
-                  scopedPulls.some((p) => p.pull.checks === 'failed')
-                    ? ICON_TONE.danger
-                    : scopedPulls.length > 0
-                      ? ICON_TONE.positive
-                      : ICON_TONE.neutral,
-                )}
-              >
-                <GitPullRequest className="size-4" aria-hidden="true" />
+              {scopedPulls.some((p) => p.pull.checks === 'failed') && (
+                <span className="size-1.5 rounded-full bg-status-error" aria-hidden="true" />
+              )}
+              <span>{uiText('Open PRs')}</span>
+              <span className="font-medium tabular-nums text-ink-primary">
+                {scopedPulls.length}
               </span>
             </button>
 
@@ -1165,59 +1130,42 @@ export function UnifiedActivityInbox({
               type="button"
               onClick={() => setFilter(filter === 'failed' ? 'all' : 'failed')}
               className={cn(
-                'flex items-center justify-between gap-3 rounded-[var(--radius-card)] border px-3.5 py-2.5 text-left motion-safe:transition-colors',
+                'inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 motion-safe:transition-colors',
                 filter === 'failed'
-                  ? 'border-status-error/40 bg-status-error/10'
-                  : 'border-border-hairline bg-surface-l3 hover:bg-control-hover',
+                  ? 'bg-status-error/10 text-status-error'
+                  : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
               )}
             >
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
-                  {uiText('Failures')}
-                </p>
-                <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink-primary">
-                  {counts.failed}
-                </p>
-              </div>
-              <span
-                className={cn(
-                  'flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
-                  counts.failed > 0 ? ICON_TONE.danger : ICON_TONE.neutral,
-                )}
-              >
-                <AlertTriangle className="size-4" aria-hidden="true" />
-              </span>
+              {counts.failed > 0 && (
+                <span className="size-1.5 rounded-full bg-status-error" aria-hidden="true" />
+              )}
+              <span>{uiText('Failures')}</span>
+              <span className="font-medium tabular-nums text-ink-primary">{counts.failed}</span>
             </button>
 
             <button
               type="button"
               onClick={() => host.navigate({ viewId: 'tasks' })}
-              className="flex items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-3.5 py-2.5 text-left motion-safe:transition-colors hover:bg-control-hover"
+              className="inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 text-ink-secondary motion-safe:transition-colors hover:bg-control-hover hover:text-ink-primary"
             >
-              <div className="min-w-0">
-                <p className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
-                  {uiText('Running now')}
-                </p>
-                <p className="mt-0.5 text-lg font-semibold tabular-nums text-ink-primary">
-                  {scopedRunning.length}
-                </p>
-              </div>
-              <span
-                className={cn(
-                  'flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] border',
-                  scopedRunning.length > 0 ? ICON_TONE.accent : ICON_TONE.neutral,
-                )}
-              >
-                <Activity className="size-4" aria-hidden="true" />
+              {scopedRunning.length > 0 && (
+                <span
+                  className="size-1.5 rounded-full bg-ink-accent motion-safe:animate-pulse"
+                  aria-hidden="true"
+                />
+              )}
+              <span>{uiText('Running now')}</span>
+              <span className="font-medium tabular-nums text-ink-primary">
+                {scopedRunning.length}
               </span>
             </button>
           </div>
 
           {/* 2-column command center: Actionable feed + Live Workspace Pulse */}
-          <div className="grid grid-cols-1 items-start gap-5 @min-[68rem]:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="grid grid-cols-1 items-start gap-6 @min-[68rem]:grid-cols-[minmax(0,1fr)_19.5rem]">
             {/* Left / primary column: Filters + Inbox feed */}
-            <div className="min-w-0 space-y-4">
-              <div className="space-y-2.5">
+            <div className="min-w-0 space-y-3">
+              <div className="space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="min-w-0 flex-1 basis-full sm:basis-56">
                     <SearchField
@@ -1231,7 +1179,7 @@ export function UnifiedActivityInbox({
                   {computers.length > 1 && (
                     <ChoicePicker
                       aria-label={uiText('Filter by computer')}
-                      className="h-9 w-auto max-w-48 rounded-[var(--radius-control)] border border-border-default bg-surface-l2 px-2.5 text-xs text-ink-primary"
+                      className="h-8 w-auto max-w-48 rounded-[var(--radius-control)] border border-border-hairline bg-transparent px-2 text-xs text-ink-primary"
                       value={computerFilter}
                       onValueChange={setComputerFilter}
                     >
@@ -1250,7 +1198,7 @@ export function UnifiedActivityInbox({
                       variant="ghost"
                       pressed={showDismissed}
                       onPressedChange={setShowDismissed}
-                      className="studio-list-quick-filter h-9 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs"
+                      className="studio-list-quick-filter h-8 rounded-[var(--radius-control)] px-2.5 text-xs"
                     >
                       {uiText('Dismissed')}
                       <span className="studio-list-filter-count">{dismissedCount}</span>
@@ -1260,7 +1208,7 @@ export function UnifiedActivityInbox({
 
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div
-                    className="flex min-w-0 max-w-full items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+                    className="flex min-w-0 max-w-full items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
                     aria-label={uiText('Inbox filters')}
                   >
                     {filters.map((entry) => (
@@ -1269,7 +1217,7 @@ export function UnifiedActivityInbox({
                         size="sm"
                         variant="ghost"
                         pressed={filter === entry.id}
-                        className="studio-list-quick-filter h-7 shrink-0 px-2.5"
+                        className="studio-list-quick-filter h-7 shrink-0 px-2"
                         onPressedChange={() => setFilter(entry.id)}
                       >
                         {entry.label}
@@ -1280,23 +1228,17 @@ export function UnifiedActivityInbox({
                     ))}
                   </div>
                   {orderedVisible.length > 0 && (
-                    <div className="flex items-center gap-2 text-[11px] text-ink-tertiary">
-                      <button
-                        type="button"
-                        className="rounded-[var(--radius-sm)] px-1.5 py-0.5 hover:bg-control-hover hover:text-ink-primary"
-                        onClick={() =>
-                          setSelectedKeys(
-                            allVisibleSelected ? [] : orderedVisible.map((item) => item.key),
-                          )
-                        }
-                      >
-                        {allVisibleSelected ? uiText('Clear selection') : uiText('Select all')}
-                      </button>
-                      <span className="hidden sm:inline" aria-hidden="true">
-                        ·
-                      </span>
-                      <span className="hidden sm:inline">↑↓ · Enter</span>
-                    </div>
+                    <button
+                      type="button"
+                      className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[11px] text-ink-tertiary hover:bg-control-hover hover:text-ink-primary"
+                      onClick={() =>
+                        setSelectedKeys(
+                          allVisibleSelected ? [] : orderedVisible.map((item) => item.key),
+                        )
+                      }
+                    >
+                      {allVisibleSelected ? uiText('Clear selection') : uiText('Select all')}
+                    </button>
                   )}
                 </div>
               </div>
@@ -1475,16 +1417,16 @@ export function UnifiedActivityInbox({
                   </div>
 
                   {!search && filter === 'all' && scopedRecent.length > 0 && (
-                    <div className="space-y-2">
+                    <div className="space-y-1.5">
                       <div className="flex items-center justify-between px-1">
-                        <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                        <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                           {uiText('Recent completed work')}
                         </h2>
-                        <span className="text-xs tabular-nums text-ink-tertiary">
+                        <span className="text-[11px] tabular-nums text-ink-tertiary">
                           {scopedRecent.length}
                         </span>
                       </div>
-                      <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
+                      <div className="divide-y divide-border-hairline border-y border-border-hairline">
                         {scopedRecent.map((recent) => (
                           <button
                             key={recent.id}
@@ -1492,7 +1434,7 @@ export function UnifiedActivityInbox({
                             onClick={() =>
                               void navigateToTask(recent.runtimeId, recent.taskId, recent.isBot)
                             }
-                            className="flex w-full items-start justify-between gap-3 px-4 py-2.5 text-left motion-safe:transition-colors hover:bg-control-hover/60"
+                            className="flex w-full items-start justify-between gap-3 px-2.5 py-2 text-left motion-safe:transition-colors hover:bg-control-hover/50"
                           >
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2">
@@ -1507,18 +1449,18 @@ export function UnifiedActivityInbox({
                               <p className="mt-0.5 truncate pl-5 text-[11px] text-ink-secondary">
                                 {recent.summary}
                               </p>
-                              <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 pl-5 text-[11px] text-ink-tertiary">
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-5 text-[11px] text-ink-tertiary">
                                 {recent.repositoryName && <span>{recent.repositoryName}</span>}
                                 {recent.branch && (
-                                  <span className="font-mono text-[10px]">{recent.branch}</span>
+                                  <span className="font-mono text-[10px]">· {recent.branch}</span>
                                 )}
                                 {recent.changedFiles ? (
                                   <span className="tabular-nums">
-                                    {recent.changedFiles}{' '}
+                                    · {recent.changedFiles}{' '}
                                     {recent.changedFiles === 1 ? 'file' : 'files'}
                                   </span>
                                 ) : null}
-                                <span>{formatRelativeTime(recent.updatedAt)}</span>
+                                <span>· {formatRelativeTime(recent.updatedAt)}</span>
                               </div>
                             </div>
                             <ArrowUpRight
@@ -1532,59 +1474,62 @@ export function UnifiedActivityInbox({
                   )}
                 </div>
               ) : showGrouped ? (
-                <div className="space-y-5">
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2 px-1">
-                      <span className="size-2 rounded-full bg-ink-accent" aria-hidden="true" />
-                      <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5 px-1">
+                      <span className="size-1.5 rounded-full bg-ink-accent" aria-hidden="true" />
+                      <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {uiText('Needs your action')}
                       </h2>
-                      <span className="text-xs tabular-nums text-ink-tertiary">
+                      <span className="text-[11px] tabular-nums text-ink-tertiary">
                         {urgentItems.length}
                       </span>
                     </div>
-                    <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
+                    <div className="divide-y divide-border-hairline border-y border-border-hairline">
                       {urgentItems.map((item, idx) => renderRow(item, idx))}
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <div className="flex items-center gap-2 px-1">
-                      <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center gap-1.5 px-1">
+                      <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {uiText('Activity & updates')}
                       </h2>
-                      <span className="text-xs tabular-nums text-ink-tertiary">
+                      <span className="text-[11px] tabular-nums text-ink-tertiary">
                         {activityItems.length}
                       </span>
                     </div>
-                    <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
+                    <div className="divide-y divide-border-hairline border-y border-border-hairline">
                       {activityItems.map((item, idx) => renderRow(item, urgentItems.length + idx))}
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
+                <div className="divide-y divide-border-hairline border-y border-border-hairline">
                   {orderedVisible.map((item, idx) => renderRow(item, idx))}
                 </div>
               )}
             </div>
 
-            {/* Right column: Live Workspace Pulse */}
-            <aside aria-label={uiText('Workspace pulse')} className="min-w-0 space-y-4">
+            {/* Right column: Lean Live Workspace Pulse */}
+            <aside
+              aria-label={uiText('Workspace pulse')}
+              className="min-w-0 space-y-4 @min-[68rem]:border-l @min-[68rem]:border-border-hairline @min-[68rem]:pl-5"
+            >
               {/* Running now */}
-              <section className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
-                <header className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
-                  <div className="flex items-center gap-2">
+              <section>
+                <header className="flex items-center justify-between gap-2 pb-1.5">
+                  <div className="flex items-center gap-1.5">
                     <span
                       className={cn(
-                        'size-2 rounded-full',
+                        'size-1.5 rounded-full',
                         scopedRunning.length > 0
                           ? 'bg-ink-accent motion-safe:animate-pulse'
                           : 'bg-ink-tertiary/50',
                       )}
                       aria-hidden="true"
                     />
-                    <h2 className="text-xs font-semibold text-ink-primary">
+                    <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                       {uiText('Happening now')}
                     </h2>
                   </div>
@@ -1593,7 +1538,7 @@ export function UnifiedActivityInbox({
                   </span>
                 </header>
                 {scopedRunning.length > 0 ? (
-                  <div className="divide-y divide-border-hairline">
+                  <div className="divide-y divide-border-hairline border-t border-border-hairline">
                     {scopedRunning.slice(0, 6).map((item) => (
                       <button
                         key={item.id}
@@ -1605,7 +1550,7 @@ export function UnifiedActivityInbox({
                             void navigateToTask(item.runtimeId, item.taskId, item.kind === 'bot')
                           }
                         }}
-                        className="flex w-full items-start justify-between gap-2 px-3.5 py-2.5 text-left motion-safe:transition-colors hover:bg-control-hover/60"
+                        className="flex w-full items-start justify-between gap-2 px-1.5 py-2 text-left motion-safe:transition-colors hover:bg-control-hover/50"
                       >
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-xs font-medium text-ink-primary">
@@ -1614,10 +1559,10 @@ export function UnifiedActivityInbox({
                           <p className="mt-0.5 truncate text-[11px] text-ink-secondary">
                             {item.activity}
                           </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[10px] text-ink-tertiary">
-                            {item.repositoryName && <span>{item.repositoryName}</span>}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10.5px] text-ink-tertiary">
+                            {item.repositoryName && <span>{item.repositoryName} ·</span>}
                             <span>{item.runtimeName}</span>
-                            <span>{formatRelativeTime(item.startedAt)}</span>
+                            <span>· {formatRelativeTime(item.startedAt)}</span>
                           </div>
                         </div>
                         <ArrowUpRight
@@ -1628,7 +1573,7 @@ export function UnifiedActivityInbox({
                     ))}
                   </div>
                 ) : (
-                  <p className="px-3.5 py-4 text-xs text-ink-tertiary">
+                  <p className="border-t border-border-hairline py-2.5 text-xs text-ink-tertiary">
                     {uiText('No agents or routines are running right now.')}
                   </p>
                 )}
@@ -1636,11 +1581,11 @@ export function UnifiedActivityInbox({
 
               {/* Open Pull Requests & CI */}
               {scopedPulls.length > 0 && (
-                <section className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
-                  <header className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
-                    <div className="flex items-center gap-2">
-                      <GitPullRequest className="size-3.5 text-ink-tertiary" aria-hidden="true" />
-                      <h2 className="text-xs font-semibold text-ink-primary">
+                <section>
+                  <header className="flex items-center justify-between gap-2 pb-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <GitPullRequest className="size-3 text-ink-tertiary" aria-hidden="true" />
+                      <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {uiText('Pull requests & CI')}
                       </h2>
                     </div>
@@ -1648,7 +1593,7 @@ export function UnifiedActivityInbox({
                       {scopedPulls.length}
                     </span>
                   </header>
-                  <div className="divide-y divide-border-hairline">
+                  <div className="divide-y divide-border-hairline border-t border-border-hairline">
                     {scopedPulls.slice(0, 6).map((item) => {
                       const statusTone =
                         item.pull.checks === 'failed'
@@ -1669,7 +1614,7 @@ export function UnifiedActivityInbox({
                                 ? 'Draft'
                                 : 'Open'
                       return (
-                        <div key={item.id} className="space-y-1.5 px-3.5 py-2.5">
+                        <div key={item.id} className="space-y-1 px-1.5 py-2">
                           <button
                             type="button"
                             onClick={() => void navigateToTask(item.runtimeId, item.taskId)}
@@ -1677,7 +1622,7 @@ export function UnifiedActivityInbox({
                           >
                             <div className="flex items-center gap-1.5">
                               <span
-                                className={`size-2 shrink-0 rounded-full ${statusTone}`}
+                                className={`size-1.5 shrink-0 rounded-full ${statusTone}`}
                                 aria-hidden="true"
                               />
                               <span className="min-w-0 flex-1 truncate text-xs font-medium text-ink-primary">
@@ -1689,12 +1634,12 @@ export function UnifiedActivityInbox({
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 pl-3.5 text-[11px] text-ink-tertiary">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 pl-3 text-[11px] text-ink-tertiary">
                               <span>{statusLabel}</span>
                               {item.repositoryName && <span>· {item.repositoryName}</span>}
                             </div>
                           </button>
-                          <div className="flex items-center gap-1.5 pl-3.5">
+                          <div className="flex items-center gap-1.5 pl-3">
                             {item.pull.checks === 'failed' &&
                               !item.working &&
                               !item.offline &&
@@ -1735,7 +1680,7 @@ export function UnifiedActivityInbox({
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className="h-6 gap-1 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+                                className="h-6 gap-1 px-1.5 text-[11px] text-ink-secondary hover:text-ink-primary"
                                 onClick={() => onOpenExternal(item.pull.url!)}
                               >
                                 <ExternalLink className="size-3" aria-hidden="true" />
@@ -1752,11 +1697,11 @@ export function UnifiedActivityInbox({
 
               {/* Bot Standup */}
               {scopedStandup.length > 0 && (
-                <section className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
-                  <header className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
-                    <div className="flex items-center gap-2">
-                      <Bot className="size-3.5 text-ink-tertiary" aria-hidden="true" />
-                      <h2 className="text-xs font-semibold text-ink-primary">
+                <section>
+                  <header className="flex items-center justify-between gap-2 pb-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <Bot className="size-3 text-ink-tertiary" aria-hidden="true" />
+                      <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {uiText('Bot standup')}
                       </h2>
                     </div>
@@ -1764,13 +1709,13 @@ export function UnifiedActivityInbox({
                       {scopedStandup.length}
                     </span>
                   </header>
-                  <div className="divide-y divide-border-hairline">
+                  <div className="divide-y divide-border-hairline border-t border-border-hairline">
                     {scopedStandup.slice(0, 6).map((entry) => (
                       <button
                         key={`${entry.runtimeId}:${entry.botId}`}
                         type="button"
                         onClick={() => void navigateToTask(entry.runtimeId, entry.botId, true)}
-                        className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left motion-safe:transition-colors hover:bg-control-hover/60"
+                        className="flex w-full items-center justify-between gap-2 px-1.5 py-2 text-left motion-safe:transition-colors hover:bg-control-hover/50"
                       >
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-xs font-medium text-ink-primary">
@@ -1780,21 +1725,15 @@ export function UnifiedActivityInbox({
                             {entry.line}
                           </p>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1 text-[10px] tabular-nums">
+                        <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium tabular-nums">
                           {entry.needsYou > 0 && (
-                            <span className="rounded-full bg-status-error/15 px-1.5 py-0.5 font-medium text-status-error">
-                              {entry.needsYou}
-                            </span>
+                            <span className="text-status-error">{entry.needsYou}</span>
                           )}
                           {entry.doing > 0 && (
-                            <span className="rounded-full bg-surface-selection px-1.5 py-0.5 font-medium text-ink-accent">
-                              {entry.doing}
-                            </span>
+                            <span className="text-ink-accent">{entry.doing}</span>
                           )}
                           {entry.done > 0 && (
-                            <span className="rounded-full bg-status-success/15 px-1.5 py-0.5 font-medium text-status-success">
-                              {entry.done}
-                            </span>
+                            <span className="text-status-success">{entry.done}</span>
                           )}
                         </div>
                       </button>
@@ -1805,11 +1744,11 @@ export function UnifiedActivityInbox({
 
               {/* Snoozed threads with 1-click Unsnooze */}
               {scopedSnoozed.length > 0 && (
-                <section className="overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
-                  <header className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
-                    <div className="flex items-center gap-2">
-                      <BellOff className="size-3.5 text-ink-tertiary" aria-hidden="true" />
-                      <h2 className="text-xs font-semibold text-ink-primary">
+                <section>
+                  <header className="flex items-center justify-between gap-2 pb-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <BellOff className="size-3 text-ink-tertiary" aria-hidden="true" />
+                      <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {uiText('Snoozed')}
                       </h2>
                     </div>
@@ -1817,11 +1756,11 @@ export function UnifiedActivityInbox({
                       {scopedSnoozed.length}
                     </span>
                   </header>
-                  <div className="divide-y divide-border-hairline">
+                  <div className="divide-y divide-border-hairline border-t border-border-hairline">
                     {scopedSnoozed.map((item) => (
                       <div
                         key={item.id}
-                        className="flex items-center justify-between gap-2 px-3.5 py-2.5"
+                        className="flex items-center justify-between gap-2 px-1.5 py-2"
                       >
                         <button
                           type="button"
@@ -1840,9 +1779,9 @@ export function UnifiedActivityInbox({
                           <Button
                             type="button"
                             size="sm"
-                            variant="outline"
+                            variant="ghost"
                             disabled={busy || runningAction}
-                            className="h-6 shrink-0 px-2 text-[11px]"
+                            className="h-6 shrink-0 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
                             onClick={() =>
                               void runRowAction(
                                 () => onUnsnoozeTask(item.runtimeId, item.taskId),

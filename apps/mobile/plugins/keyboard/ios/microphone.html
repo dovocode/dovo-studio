@@ -101,23 +101,80 @@
         startCapture(true)
       }
 
+      const withTimeout = (promise, ms, label) => {
+        let timer
+        return Promise.race([
+          promise.finally(() => clearTimeout(timer)),
+          new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error(label + ' timed out')), ms)
+          }),
+        ])
+      }
+
+      async function cleanupCaptureResources() {
+        if (stream) {
+          stream.getTracks().forEach((t) => {
+            t.onended = null
+            t.stop()
+          })
+        }
+        stream = null
+        if (source) {
+          try {
+            source.disconnect()
+          } catch (_) {}
+        }
+        if (worklet) {
+          try {
+            worklet.disconnect()
+          } catch (_) {}
+        }
+        source = null
+        worklet = null
+        const closing = context
+        context = null
+        if (closing && closing.state !== 'closed') {
+          try {
+            await closing.close()
+          } catch (_) {}
+        }
+      }
+
       async function startCapture(fromWake = false) {
         closedSession = undefined
         const token = ++generation
         try {
-          context = new AudioContext()
-          const resumed = context.resume().then(
-            () => null,
-            (error) => error,
-          )
-          const acquired = await navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+          let resumed = null
+          if (!fromWake) {
+            // Create and resume AudioContext synchronously inside the WebKit click handler
+            // so iOS preserves user activation before the first await.
+            context = new AudioContext()
+            resumed = context.resume().then(
+              () => null,
+              (error) => error,
+            )
+          }
+
+          const mediaPromise = navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+          const acquired = fromWake
+            ? await withTimeout(mediaPromise, 2500, 'Microphone permission')
+            : await mediaPromise
           if (token !== generation) {
             acquired.getTracks().forEach((t) => t.stop())
             return
           }
           stream = acquired
-          const resumeError = await resumed
-          if (resumeError) throw resumeError
+
+          if (fromWake) {
+            context = new AudioContext()
+            await withTimeout(context.resume(), 1200, 'AudioContext resume')
+            if (context.state !== 'running') {
+              throw new Error('AudioContext remained ' + context.state)
+            }
+          } else if (resumed) {
+            const resumeError = await withTimeout(resumed, 2000, 'AudioContext resume')
+            if (resumeError) throw resumeError
+          }
           if (token !== generation) return
           await context.audioWorklet.addModule('microphone-worklet.js')
           if (token !== generation) return
@@ -151,27 +208,11 @@
           if (token !== generation) return
           if (fromWake) {
             // iOS WebKit may require a direct tap inside WKWebView for getUserMedia/AudioContext.
+            generation++
             recording = false
             busy = false
+            await cleanupCaptureResources()
             button.disabled = false
-            if (stream) {
-              stream.getTracks().forEach((t) => {
-                t.onended = null
-                t.stop()
-              })
-            }
-            stream = null
-            if (source) source.disconnect()
-            if (worklet) worklet.disconnect()
-            source = null
-            worklet = null
-            const closing = context
-            context = null
-            if (closing && closing.state !== 'closed') {
-              try {
-                await closing.close()
-              } catch (_) {}
-            }
             report('needTap')
             return
           }
@@ -187,24 +228,7 @@
         const stoppedSession = session
         closedSession = session
         generation++
-        if (stream) {
-          stream.getTracks().forEach((t) => {
-            t.onended = null
-            t.stop()
-          })
-        }
-        stream = null
-        if (source) source.disconnect()
-        if (worklet) worklet.disconnect()
-        source = null
-        worklet = null
-        const closing = context
-        context = null
-        if (closing && closing.state !== 'closed') {
-          try {
-            await closing.close()
-          } catch (_) {}
-        }
+        await cleanupCaptureResources()
         report('stopped', { session: stoppedSession })
       }
 

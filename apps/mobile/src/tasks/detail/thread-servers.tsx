@@ -9,7 +9,7 @@ import { LocalBrowserPreview } from '../preview/local-browser-preview'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
-import { useAppActive } from '../../runtime/state/app-active'
+import { useScreenActive } from '../../runtime/state/app-active'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
@@ -43,7 +43,7 @@ export function ThreadServers({
     localBrowserPreviewSupported,
   } = useSelectedRuntime(runtimeProvider, selectMobileThreadServers)
   const [phonePreviewUrl, setPhonePreviewUrl] = useState('')
-  const foreground = useAppActive()
+  const screenActive = useScreenActive()
   const { styles } = useTheme()
   const scope = JSON.stringify([
     taskId,
@@ -63,10 +63,13 @@ export function ThreadServers({
   const reads = useRef<ReturnType<typeof startPolling> | null>(null)
   useEffect(() => {
     const current = ++generation.current
-    setListing({ scope, servers: [] })
+    // Leaving and returning keeps the known servers on screen until the next read replaces them.
+    setListing((previous) =>
+      connected && previous.scope === scope ? previous : { scope, servers: [] },
+    )
     setError('')
     setBusy(false)
-    if (!connected || !foreground || !threadServersSupported) return
+    if (!connected || !screenActive || !threadServersSupported) return
     const polling = startPolling(
       readEffect('/api/terminals/servers', { taskId }, threadServersSchema).pipe(
         Effect.tap((result) =>
@@ -97,7 +100,7 @@ export function ThreadServers({
     profile?.connection.address,
     profile?.connection.token,
     connected,
-    foreground,
+    screenActive,
     threadServersSupported,
     readEffect,
     retry,

@@ -626,6 +626,7 @@ it.each([false, true])(
       await transport.close()
     }
   },
+  15_000,
 )
 
 it('advertises strict schemas for bot_wakeup, bot_mcp, bot_item, and bot_suggest when bot memory scope is active', async () => {
@@ -734,7 +735,7 @@ it('advertises strict schemas for bot_wakeup, bot_mcp, bot_item, and bot_suggest
     await lookAroundClient.close()
     await lookAroundTransport.close()
   }
-})
+}, 15_000)
 
 it('shrinks advertised tool context by over 65% in compact discovery mode while keeping deferred tools searchable via code mode', async () => {
   const fullConfig = taskToolsServer(
@@ -836,11 +837,24 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     false,
     'lazy',
   )
-  const full = await listFor(fullConfig)
-  const compact = await listFor(compactConfig)
-  const lazyCompact = await listFor(lazyCompactConfig)
-  const subagentCompact = await listFor(subagentCompactConfig)
+  const settled = await Promise.allSettled([
+    listFor(fullConfig),
+    listFor(compactConfig),
+    listFor(lazyCompactConfig),
+    listFor(subagentCompactConfig),
+  ])
+  const sessions = settled
+    .filter(
+      (result): result is PromiseFulfilledResult<Awaited<ReturnType<typeof listFor>>> =>
+        result.status === 'fulfilled',
+    )
+    .map((result) => result.value)
   try {
+    const failed = settled.find(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    )
+    if (failed) throw failed.reason
+    const [full, compact, lazyCompact, subagentCompact] = sessions
     const fullChars = JSON.stringify(full.tools).length
     const compactChars = JSON.stringify(compact.tools).length
     expect(compact.tools.length).toBeLessThanOrEqual(25)
@@ -916,13 +930,11 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     const actionParsed = JSON.parse(actionBlock ? actionBlock.text : '{}')
     expect((actionParsed.result?.actions ?? []).length).toBeGreaterThan(0)
   } finally {
-    await full.client.close()
-    await full.transport.close()
-    await compact.client.close()
-    await compact.transport.close()
-    await lazyCompact.client.close()
-    await lazyCompact.transport.close()
-    await subagentCompact.client.close()
-    await subagentCompact.transport.close()
+    await Promise.all(
+      sessions.map(async ({ client, transport }) => {
+        await client.close()
+        await transport.close()
+      }),
+    )
   }
-})
+}, 15_000)

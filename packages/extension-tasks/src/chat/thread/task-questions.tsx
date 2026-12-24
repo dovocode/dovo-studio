@@ -33,12 +33,14 @@ export function TaskQuestions({
   questionId,
   questionNavigation,
   onUseDraft,
+  embedded = false,
 }: {
   taskId: string
   questionId?: string
   /** Changes with each explicit navigation, so a repeated link asks for consent again. */
   questionNavigation?: string
   onUseDraft: (text: string, done: () => void) => void
+  embedded?: boolean
 }) {
   const {
     connection,
@@ -100,7 +102,13 @@ export function TaskQuestions({
   const exact = selectTaskQuestion(questions, target)
   if (target && !exact)
     return (
-      <div className="mx-auto w-full max-w-[var(--chat-max)] shrink-0 space-y-2 px-5 pb-2">
+      <div
+        className={
+          embedded
+            ? 'w-full shrink-0 space-y-2'
+            : 'mx-auto w-full max-w-[var(--chat-max)] shrink-0 space-y-2 px-5 pb-2'
+        }
+      >
         {recovery}
         <div
           role="status"
@@ -131,7 +139,9 @@ export function TaskQuestions({
   const pendingTaskTitle = snap?.workspace.tasks.find((child) => child.id === pending.taskId)?.title
   return (
     <div
-      className="mx-auto w-full max-w-[var(--chat-max)] shrink-0 px-5 pb-2"
+      className={
+        embedded ? 'w-full shrink-0' : 'mx-auto w-full max-w-[var(--chat-max)] shrink-0 px-5 pb-2'
+      }
       data-human-input="question"
       data-human-input-task={taskId}
     >

@@ -1,5 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { View } from 'react-native'
 import {
   decode,
@@ -11,7 +11,6 @@ import {
   resolveDictationModel,
   responses,
   runtimeComputerName,
-  type DictationStatus,
   type RuntimeOverview,
 } from '@dovo/protocol'
 import { randomUUID } from 'expo-crypto'
@@ -22,6 +21,7 @@ import {
   updateMobilePreferences,
 } from '../runtime/preferences/app-preferences'
 import { Text } from '../ui/content/text'
+import { useDictationStatus } from './use-dictation-status'
 import { useSettingsTheme } from './settings-theme'
 import { SettingsGroup } from './settings-group'
 import { SettingsAction, SettingsChoice as Choice } from './settings-controls'
@@ -152,39 +152,15 @@ function ComputerSpeech({
   const preferences = useMobilePreferences()
   const activeModel = resolveDictationModel(preferences.dictationModelId)
   const { styles } = useSettingsTheme()
-  const [status, setStatus] = useState<DictationStatus>()
   const [operation, setOperation] = useState('')
   const [error, setError] = useState('')
-  const [statusError, setStatusError] = useState('')
-
-  useEffect(() => {
-    if (!connected || !supported) return
-    let stopped = false
-    let timer: ReturnType<typeof setTimeout>
-    const refresh = async () => {
-      try {
-        const result = await readRuntime(
-          overview.profile,
-          '/api/dictation/status',
-          modelSelectionSupported ? { modelId: activeModel.id } : {},
-          dictationStatusSchema,
-        )
-        if (!stopped) {
-          setStatus(result)
-          setStatusError('')
-        }
-      } catch (cause) {
-        if (!stopped) setStatusError(String(cause))
-      } finally {
-        if (!stopped) timer = setTimeout(refresh, 2000)
-      }
-    }
-    void refresh()
-    return () => {
-      stopped = true
-      clearTimeout(timer)
-    }
-  }, [readRuntime, overview.profile, connected, supported, modelSelectionSupported, activeModel.id])
+  const { status, statusError, setStatus } = useDictationStatus({
+    profile: overview.profile,
+    enabled: connected && supported,
+    modelId: modelSelectionSupported ? activeModel.id : undefined,
+    installing: !!operation,
+    readRuntime,
+  })
 
   if (!connected) {
     return (

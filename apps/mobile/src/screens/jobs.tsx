@@ -1,4 +1,4 @@
-import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { runtimeComputerName, runtimeReachability, runtimeResourceKey } from '@dovo/protocol'
 import { nativeEffect } from '../runtime/state/native-effect'
 import { runClientEffect } from '@dovo/client-runtime'
@@ -154,59 +154,57 @@ export default function JobsScreen() {
                 onPress={refresh}
               />
             )}
-            <Text style={styles.muted}>
-              <InterfaceText>{'All computers'}</InterfaceText>
-            </Text>
-            <SearchField
-              label={uiText('Search automations')}
-              placeholder={uiText('Search automations')}
-              value={query}
-              onChangeText={setQuery}
-            />
-            <View style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={styles.text}>{uiText('Needs attention')}</Text>
-              <Switch
-                accessibilityLabel={uiText('Needs attention')}
-                value={attentionOnly}
-                onValueChange={setAttentionOnly}
-                hitSlop={8}
-              />
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                borderBottomWidth: 0.5,
+                borderBottomColor: colors.border,
+                paddingBottom: 8,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <SearchField
+                  label={uiText('Search automations')}
+                  placeholder={uiText('Search automations')}
+                  value={query}
+                  onChangeText={setQuery}
+                />
+              </View>
+              <View style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <Text style={[styles.muted, { fontSize: 12 }]}>{uiText('Needs attention')}</Text>
+                <Switch
+                  accessibilityLabel={uiText('Needs attention')}
+                  value={attentionOnly}
+                  onValueChange={setAttentionOnly}
+                  hitSlop={8}
+                />
+              </View>
             </View>
           </View>
         }
-        renderItem={({ item, index }) => (
-          <View
-            style={{
-              backgroundColor: colors.surface,
-              paddingHorizontal: 16,
-              borderTopLeftRadius: index === 0 ? 24 : 0,
-              borderTopRightRadius: index === 0 ? 24 : 0,
-              borderBottomLeftRadius: index === visible.length - 1 ? 24 : 0,
-              borderBottomRightRadius: index === visible.length - 1 ? 24 : 0,
-              overflow: 'hidden',
+        renderItem={({ item }) => (
+          <AutomationRow
+            flow={item.flow}
+            snapshot={item.snapshot}
+            runtimeName={item.runtimeName}
+            reachability={item.reachability}
+            state={item.state}
+            disabled={!focused}
+            onOpenRun={(runId) => {
+              if (!focused) return
+              retainPosition()
+              Keyboard.dismiss()
+              router.push(automationHref(item.runtimeId, item.flow.id, runId))
             }}
-          >
-            <AutomationRow
-              flow={item.flow}
-              snapshot={item.snapshot}
-              runtimeName={item.runtimeName}
-              reachability={item.reachability}
-              state={item.state}
-              disabled={!focused}
-              onOpenRun={(runId) => {
-                if (!focused) return
-                retainPosition()
-                Keyboard.dismiss()
-                router.push(automationHref(item.runtimeId, item.flow.id, runId))
-              }}
-              onOpen={() => {
-                if (!focused) return
-                retainPosition()
-                Keyboard.dismiss()
-                router.push(automationHref(item.runtimeId, item.flow.id))
-              }}
-            />
-          </View>
+            onOpen={() => {
+              if (!focused) return
+              retainPosition()
+              Keyboard.dismiss()
+              router.push(automationHref(item.runtimeId, item.flow.id))
+            }}
+          />
         )}
         ListEmptyComponent={
           loading ? (

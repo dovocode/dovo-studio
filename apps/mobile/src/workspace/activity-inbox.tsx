@@ -215,12 +215,22 @@ export function MobileActivityInbox({
   ]
 
   return (
-    <View style={{ flex: 1, gap: 10 }}>
-      <View style={{ gap: 8 }}>
+    <View style={{ flex: 1, gap: 6 }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          borderBottomWidth: highContrast ? 1 : 0.5,
+          borderBottomColor: colors.border,
+          paddingBottom: 6,
+        }}
+      >
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 6, paddingHorizontal: 4 }}
+          contentContainerStyle={{ gap: 4, paddingHorizontal: 4, alignItems: 'center' }}
+          style={{ flex: 1 }}
         >
           {filters.map((item) => {
             const active = filter === item.id
@@ -237,17 +247,15 @@ export function MobileActivityInbox({
                 style={({ pressed }) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 6,
-                  minHeight: 36,
-                  paddingHorizontal: 12,
-                  borderRadius: 999,
-                  borderWidth: active ? (highContrast ? 1 : 0.5) : 0.5,
-                  borderColor: active ? colors.accent : colors.border,
+                  gap: 5,
+                  minHeight: 34,
+                  paddingHorizontal: 10,
+                  borderRadius: 8,
                   backgroundColor: active
                     ? colors.selection
                     : pressed
                       ? colors.elevated
-                      : colors.surface,
+                      : 'transparent',
                 })}
               >
                 <Text
@@ -262,7 +270,7 @@ export function MobileActivityInbox({
                 {count > 0 && (
                   <Text
                     style={{
-                      fontSize: 11,
+                      fontSize: 11.5,
                       fontWeight: '600',
                       color: active ? colors.accent : colors.muted,
                       fontVariant: ['tabular-nums'],
@@ -276,34 +284,22 @@ export function MobileActivityInbox({
           })}
         </ScrollView>
         {unreadVisible.length > 0 && selectedKeys.length === 0 && (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              paddingHorizontal: 6,
-            }}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Mark read')}
+            onPress={() => markKeysRead(unreadVisible.map((entry) => entry.key))}
+            style={({ pressed }) => ({
+              minHeight: 34,
+              paddingHorizontal: 8,
+              borderRadius: 8,
+              justifyContent: 'center',
+              backgroundColor: pressed ? colors.selection : 'transparent',
+            })}
           >
-            <Text style={[styles.muted, { fontSize: 12 }]}>
-              {uiText('{value0} unread', { value0: unreadVisible.length })}
+            <Text style={{ fontSize: 12, fontWeight: '500', color: colors.accent }}>
+              {uiText('Mark read')}
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={uiText('Mark read')}
-              onPress={() => markKeysRead(unreadVisible.map((entry) => entry.key))}
-              style={({ pressed }) => ({
-                minHeight: 32,
-                paddingHorizontal: 8,
-                borderRadius: 8,
-                justifyContent: 'center',
-                backgroundColor: pressed ? colors.selection : 'transparent',
-              })}
-            >
-              <Text style={{ fontSize: 12, fontWeight: '500', color: colors.accent }}>
-                {uiText('Mark read')}
-              </Text>
-            </Pressable>
-          </View>
+          </Pressable>
         )}
       </View>
 
@@ -313,11 +309,11 @@ export function MobileActivityInbox({
             flexDirection: 'row',
             flexWrap: 'wrap',
             gap: 8,
-            padding: 10,
-            borderRadius: 12,
+            paddingVertical: 8,
+            paddingHorizontal: 10,
+            borderBottomWidth: highContrast ? 1 : 0.5,
+            borderBottomColor: colors.border,
             backgroundColor: colors.elevated,
-            borderWidth: highContrast ? 1 : 0.5,
-            borderColor: colors.border,
             alignItems: 'center',
           }}
         >
@@ -349,7 +345,7 @@ export function MobileActivityInbox({
       <FlatList
         data={visibleEntries}
         keyExtractor={(item) => item.key}
-        contentContainerStyle={{ paddingBottom: 24, gap: 6 }}
+        contentContainerStyle={{ paddingBottom: 24 }}
         ListEmptyComponent={
           <EmptyState
             icon="checkCircle"
@@ -371,12 +367,10 @@ export function MobileActivityInbox({
               style={{
                 flexDirection: 'row',
                 alignItems: 'center',
-                borderRadius: 12,
-                borderWidth: selected ? 1 : highContrast ? 1 : 0.5,
-                borderColor: selected ? colors.accent : colors.border,
-                backgroundColor: selected ? colors.selection : colors.surface,
-                opacity: item.read && !selected ? 0.68 : 1,
-                overflow: 'hidden',
+                borderBottomWidth: highContrast ? 1 : 0.5,
+                borderBottomColor: colors.border,
+                backgroundColor: selected ? colors.selection : 'transparent',
+                opacity: item.read && !selected ? 0.65 : 1,
               }}
             >
               <Pressable
@@ -404,37 +398,27 @@ export function MobileActivityInbox({
                 style={({ pressed }) => ({
                   flex: 1,
                   minWidth: 0,
+                  minHeight: 48,
                   flexDirection: 'row',
                   alignItems: 'flex-start',
                   gap: 10,
-                  paddingVertical: 11,
-                  paddingLeft: 12,
-                  paddingRight: 6,
+                  paddingVertical: 10,
+                  paddingLeft: 8,
+                  paddingRight: 4,
                   opacity: pressed ? 0.72 : 1,
                 })}
               >
-                <View
-                  style={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: 8,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: colors.elevated,
-                    marginTop: 1,
-                    flexShrink: 0,
-                  }}
-                >
-                  <Icon name={visual.icon} size={15} color={visual.color} />
+                <View style={{ paddingTop: 2, flexShrink: 0 }}>
+                  <Icon name={visual.icon} size={16} color={visual.color} />
                 </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     {!item.read && (
                       <View
                         style={{
-                          width: 6,
-                          height: 6,
-                          borderRadius: 3,
+                          width: 5,
+                          height: 5,
+                          borderRadius: 2.5,
                           backgroundColor: colors.accent,
                           flexShrink: 0,
                         }}
@@ -444,26 +428,31 @@ export function MobileActivityInbox({
                       numberOfLines={1}
                       style={[
                         styles.text,
-                        { flex: 1, fontWeight: item.read ? '500' : '600', fontSize: 14 },
+                        { flex: 1, fontWeight: item.read ? '400' : '600', fontSize: 14.5 },
                       ]}
                     >
                       {item.title}
                     </Text>
                     {!!dateLabel && (
-                      <Text style={[styles.muted, { fontSize: 11, flexShrink: 0 }]}>
+                      <Text
+                        style={[
+                          styles.muted,
+                          { fontSize: 11, flexShrink: 0, fontVariant: ['tabular-nums'] },
+                        ]}
+                      >
                         {dateLabel}
                       </Text>
                     )}
                   </View>
                   {!!item.subtitle && (
                     <Text
-                      style={[styles.muted, { fontSize: 12, lineHeight: 17 }]}
-                      numberOfLines={2}
+                      style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}
+                      numberOfLines={1}
                     >
                       {item.subtitle}
                     </Text>
                   )}
-                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5 }]}>
                     {[
                       visual.label,
                       item.runtimeName,
@@ -488,7 +477,7 @@ export function MobileActivityInbox({
                     minHeight: 44,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    opacity: pressed ? 0.5 : 0.7,
+                    opacity: pressed ? 0.5 : 0.65,
                   })}
                 >
                   <Icon name="close" size={14} color={colors.muted} />

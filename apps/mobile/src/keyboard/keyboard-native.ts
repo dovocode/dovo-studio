@@ -72,6 +72,7 @@ const FILE_NAMES = {
   config: 'config.json',
   catalog: 'catalog.json',
   pendingDictation: 'pending-dictation.json',
+  userPredictions: 'user-predictions.json',
 } as const
 
 // In-memory fallback for web, Storybook, or dev clients built before adding the native module.
@@ -181,6 +182,19 @@ export async function writePendingKeyboardDictation(
   dictation: KeyboardPendingDictation | null,
 ): Promise<void> {
   await writeStoreFile(FILE_NAMES.pendingDictation, dictation ? JSON.stringify(dictation) : '')
+}
+
+export async function clearLearnedKeyboardPredictions(): Promise<void> {
+  await writeStoreFile(
+    FILE_NAMES.userPredictions,
+    JSON.stringify({
+      version: 1,
+      unigrams: {},
+      bigrams: {},
+      sentenceStarters: {},
+      rejectedAutoCorrections: [],
+    }),
+  )
 }
 
 export async function readKeyboardClipboardSyncState(): Promise<KeyboardClipboardSyncState | null> {

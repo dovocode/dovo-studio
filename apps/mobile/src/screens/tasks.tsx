@@ -655,18 +655,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
   ) => {
     const dotColor = sectionDotColor(item.key)
     return (
-      <View>
-        {showDivider && (
-          <View
-            style={{
-              height: highContrast ? 1 : 0.5,
-              backgroundColor: colors.border,
-              marginTop: 6,
-              marginBottom: 2,
-              marginHorizontal: 8,
-            }}
-          />
-        )}
+      <View style={{ marginTop: showDivider ? 10 : 2 }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={uiText('{value0}, {value1} tasks', {
@@ -676,7 +665,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           accessibilityState={{
             expanded: !collapsed.has(sectionKey(item.key)),
           }}
-          hitSlop={{ top: 4, bottom: 4 }}
+          hitSlop={{ top: 6, bottom: 6 }}
           onPress={() => {
             const key = sectionKey(item.key)
             const closing = !collapsed.has(key)
@@ -689,25 +678,25 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           style={({ pressed }) => ({
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 7,
-            minHeight: 38,
-            paddingVertical: 7,
+            gap: 6,
+            minHeight: 32,
+            paddingVertical: 5,
             paddingHorizontal: 8,
-            borderRadius: 8,
+            borderRadius: 6,
             opacity: pressed ? 0.65 : 1,
           })}
         >
           <Icon
             name={collapsed.has(sectionKey(item.key)) ? 'next' : 'down'}
-            size={13}
+            size={11}
             color={colors.muted}
           />
           {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(item.key) && (
             <View
               style={{
-                width: 7,
-                height: 7,
-                borderRadius: 3.5,
+                width: 5,
+                height: 5,
+                borderRadius: 2.5,
                 backgroundColor: dotColor,
               }}
             />
@@ -718,9 +707,11 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
               styles.muted,
               {
                 flexShrink: 1,
-                fontSize: 14,
-                lineHeight: 19,
+                fontSize: 11.5,
+                lineHeight: 15,
                 fontWeight: '500',
+                letterSpacing: 0.5,
+                textTransform: 'uppercase',
               },
             ]}
           >
@@ -730,8 +721,8 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             style={[
               styles.muted,
               {
-                fontSize: 13,
-                lineHeight: 19,
+                fontSize: 11.5,
+                lineHeight: 15,
                 fontWeight: '500',
                 opacity: highContrast ? 1 : 0.72,
                 fontVariant: ['tabular-nums'],

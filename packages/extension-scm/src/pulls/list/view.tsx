@@ -519,10 +519,10 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
             </PageHeader>
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
               <div
-                className={`max-h-[max(5.5rem,calc(100%-8rem))] shrink-0 overflow-y-auto overscroll-contain ${hasDetail ? 'border-b border-border-hairline px-3 py-2.5' : 'px-4 pb-3 pt-4 sm:px-5'}`}
+                className={`max-h-[max(5.5rem,calc(100%-8rem))] shrink-0 overflow-y-auto overscroll-contain ${hasDetail ? 'border-b border-border-hairline px-3 py-2' : 'px-4 pb-2.5 pt-3 sm:px-5'}`}
                 aria-label="Pull request filters"
               >
-                <div className={`${containerClass} space-y-2.5`}>
+                <div className={`${containerClass} space-y-2`}>
                   <div className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <SearchField
@@ -995,8 +995,8 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                     <div
                       className={
                         hasDetail
-                          ? 'space-y-1'
-                          : 'overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 divide-y divide-border-hairline'
+                          ? 'space-y-0.5'
+                          : 'divide-y divide-border-hairline border-y border-border-hairline'
                       }
                       onKeyDown={(event) => {
                         if (event.key === 'Escape') setMarked([])

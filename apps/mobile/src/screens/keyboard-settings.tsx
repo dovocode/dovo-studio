@@ -19,6 +19,7 @@ import {
   type KeyboardSnippet,
 } from '../keyboard/keyboard-store'
 import {
+  clearLearnedKeyboardPredictions,
   getKeyboardStatus,
   openSystemKeyboardSettings,
   readKeyboardClipboardHistory,
@@ -88,6 +89,7 @@ export default function KeyboardSettingsScreen() {
   const [dictationNotice, setDictationNotice] = useState('')
   const [gifKeyDraft, setGifKeyDraft] = useState('')
   const [gifKeySavedNotice, setGifKeySavedNotice] = useState('')
+  const [predictionResetNotice, setPredictionResetNotice] = useState('')
 
   const dictation = useDictation()
 
@@ -346,6 +348,11 @@ export default function KeyboardSettingsScreen() {
     await writeKeyboardClipboardHistory(next)
   }, [clipboard])
 
+  const handleResetLearnedPredictions = useCallback(async () => {
+    await clearLearnedKeyboardPredictions()
+    setPredictionResetNotice(uiText('Cleared learned words and next-word history.'))
+  }, [uiText])
+
   const handleAddSnippet = useCallback(async () => {
     const title = snippetTitle.trim()
     const text = snippetBody.trim()
@@ -586,6 +593,17 @@ export default function KeyboardSettingsScreen() {
               value={config.showSuggestions}
               onValueChange={(value) => void updateConfig({ showSuggestions: value })}
             />
+            <View style={{ paddingHorizontal: 16, paddingVertical: 10, gap: 6 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                <SettingsAction
+                  label={uiText('Reset learned words')}
+                  onPress={() => void handleResetLearnedPredictions()}
+                />
+              </View>
+              {predictionResetNotice ? (
+                <Text style={{ color: colors.accent, fontSize: 12 }}>{predictionResetNotice}</Text>
+              ) : null}
+            </View>
             <SettingsSwitchRow
               label={uiText('Expand iOS text replacements')}
               value={config.textReplacements}

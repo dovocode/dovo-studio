@@ -1,6 +1,15 @@
 import { createContext, lazy, Suspense, useContext, useMemo, useState, type ReactNode } from 'react'
 import * as ReactNative from 'react-native'
-import { Platform, Pressable, ScrollView, View, type TextStyle, type ViewStyle } from 'react-native'
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native'
 import Svg, { Circle, Path, Polygon, Polyline } from 'react-native-svg'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -25,7 +34,20 @@ import {
   MdxUiTimelineStatus,
   MdxUiTone,
 } from '@dovo/protocol'
+import { Icon, type IconName } from '../controls/icon'
 import { CodeBlock } from './code-block'
+import {
+  HAS_INLINE_MARKDOWN_RE,
+  MDX_HORIZONTAL_SCROLL_PROPS,
+  MdxBadge,
+  MdxDivider,
+  MdxPanel,
+  MdxPressable,
+  mdxHairline,
+  mdxTint,
+  useMdxType,
+} from './mdx-primitives'
+import { computeMdxTableLayout } from './mdx-table-layout'
 import { openAppLink } from './open-link'
 import { Text } from './text'
 import { useTheme, type MobileTheme } from '../theme'
@@ -46,8 +68,6 @@ const MobileOpenFileContext = createContext<((path: string) => void) | undefined
 export const MobileMdxSignalsContext = createContext<MobileMdxSignalsRuntime | undefined>(undefined)
 const MobileMarkdownContext = createContext<((text: string) => ReactNode) | undefined>(undefined)
 
-const HAS_INLINE_MARKDOWN_RE = /[*_`~[\]]|<https?:\/\/|mailto:/i
-
 function MobileInlineMarkdown({
   text,
   style,
@@ -60,6 +80,32 @@ function MobileInlineMarkdown({
     return <Text style={style}>{text}</Text>
   }
   return <View style={{ flexShrink: 1 }}>{renderMarkdown(text)}</View>
+}
+
+function calloutIconName(variant: MdxUiCalloutVariant): IconName {
+  switch (variant) {
+    case 'success':
+      return 'checkCircle'
+    case 'warning':
+    case 'danger':
+      return 'error'
+    case 'note':
+      return 'quote'
+    default:
+      return 'info'
+  }
+}
+
+function sentenceCase(value: string): string {
+  if (!value) return value
+  return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase()
+}
+
+function splitFilePath(path: string): { dir: string; name: string } {
+  const clean = path.replace(/\\/g, '/')
+  const idx = clean.lastIndexOf('/')
+  if (idx < 0) return { dir: '', name: clean }
+  return { dir: clean.slice(0, idx + 1), name: clean.slice(idx + 1) }
 }
 
 const MermaidDiagram = lazy(() =>
@@ -139,19 +185,6 @@ function severityColor(colors: MobileTheme['colors'], severity: MdxUiFindingSeve
   }
 }
 
-function checklistSymbol(status: MdxUiChecklistStatus): string {
-  switch (status) {
-    case 'pass':
-      return '✓'
-    case 'fail':
-      return '✕'
-    case 'skip':
-      return '−'
-    default:
-      return '○'
-  }
-}
-
 function checklistColor(colors: MobileTheme['colors'], status: MdxUiChecklistStatus): string {
   switch (status) {
     case 'pass':
@@ -203,78 +236,90 @@ function MobileFileRefPill({
   endLine?: number
   label?: string
 }) {
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
+  const type = useMdxType()
   const onOpenFile = useContext(MobileOpenFileContext)
   const loc = line !== undefined ? (endLine ? `:${line}-${endLine}` : `:${line}`) : ''
-  const text = label ? `${label} (${path}${loc})` : `${path}${loc}`
-  const pill = (
+  const { dir, name } = splitFilePath(path)
+  const primaryText = label ? `${label}` : `${name}${loc}`
+  const secondaryText = label ? `${path}${loc}` : dir
+  const content = (
     <View
       style={{
-        alignSelf: 'flex-start',
-        borderWidth: 0.5,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        borderRadius: 10,
+        borderWidth: mdxHairline(highContrast),
         borderColor: colors.border,
         backgroundColor: colors.elevated,
-        borderRadius: 6,
-        paddingHorizontal: 8,
-        paddingVertical: 4,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        minHeight: 44,
       }}
     >
-      <Text
-        numberOfLines={1}
-        style={{
-          fontFamily: monoFont,
-          fontSize: 12,
-          color: onOpenFile ? colors.accent : colors.text,
-        }}
-      >
-        {text}
-      </Text>
-    </View>
-  )
-  if (!onOpenFile) return pill
-  return (
-    <Pressable accessibilityRole="button" onPress={() => onOpenFile(path)}>
-      {pill}
-    </Pressable>
-  )
-}
-
-function MobileFindingCard({ node }: { node: MdxUiFindingNode }) {
-  const { colors, highContrast } = useTheme()
-  const uiText = useInterfaceText()
-  const borderWidth = highContrast ? 1 : 0.5
-  const color = severityColor(colors, node.severity)
-  return (
-    <View
-      style={[
-        styles.callout,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderWidth,
-          borderLeftColor: color,
-          borderLeftWidth: 3,
-          gap: 6,
-        },
-      ]}
-    >
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-        <View
-          style={[styles.badgePill, { borderColor: `${color}55`, backgroundColor: `${color}1a` }]}
+      <Icon name="file" size={16} color={onOpenFile ? colors.accent : colors.muted} />
+      <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
+        <Text
+          numberOfLines={1}
+          style={[
+            type.code,
+            type.tabular,
+            {
+              fontWeight: '600',
+              color: onOpenFile ? colors.accent : colors.text,
+            },
+          ]}
         >
-          <Text style={[styles.badgeText, { color, textTransform: 'uppercase' }]}>
-            {node.severity}
-          </Text>
-        </View>
-        <Text style={{ fontSize: 14, fontWeight: '600', color: colors.text, flexShrink: 1 }}>
-          {node.title}
+          {primaryText}
         </Text>
-        {node.rule ? (
-          <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
-            {node.rule}
+        {secondaryText ? (
+          <Text
+            numberOfLines={1}
+            ellipsizeMode="head"
+            style={[
+              type.code,
+              { fontSize: Math.max(12, type.code.fontSize - 1), color: colors.muted },
+            ]}
+          >
+            {secondaryText}
           </Text>
         ) : null}
       </View>
+      {onOpenFile ? <Icon name="next" size={16} color={colors.muted} /> : null}
+    </View>
+  )
+  if (!onOpenFile) return content
+  return (
+    <MdxPressable
+      accessibilityRole="button"
+      accessibilityLabel={`${primaryText} ${secondaryText}`.trim()}
+      onPress={() => onOpenFile(path)}
+      style={{ borderRadius: 10 }}
+    >
+      {content}
+    </MdxPressable>
+  )
+}
+
+function MobileFindingCard({
+  node,
+  embedded = false,
+}: {
+  node: MdxUiFindingNode
+  embedded?: boolean
+}) {
+  const { colors } = useTheme()
+  const type = useMdxType()
+  const uiText = useInterfaceText()
+  const color = severityColor(colors, node.severity)
+  const inner = (
+    <View style={{ gap: 8, padding: embedded ? 14 : 0 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        <MdxBadge label={sentenceCase(node.severity)} color={color} />
+        {node.rule ? <Text style={[type.code, { color: colors.muted }]}>{node.rule}</Text> : null}
+      </View>
+      <Text style={[type.rowTitle, { color: colors.text }]}>{node.title}</Text>
       {node.file ? (
         <MobileFileRefPill path={node.file} line={node.line} endLine={node.endLine} />
       ) : null}
@@ -288,27 +333,30 @@ function MobileFindingCard({ node }: { node: MdxUiFindingNode }) {
       {node.fix ? (
         <View
           style={{
-            borderRadius: 8,
-            backgroundColor: `${colors.success}18`,
-            borderWidth: 0.5,
-            borderColor: `${colors.success}40`,
-            paddingHorizontal: 8,
-            paddingVertical: 6,
+            borderRadius: 10,
+            backgroundColor: mdxTint(colors.success, '14'),
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+            gap: 3,
           }}
         >
-          <Text style={{ fontSize: 12, color: colors.text }}>
-            <Text style={{ fontWeight: '700', color: colors.success }}>{uiText('Fix:')} </Text>
-            <Text style={{ fontFamily: monoFont, fontSize: 11.5 }}>{node.fix}</Text>
+          <Text style={[type.label, { color: colors.success, fontWeight: '600' }]}>
+            {uiText('Fix:').replace(/:$/, '')}
+          </Text>
+          <Text selectable style={[type.body, { color: colors.text }]}>
+            {node.fix}
           </Text>
         </View>
       ) : null}
     </View>
   )
+  if (embedded) return inner
+  return <MdxPanel padded>{inner}</MdxPanel>
 }
 
 function MobileHttpCard({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }) {
-  const { colors, highContrast } = useTheme()
-  const borderWidth = highContrast ? 1 : 0.5
+  const { colors } = useTheme()
+  const type = useMdxType()
   const [tab, setTab] = useState<'response' | 'request'>(node.response ? 'response' : 'request')
   const activePayload = tab === 'request' ? node.request : node.response
   const methodColor = httpMethodColor(colors, node.method)
@@ -324,147 +372,116 @@ function MobileHttpCard({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }
             : colors.error
 
   return (
-    <View
-      style={[
-        styles.cardBox,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderWidth,
-          padding: 0,
-          overflow: 'hidden',
-        },
-      ]}
-    >
+    <MdxPanel>
       <View
-        style={[
-          styles.panelHeader,
-          { borderBottomColor: colors.border, backgroundColor: colors.elevated, flexWrap: 'wrap' },
-        ]}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 8,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+        }}
       >
-        <View
-          style={{
-            borderRadius: 5,
-            borderWidth: 0.5,
-            borderColor: `${methodColor}55`,
-            backgroundColor: `${methodColor}1a`,
-            paddingHorizontal: 6,
-            paddingVertical: 2,
-          }}
-        >
-          <Text
-            style={{ fontFamily: monoFont, fontSize: 11, fontWeight: '700', color: methodColor }}
-          >
-            {node.method}
-          </Text>
-        </View>
-        <Text
-          numberOfLines={1}
-          style={{ fontFamily: monoFont, fontSize: 12.5, color: colors.text, flex: 1 }}
-        >
+        <MdxBadge label={node.method} color={methodColor} />
+        <Text numberOfLines={1} style={[type.code, { color: colors.text, flex: 1 }]}>
           {node.path}
         </Text>
         {node.status !== undefined ? (
-          <Text
-            style={{ fontFamily: monoFont, fontSize: 11.5, fontWeight: '700', color: statusColor }}
-          >
+          <Text style={[type.code, type.tabular, { fontWeight: '700', color: statusColor }]}>
             {String(node.status)}
           </Text>
         ) : null}
         {node.duration ? (
-          <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
-            {node.duration}
-          </Text>
+          <Text style={[type.code, type.tabular, { color: colors.muted }]}>{node.duration}</Text>
         ) : null}
       </View>
       {node.request || node.response ? (
         <View>
           {node.request && node.response ? (
-            <View
-              style={[styles.tabBar, { borderBottomWidth: 0.5, borderBottomColor: colors.border }]}
-            >
-              {(['request', 'response'] as const).map((key) => {
-                const selected = tab === key
-                return (
-                  <Pressable
-                    key={key}
-                    accessibilityRole="tab"
-                    accessibilityState={{ selected }}
-                    onPress={() => setTab(key)}
-                    style={[
-                      styles.tabButton,
-                      selected ? { backgroundColor: colors.elevated } : undefined,
-                    ]}
-                  >
-                    <Text
+            <>
+              <MdxDivider />
+              <View
+                style={{ flexDirection: 'row', gap: 6, paddingHorizontal: 14, paddingVertical: 6 }}
+              >
+                {(['request', 'response'] as const).map((key) => {
+                  const selected = tab === key
+                  return (
+                    <MdxPressable
+                      key={key}
+                      accessibilityRole="tab"
+                      accessibilityState={{ selected }}
+                      onPress={() => setTab(key)}
                       style={{
-                        fontSize: 12,
-                        fontWeight: selected ? '600' : '500',
-                        color: selected ? colors.text : colors.muted,
+                        borderRadius: 8,
+                        paddingHorizontal: 12,
+                        backgroundColor: selected ? colors.selection : 'transparent',
                       }}
                     >
-                      {key === 'request' ? 'Request' : 'Response'}
-                    </Text>
-                  </Pressable>
-                )
-              })}
-            </View>
+                      <Text
+                        style={[
+                          type.secondary,
+                          {
+                            fontWeight: selected ? '600' : '500',
+                            color: selected ? colors.text : colors.muted,
+                          },
+                        ]}
+                      >
+                        {key === 'request' ? 'Request' : 'Response'}
+                      </Text>
+                    </MdxPressable>
+                  )
+                })}
+              </View>
+            </>
           ) : null}
           {activePayload ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <Text
-                selectable
-                style={{
-                  fontFamily: monoFont,
-                  fontSize: 12,
-                  lineHeight: 18,
-                  color: colors.text,
-                  padding: 10,
-                }}
+            <>
+              <MdxDivider />
+              <ScrollView
+                {...MDX_HORIZONTAL_SCROLL_PROPS}
+                contentContainerStyle={{ minWidth: '100%' }}
               >
-                {activePayload}
-              </Text>
-            </ScrollView>
+                <Text selectable style={[type.code, { color: colors.text, padding: 14 }]}>
+                  {activePayload}
+                </Text>
+              </ScrollView>
+            </>
           ) : null}
         </View>
       ) : null}
-    </View>
+    </MdxPanel>
   )
 }
 
 function MobileCommandCard({ node }: { node: Extract<MdxUiNode, { kind: 'command' }> }) {
-  const { colors, highContrast } = useTheme()
-  const borderWidth = highContrast ? 1 : 0.5
+  const { colors } = useTheme()
+  const type = useMdxType()
   const [active, setActive] = useState(0)
   const current = node.variants[Math.min(active, node.variants.length - 1)]!
 
   return (
-    <View
-      style={[
-        styles.cardBox,
-        {
-          backgroundColor: colors.elevated,
-          borderColor: colors.border,
-          borderWidth,
-          padding: 0,
-          overflow: 'hidden',
-        },
-      ]}
-    >
+    <MdxPanel>
       {node.title || node.cwd || node.variants.length > 1 ? (
         <View
-          style={[
-            styles.panelHeader,
-            { borderBottomColor: colors.border, backgroundColor: colors.surface, flexWrap: 'wrap' },
-          ]}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+            paddingHorizontal: 14,
+            paddingVertical: 10,
+          }}
         >
           {node.title ? (
-            <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
-              {node.title}
-            </Text>
+            <Text style={[type.rowTitle, { color: colors.text }]}>{node.title}</Text>
           ) : null}
           {node.cwd ? (
-            <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted, flex: 1 }}>
+            <Text
+              numberOfLines={1}
+              ellipsizeMode="head"
+              style={[type.code, { color: colors.muted, flex: 1 }]}
+            >
               {node.cwd}
             </Text>
           ) : null}
@@ -473,47 +490,56 @@ function MobileCommandCard({ node }: { node: Extract<MdxUiNode, { kind: 'command
               {node.variants.map((variant, idx) => {
                 const selected = idx === active
                 return (
-                  <Pressable
+                  <MdxPressable
                     key={idx}
                     accessibilityRole="tab"
                     accessibilityState={{ selected }}
                     onPress={() => setActive(idx)}
-                    style={[
-                      styles.tabButton,
-                      selected ? { backgroundColor: colors.elevated } : undefined,
-                    ]}
+                    style={{
+                      borderRadius: 8,
+                      paddingHorizontal: 10,
+                      backgroundColor: selected ? colors.selection : 'transparent',
+                    }}
                   >
                     <Text
-                      style={{
-                        fontSize: 11.5,
-                        fontWeight: selected ? '600' : '500',
-                        color: selected ? colors.text : colors.muted,
-                      }}
+                      style={[
+                        type.label,
+                        {
+                          fontWeight: selected ? '600' : '500',
+                          color: selected ? colors.text : colors.muted,
+                        },
+                      ]}
                     >
                       {variant.label ?? `Option ${idx + 1}`}
                     </Text>
-                  </Pressable>
+                  </MdxPressable>
                 )
               })}
             </View>
           ) : null}
         </View>
       ) : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      {node.title || node.cwd || node.variants.length > 1 ? <MdxDivider /> : null}
+      <ScrollView
+        {...MDX_HORIZONTAL_SCROLL_PROPS}
+        style={{ backgroundColor: colors.elevated }}
+        contentContainerStyle={{ minWidth: '100%' }}
+      >
         <Text
           selectable
-          style={{
-            fontFamily: monoFont,
-            fontSize: 12.5,
-            color: colors.text,
-            paddingHorizontal: 12,
-            paddingVertical: 10,
-          }}
+          style={[
+            type.code,
+            {
+              color: colors.text,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+            },
+          ]}
         >
           {`$ ${current.command}`}
         </Text>
       </ScrollView>
-    </View>
+    </MdxPanel>
   )
 }
 
@@ -764,105 +790,401 @@ function gapSize(gap: MdxUiGap): number {
 }
 
 function MobileTabsNode({ node }: { node: Extract<MdxUiNode, { kind: 'tabs' }> }) {
-  const { colors, highContrast } = useTheme()
+  const { colors } = useTheme()
+  const type = useMdxType()
   const [active, setActive] = useState(0)
   const current = node.tabs[active] ?? node.tabs[0]
   if (!current) return null
 
+  const totalLabelChars = node.tabs.reduce(
+    (sum, tab) => sum + tab.label.length + (tab.badge ? tab.badge.length + 3 : 0),
+    0,
+  )
+  const useSegmented = node.tabs.length >= 2 && node.tabs.length <= 3 && totalLabelChars <= 30
+
   return (
-    <View
-      style={[
-        styles.cardBox,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderWidth: highContrast ? 1 : 0.5,
-          padding: 0,
-          overflow: 'hidden',
-        },
-      ]}
-    >
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={{ borderBottomWidth: 0.5, borderBottomColor: colors.border }}
-        contentContainerStyle={styles.tabBar}
-      >
-        {node.tabs.map((tab, index) => {
-          const selected = index === active
-          return (
-            <Pressable
-              key={`${tab.label}-${index}`}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              onPress={() => setActive(index)}
-              style={[
-                styles.tabButton,
-                selected && {
-                  backgroundColor: colors.selection,
-                  borderColor: colors.accent,
-                  borderWidth: 0.5,
-                },
-              ]}
-            >
-              <Text
+    <MdxPanel>
+      {useSegmented ? (
+        <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4 }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              backgroundColor: colors.elevated,
+              borderRadius: 10,
+              padding: 3,
+              gap: 3,
+            }}
+          >
+            {node.tabs.map((tab, index) => {
+              const selected = index === active
+              return (
+                <MdxPressable
+                  key={`${tab.label}-${index}`}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  onPress={() => setActive(index)}
+                  minHeight={38}
+                  style={{
+                    flex: 1,
+                    borderRadius: 8,
+                    paddingHorizontal: 8,
+                    alignItems: 'center',
+                    backgroundColor: selected ? colors.surface : 'transparent',
+                  }}
+                >
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      type.secondary,
+                      {
+                        fontWeight: selected ? '600' : '500',
+                        color: selected ? colors.text : colors.muted,
+                      },
+                    ]}
+                  >
+                    {tab.label}
+                    {tab.badge ? ` (${tab.badge})` : ''}
+                  </Text>
+                </MdxPressable>
+              )
+            })}
+          </View>
+        </View>
+      ) : (
+        <ScrollView
+          {...MDX_HORIZONTAL_SCROLL_PROPS}
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{
+            flexDirection: 'row',
+            gap: 6,
+            paddingHorizontal: 14,
+            paddingTop: 10,
+            paddingBottom: 6,
+          }}
+        >
+          {node.tabs.map((tab, index) => {
+            const selected = index === active
+            return (
+              <MdxPressable
+                key={`${tab.label}-${index}`}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => setActive(index)}
+                minHeight={40}
                 style={{
-                  fontSize: 13,
-                  fontWeight: selected ? '600' : '500',
-                  color: selected ? colors.text : colors.muted,
+                  borderRadius: 999,
+                  paddingHorizontal: 14,
+                  backgroundColor: selected ? colors.selection : colors.elevated,
                 }}
               >
-                {tab.label}
-                {tab.badge ? ` (${tab.badge})` : ''}
-              </Text>
-            </Pressable>
-          )
-        })}
-      </ScrollView>
-      <View style={styles.tabPanel}>
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    type.secondary,
+                    {
+                      fontWeight: selected ? '600' : '500',
+                      color: selected ? colors.accent : colors.muted,
+                    },
+                  ]}
+                >
+                  {tab.label}
+                  {tab.badge ? ` (${tab.badge})` : ''}
+                </Text>
+              </MdxPressable>
+            )
+          })}
+        </ScrollView>
+      )}
+      <View style={{ padding: 14, gap: 10 }}>
         {current.children.map((child, idx) => (
           <MobileMdxNode key={idx} node={child} />
         ))}
       </View>
-    </View>
+    </MdxPanel>
   )
 }
 
 function MobileDetailsNode({ node }: { node: Extract<MdxUiNode, { kind: 'details' }> }) {
-  const { colors, highContrast } = useTheme()
+  const { colors } = useTheme()
+  const type = useMdxType()
   const [open, setOpen] = useState(node.open)
   return (
-    <View
-      style={[
-        styles.cardBox,
-        {
-          backgroundColor: colors.surface,
-          borderColor: colors.border,
-          borderWidth: highContrast ? 1 : 0.5,
-          padding: 0,
-          overflow: 'hidden',
-        },
-      ]}
-    >
-      <Pressable
+    <MdxPanel>
+      <MdxPressable
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         onPress={() => setOpen((value) => !value)}
-        style={styles.detailsSummary}
+        minHeight={48}
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 10,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+        }}
       >
-        <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
-          {open ? '▾ ' : '▸ '}
-          {node.summary}
-        </Text>
-      </Pressable>
+        <Text style={[type.rowTitle, { color: colors.text, flex: 1 }]}>{node.summary}</Text>
+        <Icon name={open ? 'down' : 'next'} size={16} color={colors.muted} />
+      </MdxPressable>
       {open ? (
-        <View style={[styles.detailsBody, { borderTopWidth: 0.5, borderTopColor: colors.border }]}>
+        <View style={{ paddingHorizontal: 14, paddingBottom: 14, gap: 10 }}>
           {node.children.map((child, idx) => (
             <MobileMdxNode key={idx} node={child} />
           ))}
         </View>
       ) : null}
-    </View>
+    </MdxPanel>
+  )
+}
+
+function MobileTableNode({ node }: { node: Extract<MdxUiNode, { kind: 'table' }> }) {
+  const { colors } = useTheme()
+  const type = useMdxType()
+  const { width: windowWidth } = useWindowDimensions()
+  const [containerWidth, setContainerWidth] = useState(() =>
+    Math.max(260, Math.round(windowWidth - 40)),
+  )
+
+  const layout = useMemo(
+    () =>
+      computeMdxTableLayout({
+        headers: node.headers,
+        rows: node.rows,
+        containerWidth,
+        fontScale: type.scale,
+      }),
+    [node.headers, node.rows, containerWidth, type.scale],
+  )
+
+  const handleLayout = (event: { nativeEvent: { layout: { width: number } } }) => {
+    const measured = Math.round(event.nativeEvent.layout.width)
+    if (measured > 0 && Math.abs(measured - containerWidth) > 4) {
+      setContainerWidth(measured)
+    }
+  }
+
+  return (
+    <MdxPanel>
+      <View onLayout={handleLayout}>
+        {node.title ? (
+          <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8 }}>
+            <Text style={[type.title, { color: colors.text }]}>{node.title}</Text>
+          </View>
+        ) : null}
+
+        {layout.mode === 'stack' ? (
+          <View>
+            {node.rows.map((row, rIdx) => {
+              const titleCell = row[0] ?? ''
+              const restCells = row.slice(1)
+              return (
+                <View key={rIdx}>
+                  {rIdx > 0 || node.title ? <MdxDivider insetLeft={14} /> : null}
+                  <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 8 }}>
+                    {titleCell ? (
+                      <MobileInlineMarkdown
+                        text={titleCell}
+                        style={[type.rowTitle, { color: colors.text }]}
+                      />
+                    ) : null}
+                    {restCells.map((cell, offset) => {
+                      if (!cell) return null
+                      const header = node.headers[offset + 1]
+                      return (
+                        <View key={offset} style={{ gap: 2 }}>
+                          {header ? (
+                            <Text style={[type.label, { color: colors.muted }]}>{header}</Text>
+                          ) : null}
+                          <MobileInlineMarkdown
+                            text={cell}
+                            style={[type.body, { color: colors.text }]}
+                          />
+                        </View>
+                      )
+                    })}
+                  </View>
+                </View>
+              )
+            })}
+          </View>
+        ) : (
+          <ScrollView
+            {...MDX_HORIZONTAL_SCROLL_PROPS}
+            scrollEnabled={layout.mode === 'scroll'}
+            showsHorizontalScrollIndicator={layout.mode === 'scroll'}
+            contentContainerStyle={{ minWidth: layout.totalWidth }}
+          >
+            <View style={{ width: layout.totalWidth }}>
+              {node.headers.length > 0 ? (
+                <View style={{ flexDirection: 'row' }}>
+                  {node.headers.map((header, cIdx) => (
+                    <View
+                      key={cIdx}
+                      style={{
+                        width: layout.columnWidths[cIdx] ?? 110,
+                        paddingHorizontal: 12,
+                        paddingVertical: 10,
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <Text style={[type.label, { color: colors.muted }]}>{header}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+              {node.rows.map((row, rIdx) => (
+                <View key={rIdx}>
+                  {rIdx > 0 || node.headers.length > 0 ? <MdxDivider /> : null}
+                  <View style={{ flexDirection: 'row' }}>
+                    {row.map((cell, cIdx) => (
+                      <View
+                        key={cIdx}
+                        style={{
+                          width: layout.columnWidths[cIdx] ?? 110,
+                          paddingHorizontal: 12,
+                          paddingVertical: 11,
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <MobileInlineMarkdown
+                          text={cell}
+                          style={[
+                            type.body,
+                            type.tabular,
+                            {
+                              fontWeight: cIdx === 0 ? '600' : '400',
+                              color: colors.text,
+                            },
+                          ]}
+                        />
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        )}
+      </View>
+    </MdxPanel>
+  )
+}
+
+function MobileTestResultsNode({ node }: { node: Extract<MdxUiNode, { kind: 'test-results' }> }) {
+  const { colors } = useTheme()
+  const type = useMdxType()
+  const [showAllPassing, setShowAllPassing] = useState(false)
+  const total = Math.max(1, node.passed + node.failed + node.skipped)
+
+  const failedCases = node.cases.filter((c) => c.status === 'fail')
+  const skippedCases = node.cases.filter((c) => c.status === 'skip')
+  const passingCases = node.cases.filter((c) => c.status === 'pass')
+  const collapsePassing = passingCases.length > 5 && !showAllPassing
+  const visibleCases = [...failedCases, ...skippedCases, ...(collapsePassing ? [] : passingCases)]
+
+  const summaryParts = [
+    `${node.passed} passed`,
+    ...(node.failed > 0 ? [`${node.failed} failed`] : []),
+    ...(node.skipped > 0 ? [`${node.skipped} skipped`] : []),
+  ]
+
+  const caseIcon = (status: MdxUiTestStatus): IconName =>
+    status === 'pass' ? 'checkCircle' : status === 'fail' ? 'close' : 'circle'
+  const caseColor = (status: MdxUiTestStatus) =>
+    status === 'pass' ? colors.success : status === 'fail' ? colors.error : colors.muted
+
+  return (
+    <MdxPanel>
+      <View style={{ padding: 14, gap: 10 }}>
+        <View style={{ gap: 2 }}>
+          {node.title ? (
+            <Text style={[type.label, { color: colors.muted }]}>{node.title}</Text>
+          ) : null}
+          <View style={{ flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
+            <Text style={[type.title, type.tabular, { color: colors.text }]}>
+              {summaryParts.join(', ')}
+            </Text>
+            {node.duration ? (
+              <Text style={[type.label, type.tabular, { color: colors.muted }]}>
+                {node.duration}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+        <View
+          style={[styles.progressTrack, { backgroundColor: colors.elevated, flexDirection: 'row' }]}
+        >
+          {node.passed > 0 ? (
+            <View style={{ flex: node.passed / total, backgroundColor: colors.success }} />
+          ) : null}
+          {node.failed > 0 ? (
+            <View style={{ flex: node.failed / total, backgroundColor: colors.error }} />
+          ) : null}
+          {node.skipped > 0 ? (
+            <View style={{ flex: node.skipped / total, backgroundColor: colors.muted }} />
+          ) : null}
+        </View>
+      </View>
+
+      {visibleCases.map((tc, idx) => (
+        <View key={`${tc.name}-${idx}`}>
+          <MdxDivider insetLeft={42} />
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+              gap: 10,
+              paddingHorizontal: 14,
+              paddingVertical: 11,
+            }}
+          >
+            <View style={{ paddingTop: 2 }}>
+              <Icon name={caseIcon(tc.status)} size={16} color={caseColor(tc.status)} />
+            </View>
+            <View style={{ flex: 1, gap: 3 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                <Text style={[type.code, { color: colors.text, flex: 1 }]}>{tc.name}</Text>
+                {tc.duration ? (
+                  <Text style={[type.code, type.tabular, { color: colors.muted }]}>
+                    {tc.duration}
+                  </Text>
+                ) : null}
+              </View>
+              {tc.error ? (
+                <Text style={[type.code, { color: colors.error }]}>{tc.error}</Text>
+              ) : null}
+            </View>
+          </View>
+        </View>
+      ))}
+
+      {passingCases.length > 5 ? (
+        <>
+          <MdxDivider />
+          <MdxPressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAllPassing }}
+            onPress={() => setShowAllPassing((prev) => !prev)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              paddingHorizontal: 14,
+            }}
+          >
+            <Text
+              style={[type.secondary, type.tabular, { color: colors.accent, fontWeight: '600' }]}
+            >
+              {showAllPassing
+                ? `Hide ${passingCases.length} passing`
+                : `Show ${passingCases.length} passing`}
+            </Text>
+            <Icon name={showAllPassing ? 'down' : 'next'} size={16} color={colors.accent} />
+          </MdxPressable>
+        </>
+      ) : null}
+    </MdxPanel>
   )
 }
 
@@ -878,9 +1200,10 @@ function MobileChildren({ nodes }: { nodes: readonly MdxUiNode[] }) {
 
 function MobileMdxNode({ node }: { node: MdxUiNode }) {
   const { colors, highContrast } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const renderMarkdown = useContext(MobileMarkdownContext)
-  const borderWidth = highContrast ? 1 : 0.5
+  const borderWidth = mdxHairline(highContrast)
 
   switch (node.kind) {
     case 'text':
@@ -888,7 +1211,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
         return <View style={{ width: '100%' }}>{renderMarkdown(node.text)}</View>
       }
       return (
-        <Text selectable style={[styles.bodyText, { color: colors.text }]}>
+        <Text selectable style={[type.body, { color: colors.text }]}>
           {node.text}
         </Text>
       )
@@ -896,74 +1219,58 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
     case 'callout': {
       const accent = calloutColor(colors, node.variant)
       return (
-        <View
-          style={[
-            styles.callout,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              borderWidth,
-              borderLeftWidth: 3,
-              borderLeftColor: accent,
-            },
-          ]}
-        >
+        <MdxPanel padded tintedColor={accent} style={{ gap: 8 }}>
           {node.title ? (
-            <Text style={[styles.calloutTitle, { color: accent }]}>{node.title}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Icon name={calloutIconName(node.variant)} size={18} color={accent} />
+              <Text style={[type.title, { color: colors.text, flex: 1 }]}>{node.title}</Text>
+            </View>
           ) : null}
           <View style={styles.childStack}>
             {node.children.map((child, idx) => (
               <MobileMdxNode key={idx} node={child} />
             ))}
           </View>
-        </View>
+        </MdxPanel>
       )
     }
 
     case 'card': {
       const accent = toneColor(colors, node.tone === 'neutral' ? 'info' : node.tone)
       return (
-        <View
-          style={[
-            styles.cardBox,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
-          ]}
-        >
+        <MdxPanel padded style={{ gap: 10 }}>
           {node.title || node.subtitle || node.badge ? (
-            <View style={styles.cardHeader}>
-              <View style={{ flex: 1 }}>
-                {node.title ? (
-                  <Pressable
-                    disabled={!node.href}
+            <View style={{ gap: 6 }}>
+              {node.title ? (
+                node.href ? (
+                  <MdxPressable
+                    accessibilityRole="link"
+                    accessibilityLabel={node.title}
                     onPress={() => {
                       if (node.href) void openAppLink(node.href, true)
                     }}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                      marginVertical: -6,
+                      borderRadius: 8,
+                    }}
                   >
-                    <Text
-                      style={[
-                        styles.cardTitle,
-                        { color: node.href ? colors.accent : colors.text },
-                        node.href ? { textDecorationLine: 'underline' } : undefined,
-                      ]}
-                    >
+                    <Text style={[type.title, { color: colors.accent, flex: 1 }]}>
                       {node.title}
                     </Text>
-                  </Pressable>
-                ) : null}
-                {node.subtitle ? (
-                  <Text style={[styles.captionText, { color: colors.muted }]}>{node.subtitle}</Text>
-                ) : null}
-              </View>
-              {node.badge ? (
-                <View
-                  style={[
-                    styles.badgePill,
-                    { borderColor: `${accent}44`, backgroundColor: `${accent}18` },
-                  ]}
-                >
-                  <Text style={[styles.badgeText, { color: accent }]}>{node.badge}</Text>
-                </View>
+                    <Icon name="external" size={16} color={colors.accent} />
+                  </MdxPressable>
+                ) : (
+                  <Text style={[type.title, { color: colors.text }]}>{node.title}</Text>
+                )
               ) : null}
+              {node.subtitle ? (
+                <Text style={[type.secondary, { color: colors.muted }]}>{node.subtitle}</Text>
+              ) : null}
+              {node.badge ? <MdxBadge label={node.badge} color={accent} /> : null}
             </View>
           ) : null}
           {node.children.length > 0 ? (
@@ -973,87 +1280,94 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               ))}
             </View>
           ) : null}
-        </View>
+        </MdxPanel>
       )
     }
 
     case 'metric': {
       const accent = toneColor(colors, node.tone === 'neutral' ? 'info' : node.tone)
       return (
-        <View
-          style={[
-            styles.cardBox,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
-          ]}
-        >
-          <Text style={[styles.metricLabel, { color: colors.muted }]}>{node.label}</Text>
-          <View style={styles.metricValueRow}>
-            <Text style={[styles.metricValue, { color: colors.text }]}>{node.value}</Text>
-            {node.delta ? (
-              <Text style={[styles.metricDelta, { color: accent }]}>{node.delta}</Text>
-            ) : null}
-          </View>
-          {node.caption ? (
-            <Text style={[styles.captionText, { color: colors.muted }]}>{node.caption}</Text>
+        <MdxPanel forceFrame style={{ padding: 12, gap: 4 }}>
+          <Text numberOfLines={2} style={[type.label, { color: colors.muted }]}>
+            {node.label}
+          </Text>
+          <Text numberOfLines={2} style={[type.metric, { color: colors.text }]}>
+            {node.value}
+          </Text>
+          {node.delta ? (
+            <Text style={[type.label, type.tabular, { color: accent, fontWeight: '600' }]}>
+              {node.delta}
+            </Text>
           ) : null}
-        </View>
+          {node.caption ? (
+            <Text style={[type.secondary, { color: colors.muted }]}>{node.caption}</Text>
+          ) : null}
+        </MdxPanel>
       )
     }
 
     case 'badge': {
       const accent = toneColor(colors, node.tone)
-      return (
-        <View
-          style={[
-            styles.badgePill,
-            {
-              alignSelf: 'flex-start',
-              borderColor: `${accent}44`,
-              backgroundColor: `${accent}18`,
-            },
-          ]}
-        >
-          <Text style={[styles.badgeText, { color: accent }]}>{node.label}</Text>
-        </View>
-      )
+      return <MdxBadge label={node.label} color={accent} />
     }
 
     case 'progress': {
       const pct = Math.round((node.value / node.max) * 100)
       const accent = toneColor(colors, node.tone)
       return (
-        <View
-          style={[
-            styles.cardBox,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
-          ]}
-        >
+        <MdxPanel padded style={{ gap: 8 }}>
           <View style={styles.progressHead}>
-            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
+            <Text style={[type.rowTitle, { color: colors.text, flex: 1 }]}>
               {node.label ?? 'Progress'}
             </Text>
-            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.muted }}>{pct}%</Text>
+            <Text
+              style={[type.secondary, type.tabular, { fontWeight: '600', color: colors.muted }]}
+            >
+              {pct}%
+            </Text>
           </View>
           <View style={[styles.progressTrack, { backgroundColor: colors.elevated }]}>
             <View style={[styles.progressFill, { width: `${pct}%`, backgroundColor: accent }]} />
           </View>
           {node.caption ? (
-            <Text style={[styles.captionText, { color: colors.muted, marginTop: 4 }]}>
-              {node.caption}
-            </Text>
+            <Text style={[type.secondary, { color: colors.muted }]}>{node.caption}</Text>
           ) : null}
-        </View>
+        </MdxPanel>
       )
     }
 
-    case 'grid':
+    case 'grid': {
+      const allMetrics =
+        node.children.length > 0 && node.children.every((child) => child.kind === 'metric')
+      if (allMetrics) {
+        const effectiveCols = Math.max(2, Math.min(node.cols || 2, 3))
+        const basisPct = `${Math.floor(100 / effectiveCols) - 3}%` as `${number}%`
+        const minTileWidth = Math.round(138 * type.scale)
+        return (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+            {node.children.map((child, idx) => (
+              <View
+                key={idx}
+                style={{
+                  flexGrow: 1,
+                  flexBasis: basisPct,
+                  minWidth: minTileWidth,
+                }}
+              >
+                <MobileMdxNode node={child} />
+              </View>
+            ))}
+          </View>
+        )
+      }
       return (
-        <View style={{ gap: 10 }}>
+        <View style={{ gap: 12 }}>
           {node.children.map((child, idx) => (
             <MobileMdxNode key={idx} node={child} />
           ))}
         </View>
       )
+    }
 
     case 'stack':
       return (
@@ -1081,31 +1395,56 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
 
     case 'steps':
       return (
-        <View
-          style={[
-            styles.cardBox,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth, gap: 10 },
-          ]}
-        >
+        <View style={{ paddingVertical: 2 }}>
           {node.steps.map((step, idx) => {
             const accent = stepColor(colors, step.status)
-            const glyph =
-              step.status === 'done'
-                ? '✓'
-                : step.status === 'error'
-                  ? '!'
-                  : step.status === 'active'
-                    ? '•'
-                    : '○'
+            const isLast = idx === node.steps.length - 1
+            const isPending = step.status === 'pending'
             return (
-              <View key={`${step.title}-${idx}`} style={styles.stepRow}>
-                <View
-                  style={[styles.stepDot, { borderColor: accent, backgroundColor: `${accent}18` }]}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: accent }}>{glyph}</Text>
+              <View key={`${step.title}-${idx}`} style={{ flexDirection: 'row', gap: 12 }}>
+                <View style={{ width: 24, alignItems: 'center' }}>
+                  <View
+                    style={{
+                      width: 24,
+                      height: 24,
+                      borderRadius: 999,
+                      backgroundColor: mdxTint(accent, '1e'),
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    {step.status === 'done' ? (
+                      <Icon name="check" size={14} color={accent} />
+                    ) : step.status === 'error' ? (
+                      <Icon name="error" size={14} color={accent} />
+                    ) : step.status === 'active' ? (
+                      <View
+                        style={{
+                          width: 8,
+                          height: 8,
+                          borderRadius: 999,
+                          backgroundColor: accent,
+                        }}
+                      />
+                    ) : (
+                      <Icon name="circle" size={13} color={accent} />
+                    )}
+                  </View>
+                  {!isLast ? (
+                    <View
+                      style={{
+                        width: 2,
+                        flex: 1,
+                        minHeight: 12,
+                        marginVertical: 4,
+                        borderRadius: 1,
+                        backgroundColor: colors.border,
+                      }}
+                    />
+                  ) : null}
                 </View>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.text }}>
+                <View style={{ flex: 1, gap: 4, paddingBottom: isLast ? 2 : 14 }}>
+                  <Text style={[type.rowTitle, { color: isPending ? colors.muted : colors.text }]}>
                     {step.title}
                   </Text>
                   {step.children.map((child, cIdx) => (
@@ -1118,43 +1457,58 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
         </View>
       )
 
-    case 'key-value':
+    case 'key-value': {
+      const canSideBySide = node.items.every(
+        (item) =>
+          (!item.children || item.children.length === 0) &&
+          item.label.length + item.value.length <= 34,
+      )
       return (
-        <View
-          style={[
-            styles.cardBox,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              borderWidth,
-              padding: 0,
-              overflow: 'hidden',
-            },
-          ]}
-        >
+        <MdxPanel>
           {node.items.map((item, idx) => (
-            <View
-              key={`${item.label}-${idx}`}
-              style={[
-                styles.kvRow,
-                idx > 0 && { borderTopWidth: 0.5, borderTopColor: colors.border },
-              ]}
-            >
-              <Text style={{ fontSize: 13, color: colors.muted, flexShrink: 0 }}>{item.label}</Text>
-              <View style={{ flex: 1, alignItems: 'flex-end', gap: 4 }}>
-                {item.children && item.children.length > 0 ? (
-                  <MobileChildren nodes={item.children} />
-                ) : (
-                  <MobileInlineMarkdown
-                    text={item.value}
-                    style={{ fontSize: 13, fontWeight: '600', color: colors.text }}
-                  />
-                )}
-              </View>
+            <View key={`${item.label}-${idx}`}>
+              {idx > 0 ? <MdxDivider insetLeft={14} /> : null}
+              {canSideBySide ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingHorizontal: 14,
+                    paddingVertical: 11,
+                  }}
+                >
+                  <Text style={[type.secondary, { color: colors.muted, flexShrink: 0 }]}>
+                    {item.label}
+                  </Text>
+                  <View style={{ flex: 1, alignItems: 'flex-end' }}>
+                    <MobileInlineMarkdown
+                      text={item.value}
+                      style={[type.rowTitle, type.tabular, { color: colors.text }]}
+                    />
+                  </View>
+                </View>
+              ) : (
+                <View style={{ paddingHorizontal: 14, paddingVertical: 11, gap: 3 }}>
+                  <Text style={[type.label, { color: colors.muted }]}>{item.label}</Text>
+                  {item.children && item.children.length > 0 ? (
+                    <View style={{ gap: 6 }}>
+                      <MobileChildren nodes={item.children} />
+                    </View>
+                  ) : (
+                    <MobileInlineMarkdown
+                      text={item.value}
+                      style={[type.body, { color: colors.text }]}
+                    />
+                  )}
+                </View>
+              )}
             </View>
           ))}
-        </View>
+        </MdxPanel>
       )
+    }
 
     case 'bar-chart': {
       const maxVal = node.bars.reduce((m, bar) => Math.max(m, bar.value), 0) || 1
@@ -1230,67 +1584,40 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
 
     case 'diff':
       return (
-        <View
-          style={[
-            styles.cardBox,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              borderWidth,
-              padding: 0,
-              overflow: 'hidden',
-            },
-          ]}
-        >
+        <MdxPanel>
           <View
-            style={[
-              styles.panelHeader,
-              { borderBottomColor: colors.border, backgroundColor: colors.elevated },
-            ]}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              paddingHorizontal: 14,
+              paddingVertical: 11,
+            }}
           >
             <Text
               numberOfLines={1}
-              style={{
-                fontFamily: monoFont,
-                fontSize: 12,
-                fontWeight: '600',
-                color: colors.text,
-                flex: 1,
-              }}
+              style={[type.code, { fontWeight: '600', color: colors.text, flex: 1 }]}
             >
               {node.title ?? 'Diff'}
             </Text>
-            <Text
-              style={{
-                fontFamily: monoFont,
-                fontSize: 11.5,
-                fontWeight: '600',
-                color: colors.success,
-              }}
-            >
+            <Text style={[type.code, type.tabular, { fontWeight: '600', color: colors.success }]}>
               +{node.added}
             </Text>
-            <Text
-              style={{
-                fontFamily: monoFont,
-                fontSize: 11.5,
-                fontWeight: '600',
-                color: colors.error,
-              }}
-            >
+            <Text style={[type.code, type.tabular, { fontWeight: '600', color: colors.error }]}>
               -{node.removed}
             </Text>
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={{ paddingVertical: 6 }}>
+          <MdxDivider />
+          <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS} contentContainerStyle={{ minWidth: '100%' }}>
+            <View style={{ paddingVertical: 6, minWidth: '100%' }}>
               {node.lines.map((line, idx) => {
                 const bg =
                   line.kind === 'add'
-                    ? `${colors.success}22`
+                    ? mdxTint(colors.success, '20')
                     : line.kind === 'remove'
-                      ? `${colors.error}22`
+                      ? mdxTint(colors.error, '20')
                       : line.kind === 'hunk'
-                        ? `${colors.accent}18`
+                        ? mdxTint(colors.accent, '16')
                         : 'transparent'
                 const prefix =
                   line.kind === 'add'
@@ -1303,16 +1630,19 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 return (
                   <View
                     key={idx}
-                    style={{ backgroundColor: bg, paddingHorizontal: 10, paddingVertical: 1 }}
+                    style={{
+                      backgroundColor: bg,
+                      paddingHorizontal: 14,
+                      paddingVertical: 1.5,
+                      minWidth: '100%',
+                    }}
                   >
                     <Text
                       selectable
-                      style={{
-                        fontFamily: monoFont,
-                        fontSize: 12,
-                        lineHeight: 18,
-                        color: line.kind === 'hunk' ? colors.accent : colors.text,
-                      }}
+                      style={[
+                        type.code,
+                        { color: line.kind === 'hunk' ? colors.accent : colors.text },
+                      ]}
                     >
                       {`${prefix} ${line.text}`}
                     </Text>
@@ -1321,7 +1651,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               })}
             </View>
           </ScrollView>
-        </View>
+        </MdxPanel>
       )
 
     case 'code-block':
@@ -1336,72 +1666,41 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
 
     case 'terminal':
       return (
-        <View
-          style={[
-            styles.cardBox,
-            {
-              backgroundColor: colors.elevated,
-              borderColor: colors.border,
-              borderWidth,
-              padding: 0,
-              overflow: 'hidden',
-            },
-          ]}
-        >
+        <MdxPanel>
           <View
-            style={[
-              styles.panelHeader,
-              { borderBottomColor: colors.border, backgroundColor: colors.surface },
-            ]}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              paddingHorizontal: 14,
+              paddingVertical: 11,
+            }}
           >
+            <Icon name="terminal" size={16} color={colors.muted} />
             <Text
               numberOfLines={1}
-              style={{
-                fontFamily: monoFont,
-                fontSize: 12,
-                fontWeight: '600',
-                color: colors.text,
-                flex: 1,
-              }}
+              style={[type.code, { fontWeight: '600', color: colors.text, flex: 1 }]}
             >
               {node.command ? `$ ${node.command}` : (node.title ?? 'Terminal')}
             </Text>
             {node.exitCode !== undefined ? (
-              <View
-                style={[
-                  styles.badgePill,
-                  {
-                    borderColor: `${node.exitCode === 0 ? colors.success : colors.error}44`,
-                    backgroundColor: `${node.exitCode === 0 ? colors.success : colors.error}18`,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.badgeText,
-                    { color: node.exitCode === 0 ? colors.success : colors.error },
-                  ]}
-                >
-                  {uiText('exit {code}', { code: node.exitCode })}
-                </Text>
-              </View>
+              <MdxBadge
+                label={uiText('exit {code}', { code: node.exitCode })}
+                color={node.exitCode === 0 ? colors.success : colors.error}
+              />
             ) : null}
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <Text
-              selectable
-              style={{
-                fontFamily: monoFont,
-                fontSize: 12,
-                lineHeight: 18,
-                color: colors.text,
-                padding: 10,
-              }}
-            >
+          <MdxDivider />
+          <ScrollView
+            {...MDX_HORIZONTAL_SCROLL_PROPS}
+            style={{ backgroundColor: colors.elevated }}
+            contentContainerStyle={{ minWidth: '100%' }}
+          >
+            <Text selectable style={[type.code, { color: colors.text, padding: 14 }]}>
               {node.output || '(no output)'}
             </Text>
           </ScrollView>
-        </View>
+        </MdxPanel>
       )
 
     case 'timeline':
@@ -1527,191 +1826,111 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
       )
 
     case 'table':
-      return (
-        <View
-          style={[
-            styles.cardBox,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              borderWidth,
-              padding: 0,
-              overflow: 'hidden',
-            },
-          ]}
-        >
-          {node.title ? (
-            <View
-              style={[
-                styles.panelHeader,
-                { borderBottomColor: colors.border, backgroundColor: colors.elevated },
-              ]}
-            >
-              <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
-                {node.title}
-              </Text>
-            </View>
-          ) : null}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View>
-              {node.headers.length > 0 ? (
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    borderBottomWidth: 0.5,
-                    borderBottomColor: colors.border,
-                    backgroundColor: colors.elevated,
-                  }}
-                >
-                  {node.headers.map((header, idx) => (
-                    <Text
-                      key={idx}
-                      style={{
-                        minWidth: 110,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        fontSize: 12,
-                        fontWeight: '600',
-                        color: colors.muted,
-                      }}
-                    >
-                      {header}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
-              {node.rows.map((row, rIdx) => (
-                <View
-                  key={rIdx}
-                  style={{
-                    flexDirection: 'row',
-                    borderTopWidth: rIdx > 0 ? 0.5 : 0,
-                    borderTopColor: colors.border,
-                  }}
-                >
-                  {row.map((cell, cIdx) => (
-                    <View
-                      key={cIdx}
-                      style={{
-                        minWidth: 110,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        justifyContent: 'center',
-                      }}
-                    >
-                      <MobileInlineMarkdown
-                        text={cell}
-                        style={{
-                          fontSize: 12.5,
-                          fontWeight: cIdx === 0 ? '600' : '400',
-                          color: colors.text,
-                        }}
-                      />
-                    </View>
-                  ))}
-                </View>
-              ))}
-            </View>
-          </ScrollView>
-        </View>
-      )
+      return <MobileTableNode node={node} />
 
     case 'finding':
       return <MobileFindingCard node={node} />
 
     case 'review-list':
       return (
-        <View style={{ gap: 8 }}>
+        <MdxPanel>
           {node.title ? (
-            <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.text }}>
-              {`${node.title} (${node.findings.length})`}
-            </Text>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingHorizontal: 14,
+                paddingTop: 12,
+                paddingBottom: 6,
+              }}
+            >
+              <Text style={[type.title, { color: colors.text, flex: 1 }]}>{node.title}</Text>
+              <Text style={[type.label, type.tabular, { color: colors.muted }]}>
+                {node.findings.length}
+              </Text>
+            </View>
           ) : null}
           {node.findings.map((finding, idx) => (
-            <MobileFindingCard key={idx} node={finding} />
+            <View key={idx}>
+              {idx > 0 || node.title ? <MdxDivider insetLeft={14} /> : null}
+              <MobileFindingCard node={finding} embedded />
+            </View>
           ))}
-        </View>
+        </MdxPanel>
       )
 
     case 'checklist': {
       const passed = node.items.filter((item) => item.status === 'pass').length
+      const statusIcon = (status: MdxUiChecklistStatus): IconName =>
+        status === 'pass' ? 'checkCircle' : status === 'fail' ? 'close' : 'circle'
       return (
-        <View
-          style={[
-            styles.cardBox,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              borderWidth,
-              padding: 0,
-              overflow: 'hidden',
-            },
-          ]}
-        >
+        <MdxPanel>
           <View
-            style={[
-              styles.panelHeader,
-              {
-                borderBottomColor: colors.border,
-                backgroundColor: colors.elevated,
-                justifyContent: 'space-between',
-              },
-            ]}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              paddingHorizontal: 14,
+              paddingTop: 12,
+              paddingBottom: 8,
+            }}
           >
-            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
+            <Text style={[type.title, { color: colors.text, flex: 1 }]}>
               {node.title ?? 'Checklist'}
             </Text>
-            <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
-              {`${passed}/${node.items.length}`}
+            <Text style={[type.label, type.tabular, { color: colors.muted }]}>
+              {`${passed} of ${node.items.length}`}
             </Text>
           </View>
           {node.items.map((item, idx) => (
-            <View
-              key={idx}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'flex-start',
-                gap: 8,
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                borderTopWidth: idx > 0 ? 0.5 : 0,
-                borderTopColor: colors.border,
-              }}
-            >
-              <Text
+            <View key={idx}>
+              {idx > 0 ? <MdxDivider insetLeft={44} /> : null}
+              <View
                 style={{
-                  fontSize: 13,
-                  fontWeight: '700',
-                  color: checklistColor(colors, item.status),
-                  width: 16,
+                  flexDirection: 'row',
+                  alignItems: 'flex-start',
+                  gap: 12,
+                  paddingHorizontal: 14,
+                  paddingVertical: 11,
+                  minHeight: 44,
                 }}
               >
-                {checklistSymbol(item.status)}
-              </Text>
-              <View style={{ flex: 1, gap: 4 }}>
-                <MobileInlineMarkdown
-                  text={item.label}
-                  style={{
-                    fontSize: 13,
-                    fontWeight: '500',
-                    color: item.status === 'skip' ? colors.muted : colors.text,
-                    textDecorationLine: item.status === 'skip' ? 'line-through' : 'none',
-                  }}
-                />
-                {item.children && item.children.length > 0 ? (
-                  <View style={styles.childStack}>
-                    <MobileChildren nodes={item.children} />
-                  </View>
-                ) : item.note ? (
-                  <MobileInlineMarkdown
-                    text={item.note}
-                    style={[styles.captionText, { color: colors.muted }]}
+                <View style={{ paddingTop: 2 }}>
+                  <Icon
+                    name={statusIcon(item.status)}
+                    size={18}
+                    color={checklistColor(colors, item.status)}
                   />
-                ) : null}
+                </View>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <MobileInlineMarkdown
+                    text={item.label}
+                    style={[
+                      type.rowTitle,
+                      {
+                        fontWeight: '500',
+                        color: item.status === 'skip' ? colors.muted : colors.text,
+                        textDecorationLine: item.status === 'skip' ? 'line-through' : 'none',
+                      },
+                    ]}
+                  />
+                  {item.children && item.children.length > 0 ? (
+                    <View style={styles.childStack}>
+                      <MobileChildren nodes={item.children} />
+                    </View>
+                  ) : item.note ? (
+                    <MobileInlineMarkdown
+                      text={item.note}
+                      style={[type.secondary, { color: colors.muted }]}
+                    />
+                  ) : null}
+                </View>
               </View>
             </View>
           ))}
-        </View>
+        </MdxPanel>
       )
     }
 
@@ -2123,23 +2342,15 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
 
     case 'pros-cons':
       return (
-        <View
-          style={{
-            borderRadius: 12,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            overflow: 'hidden',
-          }}
-        >
-          {node.title && (
-            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
-              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+        <MdxPanel>
+          {node.title ? (
+            <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
+              <Text style={[type.title, { color: colors.text }]}>{node.title}</Text>
             </View>
-          )}
-          <View style={{ padding: 12, gap: 10 }}>
-            <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.success }}>
+          ) : null}
+          <View style={{ padding: 14, gap: 12 }}>
+            <View style={{ gap: 8 }}>
+              <Text style={[type.label, { fontWeight: '700', color: colors.success }]}>
                 {uiText('+ Pros ({count})', { count: node.pros.length })}
               </Text>
               {node.pros.map((item, idx) => {
@@ -2147,16 +2358,18 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 return (
                   <View
                     key={idx}
-                    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}
+                    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
                   >
-                    <Text style={[styles.bodyText, { color: colors.success }]}>✓</Text>
+                    <View style={{ width: 18, paddingTop: 3, alignItems: 'center' }}>
+                      <Icon name="check" size={16} color={colors.success} />
+                    </View>
                     <View style={{ flex: 1, gap: 4 }}>
                       {richNodes && richNodes.length > 0 ? (
                         <MobileChildren nodes={richNodes} />
                       ) : (
                         <MobileInlineMarkdown
                           text={item}
-                          style={[styles.bodyText, { color: colors.text }]}
+                          style={[type.body, { color: colors.text }]}
                         />
                       )}
                     </View>
@@ -2164,9 +2377,9 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 )
               })}
             </View>
-            <View style={{ height: 0.5, backgroundColor: colors.border }} />
-            <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 12, fontWeight: '700', color: colors.error }}>
+            <MdxDivider />
+            <View style={{ gap: 8 }}>
+              <Text style={[type.label, { fontWeight: '700', color: colors.error }]}>
                 {uiText('− Cons ({count})', { count: node.cons.length })}
               </Text>
               {node.cons.map((item, idx) => {
@@ -2174,16 +2387,18 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 return (
                   <View
                     key={idx}
-                    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}
+                    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
                   >
-                    <Text style={[styles.bodyText, { color: colors.error }]}>✕</Text>
+                    <View style={{ width: 18, paddingTop: 3, alignItems: 'center' }}>
+                      <Icon name="close" size={16} color={colors.error} />
+                    </View>
                     <View style={{ flex: 1, gap: 4 }}>
                       {richNodes && richNodes.length > 0 ? (
                         <MobileChildren nodes={richNodes} />
                       ) : (
                         <MobileInlineMarkdown
                           text={item}
-                          style={[styles.bodyText, { color: colors.text }]}
+                          style={[type.body, { color: colors.text }]}
                         />
                       )}
                     </View>
@@ -2192,146 +2407,38 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               })}
             </View>
           </View>
-        </View>
+        </MdxPanel>
       )
 
     case 'definition-list':
       return (
-        <View
-          style={{
-            borderRadius: 12,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            overflow: 'hidden',
-          }}
-        >
-          {node.title && (
-            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
-              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+        <MdxPanel>
+          {node.title ? (
+            <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
+              <Text style={[type.title, { color: colors.text }]}>{node.title}</Text>
             </View>
-          )}
+          ) : null}
           {node.items.map((item, idx) => (
-            <View
-              key={idx}
-              style={{
-                padding: 12,
-                gap: 4,
-                borderTopWidth: idx > 0 ? 0.5 : 0,
-                borderTopColor: colors.border,
-              }}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.text }}>
-                  {item.term}
-                </Text>
-                {item.badge && (
-                  <View
-                    style={[
-                      styles.badgePill,
-                      { borderColor: colors.border, backgroundColor: colors.elevated },
-                    ]}
-                  >
-                    <Text style={[styles.badgeText, { color: colors.muted }]}>{item.badge}</Text>
-                  </View>
-                )}
+            <View key={idx}>
+              {idx > 0 || node.title ? <MdxDivider insetLeft={14} /> : null}
+              <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 4 }}>
+                <View
+                  style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}
+                >
+                  <Text style={[type.rowTitle, { color: colors.text }]}>{item.term}</Text>
+                  {item.badge ? (
+                    <MdxBadge label={item.badge} color={colors.muted} mutedBackground />
+                  ) : null}
+                </View>
+                <MobileChildren nodes={item.children} />
               </View>
-              <MobileChildren nodes={item.children} />
             </View>
           ))}
-        </View>
+        </MdxPanel>
       )
 
-    case 'test-results': {
-      const total = Math.max(1, node.passed + node.failed + node.skipped)
-      const caseSymbol = (status: MdxUiTestStatus) =>
-        status === 'pass' ? '✓' : status === 'fail' ? '✕' : '–'
-      const caseColor = (status: MdxUiTestStatus) =>
-        status === 'pass' ? colors.success : status === 'fail' ? colors.error : colors.muted
-      return (
-        <View
-          style={{
-            borderRadius: 12,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            overflow: 'hidden',
-          }}
-        >
-          <View
-            style={[
-              styles.panelHeader,
-              { borderBottomColor: colors.border, justifyContent: 'space-between' },
-            ]}
-          >
-            <Text style={[styles.cardTitle, { color: colors.text }]}>
-              {node.title ?? 'Test results'}
-            </Text>
-            <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
-              {node.passed}✓{node.failed > 0 ? ` ${node.failed}✕` : ''}
-              {node.skipped > 0 ? ` ${node.skipped}–` : ''}
-              {node.duration ? ` · ${node.duration}` : ''}
-            </Text>
-          </View>
-          <View style={{ padding: 12 }}>
-            <View
-              style={[
-                styles.progressTrack,
-                { backgroundColor: colors.elevated, flexDirection: 'row' },
-              ]}
-            >
-              {node.passed > 0 && (
-                <View style={{ flex: node.passed / total, backgroundColor: colors.success }} />
-              )}
-              {node.failed > 0 && (
-                <View style={{ flex: node.failed / total, backgroundColor: colors.error }} />
-              )}
-              {node.skipped > 0 && (
-                <View style={{ flex: node.skipped / total, backgroundColor: colors.muted }} />
-              )}
-            </View>
-          </View>
-          {node.cases.map((tc, idx) => (
-            <View
-              key={idx}
-              style={{
-                paddingHorizontal: 12,
-                paddingVertical: 8,
-                gap: 4,
-                borderTopWidth: 0.5,
-                borderTopColor: colors.border,
-              }}
-            >
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                <Text
-                  style={{
-                    fontFamily: monoFont,
-                    fontSize: 12,
-                    color: colors.text,
-                    flex: 1,
-                  }}
-                >
-                  <Text style={{ color: caseColor(tc.status), fontWeight: '700' }}>
-                    {caseSymbol(tc.status)}{' '}
-                  </Text>
-                  {tc.name}
-                </Text>
-                {tc.duration && (
-                  <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
-                    {tc.duration}
-                  </Text>
-                )}
-              </View>
-              {tc.error && (
-                <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.error }}>
-                  {tc.error}
-                </Text>
-              )}
-            </View>
-          ))}
-        </View>
-      )
-    }
+    case 'test-results':
+      return <MobileTestResultsNode node={node} />
 
     case 'env-vars':
       return (
@@ -2703,7 +2810,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
             </View>
           )}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ padding: 12 }}>
+          <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS} style={{ padding: 12 }}>
             <View style={{ gap: 6 }}>
               {node.columns.length > 0 && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -3268,7 +3375,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
             </View>
           ) : null}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS}>
             <View style={{ padding: 10, gap: 6 }}>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <Text style={{ width: 96, fontSize: 11.5, fontWeight: '700', color: colors.muted }}>
@@ -3810,7 +3917,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
             </View>
           ) : null}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+          <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS}>
             <View style={{ padding: 10, gap: 6 }}>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <Text style={{ width: 84 }} />
@@ -4530,73 +4637,62 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
     }
 
     case 'scope-fence': {
-      const sections = [
-        node.inScope.length > 0
-          ? {
-              label: uiText('In scope (v1)'),
-              items: node.inScope,
-              color: colors.success,
-              mark: '+',
-            }
-          : null,
-        node.outOfScope.length > 0
-          ? {
-              label: uiText('Out of scope / Non-goals'),
-              items: node.outOfScope,
-              color: colors.error,
-              mark: '−',
-            }
-          : null,
-        node.later.length > 0
-          ? {
-              label: uiText('Later / Stretch'),
-              items: node.later,
-              color: colors.accent,
-              mark: '→',
-            }
-          : null,
-      ].filter((section): section is NonNullable<typeof section> => section !== null)
+      const sections: { label: string; items: readonly string[]; color: string; icon: IconName }[] =
+        [
+          node.inScope.length > 0
+            ? {
+                label: uiText('In scope (v1)'),
+                items: node.inScope,
+                color: colors.success,
+                icon: 'check' as IconName,
+              }
+            : null,
+          node.outOfScope.length > 0
+            ? {
+                label: uiText('Out of scope / Non-goals'),
+                items: node.outOfScope,
+                color: colors.error,
+                icon: 'close' as IconName,
+              }
+            : null,
+          node.later.length > 0
+            ? {
+                label: uiText('Later / Stretch'),
+                items: node.later,
+                color: colors.accent,
+                icon: 'next' as IconName,
+              }
+            : null,
+        ].filter((section): section is NonNullable<typeof section> => section !== null)
       return (
-        <View
-          style={[
-            styles.panel,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
-          ]}
-        >
+        <MdxPanel>
           {node.title ? (
-            <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
-              <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+            <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
+              <Text style={[type.title, { color: colors.text }]}>{node.title}</Text>
             </View>
           ) : null}
           {sections.map((section, sIdx) => (
-            <View
-              key={section.label}
-              style={{
-                padding: 12,
-                gap: 6,
-                borderTopWidth: sIdx > 0 ? 0.5 : 0,
-                borderTopColor: colors.border,
-              }}
-            >
-              <Text
-                style={{
-                  fontSize: 11.5,
-                  fontWeight: '700',
-                  color: section.color,
-                  textTransform: 'uppercase',
-                }}
-              >
-                {section.label}
-              </Text>
-              {section.items.map((item, idx) => (
-                <Text key={idx} style={{ fontSize: 13, lineHeight: 19, color: colors.text }}>
-                  <Text style={{ fontWeight: '700', color: section.color }}>{section.mark} </Text>
-                  {item}
+            <View key={section.label}>
+              {sIdx > 0 || node.title ? <MdxDivider insetLeft={14} /> : null}
+              <View style={{ padding: 14, gap: 8 }}>
+                <Text style={[type.label, { fontWeight: '700', color: section.color }]}>
+                  {section.label}
                 </Text>
-              ))}
+                {section.items.map((item, idx) => (
+                  <View
+                    key={idx}
+                    style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
+                  >
+                    <View style={{ width: 18, paddingTop: 3, alignItems: 'center' }}>
+                      <Icon name={section.icon} size={16} color={section.color} />
+                    </View>
+                    <Text style={[type.body, { color: colors.text, flex: 1 }]}>{item}</Text>
+                  </View>
+                ))}
+              </View>
             </View>
           ))}
-        </View>
+        </MdxPanel>
       )
     }
 
@@ -4820,89 +4916,118 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
 
     case 'tradeoff-matrix':
       return (
-        <View
-          style={[
-            styles.panel,
-            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
-          ]}
-        >
+        <MdxPanel>
           {node.title || node.recommended ? (
-            <View
-              style={[
-                styles.panelHeader,
-                {
-                  borderBottomColor: colors.border,
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                },
-              ]}
-            >
-              <Text style={[styles.cardTitle, { color: colors.text }]}>
+            <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8, gap: 6 }}>
+              <Text style={[type.title, { color: colors.text }]}>
                 {node.title ?? uiText('Trade-offs')}
               </Text>
               {node.recommended ? (
-                <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.success }}>
-                  {uiText('Recommended: {value}', { value: node.recommended })}
-                </Text>
+                <MdxBadge
+                  label={uiText('Recommended: {value}', { value: node.recommended })}
+                  color={colors.success}
+                />
               ) : null}
             </View>
           ) : null}
-          {node.rows.map((row, idx) => (
-            <View
-              key={idx}
-              style={{
-                padding: 12,
-                gap: 6,
-                borderTopWidth: idx > 0 ? 0.5 : 0,
-                borderTopColor: colors.border,
-              }}
-            >
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
-                  {row.criterion}
-                </Text>
-                {row.weight ? (
-                  <Text style={{ fontSize: 11.5, color: colors.muted }}>{row.weight}</Text>
-                ) : null}
-              </View>
-              {node.options.map((opt, colIdx) => {
-                const isWinner = row.winner === opt
-                const isRec = node.recommended === opt
-                return (
-                  <View
-                    key={opt}
-                    style={{
-                      flexDirection: 'row',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: isRec ? '700' : '500',
-                        color: isRec ? colors.success : colors.muted,
-                      }}
-                    >
-                      {isRec ? `★ ${opt}` : opt}
+          {node.rows.map((row, idx) => {
+            const shouldStackValues = row.values.some((val) => val.length > 24)
+            return (
+              <View key={idx}>
+                {idx > 0 || node.title || node.recommended ? <MdxDivider insetLeft={14} /> : null}
+                <View style={{ paddingHorizontal: 14, paddingVertical: 12, gap: 8 }}>
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={[type.rowTitle, { color: colors.text, flex: 1 }]}>
+                      {row.criterion}
                     </Text>
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: isWinner ? '700' : '400',
-                        color: colors.text,
-                        flexShrink: 1,
-                        textAlign: 'right',
-                      }}
-                    >
-                      {row.values[colIdx] ?? '—'}
-                    </Text>
+                    {row.weight ? (
+                      <Text style={[type.label, type.tabular, { color: colors.muted }]}>
+                        {row.weight}
+                      </Text>
+                    ) : null}
                   </View>
-                )
-              })}
-            </View>
-          ))}
-        </View>
+                  {node.options.map((opt, colIdx) => {
+                    const isWinner = row.winner === opt
+                    const valueText = row.values[colIdx] ?? '—'
+                    if (shouldStackValues) {
+                      return (
+                        <View key={opt} style={{ gap: 2 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            <Text
+                              style={[
+                                type.label,
+                                {
+                                  fontWeight: isWinner ? '700' : '500',
+                                  color: isWinner ? colors.success : colors.muted,
+                                },
+                              ]}
+                            >
+                              {opt}
+                            </Text>
+                            {isWinner ? (
+                              <Icon name="check" size={14} color={colors.success} />
+                            ) : null}
+                          </View>
+                          <Text
+                            style={[
+                              type.body,
+                              {
+                                fontWeight: isWinner ? '600' : '400',
+                                color: colors.text,
+                              },
+                            ]}
+                          >
+                            {valueText}
+                          </Text>
+                        </View>
+                      )
+                    }
+                    return (
+                      <View
+                        key={opt}
+                        style={{
+                          flexDirection: 'row',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 10,
+                        }}
+                      >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Text
+                            style={[
+                              type.secondary,
+                              {
+                                fontWeight: isWinner ? '600' : '400',
+                                color: isWinner ? colors.success : colors.muted,
+                              },
+                            ]}
+                          >
+                            {opt}
+                          </Text>
+                          {isWinner ? <Icon name="check" size={14} color={colors.success} /> : null}
+                        </View>
+                        <Text
+                          style={[
+                            type.secondary,
+                            type.tabular,
+                            {
+                              fontWeight: isWinner ? '600' : '400',
+                              color: colors.text,
+                              flexShrink: 1,
+                              textAlign: 'right',
+                            },
+                          ]}
+                        >
+                          {valueText}
+                        </Text>
+                      </View>
+                    )
+                  })}
+                </View>
+              </View>
+            )
+          })}
+        </MdxPanel>
       )
 
     case 'user-journey':
@@ -6042,7 +6167,8 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
 
 function MobileSignalActionNode({ node }: { node: Extract<MdxUiNode, { kind: 'signal-action' }> }) {
   const uiText = useInterfaceText()
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
+  const type = useMdxType()
   const runtime = useContext(MobileMdxSignalsContext)
   const [busy, setBusy] = useState(false)
   const [pendingConfirm, setPendingConfirm] = useState<string | null>(null)
@@ -6090,81 +6216,67 @@ function MobileSignalActionNode({ node }: { node: Extract<MdxUiNode, { kind: 'si
   }
 
   return (
-    <View style={{ gap: 6, alignSelf: 'flex-start' }}>
+    <View style={{ gap: 8, alignSelf: 'flex-start' }}>
       {pendingConfirm ? (
-        <View
-          style={{
-            borderRadius: 10,
-            borderWidth: 0.5,
-            borderColor: colors.warning,
-            backgroundColor: colors.surface,
-            padding: 10,
-            gap: 8,
-          }}
-        >
-          <Text style={{ fontSize: 12.5, color: colors.text }}>{pendingConfirm}</Text>
+        <MdxPanel padded tintedColor={colors.warning} style={{ gap: 10 }}>
+          <Text style={[type.body, { color: colors.text }]}>{pendingConfirm}</Text>
           <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Pressable
+            <MdxPressable
               accessibilityRole="button"
               disabled={busy}
               onPress={() => void run(true)}
               style={{
-                borderRadius: 8,
+                borderRadius: 10,
                 backgroundColor: colors.accent,
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-                opacity: busy ? 0.5 : 1,
+                paddingHorizontal: 16,
               }}
             >
-              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.background }}>
+              <Text style={[type.secondary, { fontWeight: '600', color: colors.onAccent }]}>
                 {busy ? uiText('Running…') : uiText('Confirm')}
               </Text>
-            </Pressable>
-            <Pressable
+            </MdxPressable>
+            <MdxPressable
               accessibilityRole="button"
               disabled={busy}
               onPress={() => setPendingConfirm(null)}
               style={{
-                borderRadius: 8,
-                borderWidth: 0.5,
+                borderRadius: 10,
+                borderWidth: mdxHairline(highContrast),
                 borderColor: colors.border,
-                paddingHorizontal: 12,
-                paddingVertical: 6,
+                paddingHorizontal: 16,
               }}
             >
-              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.muted }}>
+              <Text style={[type.secondary, { fontWeight: '600', color: colors.muted }]}>
                 {uiText('Cancel')}
               </Text>
-            </Pressable>
+            </MdxPressable>
           </View>
-        </View>
+        </MdxPanel>
       ) : (
-        <Pressable
+        <MdxPressable
           accessibilityRole="button"
           disabled={disabled}
           onPress={handlePress}
           style={{
-            borderRadius: 8,
-            borderWidth: 0.5,
-            borderColor: accent,
-            backgroundColor: colors.surface,
-            paddingHorizontal: 12,
-            paddingVertical: 7,
-            opacity: disabled ? 0.5 : 1,
+            borderRadius: 10,
+            backgroundColor: mdxTint(accent, '18'),
+            paddingHorizontal: 16,
           }}
         >
-          <Text style={{ fontSize: 12.5, fontWeight: '600', color: accent }}>
+          <Text style={[type.rowTitle, { color: accent }]}>
             {busy ? uiText('Running…') : node.label}
           </Text>
-        </Pressable>
+        </MdxPressable>
       )}
       {feedback ? (
         <Text
-          style={{
-            fontSize: 11.5,
-            fontWeight: '600',
-            color: feedback.tone === 'success' ? colors.success : colors.error,
-          }}
+          style={[
+            type.label,
+            {
+              fontWeight: '600',
+              color: feedback.tone === 'success' ? colors.success : colors.error,
+            },
+          ]}
         >
           {feedback.text}
         </Text>
@@ -6175,6 +6287,7 @@ function MobileSignalActionNode({ node }: { node: Extract<MdxUiNode, { kind: 'si
 
 function MobileAccordionCard({ node }: { node: Extract<MdxUiNode, { kind: 'accordion' }> }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const [openIndices, setOpenIndices] = useState<ReadonlySet<number>>(
     () => new Set(node.items.map((item, idx) => (item.open ? idx : -1)).filter((idx) => idx >= 0)),
   )
@@ -6186,58 +6299,46 @@ function MobileAccordionCard({ node }: { node: Extract<MdxUiNode, { kind: 'accor
       return next
     })
   return (
-    <View
-      style={{
-        borderRadius: 12,
-        borderWidth: 0.5,
-        borderColor: colors.border,
-        backgroundColor: colors.surface,
-        overflow: 'hidden',
-      }}
-    >
-      {node.title && (
-        <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
-          <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
+    <MdxPanel>
+      {node.title ? (
+        <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 6 }}>
+          <Text style={[type.title, { color: colors.text }]}>{node.title}</Text>
         </View>
-      )}
+      ) : null}
       {node.items.map((item, idx) => {
         const isOpen = openIndices.has(idx)
         return (
-          <View
-            key={idx}
-            style={{
-              borderTopWidth: idx > 0 ? 0.5 : 0,
-              borderTopColor: colors.border,
-            }}
-          >
-            <Pressable
+          <View key={idx}>
+            {idx > 0 || node.title ? <MdxDivider insetLeft={14} /> : null}
+            <MdxPressable
               accessibilityRole="button"
               accessibilityState={{ expanded: isOpen }}
               onPress={() => toggle(idx)}
-              style={[
-                styles.detailsSummary,
-                { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-              ]}
+              minHeight={48}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                paddingHorizontal: 14,
+                paddingVertical: 12,
+              }}
             >
-              <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.text, flex: 1 }}>
-                {isOpen ? '▾ ' : '▸ '}
-                {item.title}
-              </Text>
-              {item.badge && (
-                <Text style={[styles.captionText, { color: colors.muted }]}>{item.badge}</Text>
-              )}
-            </Pressable>
-            {isOpen && (
-              <View
-                style={[styles.detailsBody, { borderTopWidth: 0.5, borderTopColor: colors.border }]}
-              >
+              <Text style={[type.rowTitle, { color: colors.text, flex: 1 }]}>{item.title}</Text>
+              {item.badge ? (
+                <Text style={[type.label, { color: colors.muted }]}>{item.badge}</Text>
+              ) : null}
+              <Icon name={isOpen ? 'down' : 'next'} size={16} color={colors.muted} />
+            </MdxPressable>
+            {isOpen ? (
+              <View style={{ paddingHorizontal: 14, paddingBottom: 14, gap: 10 }}>
                 <MobileChildren nodes={item.children} />
               </View>
-            )}
+            ) : null}
           </View>
         )
       })}
-    </View>
+    </MdxPanel>
   )
 }
 
@@ -6268,7 +6369,7 @@ export function MobileMdxUiBlock({
       <MobileMarkdownContext.Provider value={effectiveMarkdown}>
         <MobileMdxSignalsContext.Provider value={effectiveSignals}>
           <MobileOpenFileContext.Provider value={onOpenFile}>
-            <View style={{ gap: 10 }}>
+            <View style={{ gap: 14 }}>
               {resolvedBlock.nodes.map((node, index) => (
                 <MobileMdxNode key={index} node={node} />
               ))}
@@ -6281,26 +6382,25 @@ export function MobileMdxUiBlock({
 }
 
 const styles = {
-  root: { marginVertical: 8 } as ViewStyle,
-  cardBox: { borderRadius: 12, padding: 12 } as ViewStyle,
+  root: { marginVertical: 10 } as ViewStyle,
+  cardBox: { borderRadius: 14, padding: 14 } as ViewStyle,
   cardHeader: {
     flexDirection: 'row',
     alignItems: 'flex-start',
     justifyContent: 'space-between',
     gap: 8,
-    marginBottom: 6,
+    marginBottom: 8,
   } as ViewStyle,
-  cardTitle: { fontSize: 14.5, fontWeight: '600' } as TextStyle,
-  callout: { borderRadius: 12, padding: 12 } as ViewStyle,
-  calloutTitle: { fontSize: 13.5, fontWeight: '600', marginBottom: 4 } as TextStyle,
-  bodyText: { fontSize: 14, lineHeight: 21 } as TextStyle,
-  captionText: { fontSize: 12, lineHeight: 17 } as TextStyle,
-  childStack: { gap: 6 } as ViewStyle,
+  cardTitle: { fontSize: 17, lineHeight: 22, fontWeight: '600', letterSpacing: -0.2 } as TextStyle,
+  callout: { borderRadius: 14, padding: 14 } as ViewStyle,
+  calloutTitle: { fontSize: 16, lineHeight: 22, fontWeight: '600', marginBottom: 4 } as TextStyle,
+  bodyText: { fontSize: 16, lineHeight: 23 } as TextStyle,
+  captionText: { fontSize: 14, lineHeight: 20 } as TextStyle,
+  childStack: { gap: 8 } as ViewStyle,
   metricLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.4,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '500',
   } as TextStyle,
   metricValueRow: {
     flexDirection: 'row',
@@ -6309,35 +6409,50 @@ const styles = {
     gap: 6,
     marginTop: 4,
   } as ViewStyle,
-  metricValue: { fontSize: 22, fontWeight: '700' } as TextStyle,
-  metricDelta: { fontSize: 12.5, fontWeight: '600' } as TextStyle,
+  metricValue: {
+    fontSize: 24,
+    lineHeight: 29,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    fontVariant: ['tabular-nums'],
+  } as TextStyle,
+  metricDelta: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+    fontVariant: ['tabular-nums'],
+  } as TextStyle,
   badgePill: {
-    borderWidth: 0.5,
     borderRadius: 999,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 9,
+    paddingVertical: 3,
   } as ViewStyle,
-  badgeText: { fontSize: 11, fontWeight: '600' } as TextStyle,
+  badgeText: { fontSize: 12.5, lineHeight: 17, fontWeight: '600' } as TextStyle,
   progressHead: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 8,
-    marginBottom: 6,
+    marginBottom: 4,
   } as ViewStyle,
-  progressTrack: { height: 8, borderRadius: 999, overflow: 'hidden' } as ViewStyle,
+  progressTrack: { height: 7, borderRadius: 999, overflow: 'hidden' } as ViewStyle,
   progressFill: { height: '100%', borderRadius: 999 } as ViewStyle,
-  tabBar: { flexDirection: 'row', gap: 6, padding: 8 } as ViewStyle,
-  tabButton: { borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 } as ViewStyle,
-  tabPanel: { padding: 12, gap: 8 } as ViewStyle,
-  detailsSummary: { paddingHorizontal: 12, paddingVertical: 10 } as ViewStyle,
-  detailsBody: { padding: 12, gap: 8 } as ViewStyle,
-  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 } as ViewStyle,
+  tabBar: { flexDirection: 'row', gap: 6, padding: 10 } as ViewStyle,
+  tabButton: {
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    minHeight: 40,
+    justifyContent: 'center',
+  } as ViewStyle,
+  tabPanel: { padding: 14, gap: 10 } as ViewStyle,
+  detailsSummary: { paddingHorizontal: 14, paddingVertical: 12, minHeight: 48 } as ViewStyle,
+  detailsBody: { paddingHorizontal: 14, paddingBottom: 14, gap: 10 } as ViewStyle,
+  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 } as ViewStyle,
   stepDot: {
-    width: 22,
-    height: 22,
+    width: 24,
+    height: 24,
     borderRadius: 999,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: 1,
@@ -6347,26 +6462,27 @@ const styles = {
     justifyContent: 'space-between',
     alignItems: 'center',
     gap: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
   } as ViewStyle,
   panel: {
-    borderRadius: 12,
-    borderWidth: 0.5,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   } as ViewStyle,
   panelHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderBottomWidth: 0.5,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   } as ViewStyle,
   treeRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingVertical: 3,
+    paddingVertical: 6,
+    minHeight: 36,
   } as ViewStyle,
 }

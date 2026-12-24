@@ -1,20 +1,56 @@
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import * as ReactNative from 'react-native'
-import { Alert, Platform, Pressable, View, type TextInputProps } from 'react-native'
+import {
+  Alert,
+  ScrollView,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+  type TextInputProps,
+} from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { MdxUiDynamicNode, MdxUiNode, MdxUiTone } from '@dovo/protocol'
+import { Icon, type IconName } from '../controls/icon'
 import { Text } from './text'
 import { useTheme, type MobileTheme } from '../theme'
+import {
+  MDX_HORIZONTAL_SCROLL_PROPS,
+  MdxBadge,
+  MdxDivider,
+  mdxHairline,
+  MdxPanel,
+  MdxPressable,
+  MdxSurfaceDepth,
+  useMdxType,
+} from './mdx-primitives'
+import { computeMdxTableLayout } from './mdx-table-layout'
 import { MobileMdxSignalsContext } from './mdx-ui-blocks'
 
-const monoFont = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
+const PANEL_INSET = 14
 const SIZE_POINTS: Record<string, number> = { xs: 1, s: 2, m: 4, l: 8, xl: 13 }
 const SIZES = ['xs', 's', 'm', 'l', 'xl'] as const
 
-function MdxTextInput(props: TextInputProps) {
+function MdxTextInput(props: Omit<TextInputProps, 'style' | 'placeholderTextColor'>) {
+  const { colors, highContrast } = useTheme()
+  const { scale } = useMdxType()
   const NativeTextInput = ReactNative.TextInput
   if (!NativeTextInput) return null
-  return <NativeTextInput {...props} />
+  return (
+    <NativeTextInput
+      {...props}
+      placeholderTextColor={colors.muted}
+      style={{
+        minHeight: 44,
+        borderRadius: 10,
+        borderWidth: mdxHairline(highContrast),
+        borderColor: colors.border,
+        paddingHorizontal: 12,
+        paddingVertical: 8,
+        fontSize: 16 * scale,
+        color: colors.text,
+      }}
+    />
+  )
 }
 
 function toneColor(colors: MobileTheme['colors'], tone: MdxUiTone): string {
@@ -82,7 +118,31 @@ function useMobileSignalEmit(signal?: string, event?: string) {
   }
 }
 
-function CardShell({
+function CardHeader({ title, meta }: { title?: string; meta?: string }) {
+  const { colors } = useTheme()
+  const type = useMdxType()
+  if (!title && !meta) return null
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+      <Text accessibilityRole="header" style={[type.title, { color: colors.text, flex: 1 }]}>
+        {title ?? ''}
+      </Text>
+      {meta ? (
+        <Text
+          style={[
+            type.secondary,
+            type.tabular,
+            { color: colors.muted, flexShrink: 1, maxWidth: '55%', textAlign: 'right' },
+          ]}
+        >
+          {meta}
+        </Text>
+      ) : null}
+    </View>
+  )
+}
+
+function DynamicCard({
   title,
   meta,
   children,
@@ -91,156 +151,358 @@ function CardShell({
   meta?: string
   children: ReactNode
 }) {
-  const { colors, highContrast } = useTheme()
-  const borderWidth = highContrast ? 1 : 0.5
   return (
-    <View
+    <MdxPanel padded style={{ gap: 10 }}>
+      <CardHeader title={title} meta={meta} />
+      {children}
+    </MdxPanel>
+  )
+}
+
+/** Outlined action. The fill stays free so the pressed highlight is always visible. */
+function ActionButton({
+  label,
+  onPress,
+  color,
+  disabled,
+  icon,
+  expanded,
+}: {
+  label: string
+  onPress: () => void
+  color?: string
+  disabled?: boolean
+  icon?: IconName
+  expanded?: boolean
+}) {
+  const { colors, highContrast } = useTheme()
+  const type = useMdxType()
+  const ink = color ?? colors.accent
+  return (
+    <MdxPressable
+      accessibilityRole="button"
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      disabled={disabled}
+      onPress={onPress}
       style={{
-        borderRadius: 12,
-        borderWidth,
+        maxWidth: '100%',
+        borderRadius: 10,
+        borderWidth: mdxHairline(highContrast),
         borderColor: colors.border,
-        backgroundColor: colors.surface,
-        overflow: 'hidden',
+        paddingHorizontal: 14,
+        paddingVertical: 8,
       }}
     >
-      {title || meta ? (
-        <View
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            gap: 8,
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            borderBottomWidth: 0.5,
-            borderBottomColor: colors.border,
-          }}
-        >
-          <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.text, flex: 1 }}>
-            {title ?? ''}
-          </Text>
-          {meta ? (
-            <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>{meta}</Text>
-          ) : null}
-        </View>
-      ) : null}
+      <View
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+      >
+        <Text style={[type.secondary, { color: ink, fontWeight: '600', flexShrink: 1 }]}>
+          {label}
+        </Text>
+        {icon ? (
+          <View style={{ flexShrink: 0 }}>
+            <Icon name={icon} size={16} color={ink} />
+          </View>
+        ) : null}
+      </View>
+    </MdxPressable>
+  )
+}
+
+function ButtonRow({ children }: { children: ReactNode }) {
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
       {children}
+    </View>
+  )
+}
+
+function Chip({
+  label,
+  role,
+  selected,
+  onPress,
+  color,
+  icon,
+}: {
+  label: string
+  role: 'radio' | 'checkbox' | 'tab'
+  selected: boolean
+  onPress: () => void
+  color?: string
+  icon?: IconName
+}) {
+  const { colors, highContrast } = useTheme()
+  const type = useMdxType()
+  const activeColor = color ?? colors.accent
+  return (
+    <MdxPressable
+      accessibilityRole={role}
+      accessibilityState={role === 'checkbox' ? { checked: selected } : { selected }}
+      onPress={onPress}
+      style={{
+        minWidth: 44,
+        maxWidth: '100%',
+        borderRadius: 22,
+        borderWidth: selected ? 1 : mdxHairline(highContrast),
+        borderColor: selected ? activeColor : colors.border,
+        paddingHorizontal: 14,
+        paddingVertical: 8,
+      }}
+    >
+      <View
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+      >
+        {icon ? (
+          <View style={{ flexShrink: 0 }}>
+            <Icon name={icon} size={16} color={selected ? activeColor : colors.muted} />
+          </View>
+        ) : null}
+        <Text
+          style={[
+            type.secondary,
+            type.tabular,
+            {
+              color: selected ? activeColor : colors.text,
+              fontWeight: selected ? '600' : '500',
+              flexShrink: 1,
+            },
+          ]}
+        >
+          {label}
+        </Text>
+      </View>
+    </MdxPressable>
+  )
+}
+
+function ChoiceRow({
+  label,
+  detail,
+  trailing,
+  role,
+  selected,
+  onPress,
+  color,
+  icon,
+}: {
+  label: string
+  detail?: string
+  trailing?: string
+  role: 'radio' | 'checkbox'
+  selected: boolean
+  onPress: () => void
+  /** Outline and icon color; defaults to accent while selected. */
+  color?: string
+  icon?: IconName
+}) {
+  const { colors, highContrast } = useTheme()
+  const type = useMdxType()
+  const markColor = color ?? (selected ? colors.accent : undefined)
+  const markIcon = icon ?? (selected ? 'check' : undefined)
+  return (
+    <MdxPressable
+      accessibilityRole={role}
+      accessibilityState={role === 'checkbox' ? { checked: selected } : { selected }}
+      onPress={onPress}
+      minHeight={48}
+      style={{
+        borderRadius: 10,
+        borderWidth: markColor ? 1 : mdxHairline(highContrast),
+        borderColor: markColor ?? colors.border,
+        paddingHorizontal: 12,
+        paddingVertical: 10,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[type.rowTitle, { color: colors.text }]}>{label}</Text>
+          {detail ? <Text style={[type.secondary, { color: colors.muted }]}>{detail}</Text> : null}
+        </View>
+        {trailing ? (
+          <Text style={[type.secondary, type.tabular, { color: colors.muted }]}>{trailing}</Text>
+        ) : null}
+        <View style={{ width: 20 }}>
+          {markIcon ? <Icon name={markIcon} size={20} color={markColor} /> : null}
+        </View>
+      </View>
+    </MdxPressable>
+  )
+}
+
+function CheckRow({
+  label,
+  detail,
+  checked,
+  onPress,
+}: {
+  label: string
+  detail?: string
+  checked: boolean
+  onPress: () => void
+}) {
+  const { colors } = useTheme()
+  const type = useMdxType()
+  return (
+    <MdxPressable
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked }}
+      onPress={onPress}
+      style={{ marginHorizontal: -8, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 10 }}
+    >
+      <View style={{ flexDirection: 'row', gap: 10 }}>
+        <Icon
+          name={checked ? 'checkCircle' : 'circle'}
+          size={22}
+          color={checked ? colors.success : colors.muted}
+        />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text style={[type.body, { color: checked ? colors.muted : colors.text }]}>{label}</Text>
+          {detail ? <Text style={[type.code, { color: colors.muted }]}>{detail}</Text> : null}
+        </View>
+      </View>
+    </MdxPressable>
+  )
+}
+
+function IconButton({
+  name,
+  label,
+  onPress,
+  disabled,
+}: {
+  name: IconName
+  label: string
+  onPress: () => void
+  disabled?: boolean
+}) {
+  const { colors } = useTheme()
+  return (
+    <MdxPressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      disabled={disabled}
+      onPress={onPress}
+      style={{ width: 44, height: 44, borderRadius: 10, alignItems: 'center' }}
+    >
+      <Icon name={name} size={20} color={disabled ? colors.muted : colors.accent} />
+    </MdxPressable>
+  )
+}
+
+function LabeledText({ label, text }: { label: string; text: string }) {
+  const { colors } = useTheme()
+  const type = useMdxType()
+  return (
+    <View style={{ gap: 2 }}>
+      <Text style={[type.label, { color: colors.muted }]}>{label}</Text>
+      <Text style={[type.body, { color: colors.text }]}>{text}</Text>
     </View>
   )
 }
 
 function StepperRow({
   label,
+  controlName = label,
   valueText,
   onDec,
   onInc,
 }: {
   label: string
+  /** Names the adjusted value for screen readers when `label` shows a changing band instead. */
+  controlName?: string
   valueText: string
   onDec: () => void
   onInc: () => void
 }) {
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
+  const type = useMdxType()
+  const decreaseLabel = `Decrease ${controlName}`
+  const increaseLabel = `Increase ${controlName}`
+  const buttonStyle = {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    borderRadius: 10,
+    borderWidth: mdxHairline(highContrast),
+    borderColor: colors.border,
+  } as const
+  const symbolStyle = [type.title, { color: colors.accent }]
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 8,
-      }}
-    >
-      <Text style={{ fontSize: 12.5, color: colors.text, flex: 1 }}>{label}</Text>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        <Pressable
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+      <Text style={[type.body, { color: colors.text, flexGrow: 1, flexShrink: 1, flexBasis: 96 }]}>
+        {label}
+      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
+        <MdxPressable
+          accessibilityRole="button"
+          accessibilityLabel={decreaseLabel}
           onPress={onDec}
-          style={{
-            borderRadius: 6,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            paddingHorizontal: 8,
-            paddingVertical: 3,
-          }}
+          style={buttonStyle}
         >
-          <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.text }}>−</Text>
-        </Pressable>
-        <Text style={{ fontFamily: monoFont, fontSize: 12, fontWeight: '600', color: colors.text }}>
+          <Text style={symbolStyle}>−</Text>
+        </MdxPressable>
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[
+            type.rowTitle,
+            type.tabular,
+            { color: colors.text, minWidth: 56, textAlign: 'center' },
+          ]}
+        >
           {valueText}
         </Text>
-        <Pressable
+        <MdxPressable
+          accessibilityRole="button"
+          accessibilityLabel={increaseLabel}
           onPress={onInc}
-          style={{
-            borderRadius: 6,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            paddingHorizontal: 8,
-            paddingVertical: 3,
-          }}
+          style={buttonStyle}
         >
-          <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.text }}>+</Text>
-        </Pressable>
+          <Text style={symbolStyle}>+</Text>
+        </MdxPressable>
       </View>
     </View>
   )
 }
 
 function MobilePoll({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'poll' }> }) {
-  const { colors } = useTheme()
   const [selected, setSelected] = useState<number[]>([])
   const emit = useMobileSignalEmit(node.signal, node.event)
   const counts = node.options.map((o, i) => o.votes + (selected.includes(i) ? 1 : 0))
   const total = counts.reduce((a, b) => a + b, 0)
   return (
-    <CardShell title={node.question} meta={`${total}`}>
-      <View style={{ padding: 10, gap: 6 }}>
-        {node.options.map((opt, idx) => {
-          const picked = selected.includes(idx)
-          const pct = total > 0 ? Math.round((counts[idx]! / total) * 100) : 0
-          return (
-            <Pressable
-              key={idx}
-              onPress={() => {
-                const next = node.multi
-                  ? selected.includes(idx)
-                    ? selected.filter((i) => i !== idx)
-                    : [...selected, idx]
-                  : selected.includes(idx)
-                    ? []
-                    : [idx]
-                setSelected(next)
-                emit({ selected: next.map((i) => node.options[i]?.label) })
-              }}
-              style={{
-                borderRadius: 8,
-                borderWidth: 0.5,
-                borderColor: picked ? colors.accent : colors.border,
-                backgroundColor: colors.elevated,
-                padding: 10,
-                gap: 4,
-              }}
-            >
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
-                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text, flex: 1 }}>
-                  {picked ? '● ' : '○ '}
-                  {opt.label}
-                </Text>
-                <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
-                  {counts[idx]} ({pct}%)
-                </Text>
-              </View>
-              {opt.note ? (
-                <Text style={{ fontSize: 11.5, color: colors.muted }}>{opt.note}</Text>
-              ) : null}
-            </Pressable>
-          )
-        })}
-      </View>
-    </CardShell>
+    <DynamicCard title={node.question} meta={`${total}`}>
+      {node.options.map((opt, idx) => {
+        const pct = total > 0 ? Math.round((counts[idx]! / total) * 100) : 0
+        return (
+          <ChoiceRow
+            key={idx}
+            label={opt.label}
+            detail={opt.note}
+            trailing={`${counts[idx]} (${pct}%)`}
+            role={node.multi ? 'checkbox' : 'radio'}
+            selected={selected.includes(idx)}
+            onPress={() => {
+              const next = node.multi
+                ? selected.includes(idx)
+                  ? selected.filter((i) => i !== idx)
+                  : [...selected, idx]
+                : selected.includes(idx)
+                  ? []
+                  : [idx]
+              setSelected(next)
+              emit({ selected: next.map((i) => node.options[i]?.label) })
+            }}
+          />
+        )
+      })}
+    </DynamicCard>
   )
 }
 
 function MobileRanker({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ranker' }> }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [items, setItems] = useState<string[]>(() => [...node.items])
   const emit = useMobileSignalEmit(node.signal, node.event)
@@ -255,43 +517,32 @@ function MobileRanker({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ranke
     emit({ order: next })
   }
   return (
-    <CardShell title={node.title ?? uiText('Rank order')}>
-      {items.map((item, idx) => (
-        <View
-          key={item}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            borderTopWidth: idx > 0 ? 0.5 : 0,
-            borderTopColor: colors.border,
-          }}
-        >
-          <Text style={{ fontSize: 12.5, color: colors.text, flex: 1 }}>
-            {idx + 1}. {item}
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <Pressable onPress={() => move(idx, -1)}>
-              <Text style={{ fontSize: 13, color: idx === 0 ? colors.muted : colors.accent }}>
-                ↑
+    <DynamicCard title={node.title ?? uiText('Rank order')}>
+      <View>
+        {items.map((item, idx) => (
+          <View key={item}>
+            {idx > 0 ? <MdxDivider /> : null}
+            <View style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}>
+              <Text style={[type.body, type.tabular, { color: colors.text, flex: 1 }]}>
+                {idx + 1}. {item}
               </Text>
-            </Pressable>
-            <Pressable onPress={() => move(idx, 1)}>
-              <Text
-                style={{
-                  fontSize: 13,
-                  color: idx === items.length - 1 ? colors.muted : colors.accent,
-                }}
-              >
-                ↓
-              </Text>
-            </Pressable>
+              <IconButton
+                name="moveUp"
+                label={uiText('Move {value0} up', { value0: item })}
+                disabled={idx === 0}
+                onPress={() => move(idx, -1)}
+              />
+              <IconButton
+                name="moveDown"
+                label={uiText('Move {value0} down', { value0: item })}
+                disabled={idx === items.length - 1}
+                onPress={() => move(idx, 1)}
+              />
+            </View>
           </View>
-        </View>
-      ))}
-    </CardShell>
+        ))}
+      </View>
+    </DynamicCard>
   )
 }
 
@@ -300,49 +551,56 @@ function MobileOptionPicker({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'option-picker' }>
 }) {
-  const { colors } = useTheme()
   const uiText = useInterfaceText()
   const [picked, setPicked] = useState<string[]>(() => (node.selected ? [node.selected] : []))
   const emit = useMobileSignalEmit(node.signal, node.event)
   return (
-    <CardShell title={node.title ?? uiText('Choose option')}>
-      <View style={{ padding: 10, gap: 6 }}>
-        {node.options.map((opt, idx) => {
-          const active = picked.includes(opt)
-          return (
-            <Pressable
-              key={opt}
-              onPress={() => {
-                const next = node.multi
-                  ? picked.includes(opt)
-                    ? picked.filter((x) => x !== opt)
-                    : [...picked, opt]
-                  : [opt]
-                setPicked(next)
-                emit({ selected: node.multi ? next : next[0] })
-              }}
-              style={{
-                borderRadius: 8,
-                borderWidth: 0.5,
-                borderColor: active ? colors.accent : colors.border,
-                backgroundColor: colors.elevated,
-                padding: 10,
-              }}
-            >
-              <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
-                {active ? '✓ ' : ''}
-                {opt}
-              </Text>
-              {node.descriptions[idx] ? (
-                <Text style={{ fontSize: 11.5, color: colors.muted }}>
-                  {node.descriptions[idx]}
-                </Text>
-              ) : null}
-            </Pressable>
-          )
-        })}
+    <DynamicCard title={node.title ?? uiText('Choose option')}>
+      {node.options.map((opt, idx) => (
+        <ChoiceRow
+          key={opt}
+          label={opt}
+          detail={node.descriptions[idx]}
+          role={node.multi ? 'checkbox' : 'radio'}
+          selected={picked.includes(opt)}
+          onPress={() => {
+            const next = node.multi
+              ? picked.includes(opt)
+                ? picked.filter((x) => x !== opt)
+                : [...picked, opt]
+              : [opt]
+            setPicked(next)
+            emit({ selected: node.multi ? next : next[0] })
+          }}
+        />
+      ))}
+    </DynamicCard>
+  )
+}
+
+function WeightRow({
+  text,
+  weight,
+  color,
+  onPress,
+}: {
+  text: string
+  weight: number
+  color: string
+  onPress: () => void
+}) {
+  const type = useMdxType()
+  return (
+    <MdxPressable
+      accessibilityRole="button"
+      onPress={onPress}
+      style={{ marginHorizontal: -8, borderRadius: 8, paddingHorizontal: 8, paddingVertical: 8 }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Text style={[type.body, { color, flex: 1 }]}>{text}</Text>
+        <Text style={[type.rowTitle, type.tabular, { color }]}>×{weight}</Text>
       </View>
-    </CardShell>
+    </MdxPressable>
   )
 }
 
@@ -358,37 +616,31 @@ function MobileProsConsVoter({
   const proTotal = proW.reduce((a, b) => a + b, 0)
   const conTotal = conW.reduce((a, b) => a + b, 0)
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Weighted pros & cons')}
       meta={`+${proTotal} / -${conTotal}`}
     >
-      <View style={{ padding: 12, gap: 6 }}>
+      <View>
         {node.pros.map((text, idx) => (
-          <Pressable
+          <WeightRow
             key={`p-${idx}`}
+            text={`+ ${text}`}
+            weight={proW[idx]!}
+            color={colors.success}
             onPress={() => setProW((p) => p.map((v, i) => (i === idx ? (v + 1) % 4 : v)))}
-            style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}
-          >
-            <Text style={{ fontSize: 12.5, color: colors.success, flex: 1 }}>+ {text}</Text>
-            <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.success }}>
-              ×{proW[idx]}
-            </Text>
-          </Pressable>
+          />
         ))}
         {node.cons.map((text, idx) => (
-          <Pressable
+          <WeightRow
             key={`c-${idx}`}
+            text={`− ${text}`}
+            weight={conW[idx]!}
+            color={colors.error}
             onPress={() => setConW((p) => p.map((v, i) => (i === idx ? (v + 1) % 4 : v)))}
-            style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}
-          >
-            <Text style={{ fontSize: 12.5, color: colors.error, flex: 1 }}>− {text}</Text>
-            <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.error }}>
-              ×{conW[idx]}
-            </Text>
-          </Pressable>
+          />
         ))}
       </View>
-    </CardShell>
+    </DynamicCard>
   )
 }
 
@@ -401,24 +653,23 @@ function MobileConfidenceSlider({
   const emit = useMobileSignalEmit(node.signal, node.event)
   const band = val >= 70 ? node.highLabel : val >= 40 ? node.midLabel : node.lowLabel
   return (
-    <CardShell title={node.label} meta={`${val}% · ${band}`}>
-      <View style={{ padding: 12 }}>
-        <StepperRow
-          label={band}
-          valueText={`${val}%`}
-          onDec={() => {
-            const next = Math.max(0, val - 5)
-            setVal(next)
-            emit({ value: next })
-          }}
-          onInc={() => {
-            const next = Math.min(100, val + 5)
-            setVal(next)
-            emit({ value: next })
-          }}
-        />
-      </View>
-    </CardShell>
+    <DynamicCard title={node.label} meta={`${val}% · ${band}`}>
+      <StepperRow
+        label={band}
+        controlName={node.label}
+        valueText={`${val}%`}
+        onDec={() => {
+          const next = Math.max(0, val - 5)
+          setVal(next)
+          emit({ value: next })
+        }}
+        onInc={() => {
+          const next = Math.min(100, val + 5)
+          setVal(next)
+          emit({ value: next })
+        }}
+      />
+    </DynamicCard>
   )
 }
 
@@ -434,34 +685,32 @@ function MobileImpactEstimator({
   const [effort, setEffort] = useState(node.effort)
   const score = Math.round((reach * impact * (confidence / 100)) / Math.max(0.5, effort))
   return (
-    <CardShell title={node.title ?? uiText('RICE impact estimator')} meta={`${score}`}>
-      <View style={{ padding: 12, gap: 8 }}>
-        <StepperRow
-          label={uiText('Reach')}
-          valueText={String(reach)}
-          onDec={() => setReach((v) => Math.max(50, v - 100))}
-          onInc={() => setReach((v) => v + 100)}
-        />
-        <StepperRow
-          label={uiText('Impact')}
-          valueText={`${impact}×`}
-          onDec={() => setImpact((v) => Math.max(0.25, Number((v - 0.25).toFixed(2))))}
-          onInc={() => setImpact((v) => Math.min(3, Number((v + 0.25).toFixed(2))))}
-        />
-        <StepperRow
-          label={uiText('Confidence')}
-          valueText={`${confidence}%`}
-          onDec={() => setConfidence((v) => Math.max(10, v - 10))}
-          onInc={() => setConfidence((v) => Math.min(100, v + 10))}
-        />
-        <StepperRow
-          label={uiText('Effort')}
-          valueText={`${effort}w`}
-          onDec={() => setEffort((v) => Math.max(0.5, v - 0.5))}
-          onInc={() => setEffort((v) => v + 0.5)}
-        />
-      </View>
-    </CardShell>
+    <DynamicCard title={node.title ?? uiText('RICE impact estimator')} meta={`${score}`}>
+      <StepperRow
+        label={uiText('Reach')}
+        valueText={String(reach)}
+        onDec={() => setReach((v) => Math.max(50, v - 100))}
+        onInc={() => setReach((v) => v + 100)}
+      />
+      <StepperRow
+        label={uiText('Impact')}
+        valueText={`${impact}×`}
+        onDec={() => setImpact((v) => Math.max(0.25, Number((v - 0.25).toFixed(2))))}
+        onInc={() => setImpact((v) => Math.min(3, Number((v + 0.25).toFixed(2))))}
+      />
+      <StepperRow
+        label={uiText('Confidence')}
+        valueText={`${confidence}%`}
+        onDec={() => setConfidence((v) => Math.max(10, v - 10))}
+        onInc={() => setConfidence((v) => Math.min(100, v + 10))}
+      />
+      <StepperRow
+        label={uiText('Effort')}
+        valueText={`${effort}w`}
+        onDec={() => setEffort((v) => Math.max(0.5, v - 0.5))}
+        onInc={() => setEffort((v) => v + 0.5)}
+      />
+    </DynamicCard>
   )
 }
 
@@ -475,40 +724,31 @@ function MobileScopeToggle({
   const [included, setIncluded] = useState<string[]>(() => [...node.defaultIncluded])
   const emit = useMobileSignalEmit(node.signal, node.event)
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Interactive scope')}
       meta={`${included.length}/${node.items.length}`}
     >
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 10 }}>
+      <ButtonRow>
         {node.items.map((item) => {
           const on = included.includes(item)
           return (
-            <Pressable
+            <Chip
               key={item}
+              label={item}
+              role="checkbox"
+              selected={on}
+              color={colors.success}
+              icon={on ? 'check' : 'close'}
               onPress={() => {
-                const next = included.includes(item)
-                  ? included.filter((x) => x !== item)
-                  : [...included, item]
+                const next = on ? included.filter((x) => x !== item) : [...included, item]
                 setIncluded(next)
                 emit({ included: next })
               }}
-              style={{
-                borderRadius: 999,
-                borderWidth: 0.5,
-                borderColor: on ? colors.success : colors.border,
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-              }}
-            >
-              <Text style={{ fontSize: 12, color: on ? colors.success : colors.muted }}>
-                {on ? '✓ ' : '✕ '}
-                {item}
-              </Text>
-            </Pressable>
+            />
           )
         })}
-      </View>
-    </CardShell>
+      </ButtonRow>
+    </DynamicCard>
   )
 }
 
@@ -517,53 +757,54 @@ function MobileEffortSizer({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'effort-sizer' }>
 }) {
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [sizes, setSizes] = useState<string[]>(() =>
     node.tasks.map((_, i) => (node.defaultSizes[i] ?? 'm').toLowerCase()),
   )
   const pts = sizes.reduce((sum, s) => sum + (SIZE_POINTS[s] ?? 4), 0)
   return (
-    <CardShell title={node.title ?? uiText('Effort sizer')} meta={`${pts} pts`}>
-      {node.tasks.map((task, idx) => (
-        <View
-          key={idx}
-          style={{
-            flexDirection: 'row',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            borderTopWidth: idx > 0 ? 0.5 : 0,
-            borderTopColor: colors.border,
-          }}
-        >
-          <Text style={{ fontSize: 12.5, color: colors.text, flex: 1 }}>{task}</Text>
-          <Pressable
-            onPress={() =>
-              setSizes((prev) =>
-                prev.map((v, i) => {
-                  if (i !== idx) return v
-                  const nextIdx = (SIZES.indexOf(v as (typeof SIZES)[number]) + 1) % SIZES.length
-                  return SIZES[nextIdx]!
-                }),
-              )
-            }
-          >
-            <Text
-              style={{
-                fontFamily: monoFont,
-                fontSize: 12,
-                fontWeight: '700',
-                color: colors.accent,
-              }}
-            >
-              {(sizes[idx] ?? 'm').toUpperCase()}
-            </Text>
-          </Pressable>
-        </View>
-      ))}
-    </CardShell>
+    <DynamicCard title={node.title ?? uiText('Effort sizer')} meta={`${pts} pts`}>
+      <View>
+        {node.tasks.map((task, idx) => {
+          const size = (sizes[idx] ?? 'm').toUpperCase()
+          return (
+            <View key={idx}>
+              {idx > 0 ? <MdxDivider /> : null}
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}
+              >
+                <Text style={[type.body, { color: colors.text, flex: 1 }]}>{task}</Text>
+                <MdxPressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${task}, ${size}`}
+                  onPress={() =>
+                    setSizes((prev) =>
+                      prev.map((v, i) => {
+                        if (i !== idx) return v
+                        const nextIdx =
+                          (SIZES.indexOf(v as (typeof SIZES)[number]) + 1) % SIZES.length
+                        return SIZES[nextIdx]!
+                      }),
+                    )
+                  }
+                  style={{
+                    minWidth: 52,
+                    alignItems: 'center',
+                    borderRadius: 10,
+                    borderWidth: mdxHairline(highContrast),
+                    borderColor: colors.border,
+                  }}
+                >
+                  <Text style={[type.rowTitle, { color: colors.accent }]}>{size}</Text>
+                </MdxPressable>
+              </View>
+            </View>
+          )
+        })}
+      </View>
+    </DynamicCard>
   )
 }
 
@@ -577,16 +818,15 @@ function MobileRiskSlider({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'r
         ? uiText('Caution')
         : uiText('High risk')
   return (
-    <CardShell title={node.label} meta={`${val}${node.unit ?? ''} · ${band}`}>
-      <View style={{ padding: 12 }}>
-        <StepperRow
-          label={band}
-          valueText={`${val}${node.unit ?? ''}`}
-          onDec={() => setVal((v) => Math.max(node.min, Number((v - node.step).toFixed(2))))}
-          onInc={() => setVal((v) => Math.min(node.max, Number((v + node.step).toFixed(2))))}
-        />
-      </View>
-    </CardShell>
+    <DynamicCard title={node.label} meta={`${val}${node.unit ?? ''} · ${band}`}>
+      <StepperRow
+        label={band}
+        controlName={node.label}
+        valueText={`${val}${node.unit ?? ''}`}
+        onDec={() => setVal((v) => Math.max(node.min, Number((v - node.step).toFixed(2))))}
+        onInc={() => setVal((v) => Math.min(node.max, Number((v + node.step).toFixed(2))))}
+      />
+    </DynamicCard>
   )
 }
 
@@ -599,24 +839,22 @@ function MobileBudgetAllocator({
   const [vals, setVals] = useState<number[]>(() => [...node.values])
   const allocated = vals.reduce((a, b) => a + b, 0)
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Budget allocator')}
       meta={`${allocated}/${node.total}${node.unit}`}
     >
-      <View style={{ padding: 12, gap: 8 }}>
-        {node.categories.map((cat, idx) => (
-          <StepperRow
-            key={cat}
-            label={cat}
-            valueText={`${vals[idx]}${node.unit}`}
-            onDec={() => setVals((p) => p.map((v, i) => (i === idx ? Math.max(0, v - 5) : v)))}
-            onInc={() =>
-              setVals((p) => p.map((v, i) => (i === idx ? Math.min(node.total, v + 5) : v)))
-            }
-          />
-        ))}
-      </View>
-    </CardShell>
+      {node.categories.map((cat, idx) => (
+        <StepperRow
+          key={cat}
+          label={cat}
+          valueText={`${vals[idx]}${node.unit}`}
+          onDec={() => setVals((p) => p.map((v, i) => (i === idx ? Math.max(0, v - 5) : v)))}
+          onInc={() =>
+            setVals((p) => p.map((v, i) => (i === idx ? Math.min(node.total, v + 5) : v)))
+          }
+        />
+      ))}
+    </DynamicCard>
   )
 }
 
@@ -625,19 +863,17 @@ function MobileWhatIf({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'what-
   const [val, setVal] = useState(node.baseValue)
   const curOut = Number((val * node.multiplier).toFixed(2))
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('What-if simulator')}
       meta={`${curOut}${node.resultUnit ? ` ${node.resultUnit}` : ''}`}
     >
-      <View style={{ padding: 12 }}>
-        <StepperRow
-          label={node.label}
-          valueText={`${val}${node.unit ?? ''}`}
-          onDec={() => setVal((v) => Math.max(node.min, Number((v - node.step).toFixed(2))))}
-          onInc={() => setVal((v) => Math.min(node.max, Number((v + node.step).toFixed(2))))}
-        />
-      </View>
-    </CardShell>
+      <StepperRow
+        label={node.label}
+        valueText={`${val}${node.unit ?? ''}`}
+        onDec={() => setVal((v) => Math.max(node.min, Number((v - node.step).toFixed(2))))}
+        onInc={() => setVal((v) => Math.min(node.max, Number((v + node.step).toFixed(2))))}
+      />
+    </DynamicCard>
   )
 }
 
@@ -650,19 +886,17 @@ function MobileCostCalculator({
   const [qty, setQty] = useState(node.quantity)
   const total = node.fixedCost + qty * node.unitPrice
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Cost estimator')}
       meta={`${node.currency}${total.toFixed(2)}/${node.period}`}
     >
-      <View style={{ padding: 12 }}>
-        <StepperRow
-          label={node.unitLabel}
-          valueText={String(qty)}
-          onDec={() => setQty((v) => Math.max(node.min, v - node.step))}
-          onInc={() => setQty((v) => Math.min(node.max, v + node.step))}
-        />
-      </View>
-    </CardShell>
+      <StepperRow
+        label={node.unitLabel}
+        valueText={String(qty)}
+        onDec={() => setQty((v) => Math.max(node.min, v - node.step))}
+        onInc={() => setQty((v) => Math.min(node.max, v + node.step))}
+      />
+    </DynamicCard>
   )
 }
 
@@ -679,29 +913,30 @@ function MobileLatencyBudget({
   })
   const total = msList.reduce((a, b) => a + b, 0)
   return (
-    <CardShell title={node.title ?? uiText('Latency budget')} meta={`${total}/${node.budgetMs}ms`}>
-      <View style={{ padding: 12, gap: 8 }}>
-        {node.stages.map((st, idx) => (
-          <StepperRow
-            key={idx}
-            label={st.name}
-            valueText={`${msList[idx]}ms`}
-            onDec={() =>
-              setMsOverrides((p) => ({
-                ...p,
-                [idx]: Math.max(0, (p[idx] ?? st.ms) - 5),
-              }))
-            }
-            onInc={() =>
-              setMsOverrides((p) => ({
-                ...p,
-                [idx]: (p[idx] ?? st.ms) + 5,
-              }))
-            }
-          />
-        ))}
-      </View>
-    </CardShell>
+    <DynamicCard
+      title={node.title ?? uiText('Latency budget')}
+      meta={`${total}/${node.budgetMs}ms`}
+    >
+      {node.stages.map((st, idx) => (
+        <StepperRow
+          key={idx}
+          label={st.name}
+          valueText={`${msList[idx]}ms`}
+          onDec={() =>
+            setMsOverrides((p) => ({
+              ...p,
+              [idx]: Math.max(0, (p[idx] ?? st.ms) - 5),
+            }))
+          }
+          onInc={() =>
+            setMsOverrides((p) => ({
+              ...p,
+              [idx]: (p[idx] ?? st.ms) + 5,
+            }))
+          }
+        />
+      ))}
+    </DynamicCard>
   )
 }
 
@@ -715,22 +950,20 @@ function MobileCapacityPlanner({
   const [nodes, setNodes] = useState(node.nodes)
   const util = Math.round((rps / Math.max(1, nodes * node.perNodeRps)) * 100)
   return (
-    <CardShell title={node.title ?? uiText('Capacity planner')} meta={`${util}%`}>
-      <View style={{ padding: 12, gap: 8 }}>
-        <StepperRow
-          label={uiText('Load')}
-          valueText={`${rps} ${node.unit}`}
-          onDec={() => setRps((v) => Math.max(10, v - 50))}
-          onInc={() => setRps((v) => v + 50)}
-        />
-        <StepperRow
-          label={uiText('Nodes')}
-          valueText={String(nodes)}
-          onDec={() => setNodes((v) => Math.max(1, v - 1))}
-          onInc={() => setNodes((v) => Math.min(node.maxNodes, v + 1))}
-        />
-      </View>
-    </CardShell>
+    <DynamicCard title={node.title ?? uiText('Capacity planner')} meta={`${util}%`}>
+      <StepperRow
+        label={uiText('Load')}
+        valueText={`${rps} ${node.unit}`}
+        onDec={() => setRps((v) => Math.max(10, v - 50))}
+        onInc={() => setRps((v) => v + 50)}
+      />
+      <StepperRow
+        label={uiText('Nodes')}
+        valueText={String(nodes)}
+        onDec={() => setNodes((v) => Math.max(1, v - 1))}
+        onInc={() => setNodes((v) => Math.min(node.maxNodes, v + 1))}
+      />
+    </DynamicCard>
   )
 }
 
@@ -739,45 +972,30 @@ function MobileRolloutDial({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'rollout-dial' }>
 }) {
-  const { colors } = useTheme()
   const uiText = useInterfaceText()
   const [pct, setPct] = useState(node.percent)
   const emit = useMobileSignalEmit(node.signal, node.event)
   const presets = [0, 1, 5, 10, 25, 50, 100]
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Rollout dial')}
       meta={`${pct}% (${Math.round((node.totalUsers * pct) / 100)})`}
     >
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 10 }}>
+      <ButtonRow>
         {presets.map((p) => (
-          <Pressable
+          <Chip
             key={p}
+            label={`${p}%`}
+            role="radio"
+            selected={pct === p}
             onPress={() => {
               setPct(p)
               emit({ percent: p })
             }}
-            style={{
-              borderRadius: 999,
-              borderWidth: 0.5,
-              borderColor: pct === p ? colors.accent : colors.border,
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-            }}
-          >
-            <Text
-              style={{
-                fontFamily: monoFont,
-                fontSize: 11.5,
-                color: pct === p ? colors.accent : colors.text,
-              }}
-            >
-              {p}%
-            </Text>
-          </Pressable>
+          />
         ))}
-      </View>
-    </CardShell>
+      </ButtonRow>
+    </DynamicCard>
   )
 }
 
@@ -787,25 +1005,23 @@ function MobileABTestCalc({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'a
   const [variant, setVariant] = useState(node.variantRate)
   const lift = ((variant - control) / Math.max(0.01, control)) * 100
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? node.metric}
       meta={`${lift >= 0 ? '+' : ''}${lift.toFixed(1)}%`}
     >
-      <View style={{ padding: 12, gap: 8 }}>
-        <StepperRow
-          label={uiText('Control')}
-          valueText={`${control.toFixed(1)}%`}
-          onDec={() => setControl((v) => Math.max(0.5, v - 0.5))}
-          onInc={() => setControl((v) => Math.min(99, v + 0.5))}
-        />
-        <StepperRow
-          label={uiText('Variant')}
-          valueText={`${variant.toFixed(1)}%`}
-          onDec={() => setVariant((v) => Math.max(0.5, v - 0.5))}
-          onInc={() => setVariant((v) => Math.min(99, v + 0.5))}
-        />
-      </View>
-    </CardShell>
+      <StepperRow
+        label={uiText('Control')}
+        valueText={`${control.toFixed(1)}%`}
+        onDec={() => setControl((v) => Math.max(0.5, v - 0.5))}
+        onInc={() => setControl((v) => Math.min(99, v + 0.5))}
+      />
+      <StepperRow
+        label={uiText('Variant')}
+        valueText={`${variant.toFixed(1)}%`}
+        onDec={() => setVariant((v) => Math.max(0.5, v - 0.5))}
+        onInc={() => setVariant((v) => Math.min(99, v + 0.5))}
+      />
+    </DynamicCard>
   )
 }
 
@@ -815,43 +1031,28 @@ function MobileSLACalculator({
   node: Extract<MdxUiDynamicNode, { kind: 'sla-calculator' }>
 }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const presets = [99, 99.5, 99.9, 99.95, 99.99]
   const [target, setTarget] = useState(node.target)
   const err = Math.max(0, (100 - target) / 100)
   return (
-    <CardShell title={node.title ?? uiText('SLA downtime budget')} meta={`${target}%`}>
-      <View style={{ padding: 12, gap: 8 }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {presets.map((p) => (
-            <Pressable
-              key={p}
-              onPress={() => setTarget(p)}
-              style={{
-                borderRadius: 999,
-                borderWidth: 0.5,
-                borderColor: target === p ? colors.accent : colors.border,
-                paddingHorizontal: 8,
-                paddingVertical: 3,
-              }}
-            >
-              <Text
-                style={{
-                  fontFamily: monoFont,
-                  fontSize: 11,
-                  color: target === p ? colors.accent : colors.text,
-                }}
-              >
-                {p}%
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.muted }}>
-          {`${formatDowntime(86400 * err)} / ${formatDowntime(2592000 * err)} / ${formatDowntime(31536000 * err)}`}
-        </Text>
-      </View>
-    </CardShell>
+    <DynamicCard title={node.title ?? uiText('SLA downtime budget')} meta={`${target}%`}>
+      <ButtonRow>
+        {presets.map((p) => (
+          <Chip
+            key={p}
+            label={`${p}%`}
+            role="radio"
+            selected={target === p}
+            onPress={() => setTarget(p)}
+          />
+        ))}
+      </ButtonRow>
+      <Text style={[type.secondary, type.tabular, { color: colors.muted }]}>
+        {`${formatDowntime(86400 * err)} / ${formatDowntime(2592000 * err)} / ${formatDowntime(31536000 * err)}`}
+      </Text>
+    </DynamicCard>
   )
 }
 
@@ -861,24 +1062,26 @@ function MobileUnitConverter({
   node: Extract<MdxUiDynamicNode, { kind: 'unit-converter' }>
 }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [val, setVal] = useState(node.value)
   return (
-    <CardShell title={node.title ?? uiText('Unit converter')} meta={`${val} ${node.fromUnit}`}>
-      <View style={{ padding: 12, gap: 6 }}>
-        <StepperRow
-          label={node.fromUnit}
-          valueText={String(val)}
-          onDec={() => setVal((v) => v - 1)}
-          onInc={() => setVal((v) => v + 1)}
-        />
-        {node.options.map((opt, idx) => (
-          <Text key={idx} style={{ fontFamily: monoFont, fontSize: 12, color: colors.text }}>
-            {opt.label}: {Number((val * opt.factor).toFixed(4))} {opt.unit}
+    <DynamicCard title={node.title ?? uiText('Unit converter')} meta={`${val} ${node.fromUnit}`}>
+      <StepperRow
+        label={node.fromUnit}
+        valueText={String(val)}
+        onDec={() => setVal((v) => v - 1)}
+        onInc={() => setVal((v) => v + 1)}
+      />
+      {node.options.map((opt, idx) => (
+        <View key={idx} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10 }}>
+          <Text style={[type.body, { color: colors.muted, flex: 1 }]}>{opt.label}</Text>
+          <Text style={[type.rowTitle, type.tabular, { color: colors.text, flexShrink: 1 }]}>
+            {Number((val * opt.factor).toFixed(4))} {opt.unit}
           </Text>
-        ))}
-      </View>
-    </CardShell>
+        </View>
+      ))}
+    </DynamicCard>
   )
 }
 
@@ -888,6 +1091,7 @@ function MobileFilterableList({
   node: Extract<MdxUiDynamicNode, { kind: 'filterable-list' }>
 }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [query, setQuery] = useState('')
   const filtered = node.items.filter((i) => {
@@ -895,39 +1099,87 @@ function MobileFilterableList({
     return !q || i.label.toLowerCase().includes(q) || (i.detail ?? '').toLowerCase().includes(q)
   })
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Filterable list')}
       meta={`${filtered.length}/${node.items.length}`}
     >
-      <View style={{ padding: 10, gap: 6 }}>
-        <MdxTextInput
-          value={query}
-          onChangeText={setQuery}
-          placeholder={node.placeholder ?? uiText('Filter items…')}
-          placeholderTextColor={colors.muted}
-          style={{
-            borderRadius: 8,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            fontSize: 12.5,
-            color: colors.text,
-          }}
-        />
+      <MdxTextInput
+        accessibilityLabel={node.placeholder ?? uiText('Filter items…')}
+        value={query}
+        onChangeText={setQuery}
+        placeholder={node.placeholder ?? uiText('Filter items…')}
+      />
+      <View>
         {filtered.map((item, idx) => (
-          <View key={idx} style={{ gap: 2 }}>
-            <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
-              {item.label}
-              {item.tag ? ` · ${item.tag}` : ''}
-            </Text>
-            {item.detail ? (
-              <Text style={{ fontSize: 11.5, color: colors.muted }}>{item.detail}</Text>
-            ) : null}
+          <View key={idx}>
+            {idx > 0 ? <MdxDivider /> : null}
+            <View style={{ gap: 2, paddingVertical: 10 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Text style={[type.rowTitle, { color: colors.text, flex: 1 }]}>{item.label}</Text>
+                {item.tag ? (
+                  <MdxBadge label={item.tag} color={colors.muted} mutedBackground />
+                ) : null}
+              </View>
+              {item.detail ? (
+                <Text style={[type.secondary, { color: colors.muted }]}>{item.detail}</Text>
+              ) : null}
+            </View>
           </View>
         ))}
       </View>
-    </CardShell>
+    </DynamicCard>
+  )
+}
+
+function SortButton({
+  label,
+  direction,
+  width,
+  onPress,
+}: {
+  label: string
+  direction?: 'ascending' | 'descending'
+  width?: number
+  onPress: () => void
+}) {
+  const { colors } = useTheme()
+  const type = useMdxType()
+  const uiText = useInterfaceText()
+  const arrow = direction === 'ascending' ? '↑' : direction === 'descending' ? '↓' : ''
+  return (
+    <MdxPressable
+      accessibilityRole="button"
+      accessibilityLabel={`${uiText('Sort by')} ${label} ${arrow}`.trim()}
+      accessibilityState={{ selected: !!direction }}
+      onPress={onPress}
+      style={{
+        width,
+        minWidth: 44,
+        borderRadius: 8,
+        paddingHorizontal: PANEL_INSET,
+        paddingVertical: 8,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        <Text
+          style={[
+            type.label,
+            { color: direction ? colors.accent : colors.muted, fontWeight: '600', flexShrink: 1 },
+          ]}
+        >
+          {label}
+        </Text>
+        {direction ? (
+          <Icon
+            name={direction === 'ascending' ? 'moveUp' : 'moveDown'}
+            size={14}
+            color={colors.accent}
+          />
+        ) : (
+          <Text style={[type.label, { color: colors.muted }]}>⇅</Text>
+        )}
+      </View>
+    </MdxPressable>
   )
 }
 
@@ -937,6 +1189,10 @@ function MobileSortableTable({
   node: Extract<MdxUiDynamicNode, { kind: 'sortable-table' }>
 }) {
   const { colors } = useTheme()
+  const type = useMdxType()
+  const uiText = useInterfaceText()
+  const { width: windowWidth } = useWindowDimensions()
+  const [containerWidth, setContainerWidth] = useState(windowWidth - 40)
   const [sortCol, setSortCol] = useState<number | null>(null)
   const [asc, setAsc] = useState(true)
   const rows = useMemo(() => {
@@ -948,39 +1204,109 @@ function MobileSortableTable({
       return asc ? cmp : -cmp
     })
   }, [node.rows, sortCol, asc])
+  const layout = useMemo(
+    () =>
+      computeMdxTableLayout({
+        // The sort glyph shares the header cell, so it counts toward the column width.
+        headers: node.headers.map((header) => `${header} ⇅`),
+        rows: node.rows.map((row) => row.slice(0, node.headers.length)),
+        containerWidth,
+        fontScale: type.scale,
+      }),
+    [node.headers, node.rows, containerWidth, type.scale],
+  )
+  const handleLayout = (event: LayoutChangeEvent) => {
+    const measured = Math.round(event.nativeEvent.layout.width)
+    if (measured > 0) setContainerWidth(measured)
+  }
+  const sortBy = (idx: number) => {
+    if (sortCol === idx) setAsc((v) => !v)
+    else {
+      setSortCol(idx)
+      setAsc(true)
+    }
+  }
+  const sortButtons = node.headers.map((header, idx) => (
+    <SortButton
+      key={idx}
+      label={header}
+      direction={sortCol === idx ? (asc ? 'ascending' : 'descending') : undefined}
+      width={layout.mode === 'stack' ? undefined : layout.columnWidths[idx]}
+      onPress={() => sortBy(idx)}
+    />
+  ))
   return (
-    <CardShell title={node.title}>
-      <View style={{ padding: 10, gap: 6 }}>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
-          {node.headers.map((h, idx) => (
-            <Pressable
-              key={idx}
-              onPress={() => {
-                if (sortCol === idx) setAsc((v) => !v)
-                else {
-                  setSortCol(idx)
-                  setAsc(true)
-                }
-              }}
-              style={{ flex: 1 }}
-            >
-              <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.accent }}>
-                {h} {sortCol === idx ? (asc ? '▲' : '▼') : '⇅'}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        {rows.map((r, rIdx) => (
-          <View key={rIdx} style={{ flexDirection: 'row', gap: 8 }}>
-            {node.headers.map((_, cIdx) => (
-              <Text key={cIdx} style={{ flex: 1, fontSize: 12, color: colors.text }}>
-                {r[cIdx] ?? '—'}
-              </Text>
-            ))}
+    <MdxPanel>
+      <View onLayout={handleLayout}>
+        {node.title ? (
+          <View
+            style={{ paddingHorizontal: PANEL_INSET, paddingTop: PANEL_INSET, paddingBottom: 4 }}
+          >
+            <CardHeader title={node.title} />
           </View>
-        ))}
+        ) : null}
+        {layout.mode === 'stack' ? (
+          <>
+            <View
+              style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4 }}
+            >
+              <Text style={[type.label, { color: colors.muted, paddingLeft: PANEL_INSET }]}>
+                {uiText('Sort by')}
+              </Text>
+              {sortButtons}
+            </View>
+            {rows.map((row, rIdx) => (
+              <View key={rIdx}>
+                <MdxDivider />
+                <View style={{ paddingHorizontal: PANEL_INSET, paddingVertical: 12, gap: 8 }}>
+                  <Text style={[type.rowTitle, type.tabular, { color: colors.text }]}>
+                    {row[0] ?? '—'}
+                  </Text>
+                  {node.headers.slice(1).map((header, offset) => (
+                    <LabeledText key={offset} label={header} text={row[offset + 1] ?? '—'} />
+                  ))}
+                </View>
+              </View>
+            ))}
+          </>
+        ) : (
+          <ScrollView
+            {...MDX_HORIZONTAL_SCROLL_PROPS}
+            scrollEnabled={layout.mode === 'scroll'}
+            showsHorizontalScrollIndicator={layout.mode === 'scroll'}
+          >
+            <View style={{ width: layout.totalWidth }}>
+              <View style={{ flexDirection: 'row' }}>{sortButtons}</View>
+              {rows.map((row, rIdx) => (
+                <View key={rIdx}>
+                  <MdxDivider />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', minHeight: 44 }}>
+                    {node.headers.map((_, cIdx) => (
+                      <Text
+                        key={cIdx}
+                        style={[
+                          type.body,
+                          type.tabular,
+                          {
+                            width: layout.columnWidths[cIdx],
+                            paddingHorizontal: PANEL_INSET,
+                            paddingVertical: 10,
+                            color: colors.text,
+                            fontWeight: cIdx === 0 ? '600' : '400',
+                          },
+                        ]}
+                      >
+                        {row[cIdx] ?? '—'}
+                      </Text>
+                    ))}
+                  </View>
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        )}
       </View>
-    </CardShell>
+    </MdxPanel>
   )
 }
 
@@ -990,6 +1316,7 @@ function MobileSearchableGlossary({
   node: Extract<MdxUiDynamicNode, { kind: 'searchable-glossary' }>
 }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [q, setQ] = useState('')
   const entries = node.entries.filter(
@@ -999,31 +1326,25 @@ function MobileSearchableGlossary({
       e.definition.toLowerCase().includes(q.toLowerCase()),
   )
   return (
-    <CardShell title={node.title ?? uiText('Glossary')}>
-      <View style={{ padding: 10, gap: 6 }}>
-        <MdxTextInput
-          value={q}
-          onChangeText={setQ}
-          placeholder={uiText('Search terms…')}
-          placeholderTextColor={colors.muted}
-          style={{
-            borderRadius: 8,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            fontSize: 12.5,
-            color: colors.text,
-          }}
-        />
+    <DynamicCard title={node.title ?? uiText('Glossary')}>
+      <MdxTextInput
+        accessibilityLabel={uiText('Search terms…')}
+        value={q}
+        onChangeText={setQ}
+        placeholder={uiText('Search terms…')}
+      />
+      <View>
         {entries.map((e, idx) => (
-          <View key={idx} style={{ gap: 2 }}>
-            <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.text }}>{e.term}</Text>
-            <Text style={{ fontSize: 12, color: colors.muted }}>{e.definition}</Text>
+          <View key={idx}>
+            {idx > 0 ? <MdxDivider /> : null}
+            <View style={{ gap: 2, paddingVertical: 10 }}>
+              <Text style={[type.rowTitle, { color: colors.text }]}>{e.term}</Text>
+              <Text style={[type.secondary, { color: colors.muted }]}>{e.definition}</Text>
+            </View>
           </View>
         ))}
       </View>
-    </CardShell>
+    </DynamicCard>
   )
 }
 
@@ -1033,6 +1354,7 @@ function MobileExpandableJson({
   node: Extract<MdxUiDynamicNode, { kind: 'expandable-json' }>
 }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [open, setOpen] = useState(!node.collapsed)
   const formatted = useMemo(() => {
@@ -1043,38 +1365,49 @@ function MobileExpandableJson({
     }
   }, [node.raw])
   return (
-    <CardShell title={node.title ?? uiText('JSON')}>
-      <View style={{ padding: 10, gap: 6 }}>
-        <Pressable onPress={() => setOpen((v) => !v)}>
-          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
-            {open ? uiText('Collapse') : uiText('Expand')}
-          </Text>
-        </Pressable>
-        <Text selectable style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.text }}>
+    <DynamicCard title={node.title ?? uiText('JSON')}>
+      <ButtonRow>
+        <ActionButton
+          label={open ? uiText('Collapse') : uiText('Expand')}
+          icon={open ? 'down' : 'next'}
+          expanded={open}
+          onPress={() => setOpen((v) => !v)}
+        />
+      </ButtonRow>
+      <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS}>
+        <Text selectable style={[type.code, { color: colors.text }]}>
           {open ? formatted : `${formatted.split('\n')[0]} …`}
         </Text>
-      </View>
-    </CardShell>
+      </ScrollView>
+    </DynamicCard>
   )
 }
 
 function MobileDiffToggle({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'diff-toggle' }> }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [showAfter, setShowAfter] = useState(true)
   return (
-    <CardShell title={node.title ?? uiText('Comparison')}>
-      <View style={{ padding: 10, gap: 6 }}>
-        <Pressable onPress={() => setShowAfter((v) => !v)}>
-          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
-            {showAfter ? node.afterLabel : node.beforeLabel}
-          </Text>
-        </Pressable>
-        <Text selectable style={{ fontFamily: monoFont, fontSize: 12, color: colors.text }}>
-          {showAfter ? node.after : node.before}
-        </Text>
-      </View>
-    </CardShell>
+    <DynamicCard title={node.title ?? uiText('Comparison')}>
+      <ButtonRow>
+        <Chip
+          label={node.beforeLabel}
+          role="tab"
+          selected={!showAfter}
+          onPress={() => setShowAfter(false)}
+        />
+        <Chip
+          label={node.afterLabel}
+          role="tab"
+          selected={showAfter}
+          onPress={() => setShowAfter(true)}
+        />
+      </ButtonRow>
+      <Text selectable style={[type.code, { color: colors.text }]}>
+        {showAfter ? node.after : node.before}
+      </Text>
+    </DynamicCard>
   )
 }
 
@@ -1085,34 +1418,17 @@ function MobileVariantSwitch({
   node: Extract<MdxUiDynamicNode, { kind: 'variant-switch' }>
   renderChildren: (nodes: readonly MdxUiNode[]) => ReactNode
 }) {
-  const { colors } = useTheme()
   const [idx, setIdx] = useState(0)
   const active = node.variants[idx] ?? node.variants[0]!
   return (
-    <CardShell title={node.title}>
-      <View style={{ padding: 10, gap: 8 }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {node.variants.map((v, i) => (
-            <Pressable
-              key={i}
-              onPress={() => setIdx(i)}
-              style={{
-                borderRadius: 999,
-                borderWidth: 0.5,
-                borderColor: i === idx ? colors.accent : colors.border,
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-              }}
-            >
-              <Text style={{ fontSize: 12, color: i === idx ? colors.accent : colors.text }}>
-                {v.label}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        {renderChildren(active.children)}
-      </View>
-    </CardShell>
+    <DynamicCard title={node.title}>
+      <ButtonRow>
+        {node.variants.map((v, i) => (
+          <Chip key={i} label={v.label} role="tab" selected={i === idx} onPress={() => setIdx(i)} />
+        ))}
+      </ButtonRow>
+      {renderChildren(active.children)}
+    </DynamicCard>
   )
 }
 
@@ -1127,30 +1443,21 @@ function MobileInspectDrawer({
   const uiText = useInterfaceText()
   const [active, setActive] = useState<number | null>(0)
   return (
-    <CardShell title={node.title ?? uiText('Inspector')}>
-      <View style={{ padding: 10, gap: 8 }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {node.items.map((it, idx) => (
-            <Pressable
-              key={idx}
-              onPress={() => setActive(active === idx ? null : idx)}
-              style={{
-                borderRadius: 8,
-                borderWidth: 0.5,
-                borderColor: active === idx ? toneColor(colors, it.tone) : colors.border,
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-              }}
-            >
-              <Text style={{ fontSize: 12, color: colors.text }}>{it.label}</Text>
-            </Pressable>
-          ))}
-        </View>
-        {active !== null && node.items[active]
-          ? renderChildren(node.items[active]!.children)
-          : null}
-      </View>
-    </CardShell>
+    <DynamicCard title={node.title ?? uiText('Inspector')}>
+      <ButtonRow>
+        {node.items.map((it, idx) => (
+          <ActionButton
+            key={idx}
+            label={it.label}
+            color={active === idx ? toneColor(colors, it.tone) : colors.text}
+            icon={active === idx ? 'down' : 'next'}
+            expanded={active === idx}
+            onPress={() => setActive(active === idx ? null : idx)}
+          />
+        ))}
+      </ButtonRow>
+      {active !== null && node.items[active] ? renderChildren(node.items[active]!.children) : null}
+    </DynamicCard>
   )
 }
 
@@ -1159,26 +1466,19 @@ function MobileComparisonSlider({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'comparison-slider' }>
 }) {
-  const { colors } = useTheme()
   const uiText = useInterfaceText()
   const [pct, setPct] = useState(node.initial)
   return (
-    <CardShell title={node.title ?? uiText('Comparison')} meta={`${100 - pct}% / ${pct}%`}>
-      <View style={{ padding: 12, gap: 8 }}>
-        <StepperRow
-          label={node.rightLabel}
-          valueText={`${pct}%`}
-          onDec={() => setPct((v) => Math.max(0, v - 10))}
-          onInc={() => setPct((v) => Math.min(100, v + 10))}
-        />
-        <Text style={{ fontSize: 12, color: colors.text }}>
-          {node.leftLabel}: {node.leftText}
-        </Text>
-        <Text style={{ fontSize: 12, color: colors.text }}>
-          {node.rightLabel}: {node.rightText}
-        </Text>
-      </View>
-    </CardShell>
+    <DynamicCard title={node.title ?? uiText('Comparison')} meta={`${100 - pct}% / ${pct}%`}>
+      <StepperRow
+        label={node.rightLabel}
+        valueText={`${pct}%`}
+        onDec={() => setPct((v) => Math.max(0, v - 10))}
+        onInc={() => setPct((v) => Math.min(100, v + 10))}
+      />
+      <LabeledText label={node.leftLabel} text={node.leftText} />
+      <LabeledText label={node.rightLabel} text={node.rightText} />
+    </DynamicCard>
   )
 }
 
@@ -1187,38 +1487,32 @@ function MobileInteractiveChecklist({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'interactive-checklist' }>
 }) {
-  const { colors } = useTheme()
   const uiText = useInterfaceText()
   const [checked, setChecked] = useState<boolean[]>(() => node.items.map((i) => i.checked))
   const emit = useMobileSignalEmit(node.signal, node.event)
   const doneCount = checked.filter(Boolean).length
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Interactive checklist')}
       meta={`${doneCount}/${checked.length}`}
     >
-      {node.items.map((item, idx) => (
-        <Pressable
-          key={idx}
-          onPress={() => {
-            const next = checked.map((v, i) => (i === idx ? !v : v))
-            setChecked(next)
-            emit({ done: next.filter(Boolean).length, total: next.length })
-          }}
-          style={{
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            borderTopWidth: idx > 0 ? 0.5 : 0,
-            borderTopColor: colors.border,
-          }}
-        >
-          <Text style={{ fontSize: 12.5, color: checked[idx] ? colors.muted : colors.text }}>
-            {checked[idx] ? '☑ ' : '☐ '}
-            {item.label}
-          </Text>
-        </Pressable>
-      ))}
-    </CardShell>
+      <View>
+        {node.items.map((item, idx) => (
+          <View key={idx}>
+            {idx > 0 ? <MdxDivider insetLeft={32} /> : null}
+            <CheckRow
+              label={item.label}
+              checked={!!checked[idx]}
+              onPress={() => {
+                const next = checked.map((v, i) => (i === idx ? !v : v))
+                setChecked(next)
+                emit({ done: next.filter(Boolean).length, total: next.length })
+              }}
+            />
+          </View>
+        ))}
+      </View>
+    </DynamicCard>
   )
 }
 
@@ -1230,39 +1524,30 @@ function MobileGuidedTour({
   renderChildren: (nodes: readonly MdxUiNode[]) => ReactNode
 }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [step, setStep] = useState(0)
   const stop = node.stops[step] ?? node.stops[0]!
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Guided tour')}
       meta={`${step + 1}/${node.stops.length}`}
     >
-      <View style={{ padding: 12, gap: 8 }}>
-        <Text style={{ fontSize: 13.5, fontWeight: '700', color: colors.text }}>{stop.title}</Text>
-        {renderChildren(stop.children)}
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-          <Pressable disabled={step === 0} onPress={() => setStep((s) => Math.max(0, s - 1))}>
-            <Text style={{ fontSize: 12, color: step === 0 ? colors.muted : colors.accent }}>
-              {uiText('Previous')}
-            </Text>
-          </Pressable>
-          <Pressable
-            disabled={step >= node.stops.length - 1}
-            onPress={() => setStep((s) => Math.min(node.stops.length - 1, s + 1))}
-          >
-            <Text
-              style={{
-                fontSize: 12,
-                color: step >= node.stops.length - 1 ? colors.muted : colors.accent,
-              }}
-            >
-              {uiText('Next')}
-            </Text>
-          </Pressable>
-        </View>
+      <Text style={[type.rowTitle, { color: colors.text }]}>{stop.title}</Text>
+      {renderChildren(stop.children)}
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
+        <ActionButton
+          label={uiText('Previous')}
+          disabled={step === 0}
+          onPress={() => setStep((s) => Math.max(0, s - 1))}
+        />
+        <ActionButton
+          label={uiText('Next')}
+          disabled={step >= node.stops.length - 1}
+          onPress={() => setStep((s) => Math.min(node.stops.length - 1, s + 1))}
+        />
       </View>
-    </CardShell>
+    </DynamicCard>
   )
 }
 
@@ -1272,6 +1557,7 @@ function MobileDecisionWizard({
   node: Extract<MdxUiDynamicNode, { kind: 'decision-wizard' }>
 }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [idx, setIdx] = useState(0)
   const [result, setResult] = useState<string | null>(null)
@@ -1283,74 +1569,74 @@ function MobileDecisionWizard({
     else setResult(yes ? cur.yesLabel : cur.noLabel)
   }
   return (
-    <CardShell title={node.title ?? uiText('Decision wizard')}>
-      <View style={{ padding: 12, gap: 8 }}>
-        {result ? (
-          <>
-            <Text style={{ fontSize: 13, fontWeight: '600', color: colors.success }}>{result}</Text>
-            <Pressable
+    <DynamicCard title={node.title ?? uiText('Decision wizard')}>
+      {result ? (
+        <>
+          <Text style={[type.rowTitle, { color: colors.success }]}>{result}</Text>
+          <ButtonRow>
+            <ActionButton
+              label={uiText('Reset')}
               onPress={() => {
                 setIdx(0)
                 setResult(null)
               }}
-            >
-              <Text style={{ fontSize: 12, color: colors.accent }}>{uiText('Reset')}</Text>
-            </Pressable>
-          </>
-        ) : (
-          <>
-            <Text style={{ fontSize: 13, color: colors.text }}>{cur.prompt}</Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Pressable onPress={() => answer(true)}>
-                <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.success }}>
-                  {cur.yesLabel}
-                </Text>
-              </Pressable>
-              <Pressable onPress={() => answer(false)}>
-                <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.muted }}>
-                  {cur.noLabel}
-                </Text>
-              </Pressable>
-            </View>
-          </>
-        )}
-      </View>
-    </CardShell>
+            />
+          </ButtonRow>
+        </>
+      ) : (
+        <>
+          <Text style={[type.body, { color: colors.text }]}>{cur.prompt}</Text>
+          <ButtonRow>
+            <ActionButton
+              label={cur.yesLabel}
+              color={colors.success}
+              onPress={() => answer(true)}
+            />
+            <ActionButton label={cur.noLabel} color={colors.muted} onPress={() => answer(false)} />
+          </ButtonRow>
+        </>
+      )}
+    </DynamicCard>
   )
 }
 
 function MobileQuizCard({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'quiz-card' }> }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const [picked, setPicked] = useState<number | null>(null)
   return (
-    <CardShell title={node.question}>
-      <View style={{ padding: 10, gap: 6 }}>
-        {node.options.map((opt, idx) => (
-          <Pressable
+    <DynamicCard title={node.question}>
+      {node.options.map((opt, idx) => {
+        const verdict =
+          picked === null
+            ? undefined
+            : idx === node.answerIndex
+              ? 'correct'
+              : picked === idx
+                ? 'wrong'
+                : undefined
+        return (
+          <ChoiceRow
             key={idx}
+            label={opt}
+            role="radio"
+            selected={picked === idx}
+            color={
+              verdict === 'correct'
+                ? colors.success
+                : verdict === 'wrong'
+                  ? colors.error
+                  : undefined
+            }
+            icon={verdict === 'correct' ? 'check' : verdict === 'wrong' ? 'close' : undefined}
             onPress={() => setPicked(idx)}
-            style={{
-              borderRadius: 8,
-              borderWidth: 0.5,
-              borderColor:
-                picked === null
-                  ? colors.border
-                  : idx === node.answerIndex
-                    ? colors.success
-                    : picked === idx
-                      ? colors.error
-                      : colors.border,
-              padding: 8,
-            }}
-          >
-            <Text style={{ fontSize: 12.5, color: colors.text }}>{opt}</Text>
-          </Pressable>
-        ))}
-        {picked !== null && node.explanation ? (
-          <Text style={{ fontSize: 12, color: colors.muted }}>{node.explanation}</Text>
-        ) : null}
-      </View>
-    </CardShell>
+          />
+        )
+      })}
+      {picked !== null && node.explanation ? (
+        <Text style={[type.secondary, { color: colors.muted }]}>{node.explanation}</Text>
+      ) : null}
+    </DynamicCard>
   )
 }
 
@@ -1361,36 +1647,61 @@ function MobileSpoiler({
   node: Extract<MdxUiDynamicNode, { kind: 'spoiler' }>
   renderChildren: (nodes: readonly MdxUiNode[]) => ReactNode
 }) {
-  const { colors } = useTheme()
   const [open, setOpen] = useState(false)
   return (
-    <CardShell title={node.label}>
-      <View style={{ padding: 12, gap: 6 }}>
-        <Pressable onPress={() => setOpen((v) => !v)}>
-          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
-            {open ? node.hideLabel : node.revealLabel}
-          </Text>
-        </Pressable>
-        {open ? renderChildren(node.children) : null}
-      </View>
-    </CardShell>
+    <DynamicCard title={node.label}>
+      <ButtonRow>
+        <ActionButton
+          label={open ? node.hideLabel : node.revealLabel}
+          icon={open ? 'down' : 'next'}
+          expanded={open}
+          onPress={() => setOpen((v) => !v)}
+        />
+      </ButtonRow>
+      {open ? renderChildren(node.children) : null}
+    </DynamicCard>
+  )
+}
+
+/** The whole card is the control, so the highlight sits inside the panel frame. */
+function PressableCard({
+  role,
+  checked,
+  onPress,
+  children,
+}: {
+  role: 'button' | 'switch'
+  checked?: boolean
+  onPress: () => void
+  children: ReactNode
+}) {
+  const nested = useContext(MdxSurfaceDepth) > 0
+  return (
+    <MdxPanel>
+      <MdxPressable
+        accessibilityRole={role}
+        accessibilityState={checked === undefined ? undefined : { checked }}
+        onPress={onPress}
+        style={{ padding: nested ? 0 : PANEL_INSET }}
+      >
+        <View style={{ gap: 8 }}>{children}</View>
+      </MdxPressable>
+    </MdxPanel>
   )
 }
 
 function MobileFlashcard({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'flashcard' }> }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [flipped, setFlipped] = useState(false)
   return (
-    <Pressable onPress={() => setFlipped((v) => !v)}>
-      <CardShell title={flipped ? uiText('Back') : (node.badge ?? uiText('Front'))}>
-        <View style={{ padding: 14 }}>
-          <Text style={{ fontSize: 13.5, fontWeight: '600', color: colors.text }}>
-            {flipped ? node.back : node.front}
-          </Text>
-        </View>
-      </CardShell>
-    </Pressable>
+    <PressableCard role="button" onPress={() => setFlipped((v) => !v)}>
+      <Text style={[type.label, { color: colors.muted }]}>
+        {flipped ? uiText('Back') : (node.badge ?? uiText('Front'))}
+      </Text>
+      <Text style={[type.title, { color: colors.text }]}>{flipped ? node.back : node.front}</Text>
+    </PressableCard>
   )
 }
 
@@ -1400,39 +1711,26 @@ function MobileStateSimulator({
   node: Extract<MdxUiDynamicNode, { kind: 'state-simulator' }>
 }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [current, setCurrent] = useState(node.initial)
   const st = node.states.find((s) => s.state === current) ?? node.states[0]!
   return (
-    <CardShell title={node.title ?? uiText('State simulator')} meta={st.state}>
-      <View style={{ padding: 12, gap: 8 }}>
-        {st.description ? (
-          <Text style={{ fontSize: 12, color: colors.muted }}>{st.description}</Text>
-        ) : null}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-          {st.next.map((next) => (
-            <Pressable
-              key={next}
-              onPress={() => setCurrent(next)}
-              style={{
-                borderRadius: 8,
-                borderWidth: 0.5,
-                borderColor: colors.accent,
-                paddingHorizontal: 10,
-                paddingVertical: 4,
-              }}
-            >
-              <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.accent }}>
-                → {next}
-              </Text>
-            </Pressable>
-          ))}
-          <Pressable onPress={() => setCurrent(node.initial)}>
-            <Text style={{ fontSize: 11.5, color: colors.muted }}>{uiText('Reset')}</Text>
-          </Pressable>
-        </View>
-      </View>
-    </CardShell>
+    <DynamicCard title={node.title ?? uiText('State simulator')} meta={st.state}>
+      {st.description ? (
+        <Text style={[type.secondary, { color: colors.muted }]}>{st.description}</Text>
+      ) : null}
+      <ButtonRow>
+        {st.next.map((next) => (
+          <ActionButton key={next} label={next} icon="next" onPress={() => setCurrent(next)} />
+        ))}
+        <ActionButton
+          label={uiText('Reset')}
+          color={colors.muted}
+          onPress={() => setCurrent(node.initial)}
+        />
+      </ButtonRow>
+    </DynamicCard>
   )
 }
 
@@ -1441,38 +1739,27 @@ function MobilePlaybookRunner({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'playbook-runner' }>
 }) {
-  const { colors } = useTheme()
   const uiText = useInterfaceText()
   const [done, setDone] = useState<boolean[]>(() => node.steps.map(() => false))
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Playbook')}
       meta={`${done.filter(Boolean).length}/${node.steps.length}`}
     >
-      {node.steps.map((s, idx) => (
-        <Pressable
-          key={idx}
-          onPress={() => setDone((p) => p.map((v, i) => (i === idx ? !v : v)))}
-          style={{
-            paddingHorizontal: 12,
-            paddingVertical: 8,
-            borderTopWidth: idx > 0 ? 0.5 : 0,
-            borderTopColor: colors.border,
-            gap: 2,
-          }}
-        >
-          <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.text }}>
-            {done[idx] ? '✓ ' : `${idx + 1}. `}
-            {s.title}
-          </Text>
-          {s.command ? (
-            <Text style={{ fontFamily: monoFont, fontSize: 11.5, color: colors.accent }}>
-              {s.command}
-            </Text>
-          ) : null}
-        </Pressable>
-      ))}
-    </CardShell>
+      <View>
+        {node.steps.map((s, idx) => (
+          <View key={idx}>
+            {idx > 0 ? <MdxDivider insetLeft={32} /> : null}
+            <CheckRow
+              label={`${idx + 1}. ${s.title}`}
+              detail={s.command}
+              checked={!!done[idx]}
+              onPress={() => setDone((p) => p.map((v, i) => (i === idx ? !v : v)))}
+            />
+          </View>
+        ))}
+      </View>
+    </DynamicCard>
   )
 }
 
@@ -1492,16 +1779,14 @@ function MobileLiveCounter({
     emit({ value: clamped })
   }
   return (
-    <CardShell title={node.label}>
-      <View style={{ padding: 12 }}>
-        <StepperRow
-          label={node.label}
-          valueText={`${val}${node.unit ?? ''}`}
-          onDec={() => update(val - node.step)}
-          onInc={() => update(val + node.step)}
-        />
-      </View>
-    </CardShell>
+    <DynamicCard title={node.label}>
+      <StepperRow
+        label={node.label}
+        valueText={`${val}${node.unit ?? ''}`}
+        onDec={() => update(val - node.step)}
+        onInc={() => update(val + node.step)}
+      />
+    </DynamicCard>
   )
 }
 
@@ -1516,23 +1801,23 @@ function MobileStopwatch({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'st
     return () => clearInterval(id)
   }, [running])
   return (
-    <CardShell title={node.label} meta={formatDuration(sec)}>
-      <View style={{ flexDirection: 'row', gap: 12, padding: 12 }}>
-        <Pressable onPress={() => setRunning((r) => !r)}>
-          <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.accent }}>
-            {running ? uiText('Pause') : uiText('Start')}
-          </Text>
-        </Pressable>
-        <Pressable
+    <DynamicCard title={node.label} meta={formatDuration(sec)}>
+      <ButtonRow>
+        <ActionButton
+          label={running ? uiText('Pause') : uiText('Start')}
+          icon={running ? 'pause' : 'play'}
+          onPress={() => setRunning((r) => !r)}
+        />
+        <ActionButton
+          label={uiText('Reset')}
+          color={colors.muted}
           onPress={() => {
             setRunning(false)
             setSec(0)
           }}
-        >
-          <Text style={{ fontSize: 12.5, color: colors.muted }}>{uiText('Reset')}</Text>
-        </Pressable>
-      </View>
-    </CardShell>
+        />
+      </ButtonRow>
+    </DynamicCard>
   )
 }
 
@@ -1547,78 +1832,77 @@ function MobileCountdown({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'co
     return () => clearInterval(id)
   }, [running, left])
   return (
-    <CardShell title={node.label} meta={left === 0 ? uiText('Done') : formatDuration(left)}>
-      <View style={{ flexDirection: 'row', gap: 12, padding: 12 }}>
-        <Pressable disabled={left === 0} onPress={() => setRunning((r) => !r)}>
-          <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.accent }}>
-            {running ? uiText('Pause') : uiText('Start')}
-          </Text>
-        </Pressable>
-        <Pressable
+    <DynamicCard title={node.label} meta={left === 0 ? uiText('Done') : formatDuration(left)}>
+      <ButtonRow>
+        <ActionButton
+          label={running ? uiText('Pause') : uiText('Start')}
+          icon={running ? 'pause' : 'play'}
+          disabled={left === 0}
+          onPress={() => setRunning((r) => !r)}
+        />
+        <ActionButton
+          label={uiText('Reset')}
+          color={colors.muted}
           onPress={() => {
             setRunning(false)
             setLeft(node.seconds)
           }}
-        >
-          <Text style={{ fontSize: 12.5, color: colors.muted }}>{uiText('Reset')}</Text>
-        </Pressable>
-      </View>
-    </CardShell>
+        />
+      </ButtonRow>
+    </DynamicCard>
   )
 }
 
 function MobileLiveToggle({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-toggle' }> }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const [on, setOn] = useState(node.checked)
   const emit = useMobileSignalEmit(node.signal, node.event)
   return (
-    <Pressable
+    <PressableCard
+      role="switch"
+      checked={on}
       onPress={() => {
         const next = !on
         setOn(next)
         emit({ checked: next })
       }}
     >
-      <CardShell title={node.label} meta={on ? node.activeLabel : node.inactiveLabel}>
-        {node.description ? (
-          <View style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
-            <Text style={{ fontSize: 12, color: colors.muted }}>{node.description}</Text>
-          </View>
-        ) : null}
-      </CardShell>
-    </Pressable>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <Text style={[type.title, { color: colors.text, flex: 1 }]}>{node.label}</Text>
+        <MdxBadge
+          label={on ? node.activeLabel : node.inactiveLabel}
+          color={on ? toneColor(colors, node.tone) : colors.muted}
+          mutedBackground={!on}
+        />
+      </View>
+      {node.description ? (
+        <Text style={[type.secondary, { color: colors.muted }]}>{node.description}</Text>
+      ) : null}
+    </PressableCard>
   )
 }
 
 function MobileLiveSelect({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-select' }> }) {
-  const { colors } = useTheme()
   const [val, setVal] = useState(node.value)
   const emit = useMobileSignalEmit(node.signal, node.event)
   return (
-    <CardShell title={node.label} meta={val}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 10 }}>
+    <DynamicCard title={node.label} meta={val}>
+      <ButtonRow>
         {node.options.map((opt) => (
-          <Pressable
+          <Chip
             key={opt}
+            label={opt}
+            role="radio"
+            selected={val === opt}
             onPress={() => {
               setVal(opt)
               emit({ value: opt })
             }}
-            style={{
-              borderRadius: 999,
-              borderWidth: 0.5,
-              borderColor: val === opt ? colors.accent : colors.border,
-              paddingHorizontal: 10,
-              paddingVertical: 4,
-            }}
-          >
-            <Text style={{ fontSize: 12, color: val === opt ? colors.accent : colors.text }}>
-              {opt}
-            </Text>
-          </Pressable>
+          />
         ))}
-      </View>
-    </CardShell>
+      </ButtonRow>
+    </DynamicCard>
   )
 }
 
@@ -1626,40 +1910,41 @@ function MobileLiveRange({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'li
   const [val, setVal] = useState(node.value)
   const emit = useMobileSignalEmit(node.signal, node.event)
   return (
-    <CardShell title={node.label} meta={`${val}${node.unit ? ` ${node.unit}` : ''}`}>
-      <View style={{ padding: 12 }}>
-        <StepperRow
-          label={node.label}
-          valueText={`${val}${node.unit ? ` ${node.unit}` : ''}`}
-          onDec={() => {
-            const next = Math.max(node.min, Number((val - node.step).toFixed(2)))
-            setVal(next)
-            emit({ value: next })
-          }}
-          onInc={() => {
-            const next = Math.min(node.max, Number((val + node.step).toFixed(2)))
-            setVal(next)
-            emit({ value: next })
-          }}
-        />
-      </View>
-    </CardShell>
+    <DynamicCard title={node.label} meta={`${val}${node.unit ? ` ${node.unit}` : ''}`}>
+      <StepperRow
+        label={node.label}
+        valueText={`${val}${node.unit ? ` ${node.unit}` : ''}`}
+        onDec={() => {
+          const next = Math.max(node.min, Number((val - node.step).toFixed(2)))
+          setVal(next)
+          emit({ value: next })
+        }}
+        onInc={() => {
+          const next = Math.min(node.max, Number((val + node.step).toFixed(2)))
+          setVal(next)
+          emit({ value: next })
+        }}
+      />
+    </DynamicCard>
   )
 }
 
 function MobileLiveFeed({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-feed' }> }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [paused, setPaused] = useState(false)
   const [frozenEntries, setFrozenEntries] = useState<typeof node.entries | null>(null)
   const visibleEntries = paused && frozenEntries ? frozenEntries : node.entries
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Live feed')}
       meta={paused ? uiText('Paused') : uiText('Live')}
     >
-      <View style={{ padding: 10, gap: 6 }}>
-        <Pressable
+      <ButtonRow>
+        <ActionButton
+          label={paused ? uiText('Resume') : uiText('Pause')}
+          icon={paused ? 'play' : 'pause'}
           onPress={() => {
             if (!paused) {
               setFrozenEntries([...node.entries])
@@ -1669,20 +1954,20 @@ function MobileLiveFeed({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'liv
               setPaused(false)
             }
           }}
-        >
-          <Text style={{ fontSize: 12, color: colors.accent }}>
-            {paused ? uiText('Resume') : uiText('Pause')}
-          </Text>
-        </Pressable>
-        {visibleEntries.slice(0, node.maxItems).map((e, idx) => (
-          <Text key={idx} style={{ fontSize: 12, color: colors.text }}>
-            {e.time ? `${e.time} · ` : ''}
-            {e.label}
-            {e.detail ? ` — ${e.detail}` : ''}
-          </Text>
-        ))}
-      </View>
-    </CardShell>
+        />
+      </ButtonRow>
+      {visibleEntries.slice(0, node.maxItems).map((e, idx) => (
+        <View key={idx} style={{ gap: 2 }}>
+          {e.time ? (
+            <Text style={[type.label, type.tabular, { color: colors.muted }]}>{e.time}</Text>
+          ) : null}
+          <Text style={[type.body, { color: colors.text }]}>{e.label}</Text>
+          {e.detail ? (
+            <Text style={[type.secondary, { color: colors.muted }]}>{e.detail}</Text>
+          ) : null}
+        </View>
+      ))}
+    </DynamicCard>
   )
 }
 
@@ -1694,55 +1979,49 @@ function MobileApprovalGate({
   renderChildren: (nodes: readonly MdxUiNode[]) => ReactNode
 }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [decision, setDecision] = useState(node.status)
   const emit = useMobileSignalEmit(node.signal, node.approveEvent)
   return (
-    <CardShell title={node.title} meta={decision}>
-      <View style={{ padding: 12, gap: 8 }}>
-        {node.children && node.children.length > 0 ? (
-          <View style={{ gap: 6 }}>{renderChildren(node.children)}</View>
-        ) : node.summary ? (
-          <Text style={{ fontSize: 12, color: colors.muted }}>{node.summary}</Text>
-        ) : null}
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <Pressable
-            onPress={() => {
-              emit({ decision: 'approved' }, node.approveEvent, () => setDecision('approved'))
-            }}
-          >
-            <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.success }}>
-              {uiText('Approve')}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              emit({ decision: 'changes-requested' }, node.rejectEvent, () =>
-                setDecision('changes-requested'),
-              )
-            }}
-          >
-            <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.error }}>
-              {uiText('Request changes')}
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              emit({ decision: 'on-hold' }, 'hold', () => setDecision('on-hold'))
-            }}
-          >
-            <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.warning }}>
-              {uiText('Hold')}
-            </Text>
-          </Pressable>
-        </View>
-      </View>
-    </CardShell>
+    <DynamicCard title={node.title} meta={decision}>
+      {node.children && node.children.length > 0 ? (
+        <View style={{ gap: 8 }}>{renderChildren(node.children)}</View>
+      ) : node.summary ? (
+        <Text style={[type.body, { color: colors.muted }]}>{node.summary}</Text>
+      ) : null}
+      <ButtonRow>
+        <ActionButton
+          label={uiText('Approve')}
+          color={colors.success}
+          onPress={() => {
+            emit({ decision: 'approved' }, node.approveEvent, () => setDecision('approved'))
+          }}
+        />
+        <ActionButton
+          label={uiText('Request changes')}
+          color={colors.error}
+          onPress={() => {
+            emit({ decision: 'changes-requested' }, node.rejectEvent, () =>
+              setDecision('changes-requested'),
+            )
+          }}
+        />
+        <ActionButton
+          label={uiText('Hold')}
+          color={colors.warning}
+          onPress={() => {
+            emit({ decision: 'on-hold' }, 'hold', () => setDecision('on-hold'))
+          }}
+        />
+      </ButtonRow>
+    </DynamicCard>
   )
 }
 
 function MobileQuickForm({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'quick-form' }> }) {
   const { colors } = useTheme()
+  const type = useMdxType()
   const uiText = useInterfaceText()
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
@@ -1756,60 +2035,58 @@ function MobileQuickForm({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'qu
   const [submitted, setSubmitted] = useState(false)
   const emit = useMobileSignalEmit(node.signal, node.event)
   return (
-    <CardShell
+    <DynamicCard
       title={node.title ?? uiText('Quick form')}
       meta={submitted ? uiText('Submitted') : undefined}
     >
-      <View style={{ padding: 12, gap: 8 }}>
-        {node.fields.map((field) => (
-          <View key={field.name} style={{ gap: 4 }}>
-            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.muted }}>
-              {field.label}
-            </Text>
+      {node.fields.map((field) => {
+        const enabled = values[field.name] === 'true'
+        return (
+          <View key={field.name} style={{ gap: 6 }}>
+            <Text style={[type.label, { color: colors.muted }]}>{field.label}</Text>
             {field.kind === 'toggle' ? (
-              <Pressable
+              <MdxPressable
+                accessibilityRole="switch"
+                accessibilityLabel={field.label}
+                accessibilityState={{ checked: enabled }}
                 onPress={() =>
                   setValues((v) => ({
                     ...v,
                     [field.name]: v[field.name] === 'true' ? 'false' : 'true',
                   }))
                 }
+                style={{ marginHorizontal: -8, borderRadius: 8, paddingHorizontal: 8 }}
               >
-                <Text style={{ fontSize: 12.5, color: colors.accent }}>
-                  {values[field.name] === 'true' ? uiText('Enabled') : uiText('Disabled')}
-                </Text>
-              </Pressable>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <Icon
+                    name={enabled ? 'checkCircle' : 'circle'}
+                    size={22}
+                    color={enabled ? colors.accent : colors.muted}
+                  />
+                  <Text style={[type.body, { color: colors.text }]}>
+                    {enabled ? uiText('Enabled') : uiText('Disabled')}
+                  </Text>
+                </View>
+              </MdxPressable>
             ) : (
               <MdxTextInput
+                accessibilityLabel={field.label}
                 value={values[field.name] ?? ''}
                 onChangeText={(text) => setValues((v) => ({ ...v, [field.name]: text }))}
                 placeholder={field.placeholder}
-                placeholderTextColor={colors.muted}
-                style={{
-                  borderRadius: 8,
-                  borderWidth: 0.5,
-                  borderColor: colors.border,
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  fontSize: 12.5,
-                  color: colors.text,
-                }}
               />
             )}
           </View>
-        ))}
-        <Pressable
-          onPress={() => {
-            setSubmitted(true)
-            emit(values)
-          }}
-        >
-          <Text style={{ fontSize: 13, fontWeight: '700', color: colors.accent }}>
-            {node.submitLabel}
-          </Text>
-        </Pressable>
-      </View>
-    </CardShell>
+        )
+      })}
+      <ActionButton
+        label={node.submitLabel}
+        onPress={() => {
+          setSubmitted(true)
+          emit(values)
+        }}
+      />
+    </DynamicCard>
   )
 }
 

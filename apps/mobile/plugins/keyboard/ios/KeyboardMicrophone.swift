@@ -19,6 +19,7 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
 
   var onEvent: (Event) -> Void = { _ in }
   let webView: WKWebView
+  var isPageReady: Bool { pageReady }
 
   private var pageReady = false
   private var captureSession: String?
@@ -58,9 +59,10 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
   }
 
   func setReady(_ enabled: Bool, hasPendingDictation: Bool = false) {
-    webView.isUserInteractionEnabled = enabled && pageReady
+    let interactive = enabled && pageReady
+    webView.isUserInteractionEnabled = interactive
     waitingForStop = false
-    guard enabled, pageReady else {
+    guard interactive else {
       captureSession = nil
       command("disable()")
       return
@@ -70,8 +72,14 @@ final class KeyboardMicrophone: NSObject, WKUIDelegate, WKNavigationDelegate, WK
     command("ready('\(id)', \(hasPendingDictation))")
   }
 
-  func startFromWake() {
-    command("startFromWake()")
+  /// Arms a fresh session and attempts programmatic capture immediately after cold wake.
+  func wakeAndStart() {
+    guard pageReady else { return }
+    webView.isUserInteractionEnabled = true
+    waitingForStop = false
+    let id = UUID().uuidString
+    captureSession = id
+    command("ready('\(id)', false); startFromWake()")
   }
 
   func finishCapture() {

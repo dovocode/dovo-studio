@@ -415,14 +415,155 @@
     }
   }
 
+  .studio-composer-activity-anchor {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    max-width: var(--chat-max);
+    margin: 0 auto var(--space-2);
+    padding-inline: var(--space-2);
+  }
+
   .studio-composer-activity {
-    width: calc(100% - var(--space-12));
-    max-width: calc(var(--chat-max) - var(--space-12));
-    margin-block: 0 -1px;
-    border: var(--skin-border-width) var(--skin-border-style) var(--border-hairline);
-    border-bottom: 0;
-    border-radius: var(--radius-card) var(--radius-card) 0 0;
-    background-color: color-mix(in oklch, var(--surface-l3-raised) 58%, var(--surface-l2-module));
+    position: relative;
+    width: max-content;
+    max-width: 100%;
+    overflow: hidden;
+    border-radius: 16px;
+    background-color: color-mix(in oklch, var(--foreground) 4.6%, var(--background));
+    color: var(--foreground);
+    box-shadow:
+      inset 0 0 0 var(--skin-border-width, 1px) var(--border-hairline),
+      0 2px 8px rgb(0 0 0 / 0.08);
+    transition:
+      width 240ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      border-radius 200ms ease,
+      box-shadow 200ms ease;
+  }
+
+  .studio-composer-activity[data-expanded='true'] {
+    width: min(360px, 100%);
+    border-radius: 18px;
+    box-shadow:
+      inset 0 0 0 var(--skin-border-width, 1px) var(--border-hairline),
+      0 6px 22px rgb(0 0 0 / 0.14);
+  }
+
+  .studio-composer-activity[data-expanded='true'][data-wide='true'] {
+    width: min(460px, 100%);
+  }
+
+  .studio-composer-activity-panel {
+    max-height: min(56vh, 26rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-bottom: var(--skin-border-width, 1px) var(--skin-border-style, solid)
+      var(--border-hairline);
+    padding: 10px 12px;
+  }
+
+  .studio-composer-activity-panel [data-approval-id] {
+    border-color: var(--border-hairline);
+    box-shadow: none;
+  }
+
+  .studio-composer-activity-face {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    width: 100%;
+    padding-inline: 12px;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .studio-composer-activity-face:disabled {
+    cursor: default;
+  }
+
+  .studio-composer-activity-face:enabled:hover {
+    background-color: color-mix(in oklch, var(--foreground) 5%, transparent);
+  }
+
+  .studio-composer-activity-tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    padding: 6px 10px;
+    border-bottom: var(--skin-border-width, 1px) var(--skin-border-style, solid)
+      var(--border-hairline);
+    scrollbar-width: none;
+  }
+
+  .studio-composer-activity-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .studio-composer-activity-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    height: 24px;
+    padding-inline: 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    transition:
+      background-color 120ms ease,
+      color 120ms ease;
+  }
+
+  .studio-composer-activity-tab:hover {
+    background-color: color-mix(in oklch, var(--foreground) 6%, transparent);
+    color: var(--foreground);
+  }
+
+  .studio-composer-activity-tab[aria-selected='true'] {
+    background-color: color-mix(in oklch, var(--foreground) 10%, transparent);
+    color: var(--foreground);
+  }
+
+  .studio-composer-pill-spark {
+    position: relative;
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    flex: none;
+    animation: studio-pill-spin 0.9s steps(10) infinite;
+  }
+
+  .studio-composer-pill-spark i {
+    position: absolute;
+    left: 50%;
+    top: 1px;
+    width: 1.5px;
+    height: 4px;
+    margin-left: -0.75px;
+    border-radius: 999px;
+    background: currentColor;
+    transform-origin: 50% 6px;
+  }
+
+  @keyframes studio-pill-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .studio-composer-activity {
+      transition: none;
+    }
+    .studio-composer-pill-spark {
+      animation: none;
+    }
   }
 
   .studio-chat-image-edit {

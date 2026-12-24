@@ -9,7 +9,7 @@ const selectNativeGoalWorkspace = (store: WorkspaceContextValue) => ({
   request: store.request,
   connected: store.connected,
 })
-export function NativeGoal({ task }: { task: Task }) {
+export function NativeGoal({ task, embedded = false }: { task: Task; embedded?: boolean }) {
   const { request, connected } = useSelectedWorkspace(selectNativeGoalWorkspace)
   const uiText = useInterfaceText()
   const [busy, setBusy] = useState(false)
@@ -32,7 +32,10 @@ export function NativeGoal({ task }: { task: Task }) {
     }
   }
   return (
-    <section aria-label={uiText('Native goal')} className="space-y-1 rounded-md border p-2 text-xs">
+    <section
+      aria-label={uiText('Native goal')}
+      className={embedded ? 'space-y-1.5 text-xs' : 'space-y-1 rounded-md border p-2 text-xs'}
+    >
       <p>
         {uiText('Goal')} · {uiText(goal.status)} · {goal.rounds}
       </p>

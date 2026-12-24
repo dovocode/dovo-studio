@@ -272,11 +272,15 @@ export function Composer({
   onStartInBackground,
   renderAbove,
   onHistoryBrowsingChange,
+  questionId,
+  secureInputActive = true,
 }: {
   task: Task
   onStartInBackground?: (configuration: Task, attemptId: string) => BackgroundStart
   renderAbove?: (setup: ReactNode, startModes?: ReactNode) => ReactNode
   onHistoryBrowsingChange?: (browsing: boolean) => void
+  questionId?: string
+  secureInputActive?: boolean
   onAsk?: (chatId?: string) => void
   onSelectRemote?: (
     runtimeId: string,
@@ -1516,7 +1520,11 @@ export function Composer({
     return (
       <>
         {renderAbove?.(null)}
-        <ComposerActivity task={task} />
+        <ComposerActivity
+          task={task}
+          questionId={questionId}
+          secureInputActive={secureInputActive}
+        />
         <View
           style={[
             styles.content,
@@ -1534,7 +1542,11 @@ export function Composer({
     return (
       <>
         {renderAbove?.(null)}
-        <ComposerActivity task={task} />
+        <ComposerActivity
+          task={task}
+          questionId={questionId}
+          secureInputActive={secureInputActive}
+        />
         <CarComposer task={task} onType={() => setTyping(true)} />
       </>
     )
@@ -1663,7 +1675,12 @@ export function Composer({
       )}
       {dockedStartDetails}
       <Animated.View layout={transition} testID="Composer surface">
-        <ComposerActivity task={task} attached />
+        <ComposerActivity
+          task={task}
+          attached
+          questionId={questionId}
+          secureInputActive={secureInputActive}
+        />
         <Surface
           testID="Composer input surface"
           style={{

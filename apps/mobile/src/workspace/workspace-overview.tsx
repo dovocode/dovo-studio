@@ -359,6 +359,20 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     <View style={styles.screen}>
       <ScreenHeader
         title={unified ? uiText('Workspace') : uiText('Terminals')}
+        titleContent={
+          <View style={{ width: '100%', maxWidth: 600, minWidth: 0 }}>
+            <SearchField
+              label={uiText('Search workspace')}
+              placeholder={unified ? uiText('Search your workspace') : uiText('Search terminals')}
+              style={{ fontSize: 15 }}
+              value={view.search}
+              onChangeText={(search) => {
+                savedScroll.current = 0
+                setView((current) => ({ ...current, search }))
+              }}
+            />
+          </View>
+        }
         buttons={[
           {
             label: unified ? uiText('Start something') : uiText('New terminal'),
@@ -381,18 +395,6 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           ...more,
         ]}
       />
-      <View style={{ ...contentColumn.collection, paddingHorizontal: 16, paddingBottom: 8 }}>
-        <SearchField
-          label={uiText('Search workspace')}
-          placeholder={unified ? uiText('Search your workspace') : uiText('Search terminals')}
-          style={{ fontSize: 15 }}
-          value={view.search}
-          onChangeText={(search) => {
-            savedScroll.current = 0
-            setView((current) => ({ ...current, search }))
-          }}
-        />
-      </View>
       {!!(error || (unified && browser.storageError)) && (
         <Text accessibilityRole="alert" style={[styles.error, { paddingHorizontal: 16 }]}>
           {error || browser.storageError}
@@ -523,18 +525,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           }
           renderItem={({ item: row, index }) =>
             row.kind === 'section' ? (
-              <View>
-                {index > 0 && (
-                  <View
-                    style={{
-                      height: highContrast ? 1 : 0.5,
-                      backgroundColor: colors.border,
-                      marginTop: 6,
-                      marginBottom: 2,
-                      marginHorizontal: 8,
-                    }}
-                  />
-                )}
+              <View style={{ marginTop: index > 0 ? 10 : 2 }}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={uiText('{value0}, {value1} items', {
@@ -544,7 +535,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                   accessibilityState={{
                     expanded: !!query || !preferences.collapsedThreadSections.includes(row.id),
                   }}
-                  hitSlop={{ top: 4, bottom: 4 }}
+                  hitSlop={{ top: 6, bottom: 6 }}
                   onPress={() =>
                     setMobileThreadSectionCollapsed(
                       row.id,
@@ -552,27 +543,27 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                     )
                   }
                   style={({ pressed }) => ({
-                    minHeight: 38,
+                    minHeight: 32,
                     flexDirection: 'row',
-                    gap: 7,
+                    gap: 6,
                     alignItems: 'center',
-                    paddingVertical: 7,
+                    paddingVertical: 5,
                     paddingHorizontal: 8,
-                    borderRadius: 8,
+                    borderRadius: 6,
                     opacity: pressed ? 0.65 : 1,
                   })}
                 >
                   <Icon
                     name={preferences.collapsedThreadSections.includes(row.id) ? 'next' : 'down'}
-                    size={13}
+                    size={11}
                     color={colors.muted}
                   />
                   {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(row.id) && (
                     <View
                       style={{
-                        width: 7,
-                        height: 7,
-                        borderRadius: 3.5,
+                        width: 5,
+                        height: 5,
+                        borderRadius: 2.5,
                         backgroundColor:
                           row.id === 'needs-input' || row.id === 'waiting'
                             ? colors.warning
@@ -591,8 +582,10 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                       {
                         flexShrink: 1,
                         fontWeight: '500',
-                        fontSize: 14,
-                        lineHeight: 19,
+                        fontSize: 11.5,
+                        lineHeight: 15,
+                        letterSpacing: 0.5,
+                        textTransform: 'uppercase',
                       },
                     ]}
                   >
@@ -602,8 +595,8 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                     style={[
                       styles.muted,
                       {
-                        fontSize: 13,
-                        lineHeight: 19,
+                        fontSize: 11.5,
+                        lineHeight: 15,
                         fontWeight: '500',
                         opacity: highContrast ? 1 : 0.72,
                         fontVariant: ['tabular-nums'],
@@ -619,13 +612,12 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
                 style={{
                   flexDirection: 'row',
                   flexWrap: 'wrap',
-                  gap: 8,
-                  padding: 8,
-                  marginBottom: 8,
-                  borderRadius: 12,
-                  borderWidth: highContrast ? 1 : 0.5,
-                  borderColor: colors.border,
-                  backgroundColor: colors.surface,
+                  gap: 6,
+                  paddingVertical: 6,
+                  paddingHorizontal: 6,
+                  marginBottom: 4,
+                  borderBottomWidth: highContrast ? 1 : 0.5,
+                  borderBottomColor: colors.border,
                 }}
               >
                 {row.items.map((item) => (

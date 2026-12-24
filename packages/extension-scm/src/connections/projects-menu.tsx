@@ -269,12 +269,12 @@ export function ProjectsMenu({
     return (
       <div
         key={group.key}
-        className={`flex items-center rounded-lg transition-colors hover:bg-accent/40 ${selected ? 'bg-accent/60' : ''}`}
+        className={`flex items-center rounded-[var(--radius-sm)] transition-colors hover:bg-accent/40 ${selected ? 'bg-accent/60' : ''}`}
       >
         <button
           type="button"
           aria-pressed={selected}
-          className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-lg px-2 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-sm)] px-2 text-left text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
           title={repo.gitIdentity ?? repo.path}
           onClick={() => {
             onChange(key)
@@ -282,9 +282,9 @@ export function ProjectsMenu({
           }}
         >
           {repo.kind === 'scratch' ? (
-            <MessageCircleDashed className="size-4" />
+            <MessageCircleDashed className="size-3.5 text-muted-foreground" />
           ) : (
-            <ProjectIcon repository={repo} className="size-6 rounded-md" />
+            <ProjectIcon repository={repo} className="size-4.5 rounded-sm" />
           )}
           <span className="truncate">{group.name}</span>
           {group.pinned && (
@@ -422,13 +422,13 @@ export function ProjectsMenu({
               <Button
                 variant="ghost"
                 aria-pressed={!value}
-                className="h-10 w-full justify-start gap-2 px-2 font-normal"
+                className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
                 onClick={() => {
                   onChange('')
                   setMenuOpen(false)
                 }}
               >
-                <FolderGit2 className="size-4 text-muted-foreground" />
+                <FolderGit2 className="size-3.5 text-muted-foreground" />
                 All projects
                 {!value && <Check className="ml-auto size-3.5 text-muted-foreground" />}
               </Button>
@@ -436,7 +436,7 @@ export function ProjectsMenu({
                 ({ name, projects }) => (
                   <div key={name ?? ''}>
                     {name && (
-                      <h3 className="px-2 pt-2 text-xs font-medium text-muted-foreground">
+                      <h3 className="px-2 pb-0.5 pt-2 text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {name}
                       </h3>
                     )}

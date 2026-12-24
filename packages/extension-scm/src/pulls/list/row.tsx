@@ -1,7 +1,7 @@
 import { pullStackLabel } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import type { PullSummary } from '@dovo/studio-core'
-import { Badge, Button, ContextMenu, DropdownMenu } from '@dovo/studio-ui'
+import { Button, ContextMenu, DropdownMenu } from '@dovo/studio-ui'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   pullChecks,
@@ -179,9 +179,9 @@ export function PullRow({
               onBlur={(event) => {
                 if (!event.currentTarget.matches(':hover')) onIntent?.(false)
               }}
-              className={`studio-collection-row studio-pr-row-trigger min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${compact ? 'px-2.5 py-2' : 'rounded-none px-4 py-2.5'}`}
+              className={`studio-collection-row studio-pr-row-trigger min-w-0 flex-1 text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary ${compact ? 'px-2.5 py-2' : 'rounded-none px-2.5 py-2'}`}
             >
-              <div className="studio-collection-body grid gap-x-6 gap-y-1.5 @[54rem]/pr-row:grid-cols-[minmax(0,1fr)_14rem]">
+              <div className="studio-collection-body grid gap-x-6 gap-y-1 @[54rem]/pr-row:grid-cols-[minmax(0,1fr)_14rem]">
                 <div className="min-w-0" data-pull-context>
                   <div className="studio-collection-meta">
                     <span className={`studio-collection-status ${stateColor}`}>
@@ -220,7 +220,7 @@ export function PullRow({
                     </span>
                     {pull.stack && (
                       <span
-                        className="inline-flex min-w-0 flex-wrap items-center gap-1.5 rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-[0.6875rem] text-ink-secondary [overflow-wrap:anywhere]"
+                        className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[0.6875rem] text-ink-tertiary [overflow-wrap:anywhere]"
                         title={
                           pull.stack.nativeId
                             ? 'Native GitHub stack'
@@ -229,8 +229,8 @@ export function PullRow({
                               : 'Partial stack inferred from this page; open details for the full stack'
                         }
                       >
-                        <Layers className="size-3" aria-hidden />
-                        <span>
+                        <Layers className="size-3 text-ink-tertiary" aria-hidden />
+                        <span className="text-ink-secondary">
                           {pullStackLabel(pull.stack)}
                           {pull.stack.nativeNumber
                             ? ` · Stack #${pull.stack.nativeNumber}`
@@ -272,16 +272,18 @@ export function PullRow({
                       )}
                     </span>
                     {!compact && !!pull.labels.length && (
-                      <span className="inline-flex min-w-0 items-center gap-1" aria-label="Labels">
+                      <span
+                        className="inline-flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-ink-tertiary"
+                        aria-label="Labels"
+                      >
                         {pull.labels.slice(0, 2).map((label) => (
-                          <Badge
+                          <span
                             key={label}
-                            variant="secondary"
-                            className="studio-collection-label max-w-28 truncate"
+                            className="max-w-28 truncate text-ink-tertiary"
                             title={label}
                           >
                             {label}
-                          </Badge>
+                          </span>
                         ))}
                         {pull.labels.length > 2 && (
                           <span

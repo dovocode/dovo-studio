@@ -67,20 +67,20 @@ export const BotStrip = memo(function BotStrip({
           style={({ pressed }) =>
             horizontal
               ? {
-                  width: 68,
+                  width: 56,
                   flexDirection: 'column',
                   alignItems: 'center',
-                  gap: 6,
-                  paddingVertical: 4,
+                  gap: 4,
+                  paddingVertical: 2,
                   opacity: createDisabled ? 0.5 : pressed ? 0.7 : 1,
                 }
               : {
                   width,
                   flexDirection: rows ? 'row' : 'column',
-                  paddingHorizontal: rows ? 10 : 2,
-                  gap: 10,
-                  paddingVertical: 7,
-                  borderRadius: 12,
+                  paddingHorizontal: rows ? 8 : 2,
+                  gap: 8,
+                  paddingVertical: 6,
+                  borderRadius: 10,
                   alignItems: 'center',
                   opacity: createDisabled ? 0.5 : pressed ? 0.7 : 1,
                 }
@@ -90,11 +90,11 @@ export const BotStrip = memo(function BotStrip({
             <>
               <View
                 style={{
-                  width: 62,
-                  height: 62,
-                  borderRadius: 31,
+                  width: 48,
+                  height: 48,
+                  borderRadius: 24,
                   borderStyle: 'dashed',
-                  borderWidth: 1.5,
+                  borderWidth: 1,
                   borderColor: colors.border,
                   backgroundColor:
                     mode === 'dark' ? 'rgba(255, 255, 255, 0.03)' : 'rgba(15, 23, 42, 0.03)',
@@ -102,7 +102,7 @@ export const BotStrip = memo(function BotStrip({
                   justifyContent: 'center',
                 }}
               >
-                <Icon name="add" size={22} color={colors.muted} />
+                <Icon name="add" size={18} color={colors.muted} />
               </View>
               {!!entries.length && (
                 <Text
@@ -110,8 +110,8 @@ export const BotStrip = memo(function BotStrip({
                   style={[
                     styles.muted,
                     {
-                      fontSize: 12,
-                      lineHeight: 16,
+                      fontSize: 11,
+                      lineHeight: 14,
                       fontWeight: '500',
                       textAlign: 'center',
                     },
@@ -159,23 +159,19 @@ export const BotStrip = memo(function BotStrip({
       testID={`Bot layout ${botLayout}`}
       accessibilityLabel={uiText('Bots')}
       style={{
-        gap: 6,
+        gap: 4,
         paddingTop: 2,
-        paddingBottom: horizontal ? 6 : 8,
-        marginBottom: horizontal ? 2 : 4,
-        ...(horizontal
-          ? {}
-          : {
-              borderBottomWidth: highContrast ? 1 : 0.5,
-              borderBottomColor: colors.border,
-            }),
+        paddingBottom: horizontal ? 4 : 6,
+        marginBottom: 2,
+        borderBottomWidth: highContrast ? 1 : 0.5,
+        borderBottomColor: colors.border,
       }}
     >
       {horizontal ? (
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 14, paddingVertical: 4, paddingHorizontal: 4 }}
+          contentContainerStyle={{ gap: 10, paddingVertical: 2, paddingHorizontal: 4 }}
         >
           {tiles}
         </ScrollView>
@@ -241,22 +237,22 @@ const BotTile = memo(function BotTile({
         style={({ pressed }) =>
           capsule
             ? {
-                width: attention ? 74 : 68,
+                width: attention ? 62 : 56,
                 flexDirection: 'column',
                 alignItems: 'center',
-                gap: 6,
-                paddingVertical: 4,
-                paddingHorizontal: attention ? 4 : 0,
-                borderRadius: 14,
+                gap: 4,
+                paddingVertical: 2,
+                paddingHorizontal: attention ? 3 : 0,
+                borderRadius: 10,
                 backgroundColor: attention ? colors.surface : 'transparent',
                 opacity: pressed ? 0.75 : 1,
               }
             : {
-                gap: 10,
+                gap: 8,
                 flexDirection: rows ? 'row' : 'column',
-                paddingHorizontal: rows ? 10 : 0,
-                paddingVertical: 7,
-                borderRadius: 12,
+                paddingHorizontal: rows ? 8 : 0,
+                paddingVertical: 6,
+                borderRadius: 10,
                 alignItems: 'center',
                 backgroundColor: pressed || attention ? colors.surface : undefined,
               }
@@ -266,17 +262,17 @@ const BotTile = memo(function BotTile({
           style={
             capsule
               ? {
-                  width: 62,
-                  height: 62,
-                  borderRadius: 31,
-                  borderWidth: attention || unread ? 2 : 1.5,
+                  width: 48,
+                  height: 48,
+                  borderRadius: 24,
+                  borderWidth: attention || unread ? 1.5 : 1,
                   borderColor: attention
                     ? attentionColor
                     : unread
                       ? colors.accent
                       : mode === 'dark'
-                        ? 'rgba(255, 255, 255, 0.16)'
-                        : 'rgba(15, 23, 42, 0.14)',
+                        ? 'rgba(255, 255, 255, 0.14)'
+                        : 'rgba(15, 23, 42, 0.12)',
                   backgroundColor: colors.surface,
                   alignItems: 'center',
                   justifyContent: 'center',
@@ -294,7 +290,7 @@ const BotTile = memo(function BotTile({
             avatar={row.task.bot?.avatar}
             name={row.task.title}
             round
-            size={capsule ? 54 : rows ? 40 : 60}
+            size={capsule ? 42 : rows ? 40 : 60}
           />
           {capsule && (
             <View
@@ -302,10 +298,10 @@ const BotTile = memo(function BotTile({
                 position: 'absolute',
                 bottom: 0,
                 right: 0,
-                width: 14,
-                height: 14,
-                borderRadius: 7,
-                borderWidth: 2.5,
+                width: 11,
+                height: 11,
+                borderRadius: 5.5,
+                borderWidth: 2,
                 borderColor: colors.background,
                 backgroundColor: row.online ? colors.done : colors.muted,
               }}

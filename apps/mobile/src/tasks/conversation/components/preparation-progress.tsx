@@ -1,5 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useAppActive, useForegroundInterval } from '../../../runtime/state/app-active'
+import { useForegroundInterval, useScreenActive } from '../../../runtime/state/app-active'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, Easing, Platform, StyleSheet, View } from 'react-native'
 import { preparationElapsed, preparationActivity, type TaskPreparation } from '@dovo/protocol'
@@ -30,8 +30,8 @@ export function PreparationProgress({
   const { failed } = preparation
   const activity = preparationActivity(preparation)
   const activityId = activity?.id
-  const appActive = useAppActive()
-  const reduceMotion = prefersReducedMotion || failed || !appActive
+  const screenActive = useScreenActive()
+  const reduceMotion = prefersReducedMotion || failed || !screenActive
   const [now, setNow] = useState(() => Date.now())
   const [trackWidth, setTrackWidth] = useState(0)
   const progress = useRef(new Animated.Value(preparation.progress)).current

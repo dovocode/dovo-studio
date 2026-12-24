@@ -293,7 +293,11 @@ export function ConversationProvider({
   const answeringQuestion = actions.questions?.some(
     (question) => question.taskId === task.id && question.prompt.blocking !== false,
   )
-  useKeepScreenOn(task.id, visible && actions.effectiveRunning)
+  useKeepScreenOn(task.id, {
+    visible,
+    connected: actions.connected,
+    running: actions.effectiveRunning,
+  })
   useEffect(() => {
     if ((!visible || answeringQuestion || task.archivedAt) && dictating) finishDictation()
   }, [visible, answeringQuestion, task.archivedAt, dictating, finishDictation])

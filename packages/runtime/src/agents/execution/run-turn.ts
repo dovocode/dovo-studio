@@ -132,18 +132,25 @@ export type CompletedCommand = { taskId: string; turnId: string; tool: HookTool 
  * on Antigravity ACP, use the `lazy` profile: advertise curated everyday tools directly (cheap bare
  * names, zero schema tokens until read), keep niche tools deferred behind `code`, and expose the
  * deferred index via MCP `InitializeResult.instructions` plus a compact prompt notice. */
+export function isAntigravityAgent(
+  agent: HarnessBrandTarget,
+  acpLaunch?: Pick<AcpLaunch, 'command' | 'args'>,
+): boolean {
+  return (
+    isAntigravityHarness(agent) ||
+    (agent.provider === 'acp' &&
+      Boolean(acpLaunch) &&
+      isAntigravityAcp(agent.acpInstallationId, acpLaunch!.command, acpLaunch!.args))
+  )
+}
+
 export function resolveCompactTaskTools(
   compactAgentToolsEnabled: boolean,
   agent: HarnessBrandTarget,
   acpLaunch?: Pick<AcpLaunch, 'command' | 'args'>,
 ): { enabled: boolean; profile: CompactToolsProfile } {
   if (!compactAgentToolsEnabled) return { enabled: false, profile: 'standard' }
-  const isAntigravity =
-    isAntigravityHarness(agent) ||
-    (agent.provider === 'acp' &&
-      Boolean(acpLaunch) &&
-      isAntigravityAcp(agent.acpInstallationId, acpLaunch!.command, acpLaunch!.args))
-  return { enabled: true, profile: isAntigravity ? 'lazy' : 'standard' }
+  return { enabled: true, profile: isAntigravityAgent(agent, acpLaunch) ? 'lazy' : 'standard' }
 }
 
 export class TaskTurnRunner {
@@ -1569,6 +1576,7 @@ export class TaskTurnRunner {
                   pullRequestBabysittingEnabled,
                   studioTools,
                   deviceHubEnabled: this.deviceHubEnabled(),
+                  preferDovoQuestionTool: isAntigravityAgent(configuredAgent, acpLaunch),
                 })
               : [DEFAULT_THREAD_MDX_INSTRUCTION]),
             sandboxes

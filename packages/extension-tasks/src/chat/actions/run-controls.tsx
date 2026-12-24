@@ -25,10 +25,14 @@ export function RunControls({
   task,
   showFailure = true,
   approvalId,
+  mode = 'all',
+  embedded = false,
 }: {
   task: Task
   showFailure?: boolean
   approvalId?: string
+  mode?: 'all' | 'approvals-only' | 'non-approvals'
+  embedded?: boolean
 }) {
   const uiText = useInterfaceText()
 
@@ -193,63 +197,72 @@ export function RunControls({
         return answerApproval(id, decision)
     },
   })
-  const failed = showFailure && task.status === 'failed'
-  const alert =
-    error ||
-    retryError ||
-    (showFailure && (task.status !== 'cancelled' || task.activeRunId) ? task.error : '')
-  if (
-    connected &&
-    !pendingCount &&
-    !missingApproval &&
-    !alert &&
-    !task.restartRecovery &&
-    !failed &&
-    task.status !== 'cancelled'
-  )
-    return null
+  const showApprovals = mode !== 'non-approvals'
+  const showNonApprovals = mode !== 'approvals-only'
+  const failed = showNonApprovals && showFailure && task.status === 'failed'
+  const alert = showNonApprovals
+    ? error ||
+      retryError ||
+      (showFailure && (task.status !== 'cancelled' || task.activeRunId) ? task.error : '')
+    : error
+  const hasApprovalContent = showApprovals && (pendingCount > 0 || Boolean(missingApproval))
+  const hasNonApprovalContent =
+    showNonApprovals &&
+    (!connected ||
+      Boolean(alert) ||
+      Boolean(task.restartRecovery) ||
+      failed ||
+      task.status === 'cancelled')
+  if (!hasApprovalContent && !hasNonApprovalContent) return null
   return (
     <div
       ref={controls}
-      className="shrink-0 space-y-2 px-5 pb-2"
-      data-human-input={approvals.length ? 'approval' : undefined}
+      className={embedded ? 'shrink-0 space-y-2' : 'shrink-0 space-y-2 px-5 pb-2'}
+      data-human-input={showApprovals && approvals.length ? 'approval' : undefined}
       data-human-input-task={task.id}
     >
-      {!connected && (
+      {showNonApprovals && !connected && (
         <p role="status" className="mx-auto max-w-[var(--chat-max)] text-xs text-muted-foreground">
           {executionHost} is offline. Your draft is saved here.
         </p>
       )}
-      {task.restartRecovery && task.status !== 'running' && !task.archived && !hasRunForTask && (
-        <div className="mx-auto max-w-[var(--chat-max)]">
-          <Button
-            size="sm"
-            disabled={busy || !connected}
-            onClick={() =>
-              act('/api/tasks/run', {
-                id: task.id,
-                ...(task.runPhase === 'finalizing' ? { saveOnly: true } : {}),
-              })
-            }
-          >
-            {task.runPhase === 'finalizing' ? 'Retry saving changes' : 'Resume thread'}
-          </Button>
-        </div>
-      )}
-      {task.status === 'cancelled' && !task.archived && !task.restartRecovery && (
-        <div className="mx-auto flex max-w-[var(--chat-max)] items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/60 px-3 py-2">
-          <p className="text-xs text-muted-foreground">
-            Stopped ·{' '}
-            {task.queue?.length
-              ? `${task.queue.length} queued ${task.queue.length === 1 ? 'message' : 'messages'} ready`
-              : 'continue with a follow-up'}
-          </p>
-          <Button size="sm" disabled={busy || !connected} onClick={continueStopped}>
-            {uiText('Continue')}
-          </Button>
-        </div>
-      )}
-      {missingApproval && (
+      {showNonApprovals &&
+        task.restartRecovery &&
+        task.status !== 'running' &&
+        !task.archived &&
+        !hasRunForTask && (
+          <div className="mx-auto max-w-[var(--chat-max)]">
+            <Button
+              size="sm"
+              disabled={busy || !connected}
+              onClick={() =>
+                act('/api/tasks/run', {
+                  id: task.id,
+                  ...(task.runPhase === 'finalizing' ? { saveOnly: true } : {}),
+                })
+              }
+            >
+              {task.runPhase === 'finalizing' ? 'Retry saving changes' : 'Resume thread'}
+            </Button>
+          </div>
+        )}
+      {showNonApprovals &&
+        task.status === 'cancelled' &&
+        !task.archived &&
+        !task.restartRecovery && (
+          <div className="mx-auto flex max-w-[var(--chat-max)] items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/60 px-3 py-2">
+            <p className="text-xs text-muted-foreground">
+              Stopped ·{' '}
+              {task.queue?.length
+                ? `${task.queue.length} queued ${task.queue.length === 1 ? 'message' : 'messages'} ready`
+                : 'continue with a follow-up'}
+            </p>
+            <Button size="sm" disabled={busy || !connected} onClick={continueStopped}>
+              {uiText('Continue')}
+            </Button>
+          </div>
+        )}
+      {showApprovals && missingApproval && (
         <p
           role="status"
           tabIndex={-1}
@@ -262,8 +275,8 @@ export function RunControls({
             : uiText('Reconnect to check this approval.')}
         </p>
       )}
-      {pendingCount > 0 && (
-        <div className="mx-auto max-w-[var(--chat-max)]">
+      {showApprovals && pendingCount > 0 && (
+        <div className={embedded ? 'w-full' : 'mx-auto max-w-[var(--chat-max)]'}>
           {pendingCount > 1 && (
             <p className="pb-1.5 text-xs text-muted-foreground">
               {uiText('{value0} requests waiting', { value0: pendingCount })}
@@ -427,7 +440,7 @@ export function RunControls({
           </section>
         </div>
       )}
-      {(alert || failed) && (
+      {showNonApprovals && (alert || failed) && (
         <div className="mx-auto max-w-[var(--chat-max)] space-y-2 rounded-xl border border-destructive/25 bg-destructive/5 px-3 py-2.5">
           {alert && (
             <p role="alert" className="break-words text-xs text-destructive">

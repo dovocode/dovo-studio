@@ -198,6 +198,7 @@ describe('with-keyboard-extension', () => {
       const serialized = project.writeSync()
       expect(serialized).toContain('DovoKeyboard.appex')
       expect(serialized).toContain('KeyboardViewController.swift')
+      expect(serialized).toContain('KeyboardPredictionEngine.swift')
       expect(serialized).toContain('KeyboardSharedStore.swift')
       expect(serialized).toContain('KeyboardMicrophone.swift')
       expect(serialized).toContain('KeyboardTranscriber.swift')

@@ -517,7 +517,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'ask_question',
       description:
-        'Ask for a missing user choice. Stable key; native form first, never duplicate. options need value/label. Returns now; answers arrive later. Block dependent reads/actions until answered; continue independent work. No secrets; silence/defaults grant no approval. Available read-only.',
+        'Ask for a missing user choice. Stable key; never duplicate another active form. options need value/label. Returns now; answers arrive later. Block dependent reads/actions until answered; continue independent work. No secrets; silence/defaults grant no approval. Available read-only.',
       inputSchema: (() => {
         const document = Schema.toJsonSchemaDocument(agentQuestionCommandSchema)
         return { ...document.schema, type: 'object' as const, $defs: document.definitions }

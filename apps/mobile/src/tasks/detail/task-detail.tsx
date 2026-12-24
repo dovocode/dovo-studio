@@ -48,7 +48,6 @@ import {
   responses,
   taskFailureVersion,
   taskPreparation,
-  providerStartupLabel,
   taskTranscript,
   taskBudgetUsage,
   taskHasParentLink,
@@ -83,8 +82,6 @@ import { ConversationProvider } from '../conversation/state/provider'
 import { useNavigation } from '../../shell/navigation'
 import { ProjectTransferDialog } from '../../scm/connections/project-transfer'
 import { ContinueElsewhere } from './continue-elsewhere'
-import { TaskQuestions } from './task-questions'
-import { TaskSecureInputs } from './task-secure-inputs'
 import { SpendPauseNotice } from './spend-pause-notice'
 import { QuotaResumeNotice } from './quota-resume-notice'
 import { LinkedProjects } from './linked-projects'
@@ -162,7 +159,6 @@ function sameTaskDetailContentRuntime<
   return true
 }
 import { Action } from '../../ui/controls/action'
-import { Icon } from '../../ui/controls/icon'
 import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
 import {
@@ -184,7 +180,6 @@ import { copyText } from '../../ui/content/clipboard'
 import { useCopyThreadStudioId } from './copy-thread-studio-id'
 import { PreparationProgress } from '../conversation/components/preparation-progress'
 import { ReviewComments } from '../conversation/components/review-comments'
-import { PlanApproval } from '../conversation/components/plan-approval'
 import { SideThreadActions, SideChatAttention } from '../conversation/components/agent-side-chats'
 import { SideThreadChanges } from './side-thread-changes'
 import { SideQuestion } from '../conversation/components/side-question'
@@ -236,7 +231,6 @@ function ThreadHeaderTitle({
   harness,
   computer,
   computerIcon,
-  menu = false,
 }: {
   bot?: Task['bot']
   title: string
@@ -246,7 +240,6 @@ function ThreadHeaderTitle({
   harness?: ReturnType<typeof threadHeaderHarness>
   computer: string
   computerIcon?: RuntimeIconName
-  menu?: boolean
 }) {
   const { colors } = useTheme()
   return (
@@ -281,7 +274,6 @@ function ThreadHeaderTitle({
           >
             {title}
           </Text>
-          {menu && <Icon name="down" size={11} color={colors.muted} />}
         </View>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
           {harness && <HarnessIcon provider={harness.iconProvider} size={11} />}
@@ -376,6 +368,7 @@ export function TaskDetail({
   nativeAgentKey,
   startup,
   parentNavigation,
+  onOpenForkSource,
   inspector,
 }: {
   task: Task
@@ -384,6 +377,7 @@ export function TaskDetail({
   nativeAgentKey?: string
   startup?: StartupControls
   parentNavigation?: ReactNode
+  onOpenForkSource?: () => void
   inspector?: DetailInspector
 }) {
   const uiText = useInterfaceText()
@@ -583,6 +577,17 @@ export function TaskDetail({
               disabled: true,
               onPress: () => {},
             },
+            ...(task.forkedFrom && onOpenForkSource
+              ? [
+                  {
+                    label: uiText('Forked from {value0}', { value0: task.forkedFrom.title }),
+                    group: 'Thread',
+                    icon: 'changes' as const,
+                    overflow: true,
+                    onPress: onOpenForkSource,
+                  },
+                ]
+              : []),
           ]}
           titleContent={
             <ThreadHeaderTitle
@@ -593,7 +598,6 @@ export function TaskDetail({
               computer={runtimeHost}
               computerIcon={runtimeIcon}
               status={connected ? 'Loading conversation…' : 'Offline'}
-              menu
               width={threadHeaderTitleWidth(
                 detailWidth,
                 Number(!compactToolbar && !car && hasProject) +
@@ -625,6 +629,7 @@ export function TaskDetail({
       nativeAgentKey={nativeAgentKey}
       startup={startup}
       parentNavigation={parentNavigation}
+      onOpenForkSource={onOpenForkSource}
       inspector={inspector}
     />
   )
@@ -756,6 +761,7 @@ function TaskDetailContent({
   nativeAgentKey,
   startup,
   parentNavigation,
+  onOpenForkSource,
   inspector,
 }: {
   task: Task
@@ -764,6 +770,7 @@ function TaskDetailContent({
   nativeAgentKey?: string
   startup?: StartupControls
   parentNavigation?: ReactNode
+  onOpenForkSource?: () => void
   inspector?: DetailInspector
 }) {
   const uiText = useInterfaceText()
@@ -902,11 +909,6 @@ function TaskDetailContent({
   }, [worktreeThread.error])
   const resume = useAction()
   const preparation = taskPreparation(task)
-  const startupLabel = providerStartupLabel(task)
-  const hasRunningTurnHeader = !!task.turns?.some(
-    (turn) =>
-      turn.status === 'running' && task.messages.some((message) => message.id === turn.assistantId),
-  )
   const budget = taskBudgetUsage(task)
   const retry = useAction(
     preparation?.failed ? JSON.stringify([activeId, task.id, taskFailureVersion(task)]) : undefined,
@@ -1345,7 +1347,6 @@ function TaskDetailContent({
               computer={runtimeHost}
               computerIcon={runtimeIcon}
               status={status}
-              menu={!startup?.temporary}
               width={threadHeaderTitleWidth(
                 detailWidth,
                 Number(!!task.bot) +
@@ -1512,6 +1513,22 @@ function TaskDetailContent({
                         setLinkingProjects(true)
                       },
                     },
+                    ...(task.forkedFrom && onOpenForkSource
+                      ? [
+                          {
+                            label: uiText('Forked from {value0}', {
+                              value0: task.forkedFrom.title,
+                            }),
+                            group: 'Thread',
+                            icon: 'changes' as const,
+                            overflow: true,
+                            onPress: () => {
+                              dismissComposerKeyboard()
+                              onOpenForkSource()
+                            },
+                          },
+                        ]
+                      : []),
                     {
                       label: task.bot ? uiText('Rename Bot') : uiText('Rename thread'),
                       group: 'Thread',
@@ -1899,6 +1916,8 @@ function TaskDetailContent({
             <Composer
               onHistoryBrowsingChange={setHistoryBrowsing}
               onStartInBackground={startup?.onStartInBackground}
+              questionId={questionId}
+              secureInputActive={focused && pane === 'chat'}
               renderAbove={(setup, startModes) => (
                 <>
                   <Conversation
@@ -1929,22 +1948,6 @@ function TaskDetailContent({
                         retrying={retry.busy || !!task.activeRunId}
                         retryError={retry.error}
                       />
-                    ) : startupLabel && !hasRunningTurnHeader ? (
-                      <View
-                        accessibilityRole="text"
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 10,
-                          paddingHorizontal: 16,
-                          paddingVertical: 8,
-                        }}
-                      >
-                        <ActivityIndicator size="small" color={colors.muted} />
-                        <Text style={[styles.muted, { flex: 1 }]}>
-                          <InterfaceText>{startupLabel}</InterfaceText>
-                        </Text>
-                      </View>
                     ) : null}
                     {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
                       <QuotaResumeNotice task={task} />
@@ -2041,8 +2044,6 @@ function TaskDetailContent({
                           />
                         </View>
                       )}
-                    <TaskQuestions taskId={task.id} questionId={questionId} />
-                    {focused && pane === 'chat' && <TaskSecureInputs taskId={task.id} />}
                     {(budget.tokenExceeded || budget.timeExceeded) && (
                       <Text
                         accessibilityRole="alert"
@@ -2140,7 +2141,6 @@ function TaskDetailContent({
                         )}
                       </View>
                     )}
-                    <PlanApproval task={task} />
                     <CodeReviewCard
                       task={task}
                       onOpen={(finding) => {

@@ -15,7 +15,7 @@ import {
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useApplicationState } from '../../runtime/state/application-state'
-import { useAppActive } from '../../runtime/state/app-active'
+import { useScreenActive } from '../../runtime/state/app-active'
 import { nativeEffect } from '../../runtime/state/native-effect'
 import { Text } from '../../ui/content/text'
 import { useOpenAppLink } from '../../ui/content/open-link'
@@ -64,7 +64,7 @@ export function CommitSection({ task }: { task: Task }) {
       callEffect: runtime.callEffect,
     }),
   )
-  const foreground = useAppActive()
+  const screenActive = useScreenActive()
   const { act, busy, error } = useAction()
   const [suggestion, setSuggestion] = useApplicationState('')
   const [status, setStatus] = useApplicationState('')
@@ -133,7 +133,7 @@ export function CommitSection({ task }: { task: Task }) {
     [key, readEffect, task.repositoryId, task.id],
   )
   useEffect(() => {
-    if (!ready || !foreground) return
+    if (!ready || !screenActive) return
     const polling = startPolling(refresh(), {
       interval: 15_000,
       // refresh exposes failures beside the controls for both polling and explicit reads.
@@ -142,7 +142,7 @@ export function CommitSection({ task }: { task: Task }) {
     return () => {
       void polling.stop()
     }
-  }, [ready, foreground, refresh])
+  }, [ready, screenActive, refresh])
   const idle = ready && !!git && !current?.error && !busy && task.status !== 'running'
   const pullUrl = task.pullRequest?.url ?? task.linkedPullRequests?.[0]?.url
   const primary = gitPrimaryAction(git, !!pullUrl)

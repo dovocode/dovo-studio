@@ -78,7 +78,6 @@ import { IconButton } from '../../ui/controls/icon-button'
 import { ToolActivityRow, ReasoningActivity } from './components/tool-activity-row'
 import { TaskActivity } from './components/activity'
 import { ThreadMcpSignIn } from './components/mcp-sign-in'
-import { TaskApprovals } from '../detail/approvals'
 import { Pill } from '../../ui/controls/pill'
 import { ConnectionPill } from '../../runtime/connection/connection-status'
 import { sameRuntimeFields, useRuntimeSelector } from '../../runtime/connection/provider'
@@ -1343,7 +1342,6 @@ export function Conversation({
         {!car && visible && !task.replica && (
           <ThreadMcpSignIn taskId={task.id} status={task.status} />
         )}
-        <TaskApprovals taskId={task.id} />
         {showFailure && (task.error || task.status === 'failed') && <FailedTaskRetry task={task} />}
         {/* The inverted list's header follows the latest message. Expanded task panels
         share its scroll space, leaving the composer outside the scroll view. */}

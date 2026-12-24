@@ -62,7 +62,7 @@ import { chooseSnoozeDuration, useTaskLifecycle } from '../detail/use-task-lifec
 import { useTheme } from '../../ui/theme'
 import { taskRowPresentation, workingThreadAge } from './task-row-status'
 import { memo, useCallback, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react'
-import { useAppActive } from '../../runtime/state/app-active'
+import { useScreenActive } from '../../runtime/state/app-active'
 import type { TaskListOwner } from './task-list-projection'
 import * as mobilePreferences from '../../runtime/preferences/app-preferences'
 import type {
@@ -254,9 +254,9 @@ function TaskListRowView({
   !taskIsWorking(task)
     ? { state: 'Paused', age: '', label: 'Paused' }
     : taskRowPresentation(task, needsInput, row.online, now)
-  const foreground = useAppActive()
+  const screenActive = useScreenActive()
   const liveAge = useSyncExternalStore(
-    foreground && state === 'Working' && snapshotAge ? subscribeSecond : subscribeNothing,
+    screenActive && state === 'Working' && snapshotAge ? subscribeSecond : subscribeNothing,
     () => workingThreadAge(task, state, Date.now()),
     () => '',
   )
@@ -529,14 +529,6 @@ function TaskListRowView({
         gap: 4,
         flexShrink: 0,
         maxWidth: '45%',
-        ...(comfortable && (working || needsInput || done || failed)
-          ? {
-              paddingHorizontal: 7,
-              paddingVertical: 1.5,
-              borderRadius: 999,
-              backgroundColor: colors.selection,
-            }
-          : {}),
       }}
     >
       {!!age && (
@@ -649,19 +641,15 @@ function TaskListRowView({
         : undefined,
   }
   const groupedCard = !!cardPosition
-  const isCardFirst = !cardPosition || cardPosition === 'single' || cardPosition === 'first'
   const isCardLast = !cardPosition || cardPosition === 'single' || cardPosition === 'last'
-  const cardTopRadius = flat ? 12 : groupedCard ? (isCardFirst ? 16 : 0) : 14
-  const cardBottomRadius = flat ? 12 : groupedCard ? (isCardLast ? 16 : 0) : 14
+  const flatRow = flat || groupedCard
+  const cardTopRadius = flatRow ? 10 : 12
+  const cardBottomRadius = flatRow ? 10 : 12
   const highlighted = selected || current
-  const rowMargin = dense || minimal ? 2 : 3
-  const sectionGap = compactGroup ? 2 : 10
-  const backgroundColor =
-    borderless && highlighted
-      ? colors.selection
-      : flat || highlighted
-        ? 'transparent'
-        : colors.surface
+  const rowMargin = dense || minimal ? 1 : 2
+  const sectionGap = compactGroup ? 2 : 4
+  const hairline = highContrast ? 1 : 0.5
+  const backgroundColor = highlighted ? colors.selection : flatRow ? 'transparent' : colors.surface
   const content = (
     <View
       style={{
@@ -671,11 +659,11 @@ function TaskListRowView({
         borderTopRightRadius: cardTopRadius,
         borderBottomLeftRadius: cardBottomRadius,
         borderBottomRightRadius: cardBottomRadius,
-        borderLeftWidth: flat ? 0 : 1,
-        borderRightWidth: flat ? 0 : 1,
-        borderTopWidth: !flat && isCardFirst ? 1 : 0,
-        borderBottomWidth: borderless || (compactGroup && isCardLast) ? 0 : 1,
-        borderColor: !flat && needsInput && !settled ? colors.warning : colors.border,
+        borderLeftWidth: 0,
+        borderRightWidth: 0,
+        borderTopWidth: 0,
+        borderBottomWidth: borderless || (groupedCard && isCardLast) ? 0 : hairline,
+        borderColor: colors.border,
         backgroundColor,
         overflow: 'hidden',
       }}
@@ -808,10 +796,10 @@ function TaskListRowView({
             minHeight: settled || layout ? 44 : undefined,
             height: layout ? undefined : settled ? Math.max(44, titleHeight + 12) : openRowHeight,
             alignItems: !layout && comfortable ? 'flex-start' : 'center',
-            paddingVertical: comfortable ? 11 : 8,
-            paddingLeft: settled ? 0 : comfortable ? 13 : 12,
-            paddingRight: 12,
-            gap: settled ? 0 : comfortable ? 11 : 10,
+            paddingVertical: comfortable ? 9 : 7,
+            paddingLeft: settled ? 0 : 10,
+            paddingRight: 10,
+            gap: settled ? 0 : comfortable ? 10 : 9,
             opacity: pressed ? 0.55 : 1,
           })}
         >

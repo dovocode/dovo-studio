@@ -86,12 +86,9 @@ export function ScreenHeader({
       })}
     >
       {titleContent ?? (
-        <>
-          <Text numberOfLines={1} style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}>
-            {title}
-          </Text>
-          <Icon name="down" size={13} color={colors.muted} />
-        </>
+        <Text numberOfLines={1} style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}>
+          {title}
+        </Text>
       )}
     </Pressable>
   ) : (
