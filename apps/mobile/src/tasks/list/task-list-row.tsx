@@ -336,11 +336,7 @@ function TaskListRowView({
             : colors.muted
   const projectColor = projectIconColor(displayProject)
   const monogramBg = highContrast ? projectColor : `${projectColor}${mode === 'dark' ? '4d' : '24'}`
-  const monogramTextColor = highContrast
-    ? colors.onSaturated
-    : mode === 'dark'
-      ? colors.text
-      : projectColor
+  const monogramTextColor = highContrast ? colors.onSaturated : colors.text
   const monogramSize = settled ? badgeSize : badgeSize - 2
   const projectImage = (
     <View

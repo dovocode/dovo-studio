@@ -35,7 +35,7 @@ const quietIconFields = new Set<WorkspaceRowField>([
 
 /** One quiet level for secondary metadata that keeps 4.5:1 text contrast in both modes. */
 export const quietMetadataOpacity = (mode: 'light' | 'dark', highContrast: boolean) =>
-  highContrast ? 1 : mode === 'dark' ? 0.72 : 0.9
+  highContrast || mode === 'light' ? 1 : 0.72
 
 export function WorkspaceRowContent({
   layout,
