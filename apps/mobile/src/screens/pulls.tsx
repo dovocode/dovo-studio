@@ -56,6 +56,7 @@ import { Icon } from '../ui/controls/icon'
 import { CreationTarget } from '../runtime/connection/creation-target'
 import { collectionSources } from '../runtime/state/collection-sources'
 import { ScreenHeader } from '../ui/layout/screen-header'
+import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
 import { useListScroll } from '../ui/layout/use-list-scroll'
 import { CreatePull } from '../scm/pulls/list/create-pull'
 import { useNavigation } from '../shell/navigation'
@@ -224,6 +225,7 @@ export default function PullsScreen() {
     !!pages.length &&
     failedPages.length === pages.length &&
     !pages.some((page) => page.pulls.length)
+  const chrome = useChromeInsets()
   const { retainPosition, ...listScroll } = useListScroll<(typeof pulls)[number]>(
     listOffset,
     focused,
@@ -232,6 +234,7 @@ export default function PullsScreen() {
     <View style={styles.screen}>
       <ScreenHeader
         title={uiText('Pull requests')}
+        scrollUnder={!marked.length}
         subtitle={uiText('{value0}{value1} pull request{value2}{value3}', {
           value0: !connected ? 'Offline · ' : '',
           value1: pulls.length,
@@ -307,7 +310,7 @@ export default function PullsScreen() {
           {
             gap: 0,
             paddingTop: 0,
-            flexGrow: 1,
+            ...visibleFill({ top: marked.length ? 0 : chrome.top, bottom: chrome.bottom }),
           },
         ]}
         initialNumToRender={10}

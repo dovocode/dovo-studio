@@ -6,7 +6,7 @@ import { TaskListViewProvider } from '../../../tasks/list/task-list-view'
 import { ScreenBackContext } from '../../../ui/layout/screen-header'
 export default function ArchivedTasksRoute() {
   return (
-    <WorkbenchDetailRoute tab="settings" bottomInset>
+    <WorkbenchDetailRoute tab="settings" bottomInset="scroll">
       <ScreenBackContext.Provider value={() => router.dismissTo('/settings')}>
         <SettingsTheme>
           <TaskListViewProvider>

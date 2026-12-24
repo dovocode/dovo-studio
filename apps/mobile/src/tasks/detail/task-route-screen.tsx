@@ -298,10 +298,11 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
       <ScreenHeader
         title={uiText('Task')}
         subtitle={owner?.name}
+        scrollUnder={!parentButton}
         leading={<Action label={uiText('Back')} secondary onPress={backToTasks} />}
       />
       {parentButton}
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
         {!ready ? (
           <ActivityIndicator color={colors.accent} />
         ) : !owner ? (

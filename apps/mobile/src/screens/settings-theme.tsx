@@ -1,6 +1,7 @@
 import { designTokens } from '@dovo/design'
 import { PreferenceStorageNotice } from '../runtime/preferences/storage-notice'
 import { contentColumn } from '../ui/layout/content-column'
+import { useChromeInsets } from '../ui/layout/chrome-insets'
 import { ValidationFields } from '../ui/controls/validation-fields'
 import { SettingsFooterContext } from './settings-footer-context'
 import {
@@ -88,13 +89,14 @@ export function SettingsTheme({ children }: { children: ReactNode }) {
 export function SettingsPage({ children }: { children: ReactNode }) {
   const { styles } = useSettingsTheme()
   const [footer, setFooter] = useState<ReactNode>(null)
+  const { bottom } = useChromeInsets()
   return (
     <SettingsTheme>
       <SettingsFooterContext.Provider value={setFooter}>
         <View style={styles.screen}>
           <PreferenceStorageNotice />
           <ValidationFields>{children}</ValidationFields>
-          {footer}
+          {!!footer && <View style={{ paddingBottom: bottom }}>{footer}</View>}
         </View>
       </SettingsFooterContext.Provider>
     </SettingsTheme>

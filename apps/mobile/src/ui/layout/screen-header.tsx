@@ -2,8 +2,9 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { appChannel } from '../../runtime/preferences/app-build'
 import { createContext, useContext, useRef, type ReactNode } from 'react'
 import { Stack } from 'expo-router'
-import { Platform, Pressable, View } from 'react-native'
+import { Platform, Pressable, useWindowDimensions, View } from 'react-native'
 import { NavigationContext } from '../../shell/navigation'
+import { useTaskPanes } from '../../shell/task-panes'
 import { Sheet, useInsideSheet, type SheetHandle } from './sheet'
 import { Icon } from '../controls/icon'
 import { useApplicationState } from '../../runtime/state/application-state'
@@ -12,6 +13,8 @@ import { iconAssets } from '../controls/icon-assets'
 import { IconButton } from '../controls/icon-button'
 import { Text } from '../content/text'
 import { useTheme } from '../theme'
+import { useChromeInsets } from './chrome-insets'
+import { headerTitleWidth } from './header-title-width'
 
 /** Route-owned back actions work in both the native iOS toolbar and Android/web headers. */
 export const InlineScreenHeaderContext = createContext(false)
@@ -29,7 +32,11 @@ export type HeaderAction = {
   destructive?: boolean
 }
 
-/** UIKit owns navigation sizing, button grouping and back gestures on iOS. */
+/**
+ * UIKit owns navigation sizing, button grouping and back gestures on iOS.
+ * A floating header reserves its height here, so fixed content never sits behind it. Set
+ * `scrollUnder` only while the next thing on screen is a scroll view with automatic insets.
+ */
 export function ScreenHeader({
   title: screenTitle,
   titleContent,
@@ -45,6 +52,7 @@ export function ScreenHeader({
   onBack,
   gestureEnabled = true,
   hidden = false,
+  scrollUnder = false,
 }: {
   title: string
   titleContent?: ReactNode
@@ -60,6 +68,7 @@ export function ScreenHeader({
   onBack?: () => void
   gestureEnabled?: boolean
   hidden?: boolean
+  scrollUnder?: boolean
 }) {
   const uiText = useInterfaceText()
 
@@ -68,6 +77,9 @@ export function ScreenHeader({
   const title = appChannel ? `${screenTitle} · ${appChannel}` : screenTitle
   const navigation = useContext(NavigationContext)
   const inSheet = useInsideSheet()
+  const { width } = useWindowDimensions()
+  const { detailWidth } = useTaskPanes()
+  const chrome = useChromeInsets()
   const inline = useContext(InlineScreenHeaderContext)
   const [menu, setMenu] = useApplicationState(false)
   const heading = titleMenu ? (
@@ -98,25 +110,55 @@ export function ScreenHeader({
   const contextBack = useContext(ScreenBackContext)
   const back = onBack ?? contextBack
   if (Platform.OS === 'ios' && !inSheet && !inline) {
+    const reserved = !scrollUnder && chrome.top > 0 && <View style={{ height: chrome.top }} />
     // PRs and pipelines keep their content mounted; only the visible collection owns the bar.
-    if (navigation && !navigation.focused) return null
+    if (navigation && !navigation.focused) return reserved || null
     if (hidden)
       return (
-        <Stack.Screen
-          options={{
-            headerShown: false,
-            gestureEnabled: false,
-            fullScreenGestureEnabled: false,
-            statusBarStyle: mode === 'dark' ? 'light' : 'dark',
-          }}
-        />
+        <>
+          <Stack.Screen
+            options={{
+              headerShown: false,
+              gestureEnabled: false,
+              fullScreenGestureEnabled: false,
+              statusBarStyle: mode === 'dark' ? 'light' : 'dark',
+            }}
+          />
+          {reserved}
+        </>
       )
+    const directActions =
+      (buttons?.filter((button) => !button.overflow).length ?? 0) +
+      Number(!!buttons?.some((button) => button.overflow)) +
+      Number(!!actions)
+    const nativeTitle =
+      heading ??
+      (subtitle ? (
+        <View
+          style={{
+            maxWidth: headerTitleWidth(detailWidth || width, directActions),
+            alignItems: 'center',
+          }}
+        >
+          <Text
+            testID={testID}
+            accessibilityRole="header"
+            numberOfLines={1}
+            style={{ color: colors.text, fontSize: 16, lineHeight: 20, fontWeight: '600' }}
+          >
+            {title}
+          </Text>
+          <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12, lineHeight: 16 }}>
+            {subtitle}
+          </Text>
+        </View>
+      ) : undefined)
     return (
       <>
         <Stack.Screen
           options={{
             title,
-            ...(heading ? { headerTitle: () => heading } : {}),
+            headerTitle: nativeTitle ? () => nativeTitle : title,
             headerShown: true,
             statusBarStyle: mode === 'dark' ? 'light' : 'dark',
             headerBackVisible: !back,
@@ -195,14 +237,7 @@ export function ScreenHeader({
             </Stack.Toolbar.View>
           )}
         </Stack.Toolbar>
-        {!!subtitle && (
-          <Text
-            numberOfLines={1}
-            style={{ color: colors.muted, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 }}
-          >
-            {subtitle}
-          </Text>
-        )}
+        {reserved}
         {menu && (
           <HeaderActionSheet
             title={screenTitle}

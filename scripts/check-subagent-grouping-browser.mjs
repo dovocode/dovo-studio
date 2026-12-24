@@ -120,7 +120,7 @@ async function bundle(contents) {
             if (mocks[path]) return { path, namespace: 'mock' }
             if (/ui\/content\/pull-request-icon$/.test(path))
               return { path: root + '/apps/mobile/src/ui/content/pull-request-icon.tsx' }
-            if (/content-column$/.test(path)) return
+            if (/content-column$|chrome-insets$/.test(path)) return
             if (path === '../theme' && importer.endsWith('/ui/content/pull-request-icon.tsx'))
               return { path: 'controls', namespace: 'mock' }
             if (/runtime\/state\/application-state$/.test(path))

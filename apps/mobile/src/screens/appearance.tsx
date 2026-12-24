@@ -170,7 +170,7 @@ export default function AppearanceScreen() {
   const previewMonoFamily = typography?.monospaceFontFamily
   return (
     <SettingsPage>
-      <ScreenHeader title={uiText('Appearance')} />
+      <ScreenHeader title={uiText('Appearance')} scrollUnder />
       <SettingsScrollView contentContainerStyle={[styles.content, { paddingTop: 8, gap: 24 }]}>
         <Text style={[styles.muted, { fontSize: 13 }]}>
           <InterfaceText>{'This device · saved automatically'}</InterfaceText>

@@ -111,7 +111,8 @@ try {
                         !path.endsWith('/validation-fields') &&
                         !path.endsWith('/ui/controls/action') &&
                         !path.endsWith('/ui/controls/action.tsx') &&
-                        !path.endsWith('/layout/content-column')
+                        !path.endsWith('/layout/content-column') &&
+                        !path.endsWith('/layout/chrome-insets')
                       ? { path: 'native-controls', namespace: 'mock' }
                       : undefined,
             )

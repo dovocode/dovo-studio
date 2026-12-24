@@ -7,7 +7,7 @@ import { ScreenBackContext } from '../../../ui/layout/screen-header'
 export default function StudioExtensionsRoute() {
   return (
     <SettingsDraftRoute>
-      <WorkbenchDetailRoute tab="settings" bottomInset>
+      <WorkbenchDetailRoute tab="settings" bottomInset="scroll">
         <ScreenBackContext.Provider
           value={() => {
             if (router.canGoBack()) router.back()

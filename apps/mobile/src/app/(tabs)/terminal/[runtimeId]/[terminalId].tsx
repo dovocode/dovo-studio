@@ -7,7 +7,7 @@ export default function Route() {
     terminalId: string
   }>()
   return (
-    <WorkbenchDetailRoute tab="terminal" bottomInset>
+    <WorkbenchDetailRoute tab="terminal" bottomInset="fixed">
       <WorkspaceTerminalScreen
         key={`${runtimeId}:${terminalId}`}
         runtimeId={runtimeId}

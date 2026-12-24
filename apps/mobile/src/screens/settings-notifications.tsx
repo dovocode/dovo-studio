@@ -34,7 +34,7 @@ export default function NotificationsSettingsScreen() {
   const [message, setMessage] = useApplicationState('')
   return (
     <SettingsPage>
-      <ScreenHeader title={uiText('Notifications')} />
+      <ScreenHeader title={uiText('Notifications')} scrollUnder />
       <SettingsScrollView contentContainerStyle={styles.content}>
         <Text style={styles.muted}>
           <InterfaceText>

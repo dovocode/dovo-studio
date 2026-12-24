@@ -126,6 +126,7 @@ export default function DevicesScreen() {
     <SettingsPage>
       <ScreenHeader
         title={uiText('Computers')}
+        scrollUnder
         buttons={
           profiles.length
             ? [
@@ -144,6 +145,7 @@ export default function DevicesScreen() {
         }
       />
       <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[
           styles.content,
           {

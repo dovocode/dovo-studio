@@ -1,10 +1,9 @@
 import { Capsule, Host, RoundedRectangle } from '@expo/ui/swift-ui'
 import { foregroundStyle, glassEffect } from '@expo/ui/swift-ui/modifiers'
-import { Platform, StyleSheet, View } from 'react-native'
+import { StyleSheet, View } from 'react-native'
 import { useTheme } from '../theme'
+import { iosMajor } from './floating-chrome'
 import type { SurfaceProps } from './surface'
-
-const iosMajor = Platform.OS === 'ios' ? Number.parseInt(String(Platform.Version), 10) : 0
 
 function resolvedBorderRadius(explicit: number | undefined, style: SurfaceProps['style']): number {
   if (typeof explicit === 'number') return explicit

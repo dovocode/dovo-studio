@@ -447,7 +447,7 @@ export default function KeyboardSettingsScreen() {
   return (
     <SettingsPage>
       <View style={styles.screen}>
-        <ScreenHeader title={uiText('System keyboard')} />
+        <ScreenHeader title={uiText('System keyboard')} scrollUnder />
         <SettingsScrollView contentContainerStyle={{ padding: 16, gap: 16, paddingBottom: 40 }}>
           <SettingsGroup title={uiText('Setup')} description={setupSteps}>
             <View style={{ paddingHorizontal: 16, paddingVertical: 12, gap: 8 }}>

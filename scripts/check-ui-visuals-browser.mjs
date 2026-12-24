@@ -11,7 +11,7 @@ export const View=({children,style,accessibilityLabel,accessibilityRole,accessib
 export const Text=({children,style,accessibilityLabel})=><span aria-label={accessibilityLabel} style={flat(style)}>{children}</span>;
 export const Pressable=({children,style,onPress,disabled,accessibilityLabel,accessibilityState})=><button aria-label={accessibilityLabel} aria-pressed={accessibilityState?.selected} disabled={disabled} onClick={onPress} style={{display:'flex',padding:0,border:0,...flat(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;
 export const TextInput=({ref,value,onChangeText,accessibilityLabel,accessibilityHint,style,editable})=><input ref={ref} aria-label={accessibilityLabel} aria-description={accessibilityHint} value={value} disabled={editable===false} onChange={event=>onChangeText?.(event.target.value)} style={flat(style)}/>;
-export const ScrollView=View;export const Platform={OS:'android'};
+export const ScrollView=View;export const Platform={OS:'android'};export const useWindowDimensions=()=>({width:390,height:844,fontScale:1});
 export const Icon=()=>null;
 export const IconButton=({label,onPress})=><button aria-label={label} onClick={onPress}/>;
 export const useTheme=()=>window.mobileTheme??({mode:'light',colors:{text:'#202020',surface:'#f7f7f7',selection:'#e0e7ff',action:'#222',accent:'#1645a0',border:'#bbb',muted:'#595959',error:'#b00020',success:'#137333',onAccent:'#fff'},styles:{input:{border:'1px solid #bbb',fontSize:17},text:{color:'#202020'},muted:{color:'#595959'},error:{color:'#b00020'}}});

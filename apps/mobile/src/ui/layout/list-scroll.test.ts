@@ -130,4 +130,15 @@ describe('list scroll restoration', () => {
     expect(saved.current).toBe(100)
     expect(requests).toEqual([450])
   })
+
+  it('restores the end of a list that scrolls under a floating tab bar', () => {
+    const saved = { current: 1333 },
+      requests: number[] = [],
+      scroll = createListScroll(saved, (offset) => requests.push(offset))
+    scroll.viewport(650)
+    scroll.content(1900)
+    scroll.scroll(1250)
+    scroll.coveredBottom(83)
+    expect(requests).toEqual([1250, 1333])
+  })
 })

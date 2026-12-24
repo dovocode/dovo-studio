@@ -45,8 +45,9 @@ export default function StudioExtensionsScreen() {
   const source = sources.find((entry) => entry.profile.id === owner) ?? sources[0]
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title={uiText('Studio extensions')} />
+      <ScreenHeader title={uiText('Studio extensions')} scrollUnder />
       <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ padding: 16, gap: 12 }}
         keyboardShouldPersistTaps="handled"
       >

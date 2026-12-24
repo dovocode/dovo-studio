@@ -48,8 +48,9 @@ function PageContent({ extensionId, pageId }: { extensionId: string; pageId: str
   const { entry, page } = state
   return (
     <View style={{ flex: 1 }}>
-      <ScreenHeader title={page?.title ?? uiText('Extension page')} />
+      <ScreenHeader title={page?.title ?? uiText('Extension page')} scrollUnder />
       <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ padding: 16, gap: 12 }}
         keyboardShouldPersistTaps="handled"
       >

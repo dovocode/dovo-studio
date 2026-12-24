@@ -16,7 +16,7 @@ export default function PipelineRunsRoute() {
     pull: string
   }>()
   return (
-    <WorkbenchDetailRoute tab="pulls" bottomInset>
+    <WorkbenchDetailRoute tab="pulls" bottomInset="scroll">
       <RuntimeRoute
         runtimeId={runtimeId}
         repositoryId={repositoryId}

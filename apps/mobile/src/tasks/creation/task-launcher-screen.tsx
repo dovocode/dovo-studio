@@ -31,6 +31,7 @@ import { Action } from '../../ui/controls/action'
 import { Field } from '../../ui/controls/field'
 import { Text } from '../../ui/content/text'
 import { ScreenHeader } from '../../ui/layout/screen-header'
+import { useChromeInsets, visibleFill } from '../../ui/layout/chrome-insets'
 import { useTheme } from '../../ui/theme'
 import { taskHref } from '../../shell/task-route'
 
@@ -38,6 +39,7 @@ export function TaskLauncherScreen() {
   const uiText = useInterfaceText()
 
   const { colors, styles, reduceMotion } = useTheme()
+  const chrome = useChromeInsets()
   const [focused, setFocused] = useApplicationState(false)
   const [modelOpen, setModelOpen] = useApplicationState(false)
   const transition = LinearTransition.duration(220).reduceMotion(
@@ -227,7 +229,12 @@ export function TaskLauncherScreen() {
     )
   return (
     <View style={styles.screen}>
-      <ScreenHeader title={uiText('Start a task')} onBack={back} gestureEnabled={!busy} />
+      <ScreenHeader
+        title={uiText('Start a task')}
+        onBack={back}
+        gestureEnabled={!busy}
+        scrollUnder
+      />
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -237,7 +244,12 @@ export function TaskLauncherScreen() {
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={[
             styles.content,
-            { flexGrow: 1, justifyContent: 'center', gap: 12, paddingBottom: 24 },
+            {
+              ...visibleFill({ top: chrome.top, bottom: 0 }),
+              justifyContent: 'center',
+              gap: 12,
+              paddingBottom: 24,
+            },
           ]}
         >
           <Text

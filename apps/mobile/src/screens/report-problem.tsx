@@ -212,8 +212,11 @@ export default function ReportProblemScreen() {
   if (local)
     return (
       <SettingsPage>
-        <ScreenHeader title={uiText('Report a problem')} />
-        <ScrollView contentContainerStyle={[styles.content, { gap: 20 }]}>
+        <ScreenHeader title={uiText('Report a problem')} scrollUnder />
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={[styles.content, { gap: 20 }]}
+        >
           <Text style={styles.muted}>
             <InterfaceText>
               {
@@ -249,8 +252,9 @@ export default function ReportProblemScreen() {
     )
   return (
     <SettingsPage>
-      <ScreenHeader title={uiText('Report a problem')} />
+      <ScreenHeader title={uiText('Report a problem')} scrollUnder />
       <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { gap: 20 }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"

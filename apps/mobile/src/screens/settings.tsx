@@ -428,6 +428,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
       <ScreenHeader
         title={category?.title ?? uiText('Settings')}
         testID="Settings heading"
+        scrollUnder
         onBack={categorySlug ? undefined : () => backToCollection('/')}
       />
       <SettingsScrollView

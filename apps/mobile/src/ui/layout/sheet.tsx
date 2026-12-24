@@ -3,6 +3,7 @@ import { contentColumn } from './content-column'
 import { ValidationFields } from '../controls/validation-fields'
 import { SafeModal } from './safe-modal'
 import { Surface } from './surface'
+import { ChromeInsetsContext, clearOfChrome } from './chrome-insets'
 import { designTokens } from '@dovo/design'
 import { NativeIcon, NativeMenuButton } from '../controls/native-icon'
 import { dismissComposerKeyboard } from '../../tasks/composer/native-composer-input'
@@ -143,7 +144,9 @@ export function Sheet({
   const content = (
     <SheetContext.Provider value>
       <SheetNavigationContext.Provider value={navigate}>
-        <ValidationFields validationAttempt={validationAttempt}>{children}</ValidationFields>
+        <ChromeInsetsContext.Provider value={clearOfChrome}>
+          <ValidationFields validationAttempt={validationAttempt}>{children}</ValidationFields>
+        </ChromeInsetsContext.Provider>
       </SheetNavigationContext.Provider>
     </SheetContext.Provider>
   )

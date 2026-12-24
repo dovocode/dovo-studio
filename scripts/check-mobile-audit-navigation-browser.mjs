@@ -16,7 +16,7 @@ export const Text=({children,style,accessibilityRole})=>{const v=css(style);retu
 export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><button role="switch" aria-label={accessibilityLabel} aria-checked={value} disabled={disabled} onClick={()=>onValueChange(!value)} style={{width:51,height:31,flexShrink:0}}>●</button>;
 export const Modal=({visible,children})=>visible?<div role="dialog">{children}</div>:null;
 export const TextInput=({accessibilityLabel,value,onChangeText,placeholder})=><input aria-label={accessibilityLabel} placeholder={placeholder} value={value??''} onChange={e=>onChangeText?.(e.target.value)}/>;
-export const Platform={get OS(){return window.os}};export const Keyboard={dismiss:()=>window.events.push('keyboard-dismiss')};
+export const useWindowDimensions=()=>({width:390,height:844,fontScale:1});export const Platform={get OS(){return window.os}};export const Keyboard={dismiss:()=>window.events.push('keyboard-dismiss')};
 `
 const theme = `export const useTheme=()=>({colors:{text:'#111',muted:'#666',border:'#ddd',accent:'#005cc5'},styles:{row:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:6}}});`
 const icons = `import {Pressable} from 'react-native';export const IconButton=({label,onPress,disabled,size=44})=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled} style={{width:size,height:size,flexShrink:0}}/>;`
@@ -29,9 +29,12 @@ const built = await bundleBrowser(
 import {useState} from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';
 import {backToCollection} from './src/shell/source-route';window.goBackToTasks=()=>backToCollection('/');
 import {ScreenHeader,ScreenBackContext,InlineScreenHeaderContext} from './src/ui/layout/screen-header';
+import {ChromeInsetsContext} from './src/ui/layout/chrome-insets';import {NavigationContext} from './src/shell/navigation';
 import {MobileFileReview} from './src/scm/review/file-review';
 const root=createRoot(document.getElementById('app'));
 window.events=[];
+window.renderFloatingHeader=({focused=true,...options})=>flushSync(()=>root.render(<NavigationContext.Provider value={{focused}}><ChromeInsetsContext.Provider value={{top:97,bottom:83}}><ScreenHeader title="Pull requests" {...options}/><output>Screen content</output></ChromeInsetsContext.Provider></NavigationContext.Provider>));
+window.renderTitle=()=>flushSync(()=>root.render(window.stackOptions.headerTitle()));
 window.renderHeader=options=>flushSync(()=>root.render(<InlineScreenHeaderContext.Provider value={!!options.inline}><ScreenBackContext.Provider value={options.context?()=>window.events.push('context'):null}><ScreenHeader title="Start a task" titleMenu={!!options.threadContext} titleMenuContext={options.threadContext} onBack={options.explicit?()=>window.events.push('explicit'):undefined} leading={options.leading?<button>Custom leading</button>:undefined} hidden={options.hidden} buttons={window.headerButtons} collapsedMenuGroups={['Project','Advanced']}/></ScreenBackContext.Provider></InlineScreenHeaderContext.Provider>));
 const files=[{path:'first.ts',viewed:false},{path:'second.ts',viewed:true},{path:'last.ts',viewed:false}];
 function Review(){const [selected,setSelected]=useState('second.ts'),[wrap,setWrap]=useState(false);return <MobileFileReview files={files} groups={[]} selected={selected} onSelect={path=>{window.events.push(path);setSelected(path)}} related={false} onRelatedChange={()=>{}} onViewed={value=>window.events.push(value)} navigationDisabled={window.navigationDisabled} wrapLines={wrap} onWrapLinesChange={setWrap} onRetry={()=>{}}/>}
@@ -187,6 +190,26 @@ try {
     0,
     'Routes without a custom action retain native back navigation',
   )
+
+  // Fixed content starts below a floating header, including while the screen is covered.
+  const contentTop = async (options) => {
+    await page.evaluate((options) => window.renderFloatingHeader(options), options)
+    return page.evaluate(() => {
+      const top = (node) => node.getBoundingClientRect().top
+      return top(document.querySelector('output')) - top(document.querySelector('#app')) - 16 // #app padding
+    })
+  }
+  const subtitle = '12 pull requests'
+  assert.equal(await contentTop({ subtitle }), 97)
+  assert.equal(await contentTop({ subtitle, focused: false }), 97)
+  assert.equal(await contentTop({ hidden: true }), 97)
+  assert.equal(await contentTop({ subtitle, scrollUnder: true }), 0)
+  assert.equal(await page.getByText(subtitle).count(), 0, 'The subtitle never covers the content')
+  await page.evaluate(() => window.renderTitle())
+  assert.deepEqual(await page.locator('#app span').allTextContents(), ['Pull requests', subtitle])
+  await contentTop({ scrollUnder: true })
+  assert.equal(await page.evaluate(() => window.stackOptions.headerTitle), 'Pull requests')
+
   for (const canGoBack of [true, false]) {
     await page.evaluate((canGoBack) => {
       window.canGoBack = canGoBack

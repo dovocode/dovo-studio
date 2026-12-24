@@ -1,6 +1,7 @@
 import { Stack } from 'expo-router'
 import { Platform } from 'react-native'
 import { useTheme } from '../theme'
+import { iosMajor, useFloatingChrome } from './floating-chrome'
 
 export function NavigationStack({
   title,
@@ -10,6 +11,7 @@ export function NavigationStack({
   headerShown?: boolean
 }) {
   const { colors, mode } = useTheme()
+  const floating = useFloatingChrome()
 
   return (
     <Stack
@@ -19,7 +21,15 @@ export function NavigationStack({
         headerBackButtonDisplayMode: 'minimal',
         headerTintColor: colors.text,
         statusBarStyle: mode === 'dark' ? 'light' : 'dark',
-        headerStyle: { backgroundColor: colors.background },
+        headerTransparent: floating,
+        headerStyle: floating ? undefined : { backgroundColor: colors.background },
+        // iOS 26 draws its own scroll edge effect. A blur on top of it would overlap.
+        headerBlurEffect:
+          floating && iosMajor < 26
+            ? mode === 'dark'
+              ? 'systemChromeMaterialDark'
+              : 'systemChromeMaterialLight'
+            : undefined,
         headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.background },
         gestureEnabled: true,

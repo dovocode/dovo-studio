@@ -405,7 +405,7 @@ export default function DeviceHostsScreen() {
   const { profile } = useRuntime()
   return (
     <SettingsPage>
-      <ScreenHeader title={uiText('Device previews')} />
+      <ScreenHeader title={uiText('Device previews')} scrollUnder />
       <SettingsScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"

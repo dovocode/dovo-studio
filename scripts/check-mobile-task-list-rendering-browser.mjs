@@ -29,10 +29,10 @@ export const ScrollView=View;
 export const StyleSheet={create:s=>s,flatten:flat,hairlineWidth:1,absoluteFill:{position:'absolute',inset:0},absoluteFillObject:{position:'absolute',inset:0}};
 export const TextInput=({value,onChangeText,placeholder,style})=><input value={value??''} placeholder={placeholder} onChange={event=>onChangeText?.(event.target.value)} style={flat(style)}/>;
 export const Pressable=({children,onPress,onLongPress,disabled,accessibilityLabel,accessibilityState,testID,style,ref})=><button ref={ref} style={window.rowLayout?{display:'flex',position:'relative',boxSizing:'border-box',background:'transparent',padding:0,border:0,textAlign:'left',...nativeStyle(typeof style==='function'?style({pressed:false}):style)}:{opacity:(typeof style==='function'?style({pressed:false}):style)?.opacity}} data-testid={testID} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} aria-pressed={accessibilityState?.selected} disabled={disabled} onClick={event=>{event.stopPropagation();onPress?.(event)}} onContextMenu={event=>{event.preventDefault();onLongPress?.()}}>{typeof children==='function'?children({pressed:false}):children}</button>;
-export const FlatList=forwardRef(function FlatList({data,renderItem,keyExtractor,ListHeaderComponent,ListEmptyComponent,ListFooterComponent,ListFooterComponentStyle,testID,contentInsetAdjustmentBehavior,automaticallyAdjustContentInsets,contentContainerStyle,onScroll,onScrollBeginDrag,onScrollEndDrag,onScrollToTop,onLayout,onContentSizeChange},ref){
+export const FlatList=forwardRef(function FlatList({data,renderItem,keyExtractor,ListHeaderComponent,ListEmptyComponent,ListFooterComponent,ListFooterComponentStyle,testID,contentInsetAdjustmentBehavior,contentContainerStyle,onScroll,onScrollBeginDrag,onScrollEndDrag,onScrollToTop,onLayout,onContentSizeChange},ref){
   window.listScrollHandlers={onScroll,onScrollBeginDrag,onScrollEndDrag,onScrollToTop,onLayout,onContentSizeChange};
   useImperativeHandle(ref,()=>({scrollToOffset:({offset})=>{window.lastRestoredListOffset=offset}}),[]);
-  return <div data-testid={testID} data-inset-adjustment={contentInsetAdjustmentBehavior} data-auto-insets={automaticallyAdjustContentInsets} style={window.rowLayout?{boxSizing:'border-box',display:'flex',flexDirection:'column',...nativeStyle(contentContainerStyle)}:undefined}>{ListHeaderComponent}{data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>)}{data.length?null:ListEmptyComponent}<div data-list-footer style={{display:'flex',flexDirection:'column',...nativeStyle(ListFooterComponentStyle)}}>{ListFooterComponent}</div></div>
+  return <div data-testid={testID} data-inset-adjustment={contentInsetAdjustmentBehavior} style={window.rowLayout?{boxSizing:'border-box',display:'flex',flexDirection:'column',...nativeStyle(contentContainerStyle)}:undefined}>{ListHeaderComponent}{data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>)}{data.length?null:ListEmptyComponent}<div data-list-footer style={{display:'flex',flexDirection:'column',...nativeStyle(ListFooterComponentStyle)}}>{ListFooterComponent}</div></div>
 });
 export const AppState={currentState:'active',addEventListener:()=>({remove:()=>{}})};
 export const Platform={OS:'ios'};
@@ -457,8 +457,11 @@ try {
   await customizedThread.getByTestId('Workspace row field status').waitFor()
   await page.evaluate(() => window.setListPreferences({ workspaceRowLayouts: {} }))
   await customizedThread.getByTestId('Thread metadata').waitFor()
-  assert.equal(await list.getAttribute('data-inset-adjustment'), 'never')
-  assert.equal(await list.getAttribute('data-auto-insets'), 'false')
+  assert.equal(
+    await list.getAttribute('data-inset-adjustment'),
+    'automatic',
+    'Threads scroll under the floating header and tab bar',
+  )
   const header = page.locator('header')
   for (const label of ['Projects', 'Quick task', 'Issues', 'Settings'])
     assert.equal(await header.getByRole('button', { name: label, exact: true }).count(), 1)

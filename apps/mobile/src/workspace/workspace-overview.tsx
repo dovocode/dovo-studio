@@ -33,6 +33,7 @@ import { useBrowserWorkspace } from '../browser/browser-workspace'
 import { useBrowserTabProfilesWithRuntime } from '../browser/use-browser-tab-profiles'
 import { visitTab } from '../browser/browser-state'
 import { ScreenHeader } from '../ui/layout/screen-header'
+import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
 import { SearchField } from '../ui/controls/field'
 import { Icon } from '../ui/controls/icon'
 import { Text } from '../ui/content/text'
@@ -101,6 +102,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const [rowLayoutOpen, setRowLayoutOpen] = useState(false)
   const [filtering, setFiltering] = useState(false)
   const listScroll = useListScroll<Row>(savedScroll, focused)
+  const chrome = useChromeInsets()
   const previousThreads = useRef<ReturnType<typeof taskListProjection>>(new Map())
   const [now, setNow] = useState(Date.now())
   const [actions, setActions] = useState<WorkspaceItem | null>(null)
@@ -354,11 +356,14 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     }
     return content
   }
+  const storageError = unified && browser.storageError
+  const notice = error || storageError
   const filtered = !!(query || view.kind !== 'all' || view.computer !== 'all')
   return (
     <View style={styles.screen}>
       <ScreenHeader
         title={unified ? uiText('Workspace') : uiText('Terminals')}
+        scrollUnder={!notice}
         titleContent={
           <View style={{ width: '100%', maxWidth: 600, minWidth: 0 }}>
             <SearchField
@@ -395,9 +400,9 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           ...more,
         ]}
       />
-      {!!(error || (unified && browser.storageError)) && (
+      {!!notice && (
         <Text accessibilityRole="alert" style={[styles.error, { paddingHorizontal: 16 }]}>
-          {error || browser.storageError}
+          {notice}
         </Text>
       )}
       {starterActive || (!allItems.length && !filtered && !waitingForThreads) ? (
@@ -409,6 +414,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
       ) : (
         <FlatList
           {...listScroll}
+          contentInsetAdjustmentBehavior="automatic"
           scrollEventThrottle={16}
           keyboardDismissMode="on-drag"
           data={rows}
@@ -423,7 +429,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
             ...contentColumn.collection,
             paddingHorizontal: 8,
             paddingBottom: 24,
-            flexGrow: 1,
+            ...visibleFill({ top: notice ? 0 : chrome.top, bottom: chrome.bottom }),
           }}
           keyboardShouldPersistTaps="handled"
           refreshing={refreshing}

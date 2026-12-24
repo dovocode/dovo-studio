@@ -40,6 +40,7 @@ export function NativeAgentThread({
     <View style={{ flex: 1 }} accessibilityLabel={uiText('Native agent thread')}>
       <ScreenHeader
         title={agent.name}
+        scrollUnder
         leading={<Action secondary label={uiText('Back to agents')} onPress={onClose} />}
         buttons={[
           {
@@ -51,6 +52,7 @@ export function NativeAgentThread({
         ]}
       />
       <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ padding: 16, gap: 12 }}
         accessibilityLabel={uiText('Native agent thread')}
       >

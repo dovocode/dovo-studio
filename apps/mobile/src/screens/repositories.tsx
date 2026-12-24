@@ -86,6 +86,7 @@ export default function RepositoriesScreen() {
     <View style={styles.screen}>
       <ScreenHeader
         title={uiText('Projects')}
+        scrollUnder
         onBack={() => backToCollection('/')}
         buttons={[
           {
@@ -97,6 +98,7 @@ export default function RepositoriesScreen() {
         ]}
       />
       <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, contentColumn.collection]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"

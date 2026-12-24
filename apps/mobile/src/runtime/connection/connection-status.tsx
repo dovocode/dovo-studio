@@ -18,6 +18,7 @@ import { Sheet } from '../../ui/layout/sheet'
 import { useAction } from '../../ui/controls/use-action'
 import { formatDateTime } from '../../ui/content/format-date'
 import { useTheme } from '../../ui/theme'
+import { useChromeInsets } from '../../ui/layout/chrome-insets'
 
 /** Floating connection indicator: one quiet pill instead of a full-width banner. Tap to
  * reconnect; if the computer is still unreachable, the next tap explains why. */
@@ -487,13 +488,14 @@ function ConnectionDetailsSheet({
 
 /** Pins floating pills just above whatever follows in the layout (composer or tab bar). */
 export function FloatingPills({ children }: { children: ReactNode }) {
+  const { bottom } = useChromeInsets()
   return (
     <View style={{ height: 0, zIndex: 10 }}>
       <View
         pointerEvents="box-none"
         style={{
           position: 'absolute',
-          bottom: 10,
+          bottom: bottom + 10,
           left: 0,
           right: 0,
           alignItems: 'center',

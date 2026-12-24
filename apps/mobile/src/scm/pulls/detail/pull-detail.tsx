@@ -453,6 +453,7 @@ export function PullDetail({
           <ScrollView
             ref={body}
             testID="PR detail content"
+            contentInsetAdjustmentBehavior="automatic"
             scrollEventThrottle={16}
             onScroll={({ nativeEvent }) => {
               if (scrollTab.current === tab) tabOffsets.current[tab] = nativeEvent.contentOffset.y

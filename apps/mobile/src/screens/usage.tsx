@@ -182,8 +182,9 @@ export default function UsageScreen() {
   )
   return (
     <SettingsPage>
-      <ScreenHeader title={uiText('Usage & limits')} />
+      <ScreenHeader title={uiText('Usage & limits')} scrollUnder />
       <FlatList
+        contentInsetAdjustmentBehavior="automatic"
         data={view === 'limits' ? [] : summary[breakdown]}
         keyExtractor={(row) => row.key}
         renderItem={({ item, index }) => (

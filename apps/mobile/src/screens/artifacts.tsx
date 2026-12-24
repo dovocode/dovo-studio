@@ -186,6 +186,7 @@ export default function ArtifactsScreen() {
     <View style={styles.screen}>
       <ScreenHeader
         title={uiText('Artifacts')}
+        scrollUnder
         onBack={() => backToCollection('/')}
         buttons={[
           {
@@ -207,17 +208,16 @@ export default function ArtifactsScreen() {
           },
         ]}
       />
-      <View style={[contentColumn.collection, { paddingHorizontal: 16, paddingTop: 12, gap: 12 }]}>
-        <SearchField
-          label={uiText('Search artifacts')}
-          placeholder={uiText('Search artifacts, threads or computers')}
-          value={query}
-          onChangeText={setQuery}
-        />
-      </View>
       <FlatList
+        contentInsetAdjustmentBehavior="automatic"
         ListHeaderComponent={
           <View style={{ gap: 12 }}>
+            <SearchField
+              label={uiText('Search artifacts')}
+              placeholder={uiText('Search artifacts, threads or computers')}
+              value={query}
+              onChangeText={setQuery}
+            />
             {filtersOpen && (
               <>
                 <ScrollView
@@ -360,7 +360,7 @@ export default function ArtifactsScreen() {
         }
         refreshing={loading}
         onRefresh={() => setReload((value) => value + 1)}
-        contentContainerStyle={[contentColumn.collection, { padding: 16, gap: 12 }]}
+        contentContainerStyle={[contentColumn.collection, { padding: 16, paddingTop: 12, gap: 12 }]}
         ListEmptyComponent={
           loading ? (
             <ActivityIndicator

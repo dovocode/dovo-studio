@@ -12,7 +12,7 @@ export default function StudioExtensionPageRoute() {
   }>()
   return (
     <SettingsDraftRoute>
-      <WorkbenchDetailRoute tab="settings" bottomInset>
+      <WorkbenchDetailRoute tab="settings" bottomInset="scroll">
         <ScreenBackContext.Provider
           value={() => {
             if (router.canGoBack()) router.back()

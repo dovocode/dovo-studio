@@ -94,6 +94,7 @@ function AutomationDetail({ automationId, runId }: { automationId: string; runId
       <ScreenHeader
         title={flow?.name ?? (runId ? uiText('Automation run') : uiText('Automation unavailable'))}
         subtitle={computerName}
+        scrollUnder={!!flow}
         leading={
           <IconButton
             label={uiText('Back to automations')}
@@ -106,6 +107,7 @@ function AutomationDetail({ automationId, runId }: { automationId: string; runId
       {flow ? (
         <ScrollView
           testID="Automation detail"
+          contentInsetAdjustmentBehavior="automatic"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             styles.content,

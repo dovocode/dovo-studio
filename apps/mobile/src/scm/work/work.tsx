@@ -55,6 +55,7 @@ import { Choice } from '../../ui/controls/choice'
 import { Action } from '../../ui/controls/action'
 import { Icon } from '../../ui/controls/icon'
 import { ScreenHeader, type HeaderAction } from '../../ui/layout/screen-header'
+import { useChromeInsets, visibleFill } from '../../ui/layout/chrome-insets'
 import { SearchField } from '../../ui/controls/field'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { JiraProjectForm } from '../connections/jira-binding'
@@ -278,6 +279,7 @@ export function WorkScreen({
     matching.flatMap(({ row }) => ('status' in row ? [row.status] : [])),
     state,
   )
+  const chrome = useChromeInsets()
   const { retainPosition, ...listScroll } = useListScroll<(typeof visible)[number]>(
     listOffset,
     focused,
@@ -318,6 +320,7 @@ export function WorkScreen({
               : uiText('PR runs')
         }
         onBack={mode === 'issues' ? () => backToCollection('/') : undefined}
+        scrollUnder
         subtitle={
           mode === 'issues'
             ? uiText('{value0} issue{value1} · {value2}', {
@@ -386,7 +389,7 @@ export function WorkScreen({
           {
             paddingTop: 0,
             gap: 0,
-            flexGrow: 1,
+            ...visibleFill(chrome),
           },
         ]}
         keyboardShouldPersistTaps="handled"

@@ -448,6 +448,14 @@ export function SideThreadActions({
   )
 }
 
+export function useSideChatNeedsAttention(taskId: string) {
+  return useSelectedRuntime(
+    runtimeProvider,
+    (runtime) =>
+      !!runtime.profile && !!sideThreadAttentionTarget(runtime.snapshot, taskId, runtime.overviews),
+  )
+}
+
 export function SideChatAttention({
   task,
   onOpenChild,

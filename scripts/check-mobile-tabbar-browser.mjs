@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { bundleBrowser, chromium } from './browser/harness.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
+const theme = `export const useTheme=()=>({colors:{surface:'#141419'},styles:{},highContrast:!!window.fixture.highContrast,reduceTransparency:!!window.fixture.reduceTransparency});`
 const workbench = root + 'apps/mobile/src/shell/workbench.tsx'
 // Use Expo Router's real route-tree builder: menu screens must remain reachable
 // outside the native tab navigator even though they have no tab trigger.
@@ -75,7 +76,7 @@ export const addEventListener=(_name,listener)=>{window.receiveLink=listener;ret
   {
     path: 'react-native',
     contents: `
-export const Platform={get OS(){return window.fixture?.platform??'ios'}};
+export const Platform={get OS(){return window.fixture?.platform??'ios'},Version:'26.0'};
 export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={style}>{children}</div>;export const Modal=({children})=><div role="dialog">{children}</div>;export const Pressable=({children,onPress,accessibilityLabel,accessibilityState})=><button aria-label={accessibilityLabel} aria-pressed={accessibilityState?.selected} onClick={onPress}>{children}</button>;
 export const KeyboardAvoidingView=({children,enabled})=><div data-keyboard-avoidance={String(enabled)}>{children}</div>;export const ActivityIndicator=()=>null;
 export const AppState={currentState:'active',addEventListener:(name,callback)=>{window.appStateListener=callback;return {remove(){delete window.appStateListener}}}};
@@ -103,7 +104,7 @@ NativeTabs.Trigger=Object.assign(()=>null,{Icon:()=>null,Label:()=>null});export
   {
     path: 'react-native-safe-area-context',
     contents:
-      'export const SafeAreaProvider=({children})=><div data-route-safe-area>{children}</div>;export const SafeAreaView=({children,edges})=><div data-safe-edges={JSON.stringify(edges)}>{children}</div>;export const useSafeAreaInsets=()=>({top:0,bottom:0,right:0,left:0});',
+      'export const SafeAreaProvider=({children})=><div data-route-safe-area>{children}</div>;export const SafeAreaView=({children,edges})=><div data-safe-edges={JSON.stringify(edges)}>{children}</div>;export const useSafeAreaInsets=()=>({top:97,bottom:83,right:0,left:0});',
   },
   {
     path: 'react-native-screens/experimental',
@@ -118,7 +119,7 @@ NativeTabs.Trigger=Object.assign(()=>null,{Icon:()=>null,Label:()=>null});export
   {
     path: '../runtime/preferences/app-preferences',
     importer: workbench,
-    contents: `export const preferencesReady={then:resolve=>window.fixture.holdPreferences?window.preferenceWaiters.push(resolve):Promise.resolve().then(resolve)};export const readMobilePreferences=()=>{window.launchReads=(window.launchReads??0)+1;return {launchTab:window.fixture.launchTab??'tasks',carMode:window.fixture.car}};export const useCarMode=()=>window.fixture.car;export const useMobilePreferences=()=>({ready:true,browserWorkspaceEnabled:!!window.fixture.browser,terminalWorkspaceEnabled:!!window.fixture.terminal,unifiedWorkspaceEnabled:true,unifiedWorkspaceActive:true});`,
+    contents: `export const preferencesReady={then:resolve=>window.fixture.holdPreferences?window.preferenceWaiters.push(resolve):Promise.resolve().then(resolve)};export const readMobilePreferences=()=>{window.launchReads=(window.launchReads??0)+1;return {launchTab:window.fixture.launchTab??'tasks',carMode:window.fixture.car}};export const useMobilePreferenceStorage=()=>({error:window.fixture.notice?'Could not save':''});export const useCarMode=()=>window.fixture.car;export const useMobilePreferences=()=>({ready:true,browserWorkspaceEnabled:!!window.fixture.browser,terminalWorkspaceEnabled:!!window.fixture.terminal,unifiedWorkspaceEnabled:true,unifiedWorkspaceActive:true});`,
   },
   {
     path: '../runtime/connection/provider',
@@ -139,7 +140,7 @@ NativeTabs.Trigger=Object.assign(()=>null,{Icon:()=>null,Label:()=>null});export
   {
     path: './extensions',
     importer: workbench,
-    contents: `import {useNavigation} from '${root}apps/mobile/src/shell/navigation.tsx';const Scene=()=>{const navigation=useNavigation();return <div><span>Collection content</span><button onClick={()=>navigation.navigate('tasks','thread','b')}>Open sidebar thread</button></div>};export const createMobileExtensions=()=>({host:{dispose(){}},view:async()=>Scene});`,
+    contents: `import {useNavigation} from '${root}apps/mobile/src/shell/navigation.tsx';import {useChromeInsets} from '${root}apps/mobile/src/ui/layout/chrome-insets.ts';const Scene=()=>{const navigation=useNavigation();return <div data-chrome={JSON.stringify(useChromeInsets())}><span>Collection content</span><button onClick={()=>navigation.navigate('tasks','thread','b')}>Open sidebar thread</button></div>};export const createMobileExtensions=()=>({host:{dispose(){}},view:async()=>Scene});`,
   },
   {
     path: '../tasks/creation/new-task',
@@ -175,8 +176,9 @@ NativeTabs.Trigger=Object.assign(()=>null,{Icon:()=>null,Label:()=>null});export
   {
     path: '../ui/theme',
     importer: root + 'apps/mobile/src/shell/',
-    contents: `export const useTheme=()=>({colors:{surface:'#141419'},styles:{}});`,
+    contents: theme,
   },
+  { path: '../theme', importer: root + 'apps/mobile/src/ui/layout/', contents: theme },
 ]
 const built = await bundleBrowser(
   {
@@ -230,9 +232,13 @@ try {
   )
   await page.getByText('Collection content', { exact: true }).waitFor()
   const navigation = page.getByRole('navigation')
-  assert.equal(await navigation.getAttribute('data-fill'), '#141419')
-  assert.equal(await navigation.getAttribute('data-blur'), 'none')
-  assert.equal(await navigation.getAttribute('data-solid-edge'), 'true')
+  const tabBar = () =>
+    navigation.evaluate(({ dataset: { fill, blur, solidEdge } }) => ({ fill, blur, solidEdge }))
+  assert.deepEqual(
+    await tabBar(),
+    { fill: undefined, blur: undefined, solidEdge: 'false' },
+    'UIKit draws the Liquid Glass tab bar',
+  )
   assert.equal(
     await page.getByLabel('Link navigation host').textContent(),
     'true',
@@ -242,20 +248,38 @@ try {
     page
       .locator('[data-native-safe-area]')
       .evaluateAll((nodes) => nodes.map((node) => JSON.parse(node.dataset.nativeSafeArea)))
-  assert.deepEqual(
-    await nativeInsets(),
-    [{ left: true, right: true, bottom: false }, { bottom: true }],
-    'Collections consume remaining top and tab-bar insets before fixed controls',
-  )
+  const chrome = () =>
+    page.locator('[data-chrome]').evaluate((node) => JSON.parse(node.dataset.chrome))
+  const routeEdges = () =>
+    page
+      .locator('[data-safe-edges]')
+      .evaluateAll((nodes) => nodes.map((node) => node.dataset.safeEdges))
+  const underBars = [{ left: true, right: true, bottom: false }, { bottom: false }]
+  assert.deepEqual(await nativeInsets(), underBars, 'Collections run under the floating bars')
+  assert.deepEqual(await routeEdges(), ['[]', '[]'])
+  assert.deepEqual(await chrome(), { top: 97, bottom: 83 })
   await page.evaluate(() => window.updateFixture({ notice: true }))
+  const notice = page.getByRole('alert')
   assert.equal(
-    await page
-      .getByRole('alert')
-      .evaluate((node) => !!node.closest(`[data-route-safe-area] [data-safe-edges='["top"]']`)),
-    true,
-    'Storage recovery notices stay below the navigation safe area too',
+    await notice.evaluate((node) => node.parentElement.style.paddingTop),
+    '97px',
+    'Storage recovery notices stay below the floating header',
   )
+  assert.deepEqual(await chrome(), { top: 0, bottom: 83 }, 'The notice already clears the header')
   await page.evaluate(() => window.updateFixture({ notice: false }))
+  // Both accessibility settings keep solid bars, with all content laid out between them.
+  for (const setting of ['highContrast', 'reduceTransparency']) {
+    await page.evaluate((setting) => window.updateFixture({ [setting]: true }), setting)
+    assert.deepEqual(await tabBar(), { fill: '#141419', blur: 'none', solidEdge: 'true' })
+    assert.deepEqual(await nativeInsets(), [
+      { left: true, right: true, bottom: false },
+      { bottom: true },
+    ])
+    assert.deepEqual(await routeEdges(), ['[]', '["top"]'])
+    assert.deepEqual(await chrome(), { top: 0, bottom: 0 })
+    await page.evaluate((setting) => window.updateFixture({ [setting]: false }), setting)
+  }
+  assert.deepEqual(await chrome(), { top: 97, bottom: 83 })
   const plus = page.getByRole('button', { name: 'New thread', exact: true })
   assert.equal(await page.locator('nav').getAttribute('data-prominent'), 'compose')
   assert.equal(await plus.getAttribute('data-role'), 'search')
@@ -314,8 +338,8 @@ try {
   await page.getByText('Collection content', { exact: true }).waitFor()
   assert.deepEqual(
     await nativeInsets(),
-    [{ left: true, right: true, bottom: false }, { bottom: true }],
-    'Menu destinations outside tabs protect the navigation and home edges too',
+    underBars,
+    'Menu destinations outside tabs run under the header and home indicator too',
   )
   await page.evaluate(() => window.updateFixture({ path: '/pulls' }))
   await plus.click()
@@ -408,6 +432,7 @@ try {
       JSON.parse(document.querySelector('[data-native-safe-area]').dataset.nativeSafeArea).top ===
       false,
   )
+  assert.deepEqual(await chrome(), { top: 0, bottom: 0 })
   assert.deepEqual(
     await nativeInsets(),
     [{ top: false, left: true, right: true, bottom: false }, { bottom: false }],
@@ -422,6 +447,15 @@ try {
   await page.evaluate(() => window.updateFixture({ path: '/' }))
   await page.getByRole('button', { name: 'Open sidebar thread', exact: true }).click()
   assert.equal(await page.evaluate(() => window.routes.at(-1).method), 'navigate')
+  await page.evaluate(() => window.updateFixture({ platform: 'ios' }))
+  await page.waitForFunction(
+    () => JSON.parse(document.querySelector('[data-chrome]')?.dataset.chrome ?? '{}').bottom,
+  )
+  assert.deepEqual(
+    await chrome(),
+    { top: 0, bottom: 83 },
+    'An iPad sidebar is already below the status bar but still runs under the tab bar',
+  )
   // Ordinary launches stay on the list. Explicit launch preferences and deep links retain routing.
   let mount = 0
   for (const scenario of [
@@ -490,18 +524,26 @@ try {
     await page.waitForFunction((reads) => window.launchReads > reads, reads)
     assert.deepEqual(await page.evaluate(() => window.routes), [])
   }
-  await page.evaluate(() => window.updateFixture({ detail: true, bottomInset: true }))
+  await page.evaluate(() => window.updateFixture({ detail: true, bottomInset: 'fixed' }))
   const draft = page.getByRole('textbox', { name: 'Retained draft' })
   await draft.fill('Unsaved draft')
   assert.equal(await draft.locator('xpath=ancestor::*[@data-route-safe-area]').count(), 1)
   assert.deepEqual(await nativeInsets(), [{ left: true, right: true, bottom: true }])
-  await page.evaluate(() => window.updateFixture({ bottomInset: false }))
+  await page.evaluate(() => window.updateFixture({ bottomInset: 'scroll', highContrast: true }))
+  assert.deepEqual(await nativeInsets(), [{ left: true, right: true, bottom: true }])
+  await page.evaluate(() => window.updateFixture({ highContrast: false }))
+  assert.deepEqual(await nativeInsets(), [{ left: true, right: true, bottom: false }])
+  await page.evaluate(() => window.updateFixture({ bottomInset: undefined }))
   assert.deepEqual(
     await nativeInsets(),
     [{ left: true, right: true, bottom: false }],
     'Composer and preview routes own their bottom inset, including when the header hides',
   )
-  assert.equal(await draft.inputValue(), 'Unsaved draft', 'Inset changes preserve the editor')
+  assert.equal(
+    await draft.inputValue(),
+    'Unsaved draft',
+    'Inset and accessibility changes preserve the editor',
+  )
   await page.evaluate(() => {
     window.keyboardListeners.keyboardWillShow({ endCoordinates: { height: 300, screenY: 500 } })
     window.setAppState('inactive')
@@ -522,7 +564,7 @@ try {
   )
   assert.deepEqual(errors, [])
   console.log(
-    'Mobile New thread: trailing native action, preserved tab, offline guard, keyboard hiding, no More tab and Android floating action pass. Native controls use browser adapters.',
+    'Mobile New thread: trailing native action, preserved tab, offline guard, keyboard hiding, no More tab and Android floating action, Liquid Glass insets and solid accessibility bars pass. Native controls use browser adapters.',
   )
 } finally {
   await browser.close()

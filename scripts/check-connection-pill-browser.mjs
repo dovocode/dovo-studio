@@ -3,7 +3,7 @@ import { build } from 'esbuild'
 import { chromium } from './browser/harness.mjs'
 const root = new URL('../', import.meta.url).pathname.replace(/\/$/, '')
 const mocks = {
-  'react-native': `export const View=({children})=><div>{children}</div>;export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;export const ActivityIndicator=()=>null;export const Alert={alert(_title,_message,choices){window.alertButtons=choices;window.alertTitle=_title;window.confirmChoice=name=>choices.find(choice=>choice.text===name)?.onPress?.()}};`,
+  'react-native': `export const View=({children,style})=><div data-bottom={style?.bottom}>{children}</div>;export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;export const ActivityIndicator=()=>null;export const Alert={alert(_title,_message,choices){window.alertButtons=choices;window.alertTitle=_title;window.confirmChoice=name=>choices.find(choice=>choice.text===name)?.onPress?.()}};`,
   'expo-router': 'export const router={navigate(){}};',
   '@dovo/protocol': `export * from '${root}/packages/protocol/src/index.ts';export const connectionProgress=e=>[{label:e.connected?'Ready':'Connect',state:e.connected?'done':'failed'}];export const runtimeSyncStatus=c=>c.status;export const runtimeReachability=e=>e.connected?'online':'offline';export const retryRuntimeSync=()=>{};export const runtimeComputerName=e=>e.profile.id;export const attachmentUploadSchema={};export const decodeResult=(_schema,input)=>({success:!!input?.name,data:input});`,
   '../state/application-state': "export {useState as useApplicationState} from 'react';",
@@ -28,7 +28,7 @@ const mocks = {
 }
 const bundle = await build({
   stdin: {
-    contents: `import {createRoot} from 'react-dom/client';import {ConnectionPill} from '${root}/apps/mobile/src/runtime/connection/connection-status.tsx';createRoot(document.getElementById('app')).render(<ConnectionPill/>);`,
+    contents: `import {createRoot} from 'react-dom/client';import {ConnectionPill,FloatingPills} from '${root}/apps/mobile/src/runtime/connection/connection-status.tsx';import {ChromeInsetsContext} from '${root}/apps/mobile/src/ui/layout/chrome-insets.ts';createRoot(document.getElementById('app')).render(<><ConnectionPill/><FloatingPills><i>Solid</i></FloatingPills><ChromeInsetsContext.Provider value={{top:97,bottom:83}}><FloatingPills><i>Floating</i></FloatingPills></ChromeInsetsContext.Provider></>);`,
     resolveDir: root + '/packages/studio-ui',
     loader: 'tsx',
   },
@@ -66,6 +66,15 @@ try {
   await page.setContent('<div id="app"></div>')
   await page.addScriptTag({ content: bundle.outputFiles[0].text })
   await page.waitForFunction(() => window.renderedConnection === 'live:host:true:0')
+  for (const [name, bottom] of [
+    ['Solid', '10'],
+    ['Floating', '93'],
+  ])
+    assert.equal(
+      await page.locator('[data-bottom]', { hasText: name }).getAttribute('data-bottom'),
+      bottom,
+      `${name} tab bar keeps the pill 10 points above it`,
+    )
   const update = async (value) => {
     await page.evaluate((value) => window.connectionState(value), value)
     await page.waitForFunction(

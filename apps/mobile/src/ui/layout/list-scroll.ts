@@ -4,6 +4,7 @@ export function createListScroll(saved: { current: number }, scrollTo: (offset: 
   // The first real drag takes ownership of the position again.
   let target: number | null = saved.current > 0 ? saved.current : null
   let viewport = 0,
+    covered = 0,
     content = 0,
     actual = 0,
     focused = true
@@ -16,7 +17,7 @@ export function createListScroll(saved: { current: number }, scrollTo: (offset: 
   }
   const restore = () => {
     if (!focused || target === null || !viewport || !content) return
-    const offset = Math.min(target, Math.max(0, content - viewport))
+    const offset = Math.min(target, Math.max(0, content - (viewport - covered)))
     if (Math.abs(actual - offset) <= 1) return
     scrollTo(offset)
   }
@@ -32,6 +33,11 @@ export function createListScroll(saved: { current: number }, scrollTo: (offset: 
     },
     viewport(height: number) {
       viewport = height
+      restore()
+    },
+    /** A floating bar covers the end of the viewport, so the list can scroll that much further. */
+    coveredBottom(height: number) {
+      covered = height
       restore()
     },
     content(height: number) {

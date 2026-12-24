@@ -13,6 +13,7 @@ import {
 import { ScrollView, View } from 'react-native'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
+import { useChromeInsets } from '../ui/layout/chrome-insets'
 
 export const SettingsSearchContext = createContext('')
 const ScrollContext = createContext<
@@ -25,6 +26,10 @@ export function SettingsScrollView({
   ...props
 }: ComponentProps<typeof ScrollView> & { searchHeaderHeight?: number }) {
   const { styles } = useTheme()
+  const chrome = useChromeInsets()
+  // A pinned header needs solid ground, so its page starts below the floating bar.
+  const coveredTop = props.stickyHeaderIndices ? 0 : chrome.top
+  const height = useRef({ content: 0, viewport: 0 })
   const [missing, setMissing] = useState(false)
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null)
   const target = useContext(SettingsSearchContext)
@@ -33,6 +38,7 @@ export function SettingsScrollView({
     target: string
     node: ComponentRef<typeof View>
     header: number
+    coveredTop: number
   } | null>(null)
   const reveal = useCallback(
     (label: string, node: ComponentRef<typeof View> | null) => {
@@ -47,17 +53,26 @@ export function SettingsScrollView({
       if (
         revealed.current?.target === target &&
         revealed.current.node === node &&
-        revealed.current.header === searchHeaderHeight
+        revealed.current.header === searchHeaderHeight &&
+        revealed.current.coveredTop === coveredTop
       )
         return
       const content = scroll.current.getInnerViewNode()
       if (content === undefined) return
       node.measureLayout(content, (_x, y) => {
-        scroll.current?.scrollTo({ y: Math.max(0, y - searchHeaderHeight - 16), animated: false })
-        revealed.current = { target, node, header: searchHeaderHeight }
+        const position = y - searchHeaderHeight - coveredTop - 16
+        const { content, viewport } = height.current
+        scroll.current?.scrollTo({
+          // Under a floating bar the list rests above zero, where UIKit's own clamp cannot reach.
+          y: coveredTop
+            ? Math.max(-coveredTop, Math.min(position, content - viewport))
+            : Math.max(0, position),
+          animated: false,
+        })
+        revealed.current = { target, node, header: searchHeaderHeight, coveredTop }
       })
     },
-    [target, searchHeaderHeight],
+    [target, searchHeaderHeight, coveredTop],
   )
   useEffect(() => {
     revealed.current = null
@@ -71,13 +86,20 @@ export function SettingsScrollView({
   return (
     <ScrollContext.Provider value={reveal}>
       <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        scrollToOverflowEnabled={coveredTop > 0}
         {...props}
         ref={scroll}
-        onContentSizeChange={(width, height) => {
+        onLayout={(event) => {
+          height.current.viewport = event.nativeEvent.layout.height
+          props.onLayout?.(event)
+        }}
+        onContentSizeChange={(width, contentHeight) => {
+          height.current.content = contentHeight
           const node = nodes.current.get(target)
           if (node) reveal(target, node)
           else setMissing(!!target)
-          props.onContentSizeChange?.(width, height)
+          props.onContentSizeChange?.(width, contentHeight)
         }}
       >
         {props.children}

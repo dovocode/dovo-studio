@@ -11,7 +11,7 @@ const routerStub = {
 const native = `
 import {useImperativeHandle} from 'react';
 export const Keyboard={dismiss(){}};export const Alert={alert(){}};export const Platform={OS:'web'};export const StyleSheet={flatten:style=>style};export const useWindowDimensions=()=>({fontScale:1,width:390,height:844});
-export const FlatList=({data,renderItem,keyExtractor,ListEmptyComponent})=><main>{data.length?data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>):ListEmptyComponent}</main>;
+export const FlatList=({data,renderItem,keyExtractor,ListHeaderComponent,ListEmptyComponent})=><main>{ListHeaderComponent}{data.length?data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>):ListEmptyComponent}</main>;
 export const View=({children,testID})=><div data-testid={testID}>{children}</div>;
 export const ScrollView=View;
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
@@ -660,7 +660,7 @@ export const Text=({children,style,accessibilityRole})=>{const v=css(style);retu
 export const TextInput=({ref,style,multiline,accessibilityLabel,accessibilityHint,value,onChangeText,editable,testID})=>{const input=useRef();useImperativeHandle(ref,()=>({focus:()=>input.current?.focus()}));const v=css(style);const Component=multiline?'textarea':'input';return <Component ref={input} data-testid={testID} aria-label={accessibilityLabel} aria-description={accessibilityHint} value={value} disabled={editable===false} onChange={event=>onChangeText?.(event.target.value)} style={{boxSizing:'border-box',borderStyle:'solid',outline:0,resize:'none',fontFamily:'system-ui',...v,fontSize:(v.fontSize??14)*scale()}}/>};
 export const Pressable=({children,style,onPress,testID,accessibilityLabel,accessibilityRole,accessibilityState,disabled})=><button data-testid={testID} aria-label={accessibilityLabel} role={accessibilityRole} aria-checked={accessibilityRole==='radio'?!!accessibilityState?.checked:undefined} aria-expanded={accessibilityState?.expanded} disabled={disabled} onClick={onPress} style={{...base,border:0,margin:0,padding:0,background:'transparent',font:'inherit',color:'inherit',textAlign:'left',...css(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;
 export const Image=()=>null;
-export const FlatList=({data,renderItem,keyExtractor,ListEmptyComponent})=><main>{data.length?data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>):ListEmptyComponent}</main>;
+export const FlatList=({data,renderItem,keyExtractor,ListHeaderComponent,ListEmptyComponent})=><main>{ListHeaderComponent}{data.length?data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>):ListEmptyComponent}</main>;
 `
 const preferences =
   "export const carZoom=1.4;export const useCarMode=()=>false;export const useMobilePreferences=()=>({threadDensity:'comfortable'});export const readMobilePreferences=()=>({interfaceLanguage:'en-US'});"

@@ -43,7 +43,7 @@ function ComputerSettingsPage({
     (overviews.length === 1 ? overviews[0] : undefined)
   return (
     <SettingsPage>
-      <ScreenHeader title={title} />
+      <ScreenHeader title={title} scrollUnder />
       <SettingsScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"

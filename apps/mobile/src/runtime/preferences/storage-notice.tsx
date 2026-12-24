@@ -6,7 +6,7 @@ import { useAction } from '../../ui/controls/use-action'
 import { useTheme } from '../../ui/theme'
 import { retryMobilePreferences, useMobilePreferenceStorage } from './app-preferences'
 
-export function PreferenceStorageNotice({ topInset = 0 }: { topInset?: number }) {
+export function PreferenceStorageNotice() {
   const uiText = useInterfaceText()
 
   const status = useMobilePreferenceStorage()
@@ -14,7 +14,7 @@ export function PreferenceStorageNotice({ topInset = 0 }: { topInset?: number })
   const { busy, act } = useAction()
   if (!status.error) return null
   return (
-    <View style={{ padding: 16, paddingTop: 16 + topInset, gap: 8 }}>
+    <View style={{ padding: 16, gap: 8 }}>
       <Text accessibilityRole="alert" style={styles.error}>
         {status.error}
       </Text>

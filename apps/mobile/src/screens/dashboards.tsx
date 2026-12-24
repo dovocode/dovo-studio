@@ -77,7 +77,11 @@ export default function DashboardsScreen() {
   const { styles } = useTheme()
   return (
     <View style={styles.screen}>
-      <ScreenHeader title={uiText('Dashboards')} onBack={() => navigate('tasks')} />
+      <ScreenHeader
+        title={uiText('Dashboards')}
+        scrollUnder={!!selected}
+        onBack={() => navigate('tasks')}
+      />
       {selected ? (
         <RuntimeScope key={selected.profile.id} runtimeId={selected.profile.id}>
           <Board
@@ -221,6 +225,7 @@ function Board({
 
   return (
     <ScrollView
+      contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       contentContainerStyle={{ padding: 16, gap: 12 }}
     >

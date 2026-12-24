@@ -130,7 +130,7 @@ function LocalSettingsPage({ title, children }: { title: string; children: React
   const { styles } = useTheme()
   return (
     <SettingsPage>
-      <ScreenHeader title={title} />
+      <ScreenHeader title={title} scrollUnder />
       <SettingsScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.content, { paddingTop: 4, gap: 20 }]}

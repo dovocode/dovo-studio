@@ -43,6 +43,7 @@ import { Sheet } from '../ui/layout/sheet'
 import { contentColumn } from '../ui/layout/content-column'
 import { Surface } from '../ui/layout/surface'
 import { ScreenHeader } from '../ui/layout/screen-header'
+import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
 import { Choice } from '../ui/controls/choice'
 import { Action } from '../ui/controls/action'
 import { IconButton } from '../ui/controls/icon-button'
@@ -81,6 +82,7 @@ export function WorkspaceStarter({
   const preferences = useMobilePreferences()
   const { focused } = useNavigation()
   const { styles, colors } = useTheme()
+  const chrome = useChromeInsets()
   const [mode, setMode] = useState<Mode>(initialMode)
   const [text, setText] = useState('')
   const [runtimeId, setRuntimeId] = useState(
@@ -581,16 +583,18 @@ export function WorkspaceStarter({
       {!embedded && (
         <ScreenHeader
           title={initialMode === 'terminal' ? uiText('New terminal') : uiText('Start something')}
+          scrollUnder
           onBack={() => router.back()}
         />
       )}
       <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           ...contentColumn.form,
           padding: 20,
           gap: 20,
-          flexGrow: 1,
+          ...visibleFill({ top: chrome.top, bottom: 0 }),
           justifyContent: 'center',
         }}
       >
@@ -695,7 +699,9 @@ export function WorkspaceStarter({
           )}
         </View>
       </ScrollView>
-      <View style={{ ...contentColumn.form, padding: 12, gap: 10 }}>
+      <View
+        style={{ ...contentColumn.form, padding: 12, paddingBottom: 12 + chrome.bottom, gap: 10 }}
+      >
         <Surface
           testID="Workspace input surface"
           style={{

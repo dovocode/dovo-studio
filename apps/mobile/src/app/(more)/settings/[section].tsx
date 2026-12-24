@@ -85,7 +85,7 @@ export default function SettingsSection() {
   const { section, setting } = useLocalSearchParams<{ section: string; setting?: string }>()
   const Screen = Object.hasOwn(screens, section) ? screens[section] : undefined
   return (
-    <WorkbenchDetailRoute tab="settings" bottomInset>
+    <WorkbenchDetailRoute tab="settings" bottomInset="scroll">
       {Screen ? (
         <ScreenBackContext.Provider
           value={() => {

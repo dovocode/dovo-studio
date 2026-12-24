@@ -73,6 +73,7 @@ import {
 import { ThreadMarkdown } from './components/thread-markdown'
 import { MessageAttachments } from './components/message-attachments'
 import { useTheme } from '../../ui/theme'
+import { useChromeInsets, visibleFill } from '../../ui/layout/chrome-insets'
 import { Icon } from '../../ui/controls/icon'
 import { IconButton } from '../../ui/controls/icon-button'
 import { ToolActivityRow, ReasoningActivity } from './components/tool-activity-row'
@@ -1252,6 +1253,11 @@ export function Conversation({
     },
     [clearMomentumFallback, syncFollowing, syncScrolling, viewport],
   )
+  const chrome = useChromeInsets()
+  const revealing = revealStatus.key === positionKey && !!revealStatus.message
+  const pinnedBar = revealing || bookmarks.length > 0
+  // Pinned bars start below a floating header, which leaves the list clear of it.
+  const topInset = pinnedBar ? 0 : chrome.top
   const contentContainerStyle = useMemo(
     () => [
       styles.content,
@@ -1260,10 +1266,11 @@ export function Conversation({
         // Status pills and the floating Liquid Glass composer sit over the list.
         paddingTop: bottomInset > 0 ? bottomInset + 14 : 44,
         paddingHorizontal: 20,
-        paddingBottom: 12,
+        // Inverted: the bottom padding is what the reader sees above the oldest message.
+        paddingBottom: topInset + 12,
       },
     ],
-    [styles.content, emptyDraft, bottomInset],
+    [styles.content, emptyDraft, bottomInset, topInset],
   )
   const listEmpty = useMemo(
     () =>
@@ -1358,7 +1365,8 @@ export function Conversation({
         flex: 1,
       }}
     >
-      {revealStatus.key === positionKey && !!revealStatus.message && (
+      {pinnedBar && <View style={{ height: chrome.top }} />}
+      {revealing && (
         <Text
           accessibilityRole={revealStatus.failed ? 'alert' : 'status'}
           style={revealStatus.failed ? styles.error : styles.muted}
@@ -1437,7 +1445,7 @@ export function Conversation({
               contentInsetAdjustmentBehavior="automatic"
               style={{ flex: 1 }}
               contentContainerStyle={{
-                flexGrow: 1,
+                ...visibleFill({ top: topInset, bottom: chrome.bottom }),
                 justifyContent: 'center',
                 paddingTop: 12,
                 paddingHorizontal: 16,
@@ -1489,6 +1497,11 @@ export function Conversation({
               keyboardDismissMode="interactive"
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={contentContainerStyle}
+              // UIKit would inset the wrong ends of a flipped list, so both are set by hand.
+              contentInsetAdjustmentBehavior="never"
+              automaticallyAdjustContentInsets={false}
+              automaticallyAdjustsScrollIndicatorInsets={false}
+              scrollIndicatorInsets={{ top: bottomInset, bottom: topInset }}
               ListEmptyComponent={listEmpty}
               ListFooterComponent={listFooter}
               ListHeaderComponent={listHeader}

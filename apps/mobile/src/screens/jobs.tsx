@@ -17,6 +17,7 @@ import { CreationTarget } from '../runtime/connection/creation-target'
 import { SettingsSearchField as SearchField } from './settings-controls'
 import { AutomationEditor } from '../jobs/automation-editor'
 import { ScreenHeader } from '../ui/layout/screen-header'
+import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
 import { Action } from '../ui/controls/action'
 import { EmptyState } from '../ui/content/empty-state'
 import { useListScroll } from '../ui/layout/use-list-scroll'
@@ -78,6 +79,7 @@ export default function JobsScreen() {
   const unavailable = overviews.length > 0 && !available && !flows.length
   const filtering = !!query.trim() || attentionOnly
   const scrollOffset = useRef(0)
+  const chrome = useChromeInsets()
   const { retainPosition, ...listScroll } = useListScroll<(typeof flows)[number]>(
     scrollOffset,
     focused,
@@ -87,6 +89,7 @@ export default function JobsScreen() {
       <ScreenHeader
         title={uiText('Automations')}
         testID="Automations heading"
+        scrollUnder
         buttons={[
           {
             label: uiText('New automation'),
@@ -99,6 +102,7 @@ export default function JobsScreen() {
       <FlatList
         {...listScroll}
         testID="Automation list"
+        contentInsetAdjustmentBehavior="automatic"
         data={visible}
         keyExtractor={(item) => item.key}
         refreshing={refreshing}
@@ -109,7 +113,7 @@ export default function JobsScreen() {
           {
             paddingTop: 0,
             gap: 0,
-            flexGrow: 1,
+            ...visibleFill(chrome),
           },
         ]}
         keyboardShouldPersistTaps="handled"

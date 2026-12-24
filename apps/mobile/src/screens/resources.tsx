@@ -399,7 +399,7 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      <ScreenHeader title={uiText('MCP, skills & hooks')} />
+      <ScreenHeader title={uiText('MCP, skills & hooks')} scrollUnder />
       <Text style={styles.muted}>
         <InterfaceText>
           {

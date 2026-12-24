@@ -21,7 +21,12 @@ const stubs = imports
   .filter(
     ([, , path]) =>
       path.startsWith('.') &&
-      !['./message-reveal', './state/scroll', '../../notifications/viewport'].includes(path),
+      ![
+        './message-reveal',
+        './state/scroll',
+        '../../notifications/viewport',
+        '../../ui/layout/chrome-insets',
+      ].includes(path),
   )
   .map(([, names, path]) => ({
     path,
@@ -48,9 +53,9 @@ stubs.push({
   path: 'react-native',
   contents: `
 import {useImperativeHandle,useRef,useLayoutEffect} from 'react';export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};
-export function View({children,ref,onLayout}){useImperativeHandle(ref,()=>({measureInWindow:callback=>callback(0,0,390,700)}),[]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{children}</div>}
+export function View({children,ref,onLayout,style}){useImperativeHandle(ref,()=>({measureInWindow:callback=>callback(0,0,390,700)}),[]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div data-height={style?.height}>{children}</div>}
 export const ScrollView=View;export const Pressable=({children,onPress})=><button onClick={onPress}>{children}</button>;export const ActivityIndicator=()=>null;
-export function FlatList({data,renderItem,ref,ListFooterComponent,ListHeaderComponent,onLayout,onScroll,onScrollBeginDrag,onMomentumScrollBegin,onScrollEndDrag,onMomentumScrollEnd,onViewableItemsChanged,maintainVisibleContentPosition}){window.listAnchor=maintainVisibleContentPosition;window.scrollUp=(y=500)=>{onViewableItemsChanged?.({viewableItems:data.map(item=>({item,isViewable:true}))});onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:0}}})};window.flickUp=(y=220,target=900)=>{onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:2.4},targetContentOffset:{y:target}}});onMomentumScrollBegin?.()};window.settleFlick=(y=900)=>{onMomentumScrollEnd?.({nativeEvent:{contentOffset:{y}}})};window.nativeDrift=y=>onScroll?.({nativeEvent:{contentOffset:{y}}});useImperativeHandle(ref,()=>({scrollToIndex:({index})=>window.scrolled.push(data[index]),scrollToOffset:({offset})=>window.offsets.push(offset)}),[data]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{ListHeaderComponent}{data.map(item=><div key={item}>{renderItem({item})}</div>)}{ListFooterComponent}</div>}
+export function FlatList({data,renderItem,ref,ListFooterComponent,ListHeaderComponent,onLayout,onScroll,onScrollBeginDrag,onMomentumScrollBegin,onScrollEndDrag,onMomentumScrollEnd,onViewableItemsChanged,maintainVisibleContentPosition,contentContainerStyle,contentInsetAdjustmentBehavior,automaticallyAdjustsScrollIndicatorInsets,scrollIndicatorInsets}){window.listInsets={content:Object.assign({},...contentContainerStyle.filter(Boolean)).paddingBottom,adjustment:contentInsetAdjustmentBehavior,automaticIndicators:automaticallyAdjustsScrollIndicatorInsets,indicators:scrollIndicatorInsets};window.listAnchor=maintainVisibleContentPosition;window.scrollUp=(y=500)=>{onViewableItemsChanged?.({viewableItems:data.map(item=>({item,isViewable:true}))});onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:0}}})};window.flickUp=(y=220,target=900)=>{onScrollBeginDrag?.();onScroll?.({nativeEvent:{contentOffset:{y}}});onScrollEndDrag?.({nativeEvent:{contentOffset:{y},velocity:{y:2.4},targetContentOffset:{y:target}}});onMomentumScrollBegin?.()};window.settleFlick=(y=900)=>{onMomentumScrollEnd?.({nativeEvent:{contentOffset:{y}}})};window.nativeDrift=y=>onScroll?.({nativeEvent:{contentOffset:{y}}});useImperativeHandle(ref,()=>({scrollToIndex:({index})=>window.scrolled.push(data[index]),scrollToOffset:({offset})=>window.offsets.push(offset)}),[data]);useLayoutEffect(()=>{onLayout?.({nativeEvent:{layout:{height:700}}})},[]);return <div>{ListHeaderComponent}{data.map(item=><div key={item}>{renderItem({item})}</div>)}{ListFooterComponent}</div>}
 `,
 })
 const built = await bundleBrowser(
@@ -59,11 +64,11 @@ const built = await bundleBrowser(
       resolveDir: root,
       loader: 'tsx',
       contents: `
-import {createRoot} from 'react-dom/client';import {useState} from 'react';import {Conversation} from './apps/mobile/src/tasks/conversation/view';import {useConversationHistory} from './apps/mobile/src/tasks/conversation/state/use-conversation-history';import {requestMessageReveal} from './apps/mobile/src/tasks/conversation/message-reveal';
+import {createRoot} from 'react-dom/client';import {useState} from 'react';import {Conversation} from './apps/mobile/src/tasks/conversation/view';import {useConversationHistory} from './apps/mobile/src/tasks/conversation/state/use-conversation-history';import {requestMessageReveal} from './apps/mobile/src/tasks/conversation/message-reveal';import {ChromeInsetsContext} from './apps/mobile/src/ui/layout/chrome-insets';
 window.scrolled=[];window.offsets=[];window.pages=[];
 const connections={a:{address:'http://a.lan',token:'first'},b:{address:'http://b.lan',token:'second'}};
 const live={id:'child',status:'review',messages:[{id:'m6',role:'assistant',text:'new'}],turns:[],historyBefore:'m6',historyRevision:1};
-function App(){const[owner,setOwner]=useState('a'),[connected,setConnected]=useState(true),[failure,setFailure]=useState(false),[open,setOpen]=useState(true);window.setOwner=setOwner;window.setConnected=setConnected;window.setFailure=setFailure;window.setOpen=setOpen;window.seek=(id,host=owner)=>requestMessageReveal(connections[host],'child',id);window.runtime={profile:{connection:connections[owner]},connection:connections[owner],connected,activeId:owner,snapshot:{workspace:{repositories:[]}},readCache:null,read:async(_,{before})=>{window.pages.push(owner+':'+before);if(failure)throw new Error('Page unavailable');const end=Number(before.slice(1));const start=Math.max(0,end-2);return {messages:Array.from({length:end-start},(_,i)=>({id:'m'+(start+i),role:'assistant',text:'old'})),turns:[],before:start?'m'+start:undefined,historyRevision:1}}};const history=useConversationHistory(live,true);window.conversation={history,task:history.task,legacyEvents:[],visible:true,followRequest:0,recentReady:true,onRecentLayout:()=>{}};return open?<Conversation/>:null}createRoot(document.getElementById('app')).render(<App/>);`,
+function App(){const[owner,setOwner]=useState('a'),[connected,setConnected]=useState(true),[failure,setFailure]=useState(false),[open,setOpen]=useState(true),[chrome,setChrome]=useState({top:0,bottom:0}),[bookmarks,setBookmarks]=useState();window.setChrome=setChrome;window.setBookmarks=setBookmarks;window.setOwner=setOwner;window.setConnected=setConnected;window.setFailure=setFailure;window.setOpen=setOpen;window.seek=(id,host=owner)=>requestMessageReveal(connections[host],'child',id);window.runtime={profile:{connection:connections[owner]},connection:connections[owner],connected,activeId:owner,snapshot:{workspace:{repositories:[]}},readCache:null,read:async(_,{before})=>{window.pages.push(owner+':'+before);if(failure)throw new Error('Page unavailable');const end=Number(before.slice(1));const start=Math.max(0,end-2);return {messages:Array.from({length:end-start},(_,i)=>({id:'m'+(start+i),role:'assistant',text:'old'})),turns:[],before:start?'m'+start:undefined,historyRevision:1}}};const history=useConversationHistory(live,true);window.conversation={history:bookmarks?{...history,bookmarks}:history,task:history.task,legacyEvents:[],visible:true,followRequest:0,recentReady:true,onRecentLayout:()=>{}};return open?<ChromeInsetsContext.Provider value={chrome}><Conversation bottomInset={132}/></ChromeInsetsContext.Provider>:null}createRoot(document.getElementById('app')).render(<App/>);`,
     },
     bundle: true,
     write: false,
@@ -86,6 +91,29 @@ try {
   await page.setContent('<div id="app"></div>')
   await page.addScriptTag({ content: built.outputFiles[0].text })
   await page.waitForFunction(() => window.seek)
+  // An inverted list flips its insets: the floating header covers its content bottom, the composer its top.
+  const listInsets = () => page.evaluate(() => window.listInsets)
+  assert.deepEqual(await listInsets(), {
+    content: 12,
+    adjustment: 'never',
+    automaticIndicators: false,
+    indicators: { top: 132, bottom: 0 },
+  })
+  await page.evaluate(() => window.setChrome({ top: 97, bottom: 34 }))
+  await page.waitForFunction(() => window.listInsets.content === 109)
+  assert.deepEqual((await listInsets()).indicators, { top: 132, bottom: 97 })
+  await page.evaluate(() => window.setBookmarks(['m6']))
+  await page.waitForFunction(() => window.listInsets.content === 12)
+  assert.equal(
+    await page.locator('[data-height="97"]').count(),
+    1,
+    'Pinned bookmarks start below the floating header, which leaves the list clear of it',
+  )
+  await page.evaluate(() => {
+    window.setBookmarks(undefined)
+    window.setChrome({ top: 0, bottom: 0 })
+  })
+  await page.waitForFunction(() => window.listInsets.content === 12)
   // Following starts at the bottom without MVCP anchoring on index 0 so new messages/header growth never push up.
   assert.equal(await page.evaluate(() => window.listAnchor), undefined)
   // Keep MVCP off during an active flick/momentum coast so Fabric never stops iOS deceleration,

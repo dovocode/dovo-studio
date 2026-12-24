@@ -59,6 +59,7 @@ export default function BotsScreen() {
     <View style={styles.screen}>
       <ScreenHeader
         title={uiText('Bots')}
+        scrollUnder
         buttons={[
           {
             label: uiText('Activity Inbox'),
@@ -74,27 +75,31 @@ export default function BotsScreen() {
           ...more,
         ]}
       />
-      <View style={{ paddingHorizontal: 16, gap: 8 }}>
-        <SearchField label={uiText('Search Bots')} value={query} onChangeText={setQuery} />
-        {!supported && (
-          <Text style={styles.muted}>
-            <InterfaceText>
-              {
-                'Connect a computer with a runtime that supports Bots. Update older runtimes to create lasting assistants.'
-              }
-            </InterfaceText>
-          </Text>
-        )}
-        {!!error && (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        )}
-      </View>
       <FlatList
+        contentInsetAdjustmentBehavior="automatic"
         data={rows}
         keyExtractor={(item) => item.row.key}
-        contentContainerStyle={{ padding: 16, gap: 8 }}
+        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16, gap: 8 }}
+        keyboardShouldPersistTaps="handled"
+        ListHeaderComponent={
+          <View style={{ gap: 8, paddingBottom: 8 }}>
+            <SearchField label={uiText('Search Bots')} value={query} onChangeText={setQuery} />
+            {!supported && (
+              <Text style={styles.muted}>
+                <InterfaceText>
+                  {
+                    'Connect a computer with a runtime that supports Bots. Update older runtimes to create lasting assistants.'
+                  }
+                </InterfaceText>
+              </Text>
+            )}
+            {!!error && (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {error}
+              </Text>
+            )}
+          </View>
+        }
         refreshing={busy}
         onRefresh={() => act(() => refreshAll())}
         ListEmptyComponent={

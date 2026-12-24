@@ -6,6 +6,7 @@ import type {
   NativeSyntheticEvent,
 } from 'react-native'
 import { createListScroll } from './list-scroll'
+import { useChromeInsets } from './chrome-insets'
 
 function restoreList<T>(list: FlatList<T>, offset: number) {
   list.scrollToOffset({ offset, animated: false })
@@ -22,6 +23,12 @@ function useScrollRetention<T>(
 ) {
   const controller = useRef<ReturnType<typeof createListScroll> | null>(null)
   const focus = useRef(focused)
+  const { bottom } = useChromeInsets()
+  const coveredBottom = useRef(bottom)
+  useLayoutEffect(() => {
+    coveredBottom.current = bottom
+    controller.current?.coveredBottom(bottom)
+  }, [bottom])
   useLayoutEffect(() => {
     focus.current = focused
     controller.current?.setFocused(focused)
@@ -30,11 +37,14 @@ function useScrollRetention<T>(
     (view: T | null) => {
       controller.current = view ? createListScroll(saved, (offset) => scrollTo(view, offset)) : null
       controller.current?.setFocused(focus.current)
+      controller.current?.coveredBottom(coveredBottom.current)
     },
     [saved, scrollTo],
   )
   return {
     ref,
+    // UIKit clamps to the list's own insets, which leave out the bars floating over it.
+    scrollToOverflowEnabled: bottom > 0,
     retainPosition: () => controller.current?.retainPosition(),
     onLayout: (event: LayoutChangeEvent) =>
       controller.current?.viewport(event.nativeEvent.layout.height),

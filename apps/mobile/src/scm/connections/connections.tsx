@@ -66,8 +66,12 @@ export default function SourceControlSettings() {
   const { overviews } = useRuntime()
   return (
     <SettingsPage>
-      <ScreenHeader title={uiText('Source control')} />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScreenHeader title={uiText('Source control')} scrollUnder />
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
         <Text style={styles.muted}>
           <InterfaceText>
             {'Accounts and linked projects across your computers. Credentials stay on their host.'}

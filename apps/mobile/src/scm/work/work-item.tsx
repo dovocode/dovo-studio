@@ -48,6 +48,7 @@ import { useTheme } from '../../ui/theme'
 import { Action } from '../../ui/controls/action'
 import { IconButton } from '../../ui/controls/icon-button'
 import { ScreenHeader } from '../../ui/layout/screen-header'
+import { useChromeInsets, visibleFill } from '../../ui/layout/chrome-insets'
 import { Sheet } from '../../ui/layout/sheet'
 import { Markdown } from '../../ui/content/markdown'
 import { WorkMenu, type WorkMenuAction } from './work-menu'
@@ -121,6 +122,7 @@ function WorkItemContent({
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
+  const chrome = useChromeInsets()
 
   const {
     read,
@@ -816,6 +818,7 @@ function WorkItemContent({
           subtitle={[jiraSource?.name || jiraSource?.project || repository?.name, computerName]
             .filter(Boolean)
             .join(' · ')}
+          scrollUnder
           leading={
             <IconButton
               icon="back"
@@ -829,6 +832,7 @@ function WorkItemContent({
       )}
       <ScrollView
         testID="Work detail content"
+        contentInsetAdjustmentBehavior="automatic"
         style={{
           flex: 1,
         }}
@@ -838,7 +842,7 @@ function WorkItemContent({
             paddingTop: preview ? 12 : 4,
             paddingBottom: preview ? 24 : 40,
             gap: 10,
-            flexGrow: 1,
+            ...visibleFill(chrome),
           },
         ]}
         keyboardShouldPersistTaps="handled"

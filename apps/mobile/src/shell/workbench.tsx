@@ -28,6 +28,7 @@ import {
   preferencesReady,
   readMobilePreferences,
   useMobilePreferences,
+  useMobilePreferenceStorage,
   useCarMode,
 } from '../runtime/preferences/app-preferences'
 import { NewTask } from '../tasks/creation/new-task'
@@ -67,6 +68,8 @@ import {
 } from '../runtime/connection/selector'
 import { createMobileExtensions } from './extensions'
 import { useTheme } from '../ui/theme'
+import { ChromeInsetsContext } from '../ui/layout/chrome-insets'
+import { iosMajor, useFloatingChrome } from '../ui/layout/floating-chrome'
 const SceneContext = createContext<{
   scenes: Record<string, ReactNode>
   navigations: Record<Tab, StudioNavigation>
@@ -87,6 +90,7 @@ export function WorkbenchTabs() {
 
   const context = useContext(SceneContext)
   const { colors } = useTheme()
+  const floating = useFloatingChrome()
   const { browserWorkspaceEnabled, terminalWorkspaceEnabled } = useMobilePreferences()
   if (!context) return null
   const { hidden, active, car, hasProfiles, hasOnlineComputer, newThread } = context.tabBar
@@ -94,9 +98,9 @@ export function WorkbenchTabs() {
     <NativeTabs
       hidden={hidden}
       tintColor={colors.accent}
-      backgroundColor={colors.surface}
-      blurEffect="none"
-      disableTransparentOnScrollEdge
+      {...(floating ? undefined : { backgroundColor: colors.surface, blurEffect: 'none' })}
+      // Before iOS 26 the bar turns clear when UIKit cannot find a scroll view beneath it.
+      disableTransparentOnScrollEdge={!floating || iosMajor < 26}
       backBehavior="history"
       unstable_nativeProps={{ ios: { prominentScreenKey: 'compose' } }}
     >
@@ -174,26 +178,14 @@ export function WorkbenchTabs() {
     </NativeTabs>
   )
 }
-function WorkbenchNotices({ insetTop = false }: { insetTop?: boolean }) {
+function WorkbenchNotices({ topInset }: { topInset: number }) {
   const { styles } = useTheme()
-  const insets = useSafeAreaInsets()
-
   const context = useContext(SceneContext)
-  const extraTop = insetTop ? insets.top : 0
   return (
-    <>
-      <PreferenceStorageNotice topInset={extraTop} />
+    <NativeView style={{ paddingTop: topInset }}>
+      <PreferenceStorageNotice />
       {context?.shortcutSaved && (
-        <Text
-          style={[
-            styles.muted,
-            {
-              paddingHorizontal: 16,
-              paddingTop: 8 + extraTop,
-              paddingBottom: 8,
-            },
-          ]}
-        >
+        <Text style={[styles.muted, { paddingHorizontal: 16, paddingVertical: 8 }]}>
           <InterfaceText>
             {'Shared input saved on this phone. Pair or reconnect to review it.'}
           </InterfaceText>
@@ -202,45 +194,76 @@ function WorkbenchNotices({ insetTop = false }: { insetTop?: boolean }) {
       {!!context?.error && (
         <Text
           accessibilityRole="alert"
-          style={[
-            styles.error,
-            {
-              paddingHorizontal: 16,
-              paddingTop: 8 + extraTop,
-              paddingBottom: 8,
-            },
-          ]}
+          style={[styles.error, { paddingHorizontal: 16, paddingVertical: 8 }]}
         >
           {context.error}
         </Text>
       )}
+    </NativeView>
+  )
+}
+/** Notices take the space under a floating header, so the screen below them starts clear of it. */
+function WorkbenchBody({
+  children,
+  top,
+  bottom,
+}: {
+  children: ReactNode
+  top: 'header' | 'screen' | 'none'
+  bottom: boolean
+}) {
+  const context = useContext(SceneContext)
+  const storage = useMobilePreferenceStorage()
+  const insets = useSafeAreaInsets()
+  const floating = useFloatingChrome()
+  const notices = !!storage.error || !!context?.shortcutSaved || !!context?.error
+  const covered = Platform.OS === 'ios' && (top === 'screen' || (top === 'header' && floating))
+  const coveredTop = covered ? insets.top : 0
+  const chrome = useMemo(
+    () => ({
+      top: notices || top !== 'header' ? 0 : coveredTop,
+      bottom: floating && !bottom ? insets.bottom : 0,
+    }),
+    [notices, top, coveredTop, floating, bottom, insets.bottom],
+  )
+  return (
+    <>
+      {notices && <WorkbenchNotices topInset={coveredTop} />}
+      <ChromeInsetsContext.Provider value={chrome}>{children}</ChromeInsetsContext.Provider>
     </>
   )
 }
-// On iOS the native stack can already position this route below its header.
-// Measure the remaining top inset at the route, including when its header hides.
+// Solid iOS bars push the route clear of them. Floating bars cover it, so the route
+// spans the display and each scroll view insets its own content.
 function WorkbenchSafeArea({
   children,
-  top = true,
+  top = 'header',
   bottom = false,
 }: {
   children: ReactNode
-  top?: boolean
+  /** The browser places its own controls under the status bar, and a sidebar is already inset. */
+  top?: 'header' | 'screen' | 'none'
   bottom?: boolean
 }) {
+  const floating = useFloatingChrome()
+  const body = (
+    <WorkbenchBody top={top} bottom={bottom}>
+      {children}
+    </WorkbenchBody>
+  )
   if (Platform.OS === 'ios')
     return (
       <SafeAreaProvider>
-        <SafeAreaView style={{ flex: 1 }} edges={top ? ['top'] : []}>
+        <SafeAreaView style={{ flex: 1 }} edges={top === 'header' && !floating ? ['top'] : []}>
           <NativeSafeAreaView edges={{ left: true, right: true, bottom }}>
-            {children}
+            {body}
           </NativeSafeAreaView>
         </SafeAreaView>
       </SafeAreaProvider>
     )
   return (
-    <NativeSafeAreaView edges={{ top, left: true, right: true, bottom }}>
-      {children}
+    <NativeSafeAreaView edges={{ top: top === 'header', left: true, right: true, bottom }}>
+      {body}
     </NativeSafeAreaView>
   )
 }
@@ -281,8 +304,7 @@ export function WorkbenchScene({ tab, sidebar = false }: { tab: Tab | 'scm'; sid
   if (!context || !navValue) return null
   return (
     <NavigationContext.Provider value={navValue}>
-      <WorkbenchSafeArea top={!sidebar && tab !== 'browser'}>
-        <WorkbenchNotices insetTop={Platform.OS === 'ios' && !sidebar && tab === 'browser'} />
+      <WorkbenchSafeArea top={sidebar ? 'none' : tab === 'browser' ? 'screen' : 'header'}>
         {context.scenes[tab] ?? null}
       </WorkbenchSafeArea>
     </NavigationContext.Provider>
@@ -294,12 +316,14 @@ export function WorkbenchTaskRoute({ children }: { children: ReactNode }) {
 export function WorkbenchDetailRoute({
   tab,
   children,
-  bottomInset = false,
+  bottomInset,
 }: {
   tab: Tab
   children: ReactNode
-  bottomInset?: boolean
+  /** `scroll` content runs to the bottom edge under floating bars. `fixed` content never does. */
+  bottomInset?: 'scroll' | 'fixed'
 }) {
+  const floating = useFloatingChrome()
   const context = useContext(SceneContext)
   const focused = useIsFocused()
   const navigation = context?.navigations[tab]
@@ -316,8 +340,9 @@ export function WorkbenchDetailRoute({
   if (!context || !navValue) return null
   return (
     <NavigationContext.Provider value={navValue}>
-      <WorkbenchSafeArea bottom={bottomInset}>
-        <WorkbenchNotices />
+      <WorkbenchSafeArea
+        bottom={bottomInset === 'fixed' || (bottomInset === 'scroll' && !floating)}
+      >
         {children}
       </WorkbenchSafeArea>
     </NavigationContext.Provider>
@@ -506,6 +531,7 @@ export function Workbench() {
     router.navigate('/')
   }, [hasOnlineComputer, shortcuts.input])
   const keyboard = useSoftwareKeyboard()
+  const floating = useFloatingChrome()
   const detail = active === 'settings' ? pathname.startsWith('/settings/automations/') : routeDetail
   const finishShortcut = (runtimeId?: string, taskId?: string) => {
     return runClientEffect(
@@ -711,11 +737,10 @@ export function Workbench() {
             color={colors.accent}
           />
         ) : (
-          // Fixed controls can precede a list. Use the screen's bottom inset
-          // instead of relying on ScrollView discovery. WorkbenchScene owns top/sides.
+          // A solid tab bar pushes the scene above it. A floating one covers the scene.
           <NativeSafeAreaView
             edges={{
-              bottom: Platform.OS === 'ios' && !keyboard && tab !== 'browser',
+              bottom: Platform.OS === 'ios' && !floating && !keyboard && tab !== 'browser',
             }}
           >
             <View key={tab} />
@@ -742,7 +767,16 @@ export function Workbench() {
         )
     }
     return content
-  }, [screens, runtime.ready, runtime.activeId, keyboard, hasOnlineComputer, newThread, uiText])
+  }, [
+    screens,
+    runtime.ready,
+    runtime.activeId,
+    keyboard,
+    floating,
+    hasOnlineComputer,
+    newThread,
+    uiText,
+  ])
   const content =
     hasOnlineComputer && shortcuts.input
       ? {

@@ -16,6 +16,7 @@ import { taskSearchScopes } from '../tasks/list/task-search-scopes'
 import { EmptyState } from '../ui/content/empty-state'
 import { useTaskPanes } from '../shell/task-panes'
 import { contentColumn } from '../ui/layout/content-column'
+import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
 import {
   orderThreadSections,
   threadDescendants,
@@ -801,6 +802,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     else void bulk(action)
   }
   const { retainPosition, ...listScroll } = useListScroll<TaskListItem>(scrollOffset, focused)
+  const chrome = useChromeInsets()
   const openTask = (item: (typeof allTasks)[number]) => {
     retainPosition()
     setDetails('')
@@ -877,6 +879,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     <View style={styles.screen}>
       <ScreenHeader
         title={archived ? uiText('Archived threads') : uiText('Threads')}
+        scrollUnder={!selecting}
         titleContent={
           !car ? (
             <View
@@ -1115,9 +1118,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
       {organizing && <SectionOrderSheet onClose={() => setOrganizing(false)} />}
       <FlatList
         {...listScroll}
-        // WorkbenchScene and its tab content already apply the safe area.
-        contentInsetAdjustmentBehavior="never"
-        automaticallyAdjustContentInsets={false}
+        contentInsetAdjustmentBehavior="automatic"
         data={expandedItems}
         testID="Task list"
         scrollEventThrottle={32}
@@ -1151,7 +1152,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             gap: 0,
             paddingHorizontal: 8,
             paddingTop: 4,
-            flexGrow: 1,
+            ...visibleFill({ top: selecting ? 0 : chrome.top, bottom: chrome.bottom }),
           },
         ]}
         ListHeaderComponent={
@@ -1463,13 +1464,19 @@ function Welcome() {
   const { colors, styles } = useTheme()
   const { navigate } = useNavigation()
   const moreActions = useMoreActions(navigate)
+  const chrome = useChromeInsets()
 
   return (
     <View style={styles.screen}>
-      <ScreenHeader title={uiText('Threads')} buttons={moreActions} />
+      <ScreenHeader title={uiText('Threads')} buttons={moreActions} scrollUnder />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 24, gap: 24 }}
+        contentContainerStyle={{
+          ...visibleFill(chrome),
+          justifyContent: 'center',
+          padding: 24,
+          gap: 24,
+        }}
       >
         <View style={{ alignItems: 'center', gap: 12 }}>
           <View
