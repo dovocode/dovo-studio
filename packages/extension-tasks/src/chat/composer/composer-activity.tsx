@@ -338,20 +338,42 @@ export function ComposerActivity({
   const closesOnOutside = Boolean(open && face?.closesOnOutsidePress)
   useEffect(() => {
     if (!closesOnOutside || !face) return
+    let startedInside = false
+    const isExemptTarget = (target: EventTarget | null) =>
+      target instanceof Element &&
+      Boolean(
+        frameRef.current?.contains(target) ||
+        target.closest('[data-radix-popper-content-wrapper], [role="dialog"], [role="menu"]'),
+      )
     const handlePointerDown = (event: PointerEvent) => {
-      const target = event.target
-      if (!(target instanceof Element) || frameRef.current?.contains(target)) return
-      if (target.closest('[data-radix-popper-content-wrapper], [role="dialog"], [role="menu"]'))
-        return
+      startedInside =
+        isExemptTarget(event.target) ||
+        Boolean(frameRef.current && event.composedPath().includes(frameRef.current))
+    }
+    const handleClick = (event: MouseEvent) => {
+      const inside =
+        startedInside ||
+        isExemptTarget(event.target) ||
+        Boolean(frameRef.current && event.composedPath().includes(frameRef.current))
+      startedInside = false
+      if (inside) return
       setToggle({ key: face.id, open: false })
     }
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setToggle({ key: face.id, open: false })
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[data-radix-popper-content-wrapper], [role="dialog"], [role="menu"]')
+      )
+        return
+      setToggle({ key: face.id, open: false })
     }
     document.addEventListener('pointerdown', handlePointerDown, true)
+    document.addEventListener('click', handleClick)
     document.addEventListener('keydown', handleKeyDown)
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown, true)
+      document.removeEventListener('click', handleClick)
       document.removeEventListener('keydown', handleKeyDown)
     }
   }, [closesOnOutside, face])

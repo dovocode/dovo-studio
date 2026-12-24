@@ -6,6 +6,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const importer = root + 'apps/mobile/src/screens/repositories.tsx'
 const controls = `
 export const View=({children})=><div>{children}</div>;export const ScrollView=View;
+export const Image=({source,accessibilityLabel})=><img src={source?.uri} alt={accessibilityLabel??''}/>;
+export const Platform={OS:'ios'};
 export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
 export const Alert={alert:()=>{}};export const Keyboard={dismiss(){}};
 export const Text=({children})=><span>{children}</span>;
@@ -18,6 +20,7 @@ export const useTheme=()=>({styles:{}});
 `
 const mocks = {
   'react-native': controls,
+  '../ui/controls/icon': 'export const Icon=()=>null;',
   '../runtime/state/application-state': "export {useState as useApplicationState} from 'react';",
   '../runtime/connection/provider':
     'export const useRuntime=()=>window.runtime;export const RuntimeScope=({children})=>children;',

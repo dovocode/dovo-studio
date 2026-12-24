@@ -75,7 +75,8 @@ function App(){const[config,setConfig]=useState({owner:'alpha',taskId:'one',conn
             {
               path: '../../runtime/state/app-active',
               importer: directory,
-              contents: 'export const useAppActive=()=>window.foreground;',
+              contents:
+                'export const useAppActive=()=>window.foreground;export const useScreenActive=()=>window.foreground;',
             },
             {
               path: '../preview/local-browser-preview',

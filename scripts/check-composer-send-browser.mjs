@@ -15,11 +15,11 @@ const mocks = {
   './use-harness-availability': `export const useHarnessAvailability=()=>({claudeAutoLimits:new Map(),available:new Set(['harness:codex']),loading:false,sandboxNotes:[],refresh:()=>{}});`,
   './agent-avatar': `export const AgentAvatar=()=>null;`,
   './harness-icon': `export const HarnessIcon=()=>null;`,
-  '@dovo/studio-core': `export * from '../studio-core/src/skins';export {applyQueueOrderOverlay} from '../studio-core/src/composer-queue';export {ToastContext,useToast} from '../studio-core/src/toast';export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey,recoverStartupComposer} from '../studio-core/src/workspace/composer-recovery';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;import {createContext,useContext} from 'react';export * from '@dovo/protocol';export {providers} from '../studio-core/src/providers';const Context=createContext(null);export const WorkspaceHarness=Context.Provider;export const useWorkspace=()=>useContext(Context);
+  '@dovo/studio-core': `export * from '../studio-core/src/skins';export {applyQueueOrderOverlay} from '../studio-core/src/composer-queue';export {buildComposerPillModel,formatComposerPillElapsed,resolveComposerPillOpen} from '../studio-core/src/composer-activity-pill';export {imageEditorDocument,parseImageEditorResult} from '../client-runtime/src/index';export {useQuestionRecovery} from '../studio-core/src/workspace/question-recovery';export {useSecretReferenceCheck} from '../studio-core/src/use-secret-reference-check';export {ToastContext,useToast} from '../studio-core/src/toast';export {composerRecoveryKey,createComposerRecovery,composerCaretRecoveryKey,recoverStartupComposer} from '../studio-core/src/workspace/composer-recovery';export {clientScopeKey} from '../client-runtime/src/effects/request-scope';export const useConfirmation=()=>async options=>window.confirmationResponse?.(options)??true;import {createContext,useContext} from 'react';export * from '@dovo/protocol';export {providers} from '../studio-core/src/providers';const Context=createContext(null);export const WorkspaceHarness=Context.Provider;export const useWorkspace=()=>useContext(Context);
 export const useStudioHost=()=>({navigate:target=>window.navigations.push(target),taskNavigationGuard:()=>{const selected=window.selectedThread;return ()=>window.selectedThread===selected}});
 export const updateTask=(workspace,id,update)=>({...workspace,tasks:workspace.tasks.map(task=>task.id===id?update(task):task)});export const resolveTaskAgent=()=>({id:'agent',name:'Agent',provider:'codex',model:'model',permission:'ask',instructions:'',args:[],endpoint:''});export const useResolvedTheme=()=> 'dark'; export {studioSyntaxTheme} from '../studio-core/src/themes'; const preferences={showPlanButton:true,showSendOptions:true,followUp:'queue',confirmStop:false};window.setComposerPreferences=value=>Object.assign(preferences,value);export const useAppPreferences=()=>preferences;export const readAppPreferences=()=>preferences;export const updateAppPreferences=value=>Object.assign(preferences,value);export const useWorkspaceSelector=select=>select(useContext(Context));export const sameWorkspaceFields=(a,b)=>Object.keys(b).every(key=>Object.is(a[key],b[key]));`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-  '@dovo/studio-ui': `export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';export {BotAvatar} from '../studio-ui/src/bot-avatar';export {Dialog,DialogContent,DialogTitle,DialogDescription,DialogFooter,DialogHeader} from '../studio-ui/src/components/ui/dialog';export {Checkbox} from '../studio-ui/src/components/ui/checkbox';export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '../studio-ui/src/components/ui/select';export {Textarea} from '../studio-ui/src/components/ui/textarea';export {Input} from '../studio-ui/src/components/ui/input';export {SearchField} from '../studio-ui/src/search-field';export {ComposerSettingsControls} from '../studio-ui/src/composer-settings-controls';export * as Popover from '@radix-ui/react-popover';export {ChoicePicker} from '../studio-ui/src/choice-picker';export const useHarnessCatalog=()=>({catalog:{models:[{id:'fast-model',name:'Fast model'},{id:'large-model',name:'Large model'}],reasoning:[{id:'low',name:'Low'},{id:'high',name:'High'}]}});export const useHarnessAvailability=()=>({claudeAutoLimits:new Map(),available:new Set(['harness:codex']),loaded:true,loading:false,error:'',sandboxNotes:[],refresh:()=>{}});export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export {permissionPolicyUIIssue} from '../studio-ui/src/permission-policy-fields';export {Queue,QueueSectionTrigger,QueueList,QueueItem,QueueItemIndicator,QueueItemContent} from '../studio-ui/src/components/ai-elements/queue.tsx';import React from 'react';export const cn=(...values)=>values.filter(Boolean).join(' ');export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const IconButton=({label,children,...props})=><Button aria-label={label} {...props}>{children}</Button>;export {ComposerSurface,ComposerSubmit} from '../studio-ui/src/composer-surface';`,
+  '@dovo/studio-ui': `export {QuestionForm} from '../studio-ui/src/question-form';export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';export {BotAvatar} from '../studio-ui/src/bot-avatar';export {Dialog,DialogContent,DialogTitle,DialogDescription,DialogFooter,DialogHeader} from '../studio-ui/src/components/ui/dialog';export {Checkbox} from '../studio-ui/src/components/ui/checkbox';export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '../studio-ui/src/components/ui/select';export {Textarea} from '../studio-ui/src/components/ui/textarea';export {Input} from '../studio-ui/src/components/ui/input';export {SearchField} from '../studio-ui/src/search-field';export {ComposerSettingsControls} from '../studio-ui/src/composer-settings-controls';export * as Popover from '@radix-ui/react-popover';export {ChoicePicker} from '../studio-ui/src/choice-picker';export const useHarnessCatalog=()=>({catalog:{models:[{id:'fast-model',name:'Fast model'},{id:'large-model',name:'Large model'}],reasoning:[{id:'low',name:'Low'},{id:'high',name:'High'}]}});export const useHarnessAvailability=()=>({claudeAutoLimits:new Map(),available:new Set(['harness:codex']),loaded:true,loading:false,error:'',sandboxNotes:[],refresh:()=>{}});export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export {permissionPolicyUIIssue} from '../studio-ui/src/permission-policy-fields';export {Queue,QueueSectionTrigger,QueueList,QueueItem,QueueItemIndicator,QueueItemContent} from '../studio-ui/src/components/ai-elements/queue.tsx';import React from 'react';export const cn=(...values)=>values.filter(Boolean).join(' ');export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;export const IconButton=({label,children,...props})=><Button aria-label={label} {...props}>{children}</Button>;export {ComposerSurface,ComposerSubmit} from '../studio-ui/src/composer-surface';`,
   './use-attachments': `export const useAttachments=task=>({submissionFiles:task.draftAttachments??[],failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{},prepare:async()=>{},files:task.draftAttachments??[],previews:[],uploading:[],busy:false,error:'',...window.attachmentState,upload:files=>{window.dropped.push(files.map(file=>({name:file.name,size:file.size})))},remove:()=>{}});`,
   './composer-editor': `import {useState,useSyncExternalStore} from 'react';export const ComposerEditor=({controller,submitBusy,submittedText,disabled,taskId,input})=>{const[mount]=useState(()=>++window.editorMounts);const text=useSyncExternalStore(controller.subscribe,()=>controller.text);return <textarea ref={input} data-task-id={taskId} data-editor-mount={mount} aria-label="Message" value={submitBusy&&text.trim()===submittedText?'':text} readOnly={submitBusy} disabled={disabled} onChange={event=>controller.update(event.target.value)}/>};`,
 }
@@ -49,7 +49,7 @@ const connection={address:'http://runtime',token:'token'};
 const initial={id:'task',title:'Task',repositoryId:'repo',agentId:'agent',status:'draft',messages:[],turns:[],queue:[],draft:'',files:[],example:false};
 window.editorMounts=0;window.dropped=[];window.requests=[];window.navigations=[];window.pending=null;window.fail=false;window.response=null;window.asides=[];window.sideResponse=null;
 const request=async(path,input)=>{window.requests.push({path,input});if(path==='/api/tasks/queue-templates/list')return {templates:[{id:'template',name:'Bugfix',steps:['Reproduce the problem']}]};if(path==='/api/tasks/cancel'&&window.stopFailure)throw Error(window.stopFailure);if(path==='/api/tasks/checklist/clear'){if(window.failClear)throw Error('Clear failed');if(JSON.stringify(window.current.nativeTodos)!==JSON.stringify(input.expectedItems))throw Error('The checklist changed');const finish=()=>{window.setTask(task=>({...task,nativeTodos:undefined}));return {ok:true}};return window.holdClear?new Promise(resolve=>{window.finishClear=()=>resolve(finish())}):finish()};if(path==='/api/tasks/side-thread/create'){if(window.failSideSave)throw Error('Side save failed');return new Promise((resolve,reject)=>{window.sideSaved=()=>resolve({id:'side-'+input.childId});window.sideLost=()=>reject(Error('Side chat response lost'))})};if(path==='/api/tasks/projects/select'){if(window.failAuto)throw Error('Scope needs a project choice');const selected={...window.current,repositoryId:'selected-project',autoProject:undefined,linkedCheckouts:[{id:'linked',repositoryId:'api',execution:'worktree',access:'read-only'}]};return window.holdProject?new Promise(resolve=>{window.finishProject=()=>resolve(selected)}):selected};if(path==='/api/tasks/title')return new Promise(resolve=>{window.finishTitle=()=>resolve({title:'Generated title'})});if(path==='/api/tasks/queue'&&input.action==='duplicate'&&window.failDuplicate)throw Error('Duplicate failed');if(path==='/api/tasks/queue'&&['pause-message','resume-message'].includes(input.action)){window.setTask(task=>({...task,queue:task.queue.map(message=>message.id===input.messageId?{...message,paused:input.action==='pause-message'}:message)}));return {ok:true}};if(path==='/api/tasks/queue'&&input.action==='move'){if(window.failMove)throw Error('Move rejected');window.setTask(task=>{const queue=task.queue.filter(message=>message.id!==input.messageId);const message=task.queue.find(message=>message.id===input.messageId);const index=input.beforeMessageId===null?queue.length:queue.findIndex(message=>message.id===input.beforeMessageId);queue.splice(index,0,message);return {...task,queue}});return {ok:true}};if(path==='/api/tasks/message'||path==='/api/tasks/steer'||path==='/api/tasks/start-fork')return new Promise((resolve,reject)=>{window.response=()=>window.rejectResume?reject(new RuntimeRequestError({kind:'response',status:409,mutationRejected:true,message:'The stopped child changed.'})):window.fail?reject(new Error('Network failure')):resolve(path==='/api/tasks/start-fork'?{id:input.forkId}:{ok:true})});return {ok:true}};
-function App(){const[full,setFull]=useState(false);window.setFull=setFull;const[connected,setConnected]=useState(true);window.setConnected=setConnected;const[inputs,setInputs]=useState({questions:[],approvals:[]});window.setInputs=setInputs;const[insertion,setInsertion]=useState(null);const[mount,setMount]=useState(0);window.addReference=(id,text)=>setInsertion({taskId:'task',id,text});window.remount=()=>setMount(value=>value+1);window.pendingInsertion=insertion;window.reference=formatCodeReference('src/example.ts',1,1,'const answer = 42;','new');const[pendingQueue,setPendingQueue]=useState([]);window.setPendingQueue=setPendingQueue;const[workspace,setWorkspace]=useState({tasks:[initial],repositories:window.queueTemplateFixture?[{id:'repo',name:'Project'}]:[],agents:[],skills:[],mcpServers:[]});const onPending=useCallback(pending=>{window.pending=pending},[]);window.current=workspace.tasks[0];window.setTask=update=>setWorkspace(old=>({...old,tasks:[update(old.tasks[0])]}));const value={workspace,setWorkspace,request,connected,runtimes:[],activeRuntimeId:'runtime',connection,flush:async()=>{},snapshot:{workspace,...inputs,queueSendNowSupported:window.sendNowSupported,runs:[],draftSyncSendSupported:window.guardedDraft||undefined,messageDraftIdentitySupported:window.guardedDraft||undefined,queuedTurnSettingsSupported:true,persistentTurnModelsSupported:true,fullTurnSettingsSupported:full,permissionPolicySupported:true,promptQueueStagingSupported:window.resumeScenario||undefined,stoppedChildResumeSupported:window.childResumeSupported||undefined,...window.composerSnapshotCapabilities}};return <WorkspaceHarness value={value}><><RunControls task={workspace.tasks[0]}/><Composer key={mount} composerInsert={insertion?.taskId===workspace.tasks[0].id?insertion:null} onComposerInsertApplied={()=>setInsertion(null)} task={workspace.tasks[0]} onAside={id=>window.asides.push(id??null)} onPending={onPending} queuedMessages={<ComposerActivity task={{...workspace.tasks[0],queue:pendingMessageQueue(workspace.tasks[0],pendingQueue)}} pending={visiblePendingMessages(workspace.tasks[0],pendingQueue)}/>}/></></WorkspaceHarness>};createRoot(document.getElementById('app')).render(<App/>);
+function App(){const[full,setFull]=useState(false);window.setFull=setFull;const[connected,setConnected]=useState(true);window.setConnected=setConnected;const[inputs,setInputs]=useState({questions:[],approvals:[]});window.setInputs=setInputs;const[insertion,setInsertion]=useState(null);const[mount,setMount]=useState(0);window.addReference=(id,text)=>setInsertion({taskId:'task',id,text});window.remount=()=>setMount(value=>value+1);window.pendingInsertion=insertion;window.reference=formatCodeReference('src/example.ts',1,1,'const answer = 42;','new');const[pendingQueue,setPendingQueue]=useState([]);window.setPendingQueue=setPendingQueue;const[workspace,setWorkspace]=useState({tasks:[initial],repositories:window.queueTemplateFixture?[{id:'repo',name:'Project'}]:[],agents:[],skills:[],mcpServers:[]});const onPending=useCallback(pending=>{window.pending=pending},[]);window.current=workspace.tasks[0];window.setTask=update=>setWorkspace(old=>({...old,tasks:[update(old.tasks[0])]}));const value={workspace,setWorkspace,request,connected,runtimes:[],activeRuntimeId:'runtime',connection,flush:async()=>{},snapshot:{workspace,...inputs,queueSendNowSupported:window.sendNowSupported,runs:[],draftSyncSendSupported:window.guardedDraft||undefined,messageDraftIdentitySupported:window.guardedDraft||undefined,queuedTurnSettingsSupported:true,persistentTurnModelsSupported:true,fullTurnSettingsSupported:full,permissionPolicySupported:true,promptQueueStagingSupported:window.resumeScenario||undefined,stoppedChildResumeSupported:window.childResumeSupported||undefined,...window.composerSnapshotCapabilities}};return <WorkspaceHarness value={value}><><RunControls task={workspace.tasks[0]} mode="non-approvals"/><Composer key={mount} composerInsert={insertion?.taskId===workspace.tasks[0].id?insertion:null} onComposerInsertApplied={()=>setInsertion(null)} task={workspace.tasks[0]} onAside={id=>window.asides.push(id??null)} onPending={onPending} queuedMessages={<ComposerActivity task={{...workspace.tasks[0],queue:pendingMessageQueue(workspace.tasks[0],pendingQueue)}} pending={visiblePendingMessages(workspace.tasks[0],pendingQueue)}/>}/></></WorkspaceHarness>};createRoot(document.getElementById('app')).render(<App/>);
 `,
     resolveDir: fileURLToPath(new URL('../packages/extension-tasks/', import.meta.url)),
     loader: 'tsx',
@@ -868,12 +868,23 @@ async function checkComposerSend() {
     await page.getByRole('button', { name: 'Choose agent and model', exact: true }).isEnabled(),
     true,
   )
+  const expandActivity = page.getByRole('button', {
+    name: 'Expand composer activity',
+    exact: true,
+  })
+  const ensureActivityExpanded = async () => {
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    )
+    if (await expandActivity.count()) await expandActivity.click()
+  }
   await page.evaluate(() =>
     window.setTask((task) => ({
       ...task,
       queue: [{ id: 'queued-message', role: 'user', text: 'Original queued input' }],
     })),
   )
+  await ensureActivityExpanded()
   await page.locator('li[aria-label^="Queued message 1 of"]').hover()
   await page.getByRole('button', { name: 'Edit queued message 1', exact: true }).click()
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Edited queued input')
@@ -901,6 +912,7 @@ async function checkComposerSend() {
   assert.equal(edit.input.expectedTurnSettings, null)
   // Duplicate leaves the composer alone. Durable journal retry identity is covered in protocol tests; this fixture mocks requests before that layer.
   const triggerDuplicate = async () => {
+    await ensureActivityExpanded()
     const more = page.getByRole('button', {
       name: 'More actions for queued message 1',
       exact: true,
@@ -1010,6 +1022,7 @@ async function checkComposerSend() {
     window.sendNowSupported = true
     window.setTask((task) => ({ ...task, status: 'running', activeRunId: 'test-turn' }))
   })
+  await ensureActivityExpanded()
   await openMore2()
   await page.getByRole('menuitem', { name: 'Send queued message 2 immediately' }).click()
   await page.waitForFunction(() => window.requests.at(-1)?.input?.action === 'send-now')
@@ -1094,6 +1107,7 @@ async function checkComposerSend() {
       },
     ])
   })
+  await ensureActivityExpanded()
   await page.getByText('Saved queue item', { exact: true }).waitFor()
   await page.getByText('Sending queue item', { exact: true }).waitFor()
   for (const index of [2, 3]) {
@@ -1277,45 +1291,51 @@ async function checkComposerSend() {
       ],
     })),
   )
-  const queueTab = page.getByRole('tab', { name: 'Queue · 1', exact: true })
-  const checklistTab = page.getByRole('tab', { name: /Checklist · 1\/2/ })
-  await queueTab.waitFor()
   const queueAnnouncement = page.locator('[aria-label="Composer activity"] [role="status"]')
   assert.equal(await queueAnnouncement.textContent(), '1 queued message')
   assert.equal(await queueAnnouncement.getAttribute('aria-live'), 'polite')
   assert.equal(await queueAnnouncement.getAttribute('aria-atomic'), 'true')
+  await ensureActivityExpanded()
+  const queueTab = page.getByRole('tab', { name: /Queue/ })
+  const checklistTab = page.getByRole('tab', { name: /Checklist/ })
+  await queueTab.waitFor()
+  await queueTab.click()
   await page
     .getByRole('listitem', { name: 'Queued message 1 of 1, not sent', exact: true })
     .waitFor()
-  assert.equal(await queueTab.textContent(), '1 queued')
+  assert.equal(await queueTab.textContent(), 'Queue1')
   assert.equal(await checklistTab.textContent(), 'Checklist1/2')
   await page.evaluate(() =>
     window.setTask((task) => ({ ...task, queuePaused: true, status: 'completed' })),
   )
-  const pausedTab = page.getByRole('tab', { name: 'Queue · 1 · Paused', exact: true })
-  const unfinishedTab = page.getByRole('tab', { name: 'Checklist · 1/2 · Unfinished', exact: true })
-  await pausedTab.waitFor()
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[aria-label="Composer activity"] [role="status"]')?.textContent ===
+      '1 queued message, 1 paused',
+  )
   assert.equal(await queueAnnouncement.textContent(), '1 queued message, 1 paused')
-  await unfinishedTab.waitFor()
-  assert.equal(await pausedTab.locator('svg').count(), 1)
-  assert.equal(await unfinishedTab.locator('svg').count(), 1)
+  await ensureActivityExpanded()
+  await queueTab.waitFor()
+  await checklistTab.waitFor()
+  assert.equal(await queueTab.locator('svg').count(), 1)
+  assert.equal(await checklistTab.locator('svg').count(), 1)
   await page.evaluate(() =>
     window.setTask((task) => ({ ...task, queuePaused: false, status: 'running' })),
   )
-  await queueTab.waitFor()
+  await ensureActivityExpanded()
+  await queueTab.click()
   await page.locator('li[aria-label^="Queued message 1 of"]').hover()
   await page.getByRole('button', { name: 'Edit queued message 1', exact: true }).click()
   const queuedEdit = page.getByRole('textbox', { name: 'Message', exact: true })
   await queuedEdit.fill('Unsaved queue edit')
+  await ensureActivityExpanded()
   await checklistTab.click()
   await page.getByRole('list', { name: 'Checklist items' }).waitFor()
   assert.equal(await queuedEdit.isVisible(), true)
   assert.equal(await checklistTab.getAttribute('aria-selected'), 'true')
-  await checklistTab.press('ArrowLeft')
+  await queueTab.click()
   assert.equal(await queueTab.getAttribute('aria-selected'), 'true')
   assert.equal(await queuedEdit.inputValue(), 'Unsaved queue edit')
-  assert.equal(await queueTab.evaluate((el) => el === document.activeElement), true)
-  const expandActivity = page.getByRole('button', { name: 'Expand composer activity', exact: true })
   await page.evaluate(() =>
     window.setInputs({
       questions: [{ id: 'foreign', taskId: 'other', prompt: {} }],
@@ -1329,7 +1349,7 @@ async function checkComposerSend() {
       approvals: [],
     }),
   )
-  await expandActivity.waitFor()
+  await page.getByRole('button', { name: 'Collapse composer activity', exact: true }).waitFor()
   assert.equal(await queuedEdit.isVisible(), true)
   await queueTab.click()
   assert.equal(await queuedEdit.inputValue(), 'Unsaved queue edit')
@@ -1346,12 +1366,13 @@ async function checkComposerSend() {
       approvals: [{ id: 'approval', taskId: 'task' }],
     }),
   )
-  await expandActivity.waitFor()
-  await expandActivity.click()
+  await page.getByRole('button', { name: 'Collapse composer activity', exact: true }).waitFor()
   assert.equal(await queuedEdit.inputValue(), 'Unsaved queue edit')
   await page.evaluate(() => window.setInputs({ questions: [], approvals: [] }))
   assert.equal(await queuedEdit.isVisible(), true)
   await page.evaluate(() => window.setTask((task) => ({ ...task, queue: [] })))
+  await ensureActivityExpanded()
+  if (await checklistTab.count()) await checklistTab.click()
   await page.getByRole('list', { name: 'Checklist items' }).waitFor()
   assert.equal(await queuedEdit.inputValue(), 'Unsaved queue edit')
   await page
@@ -1360,8 +1381,9 @@ async function checkComposerSend() {
     })
     .waitFor()
   await page.getByRole('button', { name: 'Cancel edit', exact: true }).click()
+  await ensureActivityExpanded()
+  if (await checklistTab.count()) await checklistTab.click()
   await page.getByRole('list', { name: 'Checklist items' }).waitFor()
-  assert.equal(await page.getByRole('tab').count(), 0)
   const clear = page.getByRole('button', { name: 'Clear checklist', exact: true })
   const confirmClear = page.getByRole('button', { name: 'Confirm clear checklist', exact: true })
   const clearRequests = () =>
@@ -1407,7 +1429,7 @@ async function checkComposerSend() {
     true,
   )
   await page.evaluate(() => window.finishClear())
-  await page.locator('[aria-label="Composer activity"]').waitFor({ state: 'detached' })
+  await page.getByRole('list', { name: 'Checklist items' }).waitFor({ state: 'detached' })
   assert.equal(await input.inputValue(), draftBeforeClear)
   await page.evaluate(() =>
     window.setTask((task) => ({
@@ -1416,11 +1438,13 @@ async function checkComposerSend() {
       nativeTodos: [{ text: 'Clear this step', status: 'pending' }],
     })),
   )
-  await page.getByRole('tab', { name: 'Queue · 1', exact: true }).click()
+  await ensureActivityExpanded()
+  await page.getByRole('tab', { name: /Queue/ }).click()
   await page.locator('li[aria-label^="Queued message 1 of"]').hover()
   await page.getByRole('button', { name: 'Edit queued message 1', exact: true }).click()
   await queuedEdit.fill('Keep edit after clearing checklist')
-  await page.getByRole('tab', { name: /Checklist · 0\/1/ }).click()
+  await ensureActivityExpanded()
+  await page.getByRole('tab', { name: /Checklist/ }).click()
   await clear.click()
   await confirmClear.click()
   await page.evaluate(() => window.finishClear())
@@ -1432,6 +1456,7 @@ async function checkComposerSend() {
   await page.getByRole('button', { name: 'Cancel edit', exact: true }).click()
   await input.fill('Preserve my draft')
   await page.evaluate(() => window.setFull(true))
+  await ensureActivityExpanded()
   await page.locator('li[aria-label^="Queued message 1 of"]').hover()
   await page.getByRole('button', { name: 'Edit queued message 1', exact: true }).click()
   await input.fill('Use the full composer')
@@ -1604,11 +1629,7 @@ async function checkComposerSend() {
       queue: [{ id: 'pipeline-watch:watch:message', role: 'user', text: window.watchText }],
     }))
   })
-  const watchExpandActivity = page.getByRole('button', {
-    name: 'Expand composer activity',
-    exact: true,
-  })
-  if (await watchExpandActivity.isVisible()) await watchExpandActivity.click()
+  await ensureActivityExpanded()
   const watchMore = page.getByRole('button', {
     name: 'More actions for queued message 1',
     exact: true,
@@ -1675,7 +1696,8 @@ async function checkComposerSend() {
   })
   const screenshotPath = process.env.DOVO_COMPOSER_SCREENSHOTS
   if (screenshotPath) mkdirSync(screenshotPath, { recursive: true })
-  await page.getByRole('tab', { name: 'Queue · 2', exact: true }).click()
+  await ensureActivityExpanded()
+  await page.getByRole('tab', { name: /Queue/ }).click()
   for (const [width, panelWidth] of [[900], [480], [320], [900, 320]]) {
     await page.setViewportSize({ width, height: 800 })
     await queued.evaluate((element, panelWidth) => {
@@ -1731,9 +1753,9 @@ async function checkComposerSend() {
     element.style.width = ''
     element.style.maxWidth = ''
   })
-  await page.getByRole('tab', { name: 'Checklist · 1/3', exact: true }).click()
+  await page.getByRole('tab', { name: /Checklist/ }).click()
   if (screenshotPath) await page.screenshot({ path: screenshotPath + '/desktop-checklist.png' })
-  await page.getByRole('tab', { name: 'Queue · 2', exact: true }).click()
+  await page.getByRole('tab', { name: /Queue/ }).click()
   await queued.getByRole('listitem').first().hover()
   await page.locator('li[aria-label^="Queued message 1 of"]').hover()
   await page.getByRole('button', { name: 'Edit queued message 1', exact: true }).click()

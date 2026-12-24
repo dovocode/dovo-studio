@@ -132,15 +132,15 @@ try {
     ]
   }, createdAt)
   await render()
-  await page.getByText('2 unread').waitFor()
-  assert.equal(await page.getByText('Parent only').count(), 0)
   const button = (name) => page.getByRole('button', { name })
+  await button('Mark read').waitFor()
+  assert.equal(await page.getByText('Parent only').count(), 0)
   await button('Dismiss').first().click()
   await page.waitForFunction(
     () => window.saved && JSON.parse(window.saved).inboxDismissedKeys.length === 1,
   )
   await render()
-  await page.getByText('1 unread').waitFor()
+  await button('Mark read').waitFor()
   assert.equal(await button(/Review npm test/).count(), 0)
   await button(/Build stopped/).click()
   assert.deepEqual(await page.evaluate(() => window.destination.params), {
@@ -154,13 +154,13 @@ try {
   await page.waitForFunction(() => JSON.parse(window.saved).inboxReadKeys.length === 2)
   await render()
   await button(/Review npm test/).waitFor()
-  assert.equal(await page.getByText(/unread/).count(), 0)
+  assert.equal(await button('Mark read').count(), 0)
   await page.evaluate(() => {
     window.overviews[0].snapshot.approvals[0].createdAt = '2026-12-01T10:01:00.000Z'
     window.overviews = [...window.overviews]
     window.render()
   })
-  await page.getByText('1 unread').waitFor()
+  await button('Mark read').waitFor()
   assert.deepEqual(errors, [])
   console.log(
     'Mobile inbox restored read and dismissed items, opened the exact run and treated a revised approval as unread.',

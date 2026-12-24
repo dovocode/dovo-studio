@@ -90,6 +90,7 @@ const built = await bundleBrowser(
       path: 'react-native',
       contents: `
       const css=style=>Object.assign({},...(Array.isArray(style)?style:[style]).flat().filter(Boolean));
+      export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};
       export const View=({children,style})=><div style={{display:'flex',flexDirection:'column',minWidth:0,flexShrink:0,...css(style)}}>{children}</div>;
       export const ScrollView=({children,style,contentContainerStyle})=><div style={{...css(style),overflowY:'auto'}}><div style={css(contentContainerStyle)}>{children}</div></div>;
       export const Pressable=({children,onPress,accessibilityRole,accessibilityLabel,accessibilityState,style})=><button role={accessibilityRole==='togglebutton'?'button':accessibilityRole} aria-label={accessibilityLabel} aria-pressed={accessibilityState?.checked} onClick={onPress} style={css(style)}>{children}</button>;

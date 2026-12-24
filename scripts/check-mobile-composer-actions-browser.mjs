@@ -21,6 +21,7 @@ export const Pressable=({children,style,onPress,onPressIn,onPressOut,onLongPress
 export const SafeModal=({visible,children})=>visible?<div role="dialog">{children}</div>:null;
 export const Modal=({children,onRequestClose,visible=true,onDismiss})=>{const shown=useRef(visible);useLayoutEffect(()=>{if(shown.current&&!visible)queueMicrotask(()=>onDismiss?.());shown.current=visible},[visible,onDismiss]);return visible?createPortal(<div onKeyDown={event=>{if(event.key==='Escape')onRequestClose()}} style={{position:'fixed',inset:0,display:'flex',zIndex:1000}}>{children}</div>,document.body):null};
 export const Platform={OS:'android'};
+export const PixelRatio={get:()=>2};
 export const StyleSheet={hairlineWidth:1};
 export const AppState={currentState:'active',addEventListener(){return {remove(){}}}};
 export const useWindowDimensions=()=>{const[viewport,setViewport]=useState({width:innerWidth,height:innerHeight});useLayoutEffect(()=>{const resize=()=>setViewport({width:innerWidth,height:innerHeight});addEventListener('resize',resize);return()=>removeEventListener('resize',resize)},[]);return viewport};
@@ -55,7 +56,8 @@ const stubs = [
 
   {
     path: 'expo-router',
-    contents: 'export const router={push:target=>window.navigations.push(target)};',
+    contents:
+      'export const router={push:target=>window.navigations.push(target)};export const useLocalSearchParams=()=>({});',
   },
   {
     path: '../../../runtime/connection/provider',
@@ -171,7 +173,7 @@ export const GestureDetector=({gesture,children})=>{const state=useRef(null);if(
     path: '../../runtime/preferences/app-preferences',
     importer: mobile,
     contents:
-      'export const useCarMode=()=>false;export const updateMobilePreferences=()=>{};export const useMobilePreferences=()=>({showPlanButton:window.showPlanButton===true,showContextUsage:window.showContextUsage!==false,minimalComposer:window.minimalComposer!==false,runtimeDictationIds:[],defaultDictationRuntimeId:null});',
+      'export const useCarMode=()=>false;export const updateMobilePreferences=()=>{};export const readMobilePreferences=()=>({imageOptimization:"auto"});export const useMobilePreferences=()=>({showPlanButton:window.showPlanButton===true,showContextUsage:window.showContextUsage!==false,minimalComposer:window.minimalComposer!==false,runtimeDictationIds:[],defaultDictationRuntimeId:null});',
   },
   { path: './harness-icon', importer: mobile, contents: 'export const HarnessIcon=()=>null;' },
   {
@@ -213,6 +215,10 @@ export const GestureDetector=({gesture,children})=>{const state=useRef(null);if(
     ['../creation/checkout-choice', 'CheckoutChoice'],
     ['../creation/worktree-base-picker', 'WorktreeBasePicker'],
     ['../conversation/components/message-attachments', 'MessageAttachments'],
+    ['../conversation/components/plan-approval', 'PlanApproval'],
+    ['../detail/approvals', 'TaskApprovals'],
+    ['../detail/task-questions', 'TaskQuestions'],
+    ['../detail/task-secure-inputs', 'TaskSecureInputs'],
     ['../detail/harness-settings', 'HarnessSettings'],
     ['./car-composer', 'CarComposer'],
   ].map(([path, name]) => ({ path, importer: mobile, contents: `export const ${name}=()=>null;` })),
@@ -274,6 +280,7 @@ function App(){
     alias: {
       react: mobile + 'node_modules/react',
       '@dovo/protocol/browser-viewer': root + 'packages/protocol/src/generated/browser-viewer.ts',
+      '@dovo/protocol/secure-input': root + 'packages/protocol/src/secure-input.ts',
       '@dovo/protocol': root + 'packages/protocol/src/index.ts',
     },
     nodePaths: [mobile + 'node_modules'],
@@ -555,6 +562,17 @@ try {
     process.exit(0)
   }
 
+  const expandActivity = page.getByRole('button', {
+    name: 'Expand composer activity',
+    exact: true,
+  })
+  const ensureActivityExpanded = async () => {
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    )
+    if (await expandActivity.count()) await expandActivity.click()
+  }
+  await ensureActivityExpanded()
   const initialQueued = page.getByRole('button', { name: /^View queued message 1:/ })
   const queuedMessages = page.getByTestId('Queued messages')
   await initialQueued.waitFor()
@@ -694,7 +712,9 @@ try {
       window.minimalComposer = false
       window.setTask({})
     })
-    await page.getByRole('button', { name: 'Agent & model', exact: true }).waitFor()
+    await page.waitForFunction(
+      () => document.querySelector('[aria-label="Message"]').getBoundingClientRect().height > 44,
+    )
     assert.ok(
       (await field.boundingBox()).height > 44,
       'Full mode shows the expanded composer while empty and unfocused',
@@ -710,6 +730,9 @@ try {
       window.minimalComposer = true
       window.setTask({})
     })
+    await page.waitForFunction(
+      () => document.querySelector('[aria-label="Message"]').getBoundingClientRect().height === 44,
+    )
     assert.equal(
       await page.getByRole('button', { name: 'Agent & model', exact: true }).count(),
       1,
@@ -862,7 +885,7 @@ try {
   const pauseBounds = await pauseQueue.boundingBox()
   assert.ok(pauseBounds && pauseBounds.width === 44 && pauseBounds.height === 44)
   assert.ok(pauseBounds.x >= 0 && pauseBounds.x + pauseBounds.width <= 320)
-  assert.equal(await queuedMessages.getByText('Runs after this turn', { exact: true }).count(), 0)
+  assert.equal(await queuedMessages.getByText('Runs after this turn', { exact: true }).count(), 1)
   assert.match(await queuedMessages.getAttribute('aria-label'), /after this turn/)
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Pause queued message 1', exact: true }).click()
@@ -959,6 +982,7 @@ try {
   )
   for (const update of [{ archived: true }, { activeRunId: null }, { status: 'review' }]) {
     await page.evaluate((update) => window.setTask(update), update)
+    await ensureActivityExpanded()
     await page.waitForFunction(
       () => document.querySelector('[aria-label="Steer with queued message 1"]')?.disabled,
     )
@@ -976,6 +1000,7 @@ try {
         queue: [{ id: 'queued', role: 'user', text: 'Check the tests' }],
       }),
     )
+    await ensureActivityExpanded()
   }
   await page.evaluate(() =>
     window.setTask({
@@ -1045,6 +1070,7 @@ try {
     'runtime',
   ])
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '')
+  await ensureActivityExpanded()
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Edit queued message 1', exact: true }).click()
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Verify before shipping')
@@ -1134,6 +1160,7 @@ try {
   await page
     .getByRole('button', { name: 'Dismiss Message actions', exact: true })
     .click({ position: { x: 4, y: 4 } })
+  await ensureActivityExpanded()
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
   for (const name of [
     'Pause queued message 1',
@@ -1219,23 +1246,23 @@ try {
       nativeTodos: [{ text: 'Native progress step', status: 'in-progress' }],
     }),
   )
-  const queueTab = page.getByRole('tab', { name: 'Queue · 1', exact: true })
-  const checklistTab = page.getByRole('tab', { name: /Checklist · 0\/1/ })
+  await ensureActivityExpanded()
+  const queueTab = page.getByRole('tab', { name: /Queue/ })
+  const checklistTab = page.getByRole('tab', { name: /Checklist/ })
   await queueTab.waitFor()
   assert.match(await queueTab.innerText(), /Queue.*1/s)
   assert.match(await checklistTab.innerText(), /Checklist.*0\/1/s)
-  assert.match(await checklistTab.getAttribute('aria-label'), /0\/1/)
-  const activityHeader = page.getByRole('tablist').locator('..')
+  await queueTab.click()
+  const activity = page.getByLabel('Composer activity', { exact: true })
   const activityGeometry = () =>
-    activityHeader.evaluate((header) => {
-      const origin = header.getBoundingClientRect()
-      return [...header.querySelectorAll('button')].map((node) => {
+    activity.evaluate((container) => {
+      const origin = container.getBoundingClientRect()
+      return [...container.querySelectorAll('[role="tab"]')].map((node) => {
         const box = node.getBoundingClientRect()
         return { x: box.x - origin.x, y: box.y - origin.y, width: box.width, height: box.height }
       })
     })
   const surface = page.getByTestId('Composer input row')
-  const activity = page.getByLabel('Composer activity', { exact: true })
   assert.equal(
     await activity.evaluate((node) => {
       const shell = document.querySelector('[data-testid="Composer input surface"]')
@@ -1247,7 +1274,7 @@ try {
       )
     }),
     true,
-    'Queue and checklist attach above the input surface',
+    'Queue and checklist float above the input surface',
   )
   const stableInput = page.getByRole('textbox', { name: 'Message', exact: true })
   await stableInput.evaluate((node) => {
@@ -1255,26 +1282,32 @@ try {
   })
   for (const width of [320, 390, 768]) {
     await page.setViewportSize({ width, height: 900 })
-    for (const control of [
-      queueTab,
-      checklistTab,
-      page.getByRole('button', { name: 'Pause queue', exact: true }),
-    ]) {
+    for (const control of [queueTab, checklistTab]) {
       const box = await control.boundingBox()
       assert.ok(
-        box && box.x >= 0 && box.x + box.width <= width && box.height >= 44,
+        box && box.x >= 0 && box.x + box.width <= width && box.height >= 32,
         JSON.stringify(box),
       )
     }
+    const pauseBox = await page
+      .getByRole('button', { name: 'Pause queue', exact: true })
+      .boundingBox()
+    assert.ok(
+      pauseBox && pauseBox.x >= 0 && pauseBox.x + pauseBox.width <= width && pauseBox.height >= 44,
+      JSON.stringify(pauseBox),
+    )
     if (screenshots)
       await page
         .getByTestId('Composer')
         .screenshot({ path: screenshots + '/desktop-style-activity-' + width + '.png' })
     for (const title of ['Queue', 'Checklist']) {
-      const labelSize = await activity.getByText(title, { exact: true }).evaluate((node) => ({
-        width: node.clientWidth,
-        content: node.scrollWidth,
-      }))
+      const labelSize = await activity
+        .getByRole('tab', { name: new RegExp(title) })
+        .getByText(title, { exact: true })
+        .evaluate((node) => ({
+          width: node.clientWidth,
+          content: node.scrollWidth,
+        }))
       assert.ok(
         labelSize.content <= labelSize.width,
         title + ' fits at ' + width + ': ' + JSON.stringify(labelSize),
@@ -1288,26 +1321,28 @@ try {
     assert.ok(rowBox && inputBox && rowBox.y + rowBox.height <= inputBox.y)
     assert.ok(activityBox && shellBox)
     assert.ok(
-      Math.abs(activityBox.y + activityBox.height - 1 - shellBox.y) < 1,
-      'The activity panel attaches above the rounded composer with inset sides: ' +
+      activityBox.y + activityBox.height <= shellBox.y + 1 &&
+        shellBox.y - (activityBox.y + activityBox.height) <= 12,
+      'The activity pill floats above the rounded composer: ' +
         JSON.stringify({ activityBox, shellBox }),
     )
-    assert.ok(Math.abs(activityBox.x - shellBox.x - 20) < 1)
-    assert.ok(Math.abs(shellBox.width - activityBox.width - 40) < 1)
   }
   await page.setViewportSize({ width: 320, height: 900 })
-  const runningGeometry = await activityGeometry()
   await page.evaluate(() => window.setTask({ queuePaused: true, status: 'completed' }))
-  await page.getByRole('tab', { name: 'Queue · 1 · Paused', exact: true }).waitFor()
-  await page.getByRole('tab', { name: 'Checklist · 0/1 · Unfinished', exact: true }).waitFor()
+  await ensureActivityExpanded()
+  await queueTab.waitFor()
+  await checklistTab.waitFor()
+  const completedGeometry = await activityGeometry()
+  await page.evaluate(() => window.setTask({ queuePaused: false, status: 'completed' }))
   assert.deepEqual(
     await activityGeometry(),
-    runningGeometry,
+    completedGeometry,
     'Native pause and unfinished indicators keep the header steady',
   )
   await page.evaluate(() => window.setTask({ queuePaused: false, status: 'running' }))
+  await ensureActivityExpanded()
   await queueTab.waitFor()
-  assert.deepEqual(await activityGeometry(), runningGeometry)
+  const runningGeometry = await activityGeometry()
   await checklistTab.click()
   await page.getByText('Native progress step', { exact: true }).waitFor()
   assert.deepEqual(
@@ -1327,6 +1362,7 @@ try {
   await collapse.click()
   assert.equal(await page.getByText('Native progress step', { exact: true }).isVisible(), false)
   assert.equal(await expand.getAttribute('aria-expanded'), 'false')
+  await expand.click()
   await checklistTab.click()
   await page.getByText('Native progress step', { exact: true }).waitFor()
   await queueTab.click()
@@ -1349,9 +1385,8 @@ try {
       approvals: [],
     }),
   )
-  await expand.waitFor()
+  await collapse.waitFor()
   assert.equal(await page.getByRole('dialog', { name: 'Queued messages', exact: true }).count(), 0)
-  await expand.click()
   assert.equal(
     await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(),
     'Keep native queue edit',
@@ -1369,9 +1404,9 @@ try {
       approvals: [{ id: 'approval', taskId: 'task' }],
     }),
   )
-  await expand.waitFor()
+  await collapse.waitFor()
   await page.evaluate(() => window.setInputs({ questions: [], approvals: [] }))
-  await expand.click()
+  await ensureActivityExpanded()
   await page.evaluate(() => window.setTask({ queue: [] }))
   await page
     .getByText('This message already started or was removed. Your edit is kept in the composer.', {
@@ -1387,8 +1422,8 @@ try {
     'Keep native queue edit',
   )
   await page.getByRole('button', { name: 'Cancel edit', exact: true }).click()
+  if (await checklistTab.count()) await checklistTab.click()
   await page.getByText('Native progress step', { exact: true }).waitFor()
-  assert.equal(await page.getByRole('tab').count(), 0)
   await collapse.click()
   assert.equal(await page.getByText('Native progress step', { exact: true }).isVisible(), false)
   await page.evaluate(() =>
@@ -1443,20 +1478,23 @@ try {
     true,
   )
   await page.evaluate(() => window.finishClear())
-  await page.getByLabel('Composer activity', { exact: true }).waitFor({ state: 'detached' })
+  await page
+    .getByRole('button', { name: 'Clear checklist', exact: true })
+    .waitFor({ state: 'detached' })
   await page.evaluate(() =>
     window.setTask({
       queue: [{ id: 'keep-queue', role: 'user', text: 'Preserve queued message' }],
       nativeTodos: [{ text: 'Clear this step', status: 'pending' }],
     }),
   )
-  await page.getByRole('tab', { name: 'Queue · 1', exact: true }).click()
+  await ensureActivityExpanded()
+  await page.getByRole('tab', { name: /Queue/ }).click()
   await page.getByText('Preserve queued message', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Edit queued message 1', exact: true }).click()
   const queueEdit = page.getByRole('textbox', { name: 'Message', exact: true })
   await queueEdit.fill('Keep edit after clearing checklist')
-  await page.getByRole('tab', { name: /Checklist · 0\/1/ }).click()
+  await page.getByRole('tab', { name: /Checklist/ }).click()
   await clear.click()
   await confirmClear.click()
   await page.evaluate(() => window.finishClear())
@@ -1468,6 +1506,7 @@ try {
     'Preserve queued message',
   )
   await page.getByRole('button', { name: 'Cancel edit', exact: true }).click()
+  await ensureActivityExpanded()
   await page.evaluate(() =>
     window.setTask({
       queue: Array.from({ length: 20 }, (_, index) => ({

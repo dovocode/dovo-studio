@@ -95,9 +95,9 @@ async function bundle(contents) {
     '../../agents/use-model-catalog':
       'export const useCachedModelCatalog=()=>({modelName:"",catalog:null});',
     '../../runtime/state/app-active':
-      'export const useForegroundInterval=()=>{};export const useAppActive=()=>true;',
+      'export const useForegroundInterval=()=>{};export const useAppActive=()=>true;export const useScreenActive=()=>true;',
     '../runtime/state/app-active':
-      'export const useForegroundInterval=()=>{};export const useAppActive=()=>true;',
+      'export const useForegroundInterval=()=>{};export const useAppActive=()=>true;export const useScreenActive=()=>true;',
   }
   const output = await build({
     stdin: { contents, loader: 'tsx', resolveDir: root },

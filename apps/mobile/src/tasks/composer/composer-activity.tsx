@@ -413,7 +413,7 @@ export function ComposerActivity({
                       styles.muted,
                       {
                         fontSize: 12,
-                        fontWeight: selected ? '600' : '500',
+                        fontWeight: '500',
                         color: selected ? colors.text : colors.muted,
                       },
                     ]}

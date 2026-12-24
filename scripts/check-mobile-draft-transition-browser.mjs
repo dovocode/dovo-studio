@@ -139,7 +139,8 @@ const mocks = {
     import {Schema} from 'effect';
     import {runClientEffect} from '@dovo/client-runtime';
     import {useRuntime} from '../../runtime/connection/provider';
-    export const Composer=({task,onSelectRemote,renderAbove,onHistoryBrowsingChange})=>{
+    import {TaskSecureInputs} from '${root}apps/mobile/src/tasks/detail/task-secure-inputs';
+    export const Composer=({task,onSelectRemote,renderAbove,onHistoryBrowsingChange,secureInputActive=true})=>{
       window.setHistoryBrowsing=onHistoryBrowsingChange;
       const runtime=useRuntime();
       const [text,setText]=useState(task.draft);
@@ -155,6 +156,7 @@ const mocks = {
       };
       return <>
         {renderAbove?.(null)}
+        {secureInputActive&&<TaskSecureInputs taskId={task.id}/>}
         <input aria-label="Message" value={text} onChange={e=>setText(e.target.value)}/>
         <span data-pending={pending}>{pending?'Sending':'Ready'}</span>
         <button onClick={()=>runClientEffect(runtime.callEffect('/api/workspace',{collection:'tasks',id:task.id,changes:{setupCommand:{before:task.setupCommand,after:'pnpm install'}}},Schema.Unknown,'PATCH'))}>Settings</button>

@@ -103,7 +103,6 @@ for (const [path, names] of [
   ['./terminal/terminal-dock', ['TerminalDock']],
   ['./dialogs/task-search-dialog', ['TaskSearchDialog']],
   ['./task-creation/project-selection-dialog', ['ProjectSelectionDialog']],
-  ['../chat/composer/composer-activity', ['ComposerActivity']],
   ['../chat/thread/preparation-progress', ['PreparationProgress']],
   ['../chat/thread/review-comments-tray', ['ReviewCommentsTray']],
   ['../chat/thread/plan-approval', ['PlanApproval']],
@@ -124,9 +123,11 @@ for (const [path, names] of [
 
 // The normal approval and question controls, reduced to what attention navigation focuses.
 mocks['../chat/actions/run-controls'] =
-  `import {useWorkspace,taskInputVisible} from '@dovo/studio-core';export const RunControls=({task,approvalId})=>{const {snapshot,workspace}=useWorkspace();return <div data-target-approval={approvalId}>{snapshot.approvals.filter(a=>taskInputVisible(workspace.tasks,task.id,a)).map(a=><div key={a.id}><p data-request-kind="approval" data-request-id={a.id} tabIndex={-1}>Permission {a.id}</p><button>Approve in {task.id}</button></div>).reverse()}</div>};`
+  `import {useWorkspace,taskInputVisible} from '@dovo/studio-core';export const RunControls=({task,approvalId,mode='all'})=>{const {snapshot,workspace}=useWorkspace();if(mode==='non-approvals')return null;return <div data-target-approval={approvalId}>{snapshot.approvals.filter(a=>taskInputVisible(workspace.tasks,task.id,a)).map(a=><div key={a.id}><p data-request-kind="approval" data-request-id={a.id} tabIndex={-1}>Permission {a.id}</p><button>Approve in {task.id}</button></div>).reverse()}</div>};`
 mocks['../chat/thread/task-questions'] =
   `import {useWorkspace,taskInputVisible} from '@dovo/studio-core';export const TaskQuestions=({taskId,questionId})=>{const {snapshot,workspace}=useWorkspace();const target=snapshot.questions.find(q=>q.id===questionId&&taskInputVisible(workspace.tasks,taskId,q));return target?<div><p data-request-kind="input" data-request-id={target.id} tabIndex={-1}>Question {target.id}</p><textarea aria-label={'Answer in '+taskId}/></div>:null};`
+mocks['../chat/composer/composer-activity'] =
+  `import {RunControls} from '../chat/actions/run-controls';import {TaskQuestions} from '../chat/thread/task-questions';export const ComposerActivity=({task,approvalId,questionId})=><><RunControls task={task} approvalId={approvalId} mode="approvals-only"/><TaskQuestions taskId={task.id} questionId={questionId}/></>;`
 for (const name of ['ComposerHarnessControls', 'TurnModelControls'])
   mocks[
     name === 'ComposerHarnessControls' ? './composer-harness-controls' : './turn-model-controls'

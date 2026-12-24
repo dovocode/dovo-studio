@@ -47,7 +47,7 @@ const built = await build({
           '../../ui/controls/field': controls,
           '../../ui/theme': controls,
           '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
-          '../../runtime/state/app-active': `export const useAppActive=()=>window.foreground;`,
+          '../../runtime/state/app-active': `export const useAppActive=()=>window.foreground;export const useScreenActive=()=>window.foreground;`,
           '../../runtime/state/detail-draft-storage': `
             const drafts = new Map();
             export const detailDraftStorage = {

@@ -1021,14 +1021,19 @@ try {
     assert.ok(compact.y + compact.height <= queue.y)
     assert.ok(queue.height <= 32, JSON.stringify(queue))
     assert.ok(
-      Math.abs(queueStrip.x - composer.x - 24) < 1 &&
-        Math.abs(queueStrip.width - composer.width + 48) < 1,
+      queueStrip.width <= composer.width &&
+        Math.abs(queueStrip.x + queueStrip.width / 2 - (composer.x + composer.width / 2)) < 2,
       JSON.stringify({ queueStrip, composer }),
     )
     assert.ok(
-      Math.abs(queueStrip.y + queueStrip.height - 1 - composer.y) < 2,
+      queueStrip.y + queueStrip.height <= composer.y &&
+        composer.y - (queueStrip.y + queueStrip.height) <= 12,
       JSON.stringify({ queueStrip, composer }),
     )
+    await page.waitForFunction(() => {
+      const activity = document.querySelector('.studio-composer-activity')
+      return activity && parseFloat(getComputedStyle(activity).borderTopLeftRadius) === 16
+    })
     const attachment = await page.locator('.studio-composer').evaluate((element) => {
       const style = getComputedStyle(element)
       const activity = document.querySelector('.studio-composer-activity')
@@ -1407,7 +1412,7 @@ try {
   await page.evaluate(() => window.setIndicators({}))
   await notificationRail.locator('.studio-navigation-notification').waitFor({ state: 'detached' })
   await page.evaluate(() => window.setRail(false))
-  // Keep counts, status indicators and collapse reachable in the narrow header.
+  // Keep counts, status indicators and collapse reachable in the narrow pill.
   await page.evaluate(() => window.setActivity(true))
   for (const width of [320, 390, 1440]) {
     await page.setViewportSize({ width, height: 900 })
@@ -1415,21 +1420,20 @@ try {
       await page.evaluate((size) => {
         document.documentElement.style.fontSize = size + 'px'
       }, fontSize)
-      const queue = page.getByRole('tab', { name: 'Queue · 1 · Paused', exact: true })
-      const checklist = page.getByRole('tab', { name: 'Checklist · 0/1 · Unfinished', exact: true })
+      const expand = page.getByRole('button', { name: 'Expand composer activity', exact: true })
       const collapse = page.getByRole('button', { name: 'Collapse composer activity', exact: true })
+      if (await expand.count()) await expand.click()
+      const checklist = page.getByRole('tab', { name: /Checklist/ })
+      const queue = page.getByRole('tab', { name: /Queue/ })
       await queue.waitFor()
-      for (const control of [queue, checklist, collapse]) {
+      for (const control of [checklist, queue, collapse]) {
         const box = await control.boundingBox()
         assert.ok(
           box.width > 0 && box.x >= 0 && box.x + box.width <= width,
           JSON.stringify({ width, fontSize, box }),
         )
       }
-      const header = page
-        .getByLabel('Composer activity', { exact: true })
-        .locator(':scope > div')
-        .first()
+      const header = page.getByRole('tablist', { name: 'Composer activity', exact: true })
       const geometry = () =>
         header.locator('button').evaluateAll((nodes) =>
           nodes.map((node) => {
@@ -1439,24 +1443,45 @@ try {
         )
       const pausedGeometry = await geometry()
       await page.evaluate(() => window.setActivityPaused(false))
-      await page.getByRole('tab', { name: 'Queue · 1', exact: true }).waitFor()
+      await expand.waitFor()
+      await expand.click()
+      await page.getByRole('tab', { name: /Working/ }).waitFor()
+      for (const control of [
+        page.getByRole('tab', { name: /Working/ }),
+        checklist,
+        queue,
+        collapse,
+      ]) {
+        const box = await control.boundingBox()
+        assert.ok(
+          box.width > 0 && box.x >= 0 && box.x + box.width <= width,
+          JSON.stringify({ width, fontSize, box }),
+        )
+      }
+      await page.evaluate(() => window.setActivityPaused(true))
+      await expand.waitFor()
+      await expand.click()
+      await queue.waitFor()
       assert.deepEqual(
         await geometry(),
         pausedGeometry,
-        'Pause and unfinished indicators do not shift the activity header',
+        'Pause and unfinished indicators keep the activity tabs steady',
       )
-      await page.evaluate(() => window.setActivityPaused(true))
-      await queue.waitFor()
-      assert.deepEqual(await geometry(), pausedGeometry)
       await collapse.click()
-      const progress = page.getByRole('progressbar', { name: 'Checklist completion', exact: true })
-      await progress.waitFor()
-      assert.equal(await progress.getAttribute('aria-valuenow'), '0')
+      await expand.waitFor()
+      assert.equal(await expand.getAttribute('aria-expanded'), 'false')
+      const collapsedBox = await expand.boundingBox()
+      assert.ok(
+        collapsedBox.width > 0 &&
+          collapsedBox.x >= 0 &&
+          collapsedBox.x + collapsedBox.width <= width,
+        JSON.stringify({ width, fontSize, collapsedBox }),
+      )
       if (screenshots)
         await page.screenshot({
           path: screenshots + '/activity-' + width + '-' + fontSize + '.png',
         })
-      await checklist.click()
+      await expand.click()
       await collapse.waitFor()
     }
   }

@@ -28,6 +28,8 @@ export const RefreshControl=()=>null;
 export const ActivityIndicator=()=> <span>Loading</span>;
 export const Pressable=({children,onPress})=><button onClick={onPress}>{children}</button>;
 export const Platform={OS:'ios'};
+export const StyleSheet={create:s=>s,flatten:flat};
+export const useWindowDimensions=()=>({width:390,height:844});
 export const AppState={currentState:'active',addEventListener:()=>({remove(){}})};
 export const Keyboard={dismiss(){}};
 export const Alert={alert:(...args)=>window.alerts.push(args.slice(0,2))};

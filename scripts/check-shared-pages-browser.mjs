@@ -182,7 +182,7 @@ try {
         await search.fill('Backup Mac')
         await page
           .getByRole('button', { name: /Offline automation/ })
-          .getByText('Offline · Last saved state', { exact: true })
+          .getByText('· Offline · Last saved state', { exact: true })
           .waitFor()
         await search.fill('No matching fixture')
         await page.getByRole('heading', { name: 'No matching automations.', exact: true }).waitFor()
