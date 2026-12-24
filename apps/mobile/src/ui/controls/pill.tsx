@@ -46,6 +46,9 @@ export function Pill({
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', maxWidth: '100%' }}>
       <Surface
+        glass
+        interactive
+        borderRadius={999}
         style={{
           flexShrink: 1,
           borderRadius: designTokens.touchTarget / 2,

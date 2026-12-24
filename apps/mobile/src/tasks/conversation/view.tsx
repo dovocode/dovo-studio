@@ -704,11 +704,13 @@ function HarnessHandoffDivider({
 export function Conversation({
   setup,
   startModes,
+  bottomInset = 0,
   showFailure = true,
   children,
 }: {
   setup?: ReactNode
   startModes?: ReactNode
+  bottomInset?: number
   showFailure?: boolean
   children?: ReactNode
 }) {
@@ -1255,13 +1257,13 @@ export function Conversation({
       styles.content,
       emptyDraft && { flexGrow: 1 },
       {
-        // Status pills float over the list. Toggling them must not resize its content.
-        paddingTop: 44,
+        // Status pills and the floating Liquid Glass composer sit over the list.
+        paddingTop: bottomInset > 0 ? bottomInset + 14 : 44,
         paddingHorizontal: 20,
         paddingBottom: 12,
       },
     ],
-    [styles.content, emptyDraft],
+    [styles.content, emptyDraft, bottomInset],
   )
   const listEmpty = useMemo(
     () =>
@@ -1439,7 +1441,7 @@ export function Conversation({
                 justifyContent: 'center',
                 paddingTop: 12,
                 paddingHorizontal: 16,
-                paddingBottom: 12,
+                paddingBottom: bottomInset > 0 ? bottomInset + 12 : 12,
                 gap: 12,
               }}
             >
@@ -1499,7 +1501,7 @@ export function Conversation({
         pointerEvents="box-none"
         style={{
           position: 'absolute',
-          bottom: 4,
+          bottom: bottomInset > 0 ? bottomInset + 8 : 4,
           left: 0,
           right: 0,
           alignItems: 'center',
@@ -1528,7 +1530,13 @@ export function Conversation({
         active={visible && recentReady && connected}
       />
       {conversation}
-      {setup && <View style={{ paddingHorizontal: 12, paddingBottom: 4 }}>{setup}</View>}
+      {setup && (
+        <View
+          style={{ paddingHorizontal: 12, paddingBottom: bottomInset > 0 ? bottomInset + 4 : 4 }}
+        >
+          {setup}
+        </View>
+      )}
     </>
   )
 }

@@ -27,6 +27,7 @@ import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useForegroundInterval } from '../../runtime/state/app-active'
 import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
+import { Surface } from '../../ui/layout/surface'
 import { useTheme } from '../../ui/theme'
 import { NativeTodos } from '../conversation/components/native-todos'
 import { PlanApproval } from '../conversation/components/plan-approval'
@@ -333,7 +334,6 @@ export function ComposerActivity({
 
   const expandableEntries = model.entries.filter((entry) => entry.expandable)
   const hairline = highContrast ? 1 : 0.5
-  const pillBg = mode === 'dark' ? colors.surface : colors.surface
   const maxPanelHeight = Math.min(Math.round(windowHeight * 0.46), 380)
 
   const showQuestionPanel = open && activeEntry?.kind === 'question'
@@ -347,6 +347,7 @@ export function ComposerActivity({
 
   return (
     <View
+      pointerEvents="box-none"
       accessibilityLabel={uiText('Composer activity')}
       style={{
         alignItems: 'center',
@@ -354,12 +355,14 @@ export function ComposerActivity({
         marginBottom: 8,
       }}
     >
-      <View
+      <Surface
+        glass
+        interactive
+        borderRadius={18}
         style={{
           width: open ? '100%' : undefined,
           maxWidth: '100%',
           borderRadius: 18,
-          backgroundColor: pillBg,
           borderWidth: hairline,
           borderColor: colors.border,
           overflow: 'hidden',
@@ -615,7 +618,7 @@ export function ComposerActivity({
             </View>
           ) : null}
         </Pressable>
-      </View>
+      </Surface>
     </View>
   )
 }

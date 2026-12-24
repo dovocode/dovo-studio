@@ -271,13 +271,15 @@ export function Composer({
   onSelectRemote,
   onStartInBackground,
   renderAbove,
+  floatOverContent = false,
   onHistoryBrowsingChange,
   questionId,
   secureInputActive = true,
 }: {
   task: Task
   onStartInBackground?: (configuration: Task, attemptId: string) => BackgroundStart
-  renderAbove?: (setup: ReactNode, startModes?: ReactNode) => ReactNode
+  renderAbove?: (setup: ReactNode, startModes?: ReactNode, bottomInset?: number) => ReactNode
+  floatOverContent?: boolean
   onHistoryBrowsingChange?: (browsing: boolean) => void
   questionId?: string
   secureInputActive?: boolean
@@ -293,6 +295,7 @@ export function Composer({
   const uiText = useInterfaceText()
 
   const { colors, mode, styles, reduceMotion } = useTheme()
+  const [floatingHeight, setFloatingHeight] = useState(132)
   const {
     showContextUsage,
     minimalComposer,
@@ -1563,6 +1566,7 @@ export function Composer({
         (!editing || !!snapshot?.fullTurnSettingsSupported)
       }
       upload={attachmentPicker.upload}
+      pointerEvents={floatOverContent ? 'box-none' : undefined}
       testID="Composer"
       style={[
         styles.content,
@@ -1674,7 +1678,11 @@ export function Composer({
         </View>
       )}
       {dockedStartDetails}
-      <Animated.View layout={transition} testID="Composer surface">
+      <Animated.View
+        layout={transition}
+        pointerEvents={floatOverContent ? 'box-none' : undefined}
+        testID="Composer surface"
+      >
         <ComposerActivity
           task={task}
           attached
@@ -1682,6 +1690,9 @@ export function Composer({
           secureInputActive={secureInputActive}
         />
         <Surface
+          glass
+          interactive
+          borderRadius={designTokens.radius.composer}
           testID="Composer input surface"
           style={{
             borderRadius: designTokens.radius.composer,
@@ -2325,120 +2336,144 @@ export function Composer({
       </Animated.View>
       {!dictation.active && (
         <View
+          pointerEvents={floatOverContent ? 'box-none' : undefined}
           testID="Composer AI tray"
           style={{
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
             gap: 8,
-            minHeight: 44,
-            paddingHorizontal: 8,
+            minHeight: 40,
+            paddingHorizontal: 2,
+            paddingTop: 4,
           }}
         >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={uiText('Agent & model')}
-            accessibilityValue={{
-              text: `${nextTurnControls ? 'Next turn: ' : ''}${modelLabel}, ${reasoningLabel} ${automaticModel ? 'difficulty' : 'reasoning'}${fastMode ? ', Fast mode' : ''}`,
+          <Surface
+            glass
+            interactive
+            borderRadius={999}
+            style={{
+              flexShrink: 1,
+              borderRadius: 999,
             }}
-            accessibilityState={{ disabled: modelSettingsDisabled }}
-            disabled={modelSettingsDisabled}
-            onPress={() => {
-              if (dictation.active) dictation.stop()
-              dismissComposerKeyboard()
-              if (nextTurnControls) setTurnModelOpen(true)
-              else setSettings(true)
-            }}
-            style={({ pressed }) => ({
-              flex: 1,
-              minWidth: 44,
-              minHeight: 44,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 5,
-              opacity: pressed || modelSettingsDisabled ? 0.5 : 1,
-            })}
           >
-            {automaticModel ? (
-              <Icon
-                name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
-                size={14}
-                color={colors.muted}
-              />
-            ) : (
-              <>
-                {composerAgent && (
-                  <HarnessIcon
-                    provider={composerAgent.provider}
-                    harness={composerAgent}
-                    size={14}
-                  />
-                )}
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    flexShrink: 1,
-                    fontSize: 12.5,
-                    fontWeight: '500',
-                    color: colors.text,
-                  }}
-                >
-                  {modelLabel}
-                </Text>
-              </>
-            )}
-            {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
-            {!automaticModel && reasoning === 'ultra' && (
-              <Icon name="ultra" size={12} color={colors.muted} />
-            )}
-            <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5, flexShrink: 0 }]}>
-              {reasoningLabel}
-            </Text>
-            <Icon name="down" size={10} color={colors.muted} />
-          </Pressable>
-          {canDirectPermissions && composerAgent && (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={uiText('Configure thread permissions')}
-              accessibilityValue={{ text: uiText(permissionPolicyLabel(composerAgent)) }}
-              accessibilityState={{ disabled: permissionsDisabled }}
-              disabled={permissionsDisabled}
+              accessibilityLabel={uiText('Agent & model')}
+              accessibilityValue={{
+                text: `${nextTurnControls ? 'Next turn: ' : ''}${modelLabel}, ${reasoningLabel} ${automaticModel ? 'difficulty' : 'reasoning'}${fastMode ? ', Fast mode' : ''}`,
+              }}
+              accessibilityState={{ disabled: modelSettingsDisabled }}
+              disabled={modelSettingsDisabled}
+              hitSlop={{ top: 5, bottom: 5 }}
               onPress={() => {
                 if (dictation.active) dictation.stop()
                 dismissComposerKeyboard()
-                setPermissionsError('')
-                setPermissionsOpen(true)
+                if (nextTurnControls) setTurnModelOpen(true)
+                else setSettings(true)
               }}
               style={({ pressed }) => ({
-                minHeight: 44,
-                paddingLeft: 8,
+                minWidth: 44,
+                minHeight: 34,
+                paddingHorizontal: 12,
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 5,
-                flexShrink: 0,
-                opacity: pressed || permissionsDisabled ? 0.5 : 1,
+                opacity: pressed || modelSettingsDisabled ? 0.5 : 1,
               })}
             >
-              <Icon
-                name={accessPermissionIcon(composerAgent.permission)}
-                size={13}
-                color={composerAgent.permission === 'full-access' ? colors.warning : colors.muted}
-              />
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.muted,
-                  {
-                    fontSize: 12,
-                    fontWeight: '500',
-                    color:
-                      composerAgent.permission === 'full-access' ? colors.warning : colors.muted,
-                  },
-                ]}
-              >
-                {uiText(permissionPolicyLabel(composerAgent))}
+              {automaticModel ? (
+                <Icon
+                  name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
+                  size={14}
+                  color={colors.muted}
+                />
+              ) : (
+                <>
+                  {composerAgent && (
+                    <HarnessIcon
+                      provider={composerAgent.provider}
+                      harness={composerAgent}
+                      size={14}
+                    />
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      flexShrink: 1,
+                      fontSize: 12.5,
+                      fontWeight: '500',
+                      color: colors.text,
+                    }}
+                  >
+                    {modelLabel}
+                  </Text>
+                </>
+              )}
+              {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
+              {!automaticModel && reasoning === 'ultra' && (
+                <Icon name="ultra" size={12} color={colors.muted} />
+              )}
+              <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5, flexShrink: 0 }]}>
+                {reasoningLabel}
               </Text>
+              <Icon name="down" size={10} color={colors.muted} />
             </Pressable>
+          </Surface>
+          {canDirectPermissions && composerAgent && (
+            <Surface
+              glass
+              interactive
+              borderRadius={999}
+              style={{
+                flexShrink: 0,
+                borderRadius: 999,
+              }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={uiText('Configure thread permissions')}
+                accessibilityValue={{ text: uiText(permissionPolicyLabel(composerAgent)) }}
+                accessibilityState={{ disabled: permissionsDisabled }}
+                disabled={permissionsDisabled}
+                hitSlop={{ top: 5, bottom: 5 }}
+                onPress={() => {
+                  if (dictation.active) dictation.stop()
+                  dismissComposerKeyboard()
+                  setPermissionsError('')
+                  setPermissionsOpen(true)
+                }}
+                style={({ pressed }) => ({
+                  minHeight: 34,
+                  paddingHorizontal: 12,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  flexShrink: 0,
+                  opacity: pressed || permissionsDisabled ? 0.5 : 1,
+                })}
+              >
+                <Icon
+                  name={accessPermissionIcon(composerAgent.permission)}
+                  size={13}
+                  color={composerAgent.permission === 'full-access' ? colors.warning : colors.muted}
+                />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.muted,
+                    {
+                      fontSize: 12,
+                      fontWeight: '500',
+                      color:
+                        composerAgent.permission === 'full-access' ? colors.warning : colors.muted,
+                    },
+                  ]}
+                >
+                  {uiText(permissionPolicyLabel(composerAgent))}
+                </Text>
+              </Pressable>
+            </Surface>
           )}
         </View>
       )}
@@ -2732,12 +2767,39 @@ export function Composer({
       )}
     </FileDropTarget>
   )
+  const dock = (
+    <QueueTemplates key={actions.threadScope} task={task}>
+      {(action) => input(action ? [...visibleDraftMenuActions, action] : visibleDraftMenuActions)}
+    </QueueTemplates>
+  )
+  if (floatOverContent && renderAbove) {
+    return (
+      <View style={{ flex: 1, position: 'relative' }}>
+        {renderAbove(showStartModes ? null : setup, null, floatingHeight)}
+        <View
+          pointerEvents="box-none"
+          onLayout={(event) => {
+            const next = Math.ceil(event.nativeEvent.layout.height)
+            if (next > 0) {
+              setFloatingHeight((previous) => (Math.abs(previous - next) >= 1 ? next : previous))
+            }
+          }}
+          style={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+          }}
+        >
+          {dock}
+        </View>
+      </View>
+    )
+  }
   return (
     <>
       {renderAbove?.(showStartModes ? null : setup, null)}
-      <QueueTemplates key={actions.threadScope} task={task}>
-        {(action) => input(action ? [...visibleDraftMenuActions, action] : visibleDraftMenuActions)}
-      </QueueTemplates>
+      {dock}
     </>
   )
 }

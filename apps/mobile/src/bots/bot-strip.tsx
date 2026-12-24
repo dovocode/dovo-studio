@@ -67,11 +67,11 @@ export const BotStrip = memo(function BotStrip({
           style={({ pressed }) =>
             horizontal
               ? {
-                  width: 50,
+                  width: 56,
                   flexDirection: 'column',
                   alignItems: 'center',
-                  gap: 3,
-                  paddingVertical: 2,
+                  gap: 5,
+                  paddingVertical: 3,
                   opacity: createDisabled ? 0.5 : pressed ? 0.7 : 1,
                 }
               : {
@@ -90,9 +90,9 @@ export const BotStrip = memo(function BotStrip({
             <>
               <View
                 style={{
-                  width: 40,
-                  height: 40,
-                  borderRadius: 20,
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
                   borderStyle: 'dashed',
                   borderWidth: 1,
                   borderColor: colors.border,
@@ -102,7 +102,7 @@ export const BotStrip = memo(function BotStrip({
                   justifyContent: 'center',
                 }}
               >
-                <Icon name="add" size={16} color={colors.muted} />
+                <Icon name="add" size={18} color={colors.muted} />
               </View>
               {!!entries.length && (
                 <Text
@@ -161,9 +161,9 @@ export const BotStrip = memo(function BotStrip({
       accessibilityLabel={uiText('Bots')}
       style={{
         gap: 4,
-        paddingTop: 4,
-        paddingBottom: 8,
-        marginBottom: 4,
+        paddingTop: 8,
+        paddingBottom: 12,
+        marginBottom: 6,
         borderBottomWidth: highContrast ? 1 : 0,
         borderBottomColor: colors.border,
       }}
@@ -172,7 +172,7 @@ export const BotStrip = memo(function BotStrip({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 10, paddingVertical: 1, paddingHorizontal: 5 }}
+          contentContainerStyle={{ gap: 14, paddingVertical: 2, paddingHorizontal: 6 }}
         >
           {tiles}
         </ScrollView>
@@ -240,13 +240,13 @@ const BotTile = memo(function BotTile({
         style={({ pressed }) =>
           capsule
             ? {
-                width: attention ? 58 : 50,
+                width: attention ? 64 : 56,
                 flexDirection: 'column',
                 alignItems: 'center',
-                gap: 3,
-                paddingVertical: 2,
+                gap: 5,
+                paddingVertical: 3,
                 paddingHorizontal: attention ? 3 : 0,
-                borderRadius: 10,
+                borderRadius: 12,
                 backgroundColor: attention ? colors.surface : 'transparent',
                 opacity: pressed ? 0.75 : 1,
               }
@@ -265,9 +265,9 @@ const BotTile = memo(function BotTile({
           style={
             capsule
               ? {
-                  width: 40,
-                  height: 40,
-                  borderRadius: 20,
+                  width: 44,
+                  height: 44,
+                  borderRadius: 22,
                   borderWidth: attention ? 1.5 : 0,
                   borderColor: attentionColor,
                   alignItems: 'center',
@@ -287,7 +287,7 @@ const BotTile = memo(function BotTile({
               avatar={row.task.bot?.avatar}
               name={row.task.title}
               round
-              size={capsule ? (attention ? 36 : 38) : rows ? 40 : 60}
+              size={capsule ? (attention ? 40 : 42) : rows ? 40 : 60}
             />
           </View>
           {capsule && !row.online && (

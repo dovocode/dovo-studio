@@ -26,15 +26,15 @@ export function BotStrip({
   const tileClass = rows
     ? 'group flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
     : horizontal
-      ? 'group flex w-12 shrink-0 flex-col items-center gap-1 rounded-lg px-0.5 py-1 text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
+      ? 'group flex w-[54px] shrink-0 flex-col items-center gap-1.5 rounded-lg px-0.5 py-1.5 text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
       : 'group flex w-full min-w-0 flex-col items-center gap-1.5 rounded-lg px-1 py-1.5 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
   const [creating, setCreating] = useState(false)
   if (botsInThreads === false) return null
   return (
-    <section aria-label={uiText('Bots')} className={'mb-1.5 shrink-0 pb-2'}>
+    <section aria-label={uiText('Bots')} className={'mb-2 shrink-0 pt-1 pb-2.5'}>
       <div
         data-bot-layout={botLayout}
-        className={`px-1 py-1 ${horizontal ? 'flex items-start gap-2 overflow-x-auto pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]' : rows ? 'flex flex-col gap-1' : `grid gap-1 ${botLayout === 'grid-2' ? 'grid-cols-2' : botLayout === 'grid-4' ? 'grid-cols-4' : 'grid-cols-3'}`}`}
+        className={`px-1.5 py-1.5 ${horizontal ? 'flex items-start gap-3 overflow-x-auto pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]' : rows ? 'flex flex-col gap-1' : `grid gap-1 ${botLayout === 'grid-2' ? 'grid-cols-2' : botLayout === 'grid-4' ? 'grid-cols-4' : 'grid-cols-3'}`}`}
       >
         {[...entries]
           .sort((a, b) => compareBotActivity(a.task, b.task) || a.key.localeCompare(b.key))
@@ -66,7 +66,7 @@ export function BotStrip({
                     <span
                       className={
                         horizontal
-                          ? `relative inline-flex size-8 shrink-0 items-center justify-center rounded-full p-[2px] transition-transform duration-150 group-hover:scale-[1.03] ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : ''}`
+                          ? `relative inline-flex size-9 shrink-0 items-center justify-center rounded-full p-[2px] transition-transform duration-150 group-hover:scale-[1.03] ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : ''}`
                           : `relative rounded-full ring-offset-1 ring-offset-background ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : 'ring-1 ring-border-hairline'}`
                       }
                     >
@@ -155,7 +155,7 @@ export function BotStrip({
           className={tileClass}
         >
           <span
-            className={`flex ${horizontal ? 'size-8' : rows ? 'size-9' : 'size-12'} shrink-0 items-center justify-center rounded-full border border-dashed border-foreground/20 bg-foreground/[0.03] text-muted-foreground transition-colors group-hover:border-primary/60 group-hover:bg-primary/[0.06] group-hover:text-primary`}
+            className={`flex ${horizontal ? 'size-9' : rows ? 'size-9' : 'size-12'} shrink-0 items-center justify-center rounded-full border border-dashed border-foreground/20 bg-foreground/[0.03] text-muted-foreground transition-colors group-hover:border-primary/60 group-hover:bg-primary/[0.06] group-hover:text-primary`}
           >
             <Plus size={horizontal ? 14 : 18} />
           </span>

@@ -1918,11 +1918,13 @@ function TaskDetailContent({
               onStartInBackground={startup?.onStartInBackground}
               questionId={questionId}
               secureInputActive={focused && pane === 'chat'}
-              renderAbove={(setup, startModes) => (
+              floatOverContent
+              renderAbove={(setup, startModes, bottomInset) => (
                 <>
                   <Conversation
                     setup={setup}
                     startModes={startModes}
+                    bottomInset={bottomInset}
                     showFailure={!preparation?.failed}
                   >
                     {task.watchCounts?.pipelines ? (
