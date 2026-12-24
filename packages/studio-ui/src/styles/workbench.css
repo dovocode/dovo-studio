@@ -390,6 +390,16 @@
   :root:not([data-polarity='light']):not([data-theme='light']) [aria-label='Thread project'] {
     background-color: var(--surface-shell-effective);
   }
+  :root:not([data-polarity='light']):not([data-theme='light'])
+    .studio-composer-tray
+    [aria-label='Thread project'] {
+    background-color: transparent;
+  }
+  :root:not([data-polarity='light']):not([data-theme='light'])
+    .studio-composer-tray
+    [aria-label='Thread project']:hover {
+    background-color: color-mix(in oklch, var(--control-bg-hover) 70%, transparent);
+  }
 
   /* Sidebar Controls & Search */
   .studio-thread-sidebar-controls,
@@ -400,9 +410,9 @@
   .studio-thread-search input:not([aria-invalid='true']) {
     border: 1px solid var(--border-hairline);
     border-radius: var(--radius-control);
-    background-color: var(--surface-inset);
-    background-image: var(--skin-well-gradient);
-    box-shadow: var(--skin-shadow-well);
+    background-color: color-mix(in oklch, var(--surface-l0-canvas) 45%, transparent);
+    background-image: none;
+    box-shadow: none;
   }
   .studio-browser-library-button {
     border: 1px solid var(--border-hairline);
@@ -583,12 +593,12 @@
   .studio-browser-sidebar
     :is(.studio-browser-active-tabs, .studio-list-section)
     + .studio-list-section {
-    padding-top: var(--space-1);
-    border-top: 1px solid var(--border-hairline);
+    padding-top: var(--space-1_5);
+    border-top: 1px solid color-mix(in oklch, var(--border-hairline) 65%, transparent);
   }
   .studio-thread-section-dot {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     flex-shrink: 0;
     border-radius: var(--radius-pill);
     background-color: var(--ink-tertiary);
@@ -708,8 +718,11 @@
     padding: 0;
   }
   .studio-thread-info-content h3 {
-    font-size: var(--type-overline-micro-size);
+    font-size: 0.6875rem;
     font-weight: 500;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--ink-tertiary);
   }
   .studio-thread-info-content .studio-project-section,
   .studio-thread-info-content .task-info-settings {
@@ -718,7 +731,7 @@
   }
   .studio-thread-info-content .studio-project-checkout {
     position: relative;
-    padding-top: var(--space-3);
+    padding-top: var(--space-2_5);
     border-top: 1px solid var(--border-hairline);
   }
   .studio-thread-info-content .studio-project-row {
@@ -737,9 +750,9 @@
   }
   .studio-thread-info-content [data-thread-info-section='git'] .studio-project-split-row {
     overflow: hidden;
-    border: 1px solid var(--border-default);
+    border: 1px solid var(--border-hairline);
     border-radius: var(--radius-control);
-    background-color: var(--surface-l0-canvas);
+    background-color: color-mix(in oklch, var(--surface-l0-canvas) 55%, transparent);
   }
   .studio-thread-info-content .studio-project-split-row > .studio-project-row {
     padding-inline: var(--space-2);
@@ -747,8 +760,12 @@
   .studio-thread-info-content .studio-project-chevron {
     width: var(--control-h-sm);
     height: var(--control-h-sm);
-    border-left: 1px solid var(--border-default);
-    background-color: var(--surface-l2-module);
+    border-left: 1px solid var(--border-hairline);
+    background-color: transparent;
+    color: var(--ink-secondary);
+  }
+  .studio-thread-info-content .studio-project-chevron:hover {
+    background-color: var(--control-bg-hover);
     color: var(--ink-primary);
   }
   .studio-thread-info-scroll::-webkit-scrollbar {
@@ -934,9 +951,11 @@
     gap: var(--space-1);
     padding: var(--space-1) var(--space-2);
     border-radius: var(--radius-sm);
-    color: var(--ink-secondary);
-    font-size: var(--type-overline-micro-size);
+    color: var(--ink-tertiary);
+    font-size: 0.6875rem;
     font-weight: 500;
+    letter-spacing: 0.055em;
+    text-transform: uppercase;
   }
   .studio-list-section-header::-webkit-details-marker {
     display: none;

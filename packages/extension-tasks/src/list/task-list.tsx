@@ -1127,7 +1127,7 @@ export function TaskList({
     >
       <SidebarHeader />
       <div className="studio-overview-pane studio-thread-list-pane flex min-h-0 flex-1 flex-col overflow-hidden">
-        <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-1.5 px-3 pt-3 pb-2">
+        <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-1.5 px-2.5 pt-2.5 pb-1.5">
           <div className="flex items-center gap-1">
             <SearchField
               aria-label="Search threads"
@@ -1137,9 +1137,9 @@ export function TaskList({
               onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
               placeholder={uiText('Search')}
               containerClassName="studio-thread-search flex-1"
-              className="h-8 rounded-lg border-border/50 bg-background/40 text-xs shadow-none transition-colors placeholder:text-muted-foreground/70 hover:border-border focus-visible:border-ring md:text-xs"
+              className="h-7.5 rounded-lg border-border-hairline bg-transparent text-xs shadow-none transition-colors placeholder:text-muted-foreground/65 hover:border-border focus-visible:border-ring md:text-xs"
             />
-            <div className="studio-thread-toolbar shrink-0 [&_button]:size-8">
+            <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7.5 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
               <ProjectsMenu
                 compact
                 allDevices
@@ -1147,17 +1147,47 @@ export function TaskList({
                 onChange={onProjectChange}
                 disabled={busy}
               />
+              <Popover.Root open={viewOptionsOpen} onOpenChange={setViewOptionsOpen}>
+                <Popover.Trigger asChild>
+                  <IconButton label={uiText('Display options')} className="size-7.5">
+                    <SlidersHorizontal size={14} />
+                  </IconButton>
+                </Popover.Trigger>
+                <Popover.Portal forceMount>
+                  <Popover.Content
+                    forceMount
+                    hidden={!viewOptionsOpen}
+                    align="end"
+                    sideOffset={6}
+                    onCloseAutoFocus={(event) => {
+                      if (document.querySelector('[role="dialog"]')) event.preventDefault()
+                    }}
+                    className="studio-menu-surface z-[var(--z-popover)] w-64 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
+                  >
+                    <DensitySegmented label={uiText('Thread density')} />
+                    <div className="my-1.5 border-t border-border-hairline" />
+                    <div className="grid gap-0.5">
+                      <SectionOrderDialog menuItem onOpen={() => setViewOptionsOpen(false)} />
+                      <WorkspaceRowLayoutSettings
+                        initialKind="thread"
+                        trigger="menu-item"
+                        onTriggerClick={() => setViewOptionsOpen(false)}
+                      />
+                    </div>
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
             </div>
             <Button
               size="icon"
               variant="ghost"
-              className="studio-thread-new size-8 shrink-0 rounded-lg text-foreground/80 hover:bg-accent hover:text-foreground"
+              className="studio-thread-new size-7.5 shrink-0 rounded-lg text-foreground/80 hover:bg-accent hover:text-foreground"
               aria-label={uiText('New thread')}
               title={uiText('New thread')}
               onClick={onNewThread}
               disabled={busy}
             >
-              <SquarePen className="size-4" aria-hidden="true" />
+              <SquarePen className="size-3.5" aria-hidden="true" />
             </Button>
           </div>
           {searchFocused && !query.trim() && recentThreadSearches.length > 0 && (
@@ -1187,20 +1217,20 @@ export function TaskList({
               </button>
             </div>
           )}
-          <div
-            className="flex min-w-0 items-center gap-1"
-            role="group"
-            aria-label="Thread filters and organization"
-          >
-            {sources.length > 1 || (sources.length === 0 && environment) ? (
+          {(sources.length > 1 || (sources.length === 0 && environment)) && (
+            <div
+              className="flex min-w-0 items-center gap-1"
+              role="group"
+              aria-label="Thread filters and organization"
+            >
               <div className="relative min-w-0 flex-1">
                 <Monitor
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-2 top-1/2 z-10 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  className="pointer-events-none absolute left-2 top-1/2 z-10 size-3 -translate-y-1/2 text-muted-foreground"
                 />
                 <ChoicePicker
                   aria-label="Filter threads by computer"
-                  className="studio-thread-computer h-7 w-full rounded-md border-transparent bg-transparent pl-7 pr-2 text-xs text-muted-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
+                  className="studio-thread-computer h-6.5 w-full rounded-md border-transparent bg-transparent pl-6.5 pr-2 text-[11.5px] text-muted-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
                   value={environment}
                   onValueChange={(value) => {
                     setEnvironment(value)
@@ -1224,44 +1254,8 @@ export function TaskList({
                   ))}
                 </ChoicePicker>
               </div>
-            ) : (
-              <span className="min-w-0 flex-1 px-1 text-xs font-medium text-muted-foreground">
-                {uiText('Threads')}
-              </span>
-            )}
-            <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
-              <Popover.Root open={viewOptionsOpen} onOpenChange={setViewOptionsOpen}>
-                <Popover.Trigger asChild>
-                  <IconButton label={uiText('Display options')} className="size-7">
-                    <SlidersHorizontal size={14} />
-                  </IconButton>
-                </Popover.Trigger>
-                <Popover.Portal forceMount>
-                  <Popover.Content
-                    forceMount
-                    hidden={!viewOptionsOpen}
-                    align="end"
-                    sideOffset={6}
-                    onCloseAutoFocus={(event) => {
-                      if (document.querySelector('[role="dialog"]')) event.preventDefault()
-                    }}
-                    className="studio-menu-surface z-[var(--z-popover)] w-64 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
-                  >
-                    <DensitySegmented label={uiText('Thread density')} />
-                    <div className="my-1.5 border-t border-border-hairline" />
-                    <div className="grid gap-0.5">
-                      <SectionOrderDialog menuItem onOpen={() => setViewOptionsOpen(false)} />
-                      <WorkspaceRowLayoutSettings
-                        initialKind="thread"
-                        trigger="menu-item"
-                        onTriggerClick={() => setViewOptionsOpen(false)}
-                      />
-                    </div>
-                  </Popover.Content>
-                </Popover.Portal>
-              </Popover.Root>
             </div>
-          </div>
+          )}
         </div>
         {(error || actionError) && (
           <p role="alert" className="px-3 pb-2 text-xs text-destructive">
@@ -1412,12 +1406,14 @@ export function TaskList({
                     group.id,
                   ) && <span className="studio-thread-section-dot" aria-hidden="true" />}
                   <span className="min-w-0 truncate">{group.name}</span>
-                  <span className="tabular-nums opacity-60">
+                  {!group.open && group.tasks.some((entry) => entry.key === selectedMainKey) && (
+                    <span className="text-[10px] font-normal normal-case tracking-normal text-primary">
+                      Current
+                    </span>
+                  )}
+                  <span className="ml-auto tabular-nums text-[0.65rem] font-normal opacity-60">
                     {group.total ?? group.tasks.length}
                   </span>
-                  {!group.open && group.tasks.some((entry) => entry.key === selectedMainKey) && (
-                    <span className="ml-auto text-[10px] font-normal text-primary">Current</span>
-                  )}
                 </summary>
                 {(rows ||
                   (group.open &&

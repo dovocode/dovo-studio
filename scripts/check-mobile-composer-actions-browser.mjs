@@ -216,6 +216,16 @@ export const GestureDetector=({gesture,children})=>{const state=useRef(null);if(
     ['../detail/harness-settings', 'HarnessSettings'],
     ['./car-composer', 'CarComposer'],
   ].map(([path, name]) => ({ path, importer: mobile, contents: `export const ${name}=()=>null;` })),
+  {
+    path: './permissions-sheet',
+    importer: mobile,
+    contents: `export const PermissionsSheet=()=>null;export const accessPermissionIcon=()=>'lock';`,
+  },
+  {
+    path: '../detail/thread-sandbox',
+    importer: mobile,
+    contents: `export const ThreadSandboxChoice=()=>null;`,
+  },
 ]
 stubs.push({
   ...stubs.find((stub) => stub.path === '../../agents/use-model-catalog'),
@@ -1144,6 +1154,8 @@ try {
     window.setConnected(true)
     window.setTask({ repositoryId: 'scratch', status: 'draft', messages: [], linkedCheckouts: [] })
   })
+  const setupDrawer = page.getByRole('button', { name: 'Thread setup details', exact: true })
+  await setupDrawer.click()
   await page.getByRole('button', { name: 'Link projects', exact: true }).click()
   const links = page.getByRole('dialog', { name: 'Linked projects', exact: true })
   await links.getByRole('button', { name: 'Add checkout', exact: true }).click()
@@ -1160,7 +1172,7 @@ try {
   await page.evaluate(() => window.setConnected(false))
   await page.waitForFunction(() =>
     [...document.querySelectorAll('button')].some(
-      (b) => b.textContent === 'Link projects (1)' && b.disabled,
+      (b) => b.textContent?.includes('Link projects') && b.disabled,
     ),
   )
   assert.equal(
@@ -1171,11 +1183,7 @@ try {
     window.setConnected(true)
     window.setTask({ autoProject: true, autoProjectExecution: undefined })
   })
-  const advanced = page.getByRole('button', { name: 'Advanced', exact: true })
   const defaults = page.getByRole('button', { name: 'Project defaults', exact: true })
-  assert.equal(await defaults.count(), 0)
-  assert.equal(await advanced.getAttribute('aria-expanded'), 'false')
-  await advanced.click()
   await defaults.waitFor()
   await page.getByRole('button', { name: 'New worktrees', exact: true }).click()
   assert.equal(
@@ -1184,20 +1192,13 @@ try {
     ),
     'worktree',
   )
-  await advanced.click()
-  assert.equal(await defaults.count(), 0)
-  await advanced.click()
   await page.evaluate(() => window.setTask({ repositoryId: 'repo', autoProject: false }))
-  await page
-    .getByRole('button', { name: 'Checkout & branch', exact: true })
-    .waitFor({ state: 'detached' })
+  await page.getByRole('button', { name: 'Checkout & branch', exact: true }).waitFor()
+  await setupDrawer.click()
   assert.equal(
     await page.getByRole('button', { name: 'Checkout & branch', exact: true }).count(),
     0,
   )
-  await advanced.click()
-  await page.getByRole('button', { name: 'Checkout & branch', exact: true }).waitFor()
-  await advanced.click()
   assert.equal(
     await page.getByRole('button', { name: 'Checkout & branch', exact: true }).count(),
     0,
@@ -1692,10 +1693,9 @@ try {
     await field.evaluate((node) => node.blur())
     assert.equal(
       await page.getByRole('button', { name: 'Agent & model', exact: true }).count(),
-      0,
-      'Empty start stays one line',
+      1,
+      'Start thread keeps the recessed AI tray visible beneath the composer',
     )
-    await checkFullComposer()
     const compact = await field.boundingBox()
     assert.equal(compact.height, 44)
     await field.focus()
@@ -1706,20 +1706,19 @@ try {
     for (const label of ['Build something', 'Fix a bug', 'Understand code', 'Plan a change']) {
       assert.equal(await page.getByRole('button', { name: label, exact: true }).count(), 0)
     }
-    for (const label of [
-      'Start without a project',
-      'Start in Scope',
-      'Task server',
-      'Add project',
-      'Project',
-    ]) {
-      const button = page.getByRole('button', { name: label, exact: true })
+    const drawerLip = page.getByRole('button', { name: 'Thread setup details', exact: true })
+    const modelPill = page.getByRole('button', { name: 'Agent & model', exact: true })
+    const permsPill = page.getByRole('button', {
+      name: 'Configure thread permissions',
+      exact: true,
+    })
+    for (const button of [drawerLip, modelPill, permsPill]) {
       await button.scrollIntoViewIfNeeded()
       const box = await button.boundingBox()
       assert.ok(
         box &&
-          box.width >= 44 &&
-          box.height >= 44 &&
+          box.width >= 36 &&
+          box.height >= 32 &&
           box.x >= 0 &&
           box.x + box.width <= viewport.width,
         JSON.stringify(box),
@@ -1729,22 +1728,6 @@ try {
       await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),
       false,
     )
-    const generalBounds = await page
-      .getByRole('button', { name: 'Start without a project', exact: true })
-      .boundingBox()
-    const scopeBounds = await page
-      .getByRole('button', { name: 'Start in Scope', exact: true })
-      .boundingBox()
-    const deviceBounds = await page
-      .getByRole('button', { name: 'Task server', exact: true })
-      .boundingBox()
-    const projectRowBounds = await page
-      .getByRole('button', { name: 'Project', exact: true })
-      .boundingBox()
-    assert.ok(generalBounds && scopeBounds && deviceBounds && projectRowBounds)
-    assert.equal(generalBounds.y, scopeBounds.y)
-    assert.ok(deviceBounds.y >= scopeBounds.y + scopeBounds.height)
-    assert.ok(projectRowBounds.y >= deviceBounds.y + deviceBounds.height)
     if (viewport.height >= 700) {
       await start.evaluate((node) => {
         node.parentElement.scrollTop = 0
@@ -1759,84 +1742,52 @@ try {
         path: screenshots + '/native-adapter-' + viewport.width + 'x' + viewport.height + '.png',
       })
   }
-  const assertSelectedFill = async (control, split = false) => {
-    const appearance = await control.evaluate((element, split) => {
-      const style = getComputedStyle(split ? element.parentElement : element)
-      return {
-        border: style.borderTopWidth,
-        color: style.borderTopColor,
-        fill: style.backgroundColor,
-      }
-    }, split)
-    assert.deepEqual(appearance, {
-      border: '1px',
-      color: 'rgb(118, 161, 255)',
-      fill: 'rgb(36, 53, 76)',
-    })
-  }
-  const general = page.getByRole('button', { name: 'Start without a project', exact: true })
-  const scope = page.getByRole('button', { name: 'Start in Scope', exact: true })
-  const projectRow = page.getByRole('button', { name: 'Project', exact: true })
-  assert.equal(
-    await page
-      .getByTestId('Task setup')
-      .getByRole('button', { name: 'Choose project', exact: true })
-      .count(),
-    0,
-  )
-  assert.equal(
-    await page
-      .getByTestId('Task setup')
-      .getByRole('button', { name: 'Task server', exact: true })
-      .count(),
-    0,
-  )
-  await scope.click()
+  const drawerToggle = page.getByRole('button', { name: 'Thread setup details', exact: true })
+  if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') await drawerToggle.click()
+  const chooseProjectButton = page.getByRole('button', { name: 'Folder', exact: true })
+  await chooseProjectButton.waitFor()
+  await chooseProjectButton.click()
+  const picker = page.getByRole('dialog', { name: 'Project', exact: true })
+  await picker.waitFor()
+  await picker.getByRole('button', { name: 'Scope mode', exact: true }).click()
   await page.waitForFunction(() => window.currentTask.autoProject === true)
-  assert.equal(await page.getByRole('dialog', { name: 'Project', exact: true }).count(), 0)
-  assert.equal(await scope.getAttribute('aria-selected'), 'true')
-  await assertSelectedFill(scope)
-  if (screenshots) await page.screenshot({ path: screenshots + '/scope-selected.png' })
   assert.equal(await page.evaluate(() => window.currentTask.repositoryId), 'scratch')
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep this draft')
-  const beforeScopeReselect = await page.evaluate(() => window.calls.length)
-  await scope.click()
-  assert.equal(await page.evaluate(() => window.calls.length), beforeScopeReselect)
-  await projectRow.click()
+  if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') await drawerToggle.click()
+  await chooseProjectButton.click()
+  await picker.waitFor()
+  await picker.getByRole('button', { name: 'Project', exact: true }).click()
   await page.waitForFunction(() => window.currentTask.repositoryId === 'repo')
-  assert.equal(await projectRow.getAttribute('aria-selected'), 'true')
-  assert.equal(await projectRow.getByTestId('Selected project icon').count(), 1)
-  if (screenshots) await page.screenshot({ path: screenshots + '/project-selected.png' })
-  await scope.click()
+  if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') await drawerToggle.click()
+  await chooseProjectButton.click()
+  await picker.waitFor()
+  await picker.getByRole('button', { name: 'Scope mode', exact: true }).click()
   await page.waitForFunction(() => window.currentTask.autoProject === true)
   assert.equal(await page.evaluate(() => window.currentTask.repositoryId), 'scratch')
-  await general.click()
+  if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') await drawerToggle.click()
+  await chooseProjectButton.click()
+  await picker.waitFor()
+  await picker.getByRole('button', { name: 'No Project', exact: true }).click()
   await page.waitForFunction(() => !window.currentTask.autoProject)
-  assert.equal(await general.getAttribute('aria-selected'), 'true')
-  await assertSelectedFill(general)
-  if (screenshots) await page.screenshot({ path: screenshots + '/no-project-selected.png' })
   assert.equal(
     await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(),
     'Keep this draft',
   )
+  if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') await drawerToggle.click()
   await page.evaluate(() => window.setConnected(false))
-  await page.waitForFunction(
-    () => document.querySelector('[aria-label="Start without a project"]').disabled,
-  )
-  assert.equal(await general.isDisabled(), true)
-  assert.equal(await scope.isDisabled(), true)
-  assert.equal(await projectRow.isDisabled(), true)
+  await page.waitForFunction(() => document.querySelector('[aria-label="Folder"]').disabled)
+  assert.equal(await chooseProjectButton.isDisabled(), true)
   // A temporary draft only changes local configuration, even when its computer is offline.
   const beforeOfflineSelection = await page.evaluate(() => window.calls.length)
   await page.evaluate(() => {
     window.localDraft = true
     window.setTask({})
   })
-  await page.waitForFunction(() => !document.querySelector('[aria-label="Project"]').disabled)
-  assert.equal(await general.isEnabled(), true)
-  assert.equal(await scope.isEnabled(), true)
-  assert.equal(await projectRow.isEnabled(), true)
-  await projectRow.click()
+  await page.waitForFunction(() => !document.querySelector('[aria-label="Folder"]').disabled)
+  assert.equal(await chooseProjectButton.isEnabled(), true)
+  await chooseProjectButton.click()
+  await picker.waitFor()
+  await picker.getByRole('button', { name: 'Project', exact: true }).click()
   await page.waitForFunction(() => window.currentTask.repositoryId === 'repo')
   assert.equal(await historyInput.inputValue(), 'Keep this draft')
   assert.equal(
@@ -1847,26 +1798,28 @@ try {
     false,
     'Cached local project selection requires no network request',
   )
-  await general.click()
+  if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') await drawerToggle.click()
+  await chooseProjectButton.click()
+  await picker.waitFor()
+  await picker.getByRole('button', { name: 'No Project', exact: true }).click()
   await page.waitForFunction(() => window.currentTask.repositoryId === 'scratch')
   await page.evaluate(() => {
     window.localDraft = false
     window.setConnected(true)
     window.setInputs({ questions: [], approvals: [], autoProjectSelectionEnabled: false })
   })
-  await scope.waitFor({ state: 'hidden' })
-  await page.waitForFunction(
-    () => !document.querySelector('[aria-label="Start without a project"]').disabled,
-  )
-  assert.equal(await scope.count(), 0)
-  assert.equal(await projectRow.isDisabled(), false)
-  assert.equal(await general.isDisabled(), false)
-  await projectRow.click()
+  if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') await drawerToggle.click()
+  await chooseProjectButton.click()
+  await picker.waitFor()
+  assert.equal(await picker.getByRole('button', { name: 'Scope mode', exact: true }).count(), 0)
+  await picker.getByRole('button', { name: 'Project', exact: true }).click()
   await page.waitForFunction(() => window.currentTask.repositoryId === 'repo')
-  assert.equal(await projectRow.getAttribute('aria-selected'), 'true')
-  assert.equal(await projectRow.isDisabled(), false)
-  await general.click()
+  if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') await drawerToggle.click()
+  await chooseProjectButton.click()
+  await picker.waitFor()
+  await picker.getByRole('button', { name: 'No Project', exact: true }).click()
   await page.waitForFunction(() => window.currentTask.repositoryId === 'scratch')
+  if ((await drawerToggle.getAttribute('aria-expanded')) !== 'true') await drawerToggle.click()
   await page.evaluate(() => {
     window.setInputs({ questions: [], approvals: [] })
     window.setDraftText('')

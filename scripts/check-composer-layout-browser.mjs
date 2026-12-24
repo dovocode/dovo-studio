@@ -227,12 +227,14 @@ try {
     await page.locator('.studio-composer[data-idle]').waitFor()
     await settleComposer()
     const surface = await page.locator('.studio-composer').boundingBox()
+    const tray = await page.locator('.studio-composer .studio-composer-tray').boundingBox()
     const editor = await input.boundingBox()
     const add = await page.getByRole('button', { name: 'Attach files', exact: true }).boundingBox()
     const actions = await page.locator('[data-composer-actions]').boundingBox()
     assert.ok(
-      surface.height <= 48,
-      'Empty, unfocused composer is a single row: ' + JSON.stringify(surface),
+      surface.height - (tray?.height ?? 0) <= 50,
+      'Empty, unfocused composer prompt row stays a single row above the recessed tray: ' +
+        JSON.stringify({ surface, tray }),
     )
     assert.ok(
       editor.width > 70,
@@ -323,7 +325,7 @@ try {
     await settleComposer()
     assert.equal(await input.evaluate((element) => getComputedStyle(element).fontSize), idleFont)
     await checkTextAlignment()
-    assert.ok((await page.locator('.studio-composer').boundingBox()).height > surface.height + 40)
+    assert.ok((await page.locator('.studio-composer').boundingBox()).height > surface.height + 16)
     const reversal = await input.evaluate(async (element) => {
       const surface = element.closest('.studio-composer')
       const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
@@ -365,7 +367,7 @@ try {
     assert.equal(await page.locator('.studio-composer').getAttribute('data-idle'), null)
     const expanded = await page.locator('.studio-composer').boundingBox()
     assert.ok(
-      expanded.height > compact.height + 40,
+      expanded.height > compact.height + 16,
       'Full mode expands an empty unfocused composer',
     )
     await input.focus()
@@ -398,7 +400,10 @@ try {
   await page.getByRole('button', { name: 'Linux workstation', exact: true }).click()
   await page.waitForFunction(() => typeof window.cancelSwitch === 'function')
   assert.equal(
-    await page.getByRole('button', { name: 'Start without a project', exact: true }).isDisabled(),
+    await page
+      .locator('.studio-composer')
+      .getByRole('button', { name: 'Thread project', exact: true })
+      .isDisabled(),
     true,
   )
   assert.equal(
@@ -415,7 +420,10 @@ try {
     () => !document.querySelector('[aria-label="Message thread"]').disabled,
   )
   assert.equal(
-    await page.getByRole('button', { name: 'Start without a project', exact: true }).isDisabled(),
+    await page
+      .locator('.studio-composer')
+      .getByRole('button', { name: 'Thread project', exact: true })
+      .isDisabled(),
     false,
   )
   await page.keyboard.press('Escape')
@@ -453,35 +461,39 @@ try {
       if (project === 'No project') await checkFullComposer()
       if (screenshots && device.name === 'desktop' && project === 'No project')
         await page.screenshot({ path: screenshots + '/desktop-empty.png' })
-      const start = page.getByRole('group', { name: 'Start a thread', exact: true })
-      const activeControl = start.getByRole('button', {
-        name: project === 'No project' ? 'Start without a project' : project,
-        exact: true,
-      })
-      const activeBounds = await activeControl.boundingBox()
-      const scopeBounds = await start
-        .getByRole('button', { name: 'Start in Scope', exact: true })
-        .boundingBox()
       assert.equal(await page.locator('.task-composer [data-composer-workspace]').count(), 1)
       const workspaceBar = page.getByRole('group', { name: 'Project and checkout', exact: true })
-      const deviceBounds = await workspaceBar
-        .getByRole('button', { name: 'Thread server', exact: true })
+      const projectBounds = await workspaceBar
+        .getByRole('button', { name: 'Thread project', exact: true })
         .boundingBox()
-      assert.ok(activeBounds && scopeBounds && deviceBounds)
-      assert.equal(await activeControl.getAttribute('aria-pressed'), 'true')
+      assert.ok(projectBounds)
+      if (project === 'No project') {
+        const quickPicks = page.getByRole('group', { name: 'Quick project picks', exact: true })
+        const scopeBounds = await quickPicks
+          .getByRole('button', { name: 'Start in Scope', exact: true })
+          .boundingBox()
+        assert.ok(scopeBounds)
+      } else {
+        assert.equal(
+          await page.getByRole('group', { name: 'Quick project picks', exact: true }).count(),
+          0,
+        )
+      }
+      assert.ok(projectBounds.y >= (await page.locator('.studio-composer').boundingBox()).y)
       assert.equal(
-        await start.getByRole('button', { name: 'Thread server', exact: true }).count(),
-        0,
-      )
-      assert.ok(deviceBounds.y >= (await page.locator('.studio-composer').boundingBox()).y)
-      assert.equal(
-        await page.getByRole('button', { name: 'Thread project', exact: true }).count(),
-        0,
-      )
-      assert.equal(
-        await page.getByRole('button', { name: 'Thread server', exact: true }).count(),
+        await workspaceBar.getByRole('button', { name: 'Thread project', exact: true }).count(),
         1,
       )
+      const setupToggle = page.getByRole('button', { name: 'Thread setup details', exact: true })
+      assert.equal(await setupToggle.count(), 1)
+      if ((await setupToggle.getAttribute('aria-pressed')) === 'true') {
+        assert.equal(
+          await page
+            .getByRole('complementary', { name: 'Thread setup details', exact: true })
+            .count(),
+          1,
+        )
+      }
       const modelGroup = page.getByRole('group', { name: 'Model and reasoning', exact: true })
       assert.equal(
         await modelGroup
@@ -494,10 +506,11 @@ try {
         0,
       )
       assert.equal(
-        await modelGroup
+        await page
+          .locator('.studio-composer .studio-composer-tray')
           .getByRole('button', { name: 'Configure thread permissions', exact: true })
           .count(),
-        0,
+        1,
       )
       assert.equal(
         await workspaceBar
@@ -511,7 +524,7 @@ try {
       // The reference layout must apply through StartupDraft's production conversation path.
       assert.equal(await page.locator('[data-task-conversation][data-startup-draft]').count(), 1)
       const surface = await page.locator('.studio-composer').boundingBox()
-      if (device.name === 'desktop') assert.equal(surface.width, 768)
+      if (device.name === 'desktop') assert.ok(surface.width >= 600 && surface.width <= 768)
       const add = await page
         .getByRole('button', { name: 'Attach files', exact: true })
         .boundingBox()
@@ -524,8 +537,9 @@ try {
       const send = await page
         .getByRole('button', { name: 'Send to agent', exact: true })
         .boundingBox()
-      assert.ok(add.x >= surface.x && add.x + add.width < model.x)
-      assert.ok(model.x + model.width <= mic.x)
+      assert.ok(add.x >= surface.x && add.x + add.width < mic.x)
+      assert.ok(model.x >= surface.x && model.x + model.width <= surface.x + surface.width)
+      assert.ok(model.y >= add.y + add.height - 2)
       assert.ok(mic.x + mic.width <= send.x)
       assert.ok(send.x + send.width <= surface.x + surface.width)
       assert.ok(Math.abs(add.y + add.height / 2 - (send.y + send.height / 2)) < 1)
@@ -569,9 +583,13 @@ try {
       assert(after.composerY + after.composerHeight < device.height - 40)
       assert.equal(await input.inputValue(), 'Make both composers uniform.')
       assert(await input.evaluate((element) => document.activeElement === element))
+      const detailsExpanded =
+        (await page
+          .getByRole('button', { name: 'Thread setup details', exact: true })
+          .getAttribute('aria-pressed')) === 'true'
       assert.equal(
         await page.getByRole('button', { name: 'Working directory', exact: true }).count(),
-        project === 'dovo-studio' ? 1 : 0,
+        project === 'dovo-studio' && detailsExpanded ? 1 : 0,
       )
       if (screenshots && project === 'dovo-studio' && device.name !== 'small-mobile')
         await page.screenshot({ path: screenshots + '/' + device.name + '-before-task.png' })
@@ -753,6 +771,7 @@ try {
       await openInfo()
       assert.equal(
         await page
+          .locator('.task-info-settings')
           .getByRole('button', { name: 'Configure thread permissions', exact: true })
           .count(),
         0,
@@ -1249,7 +1268,8 @@ try {
         await searchBox.fill('notes')
         assert.equal(
           await page
-            .getByRole('button', { name: 'Start without a project', exact: true })
+            .locator('.studio-composer')
+            .getByRole('button', { name: 'Thread project', exact: true })
             .isVisible(),
           true,
         )

@@ -326,6 +326,92 @@
     box-shadow: var(--skin-shadow-composer), var(--studio-glow);
   }
 
+  /* Refurnish-inspired recessed bottom tray attached inside the composer shell */
+  .studio-composer-tray {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-1_5) var(--space-2);
+    min-height: 2.375rem;
+    padding: var(--space-1_5) var(--space-3);
+    border-top: 1px solid var(--border-hairline);
+    border-radius: 0 0 calc(var(--radius-composer) - 1px) calc(var(--radius-composer) - 1px);
+    background-color: color-mix(in oklch, var(--surface-l1-shell) 58%, transparent);
+    color: var(--ink-secondary);
+  }
+  .studio-composer-tray-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
+  }
+
+  /* Desktop R4 Start Thread layout: calm composer stage + optional Refurnish Details card */
+  .startup-r4-shell {
+    display: flex;
+    width: 100%;
+    max-width: 72rem;
+    margin-inline: auto;
+    align-items: flex-start;
+    justify-content: center;
+    gap: var(--space-5);
+    padding-inline: var(--studio-chat-gutter);
+  }
+  .startup-r4-main {
+    flex: 1 1 0%;
+    min-width: 0;
+    max-width: var(--chat-max);
+  }
+  .startup-r4-main .task-composer {
+    padding-inline: 0;
+    padding-bottom: 0;
+  }
+  .startup-r4-details {
+    width: 17.5rem;
+    flex: 0 0 17.5rem;
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
+    border-radius: var(--radius-card);
+    background-color: color-mix(
+      in oklch,
+      var(--surface-module-effective) 94%,
+      var(--surface-l1-shell)
+    );
+    box-shadow: var(--skin-shadow-elevation-2);
+    overflow: hidden;
+  }
+  .startup-r4-details-section {
+    padding: var(--space-3) var(--space-4);
+    border-top: 1px solid var(--border-hairline);
+  }
+  .startup-r4-details-section:first-child {
+    border-top: 0;
+  }
+  .startup-whisper-picks {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    max-width: var(--chat-max);
+    margin-top: var(--space-2);
+  }
+  @media (max-width: 1023px) {
+    .startup-r4-shell {
+      flex-direction: column;
+      align-items: center;
+    }
+    .startup-r4-main {
+      width: 100%;
+    }
+    .startup-r4-details {
+      width: 100%;
+      flex: 0 0 auto;
+      max-width: var(--chat-max);
+    }
+  }
+
   .studio-composer-activity {
     width: calc(100% - var(--space-12));
     max-width: calc(var(--chat-max) - var(--space-12));

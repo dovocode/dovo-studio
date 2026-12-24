@@ -119,6 +119,7 @@
     "test:supervised-web:browser": "node scripts/check-supervised-web-browser.mjs",
     "test:web-workbench-history:browser": "pnpm --filter @dovo/api... -r build && pnpm --filter @dovo/web build && node scripts/check-web-workbench-history-browser.mjs",
     "test:startup-draft:browser": "node scripts/check-startup-draft-browser.mjs && node scripts/check-startup-sidebar-browser.mjs && node scripts/check-startup-composer-browser.mjs && node scripts/check-startup-waiting-browser.mjs",
+    "test:startup-r4:browser": "node scripts/check-startup-r4-browser.mjs",
     "test:thread-startup:browser": "node scripts/check-thread-startup-browser.mjs && node scripts/check-desktop-thread-start-browser.mjs && node scripts/check-mobile-thread-start-browser.mjs",
     "test:mobile-notifications:browser": "node scripts/check-mobile-notifications-browser.mjs && node scripts/check-mobile-in-app-notices-browser.mjs",
     "test:pull-workspace:browser": "pnpm --filter @dovo/desktop build && node scripts/check-pull-routing-browser.mjs && node scripts/check-pull-workspace-browser.mjs && node scripts/check-pull-readiness-browser.mjs && node scripts/check-pull-pipelines-browser.mjs",

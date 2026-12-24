@@ -17,6 +17,7 @@ export function ComposerSurface({
   controls,
   leadingActions,
   actions,
+  tray,
   error,
   collapsed = false,
   compact = false,
@@ -26,6 +27,7 @@ export function ComposerSurface({
   controls: ReactNode
   leadingActions?: ReactNode
   actions: ReactNode
+  tray?: ReactNode
   error?: string
   collapsed?: boolean
   compact?: boolean
@@ -208,6 +210,11 @@ export function ComposerSurface({
           {actions}
         </div>
       </PromptInputFooter>
+      {tray && (
+        <div data-composer-tray="" className="studio-composer-tray">
+          {tray}
+        </div>
+      )}
       {error && (
         <p role="alert" className="px-3 pb-2 text-xs text-destructive">
           {error}

@@ -808,11 +808,11 @@ export function TaskProjectPanel({
         {show('pulls') && (
           <section
             aria-label={uiText('Pull requests')}
-            className="studio-project-section border-t border-border/60"
+            className="studio-project-section border-t border-border-hairline"
           >
             {!!displayedPulls.length && (
               <div hidden={!details} className="mb-1 flex items-center justify-between gap-2">
-                <h3 className="text-xs font-medium text-muted-foreground">
+                <h3 className="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
                   {uiText('Pull requests')}
                 </h3>
                 <IconButton
@@ -873,11 +873,13 @@ export function TaskProjectPanel({
     projects: (
       <>
         {show('projects') && (
-          <div className="studio-project-section border-t border-border/60">
+          <div className="studio-project-section border-t border-border-hairline">
             {!!linkedProjects.length && (
               <>
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <h3 className="text-xs font-medium text-muted-foreground">Linked projects</h3>
+                  <h3 className="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+                    Linked projects
+                  </h3>
                   <IconButton
                     label="Manage linked projects"
                     className="size-6"
@@ -944,7 +946,7 @@ export function TaskProjectPanel({
     git: (
       <>
         {repo && !repo.kind && (
-          <div className="studio-project-section border-t border-border/60">
+          <div className="studio-project-section border-t border-border-hairline">
             <h3 className="sr-only">Version control</h3>
             {gitActions}
           </div>
@@ -953,7 +955,7 @@ export function TaskProjectPanel({
     ),
     changes: (
       <>
-        <div className="studio-project-section border-t border-border/60">
+        <div className="studio-project-section border-t border-border-hairline">
           {show('changes') && (
             <Button
               variant="ghost"
@@ -1050,7 +1052,7 @@ export function TaskProjectPanel({
       </div>
       <Button
         variant="ghost"
-        className="studio-thread-info-disclosure mx-2 mb-1 justify-between text-xs text-muted-foreground"
+        className="studio-thread-info-disclosure mx-2 mb-1.5 mt-0.5 h-7 justify-between border-t border-border-hairline/70 pt-1 text-[11.5px] font-normal text-muted-foreground hover:text-foreground"
         aria-expanded={details}
         aria-controls={contentId}
         onClick={() => setDetailsScope(details ? undefined : scope)}

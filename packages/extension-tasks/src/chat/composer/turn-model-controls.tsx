@@ -27,6 +27,7 @@ export function TurnModelControls({
   onChange,
   disabled,
   task,
+  directAccess = false,
   renderControls,
   allowHandoff = true,
   noticeContainer,
@@ -36,6 +37,7 @@ export function TurnModelControls({
   onChange: (value: TurnSettings | null) => void
   disabled?: boolean
   task: Task
+  directAccess?: boolean
   renderControls?: (controls: ComposerControlSlots) => ReactNode
   allowHandoff?: boolean
   noticeContainer?: HTMLElement | null
@@ -83,6 +85,7 @@ export function TurnModelControls({
     <>
       <ComposerSettingsControls
         taskId={task.id}
+        directAccess={directAccess}
         accessAgentId={task.agentId}
         renderControls={
           renderControls

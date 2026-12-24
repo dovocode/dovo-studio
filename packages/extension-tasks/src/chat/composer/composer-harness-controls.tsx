@@ -34,11 +34,13 @@ import { changeTaskHarness, chooseTaskAgent } from './task-harness-selection'
 export const ComposerHarnessControls = memo(function ComposerHarnessControls({
   task,
   disabled,
+  directAccess = false,
   renderControls,
   noticeContainer,
 }: {
   task: Task
   disabled: boolean
+  directAccess?: boolean
   renderControls?: (controls: ComposerControlSlots) => ReactNode
   noticeContainer?: HTMLElement | null
 }) {
@@ -170,6 +172,7 @@ export const ComposerHarnessControls = memo(function ComposerHarnessControls({
     <>
       <ComposerSettingsControls
         taskId={task.id}
+        directAccess={directAccess}
         renderControls={renderControls}
         automaticModesEnabled={smartModelSelectionEnabled}
         modelSelection={task.modelSelection}

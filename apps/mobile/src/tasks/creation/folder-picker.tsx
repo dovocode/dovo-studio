@@ -74,6 +74,7 @@ export function FolderPicker({
   const [mode, setMode] = useApplicationState<'projects' | 'servers' | 'add-runtime'>('projects')
   const [query, setQuery] = useApplicationState('')
   const [sortBy, setSortBy] = useApplicationState<'usage' | 'name'>('usage')
+  const [sortExplicit, setSortExplicit] = useApplicationState(false)
   const [adding, setAdding] = useApplicationState<string | null>(null)
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
@@ -717,23 +718,51 @@ export function FolderPicker({
                 </Pressable>
               )}
               {!chatOnly && (
-                <SearchField
-                  label={uiText('Search projects')}
-                  placeholder={uiText('Search projects')}
-                  value={query}
-                  onChangeText={setQuery}
-                />
-              )}
-              {projectOrganizationSections(matches).map(({ name, projects }) => (
-                <View key={name ?? ''}>
-                  {name && (
-                    <Text accessibilityRole="header" style={styles.muted}>
-                      {name}
-                    </Text>
+                <View style={[styles.row, { gap: 8 }]}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <SearchField
+                      label={uiText('Search projects')}
+                      placeholder={uiText('Search projects')}
+                      value={query}
+                      onChangeText={setQuery}
+                    />
+                  </View>
+                  {allProjectGroups.length > 1 && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={uiText('Sort projects')}
+                      onPress={() => {
+                        setSortExplicit(true)
+                        setSortBy((prev) => (prev === 'usage' ? 'name' : 'usage'))
+                      }}
+                      style={{
+                        minHeight: 44,
+                        paddingHorizontal: 10,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: 10,
+                        backgroundColor: colors.surface,
+                      }}
+                    >
+                      <Text style={[styles.muted, { fontSize: 12, fontWeight: '500' }]}>
+                        {sortBy === 'usage' ? uiText('Popular') : uiText('A–Z')}
+                      </Text>
+                    </Pressable>
                   )}
-                  {projects.map(projectRow)}
                 </View>
-              ))}
+              )}
+              {sortBy === 'usage' && (sortExplicit || usageMap.size > 1)
+                ? matches.map(projectRow)
+                : projectOrganizationSections(matches).map(({ name, projects }) => (
+                    <View key={name ?? ''}>
+                      {name && (
+                        <Text accessibilityRole="header" style={styles.muted}>
+                          {name}
+                        </Text>
+                      )}
+                      {projects.map(projectRow)}
+                    </View>
+                  ))}
               {!chatOnly && !matches.length && (
                 <Text style={styles.muted}>
                   {query.trim() ? uiText('No matching projects.') : uiText('No projects yet.')}
