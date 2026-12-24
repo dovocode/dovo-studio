@@ -161,10 +161,10 @@ export const BotStrip = memo(function BotStrip({
       accessibilityLabel={uiText('Bots')}
       style={{
         gap: 4,
-        paddingTop: 1,
-        paddingBottom: horizontal ? 5 : 6,
-        marginBottom: 2,
-        borderBottomWidth: highContrast ? 1 : 0.5,
+        paddingTop: 4,
+        paddingBottom: 8,
+        marginBottom: 4,
+        borderBottomWidth: highContrast ? 1 : 0,
         borderBottomColor: colors.border,
       }}
     >
@@ -172,7 +172,7 @@ export const BotStrip = memo(function BotStrip({
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: 8, paddingVertical: 1, paddingHorizontal: 4 }}
+          contentContainerStyle={{ gap: 10, paddingVertical: 1, paddingHorizontal: 5 }}
         >
           {tiles}
         </ScrollView>
@@ -209,6 +209,8 @@ const BotTile = memo(function BotTile({
       ? 'Failed'
       : undefined
   const attentionColor = row.needsInput ? colors.warning : colors.error
+  // White sticker backgrounds glare on dark surfaces. Bots that need a look keep full brightness.
+  const restingAvatarOpacity = mode === 'dark' && !highContrast && !attention && !unread ? 0.84 : 1
   return (
     <View style={capsule ? undefined : { width, paddingHorizontal: 2 }}>
       <Pressable
@@ -266,15 +268,8 @@ const BotTile = memo(function BotTile({
                   width: 40,
                   height: 40,
                   borderRadius: 20,
-                  borderWidth: attention || unread ? 1.5 : 0.75,
-                  borderColor: attention
-                    ? attentionColor
-                    : unread
-                      ? colors.accent
-                      : mode === 'dark'
-                        ? 'rgba(255, 255, 255, 0.1)'
-                        : 'rgba(15, 23, 42, 0.1)',
-                  backgroundColor: colors.surface,
+                  borderWidth: attention ? 1.5 : 0,
+                  borderColor: attentionColor,
                   alignItems: 'center',
                   justifyContent: 'center',
                   position: 'relative',
@@ -287,12 +282,14 @@ const BotTile = memo(function BotTile({
                 }
           }
         >
-          <BotAvatar
-            avatar={row.task.bot?.avatar}
-            name={row.task.title}
-            round
-            size={capsule ? 36 : rows ? 40 : 60}
-          />
+          <View style={{ opacity: restingAvatarOpacity }}>
+            <BotAvatar
+              avatar={row.task.bot?.avatar}
+              name={row.task.title}
+              round
+              size={capsule ? (attention ? 36 : 38) : rows ? 40 : 60}
+            />
+          </View>
           {capsule && !row.online && (
             <View
               style={{
@@ -373,7 +370,7 @@ const BotTile = memo(function BotTile({
                 letterSpacing: capsule ? -0.1 : undefined,
                 textAlign: rows ? 'left' : 'center',
                 color: attention || unread || !capsule ? colors.text : colors.muted,
-                opacity: attention || unread || highContrast ? 1 : 0.88,
+                opacity: 1,
                 fontWeight: attention || unread ? '600' : '500',
               },
             ]}

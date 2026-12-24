@@ -15,6 +15,9 @@ export type WorkspaceRowValues = Partial<
       time?: string
       icon?: ReactNode
       content?: ReactNode
+      dimmed?: boolean
+      /** Keep the icon beside a project name when it tells a folder from a branch. */
+      keepIcon?: boolean
     }
   >
 >
@@ -28,6 +31,9 @@ const quietIconFields = new Set<WorkspaceRowField>([
   'time',
   'branch',
 ])
+
+// Secondary metadata keeps 4.5:1 text contrast in both modes.
+const quietText = 'text-muted-foreground/90 dark:text-muted-foreground/72'
 
 export function WorkspaceRowContent({
   layout,
@@ -47,11 +53,14 @@ export function WorkspaceRowContent({
     item: WorkspaceRowField,
     reserveLabelSpace: boolean,
     extraClassName?: string,
+    previous?: WorkspaceRowField,
   ) => {
     const value = values[item]
     if (!value || !(value.text || value.time || value.icon || value.content)) return null
     const iconOnly = layout.iconOnly.includes(item) && !!value.icon
     const text = item === 'status' && layout.statusFormat === 'icon-time' ? '' : value.text
+    const separatedByDot =
+      item === 'branch' && !iconOnly && previous === 'project' && !value.keepIcon && !!text
     return (
       <span
         key={item}
@@ -59,14 +68,19 @@ export function WorkspaceRowContent({
         title={value.label ?? value.text}
         aria-label={value.label ?? (iconOnly ? value.text : undefined)}
         className={cn(
-          'inline-flex min-w-0 items-center gap-1 text-[11px] leading-[15px] text-muted-foreground/75',
+          'inline-flex min-w-0 items-center gap-1 text-[11px] leading-[15px]',
+          !(item === 'title' || (item === 'project' && !iconOnly && !value.dimmed)) && quietText,
           item === 'title' &&
             'min-w-8 flex-1 text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-foreground',
-          item === 'project' && !iconOnly && 'max-w-[46%] shrink-[0.75]',
-          item === 'branch' && !iconOnly && 'min-w-[2.5rem] shrink-[1.6]',
+          item === 'project' &&
+            !iconOnly &&
+            (value.dimmed
+              ? 'max-w-[58%] shrink-0'
+              : 'max-w-[58%] shrink-0 font-medium text-muted-foreground'),
+          item === 'branch' && !iconOnly && 'min-w-8',
           iconOnly &&
             quietIconFields.has(item) &&
-            'opacity-60 transition-opacity group-hover:opacity-100 group-hover/task:opacity-100 group-focus-within:opacity-100',
+            'opacity-80 transition-opacity group-hover:opacity-100 group-hover/task:opacity-100 group-focus-within:opacity-100',
           (iconOnly ||
             item === 'icon' ||
             item === 'pulls' ||
@@ -82,7 +96,8 @@ export function WorkspaceRowContent({
           extraClassName,
         )}
       >
-        {!value.content && value.icon}
+        {separatedByDot && <span aria-hidden="true">·</span>}
+        {!value.content && !separatedByDot && value.icon}
         {iconOnly
           ? value.content && value.icon
           : (value.content ??
@@ -124,10 +139,15 @@ export function WorkspaceRowContent({
     const items = separateLeadingIcon && line === 'top' ? rawItems.slice(1) : rawItems
     if (!items.length) return null
     const reserveLabelSpace = items.includes('title') && items.length <= 5
+    let previous: WorkspaceRowField | undefined
     const children = items.map((item) => {
-      if (isWorkspaceRowSpacer(item))
+      if (isWorkspaceRowSpacer(item)) {
+        previous = undefined
         return <span key={item} aria-hidden className="min-w-1 grow" />
-      return renderField(item, reserveLabelSpace)
+      }
+      const field = renderField(item, reserveLabelSpace, undefined, previous)
+      if (field) previous = item
+      return field
     })
     if (
       layout.height === 'fit' &&
@@ -152,7 +172,7 @@ export function WorkspaceRowContent({
   if (separateLeadingIcon) {
     return (
       <span
-        className={cn('flex w-full min-w-0 flex-1 items-center gap-2', className)}
+        className={cn('flex w-full min-w-0 flex-1 items-center gap-2.5', className)}
         data-custom-row
       >
         {renderField('icon', false, 'self-center')}

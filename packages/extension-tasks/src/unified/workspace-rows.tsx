@@ -397,6 +397,7 @@ export function WorkspaceTerminalRow({
                 project: { text: project },
                 branch: {
                   text: checkout,
+                  keepIcon: !checkoutIsBranch,
                   icon: checkoutIsBranch ? (
                     <GitBranch className="size-3 shrink-0" />
                   ) : (

@@ -250,7 +250,7 @@
     font-weight: 400;
     font-size: var(--type-caption-meta-size);
     line-height: var(--type-caption-meta-line);
-    opacity: 0.78;
+    opacity: 0.9;
   }
   .studio-browser-tab:not([data-pinned]) .studio-browser-tab-activity {
     grid-column: 3;

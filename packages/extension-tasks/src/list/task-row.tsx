@@ -170,8 +170,8 @@ function TaskRowView({
         : presentation.tone === 'success'
           ? 'text-status-success'
           : compact
-            ? 'text-status-done/55'
-            : 'text-muted-foreground/38'
+            ? 'text-status-done/75'
+            : 'text-muted-foreground'
   const projectIcon = task.bot ? (
     <Bot className={cn(singleLine ? 'size-3.5' : 'size-4', 'shrink-0')} aria-hidden="true" />
   ) : displayProject?.kind === 'scratch' ? (
@@ -185,7 +185,7 @@ function TaskRowView({
     >
       <MessageCircleDashed
         className={cn(
-          singleLine ? 'size-3.5' : comfortable ? 'size-4' : 'size-3.5',
+          singleLine ? 'size-3.5' : comfortable ? 'size-[18px]' : 'size-4',
           scratchIconClass,
         )}
       />
@@ -436,14 +436,14 @@ function TaskRowView({
     status: { content: statusBadge },
     project:
       !hideProject || task.bot || general
-        ? { text: task.bot ? task.bot.role : projectName }
+        ? { text: task.bot ? task.bot.role : projectName, dimmed: general }
         : undefined,
     branch:
       !task.bot && !general
         ? {
             text: branchDisplay,
             label: branch || 'Local checkout',
-            icon: <GitBranch className="size-2.5 shrink-0 opacity-60" />,
+            icon: <GitBranch className="size-2.5 shrink-0 opacity-50" />,
           }
         : undefined,
     provider: provider
@@ -614,7 +614,7 @@ function TaskRowView({
                           <span
                             className={cn(
                               'truncate',
-                              !task.bot && !general && 'studio-thread-checkout-project',
+                              !task.bot && !general && 'studio-thread-checkout-project font-medium',
                             )}
                             data-thread-copy=""
                             title={task.bot ? task.bot.role : projectName}
@@ -625,7 +625,10 @@ function TaskRowView({
                         {!task.bot && !general && (
                           <>
                             {!hideProject && (
-                              <span className="studio-thread-checkout-project" aria-hidden="true">
+                              <span
+                                className="studio-thread-checkout-project opacity-50"
+                                aria-hidden="true"
+                              >
                                 ·
                               </span>
                             )}

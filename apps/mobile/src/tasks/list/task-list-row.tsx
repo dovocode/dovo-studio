@@ -76,7 +76,11 @@ import {
 } from '../../runtime/preferences/app-preferences'
 const defaultPrimarySwipe = (): ThreadSwipeAction => 'settle'
 const defaultSecondarySwipe = (): ThreadSwipeAction => 'snooze'
-import { WorkspaceRowContent, type WorkspaceRowValues } from '../../workspace/row-content'
+import {
+  quietMetadataOpacity,
+  WorkspaceRowContent,
+  type WorkspaceRowValues,
+} from '../../workspace/row-content'
 import { useTaskListUndo } from './task-list-undo'
 import { taskListActionHandlers } from './task-list-action'
 
@@ -144,7 +148,7 @@ function TaskListRowView({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles, highContrast } = useTheme()
+  const { colors, mode, styles, highContrast } = useTheme()
   const { fontScale } = useWindowDimensions()
   const rowElement = useRef<ComponentRef<typeof View>>(null)
   const pullAnchorElement = useRef<ComponentRef<typeof View>>(null)
@@ -318,7 +322,7 @@ function TaskListRowView({
   const comfortable = !car && !minimal && !dense && !settled
   const contextSize = dense || minimal ? 13 : 14
   const contextText = { fontSize: contextSize, lineHeight: metadataLineHeight }
-  const metadataText = { ...contextText, opacity: highContrast ? 1 : 0.78 }
+  const metadataText = { ...contextText, opacity: quietMetadataOpacity(mode, highContrast) }
   const generalDotColor = needsInput
     ? colors.warning
     : failed
@@ -330,49 +334,55 @@ function TaskListRowView({
           : settled
             ? colors.done
             : colors.muted
-  const projectImage =
-    displayProject?.kind === 'scratch' ? (
-      <View
-        style={{
-          width: badgeSize,
-          height: badgeSize,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <MessageCircleDashed
-          size={settled || minimal ? 14 : 16}
-          color={generalDotColor}
-          style={{ opacity: working || needsInput || failed || done ? 0.92 : 0.36 }}
+  const projectColor = projectIconColor(displayProject)
+  const monogramBg = highContrast ? projectColor : `${projectColor}${mode === 'dark' ? '4d' : '24'}`
+  const monogramTextColor = highContrast
+    ? colors.onSaturated
+    : mode === 'dark'
+      ? colors.text
+      : projectColor
+  const monogramSize = settled ? badgeSize : badgeSize - 2
+  const projectImage = (
+    <View
+      style={{
+        width: badgeSize,
+        height: badgeSize,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      {displayProject?.kind === 'scratch' ? (
+        <MessageCircleDashed size={settled ? 14 : minimal ? 16 : 18} color={generalDotColor} />
+      ) : icon ? (
+        <Image
+          source={{ uri: icon }}
+          style={{ width: badgeSize, height: badgeSize, borderRadius: badgeRadius }}
         />
-      </View>
-    ) : (
-      <View
-        style={{
-          width: badgeSize,
-          height: badgeSize,
-          borderRadius: badgeRadius,
-          overflow: 'hidden',
-          backgroundColor: icon ? 'transparent' : projectIconColor(displayProject),
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        {icon ? (
-          <Image source={{ uri: icon }} style={{ width: badgeSize, height: badgeSize }} />
-        ) : (
+      ) : (
+        <View
+          style={{
+            width: monogramSize,
+            height: monogramSize,
+            borderRadius: badgeRadius,
+            backgroundColor: monogramBg,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
           <Text
             style={{
-              color: colors.onSaturated,
-              fontSize: settled ? 8.5 : minimal ? 9.5 : 10.5,
-              fontWeight: '700',
+              color: monogramTextColor,
+              fontSize: settled ? 8.5 : minimal ? 9.5 : 10,
+              fontWeight: '600',
+              letterSpacing: 0.2,
             }}
           >
             {projectIconInitials(displayProject, row.projectName || 'P')}
           </Text>
-        )}
-      </View>
-    )
+        </View>
+      )}
+    </View>
+  )
   const projectBadge = task.bot ? (
     <BotAvatar avatar={task.bot.avatar} name={task.title} size={badgeSize} />
   ) : (
@@ -573,10 +583,11 @@ function TaskListRowView({
       label: [statusLabel, age].filter(Boolean).join(' · '),
       icon: StatusIcon ? <StatusIcon size={13} color={stateColor} /> : undefined,
     },
-    project: !hideProject || task.bot || general ? { text: projectName } : undefined,
+    project:
+      !hideProject || task.bot || general ? { text: projectName, dimmed: general } : undefined,
     branch: general
       ? undefined
-      : { text: branchDisplay, icon: <Icon name="changes" size={12} color={colors.muted} /> },
+      : { text: branchDisplay, icon: <Icon name="changes" size={11} color={colors.muted} /> },
     computer: {
       text: executionDevice,
       icon: (
@@ -584,14 +595,14 @@ function TaskListRowView({
           runtimeIcon={owner.runtimeIcon}
           task={task}
           runtimeHost={executionDevice}
-          size={12}
+          size={11.5}
         />
       ),
     },
     provider: agent
       ? {
           text: providerName,
-          icon: <HarnessIcon provider={agent.provider} harness={agent} size={12} />,
+          icon: <HarnessIcon provider={agent.provider} harness={agent} size={11.5} />,
         }
       : undefined,
     model: agent?.model ? { text: modelName || agent.model } : undefined,
@@ -655,7 +666,7 @@ function TaskListRowView({
   const sectionGap = compactGroup ? 2 : 4
   const hairline = highContrast ? 1 : 0.5
   const showDivider = !(borderless || (groupedCard && isCardLast))
-  const dividerInset = settled ? 44 : 10 + badgeSize + (layout ? 11 : comfortable ? 10 : 9)
+  const dividerInset = settled ? 44 : 10 + badgeSize + (layout ? 12 : comfortable ? 11 : 10)
   const backgroundColor = highlighted ? colors.selection : flatRow ? 'transparent' : colors.surface
   const content = (
     <View
@@ -799,10 +810,10 @@ function TaskListRowView({
             minHeight: settled || layout ? 44 : undefined,
             height: layout ? undefined : settled ? Math.max(44, titleHeight + 12) : openRowHeight,
             alignItems: !layout && comfortable ? 'flex-start' : 'center',
-            paddingVertical: comfortable ? 9 : 7,
+            paddingVertical: comfortable ? 11 : 8.5,
             paddingLeft: settled ? 0 : 10,
             paddingRight: 10,
-            gap: settled ? 0 : comfortable ? 10 : 9,
+            gap: settled ? 0 : comfortable ? 11 : 10,
             opacity: pressed ? 0.55 : 1,
           })}
         >
@@ -932,7 +943,12 @@ function TaskListRowView({
                         numberOfLines={1}
                         style={[
                           styles.muted,
-                          { flexShrink: 1, maxWidth: general ? '100%' : '42%', ...metadataText },
+                          {
+                            flexShrink: 0,
+                            maxWidth: general ? '100%' : '58%',
+                            fontWeight: general ? '400' : '500',
+                            ...(general ? metadataText : contextText),
+                          },
                         ]}
                       >
                         {projectName}
@@ -943,7 +959,7 @@ function TaskListRowView({
                         {!hideProject && <Text style={[styles.muted, metadataText]}>·</Text>}
                         <Text
                           numberOfLines={1}
-                          ellipsizeMode="middle"
+                          ellipsizeMode="tail"
                           style={[styles.muted, { flex: 1, minWidth: 0, ...metadataText }]}
                         >
                           {branchDisplay}
@@ -981,7 +997,7 @@ function TaskListRowView({
                         alignItems: 'center',
                         justifyContent: 'flex-end',
                         gap: 5,
-                        opacity: highContrast ? 1 : 0.78,
+                        opacity: metadataText.opacity,
                       }}
                     >
                       {!!agent && (
@@ -1017,7 +1033,7 @@ function TaskListRowView({
             marginLeft: dividerInset,
             marginRight: 10,
             backgroundColor: colors.border,
-            opacity: highContrast ? 1 : 0.45,
+            opacity: highContrast ? 1 : 0.22,
           }}
         />
       )}

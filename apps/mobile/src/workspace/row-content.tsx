@@ -33,6 +33,10 @@ const quietIconFields = new Set<WorkspaceRowField>([
   'branch',
 ])
 
+/** One quiet level for secondary metadata that keeps 4.5:1 text contrast in both modes. */
+export const quietMetadataOpacity = (mode: 'light' | 'dark', highContrast: boolean) =>
+  highContrast ? 1 : mode === 'dark' ? 0.72 : 0.9
+
 export function WorkspaceRowContent({
   layout,
   values,
@@ -42,7 +46,8 @@ export function WorkspaceRowContent({
   values: WorkspaceRowValues
   reserveActions?: boolean
 }) {
-  const { colors, highContrast } = useTheme()
+  const { colors, mode, highContrast } = useTheme()
+  const quiet = quietMetadataOpacity(mode, highContrast)
   const iconValue = values.icon
   const hasLeadingIcon =
     layout.lines.top[0] === 'icon' &&
@@ -53,6 +58,7 @@ export function WorkspaceRowContent({
     item: WorkspaceRowField,
     reserveLabelSpace: boolean,
     leadingIcon = false,
+    previous?: WorkspaceRowField,
   ) => {
     const value = values[item]
     if (!value || !(value.text || value.time || value.icon || value.content)) return null
@@ -61,8 +67,16 @@ export function WorkspaceRowContent({
     const branch = item === 'branch'
     const iconOnly = layout.iconOnly.includes(item) && !!value.icon
     const text = item === 'status' && layout.statusFormat === 'icon-time' ? '' : value.text
-    const quietMeta = !title && !highContrast
-    const quietIcon = quietIconFields.has(item) && !highContrast
+    const quietIcon = quietIconFields.has(item)
+    const textOpacity = title
+      ? value.dimmed && !highContrast
+        ? 0.8
+        : 1
+      : project && !value.dimmed
+        ? 1
+        : quiet
+    const separatedByDot = branch && !iconOnly && previous === 'project' && !!text
+    const icon = separatedByDot ? undefined : value.icon
     return (
       <View
         key={item}
@@ -71,59 +85,60 @@ export function WorkspaceRowContent({
         style={{
           minWidth: title
             ? 32
-            : reserveLabelSpace && value.text && !iconOnly
-              ? value.icon
-                ? 28
-                : 16
-              : 0,
-          maxWidth: project && !iconOnly ? '46%' : undefined,
+            : branch && !iconOnly
+              ? 32
+              : reserveLabelSpace && value.text && !iconOnly
+                ? value.icon
+                  ? 28
+                  : 16
+                : 0,
+          maxWidth: project && !iconOnly ? '58%' : undefined,
           flexDirection: 'row',
           alignItems: 'center',
+          justifyContent: item === 'status' ? 'flex-end' : undefined,
           alignSelf: leadingIcon ? 'center' : undefined,
-          gap: 3.5,
+          gap: separatedByDot ? 6 : 4,
           flex: title ? 1 : undefined,
           flexShrink:
             iconOnly ||
+            project ||
             item === 'icon' ||
             item === 'pulls' ||
             item === 'terminals' ||
             item === 'subthreads'
               ? 0
-              : project
-                ? 0.75
-                : branch
-                  ? 1.5
-                  : 1,
-          opacity: iconOnly && quietIcon ? 0.62 : 1,
+              : 1,
+          opacity: iconOnly && quietIcon ? quiet : 1,
         }}
       >
+        {separatedByDot && (
+          <Text style={{ color: colors.muted, fontSize: 12.5, lineHeight: 16, opacity: quiet }}>
+            ·
+          </Text>
+        )}
         {!value.content &&
-          (value.icon && quietIcon && !iconOnly ? (
-            <View style={{ opacity: 0.65 }}>{value.icon}</View>
-          ) : (
-            value.icon
-          ))}
+          (icon && quietIcon && !iconOnly ? <View style={{ opacity: quiet }}>{icon}</View> : icon)}
         {iconOnly
           ? value.content && value.icon
           : (value.content ??
             (text && (
               <Text
                 numberOfLines={title ? layout.titleLines : 1}
-                ellipsizeMode={branch ? 'middle' : 'tail'}
+                ellipsizeMode="tail"
                 style={{
                   flexShrink: 1,
                   color: title ? colors.text : colors.muted,
                   fontSize: title ? 15.5 : 12.5,
                   lineHeight: title ? 20 : 16,
-                  letterSpacing: title ? -0.15 : 0,
-                  fontWeight: title ? (value.bold ? '600' : '500') : '400',
-                  opacity: title
-                    ? value.dimmed && !highContrast
-                      ? 0.86
-                      : 1
-                    : quietMeta
-                      ? 0.78
-                      : 1,
+                  letterSpacing: title ? -0.18 : 0,
+                  fontWeight: title
+                    ? value.bold
+                      ? '600'
+                      : '500'
+                    : project && !value.dimmed
+                      ? '500'
+                      : '400',
+                  opacity: textOpacity,
                 }}
               >
                 {text}
@@ -137,7 +152,7 @@ export function WorkspaceRowContent({
               fontSize: 12,
               lineHeight: 16,
               fontVariant: ['tabular-nums'],
-              opacity: quietMeta ? 0.76 : 1,
+              opacity: quiet,
             }}
           >
             {text ? `· ${value.time}` : value.time}
@@ -165,9 +180,15 @@ export function WorkspaceRowContent({
     const items = separateLeadingIcon && line === 'top' ? rawItems.slice(1) : rawItems
     if (!items.length) return null
     const reserveLabelSpace = items.includes('title') && items.length <= 5
+    let previous: WorkspaceRowField | undefined
     const children = items.map((item) => {
-      if (isWorkspaceRowSpacer(item)) return <View key={item} style={{ flexGrow: 1 }} />
-      return renderField(item, reserveLabelSpace)
+      if (isWorkspaceRowSpacer(item)) {
+        previous = undefined
+        return <View key={item} style={{ flexGrow: 1 }} />
+      }
+      const field = renderField(item, reserveLabelSpace, false, previous)
+      if (field) previous = item
+      return field
     })
     if (
       layout.height === 'fit' &&
@@ -182,7 +203,7 @@ export function WorkspaceRowContent({
           flexDirection: 'row',
           minWidth: 0,
           alignItems: 'center',
-          gap: 5,
+          gap: 6,
           minHeight:
             layout.height === 'uniform'
               ? items.includes('title') && layout.titleLines === 2
@@ -204,18 +225,18 @@ export function WorkspaceRowContent({
           minWidth: 0,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 11,
+          gap: 12,
           paddingRight: reserveActions ? 36 : 0,
         }}
       >
         {renderField('icon', false, true)}
-        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>{lines}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>{lines}</View>
       </View>
     )
   }
 
   return (
-    <View style={{ flex: 1, minWidth: 0, gap: 2, paddingRight: reserveActions ? 36 : 0 }}>
+    <View style={{ flex: 1, minWidth: 0, gap: 3, paddingRight: reserveActions ? 36 : 0 }}>
       {lines}
     </View>
   )

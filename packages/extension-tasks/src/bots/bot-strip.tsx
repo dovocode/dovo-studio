@@ -31,17 +31,10 @@ export function BotStrip({
   const [creating, setCreating] = useState(false)
   if (botsInThreads === false) return null
   return (
-    <section
-      aria-label={uiText('Bots')}
-      className={
-        horizontal
-          ? 'mb-1 shrink-0 border-b border-border-hairline pb-1.5'
-          : 'mb-1.5 shrink-0 border-b border-border-hairline pb-1.5'
-      }
-    >
+    <section aria-label={uiText('Bots')} className={'mb-1.5 shrink-0 pb-2'}>
       <div
         data-bot-layout={botLayout}
-        className={`px-1 py-1 ${horizontal ? 'flex items-start gap-1.5 overflow-x-auto pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]' : rows ? 'flex flex-col gap-1' : `grid gap-1 ${botLayout === 'grid-2' ? 'grid-cols-2' : botLayout === 'grid-4' ? 'grid-cols-4' : 'grid-cols-3'}`}`}
+        className={`px-1 py-1 ${horizontal ? 'flex items-start gap-2 overflow-x-auto pr-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,black_calc(100%-20px),transparent)]' : rows ? 'flex flex-col gap-1' : `grid gap-1 ${botLayout === 'grid-2' ? 'grid-cols-2' : botLayout === 'grid-4' ? 'grid-cols-4' : 'grid-cols-3'}`}`}
       >
         {[...entries]
           .sort((a, b) => compareBotActivity(a.task, b.task) || a.key.localeCompare(b.key))
@@ -73,7 +66,7 @@ export function BotStrip({
                     <span
                       className={
                         horizontal
-                          ? `relative inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-background/70 p-[2px] transition-transform duration-150 group-hover:scale-[1.03] ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : unread ? 'ring-[1.5px] ring-primary' : 'ring-1 ring-border-hairline/75 group-hover:ring-border-default'}`
+                          ? `relative inline-flex size-8 shrink-0 items-center justify-center rounded-full p-[2px] transition-transform duration-150 group-hover:scale-[1.03] ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : ''}`
                           : `relative rounded-full ring-offset-1 ring-offset-background ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : 'ring-1 ring-border-hairline'}`
                       }
                     >
@@ -88,7 +81,7 @@ export function BotStrip({
                       <BotAvatar
                         avatar={entry.task.bot?.avatar}
                         name={entry.task.title}
-                        className={`rounded-full border-0 ${horizontal ? 'size-full [&>svg]:size-3.5' : rows ? 'size-9 [&>svg]:size-4' : ''}`}
+                        className={`rounded-full border-0 transition-opacity ${attention || unread ? '' : 'dark:opacity-85 dark:group-hover:opacity-100'} ${horizontal ? 'size-full [&>svg]:size-3.5' : rows ? 'size-9 [&>svg]:size-4' : ''}`}
                       />
                       {horizontal && !entry.source.online && (
                         <span

@@ -1042,7 +1042,8 @@
     line-height: var(--type-overline-micro-line);
   }
   .studio-thread-checkout-project {
-    max-width: 38%;
+    flex-shrink: 0;
+    max-width: 52%;
   }
   @container (max-width: 180px) {
     .studio-thread-card-context:has(.studio-thread-pr-anchor) .studio-thread-checkout-project {
