@@ -372,6 +372,70 @@ struct KeyboardAttachmentPayload: Equatable {
   let summary: String
 }
 
+/// One Quick Thread submission. A retry after a lost response must repeat the same IDs, creation
+/// time and settings, because the runtime compares the whole draft before it accepts a replay.
+struct DictationUse: Codable {
+  static let recentWindow: TimeInterval = 20 * 60
+  let lastUsedAt: Date
+
+  func isRecent(now: Date) -> Bool {
+    (0..<Self.recentWindow).contains(now.timeIntervalSince(lastUsedAt))
+  }
+}
+
+struct KeyboardThreadAttempt {
+  struct Request: Equatable {
+    let machineId: String
+    let projectId: String
+    let modelId: String
+    let reasoning: String
+    let prompt: String
+    let attachmentDigest: String?
+  }
+
+  let request: Request
+  let project: KeyboardProjectItem
+  let model: KeyboardModelItem
+  let attachment: KeyboardAttachmentPayload?
+  let createdAt: String
+  let taskId = UUID().uuidString.lowercased()
+  let messageId = UUID().uuidString.lowercased()
+  let attachmentId = UUID().uuidString.lowercased()
+
+  /// Returns the previous attempt while the user submits the same request again.
+  static func continuing(
+    _ previous: KeyboardThreadAttempt?,
+    machineId: String,
+    project: KeyboardProjectItem,
+    model: KeyboardModelItem,
+    reasoning: String,
+    prompt: String,
+    attachment: KeyboardAttachmentPayload?,
+    createdAt: String
+  ) -> KeyboardThreadAttempt {
+    let request = Request(
+      machineId: machineId,
+      projectId: project.id,
+      modelId: model.id,
+      reasoning: model.validReasoning(reasoning),
+      prompt: prompt.trimmingCharacters(in: .whitespacesAndNewlines),
+      attachmentDigest: attachment.map { payload in
+        SHA256.hash(data: Data("\(payload.name)\n\(payload.base64Data)".utf8))
+          .map { String(format: "%02x", $0) }
+          .joined()
+      }
+    )
+    if let previous, previous.request == request { return previous }
+    return KeyboardThreadAttempt(
+      request: request,
+      project: project,
+      model: model,
+      attachment: attachment,
+      createdAt: createdAt
+    )
+  }
+}
+
 final class KeyboardSharedStore {
   static let appGroupId = "group.com.dovo.studio"
   private static let maxClipboardItems = 50
@@ -609,6 +673,21 @@ final class KeyboardSharedStore {
   func clearPendingDictation() {
     guard let url = fileURL("pending-dictation.json") else { return }
     try? Data().write(to: url, options: .atomic)
+  }
+
+  func recordDictation(at date: Date = Date()) {
+    guard let url = fileURL("last-dictation.json"),
+      let data = try? JSONEncoder().encode(DictationUse(lastUsedAt: date))
+    else { return }
+    try? data.write(to: url, options: .atomic)
+  }
+
+  func hasRecentDictation(now: Date = Date()) -> Bool {
+    guard let url = fileURL("last-dictation.json"),
+      let data = try? Data(contentsOf: url),
+      let use = try? JSONDecoder().decode(DictationUse.self, from: data)
+    else { return false }
+    return use.isRecent(now: now)
   }
 
   // MARK: - Recent Emojis & GIF Search
@@ -1400,25 +1479,24 @@ final class KeyboardSharedStore {
 
   func startQuickThread(
     machine: KeyboardMachineItem,
-    project: KeyboardProjectItem,
-    model: KeyboardModelItem,
-    reasoningOverride: String? = nil,
-    promptText: String,
-    attachment: KeyboardAttachmentPayload?,
+    attempt: KeyboardThreadAttempt,
     completion: @escaping (Result<String, Error>) -> Void
   ) {
-    let trimmed = promptText.trimmingCharacters(in: .whitespacesAndNewlines)
+    let trimmed = attempt.request.prompt
+    let project = attempt.project
+    let model = attempt.model
+    let attachment = attempt.attachment
     guard !trimmed.isEmpty || attachment != nil else {
       completion(.failure(apiError("Enter a prompt or attach a clip first.")))
       return
     }
 
-    let taskId = UUID().uuidString.lowercased()
-    let messageId = UUID().uuidString.lowercased()
+    let taskId = attempt.taskId
+    let messageId = attempt.messageId
     let title = String((trimmed.isEmpty ? "New thread" : trimmed).prefix(80))
     let isAuto = project.kind == "auto"
     let repositoryId = project.kind == "project" ? project.id : machine.scratchRepositoryId
-    let effectiveReasoning = model.validReasoning(reasoningOverride ?? model.reasoning)
+    let effectiveReasoning = attempt.request.reasoning
 
     var harness: [String: Any] = [
       "provider": model.provider,
@@ -1449,7 +1527,7 @@ final class KeyboardSharedStore {
       "harness": harness,
       "execution": "main",
       "status": "draft",
-      "createdAt": nowIso(),
+      "createdAt": attempt.createdAt,
       "messages": [],
       "files": [],
       "draft": "",
@@ -1545,7 +1623,7 @@ final class KeyboardSharedStore {
         sendMessage([], false)
         return
       }
-      let attachmentId = UUID().uuidString.lowercased()
+      let attachmentId = attempt.attachmentId
       let uploadBody: [String: Any] = [
         "taskId": taskId,
         "id": attachmentId,

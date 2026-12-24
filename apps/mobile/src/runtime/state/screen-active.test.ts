@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
-import type { DictationStatus, RuntimeProfile } from '@dovo/protocol'
+import type { DictationStatus, RuntimeOverview, RuntimeProfile } from '@dovo/protocol'
 
 const host = vi.hoisted(() => ({
   appState: 'active',
@@ -7,6 +7,7 @@ const host = vi.hoisted(() => ({
   focused: true as boolean | null,
   preferences: { keepScreenOn: true, carMode: false },
   held: new Set<string>(),
+  runtime: {} as Record<string, unknown>,
 }))
 
 /** Runs one hook with React's dependency and cleanup rules; no DOM or native renderer is needed. */
@@ -29,11 +30,19 @@ const react = vi.hoisted(() => {
   }
   return {
     useEffect,
-    useRef: <T>(initial: T) => (slots[index++] ??= { current: initial }) as { current: T },
-    useState: <T>(initial?: T) => {
+    useLayoutEffect: useEffect,
+    useEffectEvent: <T extends (...args: never[]) => unknown>(callback: T) => {
       const at = index++
-      if (!(at in slots)) slots[at] = initial
-      const set = (next: T) => {
+      const latest = (slots[at] ??= { current: callback }) as { current: T }
+      latest.current = callback
+      return latest.current
+    },
+    useRef: <T>(initial: T) => (slots[index++] ??= { current: initial }) as { current: T },
+    useState: <T>(initial?: T | (() => T)) => {
+      const at = index++
+      if (!(at in slots)) slots[at] = initial instanceof Function ? initial() : initial
+      const set = (update: T | ((previous: T) => T)) => {
+        const next = update instanceof Function ? update(slots[at] as T) : update
         if (Object.is(slots[at], next)) return
         slots[at] = next
         render()
@@ -49,12 +58,22 @@ const react = vi.hoisted(() => {
     mount<T>(hook: () => T) {
       slots = []
       let result: T
+      let rendering = false
+      let updated = false
+      // State set by an effect renders again after the running effects commit, as in React.
       render = () => {
-        index = 0
-        result = hook()
-        const effects = pending
-        pending = []
-        for (const run of effects) run()
+        updated = true
+        if (rendering) return
+        rendering = true
+        while (updated) {
+          updated = false
+          index = 0
+          result = hook()
+          const effects = pending
+          pending = []
+          for (const run of effects) run()
+        }
+        rendering = false
       }
       render()
       return {
@@ -88,10 +107,17 @@ vi.mock('expo-keep-awake', () => ({
 vi.mock('../preferences/app-preferences', () => ({
   useMobilePreferences: () => host.preferences,
 }))
+vi.mock('../connection/provider', () => ({}))
+vi.mock('../connection/selector', () => ({
+  useSelectedRuntime: (_provider: unknown, select: (runtime: unknown) => unknown) =>
+    select(host.runtime),
+}))
 
 const { useForegroundInterval } = await import('./app-active')
 const { useKeepScreenOn } = await import('../../tasks/detail/keep-screen-on')
 const { useDictationStatus } = await import('../../screens/use-dictation-status')
+const { useUsageData } = await import('../../screens/use-usage-data')
+const { useMdxTimer } = await import('../../ui/content/use-mdx-timer')
 
 const setAppState = (state: string) => {
   host.appState = state
@@ -210,4 +236,76 @@ it('checks speech status closely only during a download and never on a covered s
   expect(screen.result().status?.downloading).toBe(false)
   screen.unmount()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('keeps a stopwatch accurate while it is covered, suspended or paused', () => {
+  const card = react.mount(() => useMdxTimer(true))
+  vi.advanceTimersByTime(3000)
+  expect(card.result().seconds).toBe(3)
+
+  host.focused = false
+  card.render()
+  expect(vi.getTimerCount()).toBe(0)
+  vi.advanceTimersByTime(60_000)
+  host.focused = true
+  card.render()
+  expect(card.result().seconds).toBe(63)
+
+  setAppState('background')
+  vi.setSystemTime(Date.now() + 600_000)
+  setAppState('active')
+  expect(card.result().seconds).toBe(663)
+
+  card.result().toggle()
+  expect(vi.getTimerCount()).toBe(0)
+  vi.advanceTimersByTime(30_000)
+  expect(card.result()).toMatchObject({ seconds: 663, running: false })
+  card.result().toggle()
+  vi.advanceTimersByTime(2000)
+  expect(card.result()).toMatchObject({ seconds: 665, running: true })
+  card.result().reset()
+  expect(card.result()).toMatchObject({ seconds: 0, running: false })
+  card.unmount()
+})
+
+it('finishes a countdown at its deadline during suspension and then stops its timer', () => {
+  const card = react.mount(() => useMdxTimer(true, 90))
+  vi.advanceTimersByTime(30_000)
+  expect(card.result().seconds).toBe(30)
+  setAppState('background')
+  vi.setSystemTime(Date.now() + 600_000)
+  setAppState('active')
+  expect(card.result().seconds).toBe(90)
+  expect(vi.getTimerCount()).toBe(0)
+  card.unmount()
+})
+
+it('makes no usage requests from a covered screen and refreshes at once on return', async () => {
+  const profile = {
+    id: 'computer',
+    name: 'Mac',
+    connection: { address: 'http://mac.local', token: 'token' },
+  } as RuntimeProfile
+  const read = vi.fn<() => Promise<never>>(() => Promise.reject(new Error('Unavailable')))
+  host.runtime = {
+    overviews: [{ profile, connected: true, snapshot: null } as unknown as RuntimeOverview],
+    readRuntime: read,
+    refreshRuntime: async () => {},
+    cacheForRuntime: () => ({ read: async () => null, write: async () => {} }),
+  }
+  const screen = react.mount(() => useUsageData('all', 'history'))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(read).toHaveBeenCalled()
+
+  host.focused = false
+  screen.render()
+  read.mockClear()
+  await vi.advanceTimersByTimeAsync(20 * 60_000)
+  expect(read).not.toHaveBeenCalled()
+
+  host.focused = true
+  screen.render()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(read).toHaveBeenCalled()
+  screen.unmount()
 })

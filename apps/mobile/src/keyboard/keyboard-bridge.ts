@@ -3,7 +3,7 @@ import { Schema } from 'effect'
 import { requireOptionalNativeModule } from 'expo'
 import * as ExpoLinking from 'expo-linking'
 import { router } from 'expo-router'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Platform } from 'react-native'
 import * as runtimeProvider from '../runtime/connection/provider'
 import { useSelectedRuntime } from '../runtime/connection/selector'
@@ -31,6 +31,7 @@ import {
   type KeyboardQuickAiModel,
   type KeyboardThemePalette,
 } from './keyboard-store'
+import { KeyboardDiscovery } from './keyboard-discovery'
 import { parseKeyboardDeepLink } from './keyboard-links'
 export { parseKeyboardDeepLink, type KeyboardDeepLink } from './keyboard-links'
 export { recordLocalKeyboardClipboard } from './keyboard-clipboard'
@@ -42,7 +43,6 @@ export {
 
 const cachedModelCatalogSchema = Schema.NullOr(modelCatalogSchema)
 const CATALOG_DEBOUNCE_MS = 750
-const DISCOVERY_FAILURE_TTL_MS = 5 * 60_000
 const CLIPBOARD_SYNC_INTERVAL_MS = 30_000
 
 type ExpoLinkingNativeModule = {
@@ -88,10 +88,8 @@ export function useKeyboardBridge(): void {
     return { dark: pick(darkColors), light: pick(lightColors) }
   }, [activeTheme.palette, activeTheme.skin, activeTheme.customSkin, activeTheme.highContrast])
 
-  const quickAiCacheRef = useRef<Map<string, readonly KeyboardQuickAiModel[]>>(new Map())
-  const quickAiRetryAfterRef = useRef<Map<string, number>>(new Map())
-  const modelCatalogCacheRef = useRef<Map<string, Map<string, ModelCatalog>>>(new Map())
-  const modelRetryAfterRef = useRef<Map<string, number>>(new Map())
+  const [quickAiModels] = useState(() => new KeyboardDiscovery<readonly KeyboardQuickAiModel[]>())
+  const [modelCatalogs] = useState(() => new Map<string, KeyboardDiscovery<ModelCatalog>>())
   const lastCatalogKeyRef = useRef<string | null>(null)
   const latestRuntimeRef = useRef({ profiles, overviews, readRuntime })
   latestRuntimeRef.current = { profiles, overviews, readRuntime }
@@ -121,100 +119,62 @@ export function useKeyboardBridge(): void {
     let active = true
 
     const syncCatalog = async () => {
-      const now = Date.now()
-      // Refresh Quick AI models for online runtimes that advertise support and aren't cached or backed off.
-      const onlineQuickAi = profiles.filter((profile) => {
-        const overview = overviews.find((o) => o.profile.id === profile.id)
-        const retryAfter = quickAiRetryAfterRef.current.get(profile.id) ?? 0
-        return (
-          overview?.connected &&
-          overview.snapshot?.quickAiSupported === true &&
-          !quickAiCacheRef.current.has(profile.id) &&
-          now >= retryAfter
-        )
-      })
+      // Quick AI models for online runtimes that advertise support.
       await Promise.all(
-        onlineQuickAi.map(async (profile) => {
+        profiles.map(async (profile) => {
           const overview = overviews.find((o) => o.profile.id === profile.id)
-          try {
-            const res = await fetchQuickAiOptions(profile, {
-              cachedSnapshot: overview?.snapshot ?? null,
-            })
-            if (!active) return
-            if (res.status === 'ready') {
-              quickAiCacheRef.current.set(profile.id, res.models)
-              quickAiRetryAfterRef.current.delete(profile.id)
-            } else {
-              quickAiRetryAfterRef.current.set(profile.id, Date.now() + DISCOVERY_FAILURE_TTL_MS)
-            }
-          } catch {
-            quickAiRetryAfterRef.current.set(profile.id, Date.now() + DISCOVERY_FAILURE_TTL_MS)
-          }
+          if (!overview?.connected || overview.snapshot?.quickAiSupported !== true) return
+          return quickAiModels.load(profile.id, async () => {
+            const res = await fetchQuickAiOptions(profile, { cachedSnapshot: overview.snapshot })
+            return res.status === 'ready' ? res.models : undefined
+          })
         }),
       )
+      if (!active) return
 
       // Populate real model catalogs (including favorites & reasoning levels) for online runtimes.
-      const onlineRuntimes = profiles.filter((profile) => {
-        const overview = overviews.find((o) => o.profile.id === profile.id)
-        return overview?.connected && Boolean(overview.snapshot)
-      })
       await Promise.all(
-        onlineRuntimes.map(async (profile) => {
+        profiles.map(async (profile) => {
           const overview = overviews.find((o) => o.profile.id === profile.id)
-          const harnesses = keyboardDiscoveryHarnesses(overview?.snapshot).slice(0, 8)
-          let runtimeMap = modelCatalogCacheRef.current.get(profile.id)
-          if (!runtimeMap) {
-            runtimeMap = new Map()
-            modelCatalogCacheRef.current.set(profile.id, runtimeMap)
-          }
-          const missing = harnesses.filter((h) => {
-            const hKey = keyboardHarnessKey(h)
-            if (runtimeMap.has(hKey)) return false
-            const retryKey = `${profile.id}:${hKey}`
-            return Date.now() >= (modelRetryAfterRef.current.get(retryKey) ?? 0)
-          })
-          await Promise.all(
-            missing.map(async (harness) => {
-              const hKey = keyboardHarnessKey(harness)
-              const retryKey = `${profile.id}:${hKey}`
-              const discovery = modelDiscoveryInput(harness)
-              try {
-                let catalog = await readRuntime(
-                  profile,
-                  '/api/agents/models/cached',
-                  discovery,
-                  cachedModelCatalogSchema,
-                )
-                if (!catalog || catalog.models.length === 0) {
-                  catalog = await readRuntime(
+          if (!overview?.connected || !overview.snapshot) return
+          const catalogs = modelCatalogs.get(profile.id) ?? new KeyboardDiscovery<ModelCatalog>()
+          modelCatalogs.set(profile.id, catalogs)
+          return Promise.all(
+            keyboardDiscoveryHarnesses(overview.snapshot)
+              .slice(0, 8)
+              .map((harness) =>
+                catalogs.load(keyboardHarnessKey(harness), async () => {
+                  const discovery = modelDiscoveryInput(harness)
+                  const cached = await readRuntime(
                     profile,
-                    '/api/agents/models',
-                    { ...discovery, refresh: false },
-                    modelCatalogSchema,
+                    '/api/agents/models/cached',
+                    discovery,
+                    cachedModelCatalogSchema,
                   )
-                }
-                if (!active) return
-                if (catalog && catalog.models.length > 0) {
-                  runtimeMap.set(hKey, catalog)
-                  modelRetryAfterRef.current.delete(retryKey)
-                } else {
-                  modelRetryAfterRef.current.set(retryKey, Date.now() + DISCOVERY_FAILURE_TTL_MS)
-                }
-              } catch {
-                modelRetryAfterRef.current.set(retryKey, Date.now() + DISCOVERY_FAILURE_TTL_MS)
-              }
-            }),
+                  const catalog = cached?.models.length
+                    ? cached
+                    : await readRuntime(
+                        profile,
+                        '/api/agents/models',
+                        { ...discovery, refresh: false },
+                        modelCatalogSchema,
+                      )
+                  return catalog.models.length ? catalog : undefined
+                }),
+              ),
           )
         }),
       )
-
       if (!active) return
+
       const catalog = buildKeyboardRuntimeCatalog({
         profiles,
         overviews,
         selectedRuntimeId: selectedId,
-        quickAiModelsByRuntime: quickAiCacheRef.current,
-        modelCatalogsByRuntime: modelCatalogCacheRef.current,
+        quickAiModelsByRuntime: quickAiModels.values,
+        modelCatalogsByRuntime: new Map(
+          [...modelCatalogs].map(([id, catalogs]) => [id, catalogs.values]),
+        ),
         dictationPreferences: {
           defaultDictationRuntimeId: preferences.defaultDictationRuntimeId,
           runtimeDictationIds: preferences.runtimeDictationIds,
@@ -245,6 +205,8 @@ export function useKeyboardBridge(): void {
     selectedId,
     readRuntime,
     keyboardTheme,
+    quickAiModels,
+    modelCatalogs,
     preferences.defaultDictationRuntimeId,
     preferences.runtimeDictationIds,
     preferences.dictationModelId,

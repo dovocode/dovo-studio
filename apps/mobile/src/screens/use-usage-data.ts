@@ -1,4 +1,4 @@
-import { useAppActive } from '../runtime/state/app-active'
+import { useScreenActive } from '../runtime/state/app-active'
 import { useEffect, useLayoutEffect, useEffectEvent, useRef, useState } from 'react'
 import {
   mergeUsageNotices,
@@ -57,7 +57,7 @@ function sameUsageHosts(
 
 /** Synchronize only when hosts change or the usage page's five-minute timer fires. */
 export function useUsageData(selected: string, kind: 'history' | 'limits') {
-  const active = useAppActive()
+  const active = useScreenActive()
   const { hosts, readRuntime, refreshRuntime, cacheForRuntime } = useSelectedRuntime(
     runtimeProvider,
     (runtime) => ({

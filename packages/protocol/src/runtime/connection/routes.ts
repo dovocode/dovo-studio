@@ -430,9 +430,12 @@ const internetRoutes = new Map<
     address: string
     peerAddress: string
     checkedAt: number
+    directRetryMs: number
     reason: RuntimeRouteFailover['reason']
   }
 >()
+const FIRST_DIRECT_RETRY_MS = 10_000
+const MAX_DIRECT_RETRY_MS = 60_000
 /** Choose the route and its own credential together, before sending anything. A failed
  * mutation is never replayed through the other transport. Explicit LAN/VPN pairing wins. */
 export async function resolveRuntimeEndpoint(
@@ -468,11 +471,13 @@ export async function resolveRuntimeEndpoint(
     const id = key(connection) + purpose
     const saved = internetRoutes.get(id)
     if (saved) {
-      if (Date.now() - saved.checkedAt >= 10000) {
+      if (Date.now() - saved.checkedAt >= saved.directRetryMs) {
         // Reconsider LAN/VPN without stopping traffic on the existing internet route.
         // One bounded background reader shares discovery with foreground readers;
         // cancellation or invalidation cannot resurrect a superseded selection.
+        // Each miss waits longer, so a phone away from home stops probing every LAN address.
         saved.checkedAt = Date.now()
+        saved.directRetryMs = Math.min(saved.directRetryMs * 2, MAX_DIRECT_RETRY_MS)
         void resolveDirectRoute(connection, AbortSignal.timeout(3500), purpose).then(
           () => {
             if (internetRoutes.get(id) !== saved) return
@@ -562,6 +567,7 @@ export async function resolveRuntimeEndpoint(
       address,
       peerAddress: internet.address,
       checkedAt: Date.now(),
+      directRetryMs: FIRST_DIRECT_RETRY_MS,
       reason,
     })
     publishRuntimeRouteChange()

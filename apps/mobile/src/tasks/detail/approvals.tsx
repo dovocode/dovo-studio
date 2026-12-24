@@ -20,7 +20,8 @@ import { responses } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../runtime/connection/selector'
 import { Action } from '../../ui/controls/action'
-import { triggerNotificationHaptic } from '../../ui/haptics'
+import { triggerImpactHaptic } from '../../ui/haptics'
+import { withOutcomeHaptic } from '../../ui/outcome-haptic'
 import { useTheme } from '../../ui/theme'
 import { useAction } from '../../ui/controls/use-action'
 import { ApprovalDetails } from './approval-details'
@@ -281,19 +282,19 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
                         variant={action.decision === 'approve' ? 'default' : 'outline'}
                         disabled={busy || !connected}
                         onPress={() => {
-                          triggerNotificationHaptic(
-                            action.decision === 'deny' ? 'warning' : 'success',
-                          )
+                          triggerImpactHaptic()
                           act(() =>
                             current() && connected
-                              ? callEffect(
-                                  '/api/approvals',
-                                  {
-                                    id: item.id,
-                                    allow: action.decision !== 'deny',
-                                    decision: action.decision,
-                                  },
-                                  responses.ok,
+                              ? withOutcomeHaptic(
+                                  callEffect(
+                                    '/api/approvals',
+                                    {
+                                      id: item.id,
+                                      allow: action.decision !== 'deny',
+                                      decision: action.decision,
+                                    },
+                                    responses.ok,
+                                  ),
                                 )
                               : Effect.void,
                           )

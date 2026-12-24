@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useContext, useMemo, useState, type ReactNode } from 'react'
 import * as ReactNative from 'react-native'
 import {
   Alert,
@@ -24,6 +24,7 @@ import {
   useMdxType,
 } from './mdx-primitives'
 import { computeMdxTableLayout } from './mdx-table-layout'
+import { useMdxTimer } from './use-mdx-timer'
 import { MobileMdxSignalsContext } from './mdx-ui-blocks'
 
 const PANEL_INSET = 14
@@ -1793,29 +1794,16 @@ function MobileLiveCounter({
 function MobileStopwatch({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'stopwatch' }> }) {
   const { colors } = useTheme()
   const uiText = useInterfaceText()
-  const [running, setRunning] = useState(node.autoStart)
-  const [sec, setSec] = useState(0)
-  useEffect(() => {
-    if (!running) return
-    const id = setInterval(() => setSec((s) => s + 1), 1000)
-    return () => clearInterval(id)
-  }, [running])
+  const { seconds, running, toggle, reset } = useMdxTimer(node.autoStart)
   return (
-    <DynamicCard title={node.label} meta={formatDuration(sec)}>
+    <DynamicCard title={node.label} meta={formatDuration(seconds)}>
       <ButtonRow>
         <ActionButton
           label={running ? uiText('Pause') : uiText('Start')}
           icon={running ? 'pause' : 'play'}
-          onPress={() => setRunning((r) => !r)}
+          onPress={toggle}
         />
-        <ActionButton
-          label={uiText('Reset')}
-          color={colors.muted}
-          onPress={() => {
-            setRunning(false)
-            setSec(0)
-          }}
-        />
+        <ActionButton label={uiText('Reset')} color={colors.muted} onPress={reset} />
       </ButtonRow>
     </DynamicCard>
   )
@@ -1824,13 +1812,8 @@ function MobileStopwatch({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'st
 function MobileCountdown({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'countdown' }> }) {
   const { colors } = useTheme()
   const uiText = useInterfaceText()
-  const [running, setRunning] = useState(node.autoStart)
-  const [left, setLeft] = useState(node.seconds)
-  useEffect(() => {
-    if (!running || left <= 0) return
-    const id = setInterval(() => setLeft((s) => Math.max(0, s - 1)), 1000)
-    return () => clearInterval(id)
-  }, [running, left])
+  const { seconds, running, toggle, reset } = useMdxTimer(node.autoStart, node.seconds)
+  const left = node.seconds - seconds
   return (
     <DynamicCard title={node.label} meta={left === 0 ? uiText('Done') : formatDuration(left)}>
       <ButtonRow>
@@ -1838,16 +1821,9 @@ function MobileCountdown({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'co
           label={running ? uiText('Pause') : uiText('Start')}
           icon={running ? 'pause' : 'play'}
           disabled={left === 0}
-          onPress={() => setRunning((r) => !r)}
+          onPress={toggle}
         />
-        <ActionButton
-          label={uiText('Reset')}
-          color={colors.muted}
-          onPress={() => {
-            setRunning(false)
-            setLeft(node.seconds)
-          }}
-        />
+        <ActionButton label={uiText('Reset')} color={colors.muted} onPress={reset} />
       </ButtonRow>
     </DynamicCard>
   )

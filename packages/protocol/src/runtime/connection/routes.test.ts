@@ -14,6 +14,7 @@ import { createRuntimeClient } from '../../shared/runtime-client.js'
 import { decode } from '../../shared/schema.js'
 import { snapshotSchema } from './runtime.js'
 import * as routes from './routes.js'
+import { peerAddress, registerPeerTransport } from './peer.js'
 
 // These assertions cover route addresses; endpoint credential behavior is checked separately.
 const resolveAddress = async (...args: Parameters<typeof resolveRuntimeEndpoint>) =>
@@ -714,3 +715,74 @@ it('keeps active selections when authenticated snapshots only reorder the same i
   expect(await resolveAddress(second, signal, 'stream')).toBe('http://reordered-a.local')
   expect(fetcher).not.toHaveBeenCalled()
 })
+
+it.each(['http', 'stream'] as const)(
+  'backs off %s LAN probes while away and probes at once after a network change',
+  async (purpose) => {
+    const peer = { origin: 'https://connect.test', secret: '7'.repeat(64) }
+    const runtimeId = `away-${purpose}`
+    const connection = {
+      address: `http://${runtimeId}.local`,
+      alternateAddresses: [`http://${runtimeId}-vpn.local`],
+      token,
+      runtimeId,
+      internet: {
+        address: peerAddress(peer),
+        peer,
+        token: 'internet-device-token-long',
+        runtimeId,
+        session: 'internet-session',
+      },
+    }
+    const tunnel = 'http://127.0.0.1:4555'
+    registerPeerTransport({ address: () => tunnel, resolve: async () => tunnel })
+    const start = 1_000_000
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start)
+    let home = false
+    const fetcher = vi.fn<typeof fetch>(async () => {
+      if (!home) throw new Error('Away from home')
+      return Response.json({ service: 'dovo-runtime', runtimeId })
+    })
+    vi.stubGlobal('fetch', fetcher)
+    const signal = new AbortController().signal
+    /** Requests the endpoint at a time and reports how many LAN addresses were probed. */
+    const probesAt = async (seconds: number) => {
+      clock.mockReturnValue(start + seconds * 1000)
+      fetcher.mockClear()
+      const address = await resolveAddress(connection, signal, purpose)
+      // Let a finished background probe settle, so the next request can start a new one.
+      await new Promise((resolve) => setTimeout(resolve))
+      return { address, probes: fetcher.mock.calls.length }
+    }
+    const probed = { address: tunnel, probes: 2 }
+    const quiet = { address: tunnel, probes: 0 }
+    try {
+      expect(await probesAt(0)).toEqual(probed)
+      // Intervals of 10, 20, 40, 60 and 60 seconds.
+      for (const due of [10, 30, 70, 130, 190]) {
+        expect(await probesAt(due - 0.001)).toEqual(quiet)
+        expect(await probesAt(due)).toEqual(probed)
+      }
+
+      home = true
+      expect(await probesAt(191)).toEqual(quiet)
+      resetRuntimeNetworkRoutes()
+      expect(await probesAt(191)).toMatchObject({ address: connection.address })
+      expect(fetcher).toHaveBeenCalled()
+
+      // Leaving again starts at the shortest interval instead of the old backoff.
+      home = false
+      resetRuntimeNetworkRoutes()
+      expect(await probesAt(200)).toEqual(probed)
+      expect(await probesAt(209.999)).toEqual(quiet)
+      expect(await probesAt(210)).toEqual(probed)
+    } finally {
+      registerPeerTransport({
+        address: () => undefined,
+        resolve: async () => {
+          throw new Error('No test transport')
+        },
+      })
+    }
+  },
+)

@@ -44,6 +44,7 @@ import type { Runtime } from '../../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../../runtime/connection/selector'
 import { readMobilePreferences } from '../../../runtime/preferences/app-preferences'
 import { useAction } from '../../../ui/controls/use-action'
+import { triggerImpactHaptic } from '../../../ui/haptics'
 import { useDraftSync } from '../../draft/use-draft-sync'
 import { useDraft } from '../../draft/use-draft'
 import { useQueueEdit } from '../../draft/use-queue-edit'
@@ -967,6 +968,7 @@ export function useConversationActions(task: Task, visible = true) {
         },
       })
       yield* storedDraft.stageEffect(attempt)
+      triggerImpactHaptic()
       if (firstMessage && !task.bot && task.autoProject && !snapshot?.messageSetupSupported) {
         yield* callEffect(
           '/api/tasks/projects/select',

@@ -1513,6 +1513,39 @@ it('aborts an old network ticket during explicit recovery and ignores its late r
   expect(Socket.instances[0]?.readyState).toBe(3)
 })
 
+it('leaves a ticket younger than 1.5 seconds alone on refresh and replaces an older one', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
+  const tickets: AbortSignal[] = []
+  vi.stubGlobal(
+    'WebSocket',
+    class {
+      close() {}
+    },
+  )
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((_url, options) => {
+      if (options?.signal) tickets.push(options.signal)
+      return new Promise(() => {})
+    }),
+  )
+  const live = startRuntimeSync(
+    { address: 'http://resume-ticket.local', token: 'resume-ticket-device-token' },
+    { onSnapshot: () => {} },
+  )
+  stopped.push(live.stop)
+  await vi.waitFor(() => expect(tickets).toHaveLength(1))
+
+  clock.mockReturnValue(2499)
+  live.refresh()
+  expect(tickets[0]?.aborted).toBe(false)
+
+  clock.mockReturnValue(2500)
+  live.refresh()
+  expect(tickets[0]?.aborted).toBe(true)
+  await vi.waitFor(() => expect(tickets).toHaveLength(2))
+})
+
 it('loads selected threads early, hands off leases and releases abandoned or superseded selections', () => {
   vi.useFakeTimers()
   const connection = { address: 'http://prepare.local', token: 'device' }

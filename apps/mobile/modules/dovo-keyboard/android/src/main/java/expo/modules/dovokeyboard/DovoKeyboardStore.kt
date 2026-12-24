@@ -59,6 +59,11 @@ internal object DovoKeyboardStore {
     return secureDir
   }
 
+  /** Changes on every write that a running keyboard has to load again. */
+  @Volatile
+  var revision = 0
+    private set
+
   fun isAllowed(name: String): Boolean = allowedFiles.contains(name)
 
   @Synchronized
@@ -71,6 +76,13 @@ internal object DovoKeyboardStore {
 
   @Synchronized
   fun writeText(context: Context, name: String, content: String): Boolean {
+    replaceFile(context, name, content)
+    revision += 1
+    return true
+  }
+
+  @Synchronized
+  private fun replaceFile(context: Context, name: String, content: String) {
     require(isAllowed(name)) { "Unsupported keyboard storage file: $name" }
     val dir = rootDir(context)
     val tmp = File(dir, "$name.tmp")
@@ -80,7 +92,6 @@ internal object DovoKeyboardStore {
       target.writeText(content, Charsets.UTF_8)
       tmp.delete()
     }
-    return true
   }
 
   fun nowIso(): String {
@@ -273,7 +284,7 @@ internal object DovoKeyboardStore {
   fun recordClipboard(context: Context, rawText: String, source: String = "local", sourceLabel: String? = null): List<ClipboardItem> {
     val text = rawText.trim().take(MAX_CLIPBOARD_CHARS)
     val current = loadClipboard(context)
-    if (text.isEmpty()) return current
+    if (text.isEmpty() || isLatestClip(current, text, source, sourceLabel)) return current
     val now = nowIso()
     val existingIndex = current.indexOfFirst { it.text == text }
     if (existingIndex >= 0) {
@@ -300,6 +311,13 @@ internal object DovoKeyboardStore {
     val trimmed = trimClipboard(current)
     saveClipboard(context, trimmed)
     return trimmed
+  }
+
+  fun isLatestClip(items: List<ClipboardItem>, text: String, source: String, sourceLabel: String?): Boolean {
+    val latest = items.maxByOrNull { it.updatedAt } ?: return false
+    return latest.text == text &&
+      latest.source == source &&
+      (sourceLabel == null || latest.sourceLabel == sourceLabel)
   }
 
   fun togglePin(context: Context, id: String): List<ClipboardItem> {
@@ -712,6 +730,7 @@ internal object DovoKeyboardStore {
       .put("bigrams", biObj)
       .put("sentenceStarters", stObj)
       .put("rejectedAutoCorrections", rejArr)
-    writeText(context, FILE_USER_PREDICTIONS, root.toString())
+    // The keyboard is the only caller and already holds this data, so it does not need to load it again.
+    replaceFile(context, FILE_USER_PREDICTIONS, root.toString())
   }
 }

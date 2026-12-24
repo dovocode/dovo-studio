@@ -1757,3 +1757,53 @@ final class KeyboardPredictionEngine {
     return map
   }()
 }
+
+@MainActor
+protocol SpellingSource {
+  func misspelledRange(in word: String, language: String) -> NSRange?
+  func guesses(for range: NSRange, in word: String, language: String) -> [String]
+}
+
+/// Each spelling lookup is slow, so it runs at most once per word and only when a caller needs it.
+@MainActor
+final class SpellingAnalysis {
+  let word: String
+  let primary: LanguageSpelling
+  let secondary: LanguageSpelling
+
+  init(word: String, detectedLanguage: String, source: SpellingSource) {
+    let isDutch = detectedLanguage == "nl"
+    self.word = word
+    primary = LanguageSpelling(word: word, language: isDutch ? "nl_NL" : "en_US", source: source)
+    secondary = LanguageSpelling(word: word, language: isDutch ? "en_US" : "nl_NL", source: source)
+  }
+
+  var isMisspelledInBothLanguages: Bool { primary.isMisspelled && secondary.isMisspelled }
+
+  func matches(word: String, detectedLanguage: String) -> Bool {
+    self.word == word && primary.language == (detectedLanguage == "nl" ? "nl_NL" : "en_US")
+  }
+
+  func guesses(primaryLimit: Int, secondaryLimit: Int) -> [String] {
+    let first = Array(primary.guesses.prefix(primaryLimit))
+    return first + secondary.guesses.prefix(secondaryLimit).filter { !first.contains($0) }
+  }
+}
+
+@MainActor
+final class LanguageSpelling {
+  let language: String
+  private let word: String
+  private let source: SpellingSource
+  private lazy var misspelledRange = source.misspelledRange(in: word, language: language)
+  private(set) lazy var guesses: [String] =
+    misspelledRange.map { source.guesses(for: $0, in: word, language: language) } ?? []
+
+  init(word: String, language: String, source: SpellingSource) {
+    self.word = word
+    self.language = language
+    self.source = source
+  }
+
+  var isMisspelled: Bool { misspelledRange != nil }
+}

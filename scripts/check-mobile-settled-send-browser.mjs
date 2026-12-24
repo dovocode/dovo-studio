@@ -69,6 +69,11 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       contents: `export const useRuntime=()=>({connected:!window.offline,activeId:'computer',profile:{connection:{address:'http://computer.lan',token:'device-token'}},snapshot:{queueRestoreReceiptsSupported:true,promptQueueStagingSupported:window.resumeScenario||undefined,stoppedChildResumeSupported:window.childResumeSupported||undefined,queuedTurnSettingsSupported:true,fullTurnSettingsSupported:true,permissionPolicySupported:true,workspace:{agents:[{id:'agent',name:'Agent',provider:'codex',model:'model',permission:'ask',instructions:'',args:[],endpoint:''}]}},pendingMessages:()=>[],attachmentUploads:()=>[],finishAttachmentEffect:()=>Effect.void,reviewAttachments:()=>{},call:()=>{},readEffect:window.request,callEffect:window.request});`,
     },
     {
+      path: '../../../ui/haptics',
+      importer: actions,
+      contents: 'window.sendHaptics=0;export const triggerImpactHaptic=()=>{window.sendHaptics++};',
+    },
+    {
       path: '../../../runtime/preferences/app-preferences',
       importer: actions,
       contents: 'export const readMobilePreferences=()=>({confirmStop:false});',
@@ -122,6 +127,7 @@ try {
   assert.equal(await send.isEnabled(), true)
   await send.click()
   await page.waitForFunction(() => window.finish !== null)
+  assert.equal(await page.evaluate(() => window.sendHaptics), 1, 'An accepted send is felt once')
   assert.equal(await page.evaluate(() => window.task.archived), true)
   await page.evaluate(() => {
     window.finish()
@@ -363,8 +369,13 @@ try {
   })
   await input.fill('Keep this offline message')
   await page.waitForFunction(() => window.actions.canSend && !window.actions.connected)
+  const hapticsBeforeOffline = await page.evaluate(() => window.sendHaptics)
+  // A direct send needs the computer, so this send is refused before it is accepted locally.
+  await page.evaluate(() => window.actions.run(() => window.actions.submit('direct')))
+  assert.equal(await page.evaluate(() => window.sendHaptics), hapticsBeforeOffline)
   await send.click()
   await page.waitForFunction(() => !window.actions.busy)
+  assert.equal(await page.evaluate(() => window.sendHaptics), hapticsBeforeOffline + 1)
   assert.equal(await input.inputValue(), '')
   assert.equal(await page.evaluate(() => window.requests.at(-1).defer), true)
   assert.equal(

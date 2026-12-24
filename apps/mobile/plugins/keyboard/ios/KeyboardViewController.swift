@@ -1539,6 +1539,7 @@ final class KeyboardViewController: UIInputViewController {
   private var currentSuggestions: [String] = []
   private var currentSuggestionWord: String = ""
   private var currentKeepEscapeIndex: Int?
+  private var cachedSpelling: SpellingAnalysis?
   private var cachedAutoCorrect: (word: String, language: String, sentenceStart: Bool, decision: AutoCorrectDecision)?
   private var rejectedAutoCorrections: Set<String> = []
   private var currentAutoCorrectCandidate: String? {
@@ -1574,6 +1575,7 @@ final class KeyboardViewController: UIInputViewController {
   private var threadStatusMessage: String?
   private var threadCreatedId: String?
   private var threadCreatedMachineId: String?
+  private var pendingThreadAttempt: KeyboardThreadAttempt?
 
   // Inline Quick AI state.
   private var quickAiBusy: Bool = false
@@ -1729,6 +1731,7 @@ final class KeyboardViewController: UIInputViewController {
     currentSuggestions = []
     currentKeepEscapeIndex = nil
     cachedAutoCorrect = nil
+    cachedSpelling = nil
     gifThumbCache.removeAllObjects()
     if dictationPhase == .idle {
       dictationSamples.removeAll(keepingCapacity: false)
@@ -2065,7 +2068,7 @@ final class KeyboardViewController: UIInputViewController {
   private func scheduleMicrophonePrewarm() {
     micPrewarmWorkItem?.cancel()
     micPrewarmWorkItem = nil
-    guard config.dictationEnabled, hasFullAccess, microphone == nil else { return }
+    guard config.dictationEnabled, hasFullAccess, microphone == nil, store.hasRecentDictation() else { return }
     let work = DispatchWorkItem { [weak self] in
       guard let self, self.config.dictationEnabled, self.hasFullAccess, self.view.window != nil else { return }
       self.ensureMicrophoneIfEnabled()
@@ -2136,6 +2139,7 @@ final class KeyboardViewController: UIInputViewController {
       if self.microphone?.isPageReady == true {
         self.dictationSessionId = nil
         self.showArmedDictationHint()
+        self.scheduleMicrophoneIdleTeardown()
       } else {
         self.teardownMicrophone()
         self.showDictationError("Couldn't start mic. Tap to retry.")
@@ -2303,6 +2307,7 @@ final class KeyboardViewController: UIInputViewController {
         }
       } else {
         syncMicrophoneAvailability()
+        scheduleMicrophoneIdleTeardown()
       }
 
     case .needTap:
@@ -2333,6 +2338,7 @@ final class KeyboardViewController: UIInputViewController {
         pendingDictation = nil
         syncMicrophoneAvailability()
         updateTopBarLeftContent()
+        scheduleMicrophoneIdleTeardown()
         return
       }
       // Reload catalog so recent Speech settings / computer online states are fresh.
@@ -2354,6 +2360,7 @@ final class KeyboardViewController: UIInputViewController {
         return
       }
       dictationPhase = .recording
+      store.recordDictation()
       updateTopBarLeftContent()
 
     case .audio(let samples, let peak):
@@ -3987,37 +3994,25 @@ final class KeyboardViewController: UIInputViewController {
 
     let prefixBeforeWord = String(before.dropLast(word.count))
     let detectedLang = KeyboardPredictionEngine.detectLanguage(before: prefixBeforeWord, preferredLanguage: activeLanguage)
-    let primaryLang = detectedLang == "nl" ? "nl_NL" : "en_US"
-    let secondaryLang = detectedLang == "nl" ? "en_US" : "nl_NL"
-    let range = NSRange(word.startIndex..., in: word)
-
-    // If valid in primary OR secondary language, do not autocorrect.
-    let missPrimary = textChecker.rangeOfMisspelledWord(
-      in: word, range: range, startingAt: 0, wrap: false, language: primaryLang
-    )
-    if missPrimary.location == NSNotFound { return nil }
-    let missSecondary = textChecker.rangeOfMisspelledWord(
-      in: word, range: range, startingAt: 0, wrap: false, language: secondaryLang
-    )
-    if missSecondary.location == NSNotFound { return nil }
-
-    var guessPool: [String] = []
-    if let primaryGuesses = textChecker.guesses(forWordRange: missPrimary, in: word, language: primaryLang) {
-      guessPool.append(contentsOf: primaryGuesses.prefix(8))
-    }
-    if let secondaryGuesses = textChecker.guesses(forWordRange: missSecondary, in: word, language: secondaryLang) {
-      for g in secondaryGuesses.prefix(5) where !guessPool.contains(g) {
-        guessPool.append(g)
-      }
-    }
+    let spelling = spellingAnalysis(for: word, detectedLanguage: detectedLang)
+    guard spelling.isMisspelledInBothLanguages else { return nil }
 
     return predictionEngine.selectBestAutoCorrection(
       for: word,
       before: before,
       preferredLanguage: detectedLang,
-      systemGuesses: guessPool,
+      systemGuesses: spelling.guesses(primaryLimit: 8, secondaryLimit: 5),
       lexiconContainsWord: false
     )
+  }
+
+  private func spellingAnalysis(for word: String, detectedLanguage: String) -> SpellingAnalysis {
+    if let cachedSpelling, cachedSpelling.matches(word: word, detectedLanguage: detectedLanguage) {
+      return cachedSpelling
+    }
+    let analysis = SpellingAnalysis(word: word, detectedLanguage: detectedLanguage, source: textChecker)
+    cachedSpelling = analysis
+    return analysis
   }
 
   private func finishSuggestions(
@@ -4059,35 +4054,12 @@ final class KeyboardViewController: UIInputViewController {
 
     let detectedLang = KeyboardPredictionEngine.detectLanguage(before: prefixBeforeWord, preferredLanguage: activeLanguage)
     let range = NSRange(word.startIndex..., in: word)
-    let primaryLang = detectedLang == "nl" ? "nl_NL" : "en_US"
-    let secondaryLang = detectedLang == "nl" ? "en_US" : "nl_NL"
+    let spelling = spellingAnalysis(for: word, detectedLanguage: detectedLang)
 
     let primaryCompletions =
-      textChecker.completions(forPartialWordRange: range, in: word, language: primaryLang) ?? []
+      textChecker.completions(forPartialWordRange: range, in: word, language: spelling.primary.language) ?? []
     let secondaryCompletions =
-      textChecker.completions(forPartialWordRange: range, in: word, language: secondaryLang) ?? []
-
-    var guessPool: [String] = []
-    if word.count >= 2 {
-      let missPrimary = textChecker.rangeOfMisspelledWord(
-        in: word, range: range, startingAt: 0, wrap: false, language: primaryLang
-      )
-      if missPrimary.location != NSNotFound,
-        let guesses = textChecker.guesses(forWordRange: missPrimary, in: word, language: primaryLang)
-      {
-        guessPool.append(contentsOf: guesses.prefix(6))
-      }
-      let missSecondary = textChecker.rangeOfMisspelledWord(
-        in: word, range: range, startingAt: 0, wrap: false, language: secondaryLang
-      )
-      if missSecondary.location != NSNotFound,
-        let guesses = textChecker.guesses(forWordRange: missSecondary, in: word, language: secondaryLang)
-      {
-        for g in guesses.prefix(4) where !guessPool.contains(g) {
-          guessPool.append(g)
-        }
-      }
-    }
+      textChecker.completions(forPartialWordRange: range, in: word, language: spelling.secondary.language) ?? []
 
     let result = predictionEngine.buildWordSuggestions(
       for: word,
@@ -4096,7 +4068,7 @@ final class KeyboardViewController: UIInputViewController {
       lexiconMatches: lexicon.values,
       systemCompletionsPrimary: primaryCompletions,
       systemCompletionsSecondary: secondaryCompletions,
-      systemGuesses: guessPool,
+      systemGuesses: word.count >= 2 ? spelling.guesses(primaryLimit: 6, secondaryLimit: 4) : [],
       autoFix: autoFix,
       tapFix: tapFix,
       allowKeepEscape: canSilentAutoReplace
@@ -5501,6 +5473,11 @@ final class KeyboardViewController: UIInputViewController {
       rebuildOverlay()
       return
     }
+    if let message = connectOnlyMessage(for: machine) {
+      quickAiError = message
+      rebuildOverlay()
+      return
+    }
     quickAiBusy = true
     quickAiError = nil
     quickAiResult = nil
@@ -6168,6 +6145,12 @@ final class KeyboardViewController: UIInputViewController {
     embedScrollList(header: header, contentStack: stack)
   }
 
+  /// The extension sends plain HTTP(S) and has no Dovo Connect tunnel.
+  private func connectOnlyMessage(for machine: KeyboardMachineItem) -> String? {
+    guard machine.address.hasPrefix("dovo-peer://") else { return nil }
+    return "\(machine.name) uses Dovo Connect. Pair it over LAN or VPN, or open Dovo Studio."
+  }
+
   private func submitQuickThread() {
     guard hasFullAccess, !threadBusy, !isPickingThreadOption else { return }
     guard let machine = selectedMachine(),
@@ -6183,8 +6166,8 @@ final class KeyboardViewController: UIInputViewController {
       rebuildOverlay()
       return
     }
-    if machine.address.hasPrefix("dovo-peer://") {
-      threadStatusMessage = "\(machine.name) uses Dovo Connect — pair over LAN/VPN or open Dovo Studio."
+    if let message = connectOnlyMessage(for: machine) {
+      threadStatusMessage = message
       rebuildOverlay()
       return
     }
@@ -6202,19 +6185,24 @@ final class KeyboardViewController: UIInputViewController {
     threadCreatedId = nil
     rebuildOverlay()
 
-    store.startQuickThread(
-      machine: machine,
+    let attempt = KeyboardThreadAttempt.continuing(
+      pendingThreadAttempt,
+      machineId: machine.id,
       project: project,
       model: model,
-      reasoningOverride: selectedReasoning,
-      promptText: prompt,
-      attachment: attachment
-    ) { [weak self] result in
+      reasoning: selectedReasoning,
+      prompt: prompt,
+      attachment: attachment,
+      createdAt: store.nowIso()
+    )
+    pendingThreadAttempt = attempt
+    store.startQuickThread(machine: machine, attempt: attempt) { [weak self] result in
       DispatchQueue.main.async {
         guard let self = self else { return }
         self.threadBusy = false
         switch result {
         case .success(let taskId):
+          self.pendingThreadAttempt = nil
           self.threadCreatedId = taskId
           self.threadCreatedMachineId = machine.id
           if self.threadPromptText == draft && self.threadAttachment == attachment {
@@ -7141,5 +7129,18 @@ extension KeyboardViewController: UICollectionViewDataSource, UICollectionViewDe
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
     dismissEmojiSkinTonePopup()
+  }
+}
+
+extension UITextChecker: SpellingSource {
+  func misspelledRange(in word: String, language: String) -> NSRange? {
+    let range = rangeOfMisspelledWord(
+      in: word, range: NSRange(word.startIndex..., in: word), startingAt: 0, wrap: false, language: language
+    )
+    return range.location == NSNotFound ? nil : range
+  }
+
+  func guesses(for range: NSRange, in word: String, language: String) -> [String] {
+    guesses(forWordRange: range, in: word, language: language) ?? []
   }
 }

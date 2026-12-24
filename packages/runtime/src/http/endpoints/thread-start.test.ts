@@ -366,6 +366,56 @@ it('retries a lost response, a receipt replay and a restart without duplicates',
   expect(f.sent(task.id)).toHaveLength(1)
 })
 
+it('replays a keyboard Quick Thread with the same IDs and creation time without duplicates', async () => {
+  const f = await setup()
+  const task = { ...f.draft(''), title: 'Start here' }
+  const attachmentId = randomUUID()
+  const send = (createTask?: Task) =>
+    f.request('/api/tasks/message', {
+      id: createTask?.id ?? task.id,
+      messageId: 'keyboard-message',
+      text: 'Start here',
+      attachmentIds: createTask ? [] : [attachmentId],
+      initialTitle: { before: 'New thread', after: 'Start here' },
+      ...(createTask ? { createTask } : {}),
+    })
+  // With an attachment, the keyboard creates the thread, uploads the file and then sends.
+  const submit = async () => [
+    (
+      await f.request(
+        '/api/workspace',
+        { collection: 'tasks', id: task.id, create: task, changes: {} },
+        'PATCH',
+      )
+    ).status,
+    (
+      await f.request('/api/attachments/upload', {
+        taskId: task.id,
+        id: attachmentId,
+        name: 'clip.txt',
+        data: Buffer.from('Clip').toString('base64'),
+      })
+    ).status,
+    (await send()).status,
+  ]
+  expect(await submit()).toEqual([200, 200, 200])
+  expect(await submit()).toEqual([200, 200, 200])
+  await f.restart()
+  expect(await submit()).toEqual([200, 200, 200])
+  expect(f.tasks().filter((item) => item.id === task.id)).toHaveLength(1)
+  expect(f.sent(task.id)).toHaveLength(1)
+  expect(f.sent(task.id)[0]?.attachments?.map((file) => file.id)).toEqual([attachmentId])
+  expect(f.runtime.services.store.task(task.id).draftAttachments ?? []).toEqual([])
+
+  // Without an attachment, one request carries the draft. Its creation time is part of the replay.
+  const atomic = { ...task, id: randomUUID() }
+  expect((await send(atomic)).status).toBe(200)
+  expect((await send(atomic)).status).toBe(200)
+  expect(f.sent(atomic.id)).toHaveLength(1)
+  const changed = await send({ ...atomic, createdAt: '2026-01-01T00:00:00.000Z' })
+  expect(changed.status).toBe(409)
+})
+
 it.each(receiptCases)(
   'follows the Lean send receipt case $input',
   async ({ input, acceptedBeforeRestart, savedAfterFirstRemoval, finalReceipt, admissions }) => {
