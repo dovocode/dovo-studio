@@ -19,6 +19,16 @@ export type WorkspaceRowValues = Partial<
   >
 >
 
+const quietIconFields = new Set<WorkspaceRowField>([
+  'provider',
+  'computer',
+  'profile',
+  'url',
+  'thread',
+  'time',
+  'branch',
+])
+
 export function WorkspaceRowContent({
   layout,
   values,
@@ -49,11 +59,14 @@ export function WorkspaceRowContent({
         title={value.label ?? value.text}
         aria-label={value.label ?? (iconOnly ? value.text : undefined)}
         className={cn(
-          'inline-flex min-w-0 items-center gap-1 text-[11px] leading-[15px] text-muted-foreground',
+          'inline-flex min-w-0 items-center gap-1 text-[11px] leading-[15px] text-muted-foreground/75',
           item === 'title' &&
             'min-w-8 flex-1 text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-foreground',
-          item === 'project' && !iconOnly && 'max-w-[42%] shrink',
-          item === 'branch' && !iconOnly && 'min-w-[2.75rem] shrink-[1.5]',
+          item === 'project' && !iconOnly && 'max-w-[46%] shrink-[0.75]',
+          item === 'branch' && !iconOnly && 'min-w-[2.5rem] shrink-[1.6]',
+          iconOnly &&
+            quietIconFields.has(item) &&
+            'opacity-60 transition-opacity group-hover:opacity-100 group-hover/task:opacity-100 group-focus-within:opacity-100',
           (iconOnly ||
             item === 'icon' ||
             item === 'pulls' ||
@@ -128,7 +141,7 @@ export function WorkspaceRowContent({
         className={cn(
           'flex min-w-0 items-center gap-1',
           layout.height === 'uniform' &&
-            (items.includes('title') && layout.titleLines === 2 ? 'min-h-10' : 'min-h-6'),
+            (items.includes('title') && layout.titleLines === 2 ? 'min-h-9' : 'min-h-5'),
         )}
       >
         {children}

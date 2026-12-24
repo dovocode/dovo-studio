@@ -542,10 +542,10 @@ export function TerminalPane({
                   aria-current={tab.id === group?.id ? 'true' : undefined}
                   title={`${computer} · ${checkoutLabel(session)}`}
                   className={cn(
-                    'h-6 px-2 text-xs',
+                    'h-6 px-2 text-xs transition-colors',
                     tab.id === group?.id
                       ? 'font-medium text-foreground'
-                      : 'font-normal text-muted-foreground hover:text-foreground',
+                      : 'font-normal text-muted-foreground/80 hover:text-foreground',
                   )}
                   onClick={() => focusPane(session.id)}
                 >

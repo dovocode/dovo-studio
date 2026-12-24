@@ -248,10 +248,10 @@ export function RightPaneTabs({
               aria-controls={panelId}
               tabIndex={tab === active ? 0 : -1}
               className={cn(
-                'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
+                'flex items-center gap-1.5 rounded-md px-2 py-1 text-xs outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring',
                 tab === active
                   ? 'font-medium text-foreground'
-                  : 'text-muted-foreground hover:text-foreground',
+                  : 'text-muted-foreground/80 hover:text-foreground',
               )}
               onClick={() => select(tab)}
               onKeyDown={(event) => keyboard(event, tab)}

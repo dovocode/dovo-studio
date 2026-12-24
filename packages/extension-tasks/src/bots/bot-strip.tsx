@@ -26,7 +26,7 @@ export function BotStrip({
   const tileClass = rows
     ? 'group flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
     : horizontal
-      ? 'group flex w-13 shrink-0 flex-col items-center gap-1 rounded-lg px-1 py-1 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
+      ? 'group flex w-12 shrink-0 flex-col items-center gap-1 rounded-lg px-0.5 py-1 text-xs transition-colors hover:bg-accent/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
       : 'group flex w-full min-w-0 flex-col items-center gap-1.5 rounded-lg px-1 py-1.5 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
   const [creating, setCreating] = useState(false)
   if (botsInThreads === false) return null
@@ -73,7 +73,7 @@ export function BotStrip({
                     <span
                       className={
                         horizontal
-                          ? `relative inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-background/70 p-[2px] transition-transform duration-150 group-hover:scale-[1.03] ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : unread ? 'ring-[1.5px] ring-primary' : 'ring-1 ring-border-hairline group-hover:ring-border-default'}`
+                          ? `relative inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-background/70 p-[2px] transition-transform duration-150 group-hover:scale-[1.03] ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : unread ? 'ring-[1.5px] ring-primary' : 'ring-1 ring-border-hairline/75 group-hover:ring-border-default'}`
                           : `relative rounded-full ring-offset-1 ring-offset-background ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : 'ring-1 ring-border-hairline'}`
                       }
                     >
@@ -88,12 +88,12 @@ export function BotStrip({
                       <BotAvatar
                         avatar={entry.task.bot?.avatar}
                         name={entry.task.title}
-                        className={`rounded-full border-0 ${horizontal ? 'size-full [&>svg]:size-4' : rows ? 'size-9 [&>svg]:size-4' : ''}`}
+                        className={`rounded-full border-0 ${horizontal ? 'size-full [&>svg]:size-3.5' : rows ? 'size-9 [&>svg]:size-4' : ''}`}
                       />
-                      {horizontal && (
+                      {horizontal && !entry.source.online && (
                         <span
                           aria-hidden="true"
-                          className={`absolute -bottom-0.5 -right-0.5 z-10 size-2.5 rounded-full border-2 border-background ${entry.source.online ? 'bg-status-success' : 'bg-muted-foreground/60'}`}
+                          className="absolute -bottom-0.5 -right-0.5 z-10 size-2 rounded-full border-2 border-background bg-muted-foreground/60"
                         />
                       )}
                       {attention && (
@@ -122,7 +122,7 @@ export function BotStrip({
                     </span>
                     <span className={`min-w-0 ${rows ? 'flex-1 text-left' : 'w-full text-center'}`}>
                       <span
-                        className={`block truncate leading-4 ${horizontal ? 'text-[11.5px] tracking-[-0.01em]' : ''} ${attention || unread ? 'font-semibold text-foreground' : 'font-medium text-foreground/85 group-hover:text-foreground'}`}
+                        className={`block truncate leading-4 ${horizontal ? 'text-[11px] tracking-[-0.01em]' : ''} ${attention || unread ? 'font-semibold text-foreground' : horizontal ? 'font-medium text-muted-foreground group-hover:text-foreground' : 'font-medium text-foreground/85 group-hover:text-foreground'}`}
                       >
                         {entry.task.title}
                       </span>
@@ -162,9 +162,9 @@ export function BotStrip({
           className={tileClass}
         >
           <span
-            className={`flex ${rows || horizontal ? 'size-9' : 'size-12'} shrink-0 items-center justify-center rounded-full border border-dashed border-foreground/20 bg-foreground/[0.03] text-muted-foreground transition-colors group-hover:border-primary/60 group-hover:bg-primary/[0.06] group-hover:text-primary`}
+            className={`flex ${horizontal ? 'size-8' : rows ? 'size-9' : 'size-12'} shrink-0 items-center justify-center rounded-full border border-dashed border-foreground/20 bg-foreground/[0.03] text-muted-foreground transition-colors group-hover:border-primary/60 group-hover:bg-primary/[0.06] group-hover:text-primary`}
           >
-            <Plus size={horizontal ? 15 : 18} />
+            <Plus size={horizontal ? 14 : 18} />
           </span>
           {!!entries.length && (
             <span

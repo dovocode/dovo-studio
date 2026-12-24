@@ -1146,4 +1146,48 @@ SELECT id, title FROM threads WHERE archived = false AND priority > 1 LIMIT 20;
       parseMdxUiBlock('### Only markdown\n\nNo components here.', { allowMixedMarkdown: true }),
     ).toBeNull()
   })
+
+  it('splits top-level MDX tags concatenated mid-line after prose while ignoring inline code spans', () => {
+    const routineReport = [
+      'Routine: CLIProxyAPI: check and safely update every 4 hours',
+      'Status: completed',
+      '',
+      'Check and safely update CLIProxyAPI',
+      'Worker thread: 67285e51-9a50-4e80-a854-b0f3c8197266',
+      'I’ll check the live image labels before deciding whether an upgrade is needed.<Callout variant="success" title="CLIProxyAPI is current">',
+      'The live image label reports upstream `v8.1.37`, matching GitHub’s latest stable release. [GitHub release](https://github.com/router-for-me/CLIProxyAPI/releases/tag/v8.1.37)',
+      '</Callout>',
+    ].join('\n')
+
+    const segments = splitMdxUiMarkdown(routineReport)
+    expect(segments.map((s) => s.kind)).toEqual(['markdown', 'mdx-ui'])
+    expect(segments[0]?.kind === 'markdown' && segments[0].text).toContain(
+      'deciding whether an upgrade is needed.',
+    )
+    expect(segments[1]).toMatchObject({
+      kind: 'mdx-ui',
+      block: {
+        nodes: [
+          {
+            kind: 'callout',
+            variant: 'success',
+            title: 'CLIProxyAPI is current',
+          },
+        ],
+      },
+    })
+
+    // Trailing prose on the same line after a closing tag stays markdown.
+    const inlineBoth = splitMdxUiMarkdown(
+      'Before. <Callout variant="info" title="Note">Body</Callout> After.',
+    )
+    expect(inlineBoth.map((s) => s.kind)).toEqual(['markdown', 'mdx-ui', 'markdown'])
+    expect(inlineBoth[2]?.kind === 'markdown' && inlineBoth[2].text.trim()).toBe('After.')
+
+    // Tags inside inline code spans stay literal markdown.
+    const inlineCode = splitMdxUiMarkdown(
+      'Use `<Callout variant="info" title="Doc">Example</Callout>` in replies.',
+    )
+    expect(inlineCode.map((s) => s.kind)).toEqual(['markdown'])
+  })
 })

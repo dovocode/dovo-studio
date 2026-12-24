@@ -6079,23 +6079,45 @@ export function splitMdxUiMarkdown(text: string): MdxUiMarkdownSegment[] {
           }
         }
       }
-      const lead = /^ {0,3}(<[A-Z][A-Za-z0-9]*(?=[\s/>]|$))/.exec(line)
-      if (lead) {
-        const tag = lead[1]!.slice(1)
-        if (TOP_LEVEL_TAGS.has(tag)) {
-          const startPos = cursor + line.indexOf('<')
-          const slice = text.slice(startPos)
-          const parser = new Parser(slice)
-          const raw = parser.parseSingleElement(0)
-          if (raw) {
-            const consumedEnd = startPos + parser.offset
-            // Ensure the closing tag ends cleanly on its line (only optional trailing whitespace).
-            const afterClose = text.slice(consumedEnd)
-            const trailMatch = /^[ \t]*(?:\r?\n|$)/.exec(afterClose)
-            if (trailMatch) {
+      let matched = false
+      let col = 0
+      while (col < line.length) {
+        if (line[col] === '`') {
+          let ticks = 1
+          while (col + ticks < line.length && line[col + ticks] === '`') ticks++
+          let scan = col + ticks
+          let closed = -1
+          while (scan < line.length) {
+            if (line[scan] === '`') {
+              let run = 1
+              while (scan + run < line.length && line[scan + run] === '`') run++
+              if (run === ticks) {
+                closed = scan + run
+                break
+              }
+              scan += run
+              continue
+            }
+            scan++
+          }
+          col = closed >= 0 ? closed : col + ticks
+          continue
+        }
+        if (line[col] === '<') {
+          const tagMatch = /^<([A-Z][A-Za-z0-9]*)(?=[\s/>]|$)/.exec(line.slice(col))
+          if (tagMatch && TOP_LEVEL_TAGS.has(tagMatch[1]!)) {
+            const startPos = cursor + col
+            const isLineStart = line.slice(0, col).trim() === ''
+            const slice = text.slice(startPos)
+            const parser = new Parser(slice)
+            const raw = parser.parseSingleElement(0)
+            if (raw) {
+              const consumedEnd = startPos + parser.offset
+              const afterClose = text.slice(consumedEnd)
+              const trailMatch = /^[ \t]*(?:\r?\n|$)/.exec(afterClose)
               const converted = convertElement(raw)
               if (converted) {
-                pushMarkdown(cursor)
+                pushMarkdown(isLineStart ? cursor : startPos)
                 const rawSource = text.slice(startPos, consumedEnd)
                 segments.push({
                   kind: 'mdx-ui',
@@ -6103,14 +6125,17 @@ export function splitMdxUiMarkdown(text: string): MdxUiMarkdownSegment[] {
                   source: rawSource,
                   offset: startPos,
                 })
-                cursor = consumedEnd + trailMatch[0].length
+                cursor = trailMatch ? consumedEnd + trailMatch[0].length : consumedEnd
                 markdownStart = cursor
-                continue
+                matched = true
+                break
               }
             }
           }
         }
+        col++
       }
+      if (matched) continue
     }
 
     cursor = nextLine

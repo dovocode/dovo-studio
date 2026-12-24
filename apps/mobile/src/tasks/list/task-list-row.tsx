@@ -313,12 +313,12 @@ function TaskListRowView({
   const openRowHeight = minimal
     ? Math.max(46, titleHeight + 20)
     : (compactGroup ? 16 : dense ? 20 : 28) + contentHeight
-  const badgeSize = settled ? 18 : minimal ? 22 : dense ? 28 : 32
-  const badgeRadius = settled ? 5 : minimal ? 6 : dense ? 8 : 9
+  const badgeSize = settled ? 16 : minimal ? 20 : dense ? 24 : 26
+  const badgeRadius = settled ? 5 : minimal ? 6 : 7
   const comfortable = !car && !minimal && !dense && !settled
   const contextSize = dense || minimal ? 13 : 14
   const contextText = { fontSize: contextSize, lineHeight: metadataLineHeight }
-  const metadataText = { ...contextText, opacity: highContrast ? 1 : 0.94 }
+  const metadataText = { ...contextText, opacity: highContrast ? 1 : 0.78 }
   const generalDotColor = needsInput
     ? colors.warning
     : failed
@@ -341,9 +341,9 @@ function TaskListRowView({
         }}
       >
         <MessageCircleDashed
-          size={settled || minimal ? 16 : comfortable ? 20 : 18}
+          size={settled || minimal ? 14 : 16}
           color={generalDotColor}
-          style={{ opacity: working || needsInput || failed || done ? 1 : 0.72 }}
+          style={{ opacity: working || needsInput || failed || done ? 0.92 : 0.36 }}
         />
       </View>
     ) : (
@@ -364,7 +364,7 @@ function TaskListRowView({
           <Text
             style={{
               color: colors.onSaturated,
-              fontSize: settled ? 9 : minimal ? 10 : 12,
+              fontSize: settled ? 8.5 : minimal ? 9.5 : 10.5,
               fontWeight: '700',
             }}
           >
@@ -561,17 +561,22 @@ function TaskListRowView({
     : uiText('Offline')
   const layoutValues: WorkspaceRowValues | undefined = layout && {
     icon: settled ? undefined : { content: leadingBadge },
-    title: { text: task.title, icon: task.pinned && <Pin size={14} color={colors.muted} /> },
+    title: {
+      text: task.title,
+      dimmed: !selected && !current && !unread,
+      bold: unread,
+      icon: task.pinned && <Pin size={12} color={colors.muted} />,
+    },
     status: {
       text: statusLabel,
       time: age,
       label: [statusLabel, age].filter(Boolean).join(' · '),
-      icon: StatusIcon ? <StatusIcon size={14} color={stateColor} /> : undefined,
+      icon: StatusIcon ? <StatusIcon size={13} color={stateColor} /> : undefined,
     },
     project: !hideProject || task.bot || general ? { text: projectName } : undefined,
     branch: general
       ? undefined
-      : { text: branchDisplay, icon: <Icon name="changes" size={14} color={colors.muted} /> },
+      : { text: branchDisplay, icon: <Icon name="changes" size={12} color={colors.muted} /> },
     computer: {
       text: executionDevice,
       icon: (
@@ -579,14 +584,14 @@ function TaskListRowView({
           runtimeIcon={owner.runtimeIcon}
           task={task}
           runtimeHost={executionDevice}
-          size={14}
+          size={12}
         />
       ),
     },
     provider: agent
       ? {
           text: providerName,
-          icon: <HarnessIcon provider={agent.provider} harness={agent} size={14} />,
+          icon: <HarnessIcon provider={agent.provider} harness={agent} size={12} />,
         }
       : undefined,
     model: agent?.model ? { text: modelName || agent.model } : undefined,
@@ -649,6 +654,8 @@ function TaskListRowView({
   const rowMargin = dense || minimal ? 1 : 2
   const sectionGap = compactGroup ? 2 : 4
   const hairline = highContrast ? 1 : 0.5
+  const showDivider = !(borderless || (groupedCard && isCardLast))
+  const dividerInset = settled ? 44 : 10 + badgeSize + (layout ? 11 : comfortable ? 10 : 9)
   const backgroundColor = highlighted ? colors.selection : flatRow ? 'transparent' : colors.surface
   const content = (
     <View
@@ -659,11 +666,7 @@ function TaskListRowView({
         borderTopRightRadius: cardTopRadius,
         borderBottomLeftRadius: cardBottomRadius,
         borderBottomRightRadius: cardBottomRadius,
-        borderLeftWidth: 0,
-        borderRightWidth: 0,
-        borderTopWidth: 0,
-        borderBottomWidth: borderless || (groupedCard && isCardLast) ? 0 : hairline,
-        borderColor: colors.border,
+        borderWidth: 0,
         backgroundColor,
         overflow: 'hidden',
       }}
@@ -1005,6 +1008,18 @@ function TaskListRowView({
         <Text accessibilityRole="alert" style={[styles.error, { paddingBottom: 8 }]}>
           {actions.error || pullError}
         </Text>
+      )}
+      {showDivider && !highlighted && (
+        <View
+          pointerEvents="none"
+          style={{
+            height: hairline,
+            marginLeft: dividerInset,
+            marginRight: 10,
+            backgroundColor: colors.border,
+            opacity: highContrast ? 1 : 0.45,
+          }}
+        />
       )}
       {menuOpen && !car && (
         <TaskRowMenu

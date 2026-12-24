@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Pressable, View } from 'react-native'
 import { botResultSchema, botWorkSummary, taskIsWorking, type Task } from '@dovo/protocol'
@@ -43,6 +43,7 @@ function BotWorkControls({
     botItemsSupported,
     botConversationArchiveSupported,
     openItemsCount,
+    needsYouCount,
     routines,
     workers,
     offlineWorkers,
@@ -52,9 +53,12 @@ function BotWorkControls({
   } = useSelectedRuntime(runtimeProvider, (runtime) => {
     const snap = runtime.snapshot
     let openCount = 0
-    for (const item of snap?.botItems ?? [])
-      if (item.botId === task.id && item.status !== 'done' && item.status !== 'canceled')
-        openCount++
+    let needsYou = 0
+    for (const item of snap?.botItems ?? []) {
+      if (item.botId !== task.id || item.status === 'done' || item.status === 'canceled') continue
+      openCount++
+      if (item.status === 'needs-you') needsYou++
+    }
     const summary = botWorkSummary(
       task,
       snap?.workspace.tasks ?? [],
@@ -68,6 +72,7 @@ function BotWorkControls({
       botItemsSupported: Boolean(snap?.botItemsSupported),
       botConversationArchiveSupported: Boolean(snap?.botConversationArchiveSupported),
       openItemsCount: openCount,
+      needsYouCount: needsYou,
       routines: summary.routines,
       workers: summary.workers,
       offlineWorkers: summary.offlineWorkers,
@@ -88,96 +93,178 @@ function BotWorkControls({
       : running
         ? `${running} ${uiText('working')}`
         : ''
-  const chip = (
+  const segment = (
     name: IconName,
     label: string,
-    count: number | undefined,
+    count: number,
     accessibilityLabel: string,
     onPress: () => void,
-    disabled = false,
-  ) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 6,
-        minHeight: 44,
-        minWidth: 44,
-        paddingHorizontal: 12,
-        borderRadius: 22,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: pressed ? colors.elevated : colors.surface,
-        opacity: disabled ? 0.45 : 1,
-      })}
-    >
-      <Icon name={name} size={16} color={colors.muted} />
-      {!!label && <Text style={{ fontSize: 14.5, fontWeight: '600' }}>{label}</Text>}
-      {count !== undefined && (
+    tone: 'default' | 'accent' | 'warning' | 'error' = 'default',
+  ) => {
+    const active = count > 0 || tone !== 'default'
+    const accentColor =
+      tone === 'error'
+        ? colors.error
+        : tone === 'warning'
+          ? colors.warning
+          : tone === 'accent' || count > 0
+            ? colors.accent
+            : colors.muted
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        onPress={onPress}
+        style={({ pressed }) => ({
+          flex: 1,
+          minHeight: 44,
+          minWidth: 44,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 4,
+          paddingHorizontal: 6,
+          backgroundColor: pressed ? colors.elevated : 'transparent',
+        })}
+      >
+        <Icon name={name} size={14} color={tone === 'default' ? colors.muted : accentColor} />
         <Text
+          numberOfLines={1}
           style={{
-            fontSize: 13.5,
-            color: colors.accent,
+            fontSize: 13,
+            fontWeight: '600',
+            color: colors.text,
+            opacity: active ? 0.96 : 0.78,
+            flexShrink: 1,
+          }}
+        >
+          {label}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={{
+            fontSize: 12,
+            color: accentColor,
             fontWeight: '600',
             fontVariant: ['tabular-nums'],
+            opacity: active ? 1 : 0.6,
           }}
         >
           {count}
         </Text>
-      )}
-    </Pressable>
-  )
+      </Pressable>
+    )
+  }
+  const archiveDisabled =
+    !connected ||
+    !botConversationArchiveSupported ||
+    !lastMessageId ||
+    taskIsWorking(task) ||
+    action.busy
+  const segments: { key: string; element: ReactNode }[] = [
+    ...(botItemsSupported
+      ? [
+          {
+            key: 'home',
+            element: segment(
+              'checkCircle',
+              uiText('Home'),
+              openItemsCount,
+              uiText('Bot Home'),
+              () => setHomeOpen(true),
+              needsYouCount > 0 ? 'warning' : 'default',
+            ),
+          },
+        ]
+      : []),
+    {
+      key: 'routines',
+      element: segment(
+        'routines',
+        uiText('Routines'),
+        routines,
+        uiText('Routines · {value0}{value1}{value2}{value3}', {
+          value0: routines,
+          value1: running ? ` · ${running} ${uiText('working')}` : '',
+          value2: review ? ` · ${review} ${uiText('need review')}` : '',
+          value3: failed ? ` · ${failed} ${uiText('failed')}` : '',
+        }),
+        onRoutines,
+        failed > 0 ? 'error' : review > 0 ? 'warning' : 'default',
+      ),
+    },
+    {
+      key: 'workers',
+      element: segment(
+        'agents',
+        uiText('Workers'),
+        workers,
+        uiText('Workers · {value0} active{value1}', {
+          value0: workers,
+          value1: offlineWorkers ? ` · ${offlineWorkers} ${uiText('offline')}` : '',
+        }),
+        onWorkers,
+        workers > 0 ? 'accent' : 'default',
+      ),
+    },
+  ]
   return (
     <View
       accessibilityLabel={uiText('Bot work overview')}
-      style={{ paddingHorizontal: 16, paddingVertical: 6, gap: 4 }}
+      style={{ paddingHorizontal: 16, paddingVertical: 4, gap: 4 }}
     >
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-        {botItemsSupported &&
-          chip('checkCircle', uiText('Home'), openItemsCount, uiText('Bot Home'), () =>
-            setHomeOpen(true),
-          )}
-        {chip(
-          'routines',
-          uiText('Routines'),
-          routines,
-          uiText('Routines · {value0}{value1}{value2}{value3}', {
-            value0: routines,
-            value1: running ? ` · ${running} ${uiText('working')}` : '',
-            value2: review ? ` · ${review} ${uiText('need review')}` : '',
-            value3: failed ? ` · ${failed} ${uiText('failed')}` : '',
-          }),
-          onRoutines,
-        )}
-        {chip(
-          'agents',
-          uiText('Workers'),
-          workers,
-          uiText('Workers · {value0} active{value1}', {
-            value0: workers,
-            value1: offlineWorkers ? ` · ${offlineWorkers} ${uiText('offline')}` : '',
-          }),
-          onWorkers,
-        )}
-        {chip(
-          'newChat',
-          '',
-          undefined,
-          uiText('Archive and start new'),
-          () => {
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <View
+          style={{
+            flex: 1,
+            minWidth: 0,
+            flexDirection: 'row',
+            alignItems: 'center',
+            borderRadius: 22,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.surface,
+            overflow: 'hidden',
+          }}
+        >
+          {segments.map((item, index) => (
+            <Fragment key={item.key}>
+              {index > 0 && (
+                <View
+                  style={{
+                    width: 1,
+                    height: 18,
+                    backgroundColor: colors.border,
+                    opacity: 0.7,
+                  }}
+                />
+              )}
+              {item.element}
+            </Fragment>
+          ))}
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={uiText('Archive and start new')}
+          disabled={archiveDisabled}
+          onPress={() => {
             if (task.bot && lastMessageId)
               setRevision({ revision: task.bot.revision, lastMessageId })
-          },
-          !connected ||
-            !botConversationArchiveSupported ||
-            !lastMessageId ||
-            taskIsWorking(task) ||
-            action.busy,
-        )}
+          }}
+          style={({ pressed }) => ({
+            width: 44,
+            height: 44,
+            borderRadius: 22,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: pressed ? colors.elevated : colors.surface,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: archiveDisabled ? 0.45 : 1,
+          })}
+        >
+          <Icon name="newChat" size={16} color={colors.muted} />
+        </Pressable>
       </View>
       {(!!status || !connected || !!offlineWorkers) && (
         <Text style={[styles.muted, { fontSize: 13.5 }, failed ? styles.error : undefined]}>

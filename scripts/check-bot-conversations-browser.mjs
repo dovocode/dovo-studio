@@ -39,7 +39,7 @@ import {ChildThreadName as MobileName} from '${root}apps/mobile/src/tasks/detail
 window.calls=[];window.mode='desktop-work';const task={id:'bot',title:'Dory',status:'review',messages:[{id:'last',role:'assistant',text:'Done'}],files:[],draft:'Keep my draft',createdAt:'2026-11-15T12:00:00Z',bot:{revision:'first-revision'}};
 const profiles=[{id:'mac',connection:{address:'http://mac.lan'}},{id:'remote',connection:{address:'http://remote.lan'}}];
 const request=(owner,path,input)=>{window.calls.push({owner,path,input});if(window.hold)return new Promise(resolve=>window.finish=()=>resolve({revision:2,outcome:'applied'}));if(window.fail){window.fail=false;return Promise.reject(Error('Temporary disconnection'))}return Promise.resolve({revision:2,outcome:window.conflict?'rejected':'applied'})};
-window.store={activeRuntimeId:'mac',connection:profiles[0].connection,connected:true,snapshot:{runtimeId:'mac-identity',botConversationArchiveSupported:true,runs:[]},workspace:{tasks:[task],automations:[]},runtimes:[{profile:profiles[1],connected:true,snapshot:{runtimeId:'remote-identity'}}],request:(...args)=>request('mac',...args),readRuntime:(owner,...args)=>request(owner.id,...args),refreshRuntime:async()=>{}};
+window.store={activeRuntimeId:'mac',connection:profiles[0].connection,connected:true,snapshot:{runtimeId:'mac-identity',botItemsSupported:true,botConversationArchiveSupported:true,runs:[],botItems:[]},workspace:{tasks:[task],automations:[]},runtimes:[{profile:profiles[1],connected:true,snapshot:{runtimeId:'remote-identity'}}],request:(...args)=>request('mac',...args),readRuntime:(owner,...args)=>request(owner.id,...args),refreshRuntime:async()=>{}};
 window.runtime={profile:profiles[0],profiles,overviews:window.store.runtimes,connected:true,snapshot:{...window.store.snapshot,workspace:window.store.workspace},call:window.store.request,readRuntime:window.store.readRuntime};
 window.child={id:'child',title:'Research'};window.owner='mac';window.identity='mac-identity';
 const root=createRoot(document.getElementById('app'));
@@ -84,6 +84,7 @@ try {
     await page.evaluate((mode) => window.show(mode), platform + '-work')
     if (platform === 'desktop') {
       for (const [name, text] of [
+        ['Bot Home', '0'],
         ['Routines · 0', '0'],
         ['Workers · 0 active', '0'],
         ['Archive and start new', ''],
@@ -100,10 +101,15 @@ try {
     if (platform === 'mobile') {
       const bounds = await page.getByLabel('Bot work overview').boundingBox()
       assert.ok(bounds.height <= 64, JSON.stringify(bounds))
-      for (const button of await page.getByRole('button').all()) {
+      const buttons = await page.getByRole('button').all()
+      assert.equal(buttons.length, 4)
+      const tops = []
+      for (const button of buttons) {
         const box = await button.boundingBox()
-        assert.ok(box.height >= 44 && box.width >= 44)
+        assert.ok(box.height >= 44 && box.width >= 44, JSON.stringify(box))
+        tops.push(box.y)
       }
+      assert.ok(Math.max(...tops) - Math.min(...tops) <= 4, JSON.stringify(tops))
       await page.screenshot({ path: '/tmp/dovo-bot-work-mobile.png' })
     }
     await page.getByRole('button', { name: 'Archive and start new', exact: true }).click()

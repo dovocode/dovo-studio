@@ -17,9 +17,21 @@ export type WorkspaceRowValues = Partial<
       time?: string
       icon?: ReactNode
       content?: ReactNode
+      dimmed?: boolean
+      bold?: boolean
     }
   >
 >
+
+const quietIconFields = new Set<WorkspaceRowField>([
+  'provider',
+  'computer',
+  'profile',
+  'url',
+  'thread',
+  'time',
+  'branch',
+])
 
 export function WorkspaceRowContent({
   layout,
@@ -30,7 +42,7 @@ export function WorkspaceRowContent({
   values: WorkspaceRowValues
   reserveActions?: boolean
 }) {
-  const { colors } = useTheme()
+  const { colors, highContrast } = useTheme()
   const iconValue = values.icon
   const hasLeadingIcon =
     layout.lines.top[0] === 'icon' &&
@@ -45,8 +57,12 @@ export function WorkspaceRowContent({
     const value = values[item]
     if (!value || !(value.text || value.time || value.icon || value.content)) return null
     const title = item === 'title'
+    const project = item === 'project'
+    const branch = item === 'branch'
     const iconOnly = layout.iconOnly.includes(item) && !!value.icon
     const text = item === 'status' && layout.statusFormat === 'icon-time' ? '' : value.text
+    const quietMeta = !title && !highContrast
+    const quietIcon = quietIconFields.has(item) && !highContrast
     return (
       <View
         key={item}
@@ -60,10 +76,11 @@ export function WorkspaceRowContent({
                 ? 28
                 : 16
               : 0,
+          maxWidth: project && !iconOnly ? '46%' : undefined,
           flexDirection: 'row',
           alignItems: 'center',
           alignSelf: leadingIcon ? 'center' : undefined,
-          gap: 4,
+          gap: 3.5,
           flex: title ? 1 : undefined,
           flexShrink:
             iconOnly ||
@@ -72,22 +89,41 @@ export function WorkspaceRowContent({
             item === 'terminals' ||
             item === 'subthreads'
               ? 0
-              : 1,
+              : project
+                ? 0.75
+                : branch
+                  ? 1.5
+                  : 1,
+          opacity: iconOnly && quietIcon ? 0.62 : 1,
         }}
       >
-        {!value.content && value.icon}
+        {!value.content &&
+          (value.icon && quietIcon && !iconOnly ? (
+            <View style={{ opacity: 0.65 }}>{value.icon}</View>
+          ) : (
+            value.icon
+          ))}
         {iconOnly
           ? value.content && value.icon
           : (value.content ??
             (text && (
               <Text
                 numberOfLines={title ? layout.titleLines : 1}
+                ellipsizeMode={branch ? 'middle' : 'tail'}
                 style={{
                   flexShrink: 1,
                   color: title ? colors.text : colors.muted,
-                  fontSize: title ? 16.5 : 13.5,
-                  lineHeight: title ? 22 : 18,
-                  fontWeight: title ? '500' : '400',
+                  fontSize: title ? 15.5 : 12.5,
+                  lineHeight: title ? 20 : 16,
+                  letterSpacing: title ? -0.15 : 0,
+                  fontWeight: title ? (value.bold ? '600' : '500') : '400',
+                  opacity: title
+                    ? value.dimmed && !highContrast
+                      ? 0.86
+                      : 1
+                    : quietMeta
+                      ? 0.78
+                      : 1,
                 }}
               >
                 {text}
@@ -98,9 +134,10 @@ export function WorkspaceRowContent({
             numberOfLines={1}
             style={{
               color: colors.muted,
-              fontSize: 13,
-              lineHeight: 18,
+              fontSize: 12,
+              lineHeight: 16,
               fontVariant: ['tabular-nums'],
+              opacity: quietMeta ? 0.76 : 1,
             }}
           >
             {text ? `· ${value.time}` : value.time}
@@ -149,8 +186,8 @@ export function WorkspaceRowContent({
           minHeight:
             layout.height === 'uniform'
               ? items.includes('title') && layout.titleLines === 2
-                ? 46
-                : 24
+                ? 42
+                : 20
               : undefined,
         }}
       >
@@ -167,18 +204,18 @@ export function WorkspaceRowContent({
           minWidth: 0,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: 10,
+          gap: 11,
           paddingRight: reserveActions ? 36 : 0,
         }}
       >
         {renderField('icon', false, true)}
-        <View style={{ flex: 1, minWidth: 0, gap: 3 }}>{lines}</View>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>{lines}</View>
       </View>
     )
   }
 
   return (
-    <View style={{ flex: 1, minWidth: 0, gap: 3, paddingRight: reserveActions ? 36 : 0 }}>
+    <View style={{ flex: 1, minWidth: 0, gap: 2, paddingRight: reserveActions ? 36 : 0 }}>
       {lines}
     </View>
   )

@@ -170,8 +170,8 @@ function TaskRowView({
         : presentation.tone === 'success'
           ? 'text-status-success'
           : compact
-            ? 'text-status-done/60'
-            : 'text-muted-foreground/65'
+            ? 'text-status-done/55'
+            : 'text-muted-foreground/38'
   const projectIcon = task.bot ? (
     <Bot className={cn(singleLine ? 'size-3.5' : 'size-4', 'shrink-0')} aria-hidden="true" />
   ) : displayProject?.kind === 'scratch' ? (
@@ -443,7 +443,7 @@ function TaskRowView({
         ? {
             text: branchDisplay,
             label: branch || 'Local checkout',
-            icon: <GitBranch className="size-2.5 shrink-0 opacity-70" />,
+            icon: <GitBranch className="size-2.5 shrink-0 opacity-60" />,
           }
         : undefined,
     provider: provider

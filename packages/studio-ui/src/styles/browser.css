@@ -155,11 +155,11 @@
   }
   .studio-browser-tab:not([data-pinned]) {
     display: grid;
-    grid-template-columns: 24px minmax(0, 1fr) minmax(0, max-content);
+    grid-template-columns: 22px minmax(0, 1fr) minmax(0, max-content);
     column-gap: var(--space-2);
-    min-height: 2.75rem;
+    min-height: 2.5rem;
     margin-bottom: var(--space-0_5);
-    padding: 0.3125rem 0.625rem;
+    padding: 0.25rem 0.625rem;
     align-content: center;
   }
   .studio-browser-tab[data-density='minimal']:not([data-pinned]) {
@@ -182,10 +182,10 @@
     height: 16px;
   }
   .studio-browser-tab[data-density='comfortable']:not([data-pinned]) {
-    grid-template-columns: 28px minmax(0, 1fr) minmax(0, max-content);
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, max-content);
     column-gap: var(--space-2);
-    min-height: 3.5rem;
-    padding: var(--space-2) var(--space-3);
+    min-height: 3.125rem;
+    padding: 0.375rem var(--space-2_5);
     row-gap: var(--space-0_5);
   }
   .studio-browser-tab[data-density='comfortable']:not([data-pinned]) .studio-browser-tab-title {
@@ -196,8 +196,8 @@
   .studio-browser-tab[data-density='comfortable']:not([data-pinned])
     .studio-browser-tab-favicon
     > :is(img, svg) {
-    width: 24px;
-    height: 24px;
+    width: 20px;
+    height: 20px;
   }
   .studio-browser-tab:not([data-pinned]) .studio-browser-tab-select {
     grid-column: 1 / -1;
@@ -250,6 +250,7 @@
     font-weight: 400;
     font-size: var(--type-caption-meta-size);
     line-height: var(--type-caption-meta-line);
+    opacity: 0.78;
   }
   .studio-browser-tab:not([data-pinned]) .studio-browser-tab-activity {
     grid-column: 3;

@@ -103,51 +103,80 @@ function BotWorkControls({
       {!connected && (
         <span className="shrink-0 text-muted-foreground">{uiText('Last saved state')}</span>
       )}
-      {botItemsSupported && (
-        <Button
-          variant={needsYouCount > 0 ? 'default' : 'outline'}
-          size="sm"
-          className="rounded-full"
-          aria-label={uiText('Bot Home')}
-          title={uiText('Bot Home')}
-          onClick={() => setHomeOpen(true)}
+      <div className="inline-flex items-center divide-x divide-border/60 overflow-hidden rounded-full border border-border/70 bg-background/50">
+        {botItemsSupported && (
+          <button
+            type="button"
+            className={
+              needsYouCount > 0
+                ? 'inline-flex h-7 items-center gap-1.5 bg-status-warning/15 px-2.5 text-xs font-medium text-status-warning transition-colors hover:bg-status-warning/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
+                : 'inline-flex h-7 items-center gap-1.5 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring'
+            }
+            aria-label={uiText('Bot Home')}
+            title={uiText('Bot Home')}
+            onClick={() => setHomeOpen(true)}
+          >
+            <Inbox aria-hidden="true" className="size-3.5" />
+            <span
+              className={
+                needsYouCount > 0
+                  ? 'tabular-nums font-semibold'
+                  : openItemsCount > 0
+                    ? 'tabular-nums font-medium text-foreground'
+                    : 'tabular-nums opacity-70'
+              }
+            >
+              {openItemsCount}
+            </span>
+          </button>
+        )}
+        <button
+          type="button"
+          className="inline-flex h-7 items-center gap-1.5 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+          aria-label={routines}
+          title={routines}
+          onClick={onRoutines}
         >
-          <Inbox aria-hidden="true" className="size-3.5" />
-          <span className="rounded-full bg-muted/80 px-1.5 tabular-nums text-foreground">
-            {openItemsCount}
+          <CalendarClock
+            aria-hidden="true"
+            className={failed ? 'size-3.5 text-destructive' : 'size-3.5'}
+          />
+          <span
+            data-failed={!!failed || undefined}
+            className={
+              failed
+                ? 'tabular-nums font-semibold text-destructive'
+                : routinesCount > 0
+                  ? 'tabular-nums font-medium text-foreground'
+                  : 'tabular-nums opacity-70'
+            }
+          >
+            {routinesCount}
           </span>
-        </Button>
-      )}
-      <Button
-        variant="outline"
-        size="sm"
-        className="rounded-full"
-        aria-label={routines}
-        title={routines}
-        onClick={onRoutines}
-      >
-        <CalendarClock aria-hidden="true" className="size-3.5 text-muted-foreground" />
-        <span
-          data-failed={!!failed || undefined}
-          className="rounded-full bg-muted px-1.5 tabular-nums data-[failed]:text-destructive"
+        </button>
+        <button
+          type="button"
+          className="inline-flex h-7 items-center gap-1.5 px-2.5 text-xs text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+          aria-label={workers}
+          title={workers}
+          onClick={onWorkers}
         >
-          {routinesCount}
-        </span>
-      </Button>
-      <Button
-        variant="outline"
-        size="sm"
-        className="rounded-full"
-        aria-label={workers}
-        title={workers}
-        onClick={onWorkers}
-      >
-        <Users aria-hidden="true" className="size-3.5 text-muted-foreground" />
-        <span className="rounded-full bg-muted px-1.5 tabular-nums">{workersCount}</span>
-      </Button>
+          <Users aria-hidden="true" className="size-3.5" />
+          <span
+            className={
+              workersCount > 0
+                ? 'tabular-nums font-medium text-foreground'
+                : 'tabular-nums opacity-70'
+            }
+          >
+            {workersCount}
+          </span>
+        </button>
+      </div>
       <Button
         size="icon"
         variant="ghost"
+        className="size-7 rounded-full text-muted-foreground hover:text-foreground"
         aria-label={archive}
         title={archive}
         disabled={
