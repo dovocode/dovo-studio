@@ -1,0 +1,524 @@
+import assert from 'node:assert/strict'
+import { build } from 'esbuild'
+import { mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { chromium } from 'playwright'
+
+const root = fileURLToPath(new URL('../', import.meta.url))
+const outDir = process.env.DOVO_R4_SCREENSHOTS
+if (outDir) mkdirSync(outDir, { recursive: true })
+
+const desktopCss = readdirSync(root + 'apps/desktop/dist/assets')
+  .filter((file) => /^index-.*\.css$/.test(file))
+  .map((file) => readFileSync(root + 'apps/desktop/dist/assets/' + file, 'utf8'))
+  .join('\n')
+
+// 1. Build real Desktop R4 StartupDraft + Composer + ComposerWorkspace + ComposerSettingsControls
+const desktopBuilt = await build({
+  stdin: {
+    resolveDir: root + 'packages/extension-tasks/',
+    loader: 'tsx',
+    contents: `
+      import { useState } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { WorkspaceHarness, createTask, defaultTaskHarness } from '@dovo/studio-core';
+      import { TooltipProvider } from '@dovo/studio-ui';
+      import { StartupDraft } from './src/task-creation/startup-draft';
+
+      const repos = [
+        { id: 'scratch', name: 'No Project', kind: 'scratch', path: '/scratch', branch: '' },
+        { id: 'dovo-studio', name: 'dovo-studio', path: '/dev/dovo-studio', branch: 'main', organization: 'Dovo', gitIdentity: 'github.com/dovo/studio' },
+        { id: 'bean', name: 'bean', path: '/dev/bean', branch: 'feat/ui', organization: 'Apps', gitIdentity: 'github.com/team/bean' },
+        { id: 'milence', name: 'milence-core', path: '/dev/milence', branch: 'develop', organization: 'Client', gitIdentity: 'github.com/client/milence' },
+        { id: 'workstation', name: 'workstation-config', path: '/dev/ws', branch: 'main', organization: 'Infra', gitIdentity: 'github.com/dom/ws' },
+      ];
+      const now = Date.now();
+      const historyTasks = [
+        { ...createTask({ title: 'T1', objective: '', agentId: '', repositoryId: 'dovo-studio' }), status: 'completed', updatedAt: new Date(now - 60000).toISOString() },
+        { ...createTask({ title: 'T2', objective: '', agentId: '', repositoryId: 'dovo-studio' }), status: 'completed', updatedAt: new Date(now - 120000).toISOString() },
+        { ...createTask({ title: 'T3', objective: '', agentId: '', repositoryId: 'bean' }), status: 'completed', updatedAt: new Date(now - 180000).toISOString() },
+        { ...createTask({ title: 'T4', objective: '', agentId: '', repositoryId: 'milence' }), status: 'completed', updatedAt: new Date(now - 240000).toISOString() },
+      ];
+      const defaultHarness = { ...defaultTaskHarness('codex'), model: 'gpt-6.1-sol', reasoning: 'high', permission: 'workspace-write' };
+      const profiles = [
+        { id: 'cod', name: 'cod', connection: { address: 'http://cod.lan', token: 'tok' } },
+        { id: 'mac', name: 'mac-mini', connection: { address: 'http://mac.lan', token: 'tok' } },
+      ];
+
+      function App() {
+        const [workspace, setWorkspace] = useState({
+          tasks: historyTasks,
+          repositories: repos,
+          agents: [],
+          skills: [],
+          mcpServers: [],
+        });
+        window.workspace = workspace;
+        const snapshot = {
+          workspace,
+          runtimeHost: 'cod',
+          runtimeIcon: 'server',
+          owner: true,
+          defaults: { harness: defaultHarness },
+          questions: [],
+          runs: [],
+          approvals: [],
+          autoProjectSelectionEnabled: true,
+          containerSandboxSupported: true,
+          containerSandbox: { available: true, threads: [] },
+          permissionPolicySupported: true,
+          planModeSupported: true,
+          smartModelSelectionEnabled: true,
+          modelRaceSupported: true,
+        };
+        const runtimes = [
+          { profile: profiles[0], connected: true, snapshot },
+          { profile: profiles[1], connected: true, snapshot: { ...snapshot, runtimeHost: 'mac-mini', runtimeIcon: 'laptop' } },
+        ];
+        const value = {
+          workspace,
+          setWorkspace,
+          request: async (path) => {
+            if (path === '/api/scm/branches') return { current: 'main', revision: '1', branches: [{ ref: 'refs/heads/main', name: 'main', checkedOut: true }, { ref: 'refs/heads/feat/r4', name: 'feat/r4', checkedOut: false }] };
+            return { ok: true };
+          },
+          flush: async () => {},
+          connected: true,
+          activeRuntimeId: 'cod',
+          connection: profiles[0].connection,
+          snapshot,
+          runtimes,
+          runtimeRegistry: { profiles, activeId: 'cod' },
+          switchRuntime: async () => {},
+        };
+        return (
+          <TooltipProvider>
+            <WorkspaceHarness value={value}>
+              <div style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--surface-l0-canvas, var(--background))', color: 'var(--ink-primary, var(--foreground))' }}>
+                <StartupDraft onProject={() => {}} onCommit={() => {}} onStartRace={() => {}} />
+              </div>
+            </WorkspaceHarness>
+          </TooltipProvider>
+        );
+      }
+      createRoot(document.getElementById('app')).render(<App />);
+    `,
+  },
+  plugins: [
+    {
+      name: 'desktop-r4-env',
+      setup(builder) {
+        const mocks = {
+          '@dovo/studio-core': `
+            import { createContext, useContext } from 'react';
+            export * from '../protocol/src/index';
+            export * from '../studio-core/src/skins';
+            export { createTask, updateTask } from '../studio-core/src/workspace/actions';
+            export { TemporaryTaskWorkspace } from '../studio-core/src/workspace/temporary-task';
+            export { recoverStartupComposer, composerRecoveryKey, createComposerRecovery, composerCaretRecoveryKey } from '../studio-core/src/workspace/composer-recovery';
+            export { applyQueueOrderOverlay } from '../studio-core/src/composer-queue';
+            export { providers } from '../studio-core/src/providers';
+            export { studioSyntaxTheme } from '../studio-core/src/themes';
+            export { clientScopeKey } from '../client-runtime/src/effects/request-scope';
+            const Ctx = createContext(null);
+            export const WorkspaceHarness = Ctx.Provider;
+            export const useWorkspace = () => useContext(Ctx);
+            export const useWorkspaceSelector = (select) => select(useContext(Ctx));
+            export const sameWorkspaceFields = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => Object.is(a[k], b[k]));
+            export const WorkspaceScope = ({ children }) => children;
+            export const useStudioHost = () => ({ navigate: () => {}, taskNavigationGuard: () => () => true, registerCommand: () => () => {} });
+            export const useConfirmation = () => async () => true;
+            export const useToast = () => ({ push: () => {} });
+            export const useResolvedTheme = () => document.documentElement.classList.contains('dark') ? 'dark' : 'light';
+            const prefs = { sendWith: 'enter', showPlanButton: false, showSendOptions: false, minimalComposer: false, markdownComposerPreview: false, shortcutOverrides: {} };
+            export const useAppPreferences = () => prefs;
+            export const readAppPreferences = () => prefs;
+            export const updateAppPreferences = (v) => Object.assign(prefs, v);
+            export const reducedMotion = () => false;
+            export const matchesApplicationShortcut = () => false;
+            export const ConfirmationContext = createContext(() => async () => true);
+            export const ToastContext = createContext({ push: () => {} });
+            export const useSecretReferenceCheck = () => ({ check: () => [] });
+            export const useOptionalSettingsTarget = () => null;
+            export const useSettingsDraft = () => ({ draft: {}, update: () => {}, dirty: false, reset: () => {} });
+            export const useSettingsTarget = () => ({ target: null, setTarget: () => {} });
+            export const useConfirmSettingsNavigation = () => async () => true;
+            export const useRuntimeSources = () => ({ sources: [] });
+            export const imageEditorDocument = () => '';
+            export const parseImageEditorResult = () => null;
+          `,
+          '@dovo/studio-core/state': `export { useState as useApplicationState } from 'react';`,
+          '@dovo/studio-core/next-prompt': `export const useNextPrompt = () => ({ text: '', dismiss: () => {} });`,
+          '@dovo/studio-core/scoped-error': `export const useScopedError = () => ['', () => {}];`,
+          '@dovo/studio-core/side-thread-creation': `export const prepareSideThread = () => {}; export const finishSideThread = () => {}; export const useSideThreadSource = () => null;`,
+          '@dovo/studio-core/skin-audio': `export const playSkinSound = () => {}; export const resolveSkinSoundPack = () => null;`,
+          './context': `export { useWorkspace } from '@dovo/studio-core';`,
+          './selector': `import { WorkspaceHarness } from '@dovo/studio-core'; export const WorkspaceValueProvider = ({ value, children }) => <WorkspaceHarness value={value}>{children}</WorkspaceHarness>;`,
+          './harness-catalog': `export const useHarnessCatalog = () => ({ loading: false, error: '', catalog: { models: [{ id: 'gpt-6.1-sol', name: 'GPT-6.1-Sol', isDefault: true, defaultReasoning: 'high', reasoning: [{ id: 'low', name: 'Low' }, { id: 'medium', name: 'Medium' }, { id: 'high', name: 'High' }, { id: 'xhigh', name: 'Extra High' }] }], reasoning: [] } });`,
+          './use-harness-availability': `export const useHarnessAvailability = () => ({ claudeAutoLimits: new Map(), available: new Set(['harness:codex']), loaded: true, loading: false, error: '', sandboxNotes: [], refresh: () => {} });`,
+          '@dovo/extension-scm/project-transfer': `export const ProjectTransferDialog = () => null;`,
+          '@dovo/extension-scm/repository-dialog': `export const RepositoryDialog = () => null;`,
+          '../../dialogs/harness-dialog': `export const HarnessDialog = () => null;`,
+          '../../dialogs/saved-prompts-dialog': `export const SavedPromptsDialog = () => null;`,
+          './composer-editor': `import { useSyncExternalStore } from 'react'; export const ComposerEditor = ({ controller, placeholder, input }) => { const text = useSyncExternalStore(controller.subscribe, () => controller.text); return <textarea ref={input} aria-label="Message thread" placeholder={placeholder} value={text} onChange={(e) => controller.update(e.target.value)} className="min-h-[68px] w-full resize-none bg-transparent px-4 pt-3.5 pb-2 text-sm text-foreground outline-none placeholder:text-muted-foreground" />; };`,
+        }
+        builder.onResolve({ filter: /.*/ }, ({ path }) =>
+          Object.hasOwn(mocks, path) ? { path, namespace: 'desktop-r4-env' } : undefined,
+        )
+        builder.onLoad({ filter: /.*/, namespace: 'desktop-r4-env' }, ({ path }) => ({
+          contents: mocks[path],
+          loader: 'tsx',
+          resolveDir: root + 'packages/extension-tasks/',
+        }))
+      },
+    },
+  ],
+  nodePaths: [root + 'packages/studio-ui/node_modules'],
+  bundle: true,
+  write: false,
+  format: 'iife',
+  platform: 'browser',
+  jsx: 'automatic',
+  define: { 'process.env.NODE_ENV': '"production"' },
+})
+
+// 2. Build real Mobile R4-M4 StartThreadDetailsDrawer + PermissionsSheet + FolderPicker
+const mobileControls = `
+const flat = (style) => {
+  const out = Object.assign({}, ...(Array.isArray(style) ? style : [style]));
+  if (typeof out.lineHeight === 'number') out.lineHeight = out.lineHeight + 'px';
+  return out;
+};
+export const View = ({ children, style, testID }) => <div data-testid={testID} style={{ display: 'flex', flexDirection: 'column', boxSizing: 'border-box', ...flat(style) }}>{children}</div>;
+export const ScrollView = ({ children, style, contentContainerStyle, accessibilityLabel }) => <div aria-label={accessibilityLabel} style={{ display: 'flex', flexDirection: 'column', overflowY: 'auto', ...flat(style) }}><div style={{ display: 'flex', flexDirection: 'column', ...flat(contentContainerStyle) }}>{children}</div></div>;
+export const Keyboard = { dismiss: () => {} };
+export const Image = ({ source, style }) => <img src={source.uri} style={flat(style)} alt="" />;
+export const Pressable = ({ children, onPress, disabled, accessibilityLabel, accessibilityRole, accessibilityState, testID, style }) => {
+  const s = typeof style === 'function' ? style({ pressed: false }) : style;
+  return <button type="button" data-testid={testID} role={accessibilityRole === 'radio' ? 'radio' : 'button'} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} aria-checked={accessibilityState?.checked} aria-pressed={accessibilityState?.selected} disabled={disabled} onClick={onPress} style={{ display: 'flex', alignItems: 'center', border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: 'inherit', color: 'inherit', padding: 0, ...flat(s) }}>{children}</button>;
+};
+export const Text = ({ children, accessibilityRole, style }) => <span role={accessibilityRole} style={{ ...flat(style) }}>{children}</span>;
+export const Icon = ({ name, size = 16, color }) => <span aria-hidden data-icon={name} style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: size, height: size, fontSize: Math.max(10, size - 2), color: color ?? '#9aa0a6', fontFamily: 'monospace' }}>{({ scope: '◎', noProject: '◌', folder: '▤', changes: '⎇', down: '▾', next: '▸', check: '✓', lock: '🔒', lockOpen: '🔓', edit: '✎', skill: '✦', preview: '◉', add: '+', sandbox: '▣' })[name] ?? '•'}</span>;
+export const Action = ({ label, onPress, disabled, secondary }) => <button type="button" disabled={disabled} onClick={onPress} style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid #2b2d31', background: secondary ? '#1c1e22' : '#3b82f6', color: '#f3f4f6', fontSize: 13, cursor: 'pointer', textAlign: 'left' }}>{label}</button>;
+export const SearchField = ({ label, value, onChangeText, placeholder }) => <input aria-label={label} placeholder={placeholder} value={value} onChange={(e) => onChangeText(e.target.value)} style={{ width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, border: '1px solid #2b2d31', background: '#141518', color: '#f3f4f6', fontSize: 13 }} />;
+export const Sheet = ({ title, children, onClose, headerAction }) => (
+  <div role="dialog" aria-label={title} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 50 }}>
+    <div style={{ width: '100%', maxHeight: '80vh', overflowY: 'auto', background: '#181a1f', borderTopLeftRadius: 20, borderTopRightRadius: 20, borderTop: '1px solid #2c2f36', padding: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <strong style={{ fontSize: 15, color: '#f3f4f6' }}>{title}</strong>
+        <div style={{ display: 'flex', gap: 8 }}>
+          {headerAction && <button type="button" aria-label={headerAction.label} onClick={headerAction.onPress} style={{ background: '#262930', color: '#f3f4f6', border: 'none', borderRadius: 8, padding: '6px 10px' }}>+</button>}
+          <button type="button" onClick={onClose} style={{ background: '#262930', color: '#f3f4f6', border: 'none', borderRadius: 8, padding: '6px 10px' }}>Done</button>
+        </div>
+      </div>
+      {children}
+    </div>
+  </div>
+);
+export const useTheme = () => ({
+  highContrast: false,
+  colors: { background: '#0e1013', surface: '#181a1f', elevated: '#1f2229', border: '#2a2d35', text: '#f3f4f6', muted: '#9ca3af', accent: '#60a5fa', selection: 'rgba(96,165,250,0.14)', onSaturated: '#fff', warning: '#f59e0b', error: '#ef4444' },
+  styles: {
+    row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    text: { color: '#f3f4f6', fontSize: 14 },
+    muted: { color: '#9ca3af', fontSize: 12 },
+    error: { color: '#ef4444', fontSize: 12 },
+  },
+});
+`
+
+const mobileBuilt = await build({
+  stdin: {
+    resolveDir: root + 'apps/mobile/',
+    loader: 'tsx',
+    contents: `
+      import { useState } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { defaultTaskHarness, permissionPolicyLabel } from '@dovo/protocol';
+      import { TaskEmptyState } from './src/tasks/creation/task-empty-state';
+      import { FolderPicker } from './src/tasks/creation/folder-picker';
+      import { StartThreadDetailsDrawer } from './src/tasks/creation/start-thread-details-drawer';
+      import { PermissionsSheet } from './src/tasks/composer/permissions-sheet';
+
+      const repos = [
+        { id: 'scratch', name: 'No Project', kind: 'scratch', path: '/scratch', branch: '' },
+        { id: 'dovo-studio', name: 'dovo-studio', path: '/dev/dovo-studio', branch: 'main', organization: 'Dovo', gitIdentity: 'github.com/dovo/studio' },
+        { id: 'bean', name: 'bean', path: '/dev/bean', branch: 'feat/ui', organization: 'Apps', gitIdentity: 'github.com/team/bean' },
+        { id: 'milence', name: 'milence-core', path: '/dev/milence', branch: 'develop', organization: 'Client', gitIdentity: 'github.com/client/milence' },
+      ];
+      const now = Date.now();
+      const historyTasks = [
+        { id: 't1', repositoryId: 'dovo-studio', status: 'completed', updatedAt: new Date(now - 60000).toISOString() },
+        { id: 't2', repositoryId: 'dovo-studio', status: 'completed', updatedAt: new Date(now - 120000).toISOString() },
+        { id: 't3', repositoryId: 'bean', status: 'completed', updatedAt: new Date(now - 180000).toISOString() },
+      ];
+      const snapshot = {
+        autoProjectSelectionEnabled: true,
+        containerSandboxSupported: true,
+        permissionPolicySupported: true,
+        defaults: {},
+        workspace: { repositories: repos, tasks: historyTasks, agents: [] },
+      };
+      const overviews = [
+        { profile: { id: 'cod', name: 'cod', nameIsCustom: true, connection: { address: 'http://cod', token: 't' } }, connected: true, snapshot },
+        { profile: { id: 'mac', name: 'mac-mini', nameIsCustom: true, connection: { address: 'http://mac', token: 't' } }, connected: true, snapshot },
+      ];
+      window.runtime = { connected: true, activeId: 'cod', overviews, profile: overviews[0].profile, snapshot };
+
+      function MobileApp() {
+        const [repoId, setRepoId] = useState('scratch');
+        const [autoProject, setAutoProject] = useState(false);
+        const [focused, setFocused] = useState(false);
+        const [draft, setDraft] = useState('Keep mobile draft safe');
+        const [sandboxMode, setSandboxMode] = useState('off');
+        const [agent, setAgent] = useState({ ...defaultTaskHarness('codex'), id: 'a1', name: 'Codex', model: 'gpt-6.1-sol', reasoning: 'high', permission: 'workspace-write' });
+        const [permOpen, setPermOpen] = useState(false);
+        window.setFocused = setFocused;
+        window.state = { repoId, autoProject, draft, permission: agent.permission, sandboxMode };
+
+        const repository = repos.find((r) => r.id === repoId);
+        const task = {
+          id: 'draft-1', title: 'New thread', repositoryId: repoId, agentId: '', status: 'draft',
+          createdAt: '', messages: [], files: [], draft, example: false,
+          autoProject: autoProject || undefined,
+          containerSandbox: { mode: sandboxMode },
+        };
+
+        return (
+          <div style={{ width: 390, height: 844, background: '#0e1013', color: '#f3f4f6', fontFamily: '-apple-system, BlinkMacSystemFont, system-ui, sans-serif', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 14, boxSizing: 'border-box', overflow: 'hidden' }}>
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <TaskEmptyState />
+            </div>
+            <div style={{ borderRadius: 20, border: '1px solid #2a2d35', background: '#181a1f', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+              <FolderPicker
+                prominent={false}
+                repositories={repos}
+                value={repoId}
+                autoProject={autoProject}
+                onAuto={async () => { setAutoProject(true); setRepoId('scratch'); }}
+                onChange={(id, _r, _rt, preserve) => { if (!preserve) setAutoProject(false); setRepoId(id); }}
+                renderControls={(project, server) => (
+                  <StartThreadDetailsDrawer
+                    task={task}
+                    repository={repository}
+                    machineName="cod"
+                    multipleMachines={true}
+                    snapshot={snapshot}
+                    connected={true}
+                    focused={focused}
+                    busy={false}
+                    hasGit={Boolean(repository && !repository.kind)}
+                    checkoutLabel={'Local checkout · ' + (repository?.branch || 'main')}
+                    permissionLabel={permissionPolicyLabel(agent)}
+                    projectControl={project}
+                    serverControl={server}
+                    onOpenLinkProjects={() => {}}
+                    onOpenCheckout={() => {}}
+                    onOpenPermissions={() => setPermOpen(true)}
+                    onChangeAutoExecution={() => {}}
+                    onChangeSandbox={(v) => setSandboxMode(v.mode)}
+                  />
+                )}
+              />
+              <div style={{ padding: '12px 14px 8px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <input
+                  aria-label="Mobile prompt"
+                  value={draft}
+                  onFocus={() => setFocused(true)}
+                  onBlur={() => setFocused(false)}
+                  onChange={(e) => setDraft(e.target.value)}
+                  style={{ background: 'transparent', border: 'none', color: '#f3f4f6', fontSize: 15, outline: 'none' }}
+                />
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <span style={{ color: '#9ca3af', fontSize: 18 }}>+</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <span style={{ color: '#9ca3af', fontSize: 13 }}>mic</span>
+                    <span style={{ width: 32, height: 32, borderRadius: 16, background: '#60a5fa', color: '#0e1013', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>↑</span>
+                  </div>
+                </div>
+              </div>
+              <div data-testid="Composer AI tray" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 40, padding: '0 12px', borderTop: '0.5px solid #2a2d35', background: 'rgba(0,0,0,0.18)', fontSize: 12.5 }}>
+                <span style={{ color: '#f3f4f6', fontWeight: 500 }}>6.1 Sol <span style={{ color: '#9ca3af', fontWeight: 400 }}>High</span></span>
+                <button type="button" aria-label="Configure thread permissions" onClick={() => setPermOpen(true)} style={{ background: 'transparent', border: 'none', color: agent.permission === 'full-access' ? '#f59e0b' : '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
+                  {permissionPolicyLabel(agent)}
+                </button>
+              </div>
+            </div>
+            {permOpen && (
+              <PermissionsSheet
+                task={task}
+                agent={agent}
+                agents={[]}
+                sandboxed={sandboxMode === 'mise'}
+                permissionPolicySupported={true}
+                disabled={false}
+                onChange={(next) => setAgent(next)}
+                onClose={() => setPermOpen(false)}
+              />
+            )}
+          </div>
+        );
+      }
+      createRoot(document.getElementById('app')).render(<MobileApp />);
+    `,
+  },
+  plugins: [
+    {
+      name: 'mobile-r4-env',
+      setup(builder) {
+        const mocks = {
+          'react-native': mobileControls,
+          'expo-router': `export const router = { push: () => {} };`,
+          '../../ui/content/text': mobileControls,
+          '../../ui/controls/action': mobileControls,
+          '../../ui/controls/icon': mobileControls,
+          '../controls/icon': mobileControls,
+          '../../ui/controls/field': mobileControls,
+          '../../ui/layout/sheet': mobileControls,
+          '../../ui/theme': mobileControls,
+          '../../ui/content/runtime-icon': `export const RuntimeIcon = () => <span aria-hidden>🖥</span>;`,
+          '../../runtime/state/application-state': `export { useState as useApplicationState } from 'react';`,
+          '../../runtime/connection/provider': `export const useRuntime = () => window.runtime; export const RuntimeScope = ({ children }) => children;`,
+          '../../scm/connections/project-transfer': `export const ProjectTransferDialog = () => null;`,
+          '../../screens/repositories': `export const AddProject = () => null;`,
+          '../composer/native-composer-input': `export const dismissComposerKeyboard = () => {};`,
+          '../detail/thread-sandbox': `export const ThreadSandboxChoice = ({ task, onChange }) => <button type="button" onClick={() => onChange({ mode: task.containerSandbox?.mode === 'mise' ? 'off' : 'mise' })} style={{ padding: '8px 10px', borderRadius: 10, border: '1px solid #2b2d31', background: '#1c1e22', color: '#f3f4f6', fontSize: 12, textAlign: 'left' }}>Environment: {task.containerSandbox?.mode === 'mise' ? 'Mise sandbox' : 'Host'}</button>;`,
+          '../../agents/use-harness-availability': `export const useHarnessAvailability = () => ({ claudeAutoLimits: new Map(), available: new Set(['harness:codex']), loading: false });`,
+          '../../agents/permission-policy-controls': `export const PermissionPolicyControls = () => <div style={{ color: '#9ca3af', fontSize: 12 }}>Approval policy & Sandbox overrides</div>; export const permissionPolicyUIIssue = () => undefined;`,
+        }
+        builder.onResolve({ filter: /.*/ }, ({ path }) =>
+          Object.hasOwn(mocks, path) ? { path, namespace: 'mobile-r4-env' } : undefined,
+        )
+        builder.onLoad({ filter: /.*/, namespace: 'mobile-r4-env' }, ({ path }) => ({
+          contents: mocks[path],
+          loader: 'tsx',
+          resolveDir: root + 'apps/mobile/',
+        }))
+      },
+    },
+  ],
+  bundle: true,
+  write: false,
+  format: 'iife',
+  platform: 'browser',
+  jsx: 'automatic',
+  define: { 'process.env.NODE_ENV': '"production"' },
+})
+
+const browser = await chromium.launch({ headless: true })
+try {
+  // Desktop R4 verification
+  const dPage = await browser.newPage({ viewport: { width: 1360, height: 840 } })
+  const dErrors = []
+  dPage.on('pageerror', (err) => {
+    console.error('[desktop pageerror]', err.message)
+    dErrors.push(err.message)
+  })
+  dPage.on('console', (msg) => {
+    if (msg.type() === 'error') console.error('[desktop console]', msg.text())
+  })
+  await dPage.route('http://dovo.test/**', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><html class="dark" data-theme="dark" data-polarity="dark" data-polarity-base="dark" data-theme-palette="dovo" data-material="solid" data-skin="none" data-density="comfortable" data-high-contrast="false"><body style="margin:0"><div id="app"></div></body></html>',
+    }),
+  )
+  await dPage.goto('http://dovo.test/')
+  await dPage.addStyleTag({ content: desktopCss })
+  await dPage.addScriptTag({ content: desktopBuilt.outputFiles[0].text })
+
+  await dPage.getByRole('textbox', { name: 'Message thread' }).waitFor()
+  assert.equal(await dPage.locator('.startup-project-list').count(), 0)
+  await dPage.getByRole('group', { name: 'Quick project picks' }).waitFor()
+  await dPage.locator('[data-composer-tray]').waitFor()
+  await dPage.getByRole('complementary', { name: 'Thread setup details' }).waitFor()
+  if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-default-dark.png' })
+
+  const permBtn = dPage.getByRole('button', { name: 'Configure thread permissions', exact: true })
+  await permBtn.click()
+  await dPage.locator('[role=menuitemradio][data-value=full-access]').waitFor()
+  if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-permissions-dark.png' })
+  await dPage.locator('[role=menuitemradio][data-value=full-access]').click()
+  assert.match(await permBtn.innerText(), /Full access/i)
+
+  const trayProjectBtn = dPage
+    .locator('[data-composer-tray]')
+    .getByRole('button', { name: 'Thread project', exact: true })
+  await trayProjectBtn.click()
+  const dialog = dPage.getByRole('dialog', { name: 'Choose a project', exact: true })
+  await dialog.waitFor()
+  assert.equal(await dialog.getByRole('heading', { name: 'Dovo' }).count(), 0)
+  await dialog.getByRole('button', { name: 'Sort projects', exact: true }).click()
+  await dialog.getByRole('heading', { name: 'Dovo', exact: true }).waitFor()
+  await dialog.getByRole('button', { name: 'dovo-studio', exact: true }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await dPage.getByRole('group', { name: 'Quick project picks' }).count(), 0)
+  if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-project-selected-dark.png' })
+
+  await dPage.evaluate(() => {
+    document.documentElement.classList.remove('dark')
+    document.documentElement.dataset.theme = 'light'
+    document.documentElement.dataset.polarity = 'light'
+    document.documentElement.dataset.polarityBase = 'light'
+  })
+  await dPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 350)))
+  if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-project-selected-light.png' })
+  await dPage.getByRole('button', { name: 'Thread setup details', exact: true }).click()
+  assert.equal(await dPage.getByRole('complementary', { name: 'Thread setup details' }).count(), 0)
+  assert.equal(await dPage.evaluate(() => localStorage.getItem('dovo:startup-details-open')), '0')
+
+  assert.deepEqual(dErrors, [])
+
+  // Mobile R4-M4 verification
+  const mPage = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  const mErrors = []
+  mPage.on('pageerror', (err) => mErrors.push(err.message))
+  await mPage.setContent('<body style="margin:0;background:#0e1013"><div id="app"></div></body>')
+  await mPage.addScriptTag({ content: mobileBuilt.outputFiles[0].text })
+
+  const drawerToggle = mPage.getByTestId('Start thread details toggle')
+  await drawerToggle.waitFor()
+  assert.equal(await drawerToggle.getAttribute('aria-expanded'), 'false')
+  await mPage.getByTestId('Composer AI tray').waitFor()
+  if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-collapsed.png' })
+
+  await drawerToggle.click()
+  assert.equal(await drawerToggle.getAttribute('aria-expanded'), 'true')
+  if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-expanded.png' })
+
+  await mPage.getByRole('button', { name: 'Folder', exact: true }).click()
+  const sheet = mPage.getByRole('dialog', { name: 'Project', exact: true })
+  await sheet.waitFor()
+  assert.equal(await sheet.getByText('Dovo', { exact: true }).count(), 0)
+  await sheet.getByRole('button', { name: 'Sort projects', exact: true }).click()
+  await sheet.getByText('Dovo', { exact: true }).waitFor()
+  await sheet.getByRole('button', { name: 'dovo-studio', exact: true }).click()
+  await sheet.waitFor({ state: 'hidden' })
+  assert.equal(await mPage.evaluate(() => window.state.repoId), 'dovo-studio')
+  assert.equal(await mPage.evaluate(() => window.state.draft), 'Keep mobile draft safe')
+
+  await mPage.getByRole('textbox', { name: 'Mobile prompt' }).focus()
+  await mPage.waitForFunction(
+    () =>
+      document
+        .querySelector('[data-testid="Start thread details toggle"]')
+        ?.getAttribute('aria-expanded') === 'false',
+  )
+
+  await mPage
+    .getByTestId('Composer AI tray')
+    .getByRole('button', { name: 'Configure thread permissions', exact: true })
+    .click()
+  const permSheet = mPage.getByRole('dialog', { name: 'Permissions', exact: true })
+  await permSheet.waitFor()
+  if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-permissions.png' })
+  await permSheet.getByRole('radio', { name: 'Full access', exact: true }).click()
+  assert.equal(await mPage.evaluate(() => window.state.permission), 'full-access')
+
+  assert.deepEqual(mErrors, [])
+  console.log(
+    'Desktop R4 & Mobile R4-M4 verification: whisper rail, recessed AI tray, segmented permissions, Popular/A-Z sort, toggleable details card, mobile docked drawer auto-collapse, and draft preservation passed.',
+  )
+} finally {
+  await browser.close()
+}

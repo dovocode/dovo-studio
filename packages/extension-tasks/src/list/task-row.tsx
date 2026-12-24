@@ -173,19 +173,19 @@ function TaskRowView({
             ? 'text-status-done/60'
             : 'text-muted-foreground/65'
   const projectIcon = task.bot ? (
-    <Bot className={cn(singleLine ? 'size-4' : 'size-5', 'shrink-0')} aria-hidden="true" />
+    <Bot className={cn(singleLine ? 'size-3.5' : 'size-4', 'shrink-0')} aria-hidden="true" />
   ) : displayProject?.kind === 'scratch' ? (
     <span
       data-general-badge="true"
       className={cn(
         'inline-flex shrink-0 items-center justify-center',
-        singleLine ? 'size-4' : comfortable ? 'size-7' : 'size-6',
+        singleLine ? 'size-4' : comfortable ? 'size-6' : 'size-5',
       )}
       aria-hidden="true"
     >
       <MessageCircleDashed
         className={cn(
-          singleLine ? 'size-3.5' : comfortable ? 'size-[18px]' : 'size-4',
+          singleLine ? 'size-3.5' : comfortable ? 'size-4' : 'size-3.5',
           scratchIconClass,
         )}
       />
@@ -197,8 +197,8 @@ function TaskRowView({
         singleLine
           ? 'size-4 rounded-[5px] text-[9px]'
           : comfortable
-            ? 'size-7 rounded-[8px] text-xs'
-            : 'size-6 rounded-[7px] text-xs',
+            ? 'size-6 rounded-[7px] text-[11px]'
+            : 'size-5 rounded-[6px] text-[10px]',
         'shrink-0',
       )}
     />
@@ -386,9 +386,15 @@ function TaskRowView({
         </DropdownMenu.Portal>
       </DropdownMenu.Root>
     ))
+  const highlighted = selected || multiSelected || !!selectedChildId
   const executionIcons = (
     <span
-      className="inline-flex shrink-0 items-center gap-1 opacity-75 transition-opacity group-hover/task:opacity-100"
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 transition-opacity duration-150',
+        highlighted
+          ? 'opacity-55 group-hover/task:opacity-90'
+          : 'opacity-0 group-hover/task:opacity-85 group-focus-within/task:opacity-85',
+      )}
       data-thread-execution
     >
       {compact && pullIndicators}
@@ -408,7 +414,6 @@ function TaskRowView({
       )}
     </span>
   )
-  const highlighted = selected || multiSelected || !!selectedChildId
   const runningSubagents =
     layout && !layout.lines.hidden.includes('subagents') ? taskRunningSubagentCount(task) : 0
   const subagentsLabel = runningSubagents
@@ -604,7 +609,7 @@ function TaskRowView({
                     </span>
                     {singleLine && statusBadge}
                     {!singleLine && (
-                      <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs">
+                      <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-[11.5px] leading-4">
                         {(!hideProject || task.bot || general) && (
                           <span
                             className={cn(

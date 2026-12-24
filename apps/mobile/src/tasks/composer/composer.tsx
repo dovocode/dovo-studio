@@ -15,10 +15,13 @@ import { DraftSyncNotice, draftSyncMenuActions } from './draft-sync-notice'
 import { DraftStash } from './draft-stash'
 import { draftStashScope } from '@dovo/protocol'
 import { contentColumn } from '../../ui/layout/content-column'
-import { ThreadStartModes } from '../creation/thread-start-modes'
 import { TurnModelControls } from './turn-model-controls'
+import { StartThreadDetailsDrawer } from '../creation/start-thread-details-drawer'
+import { PermissionsSheet, accessPermissionIcon } from './permissions-sheet'
 import {
+  agentTurnSettings,
   applyTurnSettings,
+  permissionPolicyLabel,
   planModeIssue,
   reasoningShortLabel,
   resolveThreadComposerActions,
@@ -26,7 +29,9 @@ import {
   serviceTierValue,
   isFastServiceTier,
   modelReasoningLevels,
+  supportsAccess,
   taskInputVisible,
+  type Agent,
 } from '@dovo/protocol'
 import { permissionPolicyUIIssue } from '../../agents/permission-policy'
 import { FileDropTarget } from './file-drop-target'
@@ -118,7 +123,11 @@ import { IconButton } from '../../ui/controls/icon-button'
 import type { DraftSelection } from './dictation-draft'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { HarnessSettings } from '../detail/harness-settings'
-import { taskHarnessLabel } from '../creation/harness-choices'
+import {
+  taskHarnessChanges,
+  taskHarnessLabel,
+  taskHarnessSelection,
+} from '../creation/harness-choices'
 import { CarComposer } from './car-composer'
 import { FileMentions, type ComposerCommandId } from '../conversation/components/file-mentions'
 import {
@@ -140,6 +149,8 @@ type ComposerRuntimeSelection = {
   botAvatarSig: string
   studioItemsSig: string
   dictationDevicesSig: string
+  machineName: string
+  multipleMachines: boolean
 }
 
 let lastComposerRuntimeInput: {
@@ -229,6 +240,18 @@ const selectComposerRuntime = (
         modelSelection: owner.snapshot?.dictationModelSelectionSupported === true,
       })),
     ),
+    machineName: (() => {
+      const activeOwner = (runtime.overviews ?? []).find(
+        (owner) => owner.profile.id === runtime.activeId,
+      )
+      return activeOwner || runtime.snapshot?.runtimeHost
+        ? runtimeComputerName({
+            profile: activeOwner?.profile,
+            snapshot: runtime.snapshot ?? activeOwner?.snapshot,
+          })
+        : ''
+    })(),
+    multipleMachines: (runtime.overviews ?? []).length > 1,
   }
   lastComposerRuntimeInput = {
     snapshot: runtime.snapshot,
@@ -367,6 +390,8 @@ export function Composer({
     botAvatarSig,
     studioItemsSig,
     dictationDevicesSig,
+    machineName,
+    multipleMachines,
   } = useRuntimeSelector(selectComposerRuntime, sameRuntimeFields)
   const dictationMenuActions = useMemo<MenuAction[]>(() => {
     let devices: Array<{
@@ -588,6 +613,8 @@ export function Composer({
     !!task.archivedAt
   const [focused, setFocused] = useApplicationState(false),
     [settings, setSettings] = useApplicationState(false),
+    [permissionsOpen, setPermissionsOpen] = useApplicationState(false),
+    [permissionsError, setPermissionsError] = useState(''),
     [checkout, setCheckout] = useApplicationState(false)
   const [draftTools, setDraftTools] = useState<'stash' | 'context'>()
   const toolsTrigger = useRef<ComponentRef<typeof View>>(null)
@@ -1146,6 +1173,39 @@ export function Composer({
       ),
     )
   }
+  const canDirectPermissions =
+    !task.bot &&
+    !!composerAgent &&
+    (!nextTurnControls || snapshot?.fullTurnSettingsSupported === true)
+  const permissionsDisabled = modelSettingsDisabled || (!connected && !nextTurnControls)
+  const scopedAgents = useMemo(
+    () =>
+      resolveScopedAgents(
+        snapshot?.defaults,
+        task.bot ? undefined : repository,
+        snapshot?.workspace.agents ?? [],
+      ),
+    [snapshot?.defaults, task.bot, repository, snapshot?.workspace.agents],
+  )
+  const applyPermissions = (next: Agent) => {
+    if (permissionsDisabled) return
+    const issue = permissionPolicyUIIssue(next, snapshot?.permissionPolicySupported === true)
+    if (issue) {
+      setPermissionsError(issue)
+      return
+    }
+    if (!supportsAccess(next.provider, next.permission)) {
+      setPermissionsError('This access mode is unavailable for this harness.')
+      return
+    }
+    setPermissionsError('')
+    if (nextTurnControls) {
+      setTurnSettings(agentTurnSettings(next, true))
+      return
+    }
+    const changes = taskHarnessChanges(task, taskHarnessSelection(task), next)
+    act(() => patch(changes))
+  }
   const showStartModes =
     !task.bot && !!renderAbove && firstMessage && task.status === 'draft' && checkoutEditable
   const startModeDisabled =
@@ -1163,30 +1223,7 @@ export function Composer({
     !!actions.draftAttachments?.length
   const machineSelector = (
     <TaskMachineSelector
-      prominent={showStartModes}
-      renderControls={
-        showStartModes
-          ? (project, server, projectList) => (
-              <ThreadStartModes
-                selected={!task.autoProject && repository?.kind === 'scratch'}
-                disabled={
-                  startModeDisabled ||
-                  !snapshot?.workspace.repositories.some((repo) => repo.kind === 'scratch')
-                }
-                project={project}
-                server={server}
-                projectList={projectList}
-                onGeneral={() => {
-                  const target = snapshot?.workspace.repositories.find(
-                    (repo) => repo.kind === 'scratch',
-                  )
-                  if (!target || (task.repositoryId === target.id && !task.autoProject)) return
-                  act(() => selectProject(target))
-                }}
-              />
-            )
-          : undefined
-      }
+      prominent={false}
       task={task}
       text={draft.text}
       readText={async () =>
@@ -1216,6 +1253,93 @@ export function Composer({
       }}
     />
   )
+  const dockedStartDetails = showStartModes ? (
+    <TaskMachineSelector
+      prominent={false}
+      renderControls={(project, server) => (
+        <StartThreadDetailsDrawer
+          task={task}
+          repository={repository}
+          machineName={machineName}
+          multipleMachines={multipleMachines}
+          snapshot={snapshot}
+          connected={connected}
+          focused={focused}
+          busy={startModeDisabled}
+          hasGit={hasGit}
+          checkoutLabel={checkoutLabel}
+          permissionLabel={composerAgent ? uiText(permissionPolicyLabel(composerAgent)) : undefined}
+          projectControl={project}
+          serverControl={server}
+          onOpenLinkProjects={() => {
+            dismissComposerKeyboard()
+            setLinkingProjects(true)
+          }}
+          onOpenCheckout={() => {
+            dismissComposerKeyboard()
+            setCheckout(true)
+          }}
+          onOpenPermissions={
+            canDirectPermissions
+              ? () => {
+                  if (dictation.active) dictation.stop()
+                  dismissComposerKeyboard()
+                  setPermissionsError('')
+                  setPermissionsOpen(true)
+                }
+              : undefined
+          }
+          onChangeAutoExecution={(value) =>
+            void checkoutAction.run(() =>
+              patch({
+                autoProjectExecution: {
+                  before: task.autoProjectExecution ?? null,
+                  after: value ?? null,
+                },
+              }),
+            )
+          }
+          onChangeSandbox={(containerSandbox) =>
+            act(() =>
+              patch({
+                containerSandbox: {
+                  before: task.containerSandbox ?? null,
+                  after: containerSandbox,
+                },
+              }),
+            )
+          }
+        />
+      )}
+      task={task}
+      text={draft.text}
+      readText={async () =>
+        actions.composerInput?.current
+          ? await actions.composerInput.current.readText().catch(() => latestDraft.current.text)
+          : latestDraft.current.text
+      }
+      disabled={startModeDisabled}
+      onMoving={setMachineMoving}
+      onSelectRemote={
+        onSelectRemote
+          ? async (...args) => {
+              if (latestDraft.current.pendingFork)
+                throw new Error('Resolve the pending fork before changing its computer')
+              return onSelectRemote(...args)
+            }
+          : undefined
+      }
+      onAuto={async () => {
+        const repository = snapshot?.workspace.repositories.find((repo) => repo.kind === 'scratch')
+        if (!repository) throw new Error('The private thread folder is unavailable.')
+        await selectProject(repository, true)
+      }}
+      onProjectChange={async (repository, preserveAuto) => {
+        if (repository.id === task.repositoryId && (preserveAuto || !task.autoProject)) return
+        await selectProject(repository, preserveAuto ? task.autoProject : undefined)
+      }}
+    />
+  ) : null
   const setup =
     checkoutEditable ||
     (!task.bot && task.execution === 'worktree' && task.pullRequest && !task.checkoutBranch) ? (
@@ -1537,7 +1661,8 @@ export function Composer({
           testID="Composer input surface"
           style={{
             borderRadius: designTokens.radius.composer,
-            padding: 4,
+            padding: showStartModes ? 0 : 4,
+            overflow: showStartModes ? 'hidden' : undefined,
             gap: 0,
             ...(focused
               ? {
@@ -1547,317 +1672,294 @@ export function Composer({
               : {}),
           }}
         >
-          <MessageAttachments
-            taskId={task.id}
-            files={actions.draftAttachments}
-            remove={editing ? actions.removeEditAttachment : undefined}
-            removable
-            edit={attachmentPicker.edit}
-            attachText={attachmentPicker.attachText}
-            disabled={
-              (!!editing && !snapshot?.fullTurnSettingsSupported) ||
-              busy ||
-              attaching ||
-              (!!draft.pendingFork && !draft.pendingFork.accepted)
-            }
-            onBusy={setAttaching}
-          />
-          {stagedAttachments.length > 0 && (
-            <View style={{ paddingHorizontal: 10 }}>
-              <MobileStagedUploadsStrip
-                attachments={stagedAttachments}
-                onRetry={retryStageAttachment}
-              />
-            </View>
-          )}
-          {!task.bot && nextPrompt.text && (
-            <View style={{ flexDirection: 'row', gap: 8, padding: 10 }}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={uiText('Use suggested next prompt')}
-                style={{ flex: 1 }}
-                onPress={() => {
-                  draft.update(nextPrompt.text)
-                  nextPrompt.dismiss()
-                }}
-              >
-                <Text style={{ color: colors.muted, fontSize: 13 }}>{nextPrompt.text}</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={uiText('Dismiss suggested next prompt')}
-                onPress={nextPrompt.dismiss}
-              >
-                <Text style={{ color: colors.muted }}>
-                  <InterfaceText>{'Dismiss'}</InterfaceText>
-                </Text>
-              </Pressable>
-            </View>
-          )}
-          {!task.bot && nextPrompt.error && (
-            <Text style={{ color: colors.muted, fontSize: 12 }}>
-              <InterfaceText values={{ value0: nextPrompt.error }}>
-                {'Prompt suggestion unavailable. {value0}'}
-              </InterfaceText>
-            </Text>
-          )}
-          {focused && !composerHistory.active && (
-            <FileMentions
+          {dockedStartDetails}
+          <View style={{ padding: showStartModes ? 4 : 0, position: 'relative' }}>
+            <MessageAttachments
               taskId={task.id}
-              repositoryId={agentRepository?.id}
-              provider={composerAgent?.provider}
-              antigravity={isAntigravityHarness(composerAgent)}
-              text={draft.text}
-              caret={caret}
-              resources={composerResources}
-              agents={chipResources.agents}
-              onChange={draft.update}
-              onSideChat={canAskAside ? (text) => void askAside(text) : undefined}
-              onCommand={
-                !editing && (task.messages.length || task.queue?.length || task.turns?.length)
-                  ? runCommand
-                  : undefined
+              files={actions.draftAttachments}
+              remove={editing ? actions.removeEditAttachment : undefined}
+              removable
+              edit={attachmentPicker.edit}
+              attachText={attachmentPicker.attachText}
+              disabled={
+                (!!editing && !snapshot?.fullTurnSettingsSupported) ||
+                busy ||
+                attaching ||
+                (!!draft.pendingFork && !draft.pendingFork.accepted)
               }
-              prompts={projectPrompts(
-                !task.bot
-                  ? snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)
-                  : undefined,
-                snapshot?.defaults,
-              )}
+              onBusy={setAttaching}
             />
-          )}
-          {/* Keep the input mounted in the same position while its toolbar expands. */}
-          <ComposerHistoryGesture
-            enabled={canBrowseHistory}
-            browsing={composerHistory.active}
-            begin={composerHistory.begin}
-            older={composerHistory.older}
-            newer={composerHistory.newer}
-          >
-            {(composerHistory.loading || composerHistory.error) && (
-              <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 4 }}>
-                <Text accessibilityRole="text" style={styles.muted}>
-                  {composerHistory.loading
-                    ? uiText('Loading message history…')
-                    : composerHistory.error}
-                </Text>
-                {!composerHistory.active && (
-                  <Action secondary label={uiText('Cancel')} onPress={composerHistory.cancel} />
-                )}
+            {stagedAttachments.length > 0 && (
+              <View style={{ paddingHorizontal: 10 }}>
+                <MobileStagedUploadsStrip
+                  attachments={stagedAttachments}
+                  onRetry={retryStageAttachment}
+                />
               </View>
             )}
-            {composerHistory.active && (
-              <View
-                testID="Composer history browser"
+            {!task.bot && nextPrompt.text && (
+              <View style={{ flexDirection: 'row', gap: 8, padding: 10 }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Use suggested next prompt')}
+                  style={{ flex: 1 }}
+                  onPress={() => {
+                    draft.update(nextPrompt.text)
+                    nextPrompt.dismiss()
+                  }}
+                >
+                  <Text style={{ color: colors.muted, fontSize: 13 }}>{nextPrompt.text}</Text>
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Dismiss suggested next prompt')}
+                  onPress={nextPrompt.dismiss}
+                >
+                  <Text style={{ color: colors.muted }}>
+                    <InterfaceText>{'Dismiss'}</InterfaceText>
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+            {!task.bot && nextPrompt.error && (
+              <Text style={{ color: colors.muted, fontSize: 12 }}>
+                <InterfaceText values={{ value0: nextPrompt.error }}>
+                  {'Prompt suggestion unavailable. {value0}'}
+                </InterfaceText>
+              </Text>
+            )}
+            {focused && !composerHistory.active && (
+              <FileMentions
+                taskId={task.id}
+                repositoryId={agentRepository?.id}
+                provider={composerAgent?.provider}
+                antigravity={isAntigravityHarness(composerAgent)}
+                text={draft.text}
+                caret={caret}
+                resources={composerResources}
+                agents={chipResources.agents}
+                onChange={draft.update}
+                onSideChat={canAskAside ? (text) => void askAside(text) : undefined}
+                onCommand={
+                  !editing && (task.messages.length || task.queue?.length || task.turns?.length)
+                    ? runCommand
+                    : undefined
+                }
+                prompts={projectPrompts(
+                  !task.bot
+                    ? snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId)
+                    : undefined,
+                  snapshot?.defaults,
+                )}
+              />
+            )}
+            {/* Keep the input mounted in the same position while its toolbar expands. */}
+            <ComposerHistoryGesture
+              enabled={canBrowseHistory}
+              browsing={composerHistory.active}
+              begin={composerHistory.begin}
+              older={composerHistory.older}
+              newer={composerHistory.newer}
+            >
+              {(composerHistory.loading || composerHistory.error) && (
+                <View style={{ paddingHorizontal: 12, paddingVertical: 8, gap: 4 }}>
+                  <Text accessibilityRole="text" style={styles.muted}>
+                    {composerHistory.loading
+                      ? uiText('Loading message history…')
+                      : composerHistory.error}
+                  </Text>
+                  {!composerHistory.active && (
+                    <Action secondary label={uiText('Cancel')} onPress={composerHistory.cancel} />
+                  )}
+                </View>
+              )}
+              {composerHistory.active && (
+                <View
+                  testID="Composer history browser"
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    paddingLeft: 12,
+                    paddingRight: 8,
+                    gap: 8,
+                  }}
+                >
+                  <View
+                    accessible
+                    accessibilityRole="adjustable"
+                    accessibilityLabel={uiText('Message history')}
+                    accessibilityHint={uiText(
+                      'Swipe right for older messages and left for newer messages. Typing or sending uses this text. Cancel restores your draft.',
+                    )}
+                    accessibilityValue={{
+                      text:
+                        composerHistory.index === -1
+                          ? uiText('Current draft')
+                          : uiText('Message history'),
+                    }}
+                    accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+                    onAccessibilityAction={({ nativeEvent }) => {
+                      if (nativeEvent.actionName === 'increment') composerHistory.older()
+                      if (nativeEvent.actionName === 'decrement') composerHistory.newer()
+                    }}
+                    style={{ flex: 1, minWidth: 0, gap: 2 }}
+                  >
+                    <Text style={[styles.muted, { fontSize: 12 }]}>
+                      {composerHistory.index === -1
+                        ? uiText('Current draft')
+                        : uiText('Message history')}
+                    </Text>
+                    <Text style={[styles.muted, { fontSize: 11 }]}>
+                      <InterfaceText>{'← Newer · Older →'}</InterfaceText>
+                    </Text>
+                  </View>
+                  <Action secondary label={uiText('Cancel')} onPress={composerHistory.cancel} />
+                </View>
+              )}
+              <Animated.View
+                layout={transition}
+                testID="Composer input row"
                 style={{
                   flexDirection: 'row',
-                  alignItems: 'center',
-                  paddingLeft: 12,
-                  paddingRight: 8,
-                  gap: 8,
+                  alignItems: 'flex-start',
+                  minHeight: 44,
                 }}
               >
                 <View
-                  accessible
-                  accessibilityRole="adjustable"
-                  accessibilityLabel={uiText('Message history')}
-                  accessibilityHint={uiText(
-                    'Swipe right for older messages and left for newer messages. Typing or sending uses this text. Cancel restores your draft.',
-                  )}
-                  accessibilityValue={{
-                    text:
-                      composerHistory.index === -1
-                        ? uiText('Current draft')
-                        : uiText('Message history'),
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
                   }}
-                  accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-                  onAccessibilityAction={({ nativeEvent }) => {
-                    if (nativeEvent.actionName === 'increment') composerHistory.older()
-                    if (nativeEvent.actionName === 'decrement') composerHistory.newer()
-                  }}
-                  style={{ flex: 1, minWidth: 0, gap: 2 }}
                 >
-                  <Text style={[styles.muted, { fontSize: 12 }]}>
-                    {composerHistory.index === -1
-                      ? uiText('Current draft')
-                      : uiText('Message history')}
-                  </Text>
-                  <Text style={[styles.muted, { fontSize: 11 }]}>
-                    <InterfaceText>{'← Newer · Older →'}</InterfaceText>
-                  </Text>
-                </View>
-                <Action secondary label={uiText('Cancel')} onPress={composerHistory.cancel} />
-              </View>
-            )}
-            <Animated.View
-              layout={transition}
-              testID="Composer input row"
-              style={{
-                flexDirection: 'row',
-                alignItems: 'flex-start',
-                minHeight: 44,
-              }}
-            >
-              <View
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                }}
-              >
-                <ComposerField
-                  inputRef={actions.composerInput}
-                  resources={chipResources}
-                  focusKey={editing?.session ?? draftFocus}
-                  key={editing?.session ?? draft.key}
-                  onFocus={focus}
-                  onBlur={blur}
-                  onSelectionChange={select}
-                  onPasteCopiedImages={attachmentPicker.pasteCopiedImages}
-                  onRichContentImage={(image) => {
-                    void attachmentPicker.upload([image]).catch((cause: unknown) => {
-                      Alert.alert(
-                        uiText('Could not attach dropped files'),
-                        cause instanceof Error ? cause.message : String(cause),
-                      )
-                    })
-                  }}
-                  placeholder={
-                    editing
-                      ? uiText('Edit queued message…')
-                      : dictation.isRecording
-                        ? uiText('Listening…')
-                        : task.archivedAt
-                          ? uiText('Restore this archived thread to continue')
-                          : firstMessage
-                            ? uiText('Send a message…')
-                            : actions.effectiveRunning
-                              ? uiText('Add a follow-up…')
-                              : uiText('Ask a follow-up…')
-                  }
-                  value={draft.text}
-                  revision={draft.revision}
-                  onChangeText={type}
-                  editable={
-                    !actions.backgroundSubmitting &&
-                    draft.ready &&
-                    (!busy ||
-                      (submitting &&
-                        !editing &&
-                        !machineMoving &&
-                        !fork.busy &&
-                        !checkoutAction.busy &&
-                        !asideCreating &&
-                        !linkedProjectsAction.busy)) &&
-                    !dictation.active &&
-                    !task.archivedAt
-                  }
-                  showOptions={showOptions}
-                  trailingControlCount={2}
-                />
-              </View>
-              {showOptions && (
-                // Keep a draft's line width unchanged when the keyboard is dismissed.
-                <Animated.View
-                  entering={reveal}
-                  exiting={conceal}
-                  layout={transition}
-                  style={{ width: 44, minHeight: 44, flexShrink: 0 }}
-                >
-                  {focused && (
-                    <Animated.View entering={reveal} exiting={conceal}>
-                      <IconButton
-                        label={uiText('Dismiss keyboard')}
-                        variant="plain"
-                        icon="keyboard"
-                        color={colors.muted}
-                        onPress={() => dismissComposerKeyboard()}
-                      />
-                    </Animated.View>
-                  )}
-                </Animated.View>
-              )}
-              {/* Stay at the row's trailing edge when the keyboard button disappears on blur. */}
-            </Animated.View>
-            {dictation.active && (
-              <View
-                testID="Dictation toolbar"
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  minHeight: 44,
-                  paddingLeft: 12,
-                  gap: 8,
-                }}
-              >
-                {dictation.isRecording && !dictation.isStopping ? (
-                  <DictationWaveform
-                    active
-                    color={colors.accent}
-                    getLevel={dictation.getLevel}
-                    subscribeLevel={dictation.subscribeLevel}
-                  />
-                ) : (
-                  <ActivityIndicator size="small" color={colors.muted} />
-                )}
-                <Text accessibilityLiveRegion="polite" style={[styles.muted, { flex: 1 }]}>
-                  {dictationStatus}
-                </Text>
-                <Action
-                  label={uiText('Finish dictation')}
-                  disabled={dictation.isStopping}
-                  onPress={dictation.stop}
-                />
-              </View>
-            )}
-            <Animated.View
-              layout={transition}
-              testID="Composer toolbar"
-              pointerEvents="box-none"
-              style={[
-                {
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  minHeight: 44,
-                },
-                dictation.active && { display: 'none' },
-                !showOptions && {
-                  position: 'absolute',
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                },
-              ]}
-            >
-              {Platform.OS === 'ios' ? (
-                <IconButton
-                  icon="add"
-                  label={uiText('Add to draft')}
-                  color={!showPlanButton && plan ? colors.accent : undefined}
-                  disabled={
-                    busy ||
-                    dictation.active ||
-                    !!task.archivedAt ||
-                    !!task.archived ||
-                    !!task.example
-                  }
-                  onPress={() => {}}
-                  menuActions={menuActions}
-                />
-              ) : (
-                <View ref={toolsTrigger} collapsable={false} style={{ width: 44, height: 44 }}>
-                  {/* Keep the menu trigger in the TextInput responder tree so it retains the keyboard. */}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={uiText('Add to draft')}
-                    accessibilityState={{
-                      expanded: !!toolsAnchor,
-                      disabled:
-                        busy ||
-                        dictation.active ||
-                        !!task.archivedAt ||
-                        !!task.archived ||
-                        !!task.example,
+                  <ComposerField
+                    inputRef={actions.composerInput}
+                    resources={chipResources}
+                    focusKey={editing?.session ?? draftFocus}
+                    key={editing?.session ?? draft.key}
+                    onFocus={focus}
+                    onBlur={blur}
+                    onSelectionChange={select}
+                    onPasteCopiedImages={attachmentPicker.pasteCopiedImages}
+                    onRichContentImage={(image) => {
+                      void attachmentPicker.upload([image]).catch((cause: unknown) => {
+                        Alert.alert(
+                          uiText('Could not attach dropped files'),
+                          cause instanceof Error ? cause.message : String(cause),
+                        )
+                      })
                     }}
+                    placeholder={
+                      editing
+                        ? uiText('Edit queued message…')
+                        : dictation.isRecording
+                          ? uiText('Listening…')
+                          : task.archivedAt
+                            ? uiText('Restore this archived thread to continue')
+                            : firstMessage
+                              ? uiText('Send a message…')
+                              : actions.effectiveRunning
+                                ? uiText('Add a follow-up…')
+                                : uiText('Ask a follow-up…')
+                    }
+                    value={draft.text}
+                    revision={draft.revision}
+                    onChangeText={type}
+                    editable={
+                      !actions.backgroundSubmitting &&
+                      draft.ready &&
+                      (!busy ||
+                        (submitting &&
+                          !editing &&
+                          !machineMoving &&
+                          !fork.busy &&
+                          !checkoutAction.busy &&
+                          !asideCreating &&
+                          !linkedProjectsAction.busy)) &&
+                      !dictation.active &&
+                      !task.archivedAt
+                    }
+                    showOptions={showOptions}
+                    trailingControlCount={2}
+                  />
+                </View>
+                {showOptions && (
+                  // Keep a draft's line width unchanged when the keyboard is dismissed.
+                  <Animated.View
+                    entering={reveal}
+                    exiting={conceal}
+                    layout={transition}
+                    style={{ width: 44, minHeight: 44, flexShrink: 0 }}
+                  >
+                    {focused && (
+                      <Animated.View entering={reveal} exiting={conceal}>
+                        <IconButton
+                          label={uiText('Dismiss keyboard')}
+                          variant="plain"
+                          icon="keyboard"
+                          color={colors.muted}
+                          onPress={() => dismissComposerKeyboard()}
+                        />
+                      </Animated.View>
+                    )}
+                  </Animated.View>
+                )}
+                {/* Stay at the row's trailing edge when the keyboard button disappears on blur. */}
+              </Animated.View>
+              {dictation.active && (
+                <View
+                  testID="Dictation toolbar"
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    minHeight: 44,
+                    paddingLeft: 12,
+                    gap: 8,
+                  }}
+                >
+                  {dictation.isRecording && !dictation.isStopping ? (
+                    <DictationWaveform
+                      active
+                      color={colors.accent}
+                      getLevel={dictation.getLevel}
+                      subscribeLevel={dictation.subscribeLevel}
+                    />
+                  ) : (
+                    <ActivityIndicator size="small" color={colors.muted} />
+                  )}
+                  <Text accessibilityLiveRegion="polite" style={[styles.muted, { flex: 1 }]}>
+                    {dictationStatus}
+                  </Text>
+                  <Action
+                    label={uiText('Finish dictation')}
+                    disabled={dictation.isStopping}
+                    onPress={dictation.stop}
+                  />
+                </View>
+              )}
+              <Animated.View
+                layout={transition}
+                testID="Composer toolbar"
+                pointerEvents="box-none"
+                style={[
+                  {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    minHeight: 44,
+                  },
+                  dictation.active && { display: 'none' },
+                  !showOptions && {
+                    position: 'absolute',
+                    left: 0,
+                    right: 0,
+                    bottom: 0,
+                  },
+                ]}
+              >
+                {Platform.OS === 'ios' ? (
+                  <IconButton
+                    icon="add"
+                    label={uiText('Add to draft')}
+                    color={!showPlanButton && plan ? colors.accent : undefined}
                     disabled={
                       busy ||
                       dictation.active ||
@@ -1865,342 +1967,556 @@ export function Composer({
                       !!task.archived ||
                       !!task.example
                     }
-                    onPress={() => {
-                      setMessageActions(null)
-                      toolsTrigger.current?.measureInWindow((x, y, width, height) =>
-                        setToolsAnchor({ x, y, width, height }),
-                      )
-                    }}
-                    style={({ pressed }) => ({
-                      width: 44,
-                      height: 44,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      opacity:
-                        busy || dictation.active || task.archivedAt || task.archived || task.example
-                          ? 0.4
-                          : pressed
-                            ? 0.6
-                            : 1,
-                    })}
-                  >
-                    <Icon
-                      name="add"
-                      size={20}
-                      color={!showPlanButton && plan ? colors.accent : colors.text}
-                    />
-                  </Pressable>
-                </View>
-              )}
-              <View
-                pointerEvents="box-none"
-                style={{
-                  flex: 1,
-                  minWidth: 0,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                {!task.bot && turnModelOpen && agent && (
-                  <Sheet
-                    ref={turnModelSheet}
-                    title={uiText('Agent & model')}
-                    onClose={() => setTurnModelOpen(false)}
-                  >
-                    {snapshot?.fullTurnSettingsSupported ? (
-                      <HarnessSettings
-                        inline
-                        task={task}
-                        onClose={() => turnModelSheet.current?.dismiss()}
-                        turn={{
-                          value: turnSettings,
-                          onChange: setTurnSettings,
-                          beforeMessageId: editing?.messageId,
-                        }}
-                      />
-                    ) : (
-                      <TurnModelControls
-                        task={task}
-                        agent={agent}
-                        value={turnSettings}
-                        onChange={setTurnSettings}
-                        disabled={busy || !!task.archivedAt}
-                      />
-                    )}
-                  </Sheet>
-                )}
-                {showOptions && !dictation.active && (
-                  <Animated.View
-                    entering={reveal}
-                    exiting={conceal}
-                    style={{ flex: 1, minWidth: 0 }}
-                  >
+                    onPress={() => {}}
+                    menuActions={menuActions}
+                  />
+                ) : (
+                  <View ref={toolsTrigger} collapsable={false} style={{ width: 44, height: 44 }}>
+                    {/* Keep the menu trigger in the TextInput responder tree so it retains the keyboard. */}
                     <Pressable
                       accessibilityRole="button"
-                      accessibilityLabel={uiText('Agent & model')}
-                      accessibilityValue={{
-                        text: `${nextTurnControls ? 'Next turn: ' : ''}${modelLabel}, ${reasoningLabel} ${automaticModel ? 'difficulty' : 'reasoning'}${fastMode ? ', Fast mode' : ''}`,
-                      }}
+                      accessibilityLabel={uiText('Add to draft')}
                       accessibilityState={{
-                        disabled: modelSettingsDisabled,
+                        expanded: !!toolsAnchor,
+                        disabled:
+                          busy ||
+                          dictation.active ||
+                          !!task.archivedAt ||
+                          !!task.archived ||
+                          !!task.example,
                       }}
-                      disabled={modelSettingsDisabled}
+                      disabled={
+                        busy ||
+                        dictation.active ||
+                        !!task.archivedAt ||
+                        !!task.archived ||
+                        !!task.example
+                      }
                       onPress={() => {
-                        if (dictation.active) dictation.stop()
-                        dismissComposerKeyboard()
-                        if (nextTurnControls) setTurnModelOpen(true)
-                        else setSettings(true)
+                        setMessageActions(null)
+                        toolsTrigger.current?.measureInWindow((x, y, width, height) =>
+                          setToolsAnchor({ x, y, width, height }),
+                        )
                       }}
                       style={({ pressed }) => ({
-                        flex: 1,
-                        minWidth: 44,
-                        minHeight: 44,
-                        flexDirection: 'row',
+                        width: 44,
+                        height: 44,
                         alignItems: 'center',
-                        opacity: pressed || modelSettingsDisabled ? 0.5 : 1,
+                        justifyContent: 'center',
+                        opacity:
+                          busy ||
+                          dictation.active ||
+                          task.archivedAt ||
+                          task.archived ||
+                          task.example
+                            ? 0.4
+                            : pressed
+                              ? 0.6
+                              : 1,
                       })}
                     >
-                      <View
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 5,
-                          height: 30,
-                          paddingHorizontal: 4,
-                          flexShrink: 1,
-                          maxWidth: '100%',
-                        }}
-                      >
-                        {automaticModel ? (
-                          <Icon
-                            name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
-                            size={14}
-                            color={colors.muted}
-                          />
-                        ) : (
-                          <>
-                            {composerAgent && (
-                              <HarnessIcon
-                                provider={composerAgent.provider}
-                                harness={composerAgent}
-                                size={14}
-                              />
-                            )}
-                            <Text
-                              numberOfLines={1}
-                              style={[
-                                styles.muted,
-                                {
-                                  flexShrink: 1,
-                                  fontSize: 12.5,
-                                  fontWeight: '500',
-                                  color: colors.text,
-                                },
-                              ]}
-                            >
-                              {modelLabel}
-                            </Text>
-                          </>
-                        )}
-                        {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
-                        {!automaticModel && reasoning === 'ultra' && (
-                          <Icon name="ultra" size={12} color={colors.muted} />
-                        )}
-                        <Text
-                          numberOfLines={1}
-                          style={[styles.muted, { fontSize: 11.5, flexShrink: 0 }]}
-                        >
-                          {reasoningLabel}
-                        </Text>
-                        <Icon name="down" size={10} color={colors.muted} />
-                      </View>
+                      <Icon
+                        name="add"
+                        size={20}
+                        color={!showPlanButton && plan ? colors.accent : colors.text}
+                      />
                     </Pressable>
-                  </Animated.View>
+                  </View>
                 )}
-                {!task.bot &&
-                  showOptions &&
-                  !dictation.active &&
-                  planSupported &&
-                  showPlanButton && (
-                    <Animated.View entering={reveal} exiting={conceal}>
+                <View
+                  pointerEvents="box-none"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  {!task.bot && turnModelOpen && agent && (
+                    <Sheet
+                      ref={turnModelSheet}
+                      title={uiText('Agent & model')}
+                      onClose={() => setTurnModelOpen(false)}
+                    >
+                      {snapshot?.fullTurnSettingsSupported ? (
+                        <HarnessSettings
+                          inline
+                          task={task}
+                          onClose={() => turnModelSheet.current?.dismiss()}
+                          turn={{
+                            value: turnSettings,
+                            onChange: setTurnSettings,
+                            beforeMessageId: editing?.messageId,
+                          }}
+                        />
+                      ) : (
+                        <TurnModelControls
+                          task={task}
+                          agent={agent}
+                          value={turnSettings}
+                          onChange={setTurnSettings}
+                          disabled={busy || !!task.archivedAt}
+                        />
+                      )}
+                    </Sheet>
+                  )}
+                  {!showStartModes && showOptions && !dictation.active && (
+                    <Animated.View
+                      entering={reveal}
+                      exiting={conceal}
+                      style={{
+                        flex: 1,
+                        minWidth: 0,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
                       <Pressable
-                        accessibilityRole="switch"
-                        accessibilityLabel={uiText('Plan')}
-                        accessibilityHint={uiText(
-                          'Runs the next message read-only and replies with a plan',
-                        )}
-                        accessibilityState={{
-                          checked: plan,
-                          disabled: busy || !!task.archivedAt || (!plan && !!planModeIssue(agent)),
+                        accessibilityRole="button"
+                        accessibilityLabel={uiText('Agent & model')}
+                        accessibilityValue={{
+                          text: `${nextTurnControls ? 'Next turn: ' : ''}${modelLabel}, ${reasoningLabel} ${automaticModel ? 'difficulty' : 'reasoning'}${fastMode ? ', Fast mode' : ''}`,
                         }}
-                        disabled={busy || !!task.archivedAt || (!plan && !!planModeIssue(agent))}
-                        onPress={() => setPlan(!plan)}
+                        accessibilityState={{
+                          disabled: modelSettingsDisabled,
+                        }}
+                        disabled={modelSettingsDisabled}
+                        onPress={() => {
+                          if (dictation.active) dictation.stop()
+                          dismissComposerKeyboard()
+                          if (nextTurnControls) setTurnModelOpen(true)
+                          else setSettings(true)
+                        }}
                         style={({ pressed }) => ({
+                          flex: 1,
                           minWidth: 44,
                           minHeight: 44,
                           flexDirection: 'row',
                           alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: 3,
-                          opacity: pressed || busy || (!plan && !!planModeIssue(agent)) ? 0.5 : 1,
+                          opacity: pressed || modelSettingsDisabled ? 0.5 : 1,
                         })}
                       >
-                        <Icon
-                          name="checklist"
-                          size={15}
-                          color={plan ? colors.accent : colors.muted}
-                        />
-                        <Text
-                          style={[
-                            styles.muted,
-                            { fontSize: 12 },
-                            plan && { color: colors.accent, fontWeight: '600' },
-                          ]}
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                            height: 30,
+                            paddingHorizontal: 4,
+                            flexShrink: 1,
+                            maxWidth: '100%',
+                          }}
                         >
-                          <InterfaceText>{'Plan'}</InterfaceText>
-                        </Text>
+                          {automaticModel ? (
+                            <Icon
+                              name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
+                              size={14}
+                              color={colors.muted}
+                            />
+                          ) : (
+                            <>
+                              {composerAgent && (
+                                <HarnessIcon
+                                  provider={composerAgent.provider}
+                                  harness={composerAgent}
+                                  size={14}
+                                />
+                              )}
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.muted,
+                                  {
+                                    flexShrink: 1,
+                                    fontSize: 12.5,
+                                    fontWeight: '500',
+                                    color: colors.text,
+                                  },
+                                ]}
+                              >
+                                {modelLabel}
+                              </Text>
+                            </>
+                          )}
+                          {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
+                          {!automaticModel && reasoning === 'ultra' && (
+                            <Icon name="ultra" size={12} color={colors.muted} />
+                          )}
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.muted, { fontSize: 11.5, flexShrink: 0 }]}
+                          >
+                            {reasoningLabel}
+                          </Text>
+                          <Icon name="down" size={10} color={colors.muted} />
+                        </View>
                       </Pressable>
-                    </Animated.View>
-                  )}
-                {!task.bot &&
-                  showOptions &&
-                  !dictation.active &&
-                  !(task.status === 'running' && hasInput) &&
-                  showContextUsage &&
-                  !!meter && (
-                    <Animated.View entering={reveal} exiting={conceal}>
-                      <Text
-                        accessibilityLabel={meter.label}
-                        style={{
-                          fontSize: 12,
-                          fontVariant: ['tabular-nums'],
-                          color:
-                            meter.level === 'full'
-                              ? colors.error
-                              : meter.level === 'warn'
+                      {canDirectPermissions && composerAgent && (
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={uiText('Configure thread permissions')}
+                          accessibilityValue={{
+                            text: uiText(permissionPolicyLabel(composerAgent)),
+                          }}
+                          accessibilityState={{ disabled: permissionsDisabled }}
+                          disabled={permissionsDisabled}
+                          onPress={() => {
+                            if (dictation.active) dictation.stop()
+                            dismissComposerKeyboard()
+                            setPermissionsError('')
+                            setPermissionsOpen(true)
+                          }}
+                          style={({ pressed }) => ({
+                            minHeight: 40,
+                            paddingHorizontal: 8,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 4,
+                            opacity: pressed || permissionsDisabled ? 0.5 : 1,
+                          })}
+                        >
+                          <Icon
+                            name={accessPermissionIcon(composerAgent.permission)}
+                            size={13}
+                            color={
+                              composerAgent.permission === 'full-access'
                                 ? colors.warning
-                                : colors.muted,
-                        }}
-                      >
-                        {meter.short}
-                      </Text>
+                                : colors.muted
+                            }
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.muted,
+                              {
+                                fontSize: 11.5,
+                                color:
+                                  composerAgent.permission === 'full-access'
+                                    ? colors.warning
+                                    : colors.muted,
+                              },
+                            ]}
+                          >
+                            {uiText(permissionPolicyLabel(composerAgent))}
+                          </Text>
+                        </Pressable>
+                      )}
                     </Animated.View>
                   )}
-              </View>
-              <IconButton
-                variant="plain"
-                icon="microphone"
-                label={uiText('Dictate message')}
-                color={colors.muted}
-                disabled={!canDictate}
-                onPress={() => void dictation.start(selection.current)}
-                onLongPress={() => router.push('/settings/speech')}
-                menuActions={dictationMenuActions}
-              />
-              <View ref={messageTrigger} collapsable={false} style={{ width: 44, height: 44 }}>
+                  {!task.bot &&
+                    showOptions &&
+                    !dictation.active &&
+                    planSupported &&
+                    showPlanButton && (
+                      <Animated.View entering={reveal} exiting={conceal}>
+                        <Pressable
+                          accessibilityRole="switch"
+                          accessibilityLabel={uiText('Plan')}
+                          accessibilityHint={uiText(
+                            'Runs the next message read-only and replies with a plan',
+                          )}
+                          accessibilityState={{
+                            checked: plan,
+                            disabled:
+                              busy || !!task.archivedAt || (!plan && !!planModeIssue(agent)),
+                          }}
+                          disabled={busy || !!task.archivedAt || (!plan && !!planModeIssue(agent))}
+                          onPress={() => setPlan(!plan)}
+                          style={({ pressed }) => ({
+                            minWidth: 44,
+                            minHeight: 44,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 3,
+                            opacity: pressed || busy || (!plan && !!planModeIssue(agent)) ? 0.5 : 1,
+                          })}
+                        >
+                          <Icon
+                            name="checklist"
+                            size={15}
+                            color={plan ? colors.accent : colors.muted}
+                          />
+                          <Text
+                            style={[
+                              styles.muted,
+                              { fontSize: 12 },
+                              plan && { color: colors.accent, fontWeight: '600' },
+                            ]}
+                          >
+                            <InterfaceText>{'Plan'}</InterfaceText>
+                          </Text>
+                        </Pressable>
+                      </Animated.View>
+                    )}
+                  {!task.bot &&
+                    showOptions &&
+                    !dictation.active &&
+                    !(task.status === 'running' && hasInput) &&
+                    showContextUsage &&
+                    !!meter && (
+                      <Animated.View entering={reveal} exiting={conceal}>
+                        <Text
+                          accessibilityLabel={meter.label}
+                          style={{
+                            fontSize: 12,
+                            fontVariant: ['tabular-nums'],
+                            color:
+                              meter.level === 'full'
+                                ? colors.error
+                                : meter.level === 'warn'
+                                  ? colors.warning
+                                  : colors.muted,
+                          }}
+                        >
+                          {meter.short}
+                        </Text>
+                      </Animated.View>
+                    )}
+                </View>
                 <IconButton
-                  variant="filled"
-                  destructive={!editing && task.status === 'running' && !hasInput}
-                  icon={
-                    editing
-                      ? 'send'
-                      : actions.backgroundSubmitting
-                        ? 'sendBackground'
-                        : defaultSendMode === 'stage' && hasInput
-                          ? 'queue'
-                          : task.status === 'running'
-                            ? hasInput
-                              ? 'queue'
-                              : 'stop'
-                            : 'send'
-                  }
-                  label={
-                    editing
-                      ? uiText('Save changes')
-                      : !connected && hasInput
-                        ? uiText('Send when online')
-                        : defaultSendMode === 'stage' && hasInput
-                          ? uiText('Add to queue')
-                          : task.status === 'running'
-                            ? hasInput
-                              ? uiText('Queue follow-up')
-                              : uiText('Stop')
-                            : snapshot?.stoppedChildResumeSupported &&
-                                stoppedChildVersion(task) !== undefined
-                              ? uiText('Resume child with message')
-                              : uiText('Send')
-                  }
-                  disabled={
-                    machineMoving ||
-                    (!editing && task.status === 'running' && !hasInput
-                      ? !connected || stopping
-                      : !canSend || fork.busy)
-                  }
-                  onPress={!editing && task.status === 'running' && !hasInput ? stop : () => send()}
-                  menuActions={showMessageMenu ? messageMenuActions : undefined}
-                  onLongPress={
-                    showMessageMenu
-                      ? () => {
-                          setToolsAnchor(null)
-                          messageTrigger.current?.measureInWindow((x, y, width, height) =>
-                            setMessageActions({ x, y, width, height }),
-                          )
-                        }
-                      : undefined
-                  }
+                  variant="plain"
+                  icon="microphone"
+                  label={uiText('Dictate message')}
+                  color={colors.muted}
+                  disabled={!canDictate}
+                  onPress={() => void dictation.start(selection.current)}
+                  onLongPress={() => router.push('/settings/speech')}
+                  menuActions={dictationMenuActions}
                 />
-              </View>
-            </Animated.View>
-            <ActionMenu
-              label={uiText('Message actions')}
-              anchor={showMessageMenu ? messageActions : null}
-              onClose={() => setMessageActions(null)}
-              actions={messageMenuActions}
-            />
-            <ActionMenu
-              label={uiText('Add to draft')}
-              anchor={toolsAnchor}
-              onClose={() => setToolsAnchor(null)}
-              align="start"
-              actions={menuActions}
-            />
-            <DraftStash
-              open={draftTools === 'stash'}
-              onOpenChange={(open) => setDraftTools(open ? 'stash' : undefined)}
-              key={JSON.stringify(['stash', stashRuntimeId, task.id])}
-              scope={stashRuntimeId ? draftStashScope(stashRuntimeId, task.id) : undefined}
-              getText={() => latestDraft.current.text}
-              onChange={(value) => draft.update(value)}
-              focus={() => setDraftFocus(randomUUID())}
-              hasAttachments={!!actions.draftAttachments?.length || attaching}
-              disabled={
-                !!editing ||
-                busy ||
-                !draft.ready ||
-                dictation.active ||
-                !!task.archivedAt ||
-                !!task.archived ||
-                !!task.example
-              }
-            />
-            <ThreadContextPicker
-              open={draftTools === 'context'}
-              onOpenChange={(open) => setDraftTools(open ? 'context' : undefined)}
-              key={JSON.stringify(['context', stashRuntimeId, task.id])}
-              taskId={task.id}
-              attachmentBusy={attaching}
-              disabled={
-                !!editing ||
-                busy ||
-                !draft.ready ||
-                !!task.archivedAt ||
-                !!task.archived ||
-                !!task.example
-              }
-              upload={attachmentPicker.uploadContext}
-            />
-          </ComposerHistoryGesture>
+                <View ref={messageTrigger} collapsable={false} style={{ width: 44, height: 44 }}>
+                  <IconButton
+                    variant="filled"
+                    destructive={!editing && task.status === 'running' && !hasInput}
+                    icon={
+                      editing
+                        ? 'send'
+                        : actions.backgroundSubmitting
+                          ? 'sendBackground'
+                          : defaultSendMode === 'stage' && hasInput
+                            ? 'queue'
+                            : task.status === 'running'
+                              ? hasInput
+                                ? 'queue'
+                                : 'stop'
+                              : 'send'
+                    }
+                    label={
+                      editing
+                        ? uiText('Save changes')
+                        : !connected && hasInput
+                          ? uiText('Send when online')
+                          : defaultSendMode === 'stage' && hasInput
+                            ? uiText('Add to queue')
+                            : task.status === 'running'
+                              ? hasInput
+                                ? uiText('Queue follow-up')
+                                : uiText('Stop')
+                              : snapshot?.stoppedChildResumeSupported &&
+                                  stoppedChildVersion(task) !== undefined
+                                ? uiText('Resume child with message')
+                                : uiText('Send')
+                    }
+                    disabled={
+                      machineMoving ||
+                      (!editing && task.status === 'running' && !hasInput
+                        ? !connected || stopping
+                        : !canSend || fork.busy)
+                    }
+                    onPress={
+                      !editing && task.status === 'running' && !hasInput ? stop : () => send()
+                    }
+                    menuActions={showMessageMenu ? messageMenuActions : undefined}
+                    onLongPress={
+                      showMessageMenu
+                        ? () => {
+                            setToolsAnchor(null)
+                            messageTrigger.current?.measureInWindow((x, y, width, height) =>
+                              setMessageActions({ x, y, width, height }),
+                            )
+                          }
+                        : undefined
+                    }
+                  />
+                </View>
+              </Animated.View>
+            </ComposerHistoryGesture>
+          </View>
+          {showStartModes && !dictation.active && (
+            <View
+              testID="Composer AI tray"
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                minHeight: 40,
+                paddingHorizontal: 12,
+                borderTopWidth: 0.5,
+                borderTopColor: colors.border,
+                backgroundColor: mode === 'dark' ? 'rgba(0, 0, 0, 0.14)' : 'rgba(15, 23, 42, 0.03)',
+              }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={uiText('Agent & model')}
+                accessibilityValue={{
+                  text: `${nextTurnControls ? 'Next turn: ' : ''}${modelLabel}, ${reasoningLabel} ${automaticModel ? 'difficulty' : 'reasoning'}${fastMode ? ', Fast mode' : ''}`,
+                }}
+                accessibilityState={{ disabled: modelSettingsDisabled }}
+                disabled={modelSettingsDisabled}
+                onPress={() => {
+                  if (dictation.active) dictation.stop()
+                  dismissComposerKeyboard()
+                  if (nextTurnControls) setTurnModelOpen(true)
+                  else setSettings(true)
+                }}
+                style={({ pressed }) => ({
+                  flex: 1,
+                  minWidth: 44,
+                  minHeight: 40,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 5,
+                  opacity: pressed || modelSettingsDisabled ? 0.5 : 1,
+                })}
+              >
+                {automaticModel ? (
+                  <Icon
+                    name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
+                    size={14}
+                    color={colors.muted}
+                  />
+                ) : (
+                  <>
+                    {composerAgent && (
+                      <HarnessIcon
+                        provider={composerAgent.provider}
+                        harness={composerAgent}
+                        size={14}
+                      />
+                    )}
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        flexShrink: 1,
+                        fontSize: 12.5,
+                        fontWeight: '500',
+                        color: colors.text,
+                      }}
+                    >
+                      {modelLabel}
+                    </Text>
+                  </>
+                )}
+                {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
+                {!automaticModel && reasoning === 'ultra' && (
+                  <Icon name="ultra" size={12} color={colors.muted} />
+                )}
+                <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5, flexShrink: 0 }]}>
+                  {reasoningLabel}
+                </Text>
+              </Pressable>
+              {canDirectPermissions && composerAgent && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Configure thread permissions')}
+                  accessibilityValue={{ text: uiText(permissionPolicyLabel(composerAgent)) }}
+                  accessibilityState={{ disabled: permissionsDisabled }}
+                  disabled={permissionsDisabled}
+                  onPress={() => {
+                    if (dictation.active) dictation.stop()
+                    dismissComposerKeyboard()
+                    setPermissionsError('')
+                    setPermissionsOpen(true)
+                  }}
+                  style={({ pressed }) => ({
+                    minHeight: 40,
+                    paddingLeft: 8,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                    flexShrink: 0,
+                    opacity: pressed || permissionsDisabled ? 0.5 : 1,
+                  })}
+                >
+                  <Icon
+                    name={accessPermissionIcon(composerAgent.permission)}
+                    size={13}
+                    color={
+                      composerAgent.permission === 'full-access' ? colors.warning : colors.muted
+                    }
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[
+                      styles.muted,
+                      {
+                        fontSize: 12,
+                        fontWeight: '500',
+                        color:
+                          composerAgent.permission === 'full-access'
+                            ? colors.warning
+                            : colors.muted,
+                      },
+                    ]}
+                  >
+                    {uiText(permissionPolicyLabel(composerAgent))}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          )}
+          <ActionMenu
+            label={uiText('Message actions')}
+            anchor={showMessageMenu ? messageActions : null}
+            onClose={() => setMessageActions(null)}
+            actions={messageMenuActions}
+          />
+          <ActionMenu
+            label={uiText('Add to draft')}
+            anchor={toolsAnchor}
+            onClose={() => setToolsAnchor(null)}
+            align="start"
+            actions={menuActions}
+          />
+          <DraftStash
+            open={draftTools === 'stash'}
+            onOpenChange={(open) => setDraftTools(open ? 'stash' : undefined)}
+            key={JSON.stringify(['stash', stashRuntimeId, task.id])}
+            scope={stashRuntimeId ? draftStashScope(stashRuntimeId, task.id) : undefined}
+            getText={() => latestDraft.current.text}
+            onChange={(value) => draft.update(value)}
+            focus={() => setDraftFocus(randomUUID())}
+            hasAttachments={!!actions.draftAttachments?.length || attaching}
+            disabled={
+              !!editing ||
+              busy ||
+              !draft.ready ||
+              dictation.active ||
+              !!task.archivedAt ||
+              !!task.archived ||
+              !!task.example
+            }
+          />
+          <ThreadContextPicker
+            open={draftTools === 'context'}
+            onOpenChange={(open) => setDraftTools(open ? 'context' : undefined)}
+            key={JSON.stringify(['context', stashRuntimeId, task.id])}
+            taskId={task.id}
+            attachmentBusy={attaching}
+            disabled={
+              !!editing ||
+              busy ||
+              !draft.ready ||
+              !!task.archivedAt ||
+              !!task.archived ||
+              !!task.example
+            }
+            upload={attachmentPicker.uploadContext}
+          />
           {!dictation.active && !!dictationStatus && (
             <View
               style={[
@@ -2524,11 +2840,29 @@ export function Composer({
       )}
       {attachmentPicker.editor}
       {settings && <HarnessSettings task={task} onClose={() => setSettings(false)} />}
+      {permissionsOpen && composerAgent && (
+        <PermissionsSheet
+          task={task}
+          agent={composerAgent}
+          agents={scopedAgents}
+          sandboxed={containerSandboxEnabled(
+            taskContainerSandbox(task, snapshot?.defaults, repository),
+          )}
+          permissionPolicySupported={snapshot?.permissionPolicySupported === true}
+          disabled={permissionsDisabled}
+          error={permissionsError}
+          onChange={applyPermissions}
+          onClose={() => {
+            setPermissionsOpen(false)
+            setPermissionsError('')
+          }}
+        />
+      )}
     </FileDropTarget>
   )
   return (
     <>
-      {renderAbove?.(setup, showStartModes ? machineSelector : null)}
+      {renderAbove?.(showStartModes ? null : setup, null)}
       <QueueTemplates key={actions.threadScope} task={task}>
         {(action) => input(action ? [...visibleDraftMenuActions, action] : visibleDraftMenuActions)}
       </QueueTemplates>

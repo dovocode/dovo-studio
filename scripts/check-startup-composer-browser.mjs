@@ -68,7 +68,7 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const Input=props=><input {...props}/>;
     export const Textarea=props=><textarea {...props}/>;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
-    export const ComposerSurface=({children,controls,leadingActions,actions,onSubmit,error,onPasteCapture,onDrop})=><form onSubmit={onSubmit} onPasteCapture={onPasteCapture} onDrop={onDrop}>{children}{leadingActions}{controls}{actions}{error&&<p role="alert">{error}</p>}</form>;
+    export const ComposerSurface=({children,controls,leadingActions,actions,tray,onSubmit,error,onPasteCapture,onDrop})=><form onSubmit={onSubmit} onPasteCapture={onPasteCapture} onDrop={onDrop}>{children}{leadingActions}{controls}{actions}{tray}{error&&<p role="alert">{error}</p>}</form>;
     export const ComposerSubmit=props=><button {...props}/>;
     export const ComposerTextarea=props=><textarea {...props}/>;
     export const ContextMenu={Root:Box,Trigger:Box,Content:Box,Label:Box,Sub:Box,SubTrigger:Box,Portal:Box,SubContent:Box,Item:Box};
@@ -148,9 +148,11 @@ mocks['./chat/thread/side-question'] =
 // Exercise remote selection through the real TasksView/StartupDraft boundary.
 mocks['../chat/composer/composer-workspace'] = mocks['./composer-workspace'] = `
   import {useWorkspace} from '@dovo/studio-core';
-  export const ComposerWorkspace=({task,onSelectRemote})=>{
+  import {ComposerProject} from '../extension-tasks/src/chat/composer/composer-project';
+  export const ComposerWorkspace=({task,layout,onSelectRemote})=>{
     const store=useWorkspace();
-    return <div data-composer-project={task.repositoryId} data-auto-project={!!task.autoProject} data-model-selection={task.modelSelection}><button onClick={()=>onSelectRemote({runtimeId:store.activeRuntimeId==='mac'?'remote':'mac'}, {id:store.activeRuntimeId==='mac'?'remote-project':'local-project'})}>Switch project server</button></div>;
+    if(layout!=='tray')return null;
+    return <div data-composer-project={task.repositoryId} data-auto-project={!!task.autoProject} data-model-selection={task.modelSelection}><ComposerProject task={task} controls="project"/><button onClick={()=>onSelectRemote({runtimeId:store.activeRuntimeId==='mac'?'remote':'mac'}, {id:store.activeRuntimeId==='mac'?'remote-project':'local-project'})}>Switch project server</button></div>;
   };
 `
 
@@ -276,12 +278,12 @@ try {
     'false',
   )
   assert.equal(await page.evaluate(() => window.saved.length), 1)
-  // Visible start modes switch the temporary draft directly, without opening a picker or sending.
-  const general = page.getByRole('button', { name: 'Start without a project', exact: true })
+  // Visible start modes and the recessed project picker switch the temporary draft directly, without sending.
+  const projectButton = page.getByRole('button', { name: 'Thread project', exact: true })
   const scope = page.getByRole('button', { name: 'Start in Scope', exact: true })
-  assert.equal(await general.getAttribute('aria-pressed'), 'true')
+  assert.match(await projectButton.innerText(), /No Project/i)
   await scope.click()
-  assert.equal(await scope.getAttribute('aria-pressed'), 'true')
+  assert.match(await projectButton.innerText(), /Scope/)
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-auto-project'),
     'true',
@@ -290,14 +292,15 @@ try {
     await page.locator('[data-composer-project]').getAttribute('data-model-selection'),
     'smart',
   )
-  await general.click()
-  assert.equal(await general.getAttribute('aria-pressed'), 'true')
+  await projectButton.click()
+  await page.getByRole('button', { name: /^No project\b/i }).click()
+  assert.match(await projectButton.innerText(), /No Project/i)
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-auto-project'),
     'false',
   )
   await scope.click()
-  assert.equal(await scope.getAttribute('aria-pressed'), 'true')
+  assert.match(await projectButton.innerText(), /Scope/)
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-model-selection'),
     'smart',

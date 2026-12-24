@@ -24,10 +24,10 @@ export function BotStrip({
   const rows = botLayout === 'rows'
   const horizontal = botLayout === 'horizontal'
   const tileClass = rows
-    ? 'group flex w-full min-w-0 items-center gap-3 rounded-xl px-2 py-2 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
+    ? 'group flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2 py-1.5 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
     : horizontal
-      ? 'group flex w-16 shrink-0 flex-col items-center gap-1.5 rounded-xl px-1 py-1.5 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
-      : 'group flex w-full min-w-0 flex-col items-center gap-2 rounded-xl px-1 py-2 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
+      ? 'group flex w-13 shrink-0 flex-col items-center gap-1 rounded-lg px-1 py-1 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
+      : 'group flex w-full min-w-0 flex-col items-center gap-1.5 rounded-lg px-1 py-1.5 text-xs transition-colors hover:bg-accent/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring'
   const [creating, setCreating] = useState(false)
   if (botsInThreads === false) return null
   return (
@@ -35,8 +35,8 @@ export function BotStrip({
       aria-label={uiText('Bots')}
       className={
         horizontal
-          ? 'mb-1.5 shrink-0 border-b border-border/40 pb-1.5'
-          : 'mb-2 shrink-0 border-b border-border/50 pb-2'
+          ? 'mb-1 shrink-0 border-b border-border-hairline pb-1.5'
+          : 'mb-1.5 shrink-0 border-b border-border-hairline pb-1.5'
       }
     >
       <div
@@ -73,8 +73,8 @@ export function BotStrip({
                     <span
                       className={
                         horizontal
-                          ? `relative inline-flex size-12 shrink-0 items-center justify-center rounded-full bg-background/70 p-[2px] transition-transform duration-150 group-hover:scale-[1.03] ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : unread ? 'ring-[1.5px] ring-primary' : 'ring-1 ring-foreground/15 group-hover:ring-foreground/30'}`
-                          : `relative rounded-full ring-offset-2 ring-offset-background ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : 'ring-1 ring-border/60'}`
+                          ? `relative inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-background/70 p-[2px] transition-transform duration-150 group-hover:scale-[1.03] ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : unread ? 'ring-[1.5px] ring-primary' : 'ring-1 ring-border-hairline group-hover:ring-border-default'}`
+                          : `relative rounded-full ring-offset-1 ring-offset-background ${attention ? (entry.needsInput ? 'ring-2 ring-status-warning' : 'ring-2 ring-status-error') : 'ring-1 ring-border-hairline'}`
                       }
                     >
                       {entry.task.pinned && (
@@ -88,7 +88,7 @@ export function BotStrip({
                       <BotAvatar
                         avatar={entry.task.bot?.avatar}
                         name={entry.task.title}
-                        className={`rounded-full border-0 ${horizontal ? 'size-full [&>svg]:size-5' : rows ? 'size-9 [&>svg]:size-5' : ''}`}
+                        className={`rounded-full border-0 ${horizontal ? 'size-full [&>svg]:size-4' : rows ? 'size-9 [&>svg]:size-4' : ''}`}
                       />
                       {horizontal && (
                         <span
@@ -162,9 +162,9 @@ export function BotStrip({
           className={tileClass}
         >
           <span
-            className={`flex ${rows ? 'size-9' : 'size-12'} shrink-0 items-center justify-center rounded-full border border-dashed border-foreground/20 bg-foreground/[0.03] text-muted-foreground transition-colors group-hover:border-primary/60 group-hover:bg-primary/[0.06] group-hover:text-primary`}
+            className={`flex ${rows || horizontal ? 'size-9' : 'size-12'} shrink-0 items-center justify-center rounded-full border border-dashed border-foreground/20 bg-foreground/[0.03] text-muted-foreground transition-colors group-hover:border-primary/60 group-hover:bg-primary/[0.06] group-hover:text-primary`}
           >
-            <Plus size={horizontal ? 18 : 20} />
+            <Plus size={horizontal ? 15 : 18} />
           </span>
           {!!entries.length && (
             <span

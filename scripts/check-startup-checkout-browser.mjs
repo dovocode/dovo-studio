@@ -6,7 +6,7 @@ const mocks = {
   '@dovo/studio-core': `export const useStudioHost=()=>({navigate:()=>{}});export const WorkspaceScope=({children})=>children;export * from '@dovo/protocol';export {createTask,updateTask} from '../studio-core/src/workspace/actions';export {WorkspaceContext as Context,useWorkspace,useWorkspaceSelector,sameWorkspaceFields} from '../studio-core/src/workspace/context';export {useCodexSessionImport} from '../studio-core/src/use-codex-session-import';export {TemporaryTaskWorkspace} from '../studio-core/src/workspace/temporary-task';export {recoverStartupComposer} from '../studio-core/src/workspace/composer-recovery';`,
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
   '@dovo/studio-ui': `export {ProjectIcon} from './src/project-icon';export {LinkedCheckoutEditor} from './src/linked-checkouts';export {ChoicePicker} from './src/choice-picker';export const ComposerWorkspaceBar=({children})=><div>{children}</div>;export {Button} from './src/components/ui/button';export {Checkbox} from './src/components/ui/checkbox';export {Input} from './src/components/ui/input';export {Dialog,DialogContent,DialogTitle,DialogDescription} from './src/components/ui/dialog';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export * as Popover from '@radix-ui/react-popover';export const useHarnessAvailability=()=>({available:new Set(['harness:codex']),loaded:true,loading:false,error:'',claudeAutoLimits:new Map(),sandboxNotes:[],refresh:()=>{}});`,
-  '../chat/composer/composer': `import {useWorkspace,updateTask} from '@dovo/studio-core';export const Composer=({task,workspaceControls})=>{const store=useWorkspace();return <><input aria-label="Message" value={task.draft} onChange={e=>store.setWorkspace(w=>updateTask(w,task.id,t=>({...t,draft:e.target.value})))}/>{workspaceControls?.(null)}</>};`,
+  '../chat/composer/composer': `import {useWorkspace,updateTask} from '@dovo/studio-core';import {ComposerProject} from '../extension-tasks/src/chat/composer/composer-project';export const Composer=({task,workspaceControls})=>{const store=useWorkspace();return <><input aria-label="Message" value={task.draft} onChange={e=>store.setWorkspace(w=>updateTask(w,task.id,t=>({...t,draft:e.target.value})))}/><ComposerProject task={task} controls="project"/>{workspaceControls?.(null)}</>};`,
   '../list/task-collection': `export const taskSources=store=>[{runtimeId:'machine',name:'Selected machine',online:true,workspace:store.workspace}];`,
   '@dovo/extension-scm/project-transfer': 'export const ProjectTransferDialog=()=>null;',
   '@dovo/extension-scm/repository-dialog': `export const RepositoryDialog=()=>null;`,
@@ -60,6 +60,12 @@ try {
       await page.getByRole('button', { name: 'Start in Scope', exact: true }).click()
       return
     }
+    const direct = page.getByRole('button', { name, exact: true })
+    if (await direct.count()) {
+      await direct.click()
+      return
+    }
+    await page.getByRole('button', { name: 'Thread project', exact: true }).click()
     await page.getByRole('button', { name, exact: true }).click()
   }
   await chooseFolder('Scope mode')
@@ -75,7 +81,8 @@ try {
   await autoCheckout.click()
   await page.getByRole('option', { name: 'Local checkouts', exact: true }).click()
   await page.waitForFunction(() => window.saved[0]?.autoProjectExecution === 'main')
-  await page.getByRole('button', { name: 'Start without a project', exact: true }).click()
+  await page.getByRole('button', { name: 'Thread project', exact: true }).click()
+  await page.getByRole('button', { name: 'No Project', exact: true }).click()
   assert.equal(await page.evaluate(() => window.saved[0].autoProject), undefined)
   assert.equal(await page.evaluate(() => window.saved[0].autoProjectExecution), undefined)
   // Start the existing blank-draft checkout scenarios in a fresh startup composer.
@@ -167,7 +174,7 @@ try {
   await page.getByRole('button', { name: 'Thread server', exact: true }).click()
   await page.getByRole('button', { name: 'Remote machine', exact: true }).click()
   assert.match(
-    await page.getByRole('button', { name: 'Start in Scope', exact: true }).innerText(),
+    await page.getByRole('button', { name: 'Thread project', exact: true }).innerText(),
     /Scope/,
   )
   assert.match(await autoCheckout.innerText(), /New worktrees/)

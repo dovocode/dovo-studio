@@ -152,6 +152,10 @@ import {
 import { ComposerHarnessControls } from './composer-harness-controls'
 import { ComposerWorkspace, type WorkspaceControls } from './composer-workspace'
 import type { SelectRemoteProject } from './composer-project'
+import {
+  StartupDetailsToggle,
+  useStartupDetailsOpen,
+} from '../../task-creation/startup-details-card'
 const selectComposerBotAvatarSig = (
   state: Pick<
     WorkspaceContextValue,
@@ -1653,7 +1657,6 @@ export function Composer({
       setSending(false)
     }
   }
-  const [accessContainer, setAccessContainer] = useState<HTMLSpanElement | null>(null)
   const [addOpen, setAddOpen] = useState(false)
   const [waitDialogOpen, setWaitDialogOpen] = useState(false)
   const [waitCondition, setWaitCondition] = useState<AttachedWaitCondition | null>(null)
@@ -1679,6 +1682,7 @@ export function Composer({
   const [infoOpen, setInfoOpen] = useState(false)
   const [infoContainer, setInfoContainer] = useState<HTMLDivElement | null>(null)
   const [handoffNoticeContainer, setHandoffNoticeContainer] = useState<HTMLDivElement | null>(null)
+  const [startupDetailsOpen, toggleStartupDetails] = useStartupDetailsOpen()
   const usesTurnSettings = !!(
     !task.bot &&
     snapshot?.queuedTurnSettingsSupported &&
@@ -1688,13 +1692,10 @@ export function Composer({
   const renderControls = ({ model, access }: ComposerControlSlots) => (
     <>
       {model}
-      {accessContainer && createPortal(access, accessContainer)}
+      {access}
     </>
   )
-  const accessSlot =
-    !pendingQuestion && (!usesTurnSettings || snapshot?.fullTurnSettingsSupported) ? (
-      <span ref={setAccessContainer} className="contents" />
-    ) : null
+  const accessSlot = null
   const attachmentControl = !pendingQuestion && (
     <AttachmentPicker
       prominent
@@ -1838,7 +1839,54 @@ export function Composer({
       {workspaceSettings}
     </section>
   )
-  return (
+  const modelAndAccessControls = pendingQuestion ? null : usesTurnSettings && agent ? (
+    <TurnModelControls
+      allowHandoff={!editing}
+      task={task}
+      agent={agent}
+      value={turnSettings}
+      onChange={changeTurnSettings}
+      disabled={sending || !!task.archivedAt}
+      directAccess
+      renderControls={renderControls}
+      noticeContainer={handoffNoticeContainer}
+    />
+  ) : (
+    <ComposerHarnessControls
+      task={task}
+      disabled={!!editing || sending || !!task.archivedAt}
+      directAccess
+      renderControls={renderControls}
+      noticeContainer={handoffNoticeContainer}
+    />
+  )
+  const showStartupR4 = startup && !task.bot && !pendingQuestion
+  const composerTray = pendingQuestion ? undefined : (
+    <>
+      <div className="studio-composer-tray-group" inert={machineMoving || undefined}>
+        {showStartupR4 && (
+          <ComposerWorkspace
+            task={task}
+            layout="tray"
+            disabled={sending || !!task.archived || machineMoving}
+            onMachineMoving={setMachineMoving}
+            onSelectRemote={onSelectRemote}
+          />
+        )}
+      </div>
+      <div className="studio-composer-tray-group ml-auto">
+        {modelAndAccessControls}
+        {showStartupR4 && (
+          <StartupDetailsToggle
+            open={startupDetailsOpen}
+            onToggle={() => toggleStartupDetails()}
+            disabled={sending || machineMoving}
+          />
+        )}
+      </div>
+    </>
+  )
+  const composerShell = (
     <div
       className="task-composer shrink-0"
       ref={composerRoot}
@@ -2051,26 +2099,9 @@ export function Composer({
             <span className="text-xs text-muted-foreground">
               Answer the question above to continue.
             </span>
-          ) : usesTurnSettings && agent ? (
-            <TurnModelControls
-              allowHandoff={!editing}
-              task={task}
-              agent={agent}
-              value={turnSettings}
-              onChange={changeTurnSettings}
-              disabled={sending || !!task.archivedAt}
-              renderControls={renderControls}
-              noticeContainer={handoffNoticeContainer}
-            />
-          ) : (
-            <ComposerHarnessControls
-              task={task}
-              disabled={!!editing || sending || !!task.archivedAt}
-              renderControls={renderControls}
-              noticeContainer={handoffNoticeContainer}
-            />
-          )
+          ) : null
         }
+        tray={composerTray}
         actions={
           <>
             <ContextMeter task={task} />
@@ -2664,13 +2695,7 @@ export function Composer({
         onClose={closeCommand}
         onConfirm={confirmCommand}
       />
-      {startup ? (
-        <div className={pendingQuestion ? 'hidden' : undefined} inert={machineMoving || undefined}>
-          {workspaceSettings}
-        </div>
-      ) : settingsContainer ? (
-        createPortal(settings, settingsContainer)
-      ) : null}
+      {!startup && settingsContainer ? createPortal(settings, settingsContainer) : null}
       {waitDialogOpen && (
         <WaitForThreadsDialog
           open={waitDialogOpen}
@@ -2680,6 +2705,21 @@ export function Composer({
           initialMode={waitCondition?.mode ?? 'all'}
           showPromptInput={false}
           onConfirmCondition={(next) => setWaitCondition(next)}
+        />
+      )}
+    </div>
+  )
+  return (
+    <div className={showStartupR4 ? 'startup-r4-shell' : 'contents'}>
+      <div className={showStartupR4 ? 'startup-r4-main' : 'contents'}>{composerShell}</div>
+      {showStartupR4 && startupDetailsOpen && (
+        <ComposerWorkspace
+          task={task}
+          layout="details-card"
+          disabled={sending || !!task.archived || machineMoving}
+          onMachineMoving={setMachineMoving}
+          onSelectRemote={onSelectRemote}
+          onCloseDetails={() => toggleStartupDetails(false)}
         />
       )}
     </div>

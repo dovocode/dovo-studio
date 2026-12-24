@@ -38,7 +38,7 @@ export function TaskEmptyState({
       {task && (
         <ComposerProject
           task={task}
-          prominent
+          variant="whisper"
           controls="project"
           disabled={disabled}
           onMoving={onMoving}

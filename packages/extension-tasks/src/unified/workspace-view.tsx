@@ -1220,14 +1220,14 @@ function WorkspaceContent({
           >
             <SidebarHeader />
             <div className="studio-overview-pane flex min-h-0 flex-1 flex-col overflow-hidden">
-              <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-2 border-b px-3 pb-2 pt-3">
-                <div className="flex items-center gap-2">
+              <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-1.5 border-b border-border-hairline/70 px-2.5 pb-1.5 pt-2.5">
+                <div className="flex items-center gap-1.5">
                   <div className="studio-thread-search relative min-w-0 flex-1">
                     <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                     <Input
                       aria-label="Search workspace"
                       placeholder="Search workspace…"
-                      className="h-8 pl-8 text-xs md:text-xs"
+                      className="h-7.5 pl-8 text-xs md:text-xs"
                       value={search}
                       onChange={(event) => setSearch(event.target.value)}
                     />
@@ -1235,7 +1235,7 @@ function WorkspaceContent({
                   <IconButton
                     label="Filter workspace"
                     aria-pressed={filtersOpen}
-                    className="studio-thread-new size-8"
+                    className="studio-thread-new size-7.5 text-muted-foreground hover:text-foreground"
                     onClick={() => setFiltersOpen(!filtersOpen)}
                   >
                     <SlidersHorizontal className="size-3.5" />
