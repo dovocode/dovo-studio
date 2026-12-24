@@ -784,13 +784,14 @@ async function verifyComposerBounds(device, stage) {
     const [left, top, right, bottom] = values
     return { label, left, top, right, bottom }
   }
-  const toolbar = ['Add to draft', 'Agent & model', 'Dictate message', 'Send'].map(bounds)
+  const toolbar = ['Add to draft', 'Dictate message', 'Send'].map(bounds)
+  const model = bounds('Agent & model')
   const checkout = bounds('Checkout & branch')
   const dismiss = bounds('Dismiss keyboard')
   const input = bounds('Message')
   // A new thread uses UIKit's compact navigation bar; pane tabs live in its menu.
   const navigation = [bounds('New thread')]
-  const controls = [...toolbar, checkout, dismiss]
+  const controls = [...toolbar, model, checkout, dismiss]
   const center = (control) => (control.top + control.bottom) / 2
   for (const control of controls) {
     if (control.right - control.left < 43 || control.bottom - control.top < 43)
@@ -801,6 +802,10 @@ async function verifyComposerBounds(device, stage) {
   if (toolbar.some((control) => Math.abs(center(control) - center(toolbar[0])) > 1))
     throw new Error(
       `Composer controls are not aligned with ${stage} keyboard: ${JSON.stringify(toolbar)}`,
+    )
+  if (model.top < toolbar[0].bottom - 1)
+    throw new Error(
+      `Agent & model must sit beneath the composer toolbar with ${stage} keyboard: ${JSON.stringify({ toolbar, model })}`,
     )
   // UIKit owns bar-item sizing and hit testing. Check their separation without imposing
   // custom-control dimensions; app-owned controls retain explicit 44-point targets.

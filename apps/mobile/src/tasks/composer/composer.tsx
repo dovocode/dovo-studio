@@ -1558,7 +1558,13 @@ export function Composer({
         {
           paddingHorizontal: 12,
           paddingTop: 6,
-          paddingBottom: focused ? 20 : Math.max(20, insets.bottom),
+          paddingBottom: !dictation.active
+            ? focused
+              ? 8
+              : Math.max(8, insets.bottom)
+            : focused
+              ? 20
+              : Math.max(20, insets.bottom),
           gap: 4,
         },
       ]}
@@ -1655,14 +1661,14 @@ export function Composer({
           />
         </View>
       )}
+      {dockedStartDetails}
       <Animated.View layout={transition} testID="Composer surface">
         <ComposerActivity task={task} attached />
         <Surface
           testID="Composer input surface"
           style={{
             borderRadius: designTokens.radius.composer,
-            padding: showStartModes ? 0 : 4,
-            overflow: showStartModes ? 'hidden' : undefined,
+            padding: 4,
             gap: 0,
             ...(focused
               ? {
@@ -1672,8 +1678,7 @@ export function Composer({
               : {}),
           }}
         >
-          {dockedStartDetails}
-          <View style={{ padding: showStartModes ? 4 : 0, position: 'relative' }}>
+          <View style={{ position: 'relative' }}>
             <MessageAttachments
               taskId={task.id}
               files={actions.draftAttachments}
@@ -2061,150 +2066,6 @@ export function Composer({
                       )}
                     </Sheet>
                   )}
-                  {!showStartModes && showOptions && !dictation.active && (
-                    <Animated.View
-                      entering={reveal}
-                      exiting={conceal}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 4,
-                      }}
-                    >
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={uiText('Agent & model')}
-                        accessibilityValue={{
-                          text: `${nextTurnControls ? 'Next turn: ' : ''}${modelLabel}, ${reasoningLabel} ${automaticModel ? 'difficulty' : 'reasoning'}${fastMode ? ', Fast mode' : ''}`,
-                        }}
-                        accessibilityState={{
-                          disabled: modelSettingsDisabled,
-                        }}
-                        disabled={modelSettingsDisabled}
-                        onPress={() => {
-                          if (dictation.active) dictation.stop()
-                          dismissComposerKeyboard()
-                          if (nextTurnControls) setTurnModelOpen(true)
-                          else setSettings(true)
-                        }}
-                        style={({ pressed }) => ({
-                          flex: 1,
-                          minWidth: 44,
-                          minHeight: 44,
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          opacity: pressed || modelSettingsDisabled ? 0.5 : 1,
-                        })}
-                      >
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 5,
-                            height: 30,
-                            paddingHorizontal: 4,
-                            flexShrink: 1,
-                            maxWidth: '100%',
-                          }}
-                        >
-                          {automaticModel ? (
-                            <Icon
-                              name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
-                              size={14}
-                              color={colors.muted}
-                            />
-                          ) : (
-                            <>
-                              {composerAgent && (
-                                <HarnessIcon
-                                  provider={composerAgent.provider}
-                                  harness={composerAgent}
-                                  size={14}
-                                />
-                              )}
-                              <Text
-                                numberOfLines={1}
-                                style={[
-                                  styles.muted,
-                                  {
-                                    flexShrink: 1,
-                                    fontSize: 12.5,
-                                    fontWeight: '500',
-                                    color: colors.text,
-                                  },
-                                ]}
-                              >
-                                {modelLabel}
-                              </Text>
-                            </>
-                          )}
-                          {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
-                          {!automaticModel && reasoning === 'ultra' && (
-                            <Icon name="ultra" size={12} color={colors.muted} />
-                          )}
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.muted, { fontSize: 11.5, flexShrink: 0 }]}
-                          >
-                            {reasoningLabel}
-                          </Text>
-                          <Icon name="down" size={10} color={colors.muted} />
-                        </View>
-                      </Pressable>
-                      {canDirectPermissions && composerAgent && (
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={uiText('Configure thread permissions')}
-                          accessibilityValue={{
-                            text: uiText(permissionPolicyLabel(composerAgent)),
-                          }}
-                          accessibilityState={{ disabled: permissionsDisabled }}
-                          disabled={permissionsDisabled}
-                          onPress={() => {
-                            if (dictation.active) dictation.stop()
-                            dismissComposerKeyboard()
-                            setPermissionsError('')
-                            setPermissionsOpen(true)
-                          }}
-                          style={({ pressed }) => ({
-                            minHeight: 40,
-                            paddingHorizontal: 8,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 4,
-                            opacity: pressed || permissionsDisabled ? 0.5 : 1,
-                          })}
-                        >
-                          <Icon
-                            name={accessPermissionIcon(composerAgent.permission)}
-                            size={13}
-                            color={
-                              composerAgent.permission === 'full-access'
-                                ? colors.warning
-                                : colors.muted
-                            }
-                          />
-                          <Text
-                            numberOfLines={1}
-                            style={[
-                              styles.muted,
-                              {
-                                fontSize: 11.5,
-                                color:
-                                  composerAgent.permission === 'full-access'
-                                    ? colors.warning
-                                    : colors.muted,
-                              },
-                            ]}
-                          >
-                            {uiText(permissionPolicyLabel(composerAgent))}
-                          </Text>
-                        </Pressable>
-                      )}
-                    </Animated.View>
-                  )}
                   {!task.bot &&
                     showOptions &&
                     !dictation.active &&
@@ -2344,131 +2205,6 @@ export function Composer({
               </Animated.View>
             </ComposerHistoryGesture>
           </View>
-          {showStartModes && !dictation.active && (
-            <View
-              testID="Composer AI tray"
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                minHeight: 40,
-                paddingHorizontal: 12,
-                borderTopWidth: 0.5,
-                borderTopColor: colors.border,
-                backgroundColor: mode === 'dark' ? 'rgba(0, 0, 0, 0.14)' : 'rgba(15, 23, 42, 0.03)',
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={uiText('Agent & model')}
-                accessibilityValue={{
-                  text: `${nextTurnControls ? 'Next turn: ' : ''}${modelLabel}, ${reasoningLabel} ${automaticModel ? 'difficulty' : 'reasoning'}${fastMode ? ', Fast mode' : ''}`,
-                }}
-                accessibilityState={{ disabled: modelSettingsDisabled }}
-                disabled={modelSettingsDisabled}
-                onPress={() => {
-                  if (dictation.active) dictation.stop()
-                  dismissComposerKeyboard()
-                  if (nextTurnControls) setTurnModelOpen(true)
-                  else setSettings(true)
-                }}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  minWidth: 44,
-                  minHeight: 40,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 5,
-                  opacity: pressed || modelSettingsDisabled ? 0.5 : 1,
-                })}
-              >
-                {automaticModel ? (
-                  <Icon
-                    name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
-                    size={14}
-                    color={colors.muted}
-                  />
-                ) : (
-                  <>
-                    {composerAgent && (
-                      <HarnessIcon
-                        provider={composerAgent.provider}
-                        harness={composerAgent}
-                        size={14}
-                      />
-                    )}
-                    <Text
-                      numberOfLines={1}
-                      style={{
-                        flexShrink: 1,
-                        fontSize: 12.5,
-                        fontWeight: '500',
-                        color: colors.text,
-                      }}
-                    >
-                      {modelLabel}
-                    </Text>
-                  </>
-                )}
-                {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
-                {!automaticModel && reasoning === 'ultra' && (
-                  <Icon name="ultra" size={12} color={colors.muted} />
-                )}
-                <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5, flexShrink: 0 }]}>
-                  {reasoningLabel}
-                </Text>
-              </Pressable>
-              {canDirectPermissions && composerAgent && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={uiText('Configure thread permissions')}
-                  accessibilityValue={{ text: uiText(permissionPolicyLabel(composerAgent)) }}
-                  accessibilityState={{ disabled: permissionsDisabled }}
-                  disabled={permissionsDisabled}
-                  onPress={() => {
-                    if (dictation.active) dictation.stop()
-                    dismissComposerKeyboard()
-                    setPermissionsError('')
-                    setPermissionsOpen(true)
-                  }}
-                  style={({ pressed }) => ({
-                    minHeight: 40,
-                    paddingLeft: 8,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                    flexShrink: 0,
-                    opacity: pressed || permissionsDisabled ? 0.5 : 1,
-                  })}
-                >
-                  <Icon
-                    name={accessPermissionIcon(composerAgent.permission)}
-                    size={13}
-                    color={
-                      composerAgent.permission === 'full-access' ? colors.warning : colors.muted
-                    }
-                  />
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.muted,
-                      {
-                        fontSize: 12,
-                        fontWeight: '500',
-                        color:
-                          composerAgent.permission === 'full-access'
-                            ? colors.warning
-                            : colors.muted,
-                      },
-                    ]}
-                  >
-                    {uiText(permissionPolicyLabel(composerAgent))}
-                  </Text>
-                </Pressable>
-              )}
-            </View>
-          )}
           <ActionMenu
             label={uiText('Message actions')}
             anchor={showMessageMenu ? messageActions : null}
@@ -2570,6 +2306,125 @@ export function Composer({
           )}
         </Surface>
       </Animated.View>
+      {!dictation.active && (
+        <View
+          testID="Composer AI tray"
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+            minHeight: 44,
+            paddingHorizontal: 8,
+          }}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Agent & model')}
+            accessibilityValue={{
+              text: `${nextTurnControls ? 'Next turn: ' : ''}${modelLabel}, ${reasoningLabel} ${automaticModel ? 'difficulty' : 'reasoning'}${fastMode ? ', Fast mode' : ''}`,
+            }}
+            accessibilityState={{ disabled: modelSettingsDisabled }}
+            disabled={modelSettingsDisabled}
+            onPress={() => {
+              if (dictation.active) dictation.stop()
+              dismissComposerKeyboard()
+              if (nextTurnControls) setTurnModelOpen(true)
+              else setSettings(true)
+            }}
+            style={({ pressed }) => ({
+              flex: 1,
+              minWidth: 44,
+              minHeight: 44,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              opacity: pressed || modelSettingsDisabled ? 0.5 : 1,
+            })}
+          >
+            {automaticModel ? (
+              <Icon
+                name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
+                size={14}
+                color={colors.muted}
+              />
+            ) : (
+              <>
+                {composerAgent && (
+                  <HarnessIcon
+                    provider={composerAgent.provider}
+                    harness={composerAgent}
+                    size={14}
+                  />
+                )}
+                <Text
+                  numberOfLines={1}
+                  style={{
+                    flexShrink: 1,
+                    fontSize: 12.5,
+                    fontWeight: '500',
+                    color: colors.text,
+                  }}
+                >
+                  {modelLabel}
+                </Text>
+              </>
+            )}
+            {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
+            {!automaticModel && reasoning === 'ultra' && (
+              <Icon name="ultra" size={12} color={colors.muted} />
+            )}
+            <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5, flexShrink: 0 }]}>
+              {reasoningLabel}
+            </Text>
+            <Icon name="down" size={10} color={colors.muted} />
+          </Pressable>
+          {canDirectPermissions && composerAgent && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Configure thread permissions')}
+              accessibilityValue={{ text: uiText(permissionPolicyLabel(composerAgent)) }}
+              accessibilityState={{ disabled: permissionsDisabled }}
+              disabled={permissionsDisabled}
+              onPress={() => {
+                if (dictation.active) dictation.stop()
+                dismissComposerKeyboard()
+                setPermissionsError('')
+                setPermissionsOpen(true)
+              }}
+              style={({ pressed }) => ({
+                minHeight: 44,
+                paddingLeft: 8,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                flexShrink: 0,
+                opacity: pressed || permissionsDisabled ? 0.5 : 1,
+              })}
+            >
+              <Icon
+                name={accessPermissionIcon(composerAgent.permission)}
+                size={13}
+                color={composerAgent.permission === 'full-access' ? colors.warning : colors.muted}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.muted,
+                  {
+                    fontSize: 12,
+                    fontWeight: '500',
+                    color:
+                      composerAgent.permission === 'full-access' ? colors.warning : colors.muted,
+                  },
+                ]}
+              >
+                {uiText(permissionPolicyLabel(composerAgent))}
+              </Text>
+            </Pressable>
+          )}
+        </View>
+      )}
       {!!dictation.state?.error && (
         <Text
           accessibilityRole="alert"

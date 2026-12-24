@@ -391,12 +391,12 @@
     background-color: var(--surface-shell-effective);
   }
   :root:not([data-polarity='light']):not([data-theme='light'])
-    .studio-composer-tray
+    .studio-composer-above
     [aria-label='Thread project'] {
     background-color: transparent;
   }
   :root:not([data-polarity='light']):not([data-theme='light'])
-    .studio-composer-tray
+    .studio-composer-above
     [aria-label='Thread project']:hover {
     background-color: color-mix(in oklch, var(--control-bg-hover) 70%, transparent);
   }

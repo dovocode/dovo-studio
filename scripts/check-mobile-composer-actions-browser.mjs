@@ -710,9 +710,17 @@ try {
       window.minimalComposer = true
       window.setTask({})
     })
-    await page
-      .getByRole('button', { name: 'Agent & model', exact: true })
-      .waitFor({ state: 'detached' })
+    assert.equal(
+      await page.getByRole('button', { name: 'Agent & model', exact: true }).count(),
+      1,
+      'Active thread keeps model and access beneath the rounded composer',
+    )
+    const threadSurfaceBox = await page.getByTestId('Composer input surface').boundingBox()
+    const threadBelowBox = await page.getByTestId('Composer AI tray').boundingBox()
+    assert.ok(
+      threadBelowBox.y >= threadSurfaceBox.y + threadSurfaceBox.height - 1,
+      'Active thread model and access sit beneath the rounded composer surface',
+    )
     assert.equal((await field.boundingBox()).height, 44)
   }
   await checkFullComposer()
@@ -1707,11 +1715,22 @@ try {
       assert.equal(await page.getByRole('button', { name: label, exact: true }).count(), 0)
     }
     const drawerLip = page.getByRole('button', { name: 'Thread setup details', exact: true })
+    const surfaceBox = await page.getByTestId('Composer input surface').boundingBox()
     const modelPill = page.getByRole('button', { name: 'Agent & model', exact: true })
     const permsPill = page.getByRole('button', {
       name: 'Configure thread permissions',
       exact: true,
     })
+    const drawerBox = await drawerLip.boundingBox()
+    const modelBox = await modelPill.boundingBox()
+    assert.ok(
+      drawerBox.y + drawerBox.height <= surfaceBox.y + 1,
+      'Start thread project row sits above the rounded composer surface',
+    )
+    assert.ok(
+      modelBox.y >= surfaceBox.y + surfaceBox.height - 1,
+      'Start thread model and access sit beneath the rounded composer surface',
+    )
     for (const button of [drawerLip, modelPill, permsPill]) {
       await button.scrollIntoViewIfNeeded()
       const box = await button.boundingBox()

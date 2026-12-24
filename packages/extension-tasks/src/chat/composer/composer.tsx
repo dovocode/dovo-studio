@@ -1691,8 +1691,8 @@ export function Composer({
   )
   const renderControls = ({ model, access }: ComposerControlSlots) => (
     <>
-      {model}
-      {access}
+      <div className="studio-composer-bar-group">{model}</div>
+      {access && <div className="studio-composer-bar-group ml-auto">{access}</div>}
     </>
   )
   const accessSlot = null
@@ -1861,31 +1861,6 @@ export function Composer({
     />
   )
   const showStartupR4 = startup && !task.bot && !pendingQuestion
-  const composerTray = pendingQuestion ? undefined : (
-    <>
-      <div className="studio-composer-tray-group" inert={machineMoving || undefined}>
-        {showStartupR4 && (
-          <ComposerWorkspace
-            task={task}
-            layout="tray"
-            disabled={sending || !!task.archived || machineMoving}
-            onMachineMoving={setMachineMoving}
-            onSelectRemote={onSelectRemote}
-          />
-        )}
-      </div>
-      <div className="studio-composer-tray-group ml-auto">
-        {modelAndAccessControls}
-        {showStartupR4 && (
-          <StartupDetailsToggle
-            open={startupDetailsOpen}
-            onToggle={() => toggleStartupDetails()}
-            disabled={sending || machineMoving}
-          />
-        )}
-      </div>
-    </>
-  )
   const composerShell = (
     <div
       className="task-composer shrink-0"
@@ -1962,6 +1937,29 @@ export function Composer({
           onClear={() => setWaitCondition(null)}
         />
       </div>
+      {showStartupR4 && (
+        <div
+          data-composer-above=""
+          className="studio-composer-above mx-auto w-full max-w-[var(--chat-max)]"
+        >
+          <div className="studio-composer-bar-group" inert={machineMoving || undefined}>
+            <ComposerWorkspace
+              task={task}
+              layout="tray"
+              disabled={sending || !!task.archived || machineMoving}
+              onMachineMoving={setMachineMoving}
+              onSelectRemote={onSelectRemote}
+            />
+          </div>
+          <div className="studio-composer-bar-group ml-auto">
+            <StartupDetailsToggle
+              open={startupDetailsOpen}
+              onToggle={() => toggleStartupDetails()}
+              disabled={sending || machineMoving}
+            />
+          </div>
+        </div>
+      )}
       <ComposerSurface
         aria-busy={submitBusy}
         collapsed={collapsed}
@@ -2101,7 +2099,6 @@ export function Composer({
             </span>
           ) : null
         }
-        tray={composerTray}
         actions={
           <>
             <ContextMeter task={task} />
@@ -2664,6 +2661,14 @@ export function Composer({
           }
         />
       </ComposerSurface>
+      {!pendingQuestion && (
+        <div
+          data-composer-below=""
+          className="studio-composer-below mx-auto w-full max-w-[var(--chat-max)]"
+        >
+          {modelAndAccessControls}
+        </div>
+      )}
       {managingPrompts && task.repositoryId && (
         <SavedPromptsDialog
           repositoryId={task.repositoryId}

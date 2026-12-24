@@ -227,14 +227,17 @@ try {
     await page.locator('.studio-composer[data-idle]').waitFor()
     await settleComposer()
     const surface = await page.locator('.studio-composer').boundingBox()
-    const tray = await page.locator('.studio-composer .studio-composer-tray').boundingBox()
+    const below = await page.locator('.task-composer [data-composer-below]').boundingBox()
     const editor = await input.boundingBox()
     const add = await page.getByRole('button', { name: 'Attach files', exact: true }).boundingBox()
     const actions = await page.locator('[data-composer-actions]').boundingBox()
     assert.ok(
-      surface.height - (tray?.height ?? 0) <= 50,
-      'Empty, unfocused composer prompt row stays a single row above the recessed tray: ' +
-        JSON.stringify({ surface, tray }),
+      surface.height <= 50,
+      'Empty, unfocused rounded composer stays a single row: ' + JSON.stringify({ surface, below }),
+    )
+    assert.ok(
+      below && below.y >= surface.y + surface.height - 1,
+      'Model and access stay beneath the rounded composer: ' + JSON.stringify({ surface, below }),
     )
     assert.ok(
       editor.width > 70,
@@ -401,7 +404,7 @@ try {
   await page.waitForFunction(() => typeof window.cancelSwitch === 'function')
   assert.equal(
     await page
-      .locator('.studio-composer')
+      .locator('.task-composer [data-composer-above]')
       .getByRole('button', { name: 'Thread project', exact: true })
       .isDisabled(),
     true,
@@ -421,7 +424,7 @@ try {
   )
   assert.equal(
     await page
-      .locator('.studio-composer')
+      .locator('.task-composer [data-composer-above]')
       .getByRole('button', { name: 'Thread project', exact: true })
       .isDisabled(),
     false,
@@ -479,7 +482,11 @@ try {
           0,
         )
       }
-      assert.ok(projectBounds.y >= (await page.locator('.studio-composer').boundingBox()).y)
+      const composerBox = await page.locator('.studio-composer').boundingBox()
+      assert.ok(
+        projectBounds.y + projectBounds.height <= composerBox.y + 1,
+        'Project selector sits above the rounded composer on Start Thread',
+      )
       assert.equal(
         await workspaceBar.getByRole('button', { name: 'Thread project', exact: true }).count(),
         1,
@@ -505,12 +512,17 @@ try {
         await modelGroup.getByRole('button', { name: 'Reasoning and speed', exact: true }).count(),
         0,
       )
+      const belowBar = page.locator('.task-composer [data-composer-below]')
       assert.equal(
-        await page
-          .locator('.studio-composer .studio-composer-tray')
+        await belowBar
           .getByRole('button', { name: 'Configure thread permissions', exact: true })
           .count(),
         1,
+      )
+      const belowBounds = await belowBar.boundingBox()
+      assert.ok(
+        belowBounds.y >= composerBox.y + composerBox.height - 1,
+        'Model and access bar sits beneath the rounded composer',
       )
       assert.equal(
         await workspaceBar
@@ -768,6 +780,28 @@ try {
         0,
       )
       assert.equal(await page.locator('.task-composer [data-composer-workspace]').count(), 0)
+      const threadComposerBox = await page.locator('.studio-composer').boundingBox()
+      const threadBelowBox = await page
+        .locator('.task-composer [data-composer-below]')
+        .boundingBox()
+      assert.ok(
+        threadBelowBox && threadBelowBox.y >= threadComposerBox.y + threadComposerBox.height - 1,
+        'Active thread keeps model and access beneath the rounded composer',
+      )
+      assert.equal(
+        await page
+          .locator('.task-composer [data-composer-below]')
+          .getByRole('button', { name: 'Choose agent and model', exact: true })
+          .count(),
+        1,
+      )
+      assert.equal(
+        await page
+          .locator('.task-composer [data-composer-below]')
+          .getByRole('button', { name: 'Configure thread permissions', exact: true })
+          .count(),
+        1,
+      )
       await openInfo()
       assert.equal(
         await page
@@ -1246,16 +1280,11 @@ try {
         window.setMultiple(false)
       })
       await page.locator('[data-saved="false"]').waitFor()
-      await page.getByRole('group', { name: 'Projects', exact: true }).waitFor()
-      assert.equal(
-        await page.getByRole('button', { name: 'Thread server', exact: true }).count(),
-        1,
-      )
+      await page.getByRole('group', { name: 'Quick project picks', exact: true }).waitFor()
       await page.screenshot({
         path: screenshots + '/' + device.name + '-single-server-projects.png',
       })
       await page.evaluate(() => window.setMultiple(true))
-      await page.getByRole('button', { name: 'Project notes', exact: true }).waitFor()
       await page.screenshot({
         path: screenshots + '/' + device.name + '-all-projects.png',
       })
@@ -1268,7 +1297,7 @@ try {
         await searchBox.fill('notes')
         assert.equal(
           await page
-            .locator('.studio-composer')
+            .locator('.task-composer [data-composer-above]')
             .getByRole('button', { name: 'Thread project', exact: true })
             .isVisible(),
           true,

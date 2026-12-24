@@ -289,7 +289,7 @@ const mobileBuilt = await build({
             <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <TaskEmptyState />
             </div>
-            <div style={{ borderRadius: 20, border: '1px solid #2a2d35', background: '#181a1f', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <FolderPicker
                 prominent={false}
                 repositories={repos}
@@ -320,7 +320,7 @@ const mobileBuilt = await build({
                   />
                 )}
               />
-              <div style={{ padding: '12px 14px 8px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+              <div data-testid="Composer input surface" style={{ borderRadius: 20, border: '1px solid #2a2d35', background: '#181a1f', padding: '12px 14px 8px', display: 'flex', flexDirection: 'column', gap: 10 }}>
                 <input
                   aria-label="Mobile prompt"
                   value={draft}
@@ -337,7 +337,7 @@ const mobileBuilt = await build({
                   </div>
                 </div>
               </div>
-              <div data-testid="Composer AI tray" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 40, padding: '0 12px', borderTop: '0.5px solid #2a2d35', background: 'rgba(0,0,0,0.18)', fontSize: 12.5 }}>
+              <div data-testid="Composer AI tray" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, padding: '0 8px', fontSize: 12.5 }}>
                 <span style={{ color: '#f3f4f6', fontWeight: 500 }}>6.1 Sol <span style={{ color: '#9ca3af', fontWeight: 400 }}>High</span></span>
                 <button type="button" aria-label="Configure thread permissions" onClick={() => setPermOpen(true)} style={{ background: 'transparent', border: 'none', color: agent.permission === 'full-access' ? '#f59e0b' : '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
                   {permissionPolicyLabel(agent)}
@@ -430,21 +430,48 @@ try {
   await dPage.getByRole('textbox', { name: 'Message thread' }).waitFor()
   assert.equal(await dPage.locator('.startup-project-list').count(), 0)
   await dPage.getByRole('group', { name: 'Quick project picks' }).waitFor()
-  await dPage.locator('[data-composer-tray]').waitFor()
+  await dPage.locator('[data-composer-above]').waitFor()
+  await dPage.locator('[data-composer-below]').waitFor()
   await dPage.getByRole('complementary', { name: 'Thread setup details' }).waitFor()
+  const dAboveBox = await dPage.locator('[data-composer-above]').boundingBox()
+  const dComposerBox = await dPage.locator('.studio-composer').boundingBox()
+  const dBelowBox = await dPage.locator('[data-composer-below]').boundingBox()
+  const dRadii = await dPage.locator('.studio-composer').evaluate((el) => {
+    const s = getComputedStyle(el)
+    return [
+      parseFloat(s.borderTopLeftRadius),
+      parseFloat(s.borderTopRightRadius),
+      parseFloat(s.borderBottomRightRadius),
+      parseFloat(s.borderBottomLeftRadius),
+    ]
+  })
+  assert.ok(
+    dRadii.every((r) => r >= 16),
+    'Desktop composer keeps all four rounded corners: ' + JSON.stringify(dRadii),
+  )
+  assert.ok(
+    dAboveBox.y + dAboveBox.height <= dComposerBox.y + 1,
+    'Desktop project rail sits above the rounded composer',
+  )
+  assert.ok(
+    dBelowBox.y >= dComposerBox.y + dComposerBox.height - 1,
+    'Desktop model and access rail sits beneath the rounded composer',
+  )
   if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-default-dark.png' })
 
-  const permBtn = dPage.getByRole('button', { name: 'Configure thread permissions', exact: true })
+  const permBtn = dPage
+    .locator('[data-composer-below]')
+    .getByRole('button', { name: 'Configure thread permissions', exact: true })
   await permBtn.click()
   await dPage.locator('[role=menuitemradio][data-value=full-access]').waitFor()
   if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-permissions-dark.png' })
   await dPage.locator('[role=menuitemradio][data-value=full-access]').click()
   assert.match(await permBtn.innerText(), /Full access/i)
 
-  const trayProjectBtn = dPage
-    .locator('[data-composer-tray]')
+  const aboveProjectBtn = dPage
+    .locator('[data-composer-above]')
     .getByRole('button', { name: 'Thread project', exact: true })
-  await trayProjectBtn.click()
+  await aboveProjectBtn.click()
   const dialog = dPage.getByRole('dialog', { name: 'Choose a project', exact: true })
   await dialog.waitFor()
   assert.equal(await dialog.getByRole('heading', { name: 'Dovo' }).count(), 0)
@@ -480,6 +507,17 @@ try {
   await drawerToggle.waitFor()
   assert.equal(await drawerToggle.getAttribute('aria-expanded'), 'false')
   await mPage.getByTestId('Composer AI tray').waitFor()
+  const mDrawerBox = await mPage.getByTestId('Start thread details drawer').boundingBox()
+  const mSurfaceBox = await mPage.getByTestId('Composer input surface').boundingBox()
+  const mTrayBox = await mPage.getByTestId('Composer AI tray').boundingBox()
+  assert.ok(
+    mDrawerBox.y + mDrawerBox.height <= mSurfaceBox.y + 1,
+    'Mobile project drawer sits above the rounded composer',
+  )
+  assert.ok(
+    mTrayBox.y >= mSurfaceBox.y + mSurfaceBox.height - 1,
+    'Mobile model and access rail sits beneath the rounded composer',
+  )
   if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-collapsed.png' })
 
   await drawerToggle.click()

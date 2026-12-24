@@ -275,7 +275,7 @@
 
   .task-composer {
     container: composer / inline-size;
-    padding: 0 var(--studio-chat-gutter) var(--space-6);
+    padding: 0 var(--studio-chat-gutter) var(--space-4);
   }
 
   .studio-conversation-content {
@@ -326,21 +326,24 @@
     box-shadow: var(--skin-shadow-composer), var(--studio-glow);
   }
 
-  /* Refurnish-inspired recessed bottom tray attached inside the composer shell */
-  .studio-composer-tray {
+  /* Whisper metadata rails outside the standalone rounded composer card */
+  .studio-composer-above,
+  .studio-composer-below {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: var(--space-1_5) var(--space-2);
-    min-height: 2.375rem;
-    padding: var(--space-1_5) var(--space-3);
-    border-top: 1px solid var(--border-hairline);
-    border-radius: 0 0 calc(var(--radius-composer) - 1px) calc(var(--radius-composer) - 1px);
-    background-color: color-mix(in oklch, var(--surface-l1-shell) 58%, transparent);
+    gap: var(--space-1) var(--space-2);
+    padding-inline: var(--space-2);
     color: var(--ink-secondary);
   }
-  .studio-composer-tray-group {
+  .studio-composer-above {
+    margin-bottom: var(--space-1_5);
+  }
+  .studio-composer-below {
+    margin-top: var(--space-1_5);
+  }
+  .studio-composer-bar-group {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;

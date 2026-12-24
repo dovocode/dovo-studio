@@ -95,10 +95,19 @@ export function StartThreadDetailsDrawer({
   return (
     <View
       testID="Start thread details drawer"
-      style={{
-        borderBottomWidth: highContrast ? 1 : 0.5,
-        borderBottomColor: colors.border,
-      }}
+      style={
+        expanded
+          ? {
+              borderRadius: 16,
+              borderWidth: highContrast ? 1 : 0.5,
+              borderColor: colors.border,
+              backgroundColor: colors.surface,
+              overflow: 'hidden',
+            }
+          : {
+              borderRadius: 14,
+            }
+      }
     >
       <Pressable
         testID="Start thread details toggle"
@@ -116,8 +125,8 @@ export function StartThreadDetailsDrawer({
           justifyContent: 'space-between',
           gap: 8,
           minHeight: 40,
-          paddingHorizontal: 12,
-          paddingVertical: 8,
+          paddingHorizontal: expanded ? 12 : 8,
+          paddingVertical: 6,
           opacity: pressed ? 0.65 : 1,
         })}
       >
