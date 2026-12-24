@@ -950,7 +950,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                       {
                         label: uiText('New thread'),
                         icon: 'add' as const,
-                        disabled: !overviews.some((entry) => entry.connected),
+                        disabled: !overviews.some((entry) => entry.connected || Boolean(entry.snapshot)),
                         onPress: () => router.push('/new', { withAnchor: true }),
                       },
                     ]
@@ -1401,7 +1401,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                 ) : (
                   <Action
                     label={uiText('New thread')}
-                    disabled={!overviews.some((entry) => entry.connected)}
+                    disabled={!overviews.some((entry) => entry.connected || Boolean(entry.snapshot))}
                     onPress={() => router.push('/new', { withAnchor: true })}
                   />
                 )
