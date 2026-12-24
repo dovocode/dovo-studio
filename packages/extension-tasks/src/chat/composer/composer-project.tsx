@@ -798,7 +798,7 @@ export function ComposerProject({
               disabled={locked}
               title={preferred.repository.path}
               onClick={() => void choose(preferred.source, preferred.repository)}
-              className="inline-flex h-7 max-w-40 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground/85 transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+              className="inline-flex h-7 max-w-40 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
             >
               <ProjectIcon repository={preferred.repository} className="size-3.5 shrink-0" />
               <span className="truncate">{group.name}</span>
@@ -812,7 +812,7 @@ export function ComposerProject({
             disabled={locked || !current?.online}
             title="Find the right projects for your thread"
             onClick={chooseScope}
-            className="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground/85 transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+            className="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
           >
             <ScanSearch className="size-3.5 shrink-0" aria-hidden="true" />
             <span>Auto Scope</span>
@@ -835,7 +835,7 @@ export function ComposerProject({
                 type="button"
                 disabled={locked}
                 aria-label="All projects"
-                className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs text-muted-foreground/75 transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+                className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
               >
                 <span>All · {allProjectGroups.length}</span>
                 <ChevronDown className="size-3 opacity-70" aria-hidden="true" />
