@@ -39,7 +39,8 @@ async function body(req: IncomingMessage, max = 16_384): Promise<unknown> {
     throw new ShareError(415, 'Use JSON requests')
   const chunks: Buffer[] = []
   let size = 0
-  for await (const chunk of req) {
+  // Destroying an oversized request also resets the socket before the client reads the 413.
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
     size += buffer.length
     if (size > max)
@@ -61,6 +62,9 @@ const json = (res: ServerResponse, status: number, value: unknown) => {
   res.writeHead(status, { 'Content-Type': 'application/json' })
   res.end(JSON.stringify(value))
 }
+/** Proxies that compress a response turn its strong ETag into a weak one. */
+const matchesTag = (header: string | undefined, tag: string) =>
+  (header ?? '').split(',').some((value) => value.trim().replace(/^W\//, '') === tag)
 export function createArtifactServer(options: {
   store: ArtifactStore
   origin: string
@@ -197,11 +201,6 @@ export function createArtifactServer(options: {
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', origin),
       path = url.pathname
-    if (path.startsWith('/v1/') || path.startsWith('/v2/')) {
-      res.setHeader('Access-Control-Allow-Origin', '*')
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-None-Match')
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
-    }
     if (req.method === 'OPTIONS') return json(res, 204, {})
     limit('ip:' + address(req), 1200)
     if (req.method === 'GET' && path === '/viewer.js') {
@@ -348,7 +347,7 @@ export function createArtifactServer(options: {
         if (req.method === 'GET') {
           const tag = `"${checked.version}"`
           res.setHeader('ETag', tag)
-          if (req.headers['if-none-match'] === tag) {
+          if (matchesTag(req.headers['if-none-match'], tag)) {
             res.writeHead(304)
             return res.end()
           }
@@ -559,6 +558,12 @@ export function createArtifactServer(options: {
       'Content-Security-Policy',
       "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src data: blob:; font-src data:; media-src data: blob:; frame-src about:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'; worker-src 'none'",
     )
+    // Set these before any refusal, so Studio can read why the service refused a request.
+    if (/^\/v[12]\//.test(req.url ?? '')) {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, If-None-Match')
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
+    }
     if (req.method === 'GET' && req.url?.split('?', 1)[0] === '/health') {
       return json(res, 200, { ok: true, service: 'dovo-artifacts' })
     }
@@ -582,10 +587,12 @@ export function createArtifactServer(options: {
               error instanceof ShareError
                 ? error.message
                 : error instanceof ValidationError
-                  ? 'Invalid artifact request'
+                  ? `Invalid artifact request. ${error.message.slice(0, 500)}`
                   : 'Artifact service could not complete this request',
           },
         )
+        // Discard the rest of a refused upload so the client can finish and read the response.
+        req.resume()
       })
       .finally(() => active--)
   })

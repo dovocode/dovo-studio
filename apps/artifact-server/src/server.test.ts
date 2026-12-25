@@ -1,7 +1,13 @@
 import { afterEach, expect, it } from 'vite-plus/test'
 import { EventEmitter, once } from 'node:events'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { createServer, type Server } from 'node:http'
+import {
+  Agent,
+  createServer,
+  request as httpRequest,
+  type IncomingMessage,
+  type Server,
+} from 'node:http'
 import {
   artifactPublicationResponseSchema,
   artifactViewSchema,
@@ -119,6 +125,7 @@ async function fixture(trustedProxies: string[] = []) {
     return decode(artifactPublicationResponseSchema, await response.json()).publication
   }
   return {
+    address,
     pauseSessions: (wait: () => Promise<void>) => {
       pause = wait
     },
@@ -631,6 +638,14 @@ it('keeps organisation content encrypted and follows membership on reads and pro
   const unchanged = await f.request(url, 'GET', undefined, invited, condition)
   expect(unchanged.status).toBe(304)
   expect(await unchanged.text()).toBe('')
+  // A compressing proxy weakens the tag. Another version must still return the new content.
+  for (const [tag, status] of [
+    [`W/${etag}`, 304],
+    ['W/"0"', 200],
+  ] as const)
+    expect((await f.request(url, 'GET', undefined, invited, { 'If-None-Match': tag })).status).toBe(
+      status,
+    )
   const encrypted = await read.text()
   expect(encrypted).not.toContain('Private conversation')
   expect(encrypted).not.toContain('Encrypted roadmap')
@@ -834,4 +849,68 @@ it('uses encrypted share metadata for HTTP list, 304, writer and suggestions and
   expect(listed.shares.find((item) => item.id === share.record.id)?.version).toBe(
     nextRecord.version,
   )
+})
+
+it('delivers the 413 for an oversized upload and keeps the connection usable', async () => {
+  const f = await fixture()
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 })
+  cleanup.push(() => agent.destroy())
+  const upload = () =>
+    httpRequest(f.address + '/auth/session', {
+      agent,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: f.origin },
+    })
+  const oversized = upload()
+  oversized.write('x'.repeat(20_000))
+  const [refused]: IncomingMessage[] = await once(oversized, 'response')
+  const connection = refused?.socket
+  // The client is still sending when the server refuses the upload.
+  oversized.write('x'.repeat(200_000))
+  oversized.end('x'.repeat(200_000))
+  expect(refused?.statusCode).toBe(413)
+  const chunks: Buffer[] = []
+  for await (const chunk of refused!) chunks.push(Buffer.from(chunk))
+  expect(JSON.parse(Buffer.concat(chunks).toString())).toEqual({ error: 'Request is too large' })
+
+  const next = upload()
+  next.end('{')
+  const [invalid]: IncomingMessage[] = await once(next, 'response')
+  invalid?.resume()
+  expect(invalid?.statusCode).toBe(400)
+  expect(invalid?.socket).toBe(connection)
+})
+
+it('lets Studio read the busy response while health checks keep passing', async () => {
+  const f = await fixture()
+  const agent = new Agent()
+  cleanup.push(() => agent.destroy())
+  for (let slot = 0; slot < 8; slot++) {
+    const upload = httpRequest(f.address + '/auth/session', {
+      agent,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: f.origin },
+    })
+    upload.on('error', () => {})
+    upload.write('{')
+  }
+  await expect.poll(async () => (await f.request('/ready')).status).toBe(503)
+  const busy = await f.request('/v1/me')
+  expect(busy.status).toBe(503)
+  expect(busy.headers.get('access-control-allow-origin')).toBe('*')
+  expect((await f.request('/health')).status).toBe(200)
+})
+
+it('names the invalid publication field without repeating the submitted value', async () => {
+  const f = await fixture()
+  const response = await f.request(
+    '/v1/publications',
+    'POST',
+    { ...f.input, format: 'private-value' },
+    f.grant(f.owner),
+  )
+  expect(response.status).toBe(400)
+  const { error } = (await response.json()) as { error: string }
+  expect(error).toMatch(/^Invalid artifact request\. format: /)
+  expect(error).not.toContain('private-value')
 })

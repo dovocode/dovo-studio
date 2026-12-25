@@ -12,6 +12,8 @@ const mime: Record<string, string> = {
   jpeg: 'image/jpeg',
   gif: 'image/gif',
   webp: 'image/webp',
+  bmp: 'image/bmp',
+  apng: 'image/apng',
   avif: 'image/avif',
   ico: 'image/x-icon',
   woff: 'font/woff',
@@ -21,10 +23,40 @@ const mime: Record<string, string> = {
   mp3: 'audio/mpeg',
   wav: 'audio/wav',
   ogg: 'audio/ogg',
+  opus: 'audio/ogg',
+  m4a: 'audio/mp4',
+  aac: 'audio/aac',
+  flac: 'audio/flac',
   mp4: 'video/mp4',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  ogv: 'video/ogg',
   webm: 'video/webm',
+  vtt: 'text/vtt',
 }
 const extension = (path: string) => path.split('.').at(-1)?.toLowerCase() ?? ''
+const sourceLoaders: Record<string, Loader> = {
+  js: 'js',
+  mjs: 'js',
+  ts: 'ts',
+  jsx: 'jsx',
+  tsx: 'tsx',
+  css: 'css',
+  json: 'json',
+}
+const scriptLoader = (path: string): Loader => {
+  const loader = sourceLoaders[extension(path)]
+  return loader === 'ts' || loader === 'tsx' || loader === 'jsx' ? loader : 'js'
+}
+const importCandidates = (path: string) => [
+  path,
+  ...['.js', '.ts', '.tsx', '.jsx', '.mjs', '.json'].map((suffix) => path + suffix),
+  ...['.js', '.ts', '.tsx', '.jsx'].map((suffix) => `${path}/index${suffix}`),
+  // TypeScript modules import each other by their emitted JavaScript name.
+  ...(/\.jsx?$/i.test(path)
+    ? [path.replace(/\.jsx?$/i, '.ts'), path.replace(/\.jsx?$/i, '.tsx')]
+    : []),
+]
 export function artifactFileBytes(file: ArtifactBundleFile) {
   if (file.encoding !== 'base64') return Buffer.from(file.content, 'utf8')
   const bytes = Buffer.from(file.content, 'base64')
@@ -62,17 +94,17 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
     } catch {
       throw new HttpError(400, `Invalid artifact resource: ${reference}`)
     }
-    const candidates = imports
-      ? [
-          path,
-          ...['.js', '.ts', '.tsx', '.jsx', '.json', '/index.js', '/index.ts'].map(
-            (ext) => path + ext,
-          ),
-        ]
-      : [path]
+    const candidates = imports ? importCandidates(path) : [path]
     const file = candidates.map((path) => entries.get(path)).find((file) => file !== undefined)
-    if (!file) throw new HttpError(400, `Missing artifact file: ${path}`)
-    return file
+    if (file) return file
+    const names = new Set(candidates.map((candidate) => candidate.toLowerCase()))
+    const similar = files.find((file) => names.has(file.path.toLowerCase()))
+    throw new HttpError(
+      400,
+      similar
+        ? `Missing artifact file: ${path}. File names are case-sensitive; the folder has ${similar.path}`
+        : `Missing artifact file: ${path}`,
+    )
   }
   const asset = (reference: string, from: string) => {
     const file = resolve(reference, from)
@@ -122,17 +154,9 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
               builder.onLoad({ filter: /.*/, namespace: 'artifact' }, (args) => {
                 const file = entries.get(args.path)
                 if (!file) return { errors: [{ text: `Missing artifact file: ${args.path}` }] }
-                const ext = extension(file.path)
-                const loaders: Record<string, Loader> = {
-                  js: 'js',
-                  mjs: 'js',
-                  ts: 'ts',
-                  jsx: 'jsx',
-                  tsx: 'tsx',
-                  css: 'css',
-                  json: 'json',
-                }
-                const loader = args.pluginData?.asset ? 'dataurl' : (loaders[ext] ?? 'dataurl')
+                const loader = args.pluginData?.asset
+                  ? 'dataurl'
+                  : (sourceLoaders[extension(file.path)] ?? 'dataurl')
                 return { contents: artifactFileBytes(file), loader }
               })
             },
@@ -192,7 +216,7 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
       const code = await bundle(
         file ? artifactFileBytes(file).toString('utf8') : text(element),
         file?.path ?? entrypoint,
-        'js',
+        file ? scriptLoader(file.path) : 'js',
       )
       element.attrs = element.attrs.filter(
         (attr) => !['src', 'integrity', 'crossorigin', 'async', 'defer'].includes(attr.name),

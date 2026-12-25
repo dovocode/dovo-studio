@@ -101,3 +101,67 @@ it('preserves classic script globals used by HTML event handlers', async () => {
   )
   expect(content).toContain('function increment()')
 })
+
+it('builds TypeScript script entries and resolves their emitted JavaScript import names', async () => {
+  const content = await compileArtifactBundle(
+    [
+      {
+        path: 'index.html',
+        content:
+          '<div id="total"></div><script type="module" src="/src/main.ts"></script><script src="src/label.tsx"></script>',
+      },
+      {
+        path: 'src/main.ts',
+        content:
+          'import { add } from "./math.js"; import { unit } from "./units"; const total: number = add(2, 3); document.title = `${total} ${unit}`;',
+      },
+      { path: 'src/math.ts', content: 'export const add = (a: number, b: number) => a + b' },
+      { path: 'src/units/index.tsx', content: 'export const unit: string = "items"' },
+      { path: 'src/label.tsx', content: 'const label = "ready" as string; document.title = label' },
+    ],
+    'index.html',
+  )
+  expect(content).toContain('a + b')
+  expect(content).toContain('"items"')
+  expect(content).not.toContain(': number')
+  expect(content).not.toContain('as string')
+})
+
+it('still rejects invalid TypeScript and TypeScript syntax in a JavaScript file', async () => {
+  for (const [path, content] of [
+    ['main.ts', 'const broken: = 1'],
+    ['main.js', 'const typed: number = 1'],
+  ])
+    await expect(
+      compileArtifactBundle(
+        [
+          { path: 'index.html', content: `<script type="module" src="${path}"></script>` },
+          { path, content },
+        ],
+        'index.html',
+      ),
+    ).rejects.toThrow(`Could not build artifact file ${path}`)
+})
+
+it('names the file when a reference differs only in letter case', async () => {
+  const files = [
+    { path: 'index.html', content: '<img src="images/Logo.PNG">' },
+    { path: 'images/logo.png', content: 'AAAA', encoding: 'base64' as const },
+  ]
+  await expect(compileArtifactBundle(files, 'index.html')).rejects.toThrow(
+    'Missing artifact file: images/Logo.PNG. File names are case-sensitive; the folder has images/logo.png',
+  )
+})
+
+it('embeds media with a playable type', async () => {
+  const content = await compileArtifactBundle(
+    [
+      { path: 'index.html', content: '<audio src="a.m4a"></audio><video src="b.mov"></video>' },
+      { path: 'a.m4a', content: 'AAAA', encoding: 'base64' },
+      { path: 'b.mov', content: 'AAAA', encoding: 'base64' },
+    ],
+    'index.html',
+  )
+  expect(content).toContain('data:audio/mp4;base64,AAAA')
+  expect(content).toContain('data:video/quicktime;base64,AAAA')
+})
