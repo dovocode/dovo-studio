@@ -22,10 +22,18 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
+      # actions/setup-java@v6 looks up aarch64 in toolcache, missing macos-26's preinstalled arm64 JDK and calling api.adoptium.net.
+      - name: Configure preinstalled Java 17
+        run: |
+          java_home="${JAVA_HOME_17_arm64:-${JAVA_HOME_17_X64:-}}"
+          if [ -z "$java_home" ]; then
+            java_home="$(/usr/libexec/java_home -v 17 2>/dev/null || /usr/libexec/java_home -v 17+)"
+          fi
+          java_home="${java_home%/}"
+          test -x "$java_home/bin/java"
+          echo "JAVA_HOME=$java_home" >> "$GITHUB_ENV"
+          echo "$java_home/bin" >> "$GITHUB_PATH"
+          "$java_home/bin/java" -version
       - name: Install Maestro CLI
         run: |
           curl --fail --location --retry 2 https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.11.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
