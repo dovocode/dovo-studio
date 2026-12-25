@@ -114,6 +114,71 @@ it('registers a watch when a concurrent pipeline refresh verifies the same accou
   expect((await f.status()).watches).toMatchObject([{ runId: '7', status: 'watching' }])
 })
 
+/** Reads runs through the real forge service, with GitHub replaced below the account checks. */
+async function githubSetup(onRun: (id: string) => void = () => {}) {
+  const f = await setup()
+  f.read.mockRestore()
+  const { git } = f.s
+  const repository = 'team/project'
+  const url = `https://github.com/${repository}`
+  await git.command(f.f.directory, ['remote', 'add', 'origin', url])
+  vi.spyOn(git, 'github').mockResolvedValue(JSON.stringify({ nameWithOwner: repository, url }))
+  const credential = vi.spyOn(git, 'githubCredential').mockImplementation(async () => ({
+    host: 'github.com',
+    token: 'fixture-credential',
+  }))
+  const requests: string[] = []
+  vi.spyOn(git, 'githubAccount').mockImplementation(async (args) => {
+    const path = args[3] ?? ''
+    requests.push(path)
+    if (path === 'user') return JSON.stringify({ id: 42, login: 'viewer' })
+    if (path.includes('/jobs?')) return JSON.stringify({ jobs: [] })
+    const id = path.match(/\/actions\/runs\/(\d+)$/)?.[1]
+    if (!id) throw new Error(`Unexpected GitHub request: ${path}`)
+    onRun(id)
+    return JSON.stringify({
+      id: Number(id),
+      html_url: `${url}/actions/runs/${id}`,
+      status: 'in_progress',
+      head_sha: 'a'.repeat(40),
+    })
+  })
+  return { ...f, credential, requests }
+}
+
+it('looks up the project account once for all runs in one registration', async () => {
+  const f = await githubSetup()
+  const command = vi.spyOn(f.s.git, 'command')
+  await expect(f.watch(['7', '8', '9'])).resolves.toMatchObject({
+    watches: [{ runId: '7' }, { runId: '8' }, { runId: '9' }],
+  })
+  expect(f.credential).toHaveBeenCalledTimes(1)
+  expect(command.mock.calls.filter(([, args]) => args[0] === 'remote')).toEqual([
+    [f.f.directory, ['remote']],
+    [f.f.directory, ['remote', 'get-url', 'origin']],
+  ])
+  expect(f.requests.filter((path) => path === 'user')).toHaveLength(1)
+  expect(f.requests.filter((path) => path.includes('/jobs?'))).toHaveLength(3)
+
+  // A later registration checks the account again instead of reusing the finished lookup.
+  await f.watch(['10'])
+  expect(f.credential).toHaveBeenCalledTimes(2)
+})
+
+it('rejects a shared lookup when the project account changes during registration', async () => {
+  const f = await githubSetup(() =>
+    f.s.store.update((workspace) => ({
+      ...workspace,
+      repositories: workspace.repositories.map((repository) => ({
+        ...repository,
+        forge: { connectionId: 'other', repository: 'team/other' },
+      })),
+    })),
+  )
+  await expect(f.watch(['7', '8', '9'])).rejects.toMatchObject({ status: 409 })
+  expect((await f.status()).watches).toEqual([])
+})
+
 it('shows only active pipelines in project info without erasing watch history', async () => {
   const f = await setup()
   f.read.mockImplementation(async (_repo, _operation, input) => {
@@ -261,6 +326,7 @@ it('adds explicit runs, preserves existing watches and delivers each completion 
     'pipelines/detail',
     { id: '7', refresh: true, section: 'jobs' },
     false,
+    expect.objectContaining({ repositoryId: 'repo' }),
   )
   await f.s.pipelineWatch.tick()
   expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
@@ -595,6 +661,7 @@ it('isolates colliding run IDs across repositories and scopes stop/status withou
     'pipelines/detail',
     { id: '7', refresh: true, section: 'jobs' },
     true,
+    undefined,
   )
   expect(f.s.store.task(f.taskId).queue).toHaveLength(0)
   expect(watchQueue(f.s.store, f.taskId)).toHaveLength(1)
@@ -927,6 +994,7 @@ it('reads all job pages for registration and detects early failures beyond the f
       section: 'jobs',
     },
     false,
+    expect.objectContaining({ repositoryId: 'repo' }),
   )
   failed = true
   await f.s.pipelineWatch.tick()
@@ -1012,6 +1080,7 @@ it('polls with background quota and retains last success when a later poll fails
     'pipelines/detail',
     { id: '7', refresh: true, section: 'jobs' },
     true,
+    undefined,
   )
   const success = (await f.status()).watches[0]!
   f.read.mockRejectedValue(new Error('Background quota reserved for interactive work'))

@@ -61,6 +61,8 @@ const jiraPrefixSchema = mutableStruct({
   stale: Schema.optional(Schema.Boolean),
   refreshError: Schema.optional(Schema.String),
 })
+type ForgeWorkTarget = { cwd: string; provider?: ForgeWorkProvider; scope?: SourceContext }
+export type ForgeWorkLookup = { repositoryId: string; target: () => Promise<ForgeWorkTarget> }
 export class ForgeWork {
   retrieval?: RetrievalHook
   private workflowYaml = new Map<string, string>()
@@ -110,11 +112,17 @@ export class ForgeWork {
   ) {
     this.cache = new ForgeWorkCache(db)
   }
+  /** Several fresh reads of one project can share a lookup, so its Git remote and account are
+   * verified once. Every provider request still validates the project binding and account. */
+  freshLookup(repositoryId: string): ForgeWorkLookup {
+    let target: Promise<ForgeWorkTarget> | undefined
+    return { repositoryId, target: () => (target ??= this.target(repositoryId, true)) }
+  }
   private async target(
     repositoryId: string,
     refresh = false,
     background = false,
-  ): Promise<{ cwd: string; provider?: ForgeWorkProvider; scope?: SourceContext }> {
+  ): Promise<ForgeWorkTarget> {
     const repo = this.store.get().repositories.find((v) => v.id === repositoryId)
     if (!repo) throw new HttpError(404, 'Project not found')
     if (repo.kind) throw new HttpError(400, 'This project does not use Git')
@@ -399,10 +407,18 @@ export class ForgeWork {
     scope.validate()
     return conclusion
   }
-  request(repositoryId: string, operation: string, input: unknown, background?: boolean) {
+  request(
+    repositoryId: string,
+    operation: string,
+    input: unknown,
+    background?: boolean,
+    lookup?: ForgeWorkLookup,
+  ) {
     const query = decode(forgeWorkQuerySchema, input)
+    if (lookup && lookup.repositoryId !== repositoryId)
+      throw new Error('A project lookup can only read its own project')
     return retrievalFresh(query.refresh === true || !!query.revision, () =>
-      this.requestLocal(repositoryId, operation, input, background),
+      this.requestLocal(repositoryId, operation, input, background, lookup),
     )
   }
   /** URL watches are restricted to reading one explicit pipeline. */
@@ -433,15 +449,17 @@ export class ForgeWork {
     operation: string,
     input: unknown,
     background?: boolean,
+    lookup?: ForgeWorkLookup,
   ) {
     const query = decode(forgeWorkQuerySchema, input)
     if (query.jiraFilters !== undefined)
       throw new HttpError(400, 'Jira filters require a Jira issue source')
-    const { cwd, provider, scope } = await this.target(
-      repositoryId,
-      query.refresh === true && background !== true,
-      background ?? (operation.startsWith('pipelines/') && !query.refresh),
-    )
+    const { cwd, provider, scope } = await (lookup?.target() ??
+      this.target(
+        repositoryId,
+        query.refresh === true && background !== true,
+        background ?? (operation.startsWith('pipelines/') && !query.refresh),
+      ))
     if (!provider || !scope) {
       if (operation === 'options')
         return decode(forgeWorkOptionsSchema, {

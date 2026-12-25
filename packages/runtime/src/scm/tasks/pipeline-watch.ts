@@ -20,6 +20,7 @@ import {
 } from '@dovo/protocol'
 import { z } from 'zod'
 import type { Services } from '../../services.js'
+import type { ForgeWorkLookup } from '../work/forge-work.js'
 import { errorMessage, HttpError } from '../../errors.js'
 import {
   WatchLifecycleCache,
@@ -278,6 +279,7 @@ export class PipelineWatch {
     refresh = false,
     background = false,
     source?: WatchSource,
+    lookup?: ForgeWorkLookup,
   ) {
     // URL sources are verified and pinned to an account before any pipeline read.
     const jobs = new Map<string, ForgePipelineDetail['jobs'][number]>()
@@ -293,7 +295,13 @@ export class PipelineWatch {
           () =>
             source
               ? this.s.forgeWork.pipelineFromUrl(source, input, background)
-              : this.s.forgeWork.request(repositoryId, 'pipelines/detail', input, background),
+              : this.s.forgeWork.request(
+                  repositoryId,
+                  'pipelines/detail',
+                  input,
+                  background,
+                  lookup,
+                ),
           background,
         ),
       )
@@ -437,8 +445,9 @@ export class PipelineWatch {
           url: input.url,
         })
       }
+      const lookup = source ? undefined : this.s.forgeWork.freshLookup(repositoryId)
       const details = await Promise.all(
-        runIds.map((runId) => this.detail(repositoryId, runId, true, false, source)),
+        runIds.map((runId) => this.detail(repositoryId, runId, true, false, source, lookup)),
       )
       if (!this.registrations.has(registration))
         throw new HttpError(409, 'This pipeline watch registration was replaced or stopped')
