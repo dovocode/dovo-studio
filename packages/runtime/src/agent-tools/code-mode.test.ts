@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import { writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -164,6 +164,32 @@ return {names:catalog.map(tool=>tool.name), before, edit, matches, files, shell}
   })
   expect(await readFile(join(f.directory, 'hello.txt'), 'utf8')).toBe('updated\n')
   expect(s.terminals.list().filter((terminal) => terminal.taskId === task.id)).toHaveLength(1)
+})
+
+it('filters searches by glob and reports results beyond the limit', async () => {
+  const { code, f } = await setup()
+  await mkdir(join(f.directory, 'src/ui'), { recursive: true })
+  await writeFile(join(f.directory, 'src/ui/a.ts'), 'needle\n')
+  await writeFile(join(f.directory, 'src/ui/b.ts'), 'needle\n')
+  await writeFile(join(f.directory, 'src/ui/c.tsx'), 'needle\n')
+  const result = execution(
+    await code(`
+const all = await tools.grep({query:'needle', glob:'src/**/*.ts'});
+const first = await tools.grep({query:'needle', glob:'src/**/*.ts', maxMatches:1});
+const paths = await tools.grep({query:'src', kind:'paths', glob:'*.tsx'});
+return {
+  all: all.matches.map(match => match.path).sort(), allTruncated: all.truncated,
+  first: first.matches.length, firstTruncated: first.truncated,
+  paths: paths.files,
+};`),
+  )
+  expect(result.result).toEqual({
+    all: ['src/ui/a.ts', 'src/ui/b.ts'],
+    allTruncated: false,
+    first: 1,
+    firstTruncated: true,
+    paths: ['src/ui/c.tsx'],
+  })
 })
 
 it('rejects absent, ambiguous and concurrent exact-text edits without losing unrelated content', async () => {

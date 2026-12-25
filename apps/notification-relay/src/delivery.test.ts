@@ -1,7 +1,17 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { decode, relayNotificationSchema } from '@dovo/protocol'
 import { Apns } from '@dovo/push'
-import { appleNotificationPayload, androidNotificationPayload, createDelivery } from './delivery'
+import {
+  appleNotificationPayload,
+  androidNotificationPayload,
+  createDelivery,
+  ProviderRejectionError,
+} from './delivery'
+
+const firebaseSend = vi.hoisted(() => vi.fn<() => Promise<string>>())
+vi.mock('firebase-admin/app', () => ({ applicationDefault: () => ({}), initializeApp: () => ({}) }))
+vi.mock('firebase-admin/messaging', () => ({ getMessaging: () => ({ send: firebaseSend }) }))
+
 afterEach(() => vi.restoreAllMocks())
 it('delivers native question categories on Apple and data-only question actions on Android', () => {
   const message = decode(relayNotificationSchema, {
@@ -195,4 +205,36 @@ it('sends background activity updates and ends through the Live Activity topic w
   expect(await delivery.send(value)).toEqual({ delivered: false, invalidToken: true })
   send.mockResolvedValueOnce({ status: 403, reason: 'InvalidProviderToken' })
   await expect(delivery.send(value)).rejects.toThrow('Apple rejected')
+})
+
+it('separates provider refusals from replies that were lost', async () => {
+  const value = decode(relayNotificationSchema, {
+    platform: 'ios',
+    environment: 'sandbox',
+    token: 'a'.repeat(64),
+    id: 'b'.repeat(64),
+    title: 'Finished',
+    body: 'Done',
+    data: { runtimeId: 'computer', taskId: 'thread', kind: 'done' },
+  })
+  const delivery = createDelivery({
+    DOVO_APNS_TEAM_ID: 'team',
+    DOVO_APNS_KEY_PATH: '/private/key.p8',
+    DOVO_APNS_KEY_ID: 'key',
+    DOVO_FCM_PROJECT_ID: 'project',
+  })
+  const apple = vi.spyOn(Apns.prototype, 'sendAlert')
+  apple.mockResolvedValueOnce({ status: 503, reason: 'ServiceUnavailable' })
+  await expect(delivery.send(value)).rejects.toBeInstanceOf(ProviderRejectionError)
+  apple.mockRejectedValueOnce(new Error('APNs connection timed out'))
+  await expect(delivery.send(value)).rejects.not.toBeInstanceOf(ProviderRejectionError)
+
+  const android = { ...value, platform: 'android' as const }
+  const failure = (code: string) => Object.assign(new Error('Firebase failure'), { code })
+  firebaseSend.mockRejectedValueOnce(failure('messaging/message-rate-exceeded'))
+  await expect(delivery.send(android)).rejects.toBeInstanceOf(ProviderRejectionError)
+  for (const code of ['app/network-timeout', 'messaging/internal-error']) {
+    firebaseSend.mockRejectedValueOnce(failure(code))
+    await expect(delivery.send(android)).rejects.not.toBeInstanceOf(ProviderRejectionError)
+  }
 })

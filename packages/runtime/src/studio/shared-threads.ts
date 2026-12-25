@@ -31,6 +31,9 @@ const configSchema = mutableStruct({
   feed: Schema.optional(feedSchema),
 })
 
+const TICK_MS = 5000
+const MAX_RETRY_MS = 60_000
+
 /** Outbound, publication-scoped writers survive closing Studio. No reader can reach a runtime. */
 export class SharedThreads {
   private timer?: ReturnType<typeof setInterval>
@@ -45,6 +48,9 @@ export class SharedThreads {
     string,
     { config: string; fingerprint: string; title: string; history: TaskSummary['history'] }
   >()
+  /** Writers whose artifact service recently failed. Checking an outage on every tick would reload,
+   * rehash and resend whole threads. */
+  private outages = new Map<string, { failures: number; retryAt: number }>()
   constructor(
     private db: Database.Database,
     private store: WorkspaceStore,
@@ -125,6 +131,7 @@ export class SharedThreads {
     this.requireCapacity(config.id)
     this.running.get(config.id)?.abort()
     this.hashed.delete(config.id)
+    this.outages.delete(config.id)
     this.db
       .prepare(
         'INSERT INTO shared_thread_writers VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET task=excluded.task,device=excluded.device,config=excluded.config,fingerprint=excluded.fingerprint,error=excluded.error',
@@ -174,6 +181,7 @@ export class SharedThreads {
       this.bumpEpoch(id)
       this.running.get(id)?.abort()
       this.hashed.delete(id)
+      this.outages.delete(id)
       this.db
         .prepare('UPDATE shared_thread_writers SET config=NULL,error=? WHERE id=?')
         .run('Updates paused', id)
@@ -208,8 +216,14 @@ export class SharedThreads {
       )
     return (await response.json()) as unknown
   }
+  private delayRetry(id: string) {
+    const failures = (this.outages.get(id)?.failures ?? 0) + 1
+    // The first retry waits only for the next tick. Later delays are 5, 15, 35, then 60 seconds.
+    const delay = Math.min(TICK_MS * (2 ** (failures - 1) - 1), MAX_RETRY_MS)
+    this.outages.set(id, { failures, retryAt: Date.now() + delay })
+  }
   start() {
-    this.timer ??= setInterval(() => void this.tick(), 5000)
+    this.timer ??= setInterval(() => void this.tick(), TICK_MS)
     this.timer.unref()
   }
   async tick() {
@@ -235,6 +249,7 @@ export class SharedThreads {
       this.running.set(row.id, controller)
       try {
         const task = this.authorize(row.task, row.device)
+        if (Date.now() < (this.outages.get(row.id)?.retryAt ?? 0)) return
         const seen = this.hashed.get(row.id)
         if (
           seen?.config === row.config &&
@@ -252,10 +267,18 @@ export class SharedThreads {
         )
           return
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)])
+        const contactHost = async (method: string, data?: unknown) => {
+          try {
+            return await this.host(config, method, signal, data)
+          } catch (error) {
+            if (!controller.signal.aborted) this.delayRetry(row.id)
+            throw error
+          }
+        }
         const head = config.feed
           ? decode(
               mutableStruct({ version: Schema.Number, generation: Schema.String }),
-              await this.host(config, 'GET', signal),
+              await contactHost('GET'),
             )
           : undefined
         if (head && head.generation !== config.generation)
@@ -295,18 +318,19 @@ export class SharedThreads {
           head ??
           decode(
             mutableStruct({ version: Schema.Number, generation: Schema.String }),
-            await this.host(config, 'GET', signal),
+            await contactHost('GET'),
           )
         this.authorize(row.task, row.device)
         if (current.generation !== config.generation)
           throw new HttpError(401, 'Sharing keys changed; resume sharing in Studio')
-        await this.host(config, 'PUT', signal, {
+        await contactHost('PUT', {
           expectedVersion: current.version,
           packet: encryptSharedContent(config.id, config.generation, content, config),
         })
         this.db
           .prepare('UPDATE shared_thread_writers SET fingerprint=?,error=? WHERE id=? AND config=?')
           .run(fingerprint, '', row.id, row.config)
+        this.outages.delete(row.id)
         if (!config.feed && this.running.get(row.id) === controller && !controller.signal.aborted)
           this.hashed.set(row.id, { ...hashed, fingerprint })
       } catch (error) {
@@ -351,6 +375,7 @@ export class SharedThreads {
         this.bumpEpoch(writer)
         this.running.get(writer)?.abort()
         this.hashed.delete(writer)
+        this.outages.delete(writer)
       }
       this.db.prepare('DELETE FROM shared_thread_writers WHERE task=?').run(id)
     }

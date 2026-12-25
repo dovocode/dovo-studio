@@ -7,6 +7,7 @@ import { runClientEffect } from '@dovo/client-runtime'
 import { constants } from 'node:fs'
 import { effectivePermissionPolicy, samePermissionPolicy } from '@dovo/protocol'
 import { activeTurnAgent } from './code-access.js'
+import { pathGlob } from './path-glob.js'
 import type { Services } from '../services.js'
 import type { RunPolicy } from '../auth/run-credentials.js'
 import { repositoryPath, safeFile } from '../scm/repositories/paths.js'
@@ -111,7 +112,8 @@ const descriptions = {
     'Atomically apply up to 40 exact {oldText, newText} replacements to one contained text file.',
   list_files:
     'List one directory in the run checkout or a linked checkout. Returns a bounded page and cursor.',
-  search: 'Search file content or paths in the run checkout or an inherited linked checkout.',
+  search:
+    'Search file content or paths in the run checkout or an inherited linked checkout. glob filters paths, for example src/**/*.ts, *.md or !dist/**. truncated means more results exist.',
 }
 const fileToolName = z.enum([
   'read_file',
@@ -186,28 +188,22 @@ export async function codeFileCall(
       ? s.projectFiles.pathSearch(root, args.query, plain)
       : s.projectFiles.contentSearch(root, args.query, plain, signal))
     check()
-    if (args.glob || args.maxMatches) {
-      const globSuffix = args.glob?.replace(/^\*\*\/|\*/g, '').toLowerCase()
-      if ('matches' in result && Array.isArray(result.matches)) {
-        const filtered = globSuffix
-          ? result.matches.filter((m) => m.path.toLowerCase().includes(globSuffix))
-          : result.matches
-        return {
-          ...result,
-          matches: args.maxMatches ? filtered.slice(0, args.maxMatches) : filtered,
-        }
-      }
-      if ('files' in result && Array.isArray(result.files)) {
-        const filtered = globSuffix
-          ? result.files.filter((f) => f.toLowerCase().includes(globSuffix))
-          : result.files
-        return {
-          ...result,
-          files: args.maxMatches ? filtered.slice(0, args.maxMatches) : filtered,
-        }
+    const selected = args.glob ? pathGlob(args.glob) : () => true
+    const limit = args.maxMatches ?? Infinity
+    if ('matches' in result) {
+      const matches = result.matches.filter((match) => selected(match.path))
+      return {
+        ...result,
+        matches: matches.slice(0, limit),
+        truncated: result.truncated || matches.length > limit,
       }
     }
-    return result
+    const files = result.files.filter(selected)
+    return {
+      ...result,
+      files: files.slice(0, limit),
+      truncated: result.truncated || files.length > limit,
+    }
   }
   if (key === 'read_files') {
     const batchArgs = schemas.read_files.parse(input)

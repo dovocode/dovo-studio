@@ -13,7 +13,10 @@ import { startRuntime } from '../index.js'
 import { SharedThreads } from './shared-threads.js'
 import { ManagedPolicy } from '../policy/managed-policy.js'
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.useRealTimers()
+})
 
 const key = () => randomBytes(32).toString('hex')
 const putSchema = mutableStruct({ packet: sharePacketSchema })
@@ -301,6 +304,72 @@ it('does not resurrect a stopped writer or overwrite a newer generation when an 
     releaseFirst()
     await expect(slowOld).rejects.toThrow('Sharing state changed')
     expect(s.packets.at(-1)?.generation).toBe(gen2)
+  } finally {
+    await threads.dispose()
+    await s.runtime.close()
+  }
+})
+
+it('retries an unavailable service less often, then publishes the latest thread when it returns', async () => {
+  const s = await setup()
+  const threads = s.writer()
+  try {
+    await threads.enable(s.config, 'owner')
+    await s.settled(1)
+    const online = globalThis.fetch
+    const offline = vi.fn<typeof fetch>(async () => new Response(null, { status: 503 }))
+    vi.stubGlobal('fetch', offline)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const load = vi.spyOn(s.store, 'task')
+    s.store.updateTask('task', (task) => ({ ...task, title: 'During outage' }))
+    const tickFor = async (seconds: number) => {
+      for (let elapsed = 0; elapsed < seconds; elapsed += 5) {
+        await threads.tick()
+        vi.setSystemTime(Date.now() + 5000)
+      }
+    }
+    // Attempts at 0, 5, 10, 25, 60 and 120 seconds.
+    await tickFor(125)
+    expect(offline).toHaveBeenCalledTimes(6)
+    expect(load).toHaveBeenCalledTimes(6)
+    expect(threads.status('task', s.config.id)).toEqual({
+      enabled: true,
+      error: 'Thread sync is unavailable; it will resume when the service returns',
+    })
+
+    s.store.updateTask('task', (task) => ({ ...task, title: 'After outage' }))
+    vi.stubGlobal('fetch', online)
+    await tickFor(65)
+    expect(s.packets).toHaveLength(2)
+    expect(s.published()).toMatchObject({ title: 'After outage' })
+    expect(threads.status('task', s.config.id)).toEqual({ enabled: true, error: '' })
+
+    // Recovery clears the delay, so the next edit publishes on the next tick.
+    s.store.updateTask('task', (task) => ({ ...task, title: 'Next edit' }))
+    await threads.tick()
+    expect(s.published()).toMatchObject({ title: 'Next edit' })
+  } finally {
+    await threads.dispose()
+    await s.runtime.close()
+  }
+})
+
+it('resumes at once when a person enables updates again after an outage', async () => {
+  const s = await setup()
+  const threads = s.writer()
+  try {
+    await threads.enable(s.config, 'owner')
+    await s.settled(1)
+    const online = globalThis.fetch
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockRejectedValue(new TypeError('fetch failed')))
+    s.store.updateTask('task', (task) => ({ ...task, title: 'During outage' }))
+    for (let attempt = 0; attempt < 3; attempt++) await threads.tick()
+    vi.stubGlobal('fetch', online)
+    await threads.tick()
+    expect(s.packets).toHaveLength(1)
+    await threads.enable(s.config, 'owner')
+    await s.settled(2)
+    expect(s.published()).toMatchObject({ title: 'During outage' })
   } finally {
     await threads.dispose()
     await s.runtime.close()

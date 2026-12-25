@@ -57,7 +57,10 @@ export class CodeResults {
     { taskId: string; json: string; bytes: number; expires: number }
   >()
   private bytes = 0
-  private prune(now: number) {
+  get retainedBytes() {
+    return this.bytes
+  }
+  prune(now = Date.now()) {
     for (const [id, entry] of this.entries) {
       if (entry.expires <= now) {
         this.entries.delete(id)

@@ -2,6 +2,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { Agent, request as httpRequest, type IncomingMessage } from 'node:http'
+import { once } from 'node:events'
+import { ProviderRejectionError } from './delivery'
 import { createRelay } from './server'
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -39,7 +42,7 @@ async function setup(receiptPath?: string) {
       headers: { Authorization: `Bearer ${credential}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
-  return { url, value, send, post }
+  return { token, url, value, send, post }
 }
 it('requires relay authentication and validates payloads before delivery', async () => {
   const f = await setup()
@@ -118,4 +121,50 @@ it('remembers confirmed and ambiguous deliveries when a new relay opens the same
   })
   expect((await second.post(other)).status).toBe(409)
   expect(second.send).not.toHaveBeenCalled()
+})
+
+it('retries a notification the provider refused, but not one with a lost reply', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'dovo-relay-'))
+  cleanups.unshift(() => rm(directory, { recursive: true, force: true }))
+  const f = await setup(join(directory, 'receipts.sqlite'))
+  f.send.mockRejectedValueOnce(new ProviderRejectionError('Apple rejected the notification'))
+  expect((await f.post(f.value)).status).toBe(502)
+  const retried = await f.post(f.value)
+  expect(retried.status).toBe(200)
+  expect(await retried.json()).toEqual({ delivered: true, invalidToken: false })
+  expect((await f.post(f.value)).status).toBe(200)
+  expect(f.send).toHaveBeenCalledTimes(2)
+
+  const ambiguous = { ...f.value, body: 'Another question' }
+  f.send.mockRejectedValueOnce(new Error('Lost provider reply'))
+  expect((await f.post(ambiguous)).status).toBe(502)
+  expect((await f.post(ambiguous)).status).toBe(409)
+  expect(f.send).toHaveBeenCalledTimes(3)
+})
+
+it('delivers the 413 for an oversized notification and keeps the connection usable', async () => {
+  const f = await setup()
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 })
+  cleanups.unshift(async () => agent.destroy())
+  const upload = () =>
+    httpRequest(`${f.url}/v1/notifications`, {
+      agent,
+      method: 'POST',
+      headers: { Authorization: `Bearer ${f.token}` },
+    })
+  const oversized = upload()
+  oversized.write('x'.repeat(20_000))
+  const [refused]: IncomingMessage[] = await once(oversized, 'response')
+  const connection = refused?.socket
+  // The client is still sending when the relay refuses the notification.
+  oversized.write('x'.repeat(200_000))
+  oversized.end('x'.repeat(200_000))
+  refused?.resume()
+  expect(refused?.statusCode).toBe(413)
+  const next = upload()
+  next.end('{')
+  const [invalid]: IncomingMessage[] = await once(next, 'response')
+  invalid?.resume()
+  expect(invalid?.statusCode).toBe(400)
+  expect(invalid?.socket).toBe(connection)
 })

@@ -6,34 +6,10 @@ import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { isMcpTransportSecret, isRunToken } from '../auth/run-credentials.js'
 import { body } from '../http/support/body.js'
-import { CodeResults } from './code-results.js'
+import { McpSessionStates } from './mcp-session-states.js'
 import { createTaskToolsMcpServer } from './mcp-server.js'
 
-const sessionStates = new Map<
-  string,
-  { terminals: Set<string>; codeResults: CodeResults; touchedAt: number }
->()
-
-function sessionStateFor(scopeKey: string) {
-  const now = Date.now()
-  let state = sessionStates.get(scopeKey)
-  if (!state) {
-    if (sessionStates.size >= 128) {
-      for (const [key, entry] of sessionStates) {
-        if (now - entry.touchedAt > 60 * 60 * 1000) sessionStates.delete(key)
-      }
-      if (sessionStates.size >= 128) {
-        const oldest = sessionStates.keys().next().value
-        if (oldest) sessionStates.delete(oldest)
-      }
-    }
-    state = { terminals: new Set<string>(), codeResults: new CodeResults(), touchedAt: now }
-    sessionStates.set(scopeKey, state)
-  } else {
-    state.touchedAt = now
-  }
-  return state
-}
+const sessionStates = new McpSessionStates()
 
 function isLoopbackAddress(address: string | undefined): boolean {
   if (!address) return false
@@ -97,7 +73,7 @@ export async function handleAgentToolsMcpRequest(
   const address = `http://${host}`
   const parsedBody = await body(request, 2 * 1024 * 1024)
   const parentRunId = grant.bindingId ?? grant.runId
-  const state = sessionStateFor(`${grant.taskId}:${parentRunId}`)
+  const state = sessionStates.use(`${grant.taskId}:${parentRunId}`)
 
   const server = createTaskToolsMcpServer({
     taskId: grant.taskId,

@@ -2,7 +2,7 @@ import { DeliveryReceipts } from './receipts.js'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { decode, relayMessageSchema, ValidationError, type RelayMessage } from '@dovo/protocol'
-import { RelayConfigurationError, type DeliveryResult } from './delivery.js'
+import { ProviderRejectionError, RelayConfigurationError, type DeliveryResult } from './delivery.js'
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
 export function createRelay(options: {
@@ -34,11 +34,18 @@ export function createRelay(options: {
     try {
       const chunks: Buffer[] = []
       let bytes = 0
-      for await (const chunk of request) {
+      // Destroying an oversized request also resets the socket before the client reads the 413.
+      for await (const chunk of request.iterator({ destroyOnReturn: false })) {
         const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
         bytes += buffer.length
-        if (bytes > 16_384) return respond(response, 413, { error: 'Notification is too large' })
+        if (bytes > 16_384) break
         chunks.push(buffer)
+      }
+      if (bytes > 16_384) {
+        respond(response, 413, { error: 'Notification is too large' })
+        // Discard the rest so the client can finish sending and read the response.
+        request.resume()
+        return
       }
       let value: RelayMessage
       try {
@@ -76,7 +83,8 @@ export function createRelay(options: {
             return result
           })
           .catch((error: unknown) => {
-            if (error instanceof RelayConfigurationError) receipts?.release(key)
+            if (error instanceof RelayConfigurationError || error instanceof ProviderRejectionError)
+              receipts?.release(key)
             throw error
           })
         pending.set(key, delivery)
