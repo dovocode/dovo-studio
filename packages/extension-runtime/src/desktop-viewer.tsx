@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   decodeRemoteDesktopFrame,
@@ -17,6 +18,7 @@ import {
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { Button } from '@dovo/web-ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@dovo/web-ui/select'
+import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 import { DesktopUnlock } from './desktop-unlock'
 
 export type DesktopViewerProps = {
@@ -62,6 +64,8 @@ export function DesktopViewer({
   multiDisplaySupported = true,
   autoResume,
 }: DesktopViewerProps) {
+  const uiText = useInterfaceText()
+
   const [id, setId] = useState<string | null>(null)
   const [control, setControl] = useState(false)
   const [frame, setFrame] = useState<RemoteDesktopFrame | null>(null)
@@ -801,7 +805,7 @@ export function DesktopViewer({
       }
       setClipboardPreview(result.text)
       try {
-        await navigator.clipboard.writeText(result.text)
+        await copyTextToClipboard(result.text)
         setNotice('Copied host clipboard text.')
       } catch {
         setNotice('Read host clipboard below (tap to copy).')
@@ -820,7 +824,7 @@ export function DesktopViewer({
     let value = explicitText
     if (value === undefined) {
       try {
-        value = await navigator.clipboard.readText()
+        value = await readTextFromClipboard()
       } catch {
         value = text
       }
@@ -1004,19 +1008,19 @@ export function DesktopViewer({
           <>
             <span role="status" className="text-xs font-medium">
               {stopping
-                ? 'Stopping…'
+                ? uiText('Stopping…')
                 : locked
                   ? 'Desktop locked'
                   : !frame
                     ? busy
-                      ? 'Connecting…'
+                      ? uiText('Connecting…')
                       : 'Waiting for desktop'
                     : control
                       ? 'Controlling desktop'
                       : 'Viewing desktop'}
             </span>
             {streaming && stats && (
-              <span className="rounded border bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground">
+              <span className="rounded border bg-muted/40 px-2 py-0.5 text-micro text-muted-foreground">
                 Live · {stats.codec.toUpperCase()} · {stats.fps} fps · {stats.transportMs} ms ·{' '}
                 {formatBytes(stats.frameBytes)}
               </span>
@@ -1024,7 +1028,7 @@ export function DesktopViewer({
             {!streaming && pollingFallback && (
               <span
                 role="status"
-                className="inline-flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] text-amber-700 dark:text-amber-300"
+                className="inline-flex items-center gap-1.5 rounded border border-status-warning/40 bg-status-warning/10 px-2 py-0.5 text-micro text-status-warning"
               >
                 Polling fallback{streamRetryCount > 0 ? ` (retry ${streamRetryCount})` : ''}
                 <button
@@ -1195,7 +1199,7 @@ export function DesktopViewer({
             {clipboardPreview.slice(0, 1000)}
           </code>
           <Button variant="outline" onClick={() => setClipboardPreview(null)}>
-            Dismiss
+            {uiText('Dismiss')}
           </Button>
         </div>
       )}
@@ -1205,10 +1209,10 @@ export function DesktopViewer({
             <span className="font-medium">Host windows & apps</span>
             <div className="flex items-center gap-2">
               <Button variant="outline" disabled={switcherBusy} onClick={() => void loadSwitcher()}>
-                {switcherBusy ? 'Loading…' : 'Reload'}
+                {switcherBusy ? uiText('Loading…') : 'Reload'}
               </Button>
               <Button variant="outline" onClick={() => setSwitcherOpen(false)}>
-                Close
+                {uiText('Close')}
               </Button>
             </div>
           </div>
@@ -1564,7 +1568,7 @@ export function DesktopViewer({
             {touchMode === 'trackpad' && control && cursor && (
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-blue-500/80 shadow"
+                className="pointer-events-none absolute h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-primary/80 shadow"
                 style={{
                   left: `${(cursor.x / Math.max(1, frame.width)) * 100}%`,
                   top: `${(cursor.y / Math.max(1, frame.height)) * 100}%`,

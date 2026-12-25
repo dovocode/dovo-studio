@@ -188,7 +188,7 @@ const schema = mutableStruct({
     Schema.check(Schema.isFinite()),
     Schema.check(Schema.isBetween({ minimum: 180, maximum: 480 })),
   ),
-  threadSidebarWidth: Schema.Number.pipe(
+  threadListWidth: Schema.Number.pipe(
     Schema.check(Schema.isFinite()),
     Schema.check(Schema.isBetween({ minimum: 180, maximum: 640 })),
   ),
@@ -221,6 +221,7 @@ const schema = mutableStruct({
   browserViewport: Schema.Literals(['fill', 'phone', 'tablet', 'desktop']),
   hiddenNavSections: mutableArray(Schema.String),
   navSectionOrder: mutableArray(Schema.String),
+  navigationLabels: Schema.Boolean,
   recentThreadSearches: mutableArray(Schema.String),
 })
 export type AppPreferences = Schema.Schema.Type<typeof schema>
@@ -228,6 +229,7 @@ export const defaultAppPreferences: AppPreferences = {
   savedFilterViews: [],
   hiddenNavSections: [],
   navSectionOrder: [],
+  navigationLabels: false,
   recentThreadSearches: [],
   shortcutOverrides: {},
   connectOrigin: '',
@@ -246,7 +248,7 @@ export const defaultAppPreferences: AppPreferences = {
   projectPanelOpen: false,
   workingSection: true,
   threadDensity: 'compact',
-  collapsedThreadSections: ['working', 'waiting', 'snoozed', 'settled'],
+  collapsedThreadSections: ['waiting', 'snoozed', 'settled'],
   threadSectionOrder: [...defaultThreadSectionOrder],
   workspaceRowLayouts: {},
   taskSnoozeMinutes: [...defaultTaskSnoozeMinutes],
@@ -345,7 +347,7 @@ export const defaultAppPreferences: AppPreferences = {
   showToolDetails: false,
   toolActivity: 'collapsed',
   browserSidebarWidth: 280,
-  threadSidebarWidth: 188,
+  threadListWidth: 260,
   toolsSidebarWidth: 510,
   viewerSidebarWidth: 560,
   diffFilesSidebarWidth: 256,
@@ -389,6 +391,9 @@ let saveError: string | null = null
 let readError: string | null = null
 let stopExternalSubscription: (() => void) | undefined
 
+const isFormerCollapsedDefault = (sections: unknown) =>
+  Array.isArray(sections) && sections.join() === 'working,waiting,snoozed,settled'
+
 export function readAppPreferences(): AppPreferences {
   if (cached) return cached
   let stored: unknown
@@ -415,7 +420,7 @@ export function readAppPreferences(): AppPreferences {
   readError = null
   // Validate field by field: one bad or renamed value falls back alone instead of resetting
   // every preference, and fields added in later versions start at their defaults.
-  const saved = stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : {}
+  let saved = stored && typeof stored === 'object' ? (stored as Record<string, unknown>) : {}
   unknownPreferences = Object.fromEntries(
     Object.entries(saved).filter(([field]) => !Object.hasOwn(schema.fields, field)),
   )
@@ -423,6 +428,16 @@ export function readAppPreferences(): AppPreferences {
   if (saved.themeEffects === false) {
     merged.themeGlow = 0
     merged.themeGradients = false
+  }
+  // Every save stores every field, so an old default in settings from before threadListWidth was
+  // never a choice. Later settings keep the same values.
+  if (!('threadListWidth' in saved)) {
+    const { threadSidebarWidth, collapsedThreadSections, ...rest } = saved
+    saved = {
+      ...rest,
+      ...(threadSidebarWidth !== 188 && { threadListWidth: threadSidebarWidth }),
+      ...(!isFormerCollapsedDefault(collapsedThreadSections) && { collapsedThreadSections }),
+    }
   }
   for (const field of Object.keys(schema.fields)) {
     if (!(field in saved)) continue

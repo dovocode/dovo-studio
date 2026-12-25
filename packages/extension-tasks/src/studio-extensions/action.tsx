@@ -128,7 +128,7 @@ export function ExtensionAction({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+            className="h-6 px-2 text-micro text-ink-secondary hover:text-ink-primary"
             disabled={!connected || busy}
             onClick={() => void activate()}
           >

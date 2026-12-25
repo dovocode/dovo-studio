@@ -20,8 +20,9 @@ export function GitGraphView({
         <span className="font-medium text-foreground">
           Git graph{graph.branch ? ` · ${graph.branch}` : ''}
         </span>
-        <span className="text-[11px] text-muted-foreground">
-          {graph.commits.length} commits{graph.truncated ? ' (truncated)' : ''}
+        <span className="text-micro text-muted-foreground">
+          {graph.commits.length} {graph.commits.length === 1 ? 'commit' : 'commits'}
+          {graph.truncated ? ' (truncated)' : ''}
         </span>
       </div>
       <ul className="divide-y divide-border/60">
@@ -43,7 +44,7 @@ export function GitGraphView({
                 className="min-w-0 flex-1 truncate text-left text-foreground hover:underline"
                 onClick={() => onSelectCommit?.(commit.hash)}
               >
-                <span className="mr-1.5 font-mono text-[11px] text-muted-foreground">
+                <span className="mr-1.5 font-mono text-micro text-muted-foreground">
                   {commit.shortHash}
                 </span>
                 <span>{commit.subject}</span>
@@ -53,16 +54,14 @@ export function GitGraphView({
                   {commit.refs.slice(0, 2).map((ref) => (
                     <span
                       key={ref}
-                      className="rounded border border-border bg-muted/50 px-1.5 py-0.5 text-[10px] font-medium"
+                      className="rounded border border-border bg-muted/50 px-1.5 py-0.5 text-micro font-medium"
                     >
                       {ref}
                     </span>
                   ))}
                 </span>
               )}
-              <span className="shrink-0 text-[11px] text-muted-foreground">
-                {commit.authorName}
-              </span>
+              <span className="shrink-0 text-micro text-muted-foreground">{commit.authorName}</span>
             </li>
           )
         })}
@@ -81,9 +80,9 @@ export function GitBlameView({ blame }: { blame?: GitBlameResponse }) {
     >
       <div className="flex items-center justify-between border-b border-border bg-muted/40 px-3 py-1.5">
         <span className="font-mono font-medium text-foreground">{blame.path}</span>
-        <span className="text-[11px] text-muted-foreground">{blame.lines.length} lines</span>
+        <span className="text-micro text-muted-foreground">{blame.lines.length} lines</span>
       </div>
-      <div className="max-h-96 overflow-auto font-mono text-[11px]">
+      <div className="max-h-96 overflow-auto font-mono text-micro">
         {blame.lines.map((line) => (
           <div
             key={line.lineNumber}

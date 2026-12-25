@@ -82,8 +82,8 @@ const CodeLineRow = memo(function CodeLineRow({
         style={!active && gutterColor ? { color: gutterColor } : undefined}
         className={
           active
-            ? `${gutterWidthClass} shrink-0 select-none border-r border-border/60 pr-3 text-right text-[11.5px] font-semibold tabular-nums text-primary`
-            : `${gutterWidthClass} shrink-0 select-none border-r border-border/60 pr-3 text-right text-[11.5px] tabular-nums opacity-70`
+            ? `${gutterWidthClass} shrink-0 select-none border-r border-border/60 pr-3 text-right text-xs font-semibold tabular-nums text-primary`
+            : `${gutterWidthClass} shrink-0 select-none border-r border-border/60 pr-3 text-right text-xs tabular-nums opacity-70`
         }
       >
         {number}
@@ -297,7 +297,7 @@ export function CodePreview({
         fontFamily: 'var(--code-font-family, var(--font-mono))',
       }}
       className={cn(
-        'min-h-0 flex-1 overflow-auto rounded-md border font-mono text-[13px] leading-5',
+        'min-h-0 flex-1 overflow-auto rounded-md border font-mono text-control leading-5',
         className,
       )}
     >

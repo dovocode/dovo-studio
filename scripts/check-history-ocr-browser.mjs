@@ -43,7 +43,7 @@ export {Button} from '${root}packages/studio-ui/src/components/ui/button';
 export {IconButton} from '${root}packages/studio-ui/src/components/icon-button';
 export * from '${root}packages/studio-ui/src/components/ui/dialog';
 export {TooltipProvider} from '${root}packages/studio-ui/src/components/ui/tooltip';
-export * as Popover from '${root}packages/studio-ui/node_modules/@radix-ui/react-popover';`,
+export * as Popover from '${root}packages/studio-ui/src/components/ui/popover.tsx';`,
     },
   ],
 )

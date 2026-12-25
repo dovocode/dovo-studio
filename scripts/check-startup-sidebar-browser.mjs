@@ -37,8 +37,8 @@ export const SidebarHeader=()=>null;export const BotAvatar=()=>null;
     export const DialogTitle=({children})=><h2>{children}</h2>;
     export const DialogDescription=({children})=><p>{children}</p>;
     export const IconButton=({children,label,onClick,...props})=><button aria-label={label} onClick={onClick} {...props}>{children}</button>;
-    export * as Popover from '@radix-ui/react-popover';
-    export * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+    export * as Popover from '../studio-ui/src/components/ui/popover';
+    export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';
     export {Checkbox} from '../studio-ui/src/components/ui/checkbox';
     export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '../studio-ui/src/components/ui/menu';
     export const StudioToastProvider=({children})=>children;
@@ -50,7 +50,7 @@ export const SidebarHeader=()=>null;export const BotAvatar=()=>null;
     export const SelectItem=({children})=><div>{children}</div>;
     export const SelectValue=()=>null;
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
-    export * as ContextMenu from '@radix-ui/react-context-menu';
+    export * as ContextMenu from '../studio-ui/src/components/ui/context-menu';
     export const useHarnessAvailability=()=>({available:new Set(['harness:codex']),loaded:true,loading:false,error:'',claudeAutoLimits:new Map(),sandboxNotes:[],refresh:()=>{}});
   `,
   '../chat/composer/composer': `

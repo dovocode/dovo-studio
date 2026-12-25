@@ -11,7 +11,8 @@ export const Action=({label,onPress,disabled})=><button disabled={disabled} onCl
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole==='alert'?'alert':undefined}>{children}</span>;
 export const View=({children})=><div>{children}</div>;
 export const Sheet=({children,ref,onClose})=>{useImperativeHandle(ref,()=>({dismiss:onClose}),[onClose]);return <section>{children}</section>};
-export const Choice=()=>null;export const Field=()=>null;
+export const Chip=()=>null;export const chipRow={};export const Field=()=>null;export const ScrollView=View;
+export const AccessModeChoice=()=>null;export const ModelOptions=()=>null;export const Choice=()=>null;
 export const useTheme=()=>({styles:{error:{},muted:{}}});
 export const PermissionPolicyControls=()=>null;export const permissionPolicyUIIssue=()=>undefined;
 export const ModelSettings=()=>null;
@@ -42,9 +43,12 @@ try {
             '../../ui/controls/action',
             '../../ui/content/text',
             '../../ui/layout/sheet',
-            '../../ui/controls/choice',
+            '../../ui/controls/chip',
             '../../ui/controls/field',
             '../../ui/theme',
+            '../../agents/access-mode-list',
+            '../../agents/model-options',
+            '../../ui/controls/choice',
             '../../agents/model-settings',
             '../../agents/permission-policy-controls',
           ].map((path) => ({ path, importer: mobile, contents: controls })),

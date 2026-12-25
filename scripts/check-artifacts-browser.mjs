@@ -150,7 +150,7 @@ const mocks = {
   '@dovo/studio-core': `export {imageEditorFont as offlineEditorFont} from '${root}packages/client-runtime/src/images/image-editor-script.ts';export {useAccount} from '${root}packages/studio-core/src/use-account.ts';export {useArtifactFeed} from '${root}packages/studio-core/src/use-artifact-feed.ts';export {studioSyntaxTheme} from '${root}packages/studio-core/src/themes.ts';export const useAppPreferences=()=>({themePalette:'dovo',codeTheme:'app',importedCodeThemes:[]});import React,{createContext,useContext} from 'react';const Context=createContext(null);export const useResolvedTheme=()=> 'dark';export const useStudioHost=()=>({navigate:target=>window.artifactNavigation=target,openThread:window.openArtifactThread,taskNavigationGuard:()=>{const epoch=window.navigationEpoch;return ()=>epoch===window.navigationEpoch}});export const useWorkspace=()=>useContext(Context)??window.artifactWorkspace??({workspace:{tasks:[]},request:window.artifactRequest,connected:true,activeRuntimeId:'runtime',snapshot:{artifactsEnabled:window.artifactsEnabled}});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const WorkspaceScope=({profile,children})=><Context.Provider value={{...useWorkspace(),activeRuntimeId:profile.id,snapshot:{artifactsEnabled:true},request:(path,input)=>window.artifactRequest(path,input,profile.id)}}>{children}</Context.Provider>;`,
   '@dovo/studio-ui': `
 import React from 'react';import {Button} from '${uiRoot}components/ui/button.tsx';
-export {Button};export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export * as Popover from '@radix-ui/react-popover';export {cn} from '${uiRoot}lib/utils.ts';
+export {Button};export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';export * as Popover from '../studio-ui/src/components/ui/popover';export {cn} from '${uiRoot}lib/utils.ts';
 export {Checkbox} from '${uiRoot}components/ui/checkbox.tsx';
 export * from '${uiRoot}components/ui/select.tsx';
 export {Input} from '${uiRoot}components/ui/input.tsx';
@@ -642,7 +642,6 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
           'View artifact source code',
           'Export artifact',
           'Refresh artifact',
-          'Close artifact preview',
         ].map((name) => view.getByRole('button', { name, exact: true }).boundingBox()),
       )
       assert.ok(
@@ -650,7 +649,18 @@ fetch('https://artifact-test.invalid/leak').catch(()=>document.body.dataset.netw
           (box) =>
             box && Math.abs(box.y - boxes[0].y) < 1 && box.x >= 0 && box.x + box.width <= 320,
         ),
-        'All artifact controls must share one row and fit a narrow phone',
+        'Artifact tools must share one row and fit a narrow phone',
+      )
+      const close = await view
+        .getByRole('button', { name: 'Close artifact preview', exact: true })
+        .boundingBox()
+      assert.ok(
+        close &&
+          close.y + close.height <= boxes[0].y &&
+          close.x + close.width <= 320 &&
+          close.width >= 44 &&
+          close.height >= 44,
+        'The close button fits in the header above the tools',
       )
       assert.equal(
         await view

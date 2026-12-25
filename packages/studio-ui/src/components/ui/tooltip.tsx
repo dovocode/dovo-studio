@@ -1,84 +1,91 @@
 'use client'
 
 import * as React from 'react'
-import * as TooltipPrimitive from '@radix-ui/react-tooltip'
+import { popupContainer, renderAsChild, type AsChildProps } from '@dovo/web-ui/as-child'
+import * as Primitive from '@ui-sdk/react/tooltip'
 
 import { useNativeTooltipContainer } from '../../native-tooltip'
 
 import { cn } from '../../lib/utils'
 
-const TooltipProvider = TooltipPrimitive.Provider
+const DelayContext = React.createContext(700)
+
+/** Sets how long the pointer rests on a trigger before the tooltips inside open. */
+function TooltipProvider({
+  delayDuration = 700,
+  children,
+}: {
+  delayDuration?: number
+  children: React.ReactNode
+}) {
+  return <DelayContext.Provider value={delayDuration}>{children}</DelayContext.Provider>
+}
 
 const OpenContext = React.createContext<{
   open: boolean
   close: () => void
-  trigger?: React.RefObject<HTMLElement | null>
-}>({ open: false, close: () => {} })
+  hoverable: boolean
+}>({ open: false, close: () => {}, hoverable: true })
+
 function Tooltip({
   open: controlled,
   defaultOpen,
   onOpenChange,
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Root>) {
+  delayDuration,
+  disableHoverableContent = false,
+  children,
+}: {
+  open?: boolean
+  defaultOpen?: boolean
+  onOpenChange?: (open: boolean) => void
+  delayDuration?: number
+  disableHoverableContent?: boolean
+  children: React.ReactNode
+}) {
+  const inherited = React.useContext(DelayContext)
   const [value, setValue] = React.useState(defaultOpen ?? false)
-  const trigger = React.useRef<HTMLElement>(null)
   const open = controlled ?? value
-  const close = React.useCallback(() => {
-    setValue(false)
-    onOpenChange?.(false)
-  }, [onOpenChange])
+  const change = React.useCallback(
+    (next: boolean) => {
+      setValue(next)
+      onOpenChange?.(next)
+    },
+    [onOpenChange],
+  )
+  const close = React.useCallback(() => change(false), [change])
   return (
-    <OpenContext.Provider value={{ open, close, trigger }}>
-      <TooltipPrimitive.Root
-        {...props}
-        open={open}
-        onOpenChange={(next) => {
-          setValue(next)
-          onOpenChange?.(next)
-        }}
-      />
+    <OpenContext.Provider value={{ open, close, hoverable: !disableHoverableContent }}>
+      <Primitive.Tooltip open={open} onOpenChange={change} delay={delayDuration ?? inherited}>
+        {children}
+      </Primitive.Tooltip>
     </OpenContext.Provider>
   )
 }
 
-const TooltipTrigger = React.forwardRef<
-  React.ElementRef<typeof TooltipPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Trigger>
->((props, forwardedRef) => {
-  const { trigger } = React.useContext(OpenContext)
-  const ref = React.useCallback(
-    (node: React.ElementRef<typeof TooltipPrimitive.Trigger> | null) => {
-      if (trigger) trigger.current = node
-      if (typeof forwardedRef === 'function') return forwardedRef(node)
-      if (forwardedRef) forwardedRef.current = node
-    },
-    [trigger, forwardedRef],
-  )
-  return <TooltipPrimitive.Trigger {...props} ref={ref} />
-})
-TooltipTrigger.displayName = TooltipPrimitive.Trigger.displayName
+function TooltipTrigger(
+  props: Omit<React.ComponentProps<'button'>, 'value' | 'defaultValue' | 'onChange'> & AsChildProps,
+) {
+  return <Primitive.TooltipTrigger {...renderAsChild(props)} />
+}
 
-const TooltipContent = React.forwardRef<
-  React.ElementRef<typeof TooltipPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof TooltipPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => {
-  const context = React.useContext(OpenContext)
-  const native = useNativeTooltipContainer(context.open, context.close)
-  if (native.enabled && !native.container) return null
+function TooltipContent({
+  className,
+  ...props
+}: React.ComponentProps<'div'> & Omit<Primitive.TooltipContentProps, 'container'>) {
+  const { open, close, hoverable } = React.useContext(OpenContext)
+  const native = useNativeTooltipContainer(open, close)
+  if (!open || (native.enabled && !native.container)) return null
   return (
-    <TooltipPrimitive.Portal container={native.container}>
-      <TooltipPrimitive.Content
-        ref={ref}
-        sideOffset={sideOffset}
-        className={cn(
-          'studio-tooltip studio-menu-surface z-[var(--z-tooltip)] overflow-hidden rounded-[var(--radius-pill)] border border-border-default bg-[var(--surface-overlay-effective)] px-3 py-1.5 text-xs text-ink-primary',
-          className,
-        )}
-        {...props}
-      />
-    </TooltipPrimitive.Portal>
+    <Primitive.TooltipContent
+      container={native.container ?? popupContainer()}
+      className={cn(
+        'studio-tooltip studio-menu-surface z-[var(--z-tooltip)] overflow-hidden rounded-[var(--radius-pill)] border border-border-default bg-[var(--surface-overlay-effective)] px-3 py-1.5 text-xs text-ink-primary',
+        className,
+      )}
+      {...props}
+      style={hoverable ? props.style : { ...props.style, pointerEvents: 'none' }}
+    />
   )
-})
-TooltipContent.displayName = TooltipPrimitive.Content.displayName
+}
 
 export { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider }

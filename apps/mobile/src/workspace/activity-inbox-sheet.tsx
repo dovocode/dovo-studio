@@ -2,7 +2,12 @@ import { router } from 'expo-router'
 import { automationHref } from '../shell/source-route'
 import { useMemo } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { taskInputOwner, runtimeComputerName, type AttentionRuntimeSource } from '@dovo/protocol'
+import {
+  taskInputOwner,
+  runtimeComputerName,
+  type AttentionRuntimeSource,
+  approvalRequestText,
+} from '@dovo/protocol'
 import { sameRuntimeFields, useRuntimeSelector } from '../runtime/connection/provider'
 import { useNavigation } from '../shell/navigation'
 import { Sheet } from '../ui/layout/sheet'
@@ -31,7 +36,7 @@ export function MobileActivityInboxSheet({ onClose }: { onClose: () => void }) {
           id: a.id,
           taskId: a.taskId,
           title: a.title,
-          subtitle: a.detail,
+          subtitle: approvalRequestText(a),
           createdAt: a.createdAt,
         })),
         accessRequests: owner.snapshot?.botAccessRequests,

@@ -648,69 +648,65 @@ function PrimaryReviewPane({
               <ChevronDown className="size-3.5 text-ink-tertiary" />
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              align="start"
-              sideOffset={6}
-              className="z-50 min-w-52 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1.5 text-xs text-ink-primary shadow-xl"
+          <DropdownMenu.Content
+            align="start"
+            sideOffset={6}
+            className="z-50 min-w-52 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1.5 text-xs text-ink-primary shadow-xl"
+          >
+            <DropdownMenu.Item
+              className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover"
+              onSelect={() => chooseSource({ kind: 'working' })}
             >
-              <DropdownMenu.Item
-                className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover"
-                onSelect={() => chooseSource({ kind: 'working' })}
-              >
-                Working tree {source.kind === 'working' && <Check className="ml-auto size-3.5" />}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item
-                className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
-                disabled={!connected}
-                title="All changes since this thread's base branch, including local edits"
-                onSelect={() => chooseSource({ kind: 'branch' })}
-              >
-                Branch + local edits{' '}
-                {source.kind === 'branch' && <Check className="ml-auto size-3.5" />}
-              </DropdownMenu.Item>
-              <DropdownMenu.Item
+              Working tree {source.kind === 'working' && <Check className="ml-auto size-3.5" />}
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
+              disabled={!connected}
+              title="All changes since this thread's base branch, including local edits"
+              onSelect={() => chooseSource({ kind: 'branch' })}
+            >
+              Branch + local edits{' '}
+              {source.kind === 'branch' && <Check className="ml-auto size-3.5" />}
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
+              disabled={!turns.length}
+              onSelect={() => chooseSource({ kind: 'latest' })}
+            >
+              Latest turn {source.kind === 'latest' && <Check className="ml-auto size-3.5" />}
+            </DropdownMenu.Item>
+            <DropdownMenu.Sub>
+              <DropdownMenu.SubTrigger
                 className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
                 disabled={!turns.length}
-                onSelect={() => chooseSource({ kind: 'latest' })}
               >
-                Latest turn {source.kind === 'latest' && <Check className="ml-auto size-3.5" />}
-              </DropdownMenu.Item>
-              <DropdownMenu.Sub>
-                <DropdownMenu.SubTrigger
-                  className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover data-[disabled]:opacity-50"
-                  disabled={!turns.length}
-                >
-                  Turn <ChevronRight className="ml-auto size-3.5" />
-                </DropdownMenu.SubTrigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.SubContent
-                    sideOffset={4}
-                    className="z-50 max-h-72 min-w-40 overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1.5 text-xs text-ink-primary shadow-xl"
+                Turn <ChevronRight className="ml-auto size-3.5" />
+              </DropdownMenu.SubTrigger>
+              <DropdownMenu.SubContent
+                sideOffset={4}
+                className="z-50 max-h-72 min-w-40 overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1.5 text-xs text-ink-primary shadow-xl"
+              >
+                {[...turns].reverse().map((turn) => (
+                  <DropdownMenu.Item
+                    key={turn.id}
+                    className="flex cursor-default items-center gap-3 rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover"
+                    onSelect={() => chooseSource({ kind: 'turn', id: turn.id })}
                   >
-                    {[...turns].reverse().map((turn) => (
-                      <DropdownMenu.Item
-                        key={turn.id}
-                        className="flex cursor-default items-center gap-3 rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover"
-                        onSelect={() => chooseSource({ kind: 'turn', id: turn.id })}
-                      >
-                        Turn {turns.indexOf(turn) + 1}
-                        <span className="ml-auto text-ink-tertiary">
-                          {new Date(turn.finishedAt ?? turn.startedAt).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </span>
-                        {source.kind === 'turn' && source.id === turn.id && (
-                          <Check className="size-3.5" />
-                        )}
-                      </DropdownMenu.Item>
-                    ))}
-                  </DropdownMenu.SubContent>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Sub>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
+                    Turn {turns.indexOf(turn) + 1}
+                    <span className="ml-auto text-ink-tertiary">
+                      {new Date(turn.finishedAt ?? turn.startedAt).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                    {source.kind === 'turn' && source.id === turn.id && (
+                      <Check className="size-3.5" />
+                    )}
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.SubContent>
+            </DropdownMenu.Sub>
+          </DropdownMenu.Content>
         </DropdownMenu.Root>
         <LocalCommitPicker
           taskId={task.id}
@@ -864,7 +860,7 @@ function PrimaryReviewPane({
           {source.kind === 'working' &&
             file &&
             (selectedWorkingChangeSupported || gitGraphSupported) && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/15 px-3 py-1 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/15 px-3 py-1 text-micro">
                 {selectedWorkingChangeSupported && (
                   <div
                     role="group"
@@ -877,7 +873,7 @@ function PrimaryReviewPane({
                         type="button"
                         size="sm"
                         variant={singleDiffMode === mode ? 'secondary' : 'ghost'}
-                        className="h-6 px-2 text-[11px] capitalize"
+                        className="h-6 px-2 text-micro capitalize"
                         onClick={() => {
                           setSingleDiffMode(mode)
                           if (mode === 'all') {
@@ -926,7 +922,7 @@ function PrimaryReviewPane({
                     type="button"
                     size="sm"
                     variant={gitInsightsOpen ? 'secondary' : 'ghost'}
-                    className="h-6 px-2 text-[11px]"
+                    className="h-6 px-2 text-micro"
                     onClick={() => {
                       const next = !gitInsightsOpen
                       setGitInsightsOpen(next)
@@ -965,7 +961,7 @@ function PrimaryReviewPane({
             scopedDiffPatch.path === file.path && (
               <div
                 aria-label={`${scopedDiffPatch.mode} diff preview`}
-                className="max-h-72 shrink-0 overflow-auto border-b bg-muted/10 p-2 font-mono text-[11px]"
+                className="max-h-72 shrink-0 overflow-auto border-b bg-muted/10 p-2 font-mono text-micro"
               >
                 {scopedDiffPatch.empty ? (
                   <p className="font-sans text-xs text-muted-foreground">

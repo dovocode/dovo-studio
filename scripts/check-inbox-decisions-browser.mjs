@@ -14,21 +14,13 @@ const built = await bundleBrowser(
       contents: `
  import {createRoot} from 'react-dom/client'
  import {decode} from '@dovo/protocol'
- import {useEffect} from 'react'
- import {NeedsYouInbox} from './packages/extension-tasks/src/list/needs-you-inbox'
- import {taskSources,collectTasks} from './packages/extension-tasks/src/list/task-collection'
  import ActivityInbox from './packages/extension-tasks/src/unified/activity-inbox-view'
  const root=createRoot(document.querySelector('main'))
- function Fixture(){
-   useEffect(()=>{window.dispatchEvent(new Event('dovo:open-needs-you'))},[])
-   const sources=taskSources(window.store)
-   return window.unified?<ActivityInbox/>:<NeedsYouInbox sources={sources} entries={collectTasks(sources)} onSelect={()=>{window.opened=true}}/>
- }
  window.render=(snapshot,connected=true)=>{
  window.store={snapshot,connected,workspace:snapshot.workspace,activeRuntimeId:'fixture',runtimes:[],runtimeRegistry:{profiles:[]},
  request:async(path,input,schema,method)=>decode(schema,await window.send(path,input,method)),
  refreshRuntimes:async()=>window.render(await window.read())}
- root.render(<Fixture/>)
+ root.render(window.inboxClosed?null:<ActivityInbox entityId={window.link} navigationKey={window.linkKey}/>)
  }
  window.render(awaitSnapshot)
  `,
@@ -63,7 +55,7 @@ const built = await bundleBrowser(
     {
       path: '@dovo/studio-ui/toggle-button',
       contents:
-        'export const ToggleButton=({children,onPressedChange})=><button onClick={onPressedChange}>{children}</button>',
+        'export const ToggleButton=({children,pressed,onPressedChange})=><button aria-pressed={pressed} onClick={onPressedChange}>{children}</button>',
     },
   ],
 )
@@ -75,9 +67,9 @@ let browser
 try {
   devices.add('Fixture', token)
   browser = await chromium.launch()
-  for (const unified of [false, true]) {
+  {
     const tasks = ['A', 'B', 'C', 'D'].map((name) => ({
-      id: name + unified,
+      id: name,
       title: 'Thread ' + name,
       agentId: '',
       repositoryId: '',
@@ -109,15 +101,14 @@ try {
       }),
       controller.signal,
     )
-    if (!unified)
-      runtime.services.moonshots.proposeTreaty({
-        threadAId: tasks[0].id,
-        threadBId: tasks[1].id,
-        filePath: 'cart.ts',
-        threadAOwnedPaths: ['cart.ts'],
-        threadBOwnedPaths: ['cart.test.ts'],
-        summary: 'Split cart changes',
-      })
+    runtime.services.moonshots.proposeTreaty({
+      threadAId: tasks[0].id,
+      threadBId: tasks[1].id,
+      filePath: 'cart.ts',
+      threadAOwnedPaths: ['cart.ts'],
+      threadBOwnedPaths: ['cart.test.ts'],
+      summary: 'Split cart changes',
+    })
     const snapshot = () => ({
       treatiesSupported: true,
       runtimeHost: 'Fixture',
@@ -140,45 +131,55 @@ try {
       sent.push([path, response.status])
       return response.json()
     })
-    await page.setContent('<main></main>')
+    await page.route('http://inbox.lan/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<main></main>' }),
+    )
+    await page.goto('http://inbox.lan')
     await page.evaluate((values) => Object.assign(window, values), {
-      unified,
       awaitSnapshot: { ...snapshot(), treatiesSupported: undefined },
     })
     await page.addScriptTag({ content: built.outputFiles[0].text })
     const button = (name) => page.getByRole('button', { name, exact: true })
-    if (!unified) {
-      await button('Standup & rules').click()
-      await page.getByText('No active Bots across paired computers.').waitFor()
-      assert.equal(await button('Sign').count(), 0)
-      assert.deepEqual(sent, [])
-      await page.evaluate(async () => window.render(await window.read()))
-      await button('Sign').waitFor()
-      await page.keyboard.press('d')
-      await page.keyboard.press('a')
-      assert.deepEqual(sent, [['/api/tasks/treaties', 200]])
-      await button('Sign').click()
-      await page.getByText('signed', { exact: true }).waitFor()
-      assert.equal(runtime.services.moonshots.listTreaties()[0].status, 'signed')
-      assert.deepEqual(sent.splice(0), [
-        ['/api/tasks/treaties', 200],
-        ['/api/tasks/treaties/decide', 200],
-      ])
-      await button('Inbox').click()
-      await page.getByText(/2 approval requests/).click()
-      assert.equal(await button('Allow once').count(), 2)
-    } else {
-      await button('Allow once').first().waitFor()
-      assert.equal(await button('Allow once').count(), 2)
-      assert.equal(await button('Open thread for permissions').count(), 1)
-      await button('Failures').click()
-      await button('Mark read (1)').click()
-      await page
-        .locator('[aria-label="Inbox filters"]')
-        .getByRole('button', { name: 'All', exact: true })
-        .click()
-      await button('Mark read (4)').waitFor()
-    }
+    await button('Allow once').first().waitFor()
+    assert.equal(await button('Allow once').count(), 2)
+    assert.equal(await button('Open thread for permissions').count(), 1)
+    // Agreements need a computer that supports them.
+    assert.equal(await button('Sign').count(), 0)
+    assert.deepEqual(sent, [])
+    await page.evaluate(async () => window.render(await window.read()))
+    await button('Sign').click()
+    await page.getByText('signed', { exact: true }).waitFor()
+    assert.equal(runtime.services.moonshots.listTreaties()[0].status, 'signed')
+    assert.deepEqual(sent.splice(0), [
+      ['/api/tasks/treaties', 200],
+      ['/api/tasks/treaties/decide', 200],
+    ])
+
+    const filters = page.locator('[aria-label="Inbox filters"]')
+    await filters.getByRole('button', { name: 'Failures' }).click()
+    await button('Mark read (1)').click()
+    await filters.getByRole('button', { name: 'All' }).click()
+    await button('Mark read (4)').waitFor()
+
+    // Closing the page keeps an unsent reply, and the Needs you link opens its filter again.
+    await page.getByRole('textbox').fill('main')
+    const reopen = (values) =>
+      page.evaluate(async (values) => {
+        Object.assign(window, values)
+        window.render(await window.read())
+      }, values)
+    await reopen({ inboxClosed: true })
+    await page.getByRole('textbox').waitFor({ state: 'detached' })
+    await reopen({ inboxClosed: false, link: 'needs-you', linkKey: 1 })
+    assert.equal(await page.getByRole('textbox').inputValue(), 'main')
+    const needsYou = (pressed) => filters.getByRole('button', { name: /^Needs you/, pressed })
+    await needsYou(true).waitFor()
+    await filters.getByRole('button', { name: 'All' }).click()
+    await needsYou(false).waitFor()
+    await reopen({ linkKey: 2 })
+    await needsYou(true).waitFor()
+    sent.length = 0
+
     await page.locator('button:enabled').filter({ hasText: 'Allow once' }).first().click()
     await page.waitForFunction(() => window.store.snapshot.approvals.length === 2)
     for (const remaining of [1, 0]) {
@@ -192,7 +193,6 @@ try {
       await page.waitForFunction((n) => window.store.snapshot.approvals.length === n, remaining)
     }
     assert.deepEqual((await Promise.all(pending)).sort(), ['approve', 'deny', 'deny'])
-    await page.getByRole('textbox').fill('main')
     await button('Reply').click()
     await page.waitForFunction(() => window.store.snapshot.questions.length === 0)
     await reply
@@ -201,13 +201,12 @@ try {
       () => window.store.snapshot.workspace.tasks.find((t) => t.title === 'Thread D').archived,
     )
     assert.deepEqual(
-      sent.map(([, status]) => status),
+      sent.filter(([path]) => path !== '/api/tasks/treaties').map(([, status]) => status),
       [200, 200, 200, 200, 200],
     )
     await page.close()
     console.log(
-      unified ? 'Activity inbox' : 'Needs you',
-      'approved one, denied two, answered and settled over paired HTTP',
+      'Inbox approved one, denied two, signed an agreement, kept an unsent reply, answered and settled over paired HTTP',
     )
   }
 } finally {

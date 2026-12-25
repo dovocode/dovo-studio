@@ -519,6 +519,9 @@ Older clients that edit individual thread fields cannot remove a Bot's identity.
 Each Bot includes a **Bot Home** view grouped as **Needs you → In progress → Waiting → Planned →
 Closed**:
 
+Unsent notes, decisions and new work items stay on this device when you close Bot Home. They clear
+after you send them.
+
 - **Work Items (`botItemsSupported`):** Durable deliverables with `doneMeans`, linked worker
   threads/PRs, optimistic version locking, structured owner decision prompts, and one-click
   reassignment to yourself or another Bot.

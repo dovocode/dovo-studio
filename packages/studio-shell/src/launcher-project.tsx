@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { Button, Checkbox, ChoicePicker, Input } from '@dovo/studio-ui'
 import { useCheckpointReview } from '@dovo/studio-core/checkpoint-review'
@@ -24,6 +25,8 @@ type Props = {
   ask: (seed: AiSeed) => void
 }
 export function LauncherProject(props: Props) {
+  const uiText = useInterfaceText()
+
   const { registry, back } = props
   const [id, choose] = useState(registry.activeId ?? registry.profiles[0]?.id)
   const profile = registry.profiles.find((p) => p.id === id)
@@ -36,7 +39,7 @@ export function LauncherProject(props: Props) {
     >
       <div className="flex items-center gap-3">
         <Button size="sm" variant="outline" onClick={back}>
-          Back
+          {uiText('Back')}
         </Button>
         <h2 className="font-semibold">Project evidence</h2>
         <ChoicePicker value={id} aria-label="Evidence computer" onValueChange={choose}>
@@ -57,6 +60,8 @@ export function LauncherProject(props: Props) {
 }
 
 function Project({ profile, bridge, registry, initial, ask }: Props & { profile: RuntimeProfile }) {
+  const uiText = useInterfaceText()
+
   const [snapshot, set] = useState<RuntimeSnapshot>()
   const [value, choose] = useState('')
   const [query, edit] = useState(initial.slice(0, 500))
@@ -136,7 +141,7 @@ function Project({ profile, bridge, registry, initial, ask }: Props & { profile:
           {error}
         </p>
       )}
-      {!snapshot && !error && <p>Connecting…</p>}
+      {!snapshot && !error && <p>{uiText('Connecting…')}</p>}
       {snapshot &&
         (task ? (
           <>
@@ -176,7 +181,7 @@ function Project({ profile, bridge, registry, initial, ask }: Props & { profile:
                   }}
                 />
                 <Button type="submit" disabled={!query.trim() || busy}>
-                  {busy ? 'Searching…' : 'Search locally'}
+                  {busy ? uiText('Searching…') : 'Search locally'}
                 </Button>
               </form>
             ) : (

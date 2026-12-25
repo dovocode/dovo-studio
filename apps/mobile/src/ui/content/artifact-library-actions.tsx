@@ -110,7 +110,7 @@ export function ArtifactLibraryActions({
         />
       </View>
       {menu && (
-        <Sheet ref={sheet} title={artifact.title} onClose={() => setMenu(false)}>
+        <Sheet size="half" ref={sheet} title={artifact.title} onClose={() => setMenu(false)}>
           <Action
             secondary
             label={uiText('Add to thread')}

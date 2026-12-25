@@ -100,7 +100,7 @@ export function TaskProjectActions({
                   ? actions.length
                     ? 'size-8 shrink-0 p-0'
                     : 'studio-project-row w-full'
-                  : 'h-7 gap-1 px-2 text-[0.6875rem]'
+                  : 'h-7 gap-1 px-2 text-micro'
               }
               title={error || 'Project actions'}
               aria-label="Project actions"
@@ -114,70 +114,68 @@ export function TaskProjectActions({
               <ChevronDown className="size-3.5 text-muted-foreground" />
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              sideOffset={4}
-              align="end"
-              className="studio-menu-surface z-50 min-w-56 max-w-80 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
-            >
-              <DropdownMenu.Group aria-labelledby={runActionsLabel}>
-                <DropdownMenu.Label
-                  id={runActionsLabel}
-                  className="px-2 py-1.5 text-[0.6875rem] font-medium text-muted-foreground"
+          <DropdownMenu.Content
+            sideOffset={4}
+            align="end"
+            className="studio-menu-surface z-50 min-w-56 max-w-80 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+          >
+            <DropdownMenu.Group aria-labelledby={runActionsLabel}>
+              <DropdownMenu.Label
+                id={runActionsLabel}
+                className="px-2 py-1.5 text-micro font-medium text-muted-foreground"
+              >
+                Run actions
+              </DropdownMenu.Label>
+              {actions.map((action) => (
+                <DropdownMenu.Item
+                  key={action.id}
+                  className={item}
+                  disabled={!ready}
+                  onSelect={() => run(action)}
                 >
-                  Run actions
-                </DropdownMenu.Label>
-                {actions.map((action) => (
-                  <DropdownMenu.Item
-                    key={action.id}
-                    className={item}
-                    disabled={!ready}
-                    onSelect={() => run(action)}
-                  >
-                    <Play className="size-3.5 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{action.name}</span>
-                    <code className="max-w-32 truncate text-[0.625rem] text-muted-foreground">
-                      {action.command.split('\n')[0]}
-                    </code>
-                  </DropdownMenu.Item>
-                ))}
-                {!actions.length && (
-                  <p className="px-2 py-1.5 text-[0.6875rem] text-muted-foreground">
-                    No actions for {repository.name} yet.
-                  </p>
-                )}
-                {!ready && !!actions.length && (
-                  <p className="px-2 py-1.5 text-[0.6875rem] text-muted-foreground">
-                    {connected ? 'Available after the first message.' : 'Connect to run actions.'}
-                  </p>
-                )}
-              </DropdownMenu.Group>
-              <DropdownMenu.Separator className="my-1 h-px bg-border" />
-              <DropdownMenu.Group aria-labelledby={projectSetupLabel}>
-                <DropdownMenu.Label
-                  id={projectSetupLabel}
-                  className="px-2 py-1.5 text-[0.6875rem] font-medium text-muted-foreground"
-                >
-                  Project setup
-                </DropdownMenu.Label>
-                <DropdownMenu.Item className={item} onSelect={() => setEditing(true)}>
-                  <Settings2 className="size-3.5" /> Edit project actions…
+                  <Play className="size-3.5 shrink-0" />
+                  <span className="min-w-0 flex-1 truncate">{action.name}</span>
+                  <code className="max-w-32 truncate text-micro text-muted-foreground">
+                    {action.command.split('\n')[0]}
+                  </code>
                 </DropdownMenu.Item>
-                <DropdownMenu.Item className={item} onSelect={() => setPrompts(true)}>
-                  <Hash className="size-3.5" /> Edit saved prompts…
-                </DropdownMenu.Item>
-                <DropdownMenu.Item className={item} onSelect={() => setTemplates(true)}>
-                  <LayoutTemplate className="size-3.5" /> Manage thread templates…
-                </DropdownMenu.Item>
-                <DropdownMenu.Item className={item} onSelect={() => setRules(true)}>
-                  <ShieldCheck className="size-3.5" /> Manage approval rules…
-                </DropdownMenu.Item>
-                <DropdownMenu.Item className={item} onSelect={() => setInstructions(true)}>
-                  <FileText className="size-3.5" /> Edit project instructions…
-                </DropdownMenu.Item>
-              </DropdownMenu.Group>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
+              ))}
+              {!actions.length && (
+                <p className="px-2 py-1.5 text-micro text-muted-foreground">
+                  No actions for {repository.name} yet.
+                </p>
+              )}
+              {!ready && !!actions.length && (
+                <p className="px-2 py-1.5 text-micro text-muted-foreground">
+                  {connected ? 'Available after the first message.' : 'Connect to run actions.'}
+                </p>
+              )}
+            </DropdownMenu.Group>
+            <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            <DropdownMenu.Group aria-labelledby={projectSetupLabel}>
+              <DropdownMenu.Label
+                id={projectSetupLabel}
+                className="px-2 py-1.5 text-micro font-medium text-muted-foreground"
+              >
+                Project setup
+              </DropdownMenu.Label>
+              <DropdownMenu.Item className={item} onSelect={() => setEditing(true)}>
+                <Settings2 className="size-3.5" /> Edit project actions…
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={item} onSelect={() => setPrompts(true)}>
+                <Hash className="size-3.5" /> Edit saved prompts…
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={item} onSelect={() => setTemplates(true)}>
+                <LayoutTemplate className="size-3.5" /> Manage thread templates…
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={item} onSelect={() => setRules(true)}>
+                <ShieldCheck className="size-3.5" /> Manage approval rules…
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={item} onSelect={() => setInstructions(true)}>
+                <FileText className="size-3.5" /> Edit project instructions…
+              </DropdownMenu.Item>
+            </DropdownMenu.Group>
+          </DropdownMenu.Content>
         </DropdownMenu.Root>
       </div>
       {panel && error && (

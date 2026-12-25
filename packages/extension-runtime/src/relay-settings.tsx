@@ -127,7 +127,7 @@ function RelaySettingsContent() {
             disabled={!connected || busy || mode === status.connectionMode}
             onClick={() => void saveMode()}
           >
-            {busy ? 'Saving…' : 'Apply connection mode'}
+            {busy ? uiText('Saving…') : 'Apply connection mode'}
           </Button>
         </div>
       )}
@@ -161,7 +161,7 @@ function RelaySettingsContent() {
             />
           </label>
           <label className="block text-xs">
-            Username
+            {uiText('Username')}
             <Input
               aria-label="TURN username"
               value={username}
@@ -171,7 +171,7 @@ function RelaySettingsContent() {
             />
           </label>
           <label className="block text-xs">
-            Password
+            {uiText('Password')}
             <Input
               aria-label="TURN password"
               type="password"
@@ -189,7 +189,7 @@ function RelaySettingsContent() {
                   : `Restore automatic relay settings on ${profile.name}?`}
               </p>
               <Button disabled={!connected || busy} onClick={() => void save()}>
-                {busy ? 'Saving…' : 'Confirm relay settings'}
+                {busy ? uiText('Saving…') : 'Confirm relay settings'}
               </Button>
               <Button variant="ghost" disabled={busy} onClick={() => setConfirm(undefined)}>
                 {uiText('Cancel')}

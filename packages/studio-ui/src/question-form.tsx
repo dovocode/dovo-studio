@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { SecretReferenceFields } from './secret-reference-fields'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { useEffect, useRef, type ReactNode } from 'react'
@@ -61,6 +62,8 @@ export function QuestionForm({
   renderAttachments?: (question: AgentQuestion, disabled: boolean) => ReactNode
   attachmentsBusy?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const [localDrafts, setLocalDrafts] = useApplicationState<Record<string, QuestionDraft>>(() =>
       Object.fromEntries(
         request.prompt.questions.map((q) => [
@@ -176,8 +179,8 @@ export function QuestionForm({
         <span className="min-w-0 flex-1 whitespace-pre-wrap font-medium">
           {request.prompt.title}
         </span>
-        <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] text-muted-foreground">
-          {request.prompt.blocking === false ? 'Answer when ready' : 'Needs input'}
+        <span className="shrink-0 rounded-full bg-secondary px-2 py-0.5 text-micro text-muted-foreground">
+          {request.prompt.blocking === false ? 'Answer when ready' : uiText('Needs input')}
         </span>
       </div>
       <div
@@ -221,14 +224,15 @@ export function QuestionForm({
                   }}
                 >
                   {Object.hasOwn(references, q.id)
-                    ? 'Type secret instead'
-                    : 'Use a secret reference'}
+                    ? uiText('Type secret instead')
+                    : uiText('Use a secret reference')}
                 </Button>
                 {Object.hasOwn(references, q.id) && (
                   <div className="space-y-2">
                     <p className="text-xs text-muted-foreground">
-                      The computer reads this value and sends it to the agent’s secret response.
-                      Dovo hides it from the activity log.
+                      {uiText(
+                        'The computer reads this value and sends it to the agent’s secret response. Dovo hides it from the activity log.',
+                      )}
                     </p>
                     <SecretReferenceFields
                       value={references[q.id]}
@@ -248,20 +252,18 @@ export function QuestionForm({
       <div className="flex flex-wrap items-center gap-2 border-t border-border/60 bg-muted/10 px-4 py-3">
         <Button
           type="button"
-          variant="ghost"
+          variant="outline"
           size="sm"
-          className="h-7 text-xs"
           disabled={busy || !connected || attachmentsBusy}
           onClick={() => void submit(null)}
         >
-          {request.prompt.unanswered ? 'Dismiss' : 'Decline'}
+          {request.prompt.unanswered ? uiText('Dismiss') : uiText('Decline')}
         </Button>
         {request.prompt.unanswered && (
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 text-xs"
             disabled={busy || !connected || attachmentsBusy}
             onClick={() =>
               void submit(
@@ -270,22 +272,18 @@ export function QuestionForm({
               )
             }
           >
-            I replied in chat
+            {uiText('I replied in chat')}
           </Button>
         )}
         {!connected && (
-          <span role="status" className="text-[0.625rem] text-muted-foreground">
-            Offline. You can keep editing. Reconnect to send.
+          <span role="status" className="text-micro text-muted-foreground">
+            {uiText('Offline. You can keep editing. Reconnect to send.')}
           </span>
         )}
         <span className="flex-1" />
-        <Button
-          type="submit"
-          size="sm"
-          className="h-8 rounded-[10px] px-3 text-xs"
-          disabled={busy || !connected || attachmentsBusy}
-        >
-          {busy && <LoaderCircle className="size-3 animate-spin" />}Send answers
+        <Button type="submit" size="sm" disabled={busy || !connected || attachmentsBusy}>
+          {busy && <LoaderCircle className="size-3 animate-spin" />}
+          {uiText('Send answers')}
         </Button>
       </div>
       {error && (

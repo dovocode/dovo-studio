@@ -22,6 +22,7 @@ const built = await bundleBrowser(
       window.studioThemes=studioThemes;window.accessibleThemeColors=accessibleThemeColors;
       import {Select, SelectTrigger, SelectValue, SelectContent, SelectItem} from './src/components/ui/select';
       import {Input} from './src/components/ui/input';
+      import {Textarea} from './src/components/ui/textarea';
       import {Button} from './src/components/ui/button';
       import {ChoicePicker} from './src/choice-picker';
       import {PageHeader} from './src/page-header';
@@ -30,10 +31,10 @@ const built = await bundleBrowser(
       import {Dialog,DialogTrigger,DialogContent,DialogHeader,DialogTitle,DialogDescription} from './src/components/ui/dialog';
       import {Dialog as WebDialog,DialogTrigger as WebTrigger,DialogContent as WebContent,DialogTitle as WebTitle,DialogDescription as WebDescription} from '../web-ui/src/dialog';
       function Confirmation({kind}){const [open,setOpen]=useState(false);const heading=<><DialogTitle>Delete thread?</DialogTitle><DialogDescription>“Improve the project landing page” and its conversation will be permanently deleted.</DialogDescription></>;return <Dialog open={open} onOpenChange={setOpen}>
-        <DialogTrigger>{kind} dialog</DialogTrigger><DialogContent onOpenAutoFocus={kind==='Custom focus'?event=>{event.preventDefault();event.target.querySelector('input').focus()}:undefined}>
+        <DialogTrigger>{kind} dialog</DialogTrigger><DialogContent initialFocus={kind==='Custom focus'?'input':undefined}>
           {kind==='Header confirmation'?<DialogHeader>{heading}</DialogHeader>:heading}
           <Input aria-label="Confirmation note"/><div className="flex justify-end gap-2">
-            <Button data-dialog-cancel disabled={kind==='Disabled cancel'} hidden={kind==='Hidden cancel'} variant="outline" onClick={()=>setOpen(false)}>Cancel</Button>
+            <Button data-autofocus disabled={kind==='Disabled cancel'} hidden={kind==='Hidden cancel'} variant="outline" onClick={()=>setOpen(false)}>Cancel</Button>
             <Button variant="destructive" onClick={()=>window.deleteActivations=(window.deleteActivations??0)+1}>Delete thread</Button>
           </div></DialogContent></Dialog>}
       function App(){const [value,setValue]=useState('theme-0'),[density,setDensity]=useState('comfortable'),[filter,setFilter]=useState(),[searchMode,setSearchMode]=useState(null);window.openedThreads??=[];return <main style={{padding:24}}>
@@ -53,6 +54,8 @@ const built = await bundleBrowser(
           <SelectContent>{Array.from({length:30},(_,i)=><SelectItem key={i} value={'theme-'+i}>Theme {i}</SelectItem>)}</SelectContent>
         </Select>
         <ChoicePicker aria-label="Computer" value="computer-49" onValueChange={value=>window.chosen=value}>{Array.from({length:50},(_,i)=><option key={i} value={'computer-'+i}>Computer {i}</option>)}</ChoicePicker>
+        <ChoicePicker aria-label="Access" value="ask" onValueChange={value=>window.access=value}><option value="ask">Ask first</option><option value="edits">Accept edits</option><option value="locked" disabled>Locked</option><option value="full">Full access</option></ChoicePicker>
+        <Dialog><DialogTrigger>Picker dialog</DialogTrigger><DialogContent><DialogTitle>Pick a computer</DialogTitle><DialogDescription>Nested picker</DialogDescription><ChoicePicker aria-label="Nested computer" value="nested-0" onValueChange={value=>window.nested=value}>{Array.from({length:50},(_,i)=><option key={i} value={'nested-'+i}>Nested {i}</option>)}</ChoicePicker></DialogContent></Dialog>
         <Dialog><DialogTrigger>Long dialog</DialogTrigger><DialogContent><DialogTitle>Long content</DialogTitle><DialogDescription>Scroll test</DialogDescription>{Array.from({length:40},(_,i)=><p key={i}>Paragraph {i}</p>)}</DialogContent></Dialog>
         <WebDialog><WebTrigger>Hosted dialog</WebTrigger><WebContent><WebTitle>Hosted content</WebTitle><WebDescription>Scroll test</WebDescription>{Array.from({length:40},(_,i)=><p key={i}>Paragraph {i}</p>)}</WebContent></WebDialog>
         <Dialog><DialogTrigger>Editor dialog</DialogTrigger><DialogContent className="flex h-[400px] flex-col gap-0 overflow-hidden p-0"><DialogTitle>Editor</DialogTitle><DialogDescription>Fixed editor layout</DialogDescription><div className="min-h-0 flex-1 overflow-y-auto">{Array.from({length:40},(_,i)=><p key={i}>Line {i}</p>)}</div></DialogContent></Dialog>
@@ -62,6 +65,12 @@ const built = await bundleBrowser(
         <SettingsGroup title="Display"><Segmented label="Density" value={density} options={[['comfortable','Comfortable'],['compact','Compact']]} onChange={setDensity}/></SettingsGroup>
         <SettingsGroup title="Advanced display" advanced description="Optional display settings"><Input aria-label="Advanced option"/></SettingsGroup>
         <ChangeTypeFilters files={[{path:'src/app.ts',changeKind:'normal'},{path:'app.test.ts',changeKind:'tests'},{path:'mock.ts',changeKind:'mocks'},{path:'README.md',changeKind:'docs'},{path:'generated.ts',changeKind:'generated'}]} value={filter} onChange={setFilter}/>
+        <form aria-label="Test form" onSubmit={event=>{event.preventDefault();window.formValues=Object.fromEntries(new FormData(event.currentTarget))}}>
+          <Input name="title" aria-label="Form title" defaultValue="Initial"/>
+          <Textarea name="notes" aria-label="Form notes"/>
+          <Button type="button">Preview form</Button>
+          <Button>Submit form</Button>
+        </form>
       </main>};createRoot(document.getElementById('app')).render(<App/>);
     `,
       resolveDir: root + 'packages/studio-ui',
@@ -177,6 +186,16 @@ try {
       await page.getByRole('link', { name: 'Styled link' }).getAttribute('data-slot'),
       'button',
     )
+    const form = page.getByRole('form', { name: 'Test form' })
+    await form.getByLabel('Form title').fill('Edited')
+    await form.getByLabel('Form notes').fill('Draft')
+    await form.getByRole('button', { name: 'Preview form' }).click()
+    assert.equal(await page.evaluate(() => window.formValues), undefined)
+    await form.getByRole('button', { name: 'Submit form' }).click()
+    assert.deepEqual(await page.evaluate(() => window.formValues), {
+      title: 'Edited',
+      notes: 'Draft',
+    })
     const heading = page.getByRole('heading', { name: 'Artifacts', exact: true })
     assert.equal(
       await heading.evaluate((el) => el.scrollWidth <= el.clientWidth),
@@ -441,11 +460,21 @@ try {
     await page.keyboard.press('Enter')
     assert.equal(await page.evaluate(() => window.chosen), 'computer-49')
     await page.getByRole('button', { name: 'Computer', exact: true }).click()
+    await page.waitForFunction(() => {
+      const field = document.querySelector('[aria-label="Search computer"]')
+      const bounds = field?.closest('[role=dialog]')?.getBoundingClientRect()
+      return (
+        bounds &&
+        bounds.top >= 0 &&
+        bounds.bottom <= innerHeight &&
+        document.activeElement === field
+      )
+    })
     const anchoredSearch = await search.boundingBox()
     const anchoredList = await page.getByRole('listbox').boundingBox()
     const anchoredScroll = await page.evaluate(() => ({
       page: scrollY,
-      dialog: document.querySelector('[role=dialog]').scrollTop,
+      popover: document.querySelector('[role=dialog]').scrollTop,
     }))
     for (const query of ['Computer 2', 'Computer 49', 'no matching computer']) {
       await search.fill(query)
@@ -479,13 +508,60 @@ try {
       assert.deepEqual(
         await page.evaluate(() => ({
           page: scrollY,
-          dialog: document.querySelector('[role=dialog]').scrollTop,
+          popover: document.querySelector('[role=dialog]').scrollTop,
         })),
         anchoredScroll,
         'Keyboard navigation scrolls only results',
       )
     }
     await page.keyboard.press('Escape')
+
+    const access = page.getByRole('button', { name: 'Access', exact: true })
+    await access.scrollIntoViewIfNeeded()
+    const field = await access.boundingBox()
+    await access.press('Enter')
+    const shortList = page.getByRole('listbox', { name: 'Access', exact: true })
+    await shortList.waitFor()
+    assert.equal(await page.getByRole('combobox', { name: 'Search access' }).count(), 0)
+    assert.equal(await shortList.evaluate((node) => node === document.activeElement), true)
+    const options = await shortList.boundingBox()
+    assert.ok(
+      Math.min(
+        Math.abs(options.y - field.y - field.height),
+        Math.abs(field.y - options.y - options.height),
+      ) < 16 && Math.abs(options.x - field.x) < 16,
+      `A short list opens beside its field: ${JSON.stringify({ field, options })}`,
+    )
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Enter')
+    assert.equal(await page.evaluate(() => window.access), 'full', 'Arrows skip a locked option')
+    await shortList.waitFor({ state: 'hidden' })
+    assert.equal(await access.evaluate((node) => node === document.activeElement), true)
+    await access.press('Enter')
+    await page.keyboard.press('a')
+    await page.keyboard.press('a')
+    await page.keyboard.press('Enter')
+    assert.equal(await page.evaluate(() => window.access), 'ask', 'A letter jumps to its options')
+
+    await page.getByRole('button', { name: 'Picker dialog', exact: true }).click()
+    const pickerDialog = page.getByRole('dialog', { name: 'Pick a computer', exact: true })
+    await pickerDialog.getByRole('button', { name: 'Nested computer', exact: true }).click()
+    const nestedList = page.getByRole('listbox', { name: 'Nested computer', exact: true })
+    await nestedList.hover()
+    await page.mouse.wheel(0, 400)
+    await page.waitForFunction(
+      () => document.querySelector('[role=listbox][aria-label="Nested computer"]').scrollTop > 0,
+    )
+    await page.keyboard.press('Escape')
+    await nestedList.waitFor({ state: 'hidden' })
+    assert.equal(await pickerDialog.isVisible(), true, 'Escape closes only the picker')
+    await pickerDialog.getByRole('button', { name: 'Nested computer', exact: true }).click()
+    await page.getByRole('option', { name: 'Nested 3', exact: true }).click()
+    assert.equal(await page.evaluate(() => window.nested), 'nested-3')
+    assert.equal(await pickerDialog.isVisible(), true)
+    await page.keyboard.press('Escape')
+    await pickerDialog.waitFor({ state: 'hidden' })
     for (const kind of [
       'Confirmation',
       'Header confirmation',

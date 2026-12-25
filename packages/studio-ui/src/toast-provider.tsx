@@ -146,7 +146,7 @@ function ToastItem({
       <div className="min-w-0 flex-1 space-y-0.5">
         <p className="text-xs font-medium leading-snug text-foreground">{toast.title}</p>
         {toast.description && (
-          <p className="break-words text-[0.6875rem] leading-snug text-muted-foreground">
+          <p className="break-words text-micro leading-snug text-muted-foreground">
             {toast.description}
           </p>
         )}
@@ -157,7 +157,7 @@ function ToastItem({
           size="sm"
           variant="secondary"
           disabled={busy}
-          className="h-6 shrink-0 px-2 text-[0.6875rem]"
+          className="h-6 shrink-0 px-2 text-micro"
           onClick={() => {
             setBusy(true)
             void Promise.resolve(toast.action?.onClick())

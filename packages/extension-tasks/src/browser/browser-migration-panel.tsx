@@ -1,5 +1,6 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
-import { isPrivateBrowserProfile, type BrowserTabGroupColor } from '@dovo/protocol'
+import { isPrivateBrowserProfile } from '@dovo/protocol'
 import { Checkbox, Button, Input } from '@dovo/studio-ui'
 import { useBrowserProfileName } from './browser-profile-label'
 import {
@@ -15,14 +16,8 @@ import {
   type BrowserMigrationImport,
   type BrowserMigrationTab,
 } from './browser-migration'
+import { groupColors } from './browser-groups'
 import type { BrowserTab } from './shared-browser-tabs'
-
-const GROUP_DOT_COLORS: Record<BrowserTabGroupColor, string> = {
-  blue: 'bg-blue-500',
-  green: 'bg-green-500',
-  purple: 'bg-purple-500',
-  orange: 'bg-orange-500',
-}
 
 export async function readChosenMigrationFiles(
   fileList: FileList | readonly File[],
@@ -110,6 +105,8 @@ export function MigrationPreview({
   onDone: (status: string) => void
   onCancel: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [includeBookmarks, setIncludeBookmarks] = useState(migration.bookmarks.length > 0)
   const [includeHistory, setIncludeHistory] = useState(
     migration.history.length > 0 && Boolean(onImportHistory),
@@ -245,7 +242,7 @@ export function MigrationPreview({
                     <span
                       className={
                         'mr-1 inline-block size-2 rounded-full ' +
-                        GROUP_DOT_COLORS[tab.groupColor ?? 'blue']
+                        groupColors[tab.groupColor ?? 'blue']
                       }
                     />
                     {tab.groupName} ·{' '}
@@ -290,7 +287,7 @@ export function MigrationPreview({
           </Button>
         )}
         <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
-          Cancel
+          {uiText('Cancel')}
         </Button>
       </div>
     </div>

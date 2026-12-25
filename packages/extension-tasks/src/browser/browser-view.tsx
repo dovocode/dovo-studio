@@ -1,8 +1,11 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { STUDIO_BROWSER_SCOPE, isBrowserLocalFileUrl, previewUrl } from '@dovo/protocol'
 import { useCallback } from 'react'
 import { useAppPreferences, useStudioHost, type StudioViewProps } from '@dovo/studio-core'
 import { BrowserPane } from './browser-pane'
 export default function BrowserView({ entityId, browserTarget, navigationKey }: StudioViewProps) {
+  const uiText = useInterfaceText()
+
   const { navigate, browserWindowId } = useStudioHost()
   const consumed = useCallback(() => navigate({ viewId: 'browser' }, { replace: true }), [navigate])
   const preferences = useAppPreferences()
@@ -20,7 +23,7 @@ export default function BrowserView({ entityId, browserTarget, navigationKey }: 
             className="mt-4 underline"
             onClick={() => navigate({ viewId: 'general' })}
           >
-            Open settings
+            {uiText('Open settings')}
           </button>
         )}
       </div>

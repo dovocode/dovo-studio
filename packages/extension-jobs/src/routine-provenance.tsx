@@ -164,7 +164,7 @@ export function RoutineHistory({ state }: { state: RoutineProvenanceState }) {
         <ol className="divide-y rounded-lg border">
           {state.changes.map((change) => (
             <li key={change.id} className="grid gap-1.5 p-3">
-              <p className="text-[0.6875rem] text-muted-foreground">
+              <p className="text-micro text-muted-foreground">
                 {change.action === 'created' ? 'Created' : 'Changed'} {formatDateTime(change.at)}
               </p>
               <RoutineSource change={change} />

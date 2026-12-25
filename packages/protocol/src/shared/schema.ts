@@ -24,6 +24,13 @@ export class ValidationError extends Data.TaggedError('ValidationError')<{
       .join('\n')
   }
 }
+/** A reply this client cannot read, which usually means the two Dovo versions differ. */
+export class ResponseValidationError extends ValidationError {
+  override get message() {
+    const field = this.issues[0]?.path.join('.')
+    return `This computer sent a reply that this version of Dovo cannot read. Update Dovo on both devices, then try again.${field ? ` (${field})` : ''}`
+  }
+}
 export function decode<S extends Schema.Codec<unknown, unknown>>(
   schema: S,
   input: unknown,
@@ -271,6 +278,7 @@ export function safeValidationIssues(error: ValidationError) {
     .slice(0, 12)
 }
 export function safeValidationMessage(error: ValidationError) {
+  if (error instanceof ResponseValidationError) return error.message
   return `Invalid request data. ${safeValidationIssues(error)
     .map((issue) => `${issue.path}: ${issue.message}`)
     .join(' ')}`

@@ -254,7 +254,7 @@ export function ProjectsMenu({
     }
   }
   const itemClass =
-    'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-xs outline-none data-[highlighted]:bg-accent data-[state=checked]:bg-accent data-[state=checked]:font-medium'
+    'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-xs outline-none data-[highlighted]:bg-accent data-[checked]:bg-accent data-[checked]:font-medium'
   const projectRow = (group: (typeof projectGroups)[number]) => {
     const repo = group.entries[0].repository
     const key =
@@ -331,34 +331,32 @@ export function ProjectsMenu({
               </Button>
             </DropdownMenu.Trigger>
             {group.entries.length > 1 && (
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content className="z-50 max-w-80 rounded-lg border bg-popover p-1 shadow-xl">
-                  <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">
-                    Project settings on…
-                  </DropdownMenu.Label>
-                  {group.entries.map(({ repository: item }) => (
-                    <DropdownMenu.Item
-                      key={item.key}
-                      className={`${itemClass} data-[disabled]:opacity-50`}
-                      disabled={!item.source.online}
-                      onSelect={() => {
-                        setMenuOpen(false)
-                        void open(item.source.runtimeId, item.id)
-                      }}
-                    >
-                      <span className="min-w-0">
-                        <span className="block">
-                          {item.source.name}
-                          {item.source.online ? '' : ' · Offline'}
-                        </span>
-                        <span className="block truncate text-[0.625rem] text-muted-foreground">
-                          {item.path}
-                        </span>
+              <DropdownMenu.Content className="z-50 max-w-80 rounded-lg border bg-popover p-1 shadow-xl">
+                <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">
+                  Project settings on…
+                </DropdownMenu.Label>
+                {group.entries.map(({ repository: item }) => (
+                  <DropdownMenu.Item
+                    key={item.key}
+                    className={`${itemClass} data-[disabled]:opacity-50`}
+                    disabled={!item.source.online}
+                    onSelect={() => {
+                      setMenuOpen(false)
+                      void open(item.source.runtimeId, item.id)
+                    }}
+                  >
+                    <span className="min-w-0">
+                      <span className="block">
+                        {item.source.name}
+                        {item.source.online ? '' : ' · Offline'}
                       </span>
-                    </DropdownMenu.Item>
-                  ))}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
+                      <span className="block truncate text-micro text-muted-foreground">
+                        {item.path}
+                      </span>
+                    </span>
+                  </DropdownMenu.Item>
+                ))}
+              </DropdownMenu.Content>
             )}
           </DropdownMenu.Root>
         )}
@@ -378,11 +376,9 @@ export function ProjectsMenu({
           <Button
             variant="ghost"
             className={
-              compact
-                ? 'size-7 shrink-0 px-0'
-                : 'h-7 w-full justify-start gap-2 px-2 text-[0.6875rem]'
+              compact ? 'size-7 shrink-0 px-0' : 'h-7 w-full justify-start gap-2 px-2 text-micro'
             }
-            title={projectName ?? 'Projects'}
+            title={projectName ?? uiText('Projects')}
             aria-label="Filter threads by project"
             disabled={busy || disabled}
           >
@@ -401,129 +397,125 @@ export function ProjectsMenu({
             )}
           </Button>
         </Popover.Trigger>
-        <Popover.Portal>
-          <Popover.Content
-            align="start"
-            sideOffset={6}
-            collisionPadding={8}
-            className="z-50 w-80 max-w-[calc(100vw-24px)] rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
-          >
-            <div className="flex items-center gap-2 border-b px-2 pb-2 pt-1">
-              <Search className="size-4 shrink-0 text-muted-foreground" />
-              <Input
-                aria-label="Search projects"
-                placeholder="Search projects…"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
-              />
-            </div>
-            <div className="max-h-80 overflow-y-auto py-1" aria-label="Project filters">
+        <Popover.Content
+          align="start"
+          sideOffset={6}
+          collisionPadding={8}
+          className="z-50 w-80 max-w-[calc(100vw-24px)] rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
+        >
+          <div className="flex items-center gap-2 border-b px-2 pb-2 pt-1">
+            <Search className="size-4 shrink-0 text-muted-foreground" />
+            <Input
+              aria-label="Search projects"
+              placeholder="Search projects…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+            />
+          </div>
+          <div className="max-h-80 overflow-y-auto py-1" aria-label="Project filters">
+            <Button
+              variant="ghost"
+              aria-pressed={!value}
+              className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+              onClick={() => {
+                onChange('')
+                setMenuOpen(false)
+              }}
+            >
+              <FolderGit2 className="size-3.5 text-muted-foreground" />
+              All projects
+              {!value && <Check className="ml-auto size-3.5 text-muted-foreground" />}
+            </Button>
+            {projectOrganizationSections(visibleGroups.filter((group) => !group.archived)).map(
+              ({ name, projects }) => (
+                <div key={name ?? ''}>
+                  {name && (
+                    <h3 className="px-2 pb-0.5 pt-2 text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                      {name}
+                    </h3>
+                  )}
+                  {projects.map(projectRow)}
+                </div>
+              ),
+            )}
+            {archivedGroups.length > 0 && (
               <Button
                 variant="ghost"
-                aria-pressed={!value}
-                className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+                aria-expanded={showArchived || !!query.trim()}
+                className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal text-muted-foreground"
+                onClick={() => setShowArchived(!showArchived)}
+              >
+                <Archive className="size-3.5" />
+                Archived ({archivedGroups.length})
+                <ChevronDown
+                  className={`ml-auto size-3 transition-transform ${showArchived || query.trim() ? 'rotate-180' : ''}`}
+                />
+              </Button>
+            )}
+            {(showArchived || !!query.trim()) && archivedGroups.map(projectRow)}
+            {!visibleGroups.length && (
+              <p className="px-2 py-4 text-xs text-muted-foreground">No matching projects.</p>
+            )}
+          </div>
+          <div className="border-t pt-1">
+            {sources.length === 1 ? (
+              <Button
+                variant="ghost"
+                className="h-9 w-full justify-start gap-2 px-2 text-xs font-normal"
+                disabled={busy || !sources[0].online}
                 onClick={() => {
-                  onChange('')
                   setMenuOpen(false)
+                  void open(sources[0].runtimeId)
                 }}
               >
-                <FolderGit2 className="size-3.5 text-muted-foreground" />
-                All projects
-                {!value && <Check className="ml-auto size-3.5 text-muted-foreground" />}
+                <Plus className="size-3.5" />
+                Add project
               </Button>
-              {projectOrganizationSections(visibleGroups.filter((group) => !group.archived)).map(
-                ({ name, projects }) => (
-                  <div key={name ?? ''}>
-                    {name && (
-                      <h3 className="px-2 pb-0.5 pt-2 text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
-                        {name}
-                      </h3>
-                    )}
-                    {projects.map(projectRow)}
-                  </div>
-                ),
-              )}
-              {archivedGroups.length > 0 && (
-                <Button
-                  variant="ghost"
-                  aria-expanded={showArchived || !!query.trim()}
-                  className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal text-muted-foreground"
-                  onClick={() => setShowArchived(!showArchived)}
-                >
-                  <Archive className="size-3.5" />
-                  Archived ({archivedGroups.length})
-                  <ChevronDown
-                    className={`ml-auto size-3 transition-transform ${showArchived || query.trim() ? 'rotate-180' : ''}`}
-                  />
-                </Button>
-              )}
-              {(showArchived || !!query.trim()) && archivedGroups.map(projectRow)}
-              {!visibleGroups.length && (
-                <p className="px-2 py-4 text-xs text-muted-foreground">No matching projects.</p>
-              )}
-            </div>
-            <div className="border-t pt-1">
-              {sources.length === 1 ? (
-                <Button
-                  variant="ghost"
-                  className="h-9 w-full justify-start gap-2 px-2 text-xs font-normal"
-                  disabled={busy || !sources[0].online}
-                  onClick={() => {
-                    setMenuOpen(false)
-                    void open(sources[0].runtimeId)
-                  }}
-                >
-                  <Plus className="size-3.5" />
-                  Add project
-                </Button>
-              ) : (
-                <DropdownMenu.Root>
-                  <DropdownMenu.Trigger asChild>
-                    <Button
-                      variant="ghost"
-                      className="h-9 w-full justify-start gap-2 px-2 text-xs font-normal"
+            ) : (
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <Button
+                    variant="ghost"
+                    className="h-9 w-full justify-start gap-2 px-2 text-xs font-normal"
+                  >
+                    <Plus className="size-3.5" />
+                    Add project
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Content className="z-50 rounded-lg border bg-popover p-1 shadow-xl">
+                  {sources.map((source) => (
+                    <DropdownMenu.Item
+                      key={source.runtimeId ?? 'local'}
+                      className={`${itemClass} data-[disabled]:opacity-50`}
+                      disabled={!source.online}
+                      onSelect={() => {
+                        setMenuOpen(false)
+                        void open(source.runtimeId)
+                      }}
                     >
-                      <Plus className="size-3.5" />
-                      Add project
-                    </Button>
-                  </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content className="z-50 rounded-lg border bg-popover p-1 shadow-xl">
-                      {sources.map((source) => (
-                        <DropdownMenu.Item
-                          key={source.runtimeId ?? 'local'}
-                          className={`${itemClass} data-[disabled]:opacity-50`}
-                          disabled={!source.online}
-                          onSelect={() => {
-                            setMenuOpen(false)
-                            void open(source.runtimeId)
-                          }}
-                        >
-                          {source.name}
-                        </DropdownMenu.Item>
-                      ))}
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                </DropdownMenu.Root>
-              )}
-              {activeRuntimeId && organizationSettingsSupported && (
-                <Button
-                  variant="ghost"
-                  className="h-9 w-full justify-start gap-2 px-2 text-xs font-normal"
-                  disabled={busy || !connected}
-                  onClick={() => {
-                    setMenuOpen(false)
-                    setOrganizationRuntime(activeRuntimeId)
-                  }}
-                >
-                  <Plus className="size-3.5" />
-                  {uiText('New organization')}
-                </Button>
-              )}
-            </div>
-          </Popover.Content>
-        </Popover.Portal>
+                      {source.name}
+                    </DropdownMenu.Item>
+                  ))}
+                </DropdownMenu.Content>
+              </DropdownMenu.Root>
+            )}
+            {activeRuntimeId && organizationSettingsSupported && (
+              <Button
+                variant="ghost"
+                className="h-9 w-full justify-start gap-2 px-2 text-xs font-normal"
+                disabled={busy || !connected}
+                onClick={() => {
+                  setMenuOpen(false)
+                  setOrganizationRuntime(activeRuntimeId)
+                }}
+              >
+                <Plus className="size-3.5" />
+                {uiText('New organization')}
+              </Button>
+            )}
+          </div>
+        </Popover.Content>
       </Popover.Root>
       {organizationRuntime && organizationRuntime === activeRuntimeId && (
         <CreateOrganizationDialog onClose={() => setOrganizationRuntime(null)} />

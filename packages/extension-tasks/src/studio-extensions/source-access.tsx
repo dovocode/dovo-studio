@@ -4,7 +4,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, DropdownMenu } from '@dovo/studio-ui'
 
 const accessMenuContent =
-  'studio-menu-surface z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-auto border p-1'
+  'studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-auto border p-1'
 const accessMenuItem =
   'flex cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
 
@@ -57,7 +57,7 @@ export function ExtensionSourceAccess({
             size="sm"
             disabled={policy.saving}
             aria-label={uiText('Extension access')}
-            className="h-6 gap-1 px-2 text-[11px] font-medium text-ink-secondary hover:text-ink-primary"
+            className="h-6 gap-1 px-2 text-micro font-medium text-ink-secondary hover:text-ink-primary"
           >
             {granted ? (
               <ShieldCheck className="size-3 text-status-success" aria-hidden="true" />
@@ -68,46 +68,44 @@ export function ExtensionSourceAccess({
             <ChevronDown className="size-3 text-ink-tertiary" aria-hidden="true" />
           </Button>
         </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content className={accessMenuContent} align="end" sideOffset={6}>
-            <DropdownMenu.Item
-              className={accessMenuItem}
-              disabled={policy.saving || current.access === 'session'}
-              onSelect={() => void allow('session')}
-            >
-              <span>{uiText('Allow for session')}</span>
-              {current.access === 'session' && <Check className="size-3 text-ink-accent" />}
-            </DropdownMenu.Item>
-            <DropdownMenu.Item
-              className={accessMenuItem}
-              disabled={policy.saving || current.access === 'persistent'}
-              onSelect={() => void allow('persistent')}
-            >
-              <span>{uiText('Always allow')}</span>
-              {current.access === 'persistent' && <Check className="size-3 text-ink-accent" />}
-            </DropdownMenu.Item>
-            {granted && (
-              <>
-                <DropdownMenu.Item
-                  className={accessMenuItem}
-                  disabled={policy.saving}
-                  onSelect={() => void policy.save({ ...current, autoLoad: !current.autoLoad })}
-                >
-                  <span>{uiText(current.autoLoad ? 'Disable load on open' : 'Load on open')}</span>
-                  {current.autoLoad && <Check className="size-3 text-ink-accent" />}
-                </DropdownMenu.Item>
-                <DropdownMenu.Separator className="my-1 h-px bg-border" />
-                <DropdownMenu.Item
-                  className={`${accessMenuItem} text-destructive`}
-                  disabled={policy.saving}
-                  onSelect={() => void policy.save({ access: 'off', autoLoad: false })}
-                >
-                  <span>{uiText('Revoke access')}</span>
-                </DropdownMenu.Item>
-              </>
-            )}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
+        <DropdownMenu.Content className={accessMenuContent} align="end" sideOffset={6}>
+          <DropdownMenu.Item
+            className={accessMenuItem}
+            disabled={policy.saving || current.access === 'session'}
+            onSelect={() => void allow('session')}
+          >
+            <span>{uiText('Allow for session')}</span>
+            {current.access === 'session' && <Check className="size-3 text-ink-accent" />}
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            className={accessMenuItem}
+            disabled={policy.saving || current.access === 'persistent'}
+            onSelect={() => void allow('persistent')}
+          >
+            <span>{uiText('Always allow')}</span>
+            {current.access === 'persistent' && <Check className="size-3 text-ink-accent" />}
+          </DropdownMenu.Item>
+          {granted && (
+            <>
+              <DropdownMenu.Item
+                className={accessMenuItem}
+                disabled={policy.saving}
+                onSelect={() => void policy.save({ ...current, autoLoad: !current.autoLoad })}
+              >
+                <span>{uiText(current.autoLoad ? 'Disable load on open' : 'Load on open')}</span>
+                {current.autoLoad && <Check className="size-3 text-ink-accent" />}
+              </DropdownMenu.Item>
+              <DropdownMenu.Separator className="my-1 h-px bg-border" />
+              <DropdownMenu.Item
+                className={`${accessMenuItem} text-destructive`}
+                disabled={policy.saving}
+                onSelect={() => void policy.save({ access: 'off', autoLoad: false })}
+              >
+                <span>{uiText('Revoke access')}</span>
+              </DropdownMenu.Item>
+            </>
+          )}
+        </DropdownMenu.Content>
       </DropdownMenu.Root>
     )
   }

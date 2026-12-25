@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   useCallback,
   useEffect,
@@ -84,6 +85,8 @@ export function LauncherDictation({
   onAskAi: (text: string) => void
   onStartThread: (text: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const prefs = useAppPreferences()
   const activeModel = resolveDictationModel(prefs.dictationModelId)
   const speechBridge = useMemo(
@@ -424,7 +427,7 @@ export function LauncherDictation({
           <div
             ref={liveScrollRef}
             aria-live="polite"
-            className="max-h-10 w-full overflow-y-auto text-center text-[13px] leading-snug text-ink-primary"
+            className="max-h-10 w-full overflow-y-auto text-center text-control leading-snug text-ink-primary"
           >
             {liveText ? (
               <span>{liveText}</span>
@@ -460,16 +463,16 @@ export function LauncherDictation({
             )}
             {isRecording ? (
               <>
-                <span className="px-1 font-mono text-[10px] tabular-nums text-status-danger">
+                <span className="px-1 font-mono text-micro tabular-nums text-status-danger">
                   {formatElapsed(elapsed)}
                 </span>
                 <Button
                   size="xs"
-                  className="h-6 gap-1 px-2 text-[11px]"
+                  className="h-6 gap-1 px-2 text-micro"
                   onClick={() => finishRecording(autoPaste ? 'paste' : 'review')}
                 >
                   <Square size={10} />
-                  {autoPaste ? 'Paste' : 'Stop'}
+                  {autoPaste ? 'Paste' : uiText('Stop')}
                 </Button>
                 <Button
                   size="icon-xs"
@@ -484,10 +487,10 @@ export function LauncherDictation({
                   <Button
                     size="xs"
                     variant="ghost"
-                    className="h-6 px-1.5 text-[11px] text-ink-secondary"
+                    className="h-6 px-1.5 text-micro text-ink-secondary"
                     onClick={() => finishRecording('review')}
                   >
-                    Review
+                    {uiText('Review')}
                   </Button>
                 )}
               </>
@@ -495,10 +498,10 @@ export function LauncherDictation({
               <Button
                 size="xs"
                 variant="ghost"
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 onClick={cancelAndExit}
               >
-                Cancel
+                {uiText('Cancel')}
               </Button>
             )}
           </div>
@@ -512,14 +515,14 @@ export function LauncherDictation({
               title={`Auto-paste ${autoPaste ? 'on' : 'off'}`}
               onClick={() => onAutoPasteChange(!autoPaste)}
               className={
-                'inline-flex h-6 items-center gap-1 rounded-[var(--radius-control)] px-1.5 text-[11px] transition-colors ' +
+                'inline-flex h-6 items-center gap-1 rounded-[var(--radius-control)] px-1.5 text-micro transition-colors ' +
                 (autoPaste
                   ? 'bg-surface-l2 text-ink-primary'
                   : 'text-ink-tertiary hover:bg-surface-l2/60 hover:text-ink-secondary')
               }
             >
               <ClipboardPaste size={11} />
-              <span>{autoPaste ? 'Auto-paste' : 'Manual'}</span>
+              <span>{autoPaste ? 'Auto-paste' : uiText('Manual')}</span>
             </button>
             <Button
               size="icon-xs"
@@ -551,11 +554,11 @@ export function LauncherDictation({
         </Button>
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
           <Mic size={13} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-          <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-ink-primary">
+          <h2 className="truncate text-control font-semibold tracking-[-0.01em] text-ink-primary">
             Dictation
           </h2>
           {appContext?.app && (
-            <span className="hidden truncate text-[11px] text-ink-tertiary sm:inline">
+            <span className="hidden truncate text-micro text-ink-tertiary sm:inline">
               · {appContext.app}
             </span>
           )}
@@ -563,8 +566,8 @@ export function LauncherDictation({
         <div className="flex min-w-0 shrink items-center gap-1">
           {prefs.dictationProvider !== 'apple' && (
             <ChoicePicker
-              aria-label="Speech model"
-              className="h-7 max-w-[140px] px-2 text-[11px]"
+              aria-label={uiText('Speech model')}
+              className="h-7 max-w-[140px] px-2 text-micro"
               value={activeModel.id}
               disabled={isBusy || downloading}
               onValueChange={(value) => {
@@ -582,8 +585,8 @@ export function LauncherDictation({
             </ChoicePicker>
           )}
           <ChoicePicker
-            aria-label="Dictation language"
-            className="h-7 max-w-[92px] px-2 text-[11px]"
+            aria-label={uiText('Dictation language')}
+            className="h-7 max-w-[92px] px-2 text-micro"
             value={prefs.dictationLanguage}
             disabled={isBusy}
             onValueChange={(value) => {
@@ -649,7 +652,7 @@ export function LauncherDictation({
             </div>
             {downloading ? (
               <div className="w-full max-w-xs space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-ink-secondary">
+                <div className="flex items-center justify-between text-micro text-ink-secondary">
                   <span>
                     Downloading{' '}
                     {resolveDictationModel(status.downloadingModelId ?? activeModel.id).name}…
@@ -711,7 +714,7 @@ export function LauncherDictation({
                         ? 'Transcript ready'
                         : 'Ready to dictate'}
                   </span>
-                  <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">
+                  <Badge variant="secondary" className="px-1.5 py-0 text-micro font-normal">
                     {engineLabel}
                   </Badge>
                 </div>
@@ -761,7 +764,7 @@ export function LauncherDictation({
                   }}
                 />
                 {transcript.trim() && (
-                  <div className="flex items-center justify-between text-[11px] text-ink-tertiary">
+                  <div className="flex items-center justify-between text-micro text-ink-tertiary">
                     <span>
                       {wordCount} {wordCount === 1 ? 'word' : 'words'} · {transcript.trim().length}{' '}
                       chars
@@ -808,12 +811,12 @@ export function LauncherDictation({
                       </Button>
                     )}
                     <Button size="sm" variant="ghost" onClick={cancelAndExit}>
-                      Cancel
+                      {uiText('Cancel')}
                     </Button>
                   </>
                 ) : isBusy ? (
                   <Button size="sm" variant="outline" onClick={cancelAndExit}>
-                    Cancel
+                    {uiText('Cancel')}
                   </Button>
                 ) : (
                   <>
@@ -835,7 +838,7 @@ export function LauncherDictation({
                           onClick={() => void deliverCopy(transcript)}
                         >
                           {copiedNotice ? <Check size={13} /> : <Copy size={13} />}
-                          Copy
+                          {uiText('Copy')}
                         </Button>
                         {activeProfile && (
                           <Button
@@ -869,7 +872,7 @@ export function LauncherDictation({
                           onClick={() => onStartThread(transcript.trim())}
                         >
                           <MessageSquarePlus size={13} />
-                          Thread
+                          {uiText('Thread')}
                         </Button>
                       </>
                     )}
@@ -904,10 +907,10 @@ export function LauncherDictation({
           {isRecording ? (
             <>
               <span className="inline-flex items-center gap-1">
-                {autoPaste ? 'Paste' : 'Review'} <Kbd>↵</Kbd>
+                {autoPaste ? 'Paste' : uiText('Review')} <Kbd>↵</Kbd>
               </span>
               <span className="inline-flex items-center gap-1">
-                Copy <Kbd>{mac ? '⌥↵' : 'Alt+↵'}</Kbd>
+                {uiText('Copy')} <Kbd>{mac ? '⌥↵' : 'Alt+↵'}</Kbd>
               </span>
               {hotkeyShortcut && (
                 <span className="inline-flex items-center gap-1">
@@ -915,7 +918,7 @@ export function LauncherDictation({
                 </span>
               )}
               <span className="inline-flex items-center gap-1">
-                Cancel <Kbd>Esc</Kbd>
+                {uiText('Cancel')} <Kbd>Esc</Kbd>
               </span>
             </>
           ) : (
@@ -924,15 +927,15 @@ export function LauncherDictation({
                 Paste <Kbd>{mac ? '⌘↵' : 'Ctrl+↵'}</Kbd>
               </span>
               <span className="inline-flex items-center gap-1">
-                Copy <Kbd>{mac ? '⌥↵' : 'Alt+↵'}</Kbd>
+                {uiText('Copy')} <Kbd>{mac ? '⌥↵' : 'Alt+↵'}</Kbd>
               </span>
               <span className="inline-flex items-center gap-1">
-                Close <Kbd>Esc</Kbd>
+                {uiText('Close')} <Kbd>Esc</Kbd>
               </span>
             </>
           )}
         </div>
-        <span className="shrink-0 text-[10px] opacity-80">On-device speech</span>
+        <span className="shrink-0 text-micro opacity-80">On-device speech</span>
       </footer>
     </div>
   )

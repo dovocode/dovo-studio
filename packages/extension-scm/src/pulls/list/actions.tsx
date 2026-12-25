@@ -7,7 +7,7 @@ import { createPullStateCache, useRetainedPullState, usePullStateKey } from '../
 const commentDraftCache = createPullStateCache<string>(50)
 import { MoreHorizontal, RefreshCw } from 'lucide-react'
 import { useEffect, useId, useMemo, useRef, type ReactNode } from 'react'
-import { pullDescriptionTasks, togglePullDescriptionTask } from '@dovo/protocol'
+import { pullDescriptionTasks, pullMainAction, togglePullDescriptionTask } from '@dovo/protocol'
 import {
   forgeLabels,
   pullActionResultSchema,
@@ -75,6 +75,7 @@ const selectRequestAndConnected = (store: WorkspaceContextValue) => ({
 })
 export function PullActions(
   props: PullActionContext & {
+    headline: PullSignal
     mergeStatus: MergeStatus
     onStartTask?: () => void
     extraMenuItems?: ReactNode
@@ -112,52 +113,34 @@ export function PullActions(
         (!props.detail.pull.draft && !!props.detail.capabilities?.mergeMethods.length)) &&
       (item !== 'review' || props.detail.pull.state === 'open'),
   )
-  const mergeReady =
-    props.mergeStatus.checks.ready &&
-    !props.mergeStatus.warnings.length &&
-    props.mergeStatus.signals.every(
-      (signal) => signal.tone === 'positive' || signal.tone === 'accent',
-    )
+  const main = pullMainAction(props.detail.pull, {
+    headline: props.headline,
+    failing: props.mergeStatus.signals.some((signal) => signal.tone === 'danger'),
+    available,
+  })
+  const label = (item: ActionKind) =>
+    item === 'draft'
+      ? props.detail.pull.draft
+        ? 'Mark ready for review'
+        : 'Convert to draft'
+      : item === 'auto-merge'
+        ? props.detail.pull.autoMergeEnabled
+          ? 'Disable auto-merge'
+          : 'Enable auto-merge'
+        : titles[item]
+  const blocked = (item: ActionKind) =>
+    ['merge', 'draft', 'auto-merge', 'update-branch'].includes(item) &&
+    (!!props.detail.stale || !!props.detail.refreshError)
+  const open = (item: ActionKind) => {
+    setNotice('')
+    setAction(item)
+  }
   if (!available.length && !props.onStartTask && !props.extraMenuItems) return null
   return (
     <>
-      {available.includes('review') && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!connected}
-          onClick={() => {
-            setNotice('')
-            setAction('review')
-          }}
-        >
-          Review
-        </Button>
-      )}
-      {available.includes('merge') && (
-        <Button
-          size="sm"
-          variant={mergeReady ? 'default' : 'outline'}
-          disabled={!connected || !!props.detail.stale || !!props.detail.refreshError}
-          onClick={() => {
-            setNotice('')
-            setAction('merge')
-          }}
-        >
-          Merge
-        </Button>
-      )}
-      {available.includes('auto-merge') && (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={!connected || !!props.detail.stale || !!props.detail.refreshError}
-          onClick={() => {
-            setNotice('')
-            setAction('auto-merge')
-          }}
-        >
-          {props.detail.pull.autoMergeEnabled ? 'Disable auto-merge' : 'Enable auto-merge'}
+      {main && (
+        <Button size="sm" disabled={!connected || blocked(main)} onClick={() => open(main)}>
+          {main === 'review' ? 'Review' : main === 'merge' ? 'Merge' : label(main)}
         </Button>
       )}
       <DropdownMenu.Root>
@@ -172,50 +155,36 @@ export function PullActions(
             <MoreHorizontal className="size-4" />
           </Button>
         </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            align="end"
-            sideOffset={6}
-            className="z-50 min-w-48 rounded-lg border bg-popover p-1 shadow-xl"
-          >
-            {available.map((item) => (
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={6}
+          className="z-50 min-w-48 rounded-lg border bg-popover p-1 shadow-xl"
+        >
+          {available
+            .filter((item) => item !== main)
+            .map((item) => (
               <DropdownMenu.Item
                 key={item}
-                onSelect={() => {
-                  setNotice('')
-                  setAction(item)
-                }}
-                disabled={
-                  ['merge', 'draft', 'auto-merge', 'update-branch'].includes(item) &&
-                  (!!props.detail.stale || !!props.detail.refreshError)
-                }
+                onSelect={() => open(item)}
+                disabled={blocked(item)}
                 className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
               >
-                {item === 'draft'
-                  ? props.detail.pull.draft
-                    ? 'Mark ready for review'
-                    : 'Convert to draft'
-                  : item === 'auto-merge'
-                    ? props.detail.pull.autoMergeEnabled
-                      ? 'Disable auto-merge'
-                      : 'Enable auto-merge'
-                    : titles[item]}
+                {label(item)}
               </DropdownMenu.Item>
             ))}
-            {props.extraMenuItems}
-            {props.onStartTask && (
-              <>
-                <DropdownMenu.Separator className="my-1 h-px bg-border" />
-                <DropdownMenu.Item
-                  className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent"
-                  onSelect={props.onStartTask}
-                >
-                  Start thread from PR
-                </DropdownMenu.Item>
-              </>
-            )}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
+          {props.extraMenuItems}
+          {props.onStartTask && (
+            <>
+              <DropdownMenu.Separator className="my-1 h-px bg-border" />
+              <DropdownMenu.Item
+                className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent"
+                onSelect={props.onStartTask}
+              >
+                Start thread from PR
+              </DropdownMenu.Item>
+            </>
+          )}
+        </DropdownMenu.Content>
       </DropdownMenu.Root>
       {notice && (
         <span role="status" className="max-w-56 text-xs text-muted-foreground">
@@ -510,35 +479,28 @@ function PullActionDialog({
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
-        if (!open && !pending.current) onClose()
+      onOpenChange={(open, details) => {
+        if (open) return
+        if (busy || pending.current) return details.cancel()
+        if (details.reason === 'escape-key') {
+          const target = details.event?.target
+          const editor =
+            target instanceof HTMLElement &&
+            target.closest<HTMLElement>(
+              'input:not([type="checkbox"]), textarea, [contenteditable="true"]',
+            )
+          if (editor) {
+            details.cancel()
+            if (!details.event?.isComposing) editor.blur()
+            return
+          }
+        }
+        onClose()
       }}
     >
       <DialogContent
         className="flex max-h-[85dvh] flex-col overflow-hidden"
-        onOpenAutoFocus={(event) => {
-          if (readinessHeading.current) {
-            event.preventDefault()
-            readinessHeading.current.focus({ preventScroll: true })
-          }
-        }}
-        onEscapeKeyDown={(e) => {
-          if (busy) {
-            e.preventDefault()
-            return
-          }
-          const editor =
-            e.target instanceof HTMLElement &&
-            e.target.closest<HTMLElement>(
-              'input:not([type="checkbox"]), textarea, [contenteditable="true"]',
-            )
-          if (!editor) return
-          e.preventDefault()
-          if (!e.isComposing) editor.blur()
-        }}
-        onPointerDownOutside={(e) => {
-          if (busy) e.preventDefault()
-        }}
+        initialFocus={() => readinessHeading.current}
       >
         <DialogHeader className="shrink-0">
           <DialogTitle>{kind === 'edit' ? 'Edit pull request' : label}</DialogTitle>
@@ -685,7 +647,7 @@ function PullActionDialog({
                           className={`size-3.5 ${mergeStatus.checks.busy ? 'animate-spin' : ''}`}
                         />
                         {mergeStatus.checks.busy
-                          ? 'Loading…'
+                          ? uiText('Loading…')
                           : mergeStatus.checks.error
                             ? 'Retry checks'
                             : mergeStatus.checks.ready
@@ -796,7 +758,7 @@ function PullActionDialog({
               <FormField
                 label={
                   kind === 'edit'
-                    ? 'Description'
+                    ? uiText('Description')
                     : kind === 'merge'
                       ? 'Commit message (optional)'
                       : kind === 'review' && !needsBody
@@ -889,7 +851,7 @@ function PullActionDialog({
                   {uiText('Cancel')}
                 </Button>
                 <Button type="submit" disabled={!valid || busy || !connected}>
-                  {busy ? 'Submitting…' : label}
+                  {busy ? uiText('Submitting…') : label}
                 </Button>
               </div>
             </div>

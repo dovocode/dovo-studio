@@ -1,4 +1,5 @@
 import {
+  attentionDetail,
   needsInboxDecision,
   buildBotStandup,
   isSnoozed,
@@ -20,14 +21,18 @@ import {
 
 export type InboxItemKind = AttentionKind
 
-export type InboxFilter =
-  | 'all'
-  | 'needs-you'
-  | 'ci-pr'
-  | 'approvals'
-  | 'bots'
-  | 'failed'
-  | 'finished'
+const inboxFilters = [
+  'all',
+  'needs-you',
+  'ci-pr',
+  'approvals',
+  'bots',
+  'failed',
+  'finished',
+] as const
+export type InboxFilter = (typeof inboxFilters)[number]
+export const isInboxFilter = (value: string | undefined): value is InboxFilter =>
+  inboxFilters.some((filter) => filter === value)
 
 export interface InboxRuntimeInput {
   source: AttentionRuntimeSource
@@ -431,8 +436,8 @@ export function buildWorkspaceInboxModel(input: {
 
     const enrichedSubtitle =
       entry.kind === 'finished-turn'
-        ? summarizeTaskContext(enriched.task, entry.subtitle)
-        : entry.subtitle
+        ? summarizeTaskContext(enriched.task, attentionDetail(entry))
+        : attentionDetail(entry)
 
     items.push({
       key,

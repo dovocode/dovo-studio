@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Disclosure } from '@dovo/studio-ui'
 import { useEffect, useRef } from 'react'
 import { useStudioHost, useSettingsTarget, type WorkspaceContextValue } from '@dovo/studio-core'
@@ -39,6 +40,8 @@ function ComputerDefaultsLinks() {
   )
 }
 export default function TaskBehaviorView({ entityId }: { entityId?: string }) {
+  const uiText = useInterfaceText()
+
   const host = useStudioHost()
   const applied = useRef<string | undefined>(undefined)
   const { setTarget } = useSettingsTarget()
@@ -55,7 +58,7 @@ export default function TaskBehaviorView({ entityId }: { entityId?: string }) {
   }, [entityId, setTarget])
   return (
     <SettingsScopePage
-      title="Thread lifecycle"
+      title={uiText('Thread lifecycle')}
       description="Recovery, settling and archiving for new and existing threads."
       supportsEditing={(snapshot) => snapshot?.taskBehaviorSupported === true}
       saveInfo="Edits apply after saving."

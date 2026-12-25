@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback } from 'react'
 import { Disclosure } from '../disclosure'
 import {
@@ -31,6 +32,8 @@ export function OrganizeReview({
   onOrganized: () => void
   onOpenFile: (path: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const { agents, request, connected, installations, modelPreferences } = useSelectedWorkspace(
     (store) => ({
       agents: store.workspace.agents,
@@ -52,7 +55,8 @@ export function OrganizeReview({
       <Disclosure
         title={
           <>
-            Organize review {review.featureGroups ? '· Feature groups active' : '· Harness & model'}
+            {uiText('Organize review')}{' '}
+            {review.featureGroups ? '· Feature groups active' : '· Harness & model'}
           </>
         }
       >
@@ -66,7 +70,7 @@ export function OrganizeReview({
             className="space-y-3 disabled:opacity-60"
           >
             <ChoicePicker
-              aria-label="Review organizer harness"
+              aria-label={uiText('Review organizer harness')}
               value={
                 !agent
                   ? 'titles'
@@ -105,7 +109,7 @@ export function OrganizeReview({
                 }
               }}
             >
-              <option value="titles">Title harness & model (default)</option>
+              <option value="titles">{uiText('Title harness & model (default)')}</option>
               {installations?.map((item) => (
                 <option key={item.id} value={acpHarnessChoiceId(item.id)}>
                   {acpInstallationLabel(item)}
@@ -155,10 +159,10 @@ export function OrganizeReview({
               }}
             >
               {review.organizing
-                ? 'Organizing…'
+                ? uiText('Organizing…')
                 : review.featureGroups
-                  ? 'Regroup by feature'
-                  : 'Organize by feature'}
+                  ? uiText('Regroup by feature')
+                  : uiText('Organize by feature')}
             </Button>
             {!!review.progress?.revision && (
               <Button
@@ -173,7 +177,7 @@ export function OrganizeReview({
                     })
                 }}
               >
-                Generate guided review
+                {uiText('Generate guided review')}
               </Button>
             )}
             {review.featureGroups && (
@@ -183,7 +187,7 @@ export function OrganizeReview({
                 disabled={disabled || review.organizing}
                 onClick={review.clearGroups}
               >
-                Reset to folders
+                {uiText('Reset to folders')}
               </Button>
             )}
           </div>

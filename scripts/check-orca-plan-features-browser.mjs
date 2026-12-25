@@ -323,6 +323,26 @@ try {
   // 1. Bot Home renders Needs You item + Suggestion + Usage Roster tab
   await page.getByText('Approve staging deploy').waitFor()
   await page.getByText('Clean up 3 stale branches').waitFor()
+
+  // Closing Bot Home keeps an unsent decision, and sending it clears the draft.
+  const botHome = page.getByTestId('bot-home-section')
+  const note = botHome.getByLabel('Add a note or decision…')
+  await note.fill('Hold until the migration finishes')
+  await botHome.getByRole('button', { name: 'Hold', exact: true }).click()
+  await page.evaluate(() => window.__setLegacy(true))
+  await note.waitFor({ state: 'detached' })
+  await page.evaluate(() => window.__setLegacy(false))
+  await note.waitFor()
+  assert.equal(await note.inputValue(), 'Hold until the migration finishes')
+  assert.equal(
+    await botHome.getByRole('button', { name: 'Hold', exact: true }).getAttribute('aria-pressed'),
+    'true',
+  )
+  await botHome.getByRole('button', { name: 'Send decision' }).click()
+  await page.waitForFunction(
+    () => document.querySelector('[aria-label="Add a note or decision…"]').value === '',
+  )
+
   await page.getByRole('button', { name: /Usage Roster/i }).click()
   await page.getByText('Work Codex').waitFor()
 

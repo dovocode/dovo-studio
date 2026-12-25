@@ -142,7 +142,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
         <Button
           size="sm"
           variant="outline"
-          className="h-6 text-[0.625rem]"
+          className="h-6 text-micro"
           disabled={!connected || task.example || busy || file.diskContents === file.after}
           onClick={apply}
         >
@@ -151,7 +151,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
         <Button
           size="sm"
           variant="ghost"
-          className="h-6 text-[0.625rem]"
+          className="h-6 text-micro"
           disabled={!connected || task.example || busy}
           onClick={() => {
             setBusy(true)
@@ -175,7 +175,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 text-[0.625rem]"
+            className="h-6 text-micro"
             disabled={!connected || task.example || busy || task.status === 'running'}
             onClick={() => setShowHunks((current) => !current)}
           >
@@ -187,7 +187,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
         <Button
           size="sm"
           variant="ghost"
-          className="h-6 text-[0.625rem]"
+          className="h-6 text-micro"
           onClick={() => {
             void copyTextToClipboard(buildSessionBriefMarkdown(task))
               .then(() => {
@@ -201,7 +201,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
         </Button>
         {blast.risk !== 'low' && (
           <span
-            className={`inline-flex h-6 items-center rounded-full px-2 text-[0.625rem] font-medium ${
+            className={`inline-flex h-6 items-center rounded-full px-2 text-micro font-medium ${
               blast.risk === 'high'
                 ? 'bg-destructive/15 text-destructive'
                 : 'bg-status-warning/15 text-status-warning'
@@ -211,26 +211,26 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
           </span>
         )}
         {collisions.length > 0 && (
-          <span className="inline-flex h-6 items-center rounded-full bg-status-warning/15 px-2 text-[0.625rem] font-medium text-status-warning">
+          <span className="inline-flex h-6 items-center rounded-full bg-status-warning/15 px-2 text-micro font-medium text-status-warning">
             {uiText('Also edited in: {value0}', { value0: collisions[0]!.otherTitle })}
           </span>
         )}
         {confirming ? (
-          <span className="flex items-center gap-1 text-[0.625rem]">
+          <span className="flex items-center gap-1 text-micro">
             Discard changes to {file.path.slice(file.path.lastIndexOf('/') + 1)}?
             <Button
               size="sm"
               variant="destructive"
-              className="h-6 text-[0.625rem]"
+              className="h-6 text-micro"
               disabled={busy || !connected}
               onClick={discard}
             >
-              Discard
+              {uiText('Discard')}
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 text-[0.625rem]"
+              className="h-6 text-micro"
               disabled={busy}
               onClick={() => setConfirming(false)}
             >
@@ -241,7 +241,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 text-[0.625rem]"
+            className="h-6 text-micro"
             title="Back to the last commit. The current file is saved first, so this can be recovered."
             disabled={!connected || task.example || busy || task.status === 'running'}
             onClick={() => setConfirming(true)}
@@ -258,7 +258,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
                 key={hunk.index}
                 className="inline-flex items-center gap-1 rounded border border-border/70 bg-muted/20 px-1.5 py-0.5"
               >
-                <span className="text-[0.625rem] text-muted-foreground">
+                <span className="text-micro text-muted-foreground">
                   #{hunk.index + 1} (L{hunk.newStart})
                 </span>
                 {canStageHunks && (
@@ -266,7 +266,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
                     <Button
                       size="sm"
                       variant="outline"
-                      className="h-5 px-1.5 text-[0.625rem]"
+                      className="h-5 px-1.5 text-micro"
                       disabled={!connected || task.example || busy || task.status === 'running'}
                       onClick={() => stageOrUnstageHunk(hunk, 'stage')}
                     >
@@ -275,7 +275,7 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-5 px-1.5 text-[0.625rem]"
+                      className="h-5 px-1.5 text-micro"
                       disabled={!connected || task.example || busy || task.status === 'running'}
                       onClick={() => stageOrUnstageHunk(hunk, 'unstage')}
                     >
@@ -286,24 +286,24 @@ export function DiskActions({ task, file }: { task: Task; file: ChangedFile }) {
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-5 px-1.5 text-[0.625rem] text-destructive"
+                  className="h-5 px-1.5 text-micro text-destructive"
                   disabled={!connected || task.example || busy || task.status === 'running'}
                   onClick={() => discardHunk(hunk)}
                 >
-                  Discard
+                  {uiText('Discard')}
                 </Button>
               </div>
             ))}
           </div>
           {hunkStatus && (
-            <p role="status" className="text-[0.625rem] text-muted-foreground">
+            <p role="status" className="text-micro text-muted-foreground">
               {hunkStatus}
             </p>
           )}
         </div>
       )}
       {error && (
-        <p role="alert" className="text-[0.625rem] text-destructive">
+        <p role="alert" className="text-micro text-destructive">
           {error}
         </p>
       )}

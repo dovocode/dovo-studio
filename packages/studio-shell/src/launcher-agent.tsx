@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
@@ -72,6 +73,8 @@ export function LauncherAgent({
   delegate: (text: string) => void
   ask: (context: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [snapshot, set] = useState<RuntimeSnapshot>()
   const [error, fail] = useState('')
   const [steer, edit] = useState({ text: '', messageId: randomUUID() })
@@ -198,17 +201,17 @@ export function LauncherAgent({
       }}
     >
       <header className={LAUNCHER_HEADER_BAR}>
-        <Button autoFocus size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+        <Button autoFocus size="icon-sm" variant="ghost" aria-label={uiText('Back')} onClick={back}>
           <ArrowLeft size={15} />
         </Button>
         {project && (
           <ProjectIcon repository={project} className="size-6 rounded-[var(--radius-sm)]" />
         )}
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[13px] font-semibold leading-[18px] tracking-[-0.01em] text-ink-primary">
+          <h2 className="truncate text-control font-semibold leading-[18px] tracking-[-0.01em] text-ink-primary">
             {task?.title || entry.title}
           </h2>
-          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-ink-secondary">
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-micro text-ink-secondary">
             <span className="inline-flex items-center gap-1">
               <RuntimeIcon icon={snapshot?.runtimeIcon} className="size-3 shrink-0" />
               <span className="truncate">{profile.name}</span>
@@ -220,7 +223,7 @@ export function LauncherAgent({
               </span>
             )}
             {branch && (
-              <span className="inline-flex min-w-0 max-w-36 items-center gap-1 truncate font-mono text-[10.5px] text-ink-tertiary">
+              <span className="inline-flex min-w-0 max-w-36 items-center gap-1 truncate font-mono text-micro text-ink-tertiary">
                 <GitBranch size={10} className="shrink-0" aria-hidden="true" />
                 <span className="truncate">{branch}</span>
               </span>
@@ -241,17 +244,14 @@ export function LauncherAgent({
             )}
           </div>
         </div>
-        <Badge
-          variant={toneStyle.badgeVariant}
-          className="shrink-0 gap-1.5 px-2 py-0.5 text-[11px]"
-        >
+        <Badge variant={toneStyle.badgeVariant} className="shrink-0 gap-1.5 px-2 py-0.5 text-micro">
           <StatusDot tone={toneStyle.dotTone} size="sm" pulse={statusMeta.tone === 'active'} />
           <span>{statusMeta.label}</span>
         </Badge>
         <Button
           size="icon-sm"
           variant="ghost"
-          aria-label="Refresh"
+          aria-label={uiText('Refresh')}
           onClick={() => {
             fail('')
             review('')
@@ -291,7 +291,7 @@ export function LauncherAgent({
                   onClick={() => void bridge.studio?.run(entry.id).catch((e) => fail(String(e)))}
                 >
                   <ArrowUpRight size={13} />
-                  Open thread
+                  {uiText('Open thread')}
                 </Button>
                 <Button
                   size="sm"
@@ -366,13 +366,13 @@ export function LauncherAgent({
               </div>
 
               {(linkedPulls.length > 0 || (task.queue?.length ?? 0) > 0 || updatedAge) && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-border-hairline pt-2 text-[11px] text-ink-tertiary">
+                <div className="flex flex-wrap items-center gap-2 border-t border-border-hairline pt-2 text-micro text-ink-tertiary">
                   {linkedPulls.map((pull) => {
                     const pullState = taskPullStatusFor(task, pull.url)
                     return (
                       <span
                         key={pull.url}
-                        className={`inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-border-hairline bg-surface-l2 px-2 py-0.5 font-mono text-[10.5px] ${pullRequestIconTone(
+                        className={`inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-border-hairline bg-surface-l2 px-2 py-0.5 font-mono text-micro ${pullRequestIconTone(
                           pullState?.state,
                           pullState?.draft,
                         )}`}
@@ -407,7 +407,7 @@ export function LauncherAgent({
                   )}
                   {updatedAge && (
                     <span className="ml-auto tabular-nums text-ink-tertiary">
-                      Updated {updatedAge}
+                      {uiText('Updated')} {updatedAge}
                     </span>
                   )}
                 </div>
@@ -430,7 +430,7 @@ export function LauncherAgent({
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-6 px-2 text-[11px]"
+                        className="h-6 px-2 text-micro"
                         onClick={() =>
                           void bridge.studio?.run(entry.id).catch((e) => fail(String(e)))
                         }
@@ -459,15 +459,15 @@ export function LauncherAgent({
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
-                      <Badge variant="warning" className="px-1.5 py-0 text-[10px]">
-                        Approval
+                      <Badge variant="warning" className="px-1.5 py-0 text-micro">
+                        {uiText('Approval')}
                       </Badge>
                       <h3 className="truncate text-xs font-semibold text-ink-primary">{a.title}</h3>
                     </div>
                   </div>
                 </div>
                 {a.detail && (
-                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset px-2.5 py-2 font-mono text-[11px] leading-relaxed text-ink-secondary">
+                  <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-inner)] border border-border-hairline bg-surface-inset px-2.5 py-2 font-mono text-micro leading-relaxed text-ink-secondary">
                     {a.detail}
                   </pre>
                 )}
@@ -506,7 +506,7 @@ export function LauncherAgent({
                 onExpandedChange={setFilesExpanded}
                 value={fileKind}
                 onChange={setFileKind}
-                title="Changed files"
+                title={uiText('Changed files')}
               >
                 <div className="studio-change-file-tree divide-y divide-border-hairline/60">
                   {filteredFiles.map((f) => (
@@ -515,7 +515,7 @@ export function LauncherAgent({
                       className="flex items-center gap-2 px-2.5 py-1.5 text-xs transition-colors hover:bg-control-hover/60"
                     >
                       <FileTypeIcon path={f.path} />
-                      <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-ink-primary">
+                      <span className="min-w-0 flex-1 truncate font-mono text-micro text-ink-primary">
                         {f.path}
                       </span>
                       <FileChangeCounts
@@ -532,7 +532,7 @@ export function LauncherAgent({
               <div
                 className={`overflow-hidden transition-colors focus-within:border-border-focus ${LAUNCHER_MODULE_CARD}`}
               >
-                <div className="flex items-center justify-between border-b border-border-hairline bg-surface-l1/60 px-3 py-1.5 text-[11px] font-medium text-ink-secondary">
+                <div className="flex items-center justify-between border-b border-border-hairline bg-surface-l1/60 px-3 py-1.5 text-micro font-medium text-ink-secondary">
                   <span>Steer running agent</span>
                   <span className="text-ink-tertiary">Sends instructions into the active turn</span>
                 </div>
@@ -577,7 +577,7 @@ export function LauncherAgent({
       <footer className={LAUNCHER_FOOTER_BAR}>
         <span className="inline-flex items-center gap-1.5 truncate">
           <Kbd>Esc</Kbd>
-          <span>Back</span>
+          <span>{uiText('Back')}</span>
         </span>
         <span className="flex shrink-0 items-center gap-2 text-ink-secondary">
           {task && (

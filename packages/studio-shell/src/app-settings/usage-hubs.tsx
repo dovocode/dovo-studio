@@ -9,6 +9,8 @@ import {
 import { Button, Checkbox, ChoicePicker, Input } from '@dovo/studio-ui'
 import { useSelectedWorkspace, useSelectedWorkspaceExact } from '../workspace-selector'
 export function UsageHubs({ computer, onSaved }: { computer: string; onSaved: () => void }) {
+  const uiText = useInterfaceText()
+
   const hosts = useSelectedWorkspace(
     (store) =>
       store.runtimes
@@ -33,24 +35,25 @@ export function UsageHubs({ computer, onSaved }: { computer: string; onSaved: ()
   return (
     <section className="rounded-lg border bg-card p-4 space-y-3">
       <Button variant="outline" onClick={() => setOpen(!open)} aria-expanded={open}>
-        Manage usage hubs
+        {uiText('Manage usage hubs')}
       </Button>
       {open && (
         <>
           <p className="text-xs text-muted-foreground">
-            Connect CLIProxyAPI to include its Codex and Claude accounts. The management key stays
-            on the selected computer. This does not change agent routing.
+            {uiText(
+              'Connect CLIProxyAPI to include its Codex and Claude accounts. The management key stays on the selected computer. This does not change agent routing.',
+            )}
           </p>
           {hosts.length > 1 && (
             <ChoicePicker
-              aria-label="Hub computer"
+              aria-label={uiText('Hub computer')}
               value={host?.profile.id ?? ''}
               onValueChange={setSelected}
             >
               {hosts.map((entry) => (
                 <option key={entry.profile.id} value={entry.profile.id}>
                   {entry.name}
-                  {entry.connected ? '' : ' · Offline'}
+                  {entry.connected ? '' : uiText(' · Offline')}
                 </option>
               ))}
             </ChoicePicker>
@@ -63,7 +66,7 @@ export function UsageHubs({ computer, onSaved }: { computer: string; onSaved: ()
             />
           ) : (
             <p className="text-xs text-muted-foreground">
-              Connect this computer to manage its hubs.
+              {uiText('Connect this computer to manage its hubs.')}
             </p>
           )}
         </>
@@ -147,7 +150,7 @@ function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () =>
         <div key={hub.id} className="rounded border p-3 space-y-2 text-xs">
           <p className="font-medium break-words">
             {hub.label}
-            {hub.enabled ? '' : ' · Disabled'}
+            {hub.enabled ? '' : uiText(' · Disabled')}
           </p>
           <p className="break-all text-muted-foreground">{hub.url}</p>
           {hub.error && <p role="status">{hub.error}</p>}
@@ -175,10 +178,12 @@ function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () =>
           {confirm === hub.id && (
             <div role="group" aria-label={`Remove ${hub.label}?`} className="space-y-2">
               <p>
-                Remove this hub from the dashboard? Its accounts and agent routing stay unchanged.
+                {uiText(
+                  'Remove this hub from the dashboard? Its accounts and agent routing stay unchanged.',
+                )}
               </p>
               <Button variant="destructive" disabled={busy} onClick={() => void write(hub.id)}>
-                Confirm removal
+                {uiText('Confirm removal')}
               </Button>{' '}
               <Button variant="outline" onClick={() => setConfirm('')}>
                 {uiText('Cancel')}
@@ -194,9 +199,11 @@ function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () =>
           void write()
         }}
       >
-        <h3 className="text-sm font-medium">{draft.id ? 'Edit hub' : 'Add a hub'}</h3>
+        <h3 className="text-sm font-medium">
+          {draft.id ? uiText('Edit hub') : uiText('Add a hub')}
+        </h3>
         <label className="block text-xs">
-          Hub name
+          {uiText('Hub name')}
           <Input
             disabled={busy}
             required
@@ -206,7 +213,7 @@ function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () =>
           />
         </label>
         <label className="block text-xs">
-          Hub URL
+          {uiText('Hub URL')}
           <Input
             disabled={busy}
             required
@@ -217,7 +224,7 @@ function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () =>
           />
         </label>
         <label className="block text-xs">
-          Management key
+          {uiText('Management key')}
           <Input
             disabled={busy}
             type="password"
@@ -229,7 +236,7 @@ function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () =>
         </label>
         {draft.id && (
           <p className="text-xs text-muted-foreground">
-            Leave the key blank to keep it. A changed URL requires its own key.
+            {uiText('Leave the key blank to keep it. A changed URL requires its own key.')}
           </p>
         )}
         <label className="flex items-center gap-2 text-xs">
@@ -238,10 +245,10 @@ function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () =>
             checked={draft.enabled}
             onCheckedChange={(checked) => setDraft({ ...draft, enabled: checked === true })}
           />
-          Include in dashboard
+          {uiText('Include in dashboard')}
         </label>
         <Button type="submit" disabled={busy || !draft.label.trim() || !draft.url.trim()}>
-          {busy ? 'Saving…' : 'Save hub'}
+          {busy ? uiText('Saving…') : uiText('Save hub')}
         </Button>
         {draft.id && (
           <Button
@@ -252,7 +259,7 @@ function HubForm({ profile, onSaved }: { profile: RuntimeProfile; onSaved: () =>
               setDraft({ id: '', label: '', url: '', managementKey: '', enabled: true })
             }
           >
-            Cancel edit
+            {uiText('Cancel edit')}
           </Button>
         )}
       </form>

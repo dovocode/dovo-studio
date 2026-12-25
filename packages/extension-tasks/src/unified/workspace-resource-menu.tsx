@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { taskSnoozeMenuChoices } from '@dovo/protocol'
 import { useAppPreferences } from '@dovo/studio-core'
 import { Button, ContextMenu, DropdownMenu, IconButton } from '@dovo/studio-ui'
@@ -36,6 +37,8 @@ export function useWorkspaceResourceActions({
   onSettle,
   onSnooze,
 }: WorkspaceResourceMenuProps) {
+  const uiText = useInterfaceText()
+
   const { taskSnoozeMinutes, taskSnoozeSchedule } = useAppPreferences()
   const [choosingSnooze, setChoosingSnooze] = useState(false)
   const dialog = choosingSnooze ? (
@@ -89,36 +92,34 @@ export function useWorkspaceResourceActions({
               <AlarmClock className="size-3" aria-hidden="true" />
             </IconButton>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content className={menuClass} sideOffset={4} collisionPadding={8}>
-              {options.map(({ id, label, until }) => (
-                <DropdownMenu.Item
-                  key={id}
-                  disabled={disabled}
-                  className={itemClass}
-                  onSelect={() => onSnooze(until())}
-                >
-                  {label}
-                </DropdownMenu.Item>
-              ))}
-              {snoozed && (
-                <DropdownMenu.Item
-                  disabled={disabled}
-                  className={itemClass}
-                  onSelect={() => onSnooze(null)}
-                >
-                  Unsnooze
-                </DropdownMenu.Item>
-              )}
+          <DropdownMenu.Content className={menuClass} sideOffset={4} collisionPadding={8}>
+            {options.map(({ id, label, until }) => (
+              <DropdownMenu.Item
+                key={id}
+                disabled={disabled}
+                className={itemClass}
+                onSelect={() => onSnooze(until())}
+              >
+                {label}
+              </DropdownMenu.Item>
+            ))}
+            {snoozed && (
               <DropdownMenu.Item
                 disabled={disabled}
                 className={itemClass}
-                onSelect={() => setChoosingSnooze(true)}
+                onSelect={() => onSnooze(null)}
               >
-                Choose date and time…
+                Unsnooze
               </DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
+            )}
+            <DropdownMenu.Item
+              disabled={disabled}
+              className={itemClass}
+              onSelect={() => setChoosingSnooze(true)}
+            >
+              Choose date and time…
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
         </DropdownMenu.Root>
       )}
       <IconButton
@@ -151,43 +152,41 @@ export function useWorkspaceResourceActions({
       )}
       <ContextMenu.Item className={itemClass} disabled={disabled} onSelect={onPin}>
         {pinned ? <PinOff /> : <Pin />}
-        {pinned ? 'Unpin' : 'Pin'}
+        {pinned ? uiText('Unpin') : uiText('Pin')}
       </ContextMenu.Item>
       {!settled && (
         <ContextMenu.Sub>
           <ContextMenu.SubTrigger className={itemClass} disabled={disabled}>
             <AlarmClock /> Snooze
           </ContextMenu.SubTrigger>
-          <ContextMenu.Portal>
-            <ContextMenu.SubContent className={menuClass} collisionPadding={8}>
-              {options.map(({ id, label, until }) => (
-                <ContextMenu.Item
-                  key={id}
-                  disabled={disabled}
-                  className={itemClass}
-                  onSelect={() => onSnooze(until())}
-                >
-                  {label}
-                </ContextMenu.Item>
-              ))}
-              {snoozed && (
-                <ContextMenu.Item
-                  className={itemClass}
-                  disabled={disabled}
-                  onSelect={() => onSnooze(null)}
-                >
-                  Unsnooze
-                </ContextMenu.Item>
-              )}
+          <ContextMenu.SubContent className={menuClass} collisionPadding={8}>
+            {options.map(({ id, label, until }) => (
+              <ContextMenu.Item
+                key={id}
+                disabled={disabled}
+                className={itemClass}
+                onSelect={() => onSnooze(until())}
+              >
+                {label}
+              </ContextMenu.Item>
+            ))}
+            {snoozed && (
               <ContextMenu.Item
                 className={itemClass}
                 disabled={disabled}
-                onSelect={() => setChoosingSnooze(true)}
+                onSelect={() => onSnooze(null)}
               >
-                Choose date and time…
+                Unsnooze
               </ContextMenu.Item>
-            </ContextMenu.SubContent>
-          </ContextMenu.Portal>
+            )}
+            <ContextMenu.Item
+              className={itemClass}
+              disabled={disabled}
+              onSelect={() => setChoosingSnooze(true)}
+            >
+              Choose date and time…
+            </ContextMenu.Item>
+          </ContextMenu.SubContent>
         </ContextMenu.Sub>
       )}
       <ContextMenu.Item

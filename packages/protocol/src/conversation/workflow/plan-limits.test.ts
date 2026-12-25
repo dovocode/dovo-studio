@@ -6,6 +6,8 @@ import {
   accountLimitGroups,
   formatQuotaReset,
   limitPace,
+  threadPlanLimits,
+  type PlanLimit,
 } from './plan-limits.js'
 
 it('keeps newer account observations when delayed snapshots arrive', () => {
@@ -358,6 +360,64 @@ it('attributes anonymous windows without replacing newer observations with older
   expect(mergePlanLimits([anonymous, latest], [incoming])).toEqual([latest])
   const other = { ...anonymous, sourceTaskId: 'other' }
   expect(mergePlanLimits([other], [incoming])).toEqual([other, incoming])
+})
+
+describe('threadPlanLimits', () => {
+  const now = Date.parse('2026-12-25T12:00:00.000Z')
+  const limit = (extra: Partial<PlanLimit>): PlanLimit => ({
+    provider: 'claude',
+    account: { id: 'work', label: 'Work' },
+    agentId: 'claude',
+    bucketId: 'claude',
+    windowId: 'five_hour',
+    window: 'Session',
+    durationMins: 300,
+    usedPercent: 38,
+    resetsAt: (now + 3_600_000) / 1000,
+    updatedAt: '2026-12-25T11:00:00.000Z',
+    ...extra,
+  })
+  const weekly = { windowId: 'seven_day', window: 'Weekly', durationMins: 10080 }
+  const thread = { id: 'thread', agentId: 'claude', turns: [{ usageAccount: { id: 'work' } }] }
+  const shown = (
+    task: Parameters<typeof threadPlanLimits>[0],
+    limits: readonly PlanLimit[],
+  ): string[] => threadPlanLimits(task, limits, now).map((row) => `${row.window} ${row.left}`)
+
+  it('shows the session before the week for the account of the last turn', () => {
+    expect(
+      shown(thread, [
+        limit({ ...weekly, usedPercent: 61 }),
+        limit({}),
+        limit({ account: { id: 'home', label: 'Home' }, usedPercent: 99 }),
+      ]),
+    ).toEqual(['Session 62', 'Weekly 39'])
+  })
+
+  it('uses the agent before the first turn, and nothing when no reading belongs to the thread', () => {
+    const draft = { id: 'draft', agentId: 'claude' }
+    expect(shown(draft, [limit({})])).toEqual(['Session 62'])
+    expect(shown(draft, [limit({ account: undefined })])).toEqual(['Session 62'])
+    expect(shown({ id: 'draft', agentId: 'codex' }, [limit({})])).toEqual([])
+    expect(shown({ id: 'draft' }, [limit({ agentId: undefined, account: undefined })])).toEqual([])
+  })
+
+  it('leaves out windows that reset, readings too old to trust and limits for one model', () => {
+    expect(
+      shown(thread, [
+        limit({ resetsAt: (now - 1000) / 1000 }),
+        limit({ resetsAt: undefined, updatedAt: '2026-12-25T06:00:00.000Z' }),
+        limit({ ...weekly, windowId: 'model:Opus', window: 'Weekly · Opus' }),
+      ]),
+    ).toEqual([])
+  })
+
+  it('warns when little is left', () => {
+    const levels = [74, 75, 90].map(
+      (usedPercent) => threadPlanLimits(thread, [limit({ usedPercent })], now)[0]?.level,
+    )
+    expect(levels).toEqual(['ok', 'warn', 'low'])
+  })
 })
 
 describe('limitPace', () => {

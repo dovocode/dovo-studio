@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { changeTypeDistribution, type ChangeTypeFile, type FileKind } from '@dovo/protocol'
 import { cn } from '../lib/utils'
 import { Box, Code2, FileText, FlaskConical, Settings2 } from 'lucide-react'
@@ -46,13 +47,19 @@ export function ChangeTypeFilters({
   weightBy?: 'files' | 'lines'
   showDistribution?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const { counts, weights, unit, total: amount } = changeTypeDistribution(files, weightBy)
   return (
     <div className="space-y-1">
       {showDistribution && !!files.length && (
         <div
           className="flex w-full gap-0.5"
-          aria-label={unit === 'lines' ? 'Changed line distribution' : 'File type distribution'}
+          aria-label={
+            unit === 'lines'
+              ? uiText('Changed line distribution')
+              : uiText('File type distribution')
+          }
         >
           {changeCategories
             .filter(({ kind }) => (weights.get(kind) ?? 0) > 0)
@@ -82,7 +89,7 @@ export function ChangeTypeFilters({
         </div>
       )}
       <div
-        aria-label="Change types"
+        aria-label={uiText('Change types')}
         className="flex flex-wrap items-center gap-1 text-xs tabular-nums"
       >
         <button
@@ -91,7 +98,7 @@ export function ChangeTypeFilters({
           onClick={() => onChange(undefined)}
           className="studio-filter-chip"
         >
-          All {files.length}
+          {uiText('All')} {files.length}
         </button>
         {changeCategories
           .filter(({ kind }) => counts.has(kind) || value === kind)

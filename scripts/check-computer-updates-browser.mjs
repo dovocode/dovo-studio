@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { bundleBrowser, chromium } from './browser/harness.mjs'
+import { bundleBrowser, addDesktopStyles, chromium } from './browser/harness.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url))
 const mobile = root + 'apps/mobile/src/screens/'
 const built = await bundleBrowser(
@@ -87,6 +87,7 @@ try {
       const errors = []
       page.on('pageerror', (error) => errors.push(error.message))
       await page.setContent('<div id="app"></div>')
+      await addDesktopStyles(page)
       await page.clock.install()
       await page.evaluate(() => {
         const base = {

@@ -6,7 +6,7 @@ export function AuthorAvatar({ author, url }: { author: string; url?: string }) 
     <span
       aria-hidden
       title={author}
-      className="inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-[0.625rem] font-medium text-muted-foreground ring-1 ring-border"
+      className="inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-micro font-medium text-muted-foreground ring-1 ring-border"
     >
       {url && failedUrl !== url ? (
         <img

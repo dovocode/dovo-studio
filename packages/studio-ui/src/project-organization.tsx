@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Archive, ArchiveRestore, Pin, PinOff } from 'lucide-react'
 import {
   projectOrganizationBlocked,
@@ -21,6 +22,8 @@ export function ProjectOrganizationSettings({
   /** A single unarchive action for settings pages that only need to restore the project. */
   compact?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, refreshRuntime, runtimes, activeRuntimeId, snapshot } = useWorkspace()
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
@@ -61,7 +64,7 @@ export function ProjectOrganizationSettings({
       ) : (
         <Archive className="size-3.5" aria-hidden="true" />
       )}
-      {repository.archived ? 'Unarchive project' : 'Archive project'}
+      {repository.archived ? uiText('Unarchive project') : uiText('Archive project')}
     </Button>
   )
   const feedback = (
@@ -78,7 +81,7 @@ export function ProjectOrganizationSettings({
     return repository.archived ? (
       <div role="status" className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-muted-foreground">
-          Archived · hidden from new-thread project choices.
+          {uiText('Archived · hidden from new-thread project choices.')}
         </span>
         {archive}
         {feedback}
@@ -86,17 +89,17 @@ export function ProjectOrganizationSettings({
     ) : null
   return (
     <section
-      aria-label="Project organization"
+      aria-label={uiText('Project organization')}
       className="flex flex-col gap-2 rounded-lg border p-3"
     >
       <div>
-        <p className="text-xs font-medium">Organize</p>
+        <p className="text-xs font-medium">{uiText('Organize')}</p>
         <p className="text-xs text-muted-foreground">
           Pinned projects come first in project pickers. Archived projects leave new-thread project
           choices; their threads, settings and files are kept.{' '}
           {sharedProjectKey(repository)
-            ? 'Syncs across paired computers with the same Git remote.'
-            : 'Applies to this project on this computer.'}
+            ? uiText('Syncs across paired computers with the same Git remote.')
+            : uiText('Applies to this project on this computer.')}
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -112,7 +115,7 @@ export function ProjectOrganizationSettings({
           ) : (
             <Pin className="size-3.5" aria-hidden="true" />
           )}
-          {repository.pinned ? 'Unpin project' : 'Pin project'}
+          {repository.pinned ? uiText('Unpin project') : uiText('Pin project')}
         </Button>
         {archive}
       </div>

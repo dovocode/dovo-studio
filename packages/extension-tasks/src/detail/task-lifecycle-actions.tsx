@@ -52,32 +52,30 @@ export function TaskLifecycleActions({
               <AlarmClock className="size-3.5" />
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              sideOffset={4}
-              className="z-50 min-w-40 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
-            >
-              {taskSnoozeMenuChoices(taskSnoozeMinutes, taskSnoozeSchedule).map(
-                ({ id, until, label }) => (
-                  <DropdownMenu.Item
-                    key={id}
-                    className="rounded-sm px-2 py-1.5 text-xs outline-none transition-colors duration-150 data-[highlighted]:bg-accent/55 motion-reduce:transition-none"
-                    onSelect={() => snooze(until())}
-                  >
-                    {label}
-                  </DropdownMenu.Item>
-                ),
-              )}
-              {isSnoozed(task, Date.now()) && (
+          <DropdownMenu.Content
+            sideOffset={4}
+            className="z-50 min-w-40 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+          >
+            {taskSnoozeMenuChoices(taskSnoozeMinutes, taskSnoozeSchedule).map(
+              ({ id, until, label }) => (
                 <DropdownMenu.Item
+                  key={id}
                   className="rounded-sm px-2 py-1.5 text-xs outline-none transition-colors duration-150 data-[highlighted]:bg-accent/55 motion-reduce:transition-none"
-                  onSelect={() => snooze(null)}
+                  onSelect={() => snooze(until())}
                 >
-                  Unsnooze
+                  {label}
                 </DropdownMenu.Item>
-              )}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
+              ),
+            )}
+            {isSnoozed(task, Date.now()) && (
+              <DropdownMenu.Item
+                className="rounded-sm px-2 py-1.5 text-xs outline-none transition-colors duration-150 data-[highlighted]:bg-accent/55 motion-reduce:transition-none"
+                onSelect={() => snooze(null)}
+              >
+                Unsnooze
+              </DropdownMenu.Item>
+            )}
+          </DropdownMenu.Content>
         </DropdownMenu.Root>
       )}
       <Button

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
@@ -6,16 +7,18 @@ const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
 const mod = mac ? '⌘' : 'Ctrl'
 
 export default function ConversationSettings() {
+  const uiText = useInterfaceText()
+
   const preferences = useAppPreferences()
   return (
     <SettingsPage
       local
-      title="Conversation"
+      title={uiText('Conversation')}
       description="How you write messages and read agent responses."
     >
-      <SettingsGroup title="Writing messages">
+      <SettingsGroup title={uiText('Writing messages')}>
         <SettingRow
-          label="Send messages with"
+          label={uiText('Send messages with')}
           description={
             preferences.sendWith === 'enter'
               ? 'Enter sends. Shift+Enter adds a new line.'
@@ -23,7 +26,7 @@ export default function ConversationSettings() {
           }
         >
           <SettingsSelect
-            label="Send messages with"
+            label={uiText('Send messages with')}
             value={preferences.sendWith}
             options={[
               ['enter', 'Enter'],
@@ -33,11 +36,11 @@ export default function ConversationSettings() {
           />
         </SettingRow>
         <SettingRow
-          label="Follow-ups while a thread runs"
+          label={uiText('Follow-ups while a thread runs')}
           description="Queue sends after the current turn finishes. Steer sends immediately to guide the running turn."
         >
           <SettingsSelect
-            label="Follow-ups while a thread runs"
+            label={uiText('Follow-ups while a thread runs')}
             value={preferences.followUp}
             options={[
               ['queue', 'Queue'],
@@ -105,13 +108,13 @@ export default function ConversationSettings() {
           </SettingRow>
         ))}
       </SettingsGroup>
-      <SettingsGroup title="Reading responses">
+      <SettingsGroup title={uiText('Reading responses')}>
         <SettingRow
-          label="Response streaming"
+          label={uiText('Response streaming')}
           description="Choose when the latest assistant paragraph becomes visible."
         >
           <SettingsSelect
-            label="Response streaming"
+            label={uiText('Response streaming')}
             value={preferences.responseStreaming}
             options={[
               ['live', 'Live text'],
@@ -121,11 +124,11 @@ export default function ConversationSettings() {
           />
         </SettingRow>
         <SettingRow
-          label="Tool activity"
+          label={uiText('Tool activity')}
           description="Choose how commands, edits and searches appear. Ctrl+O cycles through these views."
         >
           <SettingsSelect
-            label="Tool activity"
+            label={uiText('Tool activity')}
             value={preferences.toolActivity}
             options={[
               ['collapsed', 'Collapsed'],
@@ -136,11 +139,11 @@ export default function ConversationSettings() {
           />
         </SettingRow>
         <SettingRow
-          label="Show tool call details"
+          label={uiText('Show tool call details')}
           description="Include full inputs, output and raw events. Command summaries stay visible when off."
         >
           <Toggle
-            label="Show tool call details"
+            label={uiText('Show tool call details')}
             checked={preferences.showToolDetails}
             onChange={(showToolDetails) => updateAppPreferences({ showToolDetails })}
           />

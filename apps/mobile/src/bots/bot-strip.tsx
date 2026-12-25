@@ -23,7 +23,7 @@ export const BotStrip = memo(function BotStrip({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, mode, styles, highContrast } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const { botLayout, botsInThreads } = useMobilePreferences()
   const rows = botLayout === 'rows'
   const horizontal = botLayout === 'horizontal'
@@ -96,8 +96,7 @@ export const BotStrip = memo(function BotStrip({
                   borderStyle: 'dashed',
                   borderWidth: 1,
                   borderColor: colors.border,
-                  backgroundColor:
-                    mode === 'dark' ? 'rgba(255, 255, 255, 0.025)' : 'rgba(15, 23, 42, 0.025)',
+                  backgroundColor: colors.background,
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}

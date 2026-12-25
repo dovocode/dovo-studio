@@ -39,7 +39,7 @@ const built = await build({
       setup(builder) {
         const mocks = {
           '@dovo/studio-core': `export * from '@dovo/protocol';export {createTask,updateTask} from '../studio-core/src/workspace/actions';export const useAppPreferences=()=>({taskSnoozeMinutes:window.snoozeMinutes});export const useWorkspace=()=>window.store;export const useWorkspaceSelector=select=>select(window.store);export const sameWorkspaceFields=()=>false;`,
-          '@dovo/studio-ui': `export {Button} from '../studio-ui/src/components/ui/button';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';`,
+          '@dovo/studio-ui': `export {Button} from '../studio-ui/src/components/ui/button';export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';`,
         }
         builder.onResolve({ filter: /.*/ }, ({ path }) =>
           Object.hasOwn(mocks, path) ? { path, namespace: 'mock' } : undefined,

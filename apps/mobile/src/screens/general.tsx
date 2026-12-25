@@ -384,7 +384,7 @@ export function TaskPreferencesScreen() {
       <SettingsGroup
         title={uiText('Task list')}
         footer={uiText(
-          'Working groups running tasks in a collapsed section. They return to the main list when they need input or finish. Pinned tasks stay visible.',
+          'Running threads get their own section. They return to the main list when they need input or finish. Pinned threads stay visible.',
         )}
       >
         <Choice

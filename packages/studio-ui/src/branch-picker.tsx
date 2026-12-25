@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { ChoicePicker } from './choice-picker'
 import { GitBranch } from 'lucide-react'
@@ -21,6 +22,8 @@ export function BranchPicker({
     revision: string
   }) => Promise<Branches>
 }) {
+  const uiText = useInterfaceText()
+
   const [open, setOpen] = useApplicationState(false),
     [data, setData] = useApplicationState<Branches | null>(null),
     [selected, setSelected] = useApplicationState(''),
@@ -54,13 +57,13 @@ export function BranchPicker({
         }}
       >
         <GitBranch className="size-3.5" />
-        {data?.current ?? current ?? 'Branches'}
+        {data?.current ?? current ?? uiText('Branches')}
       </Button>
       {open && (
         <div className="space-y-2 rounded-lg border p-3 text-xs">
           {busy && (
             <p role="status" className="text-muted-foreground">
-              Loading branches…
+              {uiText('Loading branches…')}
             </p>
           )}
           <div className="flex items-center justify-between">
@@ -72,12 +75,12 @@ export function BranchPicker({
               disabled={busy || disabled}
               onClick={() => void act(load)}
             >
-              Refresh branches
+              {uiText('Refresh branches')}
             </Button>
           </div>
           <div className="flex gap-2">
             <ChoicePicker
-              aria-label="Target branch"
+              aria-label={uiText('Target branch')}
               className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2"
               value={selected}
               onValueChange={(selection) => setSelected(selection)}
@@ -115,7 +118,7 @@ export function BranchPicker({
           </div>
           <div className="flex gap-2">
             <Input
-              aria-label="New branch name"
+              aria-label={uiText('New branch name')}
               placeholder="New branch from current checkout"
               value={name}
               onChange={(e) => setName(e.target.value)}
@@ -135,7 +138,7 @@ export function BranchPicker({
                 )
               }
             >
-              Create branch
+              {uiText('Create branch')}
             </Button>
           </div>
           <p className="text-muted-foreground">

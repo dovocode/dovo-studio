@@ -242,7 +242,7 @@ export function CreatePull({
             void submit()
           }}
         >
-          <FormField label="Project">
+          <FormField label={uiText('Project')}>
             <ChoicePicker
               aria-label="Create PR project"
               value={repositoryId}
@@ -456,7 +456,7 @@ export function CreatePull({
                 !base.trim()
               }
             >
-              {busy ? 'Creating…' : 'Create PR'}
+              {busy ? uiText('Creating…') : 'Create PR'}
             </Button>
           </div>
         </form>

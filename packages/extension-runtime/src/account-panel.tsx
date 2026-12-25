@@ -156,12 +156,12 @@ function AccountPanelContent({
             </Button>
           ) : (
             <Button disabled={busy || !loaded} onClick={() => void client.signIn()}>
-              {busy ? 'Connecting…' : 'Sign in'}
+              {busy ? uiText('Connecting…') : uiText('Sign in')}
             </Button>
           )}
           {client.sessionId() && (
             <Button variant="ghost" disabled={busy} onClick={() => void client.signOut()}>
-              Sign out
+              {uiText('Sign out')}
             </Button>
           )}
           {error && !client.sessionId() && (

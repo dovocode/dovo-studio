@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { PageHeader } from '@dovo/studio-ui'
 import { formatDateTime } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
@@ -21,6 +22,8 @@ export function CachedAutomation({
   onBack: () => void
   initialRunId?: string
 }) {
+  const uiText = useInterfaceText()
+
   const [runId, setRunId] = useApplicationState(initialRunId ?? row.latest?.id)
   const run = runId ? row.runs.find((run) => run.id === runId) : row.latest
   return (
@@ -47,7 +50,7 @@ export function CachedAutomation({
               : 'Connect to this computer to edit or run this automation.'}
           </p>
           <Button size="sm" variant="outline" disabled={busy} onClick={onOpen}>
-            {busy ? 'Connecting…' : 'Reconnect'}
+            {busy ? uiText('Connecting…') : uiText('Reconnect')}
           </Button>
           {error && (
             <p role="alert" className="w-full break-words text-xs text-destructive">

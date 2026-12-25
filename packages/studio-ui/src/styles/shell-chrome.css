@@ -544,8 +544,14 @@
     border-radius: var(--radius-pill);
     background-color: var(--ink-tertiary);
   }
-  .studio-titlebar-status[data-online='true'] {
+  .studio-titlebar-status[data-status='online'] {
     background-color: var(--status-success-ink);
+  }
+  .studio-titlebar-status[data-status='partial'] {
+    background-color: var(--status-warning-ink);
+  }
+  .studio-titlebar-status[data-status='offline'] {
+    background-color: var(--status-danger-ink);
   }
   .studio-titlebar[data-window-focused='false'] .studio-titlebar-identity,
   .studio-titlebar[data-window-focused='false'] .studio-titlebar-actions {
@@ -595,16 +601,12 @@
     background-color: var(--ink-accent);
   }
 
-  [data-radix-popper-content-wrapper]:has(> .studio-icon-tooltip) {
-    pointer-events: none;
-  }
   .studio-tooltip {
     z-index: var(--z-tooltip);
-    transform-origin: var(--radix-tooltip-content-transform-origin);
+    transform-origin: var(--transform-origin);
   }
   @media (prefers-reduced-motion: no-preference) {
-    .studio-tooltip[data-state='delayed-open'],
-    .studio-tooltip[data-state='instant-open'] {
+    .studio-tooltip[data-open] {
       animation: studio-tooltip-in var(--motion-fast) var(--ease-fast);
     }
   }
@@ -626,6 +628,35 @@
     .studio-navigation .studio-navigation-item {
       min-height: var(--touch-target);
       width: var(--touch-target);
+    }
+  }
+  /* Appearance > Navigation labels. The variable also moves the titlebar inset and corner. */
+  @media (min-width: 768px) {
+    :root[data-navigation-labels='true'] .studio {
+      --studio-navigation-width: 176px;
+    }
+    :root[data-navigation-labels='true'] .studio-navigation[aria-label='Main navigation'] {
+      padding-inline: var(--space-2);
+      .studio-navigation-group,
+      .studio-navigation-settings {
+        align-self: stretch;
+        align-items: stretch;
+        gap: var(--space-0_5);
+      }
+      .studio-navigation-item {
+        width: 100%;
+        justify-content: flex-start;
+        gap: var(--space-3);
+        padding-inline: var(--space-3);
+      }
+      .studio-navigation-label {
+        display: block;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: var(--type-label-control-size);
+        font-weight: 500;
+      }
     }
   }
   @media (max-width: 480px) {

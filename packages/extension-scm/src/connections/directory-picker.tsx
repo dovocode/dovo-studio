@@ -314,29 +314,27 @@ export function DirectoryPicker({
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              align="end"
-              sideOffset={6}
-              className="z-50 min-w-48 rounded-lg border bg-popover p-1 shadow-xl"
+          <DropdownMenu.Content
+            align="end"
+            sideOffset={6}
+            className="z-50 min-w-48 rounded-lg border bg-popover p-1 shadow-xl"
+          >
+            <DropdownMenu.CheckboxItem
+              checked={location.hidden}
+              onCheckedChange={(hidden) =>
+                update({
+                  hidden,
+                  offset: 0,
+                })
+              }
+              className="relative cursor-default rounded py-2 pl-8 pr-3 text-xs outline-none data-[highlighted]:bg-accent"
             >
-              <DropdownMenu.CheckboxItem
-                checked={location.hidden}
-                onCheckedChange={(hidden) =>
-                  update({
-                    hidden,
-                    offset: 0,
-                  })
-                }
-                className="relative cursor-default rounded py-2 pl-8 pr-3 text-xs outline-none data-[highlighted]:bg-accent"
-              >
-                <DropdownMenu.ItemIndicator className="absolute left-2">
-                  <Check className="size-3.5" />
-                </DropdownMenu.ItemIndicator>
-                Show hidden folders
-              </DropdownMenu.CheckboxItem>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
+              <DropdownMenu.ItemIndicator className="absolute left-2">
+                <Check className="size-3.5" />
+              </DropdownMenu.ItemIndicator>
+              Show hidden folders
+            </DropdownMenu.CheckboxItem>
+          </DropdownMenu.Content>
         </DropdownMenu.Root>
       </div>
       {creatingFolder && data && (
@@ -379,7 +377,7 @@ export function DirectoryPicker({
               className="h-8 shrink-0"
               disabled={creatingBusy || !newFolderName.trim()}
             >
-              {creatingBusy ? 'Creating…' : 'Create'}
+              {creatingBusy ? uiText('Creating…') : 'Create'}
             </Button>
             <Button
               type="button"
@@ -392,7 +390,7 @@ export function DirectoryPicker({
                 setCreateError('')
               }}
             >
-              Cancel
+              {uiText('Cancel')}
             </Button>
           </div>
           {createError && (
@@ -433,7 +431,7 @@ export function DirectoryPicker({
           {busy && connected && <LoaderCircle className="size-3 animate-spin" />}
         </span>
         {!connected ? (
-          'Offline'
+          uiText('Offline')
         ) : error ? (
           'Folder unavailable'
         ) : busy ? (
@@ -545,7 +543,7 @@ export function DirectoryPicker({
             Choose this folder
           </Button>
         </div>
-        <p className="hidden text-[0.6875rem] text-muted-foreground sm:block">
+        <p className="hidden text-micro text-muted-foreground sm:block">
           ↑ ↓ Navigate · Enter Open · Backspace Up · ⌘/Ctrl Enter Choose folder · Esc Close
         </p>
       </footer>

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Disclosure } from '@dovo/studio-ui'
 import { runtimeComputerName } from '@dovo/protocol'
 import { useState } from 'react'
@@ -25,6 +26,8 @@ export function UsagePrices({
   histories: Record<string, UsageHistoryResult>
   onSaved: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [model, setModel] = useState('')
   const selected = rows.find((row) => row.key === model) ?? rows[0]
   if (!selected) return null
@@ -32,7 +35,7 @@ export function UsagePrices({
   return (
     <Disclosure
       className="rounded-lg border bg-card p-4 text-xs"
-      title={<>Custom API-equivalent prices</>}
+      title={<>{uiText('Custom API-equivalent prices')}</>}
     >
       <p className="mt-2 text-muted-foreground">
         USD per million tokens, saved on selected computers and applied to recorded usage. These
@@ -40,7 +43,7 @@ export function UsagePrices({
       </p>
       <div className="my-3">
         <ChoicePicker
-          aria-label="Model to price"
+          aria-label={uiText('Model to price')}
           value={encodeURIComponent(selected.key)}
           onValueChange={(value) =>
             setModel(rows.find((row) => encodeURIComponent(row.key) === value)?.key ?? '')
@@ -74,6 +77,8 @@ function PriceForm({
   histories: Record<string, UsageHistoryResult>
   onSaved: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const { hosts, readRuntime } = useSelectedWorkspace(
     (store) => ({
       hosts: store.runtimes
@@ -145,7 +150,9 @@ function PriceForm({
           ? `${hosts.length} connected ${hosts.length === 1 ? 'computer will' : 'computers will'} receive these prices. Offline computers are skipped.`
           : 'Connect a selected computer to save prices.'}
       </p>
-      {mixed && <p className="text-muted-foreground">Mixed prices across selected computers.</p>}
+      {mixed && (
+        <p className="text-muted-foreground">{uiText('Mixed prices across selected computers.')}</p>
+      )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         {fields.map((field) => (
           <label key={field} className="space-y-1">
@@ -160,17 +167,17 @@ function PriceForm({
               onChange={(event) =>
                 setValues((previous) => ({ ...previous, [field]: event.target.value }))
               }
-              placeholder={field.startsWith('cache') ? 'Input rate' : ''}
+              placeholder={field.startsWith('cache') ? uiText('Input rate') : ''}
             />
           </label>
         ))}
       </div>
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy || !hosts.length} onClick={() => void write()}>
-          {busy ? 'Saving…' : 'Save prices'}
+          {busy ? uiText('Saving…') : uiText('Save prices')}
         </Button>
         <Button variant="outline" disabled={busy || !hosts.length} onClick={() => void write(true)}>
-          Use published prices
+          {uiText('Use published prices')}
         </Button>
       </div>
       {!!message && <p role="status">{message}</p>}

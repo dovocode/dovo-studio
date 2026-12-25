@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Check } from 'lucide-react'
 import { toggleQuestionChoice, type AgentQuestion, type QuestionDraft } from '@dovo/protocol'
 import { Button } from './components/ui/button'
@@ -16,16 +17,18 @@ export function QuestionField({
   disabled?: boolean
   shortcutNumbers?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3">
-      <legend className="mb-1 text-[0.6875rem] font-medium text-muted-foreground">
+      <legend className="mb-1 text-micro font-medium text-muted-foreground">
         {q.header}
         {!q.required && <span className="ml-1 text-muted-foreground">(optional)</span>}
       </legend>
-      <p className="whitespace-pre-wrap text-[0.8125rem] leading-relaxed font-medium">
-        {q.question}
-      </p>
-      {q.multiple && <p className="text-[0.625rem] text-muted-foreground">Select all that apply</p>}
+      <p className="whitespace-pre-wrap text-control leading-relaxed font-medium">{q.question}</p>
+      {q.multiple && (
+        <p className="text-micro text-muted-foreground">{uiText('Select all that apply')}</p>
+      )}
       <div className="grid gap-2">
         {q.options.map((option, index) => (
           <Button
@@ -61,7 +64,7 @@ export function QuestionField({
             <span className="min-w-0 flex-1">
               <span className="block text-xs leading-5">{option.label}</span>
               {option.description && (
-                <span className="mt-0.5 block text-[0.6875rem] font-normal leading-relaxed text-muted-foreground">
+                <span className="mt-0.5 block text-micro font-normal leading-relaxed text-muted-foreground">
                   {option.description}
                 </span>
               )}
@@ -69,7 +72,7 @@ export function QuestionField({
             {shortcutNumbers && index < 9 && (
               <kbd
                 aria-hidden="true"
-                className="mt-0.5 hidden size-5 shrink-0 items-center justify-center rounded border border-border/60 font-sans text-[0.625rem] text-muted-foreground sm:inline-flex"
+                className="mt-0.5 hidden size-5 shrink-0 items-center justify-center rounded border border-border/60 font-sans text-micro text-muted-foreground sm:inline-flex"
               >
                 {index + 1}
               </kbd>
@@ -83,7 +86,9 @@ export function QuestionField({
           type={q.secret ? 'password' : q.inputType}
           step={q.inputType === 'number' ? 'any' : undefined}
           autoComplete="off"
-          placeholder={q.options.length ? 'Or write your own answer…' : 'Your answer…'}
+          placeholder={
+            q.options.length ? uiText('Or write your own answer…') : uiText('Your answer…')
+          }
           value={value.text}
           onChange={(event) =>
             onChange({ selected: q.multiple ? value.selected : [], text: event.target.value })

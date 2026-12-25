@@ -197,7 +197,7 @@ export function BrowserTabRow({
               'studio-browser-tab-badge absolute -right-1 -top-1 rounded-full bg-primary text-primary-foreground ring-2 ring-sidebar',
               badge === 'unread'
                 ? 'size-2'
-                : 'min-w-3.5 px-1 text-center text-[9px] font-semibold leading-3.5',
+                : 'min-w-3.5 px-1 text-center text-glyph font-semibold leading-3.5',
             )}
           >
             {badge === 'unread' ? null : badge > 99 ? '99+' : badge}
@@ -332,7 +332,7 @@ export function BrowserTabRow({
                     text: profile,
                     icon: emoji ? (
                       <span
-                        className="shrink-0 text-[11px] leading-none opacity-80"
+                        className="shrink-0 text-micro leading-none opacity-80"
                         aria-hidden="true"
                       >
                         {emoji}
@@ -408,139 +408,133 @@ export function BrowserTabRow({
           )}
         </div>
       </ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Content className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground">
-          <ContextMenu.Label className="max-w-64 truncate px-2 py-1.5 text-xs text-muted-foreground">
-            {title}
-          </ContextMenu.Label>
-          <ContextMenu.Label
-            className="max-w-64 truncate px-2 pb-1.5 text-[10px] text-muted-foreground"
-            title={`${computer} · ${profile}`}
-          >
-            {computer} · {profile}
-          </ContextMenu.Label>
-          {studioId && (
-            <>
-              <ContextMenu.Label className="max-w-64 truncate px-2 pb-1.5 text-[10px] text-muted-foreground">
-                {studioId}
-              </ContextMenu.Label>
-              <ContextMenu.Item
-                className={menuItem}
-                onSelect={() =>
-                  void copyTextToClipboard(studioId).catch((cause: unknown) =>
-                    onError(String(cause)),
-                  )
-                }
-              >
-                <Copy size={13} />
-                Copy Studio ID (for agents)
-              </ContextMenu.Item>
-            </>
-          )}
-          <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onPin}>
-            {tab.pinned ? <PinOff size={13} /> : <Pin size={13} />}
-            {tab.pinned ? 'Unpin tab' : 'Pin tab'}
-          </ContextMenu.Item>
-          {tab.pinned && (
-            <>
-              {onHome && (
-                <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onHome}>
-                  <Home size={13} /> Return to home
-                </ContextMenu.Item>
-              )}
-              {onEditHome && (
-                <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onEditHome}>
-                  <Pencil size={13} /> Edit home URL
-                </ContextMenu.Item>
-              )}
-            </>
-          )}
-          {onKeepAwake && (
-            <ContextMenu.CheckboxItem
-              className={menuItem}
-              checked={keepsAwake}
-              disabled={busy}
-              onCheckedChange={onKeepAwake}
-            >
-              Keep awake
-            </ContextMenu.CheckboxItem>
-          )}
-          {category !== 'active' && (
-            <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onSelect}>
-              <ArrowUpRight size={13} />
-              Wake tab
-            </ContextMenu.Item>
-          )}
-          <ContextMenu.Item
-            className={menuItem}
-            disabled={busy || tab.pinned || category === 'settled'}
-            onSelect={onSettle}
-          >
-            <Archive size={13} />
-            Settle tab
-          </ContextMenu.Item>
-          <ContextMenu.Item className={menuItem} disabled={busy || tab.pinned} onSelect={onSnooze}>
-            <AlarmClock size={13} />
-            Snooze until tomorrow
-          </ContextMenu.Item>
-          {onCustomSnooze && (
+      <ContextMenu.Content className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground">
+        <ContextMenu.Label className="max-w-64 truncate px-2 py-1.5 text-xs text-muted-foreground">
+          {title}
+        </ContextMenu.Label>
+        <ContextMenu.Label
+          className="max-w-64 truncate px-2 pb-1.5 text-micro text-muted-foreground"
+          title={`${computer} · ${profile}`}
+        >
+          {computer} · {profile}
+        </ContextMenu.Label>
+        {studioId && (
+          <>
+            <ContextMenu.Label className="max-w-64 truncate px-2 pb-1.5 text-micro text-muted-foreground">
+              {studioId}
+            </ContextMenu.Label>
             <ContextMenu.Item
               className={menuItem}
-              disabled={busy || tab.pinned}
-              onSelect={onCustomSnooze}
+              onSelect={() =>
+                void copyTextToClipboard(studioId).catch((cause: unknown) => onError(String(cause)))
+              }
             >
-              <AlarmClock size={13} />
-              Choose date and time…
+              <Copy size={13} />
+              Copy Studio ID (for agents)
             </ContextMenu.Item>
-          )}
-          {onMove && (
-            <>
-              <ContextMenu.Separator className="my-1 h-px bg-border" />
-              <ContextMenu.Item className={menuItem} disabled={busy} onSelect={() => onMove()}>
-                <ExternalLink size={13} />
-                {tab.pinned ? 'Detach to new window' : 'Move to new window'}
+          </>
+        )}
+        <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onPin}>
+          {tab.pinned ? <PinOff size={13} /> : <Pin size={13} />}
+          {tab.pinned ? 'Unpin tab' : 'Pin tab'}
+        </ContextMenu.Item>
+        {tab.pinned && (
+          <>
+            {onHome && (
+              <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onHome}>
+                <Home size={13} /> Return to home
               </ContextMenu.Item>
-              {tab.pinned && (
-                <ContextMenu.Item
-                  className={menuItem}
-                  disabled={busy}
-                  onSelect={() => onMove(undefined, true)}
-                >
-                  <ExternalLink size={13} />
-                  Detach without sidebars
-                </ContextMenu.Item>
-              )}
-              {windows.length > 0 && (
-                <ContextMenu.Sub>
-                  <ContextMenu.SubTrigger className={menuItem}>
-                    Move to another window
-                    <ArrowUpRight size={13} className="ml-auto" />
-                  </ContextMenu.SubTrigger>
-                  <ContextMenu.Portal>
-                    <ContextMenu.SubContent className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 min-w-44 rounded-2xl border bg-[var(--studio-floating-fill)] p-1">
-                      {windows.map((window) => (
-                        <ContextMenu.Item
-                          key={window.id}
-                          className={menuItem}
-                          disabled={busy}
-                          onSelect={() => onMove(window.id)}
-                        >
-                          {window.title}
-                        </ContextMenu.Item>
-                      ))}
-                    </ContextMenu.SubContent>
-                  </ContextMenu.Portal>
-                </ContextMenu.Sub>
-              )}
-            </>
-          )}
-          <ContextMenu.Separator className="my-1 h-px bg-border" />
-          <ContextMenu.Item className={menuItem} disabled={busy || tab.pinned} onSelect={onClose}>
-            <X size={13} />
-            Close tab
+            )}
+            {onEditHome && (
+              <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onEditHome}>
+                <Pencil size={13} /> Edit home URL
+              </ContextMenu.Item>
+            )}
+          </>
+        )}
+        {onKeepAwake && (
+          <ContextMenu.CheckboxItem
+            className={menuItem}
+            checked={keepsAwake}
+            disabled={busy}
+            onCheckedChange={onKeepAwake}
+          >
+            Keep awake
+          </ContextMenu.CheckboxItem>
+        )}
+        {category !== 'active' && (
+          <ContextMenu.Item className={menuItem} disabled={busy} onSelect={onSelect}>
+            <ArrowUpRight size={13} />
+            Wake tab
           </ContextMenu.Item>
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
+        )}
+        <ContextMenu.Item
+          className={menuItem}
+          disabled={busy || tab.pinned || category === 'settled'}
+          onSelect={onSettle}
+        >
+          <Archive size={13} />
+          Settle tab
+        </ContextMenu.Item>
+        <ContextMenu.Item className={menuItem} disabled={busy || tab.pinned} onSelect={onSnooze}>
+          <AlarmClock size={13} />
+          Snooze until tomorrow
+        </ContextMenu.Item>
+        {onCustomSnooze && (
+          <ContextMenu.Item
+            className={menuItem}
+            disabled={busy || tab.pinned}
+            onSelect={onCustomSnooze}
+          >
+            <AlarmClock size={13} />
+            Choose date and time…
+          </ContextMenu.Item>
+        )}
+        {onMove && (
+          <>
+            <ContextMenu.Separator className="my-1 h-px bg-border" />
+            <ContextMenu.Item className={menuItem} disabled={busy} onSelect={() => onMove()}>
+              <ExternalLink size={13} />
+              {tab.pinned ? 'Detach to new window' : 'Move to new window'}
+            </ContextMenu.Item>
+            {tab.pinned && (
+              <ContextMenu.Item
+                className={menuItem}
+                disabled={busy}
+                onSelect={() => onMove(undefined, true)}
+              >
+                <ExternalLink size={13} />
+                Detach without sidebars
+              </ContextMenu.Item>
+            )}
+            {windows.length > 0 && (
+              <ContextMenu.Sub>
+                <ContextMenu.SubTrigger className={menuItem}>
+                  Move to another window
+                  <ArrowUpRight size={13} className="ml-auto" />
+                </ContextMenu.SubTrigger>
+                <ContextMenu.SubContent className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 min-w-44 rounded-2xl border bg-[var(--studio-floating-fill)] p-1">
+                  {windows.map((window) => (
+                    <ContextMenu.Item
+                      key={window.id}
+                      className={menuItem}
+                      disabled={busy}
+                      onSelect={() => onMove(window.id)}
+                    >
+                      {window.title}
+                    </ContextMenu.Item>
+                  ))}
+                </ContextMenu.SubContent>
+              </ContextMenu.Sub>
+            )}
+          </>
+        )}
+        <ContextMenu.Separator className="my-1 h-px bg-border" />
+        <ContextMenu.Item className={menuItem} disabled={busy || tab.pinned} onSelect={onClose}>
+          <X size={13} />
+          Close tab
+        </ContextMenu.Item>
+      </ContextMenu.Content>
     </ContextMenu.Root>
   )
 }

@@ -279,7 +279,7 @@ export default function ArchivedTasksView() {
 
   return (
     <SettingsPage
-      title="Archived threads"
+      title={uiText('Archived threads')}
       description="Archived threads from all your computers. Restore one to return it to your thread list, or delete it permanently."
     >
       <p className="text-xs text-muted-foreground">
@@ -297,8 +297,8 @@ export default function ArchivedTasksView() {
           className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
         />
         <Input
-          aria-label="Search archived threads"
-          placeholder="Search archived threads"
+          aria-label={uiText('Search archived threads')}
+          placeholder={uiText('Search archived threads')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           className="pl-8"
@@ -325,7 +325,7 @@ export default function ArchivedTasksView() {
                 disabled={!!busy}
                 onClick={toggleSelectAll}
               >
-                {allVisibleSelected ? 'Clear selection' : 'Select all'}
+                {allVisibleSelected ? uiText('Clear selection') : 'Select all'}
               </Button>
               {visibleSelected.length > 0 && (
                 <>
@@ -382,7 +382,7 @@ export default function ArchivedTasksView() {
                     <p className="truncate text-xs text-muted-foreground">
                       {row.project}
                       {sources.length > 1 ? ` · ${row.source.name}` : ''}
-                      {!row.source.connected ? ' · Offline' : ''}
+                      {!row.source.connected ? uiText(' · Offline') : ''}
                       {row.task.archivedAt
                         ? ` · Archived ${new Date(row.task.archivedAt).toLocaleDateString()}`
                         : ''}
@@ -398,7 +398,7 @@ export default function ArchivedTasksView() {
                       title={restoreTitle(row)}
                       onClick={() => void restore(row)}
                     >
-                      {restoringRow ? 'Restoring…' : 'Restore'}
+                      {restoringRow ? 'Restoring…' : uiText('Restore')}
                     </Button>
                     <Button
                       type="button"
@@ -411,7 +411,7 @@ export default function ArchivedTasksView() {
                       onClick={() => void requestDelete(row)}
                     >
                       <Trash2 aria-hidden="true" className="size-3.5" />
-                      {deletingRow ? 'Deleting…' : 'Delete'}
+                      {deletingRow ? 'Deleting…' : uiText('Delete')}
                     </Button>
                   </div>
                 </li>
@@ -422,7 +422,9 @@ export default function ArchivedTasksView() {
       ) : (
         <div className="flex flex-col items-center gap-2 py-16 text-center">
           <Archive aria-hidden="true" className="size-6 text-muted-foreground" />
-          <p className="text-sm">{query ? 'No archived threads match' : 'No archived threads'}</p>
+          <p className="text-sm">
+            {query ? 'No archived threads match' : uiText('No archived threads')}
+          </p>
           <p className="text-xs text-muted-foreground">
             {query.trim()
               ? 'Try another thread title, project or computer name.'
@@ -474,7 +476,7 @@ export default function ArchivedTasksView() {
           <div className="flex justify-end gap-2">
             <Button
               type="button"
-              data-dialog-cancel
+              data-autofocus
               variant="outline"
               disabled={!!busy}
               onClick={() => {
@@ -512,7 +514,8 @@ export default function ArchivedTasksView() {
       >
         <DialogContent className="max-w-md">
           <DialogTitle>
-            Delete {bulkDeletable.length} archived thread{bulkDeletable.length === 1 ? '' : 's'}?
+            Delete {bulkDeletable.length} archived thread
+            {bulkDeletable.length === 1 ? '' : 's'}?
           </DialogTitle>
           <DialogDescription>
             {bulkDeletable.length === 1
@@ -529,7 +532,7 @@ export default function ArchivedTasksView() {
           <div className="flex justify-end gap-2">
             <Button
               type="button"
-              data-dialog-cancel
+              data-autofocus
               variant="outline"
               disabled={!!busy}
               onClick={() => {

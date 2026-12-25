@@ -383,7 +383,7 @@ export function BotRoomsPanel({ rooms }: { rooms: readonly BotRoom[] }) {
             {activeRoom.members.map((m) => (
               <span
                 key={`${m.runtimeId}:${m.botId}`}
-                className="rounded-full bg-muted px-2 py-0.5 text-[11px]"
+                className="rounded-full bg-muted px-2 py-0.5 text-micro"
               >
                 @{m.displayName}
               </span>

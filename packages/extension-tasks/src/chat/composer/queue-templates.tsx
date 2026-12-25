@@ -18,10 +18,10 @@ import {
 export function QueueTemplates({
   task,
   children,
-  onCloseAutoFocus,
+  finalFocus,
 }: {
   task: Task
-  onCloseAutoFocus?: (event: Event) => void
+  finalFocus?: () => HTMLElement | null
   children: (action?: { disabled: boolean; open: boolean; show: () => void }) => ReactNode
 }) {
   const text = useInterfaceText()
@@ -61,10 +61,7 @@ export function QueueTemplates({
             if (!open) templates.close()
           }}
         >
-          <DialogContent
-            className="max-h-[85dvh] overflow-auto"
-            onCloseAutoFocus={onCloseAutoFocus}
-          >
+          <DialogContent className="max-h-[85dvh] overflow-auto" finalFocus={finalFocus}>
             <DialogHeader>
               <DialogTitle>{text('Queue templates')}</DialogTitle>
               <DialogDescription>

@@ -272,7 +272,11 @@ export function CatalogPicker({
       <DialogContent className="flex max-h-[85vh] flex-col sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>
-            {bundle ? 'Install skill package' : kind === 'mcp' ? 'MCP Registry' : 'skills.sh'}
+            {bundle
+              ? 'Install skill package'
+              : kind === 'mcp'
+                ? uiText('MCP Registry')
+                : 'skills.sh'}
           </DialogTitle>
           <DialogDescription>
             Pick an entry to add at {scope}. You can review and edit it before saving.
@@ -338,9 +342,9 @@ export function CatalogPicker({
               <p className="mt-2 text-xs text-muted-foreground">{selected.description}</p>
               <a className="text-xs underline" href={selected.url} target="_blank" rel="noreferrer">
                 {selected.provider === 'glama'
-                  ? 'View on Glama'
+                  ? uiText('View on Glama')
                   : selected.provider === 'smithery'
-                    ? 'View on Smithery'
+                    ? uiText('View on Smithery')
                     : 'Registry entry'}{' '}
                 {selected.version}
               </a>
@@ -352,12 +356,15 @@ export function CatalogPicker({
             </div>
             {detailsLoading ? (
               <p role="status" className="text-xs">
-                Loading configuration…
+                {uiText('Loading configuration…')}
               </p>
             ) : selected.variants.length ? (
               <>
                 <Select value={variantId} onValueChange={setVariantId}>
-                  <SelectTrigger aria-label="Installation variant" className="h-9 text-xs">
+                  <SelectTrigger
+                    aria-label={uiText('Installation variant')}
+                    className="h-9 text-xs"
+                  >
                     <SelectValue placeholder="Choose how to run this server" />
                   </SelectTrigger>
                   <SelectContent>
@@ -380,13 +387,14 @@ export function CatalogPicker({
                     if (variant?.server) onServer(variant.server, variant.notes)
                   }}
                 >
-                  Configure server
+                  {uiText('Configure server')}
                 </Button>
               </>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Open the provider listing for setup instructions, then add the MCP configuration
-                manually.
+                {uiText(
+                  'Open the provider listing for setup instructions, then add the MCP configuration manually.',
+                )}
               </p>
             )}
           </div>
@@ -404,7 +412,7 @@ export function CatalogPicker({
                   }
                 }}
               >
-                <SelectTrigger aria-label="MCP registry source">
+                <SelectTrigger aria-label={uiText('MCP registry source')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -424,7 +432,7 @@ export function CatalogPicker({
                   setSort('provider')
                 }}
               >
-                <SelectTrigger aria-label="Browse skills">
+                <SelectTrigger aria-label={uiText('Browse skills')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -442,7 +450,7 @@ export function CatalogPicker({
               </Select>
             )}
             <Select value={sort} onValueChange={setSort}>
-              <SelectTrigger aria-label="Sort loaded results">
+              <SelectTrigger aria-label={uiText('Sort loaded results')}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -458,7 +466,7 @@ export function CatalogPicker({
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Sorting applies to loaded results. Popularity does not establish safety.
+              {uiText('Sorting applies to loaded results. Popularity does not establish safety.')}
             </p>
             {kind === 'mcp' && source === 'glama' && (
               <a
@@ -467,12 +475,12 @@ export function CatalogPicker({
                 target="_blank"
                 rel="noreferrer"
               >
-                MCP data from Glama
+                {uiText('MCP data from Glama')}
               </a>
             )}
             <Input
               autoFocus
-              aria-label="Search catalog"
+              aria-label={uiText('Search catalog')}
               placeholder={kind === 'mcp' ? 'Search MCP servers…' : 'Search skills.sh…'}
               value={query}
               disabled={importing || (kind === 'skill' && view !== 'search')}
@@ -508,10 +516,10 @@ export function CatalogPicker({
                     rel="noreferrer"
                   >
                     {entry.provider === 'glama'
-                      ? 'View on Glama'
+                      ? uiText('View on Glama')
                       : entry.provider === 'smithery'
-                        ? 'View on Smithery'
-                        : 'View registry entry'}
+                        ? uiText('View on Smithery')
+                        : uiText('View registry entry')}
                   </a>
                 </div>
               ))}
@@ -532,9 +540,9 @@ export function CatalogPicker({
                     </a>
                     <p className="mt-1 text-xs text-muted-foreground">{skillInstallLabel(entry)}</p>
                     <p className="text-xs text-muted-foreground">
-                      Safety not assessed by Dovo.{' '}
+                      {uiText('Safety not assessed by Dovo.')}{' '}
                       <a className="underline" href={entry.url} target="_blank" rel="noreferrer">
-                        Review published security audits
+                        {uiText('Review published security audits')}
                       </a>
                     </p>
                     {!entry.supported && (
@@ -567,20 +575,20 @@ export function CatalogPicker({
                         source === 'official' &&
                         query.trim().length > 0 &&
                         query.trim().length < 3
-                      ? 'Type at least three characters to search the official registry.'
+                      ? uiText('Type at least three characters to search the official registry.')
                       : error
-                        ? 'The catalog could not be loaded.'
-                        : 'No matching entries.'}
+                        ? uiText('The catalog could not be loaded.')
+                        : uiText('No matching entries.')}
                 </p>
               )}
               {loading && (
                 <p role="status" className="py-3 text-xs text-muted-foreground">
-                  Searching…
+                  {uiText('Searching…')}
                 </p>
               )}
               {cursor && (
                 <Button variant="outline" disabled={loading} onClick={() => void more()}>
-                  Load more
+                  {uiText('Load more')}
                 </Button>
               )}
             </div>
@@ -597,7 +605,7 @@ export function CatalogPicker({
             disabled={loading || importing}
             onClick={() => setReload((value) => value + 1)}
           >
-            Retry catalog
+            {uiText('Retry catalog')}
           </Button>
         )}
         {error && (

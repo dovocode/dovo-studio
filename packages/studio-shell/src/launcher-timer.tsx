@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Pause, Play, RotateCcw, Timer } from 'lucide-react'
 import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
@@ -51,6 +52,8 @@ export function activeTimerRemaining(now = Date.now()): number | undefined {
 }
 
 export function LauncherTimer({ back }: { back: () => void }) {
+  const uiText = useInterfaceText()
+
   const [state, setState] = useState<TimerState>(readFocusTimer)
   const [customMinutes, setCustomMinutes] = useState('25')
   const [now, setNow] = useState(() => Date.now())
@@ -86,15 +89,15 @@ export function LauncherTimer({ back }: { back: () => void }) {
       }}
     >
       <header className={LAUNCHER_HEADER_BAR}>
-        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+        <Button size="icon-sm" variant="ghost" aria-label={uiText('Back')} onClick={back}>
           <ArrowLeft size={15} />
         </Button>
         <Timer size={15} className="text-ink-accent" />
         <h2 className="flex-1 text-xs font-semibold tracking-tight text-ink-primary">
           Focus Timer
         </h2>
-        <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-          {finished ? 'Done' : running ? 'Running' : 'Paused'}
+        <Badge variant="secondary" className="px-1.5 py-0 text-micro">
+          {finished ? uiText('Done') : running ? uiText('Running') : uiText('Paused')}
         </Badge>
       </header>
 
@@ -119,7 +122,7 @@ export function LauncherTimer({ back }: { back: () => void }) {
                 }))
               }
             >
-              <Pause size={14} /> Pause
+              <Pause size={14} /> {uiText('Pause')}
             </Button>
           ) : (
             <Button
@@ -130,7 +133,7 @@ export function LauncherTimer({ back }: { back: () => void }) {
                 setState((prev) => ({ ...prev, endsAt: Date.now() + ms, remainingMs: ms }))
               }}
             >
-              <Play size={14} /> {remaining > 0 && !finished ? 'Resume' : 'Start'}
+              <Play size={14} /> {remaining > 0 && !finished ? uiText('Resume') : uiText('Start')}
             </Button>
           )}
           <Button
@@ -138,7 +141,7 @@ export function LauncherTimer({ back }: { back: () => void }) {
             variant="ghost"
             onClick={() => setState({ label: 'Focus', endsAt: null, remainingMs: 25 * 60_000 })}
           >
-            <RotateCcw size={14} /> Reset
+            <RotateCcw size={14} /> {uiText('Reset')}
           </Button>
         </div>
 
@@ -182,7 +185,7 @@ export function LauncherTimer({ back }: { back: () => void }) {
       <footer className={LAUNCHER_FOOTER_BAR}>
         <span>Keeps running when you hide the launcher</span>
         <span className="inline-flex items-center gap-1">
-          <Kbd>Esc</Kbd> Back
+          <Kbd>Esc</Kbd> {uiText('Back')}
         </span>
       </footer>
     </section>

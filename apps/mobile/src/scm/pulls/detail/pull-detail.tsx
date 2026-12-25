@@ -294,7 +294,8 @@ export function PullDetail({
       ? `${detail.pull.repositoryUrl.replace(/\/$/, '')}/blob/${detail.pull.headSha}/`
       : undefined)
   const actionDisabled = !connected || !!detail?.stale || !!detail?.refreshError
-  const actions = detail ? pullActionOptions(detail) : undefined
+  const readiness = detail && pullReadiness(detail, sections)
+  const actions = detail && readiness && pullActionOptions(detail, readiness.headline)
   const openAction = (target: PullActionTarget) => {
     if (!actionDisabled && detail) {
       actionOrigin.current = detail
@@ -420,7 +421,7 @@ export function PullDetail({
             (readConnected ? uiText('Loading PR details…') : uiText('Connect to the runtime.'))}
         </Text>
       )}
-      {detail && (
+      {detail && readiness && (
         <>
           <PullTabs
             value={tab}
@@ -508,7 +509,6 @@ export function PullDetail({
                     {detail.pull.author}
                   </Text>
                   <Text style={[styles.muted, { fontSize: 12 }]}>
-                    ·{' '}
                     <InterfaceText values={{ value0: formatDateTime(detail.pull.updatedAt) }}>
                       {'Updated {value0}'}
                     </InterfaceText>
@@ -600,21 +600,16 @@ export function PullDetail({
                 </Pressable>
                 <PullSectionStatus label={uiText('Status')} section={sections.status} />
               </View>
-              <PullReadinessPanel summary={pullReadiness(detail, sections)} onOpen={openReadiness}>
-                {[
-                  ...(actions?.primary ? [actions.primary] : []),
-                  ...(actions?.secondary.filter(
-                    (option) => option.action === 'merge' || option.action === 'auto-merge',
-                  ) ?? []),
-                ].map((option) => (
+              <PullReadinessPanel summary={readiness} onOpen={openReadiness}>
+                {actions?.primary && (
                   <Action
-                    key={option.action}
-                    label={option.label}
-                    variant="outline"
+                    label={actions.primary.label}
                     disabled={actionDisabled}
-                    onPress={() => openAction({ action: option.action })}
+                    onPress={() =>
+                      actions.primary && openAction({ action: actions.primary.action })
+                    }
                   />
-                ))}
+                )}
               </PullReadinessPanel>
               <PullLinkedThreads pull={detail.pull} />
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
@@ -624,17 +619,6 @@ export function PullDetail({
                   disabled={actionDisabled}
                   onPress={() => setAgentContext({ detail })}
                 />
-                {tab === 'overview' && (
-                  <Chip
-                    icon="changes"
-                    label={uiText('Review changes')}
-                    onPress={() => {
-                      setFragment('')
-                      setTab('changes')
-                      setChangesOpened(true)
-                    }}
-                  />
-                )}
               </View>
               {!!fragment && !destination?.comment && (
                 <Text style={styles.muted}>

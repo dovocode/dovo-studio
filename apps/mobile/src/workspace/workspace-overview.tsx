@@ -610,7 +610,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
         />
       )}
       {filtering && (
-        <Sheet title={uiText('Workspace filters')} onClose={() => setFiltering(false)}>
+        <Sheet size="half" title={uiText('Workspace filters')} onClose={() => setFiltering(false)}>
           {unified && (
             <Choice
               label={uiText('Show')}

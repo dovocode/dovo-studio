@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useAppPreferences, updateAppPreferences } from '@dovo/studio-core'
 import {
   Button,
@@ -29,6 +30,8 @@ export function ModelSettings({
   onChange: (agent: Agent) => void
   defaultScope?: PreferenceScope
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, defaults, refreshRuntimes } = useSelectedWorkspace((store) => ({
     request: store.request,
     connected: store.connected,
@@ -114,7 +117,7 @@ export function ModelSettings({
                   if (next) setScope(next.id)
                 }}
               >
-                <SelectTrigger aria-label="Model preference scope" className="w-44">
+                <SelectTrigger aria-label={uiText('Model preference scope')} className="w-44">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -147,7 +150,7 @@ export function ModelSettings({
                       .finally(() => setResetting(false))
                   }}
                 >
-                  {resetting ? 'Switching…' : 'Use shared list here'}
+                  {resetting ? uiText('Switching…') : 'Use shared list here'}
                 </Button>
               </div>
             )}

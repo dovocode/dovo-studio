@@ -265,7 +265,7 @@ export function AutomationActionReview({
               type="submit"
               disabled={busy || stale || !!blocked || (!frozen && !text.trim())}
             >
-              {busy ? 'Starting…' : frozen ? 'Retry Start' : 'Start'}
+              {busy ? 'Starting…' : frozen ? 'Retry Start' : uiText('Start')}
             </Button>
           </div>
         </form>

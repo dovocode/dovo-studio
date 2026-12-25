@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { ReactNode } from 'react'
 import {
   formatTerminalErrorForAgent,
@@ -49,6 +50,8 @@ export function TerminalContextMenu({
   lifecycle: ReactNode
   children: ReactNode
 }) {
+  const uiText = useInterfaceText()
+
   const blocked = disabled || !owner.connected
   const copy = (text: string) =>
     void copyTextToClipboard(text).catch((cause: unknown) => onError(String(cause)))
@@ -58,83 +61,81 @@ export function TerminalContextMenu({
       {(rename) => (
         <ContextMenu.Root>
           <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
-          <ContextMenu.Portal>
-            <ContextMenu.Content
-              className="studio-menu-surface studio-row-menu z-50 min-w-56 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
-              collisionPadding={8}
+          <ContextMenu.Content
+            className="studio-menu-surface studio-row-menu z-50 min-w-56 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+            collisionPadding={8}
+          >
+            <ContextMenu.Label className="max-w-64 truncate px-2.5 py-1.5 text-xs text-muted-foreground">
+              {session.title}
+            </ContextMenu.Label>
+            {!selected && (
+              <ContextMenu.Item className={itemClass} disabled={disabled} onSelect={onOpen}>
+                <ArrowUpRight />
+                {uiText('Open')}
+              </ContextMenu.Item>
+            )}
+            <ContextMenu.Item className={itemClass} disabled={blocked} onSelect={rename}>
+              <Pencil />
+              Rename…
+            </ContextMenu.Item>
+            {lifecycle}
+            <ContextMenu.Separator className="my-1 h-px bg-border/70" />
+            <ContextMenu.Item
+              className={itemClass}
+              disabled={blocked || session.exited}
+              onSelect={() => onCommand('split-columns')}
             >
-              <ContextMenu.Label className="max-w-64 truncate px-2.5 py-1.5 text-xs text-muted-foreground">
-                {session.title}
-              </ContextMenu.Label>
-              {!selected && (
-                <ContextMenu.Item className={itemClass} disabled={disabled} onSelect={onOpen}>
-                  <ArrowUpRight />
-                  Open
-                </ContextMenu.Item>
-              )}
-              <ContextMenu.Item className={itemClass} disabled={blocked} onSelect={rename}>
-                <Pencil />
-                Rename…
+              <Columns2 />
+              Split left/right
+            </ContextMenu.Item>
+            <ContextMenu.Item
+              className={itemClass}
+              disabled={blocked || session.exited}
+              onSelect={() => onCommand('split-rows')}
+            >
+              <Rows2 />
+              Split top/bottom
+            </ContextMenu.Item>
+            <ContextMenu.Item className={itemClass} onSelect={onNew}>
+              <Plus />
+              New terminal
+            </ContextMenu.Item>
+            <ContextMenu.Item
+              className={itemClass}
+              onSelect={() =>
+                copy(
+                  formatTerminalErrorForAgent(
+                    session.exited
+                      ? `Terminal "${session.title}" exited with code ${session.exitCode ?? 'non-zero'}.`
+                      : `Terminal "${session.title}" in ${session.directory ?? 'workspace'}.`,
+                    session.title,
+                  ),
+                )
+              }
+            >
+              <Sparkles />
+              Copy for Agent fix
+            </ContextMenu.Item>
+            <ContextMenu.Separator className="my-1 h-px bg-border/70" />
+            {directory && (
+              <ContextMenu.Item className={itemClass} onSelect={() => copy(directory)}>
+                <Folder />
+                Copy working directory
               </ContextMenu.Item>
-              {lifecycle}
-              <ContextMenu.Separator className="my-1 h-px bg-border/70" />
-              <ContextMenu.Item
-                className={itemClass}
-                disabled={blocked || session.exited}
-                onSelect={() => onCommand('split-columns')}
-              >
-                <Columns2 />
-                Split left/right
-              </ContextMenu.Item>
-              <ContextMenu.Item
-                className={itemClass}
-                disabled={blocked || session.exited}
-                onSelect={() => onCommand('split-rows')}
-              >
-                <Rows2 />
-                Split top/bottom
-              </ContextMenu.Item>
-              <ContextMenu.Item className={itemClass} onSelect={onNew}>
-                <Plus />
-                New terminal
-              </ContextMenu.Item>
-              <ContextMenu.Item
-                className={itemClass}
-                onSelect={() =>
-                  copy(
-                    formatTerminalErrorForAgent(
-                      session.exited
-                        ? `Terminal "${session.title}" exited with code ${session.exitCode ?? 'non-zero'}.`
-                        : `Terminal "${session.title}" in ${session.directory ?? 'workspace'}.`,
-                      session.title,
-                    ),
-                  )
-                }
-              >
-                <Sparkles />
-                Copy for Agent fix
-              </ContextMenu.Item>
-              <ContextMenu.Separator className="my-1 h-px bg-border/70" />
-              {directory && (
-                <ContextMenu.Item className={itemClass} onSelect={() => copy(directory)}>
-                  <Folder />
-                  Copy working directory
-                </ContextMenu.Item>
-              )}
-              <ContextMenu.Item className={itemClass} onSelect={() => copy(session.id)}>
-                <Copy /> Copy terminal ID
-              </ContextMenu.Item>
-              <ContextMenu.Separator className="my-1 h-px bg-border/70" />
-              <ContextMenu.Item
-                className={`${itemClass} text-destructive`}
-                disabled={blocked}
-                onSelect={() => onCommand('close')}
-              >
-                <X />
-                Close terminal…
-              </ContextMenu.Item>
-            </ContextMenu.Content>
-          </ContextMenu.Portal>
+            )}
+            <ContextMenu.Item className={itemClass} onSelect={() => copy(session.id)}>
+              <Copy /> Copy terminal ID
+            </ContextMenu.Item>
+            <ContextMenu.Separator className="my-1 h-px bg-border/70" />
+            <ContextMenu.Item
+              className={`${itemClass} text-destructive`}
+              disabled={blocked}
+              onSelect={() => onCommand('close')}
+            >
+              <X />
+              Close terminal…
+            </ContextMenu.Item>
+          </ContextMenu.Content>
         </ContextMenu.Root>
       )}
     </TerminalRename>

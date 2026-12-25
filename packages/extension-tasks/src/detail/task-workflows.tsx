@@ -94,7 +94,7 @@ export function TaskWorkflows({
                   >
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-xs font-medium">{member.name}</p>
-                      <p className="mt-0.5 text-[0.6875rem] text-muted-foreground">
+                      <p className="mt-0.5 text-micro text-muted-foreground">
                         {[
                           member.provider,
                           !connected && member.state === 'working'

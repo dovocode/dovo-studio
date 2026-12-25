@@ -82,6 +82,7 @@ window.renderReview=()=>flushSync(()=>root.render(<Review/>));
       contents:
         'export const Icon=({size=20})=><span style={{width:size,height:size,flexShrink:0}}/>;',
     },
+    { path: '../../ui/controls/icon-button', importer: mobile, contents: icons },
     { path: '../../ui/theme', importer: mobile, contents: theme },
     { path: '../theme', importer: mobile + 'src/ui/', contents: theme },
     {

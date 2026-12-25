@@ -27,7 +27,12 @@ export function BrowserSnoozeSheet({
   })
   const [error, setError] = useState('')
   return (
-    <Sheet ref={sheet} title={uiText('Snooze {value0}', { value0: title })} onClose={onClose}>
+    <Sheet
+      size="half"
+      ref={sheet}
+      title={uiText('Snooze {value0}', { value0: title })}
+      onClose={onClose}
+    >
       <Text>
         <InterfaceText>
           {'Choose a future date and time. Times use this device’s time zone.'}

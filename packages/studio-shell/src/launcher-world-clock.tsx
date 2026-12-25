@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, Copy, Globe, Moon, Plus, RotateCcw, Sun, X } from 'lucide-react'
 import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
@@ -78,6 +79,8 @@ export function formatZoneTime(date: Date, timeZone: string) {
 }
 
 export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismiss: () => void }) {
+  const uiText = useInterfaceText()
+
   const [zones, setZones] = useState<ClockZone[]>(loadZones)
   const [offsetMinutes, setOffsetMinutes] = useState(0)
   const [now, setNow] = useState(() => Date.now())
@@ -126,7 +129,7 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
       }}
     >
       <header className={LAUNCHER_HEADER_BAR}>
-        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+        <Button size="icon-sm" variant="ghost" aria-label={uiText('Back')} onClick={back}>
           <ArrowLeft size={15} />
         </Button>
         <Globe size={15} className="text-ink-accent" />
@@ -136,28 +139,28 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
         <Button
           size="sm"
           variant="outline"
-          className="h-7 gap-1 px-2 text-[11px]"
+          className="h-7 gap-1 px-2 text-micro"
           onClick={() => setAdding((v) => !v)}
         >
-          <Plus size={12} /> {adding ? 'Done' : 'Add City'}
+          <Plus size={12} /> {adding ? uiText('Done') : 'Add City'}
         </Button>
       </header>
 
       <div className="space-y-2 border-b border-border-hairline bg-surface-l1/60 px-4 py-2.5">
-        <div className="flex items-center justify-between text-[11px]">
+        <div className="flex items-center justify-between text-micro">
           <span className="font-medium text-ink-secondary">Meeting time preview</span>
           <div className="flex items-center gap-2">
-            <Badge variant="secondary" className="px-1.5 py-0 font-mono text-[10px]">
+            <Badge variant="secondary" className="px-1.5 py-0 font-mono text-micro">
               {offsetLabel}
             </Badge>
             {offsetMinutes !== 0 && (
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-5 px-1.5 text-[10px]"
+                className="h-5 px-1.5 text-micro"
                 onClick={() => setOffsetMinutes(0)}
               >
-                <RotateCcw size={10} /> Reset
+                <RotateCcw size={10} /> {uiText('Reset')}
               </Button>
             )}
           </div>
@@ -190,14 +193,14 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
                 key={city.id}
                 size="sm"
                 variant="outline"
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 onClick={() => setZones((prev) => [...prev, city])}
               >
                 <Plus size={11} /> {city.label}
               </Button>
             ))}
             {!availableToAdd.length && (
-              <span className="text-[11px] text-ink-tertiary">No more cities to add</span>
+              <span className="text-micro text-ink-tertiary">No more cities to add</span>
             )}
           </div>
         </div>
@@ -217,7 +220,7 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
               </span>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-semibold text-ink-primary">{zone.label}</p>
-                <p className="truncate text-[11px] text-ink-tertiary">
+                <p className="truncate text-micro text-ink-tertiary">
                   {zone.timeZone} · {info.day}
                 </p>
               </div>
@@ -256,7 +259,7 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
       <footer className={LAUNCHER_FOOTER_BAR}>
         <span>{copied ? `Copied ${copied}` : `${zones.length} timezones pinned`}</span>
         <span className="inline-flex items-center gap-1">
-          <Kbd>Esc</Kbd> Back
+          <Kbd>Esc</Kbd> {uiText('Back')}
         </span>
       </footer>
     </section>

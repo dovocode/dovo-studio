@@ -32,11 +32,11 @@ export { QuestionForm } from './question-form'
 
 export { BranchPicker } from './branch-picker'
 
-export * as ContextMenu from '@radix-ui/react-context-menu'
+export * as ContextMenu from './components/ui/context-menu'
 
-export * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+export * as DropdownMenu from './components/ui/dropdown-menu'
 
-export * as Popover from '@radix-ui/react-popover'
+export * as Popover from './components/ui/popover'
 
 export { HarnessIcon } from './harness-icon'
 export { AgentAvatar, agentIconChoices } from './agent-avatar'

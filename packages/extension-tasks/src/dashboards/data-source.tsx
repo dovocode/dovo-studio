@@ -97,13 +97,13 @@ function DataSourceView({
   return (
     <div ref={host} className="min-w-0 space-y-2.5 text-sm">
       {onData && <p className="text-xs font-medium text-ink-primary">{source.title}</p>}
-      <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-ink-tertiary">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-micro text-ink-tertiary">
         {project && (
           <span className="rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-medium text-ink-secondary">
             {project}
           </span>
         )}
-        <span className="min-w-0 truncate font-mono text-[11px] text-ink-tertiary" title={detail}>
+        <span className="min-w-0 truncate font-mono text-micro text-ink-tertiary" title={detail}>
           {detail}
         </span>
       </div>
@@ -193,7 +193,7 @@ function DataSourceView({
         )}
         {state.data && (
           <time
-            className="ml-auto text-[11px] tabular-nums text-ink-tertiary"
+            className="ml-auto text-micro tabular-nums text-ink-tertiary"
             dateTime={new Date(state.data.updatedAt).toISOString()}
           >
             {uiText(state.stale ? 'Last result {time} · stale' : 'Updated {time}', {

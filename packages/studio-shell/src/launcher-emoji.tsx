@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, Search } from 'lucide-react'
 import { Badge, Button, Input, Kbd } from '@dovo/studio-ui'
@@ -108,6 +109,8 @@ function loadRecent(): string[] {
 }
 
 export function LauncherEmoji({ back, dismiss }: { back: () => void; dismiss: () => void }) {
+  const uiText = useInterfaceText()
+
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>('All')
   const [recent, setRecent] = useState<string[]>(loadRecent)
@@ -172,11 +175,11 @@ export function LauncherEmoji({ back, dismiss }: { back: () => void; dismiss: ()
       }}
     >
       <header className={LAUNCHER_HEADER_BAR}>
-        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+        <Button size="icon-sm" variant="ghost" aria-label={uiText('Back')} onClick={back}>
           <ArrowLeft size={15} />
         </Button>
         <Search size={15} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
-        <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+        <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-micro">
           Emoji & Symbols
         </Badge>
         <Input
@@ -249,7 +252,7 @@ export function LauncherEmoji({ back, dismiss }: { back: () => void; dismiss: ()
                   onClick={() => pick(entry)}
                 >
                   <span className="text-xl leading-none">{entry.char}</span>
-                  <span className="max-w-full truncate px-1 text-[9px] text-ink-tertiary">
+                  <span className="max-w-full truncate px-1 text-micro text-ink-tertiary">
                     {entry.name}
                   </span>
                 </button>
@@ -268,10 +271,10 @@ export function LauncherEmoji({ back, dismiss }: { back: () => void; dismiss: ()
         </span>
         <span className="flex shrink-0 items-center gap-3">
           <span className="inline-flex items-center gap-1">
-            <Kbd>↵</Kbd> Copy
+            <Kbd>↵</Kbd> {uiText('Copy')}
           </span>
           <span className="inline-flex items-center gap-1">
-            <Kbd>Esc</Kbd> Back
+            <Kbd>Esc</Kbd> {uiText('Back')}
           </span>
         </span>
       </footer>

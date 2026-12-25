@@ -57,6 +57,8 @@ const initialValues: Record<string, ScopedSettingsValue> = {
   [`environment-project:${projectId}`]: { taskBehavior: { continueAfterRestart: false } },
 }
 
+const requestError = (error: unknown) => (error instanceof Error ? error : new Error(String(error)))
+
 function scopeKey(scope: SettingsScope, repository?: string) {
   return scope === 'global' || scope === 'environment' ? scope : `${scope}:${repository ?? ''}`
 }
@@ -154,7 +156,8 @@ function LocalSettingsWorkspace({
     throw new Error(`Unsupported local settings preview request: ${path}`)
   }, [])
   const requestEffect = useCallback<WorkspaceContextValue['requestEffect']>(
-    (path, input, schema, method) => Effect.tryPromise(() => request(path, input, schema, method)),
+    (path, input, schema, method) =>
+      Effect.tryPromise({ try: () => request(path, input, schema, method), catch: requestError }),
     [request],
   )
   const readRuntime = useCallback<WorkspaceContextValue['readRuntime']>(
@@ -162,7 +165,8 @@ function LocalSettingsWorkspace({
     [request],
   )
   const readRuntimeEffect = useCallback<WorkspaceContextValue['readRuntimeEffect']>(
-    (_profile, path, input, schema) => Effect.tryPromise(() => request(path, input, schema)),
+    (_profile, path, input, schema) =>
+      Effect.tryPromise({ try: () => request(path, input, schema), catch: requestError }),
     [request],
   )
   const refreshRuntime = useCallback<WorkspaceContextValue['refreshRuntime']>(async () => {

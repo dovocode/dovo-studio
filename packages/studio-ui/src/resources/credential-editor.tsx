@@ -44,7 +44,7 @@ export function CredentialEditor({
             onChange={(event) => change(index, { name: event.target.value })}
           />
           {field.saved !== undefined && !field.replacing ? (
-            <p className="text-xs text-muted-foreground">Configured · value hidden</p>
+            <p className="text-xs text-muted-foreground">{uiText('Configured · value hidden')}</p>
           ) : (
             <Input
               aria-label={`Value for ${field.name || 'new credential'}`}
@@ -64,7 +64,7 @@ export function CredentialEditor({
                 disabled={disabled}
                 onClick={() => change(index, { replacing: !field.replacing, value: '' })}
               >
-                {field.replacing ? 'Keep saved value' : 'Replace'}
+                {field.replacing ? uiText('Keep saved value') : uiText('Replace')}
               </Button>
             )}
             <Button
@@ -87,7 +87,7 @@ export function CredentialEditor({
           disabled={disabled}
           onClick={() => onChange([...fields, { name: '', value: '', replacing: true }])}
         >
-          Add credential
+          {uiText('Add credential')}
         </Button>
         {externalSecretsSupported && (
           <Button
@@ -136,7 +136,7 @@ export function CredentialEditor({
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Changes take effect when you save. Remove a row to clear its saved value.
+        {uiText('Changes take effect when you save. Remove a row to clear its saved value.')}
       </p>
     </div>
   )

@@ -14,13 +14,14 @@ const mocks = {
   '../ui/content/format-date': `export const formatDateTime=value=>value;`,
   '../ui/controls/pill': `export const Pill=({label,onPress})=><button onClick={onPress}>{label}</button>;`,
   '../screens/settings-controls': `export {Choice as SettingsChoice} from '../ui/controls/choice';export {Field as SettingsField} from '../ui/controls/field';export {Action as SettingsAction} from '../ui/controls/action';`,
-  'react-native': `export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" role="switch" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={event=>onValueChange(event.target.checked)}/>;const css=value=>{const s=Object.assign({},...[value??{}].flat());if(s.paddingHorizontal!==undefined){s.paddingLeft=s.paddingRight=s.paddingHorizontal;delete s.paddingHorizontal}if(s.paddingVertical!==undefined){s.paddingTop=s.paddingBottom=s.paddingVertical;delete s.paddingVertical}return s};export const ScrollView=({children,style,contentContainerStyle,accessibilityLabel,horizontal})=><div aria-label={accessibilityLabel} style={{minHeight:0,minWidth:0,overflow:'auto',...css(style)}}><div style={{display:'flex',flexDirection:horizontal?'row':'column',width:horizontal?'max-content':undefined,...css(contentContainerStyle)}}>{children}</div></div>;export const View=({children,style,accessibilityLabel,accessibilityRole})=><div role={accessibilityRole} aria-label={accessibilityLabel} style={{display:'flex',flexDirection:'column',boxSizing:'border-box',...css(style)}}>{children}</div>;export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole,accessibilityState,style})=><button onClick={onPress} disabled={disabled} aria-label={accessibilityLabel} role={accessibilityRole} aria-expanded={accessibilityState?.expanded} aria-checked={accessibilityState?.checked} aria-selected={accessibilityRole==='tab'?!!accessibilityState?.selected:undefined} aria-pressed={accessibilityRole==='button'&&accessibilityState?.selected!==undefined?!!accessibilityState.selected:undefined} style={{display:'flex',textAlign:'left',fontFamily:'inherit',border:0,boxSizing:'border-box',...css(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;export const Alert={alert:()=>{}};export const AppState={currentState:'active',addEventListener:()=>({remove:()=>{}})};`,
+  'react-native': `export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" role="switch" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={event=>onValueChange(event.target.checked)}/>;const css=value=>{const s=Object.assign({},...[value??{}].flat());if(s.paddingHorizontal!==undefined){s.paddingLeft=s.paddingRight=s.paddingHorizontal;delete s.paddingHorizontal}if(s.paddingVertical!==undefined){s.paddingTop=s.paddingBottom=s.paddingVertical;delete s.paddingVertical}return s};export const ScrollView=({children,style,contentContainerStyle,accessibilityLabel,horizontal})=><div aria-label={accessibilityLabel} style={{minHeight:0,minWidth:0,overflow:'auto',...css(style)}}><div style={{display:'flex',flexDirection:horizontal?'row':'column',width:horizontal?'max-content':undefined,...css(contentContainerStyle)}}>{children}</div></div>;export const View=({children,style,accessibilityLabel,accessibilityRole})=><div role={accessibilityRole} aria-label={accessibilityLabel} style={{display:'flex',flexDirection:'column',boxSizing:'border-box',...css(style)}}>{children}</div>;export const useWindowDimensions=()=>({fontScale:1,width:innerWidth,height:innerHeight});export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole,accessibilityState,style})=><button onClick={onPress} disabled={disabled} aria-label={accessibilityLabel} role={accessibilityRole} aria-expanded={accessibilityState?.expanded} aria-checked={accessibilityState?.checked} aria-selected={accessibilityRole==='tab'?!!accessibilityState?.selected:undefined} aria-pressed={accessibilityRole==='button'&&accessibilityState?.selected!==undefined?!!accessibilityState.selected:undefined} style={{display:'flex',textAlign:'left',fontFamily:'inherit',border:0,boxSizing:'border-box',...css(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;export const Alert={alert:()=>{}};export const AppState={currentState:'active',addEventListener:()=>({remove:()=>{}})};`,
   '@react-native-async-storage/async-storage': `export default {getItem:async key=>localStorage.getItem(key),setItem:async(key,value)=>localStorage.setItem(key,value)};`,
   'expo-crypto': `export const CryptoDigestAlgorithm={SHA256:'SHA-256'};export const digestStringAsync=async(_,text)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),byte=>byte.toString(16).padStart(2,'0')).join('');`,
   '../runtime/connection/provider': `import {createContext,useContext} from 'react';export const Context=createContext(null);export const useRuntime=()=>useContext(Context);export const useRuntimeSelector=select=>select(useContext(Context));`,
   '../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
   '../runtime/preferences/app-preferences': `export const useMobilePreferences=()=>({globalModelPreferences:{},globalModelPreferencesUpdatedAt:0});export const updateMobilePreferences=()=>{};`,
   '../ui/content/text': `export const Text=({children,style})=>{const s=Object.assign({},...[style??{}].flat());if(typeof s.lineHeight==='number')s.lineHeight=s.lineHeight+'px';return <span style={s}>{children}</span>};`,
+  '../ui/controls/icon-button': `export const IconButton=({label,disabled,selected,onPress})=><button aria-label={label} aria-pressed={selected} disabled={disabled} onClick={onPress}/>;`,
   '../ui/controls/choice': `export const Choice=({label,value,items,onChange,disabled})=><label>{label}<select aria-label={label} value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id} disabled={item.disabled}>{item.name}</option>)}</select></label>;`,
   '../ui/controls/action': `export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
   './harness-icon': `export const HarnessIcon=()=>null;`,
@@ -286,13 +287,14 @@ try {
     ],
     reasoning: [],
   })
-  await page.getByRole('combobox', { name: 'Reasoning level', exact: true }).waitFor()
-  await page.getByRole('combobox', { name: 'Speed', exact: true }).waitFor()
   await page.getByRole('combobox', { name: 'Access mode', exact: true }).waitFor()
+  // A model with one speed and no reasoning levels offers no empty controls.
+  assert.equal(await page.getByRole('combobox', { name: 'Speed', exact: true }).count(), 0)
+  assert.equal(await page.getByLabel('Reasoning level', { exact: true }).count(), 0)
   // The selection mode leads the picker instead of hiding under More settings.
   if (
     !(await page
-      .getByRole('combobox', { name: 'Model selection', exact: true })
+      .getByLabel('Model selection', { exact: true })
       .evaluate(
         (mode) =>
           !!(
@@ -319,7 +321,7 @@ try {
   const longModel = 'Claude Sonnet 4.6 Extended Thinking via OpenRouter'
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 700 })
-    for (const label of ['Codex models', longModel]) {
+    for (const label of ['Choose a model', longModel]) {
       const bounds = await page.getByRole('button', { name: label, exact: true }).boundingBox()
       if (!bounds || bounds.width < 44 || bounds.height < 44)
         throw new Error(`Picker row ${label} collapsed at ${width}px`)
@@ -338,12 +340,6 @@ try {
     if (!star || star.width < 44 || star.height < 44)
       throw new Error(`Favorite target was smaller than 44px at ${width}px`)
   }
-  await page.getByRole('button', { name: 'Codex models', exact: true }).click()
-  if (await page.getByRole('button', { name: 'Task Model', exact: true }).count())
-    throw new Error('Provider section did not collapse')
-  await page.getByRole('button', { name: 'Codex models', exact: true }).click()
-  if (await page.evaluate(() => !!window.saved))
-    throw new Error('Browsing provider groups changed the selection')
   // Identical catalogue names and descriptions stay distinguishable by model ID.
   for (const id of ['openai/shared-model', 'azure/shared-model'])
     if (
@@ -361,28 +357,25 @@ try {
     })
   )
     throw new Error('Model list nested its own scroll area inside the sheet')
-  if (
-    (await page
-      .getByRole('button', { name: 'Codex models', exact: true })
-      .getAttribute('aria-expanded')) !== 'true'
-  )
-    throw new Error('Provider expansion was not exposed')
   await page.screenshot({ path: '/tmp/dovo-mobile-picker.png', fullPage: true })
-  await page.getByRole('combobox', { name: 'Filter models', exact: true }).selectOption('favorites')
-  await page.getByText('No favorite models for this harness.', { exact: true }).waitFor()
-
-  await page.getByRole('combobox', { name: 'Filter models', exact: true }).selectOption('agents')
-  await page.getByText('No saved agents. Create one in Settings.', { exact: true }).waitFor()
-  await page.getByRole('combobox', { name: 'Filter models', exact: true }).selectOption('all')
-  await page.getByRole('button', { name: 'Favorite Task Model', exact: true }).click()
-  await page.getByRole('button', { name: 'Unfavorite Task Model', exact: true }).waitFor()
+  // One harness needs no row of harnesses, and no saved agents means no empty place for them.
+  assert.equal(await page.getByLabel('Harnesses', { exact: true }).count(), 0)
+  // A favorite leads its harness instead of repeating in a second list.
+  const modelOrder = () =>
+    page
+      .getByLabel('Available models', { exact: true })
+      .getByRole('button', { name: /^(Task Model|Shared Model · openai)$/ })
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute('aria-label')))
+  assert.deepEqual(await modelOrder(), ['Task Model', 'Shared Model · openai'])
+  await page.getByRole('button', { name: 'Favorite Shared Model · openai', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Unfavorite Shared Model · openai', exact: true })
+    .waitFor()
+  assert.deepEqual(await modelOrder(), ['Shared Model · openai', 'Task Model'])
   if (await page.evaluate(() => !!window.saved))
     throw new Error('Favoriting changed the selected model')
-  await page.getByRole('combobox', { name: 'Filter models', exact: true }).selectOption('favorites')
-  await page.getByRole('button', { name: 'Task Model', exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Unfavorite Task Model', exact: true }).click()
-  await page.getByText('No favorite models for this harness.', { exact: true }).waitFor()
-  await page.getByRole('combobox', { name: 'Filter models', exact: true }).selectOption('all')
+  await page.getByRole('button', { name: 'Unfavorite Shared Model · openai', exact: true }).click()
+  await page.getByRole('button', { name: 'Favorite Shared Model · openai', exact: true }).waitFor()
   // Catalog management is explicit and never selects a model as a side effect.
   assert.equal(await page.getByRole('button', { name: 'Legacy Model', exact: true }).count(), 0)
   await page.getByRole('button', { name: 'Catalog settings', exact: true }).click()
@@ -422,12 +415,8 @@ try {
   if (await page.getByRole('button', { name: 'Task Model', exact: true }).isDisabled())
     throw new Error('Model picker blocked further edits while saving optimistically')
   await page.getByRole('button', { name: 'Favorite Task Model', exact: true }).click()
-  await page.getByRole('combobox', { name: 'Filter models', exact: true }).selectOption('favorites')
   await page.getByRole('button', { name: 'Unfavorite Task Model', exact: true }).click()
-  await page.getByText('No favorite models for this harness.', { exact: true }).waitFor()
-  await page.getByRole('combobox', { name: 'Filter models', exact: true }).selectOption('all')
-  await page.getByRole('button', { name: 'Codex models', exact: true }).click()
-  await page.getByRole('button', { name: 'Codex models', exact: true }).click()
+  await page.getByRole('button', { name: 'Favorite Task Model', exact: true }).waitFor()
   if (await page.evaluate(() => window.saved.input.changes.harness.after.model !== 'task-model'))
     throw new Error('Browsing a disabled picker changed the pending selection')
   if (await page.getByRole('button', { name: 'Save agent & model', exact: true }).count())
@@ -527,17 +516,16 @@ try {
   // Automatic modes must use the workspace mutation contract and stay selected
   // while the confirming snapshot is still in flight.
   await page.getByRole('button', { name: 'More settings', exact: true }).click()
-  const mode = page.getByRole('combobox', { name: 'Model selection', exact: true })
-  await mode.selectOption('smart')
+  const mode = (name) =>
+    page.getByLabel('Model selection', { exact: true }).getByRole('button', { name, exact: true })
+  const selectedMode = async (name) => (await mode(name).getAttribute('aria-pressed')) === 'true'
+  await mode('Maestro').click()
   await page.waitForFunction(() => window.visibleTask?.modelSelection === 'smart')
   await page.waitForFunction(() => window.saved.input.changes.modelSelection?.after === 'smart')
   if ((await page.evaluate(() => window.saved.method)) !== 'PATCH')
     throw new Error('Maestro did not use PATCH')
   await page.evaluate(() => window.finishSave(false))
-  await page.waitForFunction(
-    () => !document.querySelector('select[aria-label="Model selection"]').disabled,
-  )
-  if ((await mode.inputValue()) !== 'smart') throw new Error('Maestro reverted before confirmation')
+  if (!(await selectedMode('Maestro'))) throw new Error('Maestro reverted before confirmation')
   if (await page.getByRole('button', { name: 'Save agent & model', exact: true }).count())
     throw new Error('Manual save can overwrite Maestro')
   await page.evaluate(() =>
@@ -551,36 +539,28 @@ try {
       ),
     }),
   )
-  const difficulty = page.getByRole('combobox', { name: 'Difficulty', exact: true })
-  await difficulty.selectOption('high')
+  await page.getByRole('combobox', { name: 'Difficulty', exact: true }).selectOption('high')
   await page.waitForFunction(() => window.visibleTask?.modelSelectionDifficulty === 'high')
   await page.evaluate(() => window.finishSave(true))
   await page.getByText('Model save rejected', { exact: true }).waitFor()
   await page.waitForFunction(() => !window.visibleTask?.modelSelectionDifficulty)
-  if ((await mode.inputValue()) !== 'smart')
-    throw new Error('Failed difficulty save cleared Maestro')
-  await mode.selectOption('auto')
+  if (!(await selectedMode('Maestro'))) throw new Error('Failed difficulty save cleared Maestro')
+  await mode('Tune').click()
   await page.waitForFunction(() => window.visibleTask?.modelSelection === 'auto')
   await page.evaluate(() => window.finishSave(false))
-  await page.waitForFunction(
-    () => !document.querySelector('select[aria-label="Model selection"]').disabled,
-  )
   await page.evaluate(() => window.online(false))
-  if (!(await mode.isDisabled())) throw new Error('Offline mode changes remained enabled')
+  await page.getByRole('button', { name: 'Tune', exact: true, disabled: true }).waitFor()
   await page.evaluate(() => window.online(true))
-  await mode.selectOption('fixed')
+  await mode('Choose a model').click()
   await page.waitForFunction(() => window.saved.input.changes.modelSelection?.after === null)
   await page.evaluate(() => window.finishSave(false))
-  await mode.waitFor()
-  await page.waitForFunction(
-    () => !document.querySelector('select[aria-label="Model selection"]').disabled,
-  )
   assert.equal(
     await page.getByRole('button', { name: 'Back to models', exact: true }).count(),
     1,
     'Saving a selection mode closed its settings',
   )
-  if ((await mode.inputValue()) !== 'fixed') throw new Error('Fixed mode reverted after reopening')
+  if (!(await selectedMode('Choose a model')))
+    throw new Error('Choosing a model reverted after reopening')
   // Favorites belong to one computer: a late save from the previous computer must not leak into
   // another computer whose defaults happen to be identical (here both are empty).
   await page.evaluate(() =>
@@ -652,10 +632,9 @@ try {
   await page.getByRole('button', { name: 'Use thread defaults', exact: true }).click()
   await page.waitForFunction(() => window.turn === null)
   const more = page.getByRole('button', { name: 'More settings', exact: true })
-  await more.click()
   const access = page.getByRole('combobox', { name: 'Access mode', exact: true })
   if (await access.isDisabled()) throw new Error('Next-turn permissions are disabled during a run')
-  await access.selectOption('full-access')
+  await access.selectOption({ label: 'Full access' })
   await page.waitForFunction(() => window.turn?.harness.permission === 'full-access')
   if (
     JSON.stringify(await page.evaluate(() => window.rawTask.harness)) !==
@@ -677,6 +656,7 @@ try {
       ],
     }),
   )
+  await more.click()
   await page.getByRole('button', { name: 'Back to models', exact: true }).click()
   await page.getByLabel(/Selected on two: .*queued-model/).waitFor()
   if (errors.length) throw new Error(errors.join('\n'))

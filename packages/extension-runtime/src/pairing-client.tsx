@@ -311,7 +311,7 @@ export function PairingClient({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-semibold tracking-tight">Your computers</h2>
-          <p className="mt-1 text-[0.8125rem] leading-relaxed text-muted-foreground">
+          <p className="mt-1 text-control leading-relaxed text-muted-foreground">
             Threads and projects from these computers appear in your workspace.
           </p>
         </div>
@@ -389,7 +389,7 @@ export function PairingClient({
                     variant="outline"
                     onClick={() => onManage(runtimes[index]!.profile)}
                   >
-                    Manage {computer.name}
+                    {uiText('Manage')} {computer.name}
                   </Button>
                 </div>
                 {computer.links.length > 0 && (
@@ -430,7 +430,7 @@ export function PairingClient({
                     <span className="min-w-0 break-words font-medium">{entry.profile.name}</span>
                     <span
                       className={cn(
-                        'inline-flex items-center gap-1 text-[0.6875rem]',
+                        'inline-flex items-center gap-1 text-micro',
                         entry.connected ? 'text-status-success' : 'text-muted-foreground',
                       )}
                     >
@@ -440,12 +440,12 @@ export function PairingClient({
                           ? 'Live'
                           : runtimeSyncStatus(entry.profile.connection)
                             ? 'Online · HTTP updates'
-                            : 'Online'
+                            : uiText('Online')
                         : entry.unauthorized
                           ? 'Pairing expired'
                           : runtimeReachability(entry) === 'connecting'
-                            ? 'Connecting…'
-                            : 'Offline'}
+                            ? uiText('Connecting…')
+                            : uiText('Offline')}
                     </span>
                   </p>
                   {!entry.connected && (
@@ -526,7 +526,7 @@ export function PairingClient({
                     disabled={busy}
                     onClick={() => onManage(entry.profile)}
                   >
-                    Manage
+                    {uiText('Manage')}
                   </Button>
                   <DropdownMenu.Root>
                     <DropdownMenu.Trigger asChild>
@@ -537,94 +537,92 @@ export function PairingClient({
                         title={`More actions for ${entry.profile.name}`}
                         disabled={busy}
                       >
-                        More <ChevronDown className="size-3" aria-hidden="true" />
+                        {uiText('More')} <ChevronDown className="size-3" aria-hidden="true" />
                       </Button>
                     </DropdownMenu.Trigger>
-                    <DropdownMenu.Portal>
-                      <DropdownMenu.Content
-                        align="end"
-                        sideOffset={6}
-                        className="studio-menu-surface z-50 min-w-48 rounded-lg border bg-popover p-1 shadow-xl"
-                      >
-                        {!entry.snapshot?.owner && (
-                          <DropdownMenu.Item
-                            className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
-                            disabled={busy}
-                            aria-label={`Update address for ${entry.profile.name}`}
-                            onSelect={() => {
-                              setReplaceId(entry.profile.id)
-                              setAddress('')
-                              setCode('')
-                              setError('')
-                              setOpen(true)
-                            }}
-                          >
-                            Update address
-                          </DropdownMenu.Item>
-                        )}
-                        {entry.connected && (
-                          <DropdownMenu.Item
-                            className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
-                            disabled={busy || !entry.connected}
-                            onSelect={() =>
-                              void act(async () => {
-                                const value = await readRuntime(
-                                  entry.profile,
-                                  '/api/workspace/recovered-edits',
-                                  undefined,
-                                  workspaceRecoveriesSchema,
-                                  'GET',
-                                )
-                                setRecoveries(value.edits)
-                                setRecoveryCursor(value.nextCursor)
-                                setRecoveryOwner(entry.profile)
-                                setRecoveryWarnings(value.warnings ?? [])
-                              })
-                            }
-                          >
-                            Recovered edits
-                          </DropdownMenu.Item>
-                        )}
+                    <DropdownMenu.Content
+                      align="end"
+                      sideOffset={6}
+                      className="studio-menu-surface z-50 min-w-48 rounded-lg border bg-popover p-1 shadow-xl"
+                    >
+                      {!entry.snapshot?.owner && (
                         <DropdownMenu.Item
                           className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
-                          aria-label={`Reconnect ${entry.profile.name}`}
                           disabled={busy}
+                          aria-label={`Update address for ${entry.profile.name}`}
+                          onSelect={() => {
+                            setReplaceId(entry.profile.id)
+                            setAddress('')
+                            setCode('')
+                            setError('')
+                            setOpen(true)
+                          }}
+                        >
+                          Update address
+                        </DropdownMenu.Item>
+                      )}
+                      {entry.connected && (
+                        <DropdownMenu.Item
+                          className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
+                          disabled={busy || !entry.connected}
                           onSelect={() =>
-                            void act(() => {
-                              retryRuntimeSync(entry.profile.connection)
-                              return refreshRuntime(entry.profile)
+                            void act(async () => {
+                              const value = await readRuntime(
+                                entry.profile,
+                                '/api/workspace/recovered-edits',
+                                undefined,
+                                workspaceRecoveriesSchema,
+                                'GET',
+                              )
+                              setRecoveries(value.edits)
+                              setRecoveryCursor(value.nextCursor)
+                              setRecoveryOwner(entry.profile)
+                              setRecoveryWarnings(value.warnings ?? [])
                             })
                           }
                         >
-                          Reconnect
+                          Recovered edits
                         </DropdownMenu.Item>
-                        <DropdownMenu.Separator className="my-1 h-px bg-border" />
-                        {mutationStatus(entry.profile).pending > 0 && (
-                          <DropdownMenu.Item
-                            className="cursor-default rounded px-3 py-2 text-xs text-destructive outline-none data-[highlighted]:bg-destructive/10 data-[disabled]:opacity-40"
-                            disabled={busy}
-                            onSelect={() => {
-                              setError('')
-                              setDiscardTarget(entry.profile)
-                            }}
-                          >
-                            Discard saved actions ({mutationStatus(entry.profile).pending})
-                          </DropdownMenu.Item>
-                        )}
+                      )}
+                      <DropdownMenu.Item
+                        className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
+                        aria-label={`Reconnect ${entry.profile.name}`}
+                        disabled={busy}
+                        onSelect={() =>
+                          void act(() => {
+                            retryRuntimeSync(entry.profile.connection)
+                            return refreshRuntime(entry.profile)
+                          })
+                        }
+                      >
+                        {uiText('Reconnect')}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                      {mutationStatus(entry.profile).pending > 0 && (
                         <DropdownMenu.Item
                           className="cursor-default rounded px-3 py-2 text-xs text-destructive outline-none data-[highlighted]:bg-destructive/10 data-[disabled]:opacity-40"
-                          aria-label={`Forget ${entry.profile.name}`}
-                          title="Remove this saved connection from this device"
                           disabled={busy}
                           onSelect={() => {
                             setError('')
-                            setForgetTarget(entry.profile)
+                            setDiscardTarget(entry.profile)
                           }}
                         >
-                          Forget
+                          Discard saved actions ({mutationStatus(entry.profile).pending})
                         </DropdownMenu.Item>
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
+                      )}
+                      <DropdownMenu.Item
+                        className="cursor-default rounded px-3 py-2 text-xs text-destructive outline-none data-[highlighted]:bg-destructive/10 data-[disabled]:opacity-40"
+                        aria-label={`Forget ${entry.profile.name}`}
+                        title="Remove this saved connection from this device"
+                        disabled={busy}
+                        onSelect={() => {
+                          setError('')
+                          setForgetTarget(entry.profile)
+                        }}
+                      >
+                        Forget
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
                   </DropdownMenu.Root>
                 </div>
               </div>
@@ -871,7 +869,7 @@ export function PairingClient({
                 {uiText('Cancel')}
               </Button>
               <Button disabled={busy || !!pending}>
-                {pending ? 'Connecting…' : 'Connect runtime'}
+                {pending ? uiText('Connecting…') : 'Connect runtime'}
               </Button>
             </div>
           </form>

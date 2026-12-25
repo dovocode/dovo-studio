@@ -145,6 +145,8 @@ export function ChatThread({
   active?: boolean
   evidenceRef?: Ref<EvidenceAction>
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, connection, activeRuntimeId } = useWorkspaceSelector(
     selectConversationConnection,
     sameWorkspaceFields,
@@ -637,7 +639,7 @@ export function ChatThread({
               disabled={search.loading}
               onClick={() => void search.loadMore()}
             >
-              {search.loading ? 'Loading…' : 'Older matches'}
+              {search.loading ? uiText('Loading…') : 'Older matches'}
             </Button>
           )}
           <IconButton

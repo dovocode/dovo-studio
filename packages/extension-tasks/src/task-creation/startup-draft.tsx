@@ -27,6 +27,7 @@ import {
   randomUUID,
   taskMachineDraft,
 } from '@dovo/protocol'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 
 const discoveredReposResponseSchema = mutableStruct({
   candidates: mutableArray(
@@ -297,6 +298,12 @@ function StartupComposer({
     () => store.workspace.repositories.find((repo) => repo.kind === 'scratch'),
     [store.workspace.repositories],
   )
+  const copyInstallCommand = (entry: (typeof QUICK_START_CLI_COMMANDS)[number]) => {
+    void copyTextToClipboard(entry.command).then(() => {
+      setCopiedCli(entry.id)
+      setTimeout(() => setCopiedCli(''), 1800)
+    })
+  }
   const runCliSetupInTerminal = async (entry: (typeof QUICK_START_CLI_COMMANDS)[number]) => {
     if (!store.connected || installingCli) return
     setInstallingCli(entry.id)
@@ -308,12 +315,7 @@ function StartupComposer({
       )
       host.navigate({ viewId: 'terminals', entityId: terminal.id })
     } catch {
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        void navigator.clipboard.writeText(entry.command).then(() => {
-          setCopiedCli(entry.id)
-          setTimeout(() => setCopiedCli(''), 1800)
-        })
-      }
+      copyInstallCommand(entry)
     } finally {
       setInstallingCli('')
     }
@@ -490,7 +492,7 @@ function StartupComposer({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-foreground">{uiText('Quick start')}</span>
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-micro text-muted-foreground">
                     {!noAvailableHarnesses ? '✓' : '1.'} {uiText('Agent')} ·{' '}
                     {!needsProject ? '✓' : '2.'} {uiText('Project')} · 3. {uiText('First prompt')}
                   </span>
@@ -531,7 +533,7 @@ function StartupComposer({
                           type="button"
                           size="sm"
                           variant="secondary"
-                          className="h-7 px-2 text-[11px]"
+                          className="h-7 px-2 text-micro"
                           disabled={installingCli !== ''}
                           onClick={() => void runCliSetupInTerminal(entry)}
                         >
@@ -543,14 +545,8 @@ function StartupComposer({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-7 px-2 text-[11px]"
-                          onClick={() => {
-                            if (typeof navigator === 'undefined' || !navigator.clipboard) return
-                            void navigator.clipboard.writeText(entry.command).then(() => {
-                              setCopiedCli(entry.id)
-                              setTimeout(() => setCopiedCli(''), 1800)
-                            })
-                          }}
+                          className="h-7 px-2 text-micro"
+                          onClick={() => copyInstallCommand(entry)}
                         >
                           {copiedCli === entry.id ? uiText('Copied') : uiText('Copy')}
                         </Button>
@@ -623,7 +619,7 @@ function StartupComposer({
             <button
               type="button"
               onClick={() => toggleQuickStart(false)}
-              className="text-xs text-muted-foreground/70 hover:text-foreground"
+              className="text-xs text-muted-foreground hover:text-foreground"
             >
               {uiText('Show quick start')}
             </button>

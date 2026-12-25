@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { Schema } from 'effect'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
@@ -66,6 +67,8 @@ function selectPowerToolsWorkspace(store: WorkspaceContextValue) {
 }
 
 export function WorkspacePowerToolsSettings() {
+  const uiText = useInterfaceText()
+
   const { supported, connected, request } = useSelectedWorkspace(selectPowerToolsWorkspace)
   const [open, setOpen] = useState(false)
   const [tab, setTab] = useState<PowerTab>('gateway')
@@ -149,7 +152,7 @@ export function WorkspacePowerToolsSettings() {
             if (next) void loadTab(tab)
           }}
         >
-          {open ? 'Hide' : 'Manage'}
+          {open ? uiText('Hide') : uiText('Manage')}
         </Button>
       </div>
 
@@ -169,7 +172,7 @@ export function WorkspacePowerToolsSettings() {
                 type="button"
                 size="sm"
                 variant={tab === key ? 'default' : 'ghost'}
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 disabled={busy}
                 onClick={() => void loadTab(key)}
               >
@@ -178,7 +181,7 @@ export function WorkspacePowerToolsSettings() {
             ))}
           </div>
 
-          {notice && <p className="text-[11px] text-muted-foreground">{notice}</p>}
+          {notice && <p className="text-micro text-muted-foreground">{notice}</p>}
 
           {tab === 'gateway' && (
             <div className="space-y-1.5">
@@ -195,7 +198,7 @@ export function WorkspacePowerToolsSettings() {
                     >
                       <div className="min-w-0">
                         <div className="truncate font-medium text-foreground">{srv.name}</div>
-                        <div className="truncate text-[11px] text-muted-foreground">
+                        <div className="truncate text-micro text-muted-foreground">
                           {srv.upstreamUrl} · Pruning: {active ? 'On (48 KB cap)' : 'Off'}
                         </div>
                       </div>
@@ -203,7 +206,7 @@ export function WorkspacePowerToolsSettings() {
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-6 px-2 text-[11px]"
+                        className="h-6 px-2 text-micro"
                         disabled={busy}
                         onClick={async () => {
                           setBusy(true)
@@ -243,7 +246,7 @@ export function WorkspacePowerToolsSettings() {
                     <SelectItem value="android-device">Android Device</SelectItem>
                     <SelectItem value="verify-run">Heavy Verify / Tests</SelectItem>
                     <SelectItem value="docker-build">Docker / Linux Build</SelectItem>
-                    <SelectItem value="custom">Custom</SelectItem>
+                    <SelectItem value="custom">{uiText('Custom')}</SelectItem>
                   </SelectContent>
                 </Select>
                 <input
@@ -302,7 +305,7 @@ export function WorkspacePowerToolsSettings() {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-6 px-2 text-[11px]"
+                    className="h-6 px-2 text-micro"
                     disabled={busy}
                     onClick={async () => {
                       setBusy(true)
@@ -318,7 +321,7 @@ export function WorkspacePowerToolsSettings() {
                       }
                     }}
                   >
-                    Remove
+                    {uiText('Remove')}
                   </Button>
                 </div>
               ))}
@@ -340,7 +343,7 @@ export function WorkspacePowerToolsSettings() {
                   >
                     <div className="min-w-0">
                       <div className="truncate font-medium text-foreground">{ev.name}</div>
-                      <div className="truncate text-[11px] text-muted-foreground">
+                      <div className="truncate text-micro text-muted-foreground">
                         {ev.verifyCommand}
                         {ev.lastRun
                           ? ` · ${ev.lastRun.ok ? 'Passed' : 'Failed'} (${ev.lastRun.durationMs}ms)`
@@ -427,8 +430,8 @@ export function WorkspacePowerToolsSettings() {
                     <span
                       className={
                         srv.installed
-                          ? 'text-[10px] font-medium text-emerald-500'
-                          : 'text-[10px] text-muted-foreground'
+                          ? 'text-micro font-medium text-status-success'
+                          : 'text-micro text-muted-foreground'
                       }
                     >
                       {srv.installed ? 'Detected' : 'Fallback'}

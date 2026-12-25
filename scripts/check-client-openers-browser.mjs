@@ -9,13 +9,13 @@ const built = await bundleBrowser(
       loader: 'tsx',
       contents: `
 import {createRoot} from 'react-dom/client';
-import * as Menu from '${root}packages/studio-ui/node_modules/@radix-ui/react-dropdown-menu/dist/index.mjs';
+import * as Menu from '${root}packages/studio-ui/src/components/ui/dropdown-menu.tsx';
 import {RepositoryOpenItems} from '${root}packages/studio-ui/src/repository-open-items.tsx';
 import {useRepositoryOpen} from '${root}packages/studio-core/src/repository-open.ts';
 window.calls=[];window.launched=[];window.local='client';window.server='remote';window.enabled=true;window.fail=false;
 window.bridge={list:async()=>{if(window.fail)throw Error('Detection failed');return {localRuntimeId:window.local,targets:['finder','vscode','vscode-insiders','vscodium','cursor','windsurf','antigravity','devin','zed','idea','future-editor']}},open:async input=>window.launched.push(input)};
 window.request=async(path,input)=>{window.calls.push({path,input});return {path:input.path??'/remote/project',runtimeId:window.server,sshAddress:'ssh://dominic@buildbox:2222',kind:input.path?'file':'folder'}};
-function App(){const open=useRepositoryOpen();return <Menu.Root><Menu.Trigger>Open in</Menu.Trigger><Menu.Portal><Menu.Content><RepositoryOpenItems itemClass='item' onSelect={(target)=>open({repositoryId:'repo'},target).catch(e=>{window.error=e.message})}/></Menu.Content></Menu.Portal></Menu.Root>}
+function App(){const open=useRepositoryOpen();return <Menu.Root><Menu.Trigger>Open in</Menu.Trigger><Menu.Content><RepositoryOpenItems itemClass='item' onSelect={(target)=>open({repositoryId:'repo'},target).catch(e=>{window.error=e.message})}/></Menu.Content></Menu.Root>}
 const app=createRoot(document.getElementById('app'));let n=0;window.render=()=>app.render(<App key={++n}/>);window.render();
 `,
     },

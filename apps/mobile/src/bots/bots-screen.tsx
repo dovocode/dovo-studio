@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMemo, useState } from 'react'
-import { compareBotActivity } from '@dovo/protocol'
+import { compareBotActivity, taskThreadInputSummary } from '@dovo/protocol'
 import { FlatList, View } from 'react-native'
 import { RuntimeScope, sameRuntimeFields, useRuntimeSelector } from '../runtime/connection/provider'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
@@ -145,6 +145,13 @@ export default function BotsScreen() {
           <TaskListRow
             row={item.row}
             owner={item.owner}
+            inputText={
+              taskThreadInputSummary(
+                overviews.find((entry) => entry.profile.id === item.row.runtimeId)?.snapshot ??
+                  null,
+                item.row.task.id,
+              )?.inputText
+            }
             now={Date.now()}
             density={preferences.threadDensity}
             testID={`Bot thread ${item.row.task.title}`}

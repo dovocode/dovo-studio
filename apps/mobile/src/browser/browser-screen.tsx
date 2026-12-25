@@ -2387,6 +2387,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       {pageActionsOpen && (
         <Sheet
           ref={pageActionsSheet}
+          size="half"
           title={uiText('Page actions')}
           onClose={() => setPageActionsOpen(false)}
         >
@@ -2533,6 +2534,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       {optionsOpen && (
         <Sheet
           ref={optionsSheet}
+          size="half"
           title={uiText('Browser options')}
           onClose={() => setOptionsOpen(false)}
         >

@@ -54,11 +54,11 @@ export function FileReviewControls({
               <span className="font-medium text-ink-primary">{fileNamePart}</span>
             </>
           ) : (
-            <span className="text-ink-secondary">Changed files</span>
+            <span className="text-ink-secondary">{uiText('Changed files')}</span>
           )}
         </span>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          <span className="text-[11px] text-ink-tertiary tabular-nums">
+          <span className="text-micro text-ink-tertiary tabular-nums">
             {files.filter((file) => file.viewed).length}/{files.length} viewed
           </span>
           <label
@@ -67,7 +67,7 @@ export function FileReviewControls({
             className="flex min-h-7 cursor-pointer items-center gap-1.5 text-ink-secondary hover:text-ink-primary"
           >
             <Checkbox
-              aria-label="File viewed"
+              aria-label={uiText('File viewed')}
               aria-describedby={changed ? statusId : undefined}
               className="border-border-default bg-surface-l3"
               checked={file?.viewed ?? false}
@@ -76,10 +76,10 @@ export function FileReviewControls({
             />
             <span className="inline-grid">
               <span aria-hidden className="invisible col-start-1 row-start-1">
-                Saving…
+                {uiText('Saving…')}
               </span>
               <span role="status" className="col-start-1 row-start-1">
-                {busy ? 'Saving…' : 'Viewed'}
+                {busy ? uiText('Saving…') : uiText('Viewed')}
               </span>
             </span>
           </label>
@@ -88,7 +88,7 @@ export function FileReviewControls({
               size="sm"
               variant="ghost"
               className="size-6 rounded-none p-0 text-ink-secondary hover:text-ink-primary"
-              aria-label="Previous file"
+              aria-label={uiText('Previous file')}
               title="Previous file (k)"
               disabled={navigationDisabled || index <= 0}
               onClick={() => {
@@ -103,7 +103,7 @@ export function FileReviewControls({
               size="sm"
               variant="ghost"
               className="size-6 rounded-none p-0 text-ink-secondary hover:text-ink-primary"
-              aria-label="Next file"
+              aria-label={uiText('Next file')}
               title="Next file (j)"
               disabled={navigationDisabled || index < 0 || index >= files.length - 1}
               onClick={() => {
@@ -124,7 +124,7 @@ export function FileReviewControls({
               if (nextUnviewed) onSelect(nextUnviewed.path)
             }}
           >
-            Next unviewed
+            {uiText('Next unviewed')}
           </Button>
           {actionsRef && (
             <div
@@ -173,6 +173,8 @@ export function ReviewFiles({
   showChangeBars?: boolean
   weightBy?: 'files' | 'lines'
 }) {
+  const uiText = useInterfaceText()
+
   const [query, setQuery] = useState(''),
     [unviewed, setUnviewed] = useState(false)
   const [kind, setKind] = useState<FileKind>()
@@ -221,8 +223,8 @@ export function ReviewFiles({
         )}
         <SearchField
           role="searchbox"
-          aria-label="Search changed files"
-          placeholder="Search files…"
+          aria-label={uiText('Search changed files')}
+          placeholder={uiText('Search files…')}
           value={query}
           onValueChange={setQuery}
           clearLabel="Clear file search"
@@ -236,7 +238,7 @@ export function ReviewFiles({
               aria-pressed={related}
               onClick={() => onRelatedChange(!related)}
             >
-              {related ? 'Features' : 'Folders'}
+              {related ? uiText('Features') : uiText('Folders')}
             </Button>
           )}
           <label className="flex min-h-8 items-center gap-2">
@@ -244,17 +246,19 @@ export function ReviewFiles({
               checked={unviewed}
               onCheckedChange={(checked) => setUnviewed(checked === true)}
             />
-            Unviewed only
+            {uiText('Unviewed only')}
           </label>
         </div>
       </div>
       <nav
-        aria-label="Changed files"
+        aria-label={uiText('Changed files')}
         className="min-h-0 flex-1 overflow-auto overscroll-contain p-1.5"
       >
         {!filtered.length && (
           <p className="p-2 text-xs text-muted-foreground">
-            {unviewed && !filter && !kind ? 'All files viewed.' : 'No matching files.'}
+            {unviewed && !filter && !kind
+              ? uiText('All files viewed.')
+              : uiText('No matching files.')}
           </p>
         )}
         {grouped.sections.map((section) => (
@@ -273,7 +277,7 @@ export function ReviewFiles({
               />
               <Layers aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1 truncate">{section.label}</span>
-              <span className="text-[0.625rem] tabular-nums text-muted-foreground">
+              <span className="text-micro tabular-nums text-muted-foreground">
                 {section.files.filter((file) => file.viewed).length}/{section.files.length}
               </span>
             </summary>

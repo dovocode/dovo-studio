@@ -75,6 +75,8 @@ export const ConnectionFailure: Story = { args: { screen: 'computers', state: 'e
 
 export const ThreadDetail: Story = { args: { screen: 'thread', state: 'offline' } }
 export const FullComposer: Story = { args: { screen: 'composer', state: 'offline' } }
+export const RestingComposer: Story = { args: { screen: 'composer-resting', state: 'offline' } }
+export const ComposerQueue: Story = { args: { screen: 'composer-queue', state: 'offline' } }
 export const NewThread: Story = { args: { screen: 'new', state: 'populated' } }
 export const ThreadLauncher: Story = { args: { screen: 'launcher', state: 'populated' } }
 export const PullDetail: Story = { args: { screen: 'pull-detail', state: 'populated' } }
@@ -98,3 +100,9 @@ export const RuntimeToolsConfigured: Story = {
 export const ArtifactPreferencesConfigured: Story = {
   args: { screen: 'artifact-settings', state: 'populated' },
 }
+
+export const AgentAndModel: Story = { args: { screen: 'agent-model', state: 'populated' } }
+export const AutomaticModel: Story = {
+  args: { screen: 'agent-model-automatic', state: 'populated' },
+}
+export const Permissions: Story = { args: { screen: 'permissions', state: 'populated' } }

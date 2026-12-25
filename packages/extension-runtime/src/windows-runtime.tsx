@@ -23,6 +23,7 @@ import {
   FormField,
 } from '@dovo/studio-ui'
 import { connectionSchema } from '@dovo/studio-core'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 
 const bridgeSchema = Schema.Struct({
   dovo: Schema.Struct({
@@ -91,9 +92,9 @@ function WindowsSecurityControl() {
           <Button
             variant="outline"
             onClick={() => {
-              void navigator.clipboard
-                .writeText(JSON.stringify(report, null, 2))
-                .catch(() => setError('Could not copy the report. Check clipboard permissions.'))
+              void copyTextToClipboard(JSON.stringify(report, null, 2)).catch(() =>
+                setError('Could not copy the report. Check clipboard permissions.'),
+              )
             }}
           >
             Copy report
@@ -323,7 +324,7 @@ function WindowsRuntimeControl({
               : 'Preparing and verifying runtime…'
             : status?.configured
               ? 'Apply environment'
-              : 'Continue'}
+              : uiText('Continue')}
         </Button>
         <Button variant="outline" disabled={busy} onClick={() => setRefresh((value) => value + 1)}>
           {uiText('Refresh')}

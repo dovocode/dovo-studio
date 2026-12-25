@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { Button, Checkbox, ChoicePicker, Input } from '@dovo/studio-ui'
 import {
@@ -51,6 +52,8 @@ export function LauncherRelated({
   initial: string
   back: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [id, choose] = useState(registry.activeId ?? registry.profiles[0]?.id ?? '')
   const profile = registry.profiles.find((p) => p.id === id)
   const [question, edit] = useState(initial)
@@ -157,7 +160,7 @@ export function LauncherRelated({
     >
       <div className="flex items-center gap-3">
         <Button size="sm" variant="outline" onClick={back}>
-          Back
+          {uiText('Back')}
         </Button>
         <h2 className="font-semibold">Find related work</h2>
       </div>
@@ -255,7 +258,7 @@ export function LauncherRelated({
                           exclude(selected.rows.length ? candidates.rows.map((r) => r.id) : [])
                         }
                       >
-                        {selected.rows.length ? 'Clear selection' : 'Select all'}
+                        {selected.rows.length ? uiText('Clear selection') : 'Select all'}
                       </Button>
                     </div>
                   </>

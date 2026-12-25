@@ -1,6 +1,8 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Fragment, useState } from 'react'
 import { ArrowDown, Check, Code2, Copy, Workflow } from 'lucide-react'
 import type { FlowCard, FlowDiagram, FlowNodeTone } from '@dovo/protocol'
+import { copyTextToClipboard } from '../../clipboard'
 import { cn } from '../../lib/utils'
 
 const TITLE_TONE: Record<FlowNodeTone, string> = {
@@ -9,7 +11,7 @@ const TITLE_TONE: Record<FlowNodeTone, string> = {
   red: 'text-status-error',
   amber: 'text-status-warning',
   blue: 'text-ink-accent',
-  purple: 'text-purple-500 dark:text-purple-400',
+  purple: 'text-status-done',
   muted: 'text-ink-secondary',
 }
 
@@ -29,13 +31,13 @@ function FlowStepCard({ card }: { card: FlowCard }) {
       )}
     >
       {card.badge && (
-        <span className="mb-1.5 inline-flex items-center rounded-full border border-border-hairline bg-surface-l3 px-2 py-px text-[10px] font-medium uppercase tracking-wider text-ink-tertiary">
+        <span className="mb-1.5 inline-flex items-center rounded-full border border-border-hairline bg-surface-l3 px-2 py-px text-micro font-medium uppercase tracking-wider text-ink-tertiary">
           {card.badge}
         </span>
       )}
       <div
         className={cn(
-          'max-w-full break-words text-[15px] font-semibold leading-snug tracking-[-0.01em]',
+          'max-w-full break-words text-sm font-semibold leading-snug tracking-[-0.01em]',
           TITLE_TONE[card.tone],
         )}
       >
@@ -44,7 +46,7 @@ function FlowStepCard({ card }: { card: FlowCard }) {
       {card.subtitle && (
         <div
           className={cn(
-            'mt-1 max-w-full break-words text-[13.5px] leading-relaxed',
+            'mt-1 max-w-full break-words text-control leading-relaxed',
             accented ? 'text-ink-primary/90' : 'text-ink-secondary',
           )}
         >
@@ -64,11 +66,13 @@ export function FlowDiagramView({
   source: string
   className?: string
 }) {
+  const uiText = useInterfaceText()
+
   const [showSource, setShowSource] = useState(false)
   const [copied, setCopied] = useState(false)
 
   const handleCopy = () => {
-    void navigator.clipboard?.writeText(source).then(() => {
+    void copyTextToClipboard(source).then(() => {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
     })
@@ -77,7 +81,7 @@ export function FlowDiagramView({
   return (
     <figure
       data-flow-diagram
-      aria-label={diagram.title ?? 'Flow diagram'}
+      aria-label={diagram.title ?? uiText('Flow diagram')}
       className={cn(
         'group/flow not-prose relative my-3.5 overflow-hidden rounded-2xl border border-border-hairline bg-surface-l1/75 p-3.5 sm:p-4',
         className,
@@ -86,20 +90,20 @@ export function FlowDiagramView({
       <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 opacity-0 motion-safe:transition-opacity group-hover/flow:opacity-100 focus-within:opacity-100">
         <button
           type="button"
-          aria-label={showSource ? 'Show diagram' : 'Show diagram source'}
-          title={showSource ? 'Show diagram' : 'View source'}
+          aria-label={showSource ? uiText('Show diagram') : uiText('Show diagram source')}
+          title={showSource ? uiText('Show diagram') : uiText('View source')}
           onClick={() => setShowSource((prev) => !prev)}
-          className="inline-flex h-7 items-center gap-1 rounded-md border border-border-hairline bg-surface-l3/90 px-2 text-[11px] font-medium text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
+          className="inline-flex h-7 items-center gap-1 rounded-md border border-border-hairline bg-surface-l3/90 px-2 text-micro font-medium text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
         >
           {showSource ? (
             <>
               <Workflow className="size-3" aria-hidden="true" />
-              <span>Diagram</span>
+              <span>{uiText('Diagram')}</span>
             </>
           ) : (
             <>
               <Code2 className="size-3" aria-hidden="true" />
-              <span>Source</span>
+              <span>{uiText('Source')}</span>
             </>
           )}
         </button>
@@ -139,7 +143,7 @@ export function FlowDiagramView({
                 >
                   <ArrowDown className="size-4 stroke-[1.75]" />
                   {step.connectorLabel && (
-                    <span className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-[11px] text-ink-secondary">
+                    <span className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-micro text-ink-secondary">
                       {step.connectorLabel}
                     </span>
                   )}

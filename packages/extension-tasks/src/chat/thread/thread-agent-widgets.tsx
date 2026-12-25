@@ -101,7 +101,7 @@ export const ThreadAgentWidgets = memo(function ThreadAgentWidgets({ taskId }: {
             <div className="min-w-0">
               <div className="truncate font-semibold text-foreground">{widget.title}</div>
               {widget.subtitle && (
-                <div className="truncate text-[11px] text-muted-foreground">{widget.subtitle}</div>
+                <div className="truncate text-micro text-muted-foreground">{widget.subtitle}</div>
               )}
             </div>
             <Button

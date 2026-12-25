@@ -80,6 +80,7 @@ import {
   type StudioExtension,
   type StudioHostApi,
   type StudioNavigation,
+  type StudioView,
   type StudioThreadReference,
 } from '@dovo/studio-core'
 import {
@@ -107,6 +108,7 @@ import { TaskNotificationNotice } from './task-notice'
 import { createExtensionCatalog } from './extension-catalog'
 import { navigationViewVisible, paletteCommands } from './navigation-commands'
 import { ActivityBar, visibleWorkspaceTarget, workspaceModeVisible } from './activity-bar'
+import { RailViewsContext, visibleRailGroups } from './rail'
 import type { InputPreviewBridge, DesktopUpdateBridge, DesktopUpdateState } from '@dovo/protocol'
 const CommandPalette = lazy(() =>
   import('./command-palette').then((module) => ({ default: module.CommandPalette })),
@@ -1500,6 +1502,10 @@ function WorkbenchContent({
       })
     }
   }, [catalog])
+  const railNavigation = useRef<{
+    views: readonly StudioView[]
+    navigateSection: (viewId: string) => void
+  }>({ views: [], navigateSection })
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
       const overrides = readAppPreferences().shortcutOverrides
@@ -1587,8 +1593,7 @@ function WorkbenchContent({
       ) {
         event.preventDefault()
         setPalette(false)
-        void navigate({ viewId: 'tasks' })
-        queueMicrotask(() => window.dispatchEvent(new Event('dovo:open-needs-you')))
+        void navigate({ viewId: 'activity-inbox', entityId: 'needs-you' })
         return
       }
       if (
@@ -1607,15 +1612,17 @@ function WorkbenchContent({
           )
         )
       ) {
-        const primaryViews = settingsNavigation.current.extensions
-          .flatMap((extension) => extension.views)
-          .filter((view) => !view.navigationGroup)
-          .sort((a, b) => a.order - b.order)
-        const chosen = primaryViews[Number(event.key) - 1]
+        const { views, navigateSection } = railNavigation.current
+        const { settingsTarget, target } = settingsNavigation.current
+        const chosen = visibleRailGroups(
+          views,
+          readAppPreferences(),
+          settingsTarget?.viewId ?? target.viewId,
+        ).flat()[Number(event.key) - 1]
         if (chosen) {
           event.preventDefault()
           setPalette(false)
-          void navigate({ viewId: chosen.id })
+          navigateSection(chosen.id)
         }
       }
     }
@@ -1713,7 +1720,8 @@ function WorkbenchContent({
   const View = views.get(target.viewId)
   const navigationAvailability = useMemo(
     () => ({
-      ...workspaceModes,
+      unifiedWorkspaceEnabled,
+      unifiedWorkspaceHideNormalModes,
       botsOverviewEnabled,
       browserWorkspaceEnabled,
       artifactsEnabled,
@@ -1723,7 +1731,8 @@ function WorkbenchContent({
       showJira,
     }),
     [
-      workspaceModes,
+      unifiedWorkspaceEnabled,
+      unifiedWorkspaceHideNormalModes,
       botsOverviewEnabled,
       browserWorkspaceEnabled,
       artifactsEnabled,
@@ -1733,6 +1742,11 @@ function WorkbenchContent({
       showJira,
     ],
   )
+  const railViews = useMemo(
+    () => catalog.views.filter((view) => navigationViewVisible(view, navigationAvailability)),
+    [catalog, navigationAvailability],
+  )
+  railNavigation.current = { views: railViews, navigateSection }
   const pageRuntimeId = runtimeRegistry.activeId
   const pinnedExtensionPages = useMemo(
     () =>
@@ -1870,11 +1884,13 @@ function WorkbenchContent({
                     }
                   >
                     {SettingsView && (
-                      <SettingsView
-                        entityId={activeSettings.entityId}
-                        threadConnection={activeSettings.threadConnection}
-                        navigationKey={settingsNavigationKey}
-                      />
+                      <RailViewsContext.Provider value={railViews}>
+                        <SettingsView
+                          entityId={activeSettings.entityId}
+                          threadConnection={activeSettings.threadConnection}
+                          navigationKey={settingsNavigationKey}
+                        />
+                      </RailViewsContext.Provider>
                     )}
                   </Suspense>
                 </ErrorBoundary>
@@ -1948,7 +1964,7 @@ function WorkbenchContent({
                     void navigate({ viewId: 'tasks', entityId: item.taskId })
                   }}
                 >
-                  Open thread
+                  {uiText('Open thread')}
                 </Button>
                 <Button
                   size="sm"
@@ -1958,7 +1974,7 @@ function WorkbenchContent({
                     setIncomingHandoff(null)
                   }}
                 >
-                  Dismiss
+                  {uiText('Dismiss')}
                 </Button>
               </div>
             </div>
@@ -2031,9 +2047,7 @@ function WorkbenchContent({
                 update={update}
                 onUpdate={updates ? () => void updates.install() : undefined}
                 onCheckUpdates={updates ? () => void updates.check() : undefined}
-                views={catalog.views.filter((view) =>
-                  navigationViewVisible(view, navigationAvailability),
-                )}
+                views={railViews}
                 activeId={settingsTarget?.viewId ?? target.viewId}
                 extensionPages={pinnedExtensionPages}
                 activeExtensionPage={
@@ -2221,6 +2235,7 @@ function WorkbenchContent({
                       {ready && View ? (
                         <View
                           entityId={target.entityId}
+                          projectKey={target.projectKey}
                           browserTarget={target.browserTarget}
                           nativeAgentKey={target.nativeAgentKey}
                           threadRequest={target.threadRequest}
@@ -2252,12 +2267,10 @@ function WorkbenchContent({
                   <DialogContent
                     aria-describedby={undefined}
                     className="studio-settings-dialog flex h-[min(88dvh,920px)] w-[calc(100%-2rem)] max-w-6xl flex-col gap-0 overflow-hidden p-0"
-                    onCloseAutoFocus={(event) => {
+                    finalFocus={() => {
                       const trigger = settingsTrigger.current
                       settingsTrigger.current = null
-                      event.preventDefault()
-                      const restore = trigger?.isConnected ? trigger : main.current
-                      restore?.focus({ preventScroll: true })
+                      return trigger?.isConnected ? trigger : main.current
                     }}
                   >
                     <DialogTitle className="sr-only">{uiText('Settings')}</DialogTitle>
@@ -2287,11 +2300,13 @@ function WorkbenchContent({
                               }
                             >
                               {SettingsView && (
-                                <SettingsView
-                                  entityId={settingsTarget.entityId}
-                                  threadConnection={settingsTarget.threadConnection}
-                                  navigationKey={settingsNavigationKey}
-                                />
+                                <RailViewsContext.Provider value={railViews}>
+                                  <SettingsView
+                                    entityId={settingsTarget.entityId}
+                                    threadConnection={settingsTarget.threadConnection}
+                                    navigationKey={settingsNavigationKey}
+                                  />
+                                </RailViewsContext.Provider>
                               )}
                             </Suspense>
                           </ErrorBoundary>
@@ -2397,10 +2412,7 @@ function WorkbenchContent({
                         readAppPreferences().shortcutOverrides,
                       ),
                       aliases: ['inbox', 'triage', 'approvals', 'attention'],
-                      run: () => {
-                        navigateSection('tasks')
-                        queueMicrotask(() => window.dispatchEvent(new Event('dovo:open-needs-you')))
-                      },
+                      run: () => navigate({ viewId: 'activity-inbox', entityId: 'needs-you' }),
                     },
                     ...(
                       [
@@ -2418,7 +2430,7 @@ function WorkbenchContent({
                       title: uiText(label),
                       category: uiText('Settings'),
                       aliases,
-                      run: () => navigate({ viewId: 'settings', entityId: sectionId }),
+                      run: () => navigate({ viewId: sectionId }),
                     })),
                     {
                       id: 'dovo.open.pair-phone',

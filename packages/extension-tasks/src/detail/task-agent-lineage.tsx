@@ -91,7 +91,7 @@ export function TaskAgentLineage({
             <button
               type="button"
               aria-expanded={showFinished}
-              className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+              className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-micro text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
               onClick={() => setShowFinished((open) => !open)}
             >
               <ChevronRight
@@ -105,7 +105,7 @@ export function TaskAgentLineage({
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+              className="h-6 px-1.5 text-micro text-muted-foreground hover:text-foreground"
               onClick={onManageAgents}
             >
               Manage agents
@@ -127,7 +127,7 @@ export function TaskAgentLineage({
         </div>
       )}
       {hasOverflow && (
-        <p className="mt-1 px-1 text-[11px] text-muted-foreground">
+        <p className="mt-1 px-1 text-micro text-muted-foreground">
           {root.nativeAgentOverflow!.total} more native agents
         </p>
       )}

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import {
   canHotSwapSwarmModel,
@@ -36,6 +37,8 @@ export function FloatingMiniComposer({
   onSend: (text: string) => void
   onVoiceToggle?: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [text, setText] = useState('')
   if (!visible) return null
   return (
@@ -45,7 +48,7 @@ export function FloatingMiniComposer({
       className="fixed bottom-4 right-4 z-40 flex w-96 max-w-[92vw] items-center gap-1.5 rounded-xl border bg-popover/95 p-2 shadow-xl backdrop-blur"
     >
       {pendingQuestionsCount > 0 && (
-        <StatusPill className="shrink-0 text-[10px]">{pendingQuestionsCount} waiting</StatusPill>
+        <StatusPill className="shrink-0 text-micro">{pendingQuestionsCount} waiting</StatusPill>
       )}
       <Input
         aria-label="Floating composer message"
@@ -76,7 +79,7 @@ export function FloatingMiniComposer({
           setText('')
         }}
       >
-        Send
+        {uiText('Send')}
       </Button>
     </div>
   )
@@ -106,7 +109,7 @@ export function EditableApprovalArgsForm({
       <div className="space-y-1.5">
         {fields.map((field) => (
           <label key={field.key} className="flex flex-col gap-1">
-            <span className="text-[11px] text-muted-foreground">{field.label}</span>
+            <span className="text-micro text-muted-foreground">{field.label}</span>
             {field.kind === 'boolean' ? (
               <Checkbox
                 checked={Boolean(values[field.key])}
@@ -194,7 +197,9 @@ export function SelectiveCompactionBanner({
         >
           <span className="truncate">
             {rec.direction === 'up_to_here' ? 'Summarized up to anchor' : 'Summarized from anchor'}{' '}
-            ({rec.replacedMessageIds.length} messages){rec.restored ? ' · Restored' : ''}
+            ({rec.replacedMessageIds.length}{' '}
+            {rec.replacedMessageIds.length === 1 ? 'message' : 'messages'})
+            {rec.restored ? ' · Restored' : ''}
           </span>
           {!rec.restored && onRestore && (
             <Button type="button" size="sm" variant="ghost" onClick={() => onRestore(rec.id)}>
@@ -232,7 +237,7 @@ export function HtmlArtifactSearchAndCommentBar({
           placeholder="Find in artifact…"
           className="h-7 text-xs"
         />
-        <span className="shrink-0 text-[11px] text-muted-foreground">
+        <span className="shrink-0 text-micro text-muted-foreground">
           {query.trim()
             ? `${matches.length} match${matches.length === 1 ? '' : 'es'}`
             : `${annotations.length} notes`}
@@ -277,11 +282,11 @@ export function WebMcpToolsBadge({
     <div
       role="region"
       aria-label="Page WebMCP tools"
-      className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/25 px-2 py-1 text-[11px]"
+      className="flex flex-wrap items-center gap-1.5 rounded-md border bg-muted/25 px-2 py-1 text-micro"
     >
       <span className="font-medium">WebMCP ({tools.length})</span>
       {tools.slice(0, 4).map((tool) => (
-        <StatusPill key={`${tool.pageOrigin}:${tool.name}`} className="text-[10px]">
+        <StatusPill key={`${tool.pageOrigin}:${tool.name}`} className="text-micro">
           {tool.name} · {tool.pageOrigin}
           {tool.requiresApproval ? ' (approval)' : ''}
         </StatusPill>
@@ -347,6 +352,8 @@ export function SwarmBoardPanel({
   onPost: (body: string) => void | boolean | Promise<void | boolean>
   onSwapModel?: (memberName: string, nextModel: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [draft, setDraft] = useState('')
   const [posting, setPosting] = useState(false)
   const [swapMember, setSwapMember] = useState<string | null>(null)
@@ -389,7 +396,7 @@ export function SwarmBoardPanel({
                     aria-label={`New model for ${m.name}`}
                     value={swapModelDraft}
                     onChange={(e) => setSwapModelDraft(e.target.value)}
-                    className="h-5 w-28 rounded border bg-background px-1 text-[11px]"
+                    className="h-5 w-28 rounded border bg-background px-1 text-micro"
                   />
                   <button
                     type="button"
@@ -404,7 +411,7 @@ export function SwarmBoardPanel({
                     Apply
                   </button>
                   <button type="button" className="underline" onClick={() => setSwapMember(null)}>
-                    Cancel
+                    {uiText('Cancel')}
                   </button>
                 </span>
               )}

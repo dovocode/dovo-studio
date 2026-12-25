@@ -182,7 +182,7 @@ export function ImportPiSession({
                   })
                 }}
               >
-                {picker.importing ? 'Importing…' : 'Import session'}
+                {picker.importing ? uiText('Importing…') : 'Import session'}
               </Button>
             )}
           </DialogFooter>

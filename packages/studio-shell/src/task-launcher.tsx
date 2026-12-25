@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { StudioCommand } from '@dovo/studio-core'
 import { useLauncherCatalog } from './launcher-catalog'
 import { createPortal } from 'react-dom'
@@ -198,6 +199,8 @@ export function TaskLauncherForm({
   prefill?: { prompt: string; runtimeId?: string; delegate?: boolean }
   back?: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const workspaceRef = useWorkspaceLiveRef()
   const { runtimeRegistry, activeRuntimeId, readRuntime, runtimeSummaries } = useSelectedWorkspace(
     selectTaskLauncherForm,
@@ -424,7 +427,7 @@ export function TaskLauncherForm({
   )
   const selectedProfile = runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
   const triggerClass =
-    'h-7 min-w-0 max-w-48 border-transparent bg-transparent px-1.5 text-[0.6875rem] shadow-none'
+    'h-7 min-w-0 max-w-48 border-transparent bg-transparent px-1.5 text-micro shadow-none'
   const [accessContainer, setAccessContainer] = useState<HTMLSpanElement | null>(null)
   const renderControls = ({ model, access }: ComposerControlSlots) => (
     <>
@@ -436,10 +439,15 @@ export function TaskLauncherForm({
   return (
     <section
       role="dialog"
-      aria-label="Start a thread"
+      aria-label={uiText('Start a thread')}
       className="flex h-full flex-col"
       onKeyDown={(event) => {
-        if (event.key === 'Escape' && !busy) {
+        if (
+          event.key === 'Escape' &&
+          !busy &&
+          !event.defaultPrevented &&
+          event.currentTarget.contains(event.target as Node)
+        ) {
           event.preventDefault()
           if (back) back()
           else close()
@@ -463,10 +471,10 @@ export function TaskLauncherForm({
           <MessageSquarePlus size={13} />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[13px] font-semibold tracking-[-0.01em] text-ink-primary">
-            Start a thread
+          <h2 className="truncate text-control font-semibold tracking-[-0.01em] text-ink-primary">
+            {uiText('Start a thread')}
           </h2>
-          <p className="truncate text-[11px] text-ink-secondary">
+          <p className="truncate text-micro text-ink-secondary">
             Choose a project, agent and model, then send to any computer.
           </p>
         </div>
@@ -565,7 +573,7 @@ export function TaskLauncherForm({
                 Append to draft
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setBlockedPrefill('')}>
-                Dismiss
+                {uiText('Dismiss')}
               </Button>
             </div>
           </div>
@@ -619,8 +627,14 @@ export function TaskLauncherForm({
           actions={
             <ComposerSubmit
               busy={busy}
-              aria-label={attempt.current ? 'Retry dispatch' : 'Start thread'}
-              title={busy ? 'Dispatching…' : attempt.current ? 'Retry dispatch' : 'Start thread'}
+              aria-label={attempt.current ? uiText('Retry dispatch') : 'Start thread'}
+              title={
+                busy
+                  ? uiText('Dispatching…')
+                  : attempt.current
+                    ? uiText('Retry dispatch')
+                    : 'Start thread'
+              }
               disabled={
                 busy ||
                 !!selectionIssue ||
@@ -683,14 +697,16 @@ export function TaskLauncherForm({
                 }
               }}
             >
-              <SelectTrigger aria-label="Project" className={triggerClass}>
-                <SelectValue placeholder={loading ? 'Loading projects…' : 'Choose a project'} />
+              <SelectTrigger aria-label={uiText('Project')} className={triggerClass}>
+                <SelectValue
+                  placeholder={loading ? uiText('Loading projects…') : uiText('Choose a project')}
+                />
               </SelectTrigger>
               <SelectContent>
                 {snapshot?.autoProjectSelectionEnabled &&
                   snapshot.workspace.repositories.some(
                     (repository) => repository.kind === 'scratch',
-                  ) && <SelectItem value="auto-project">Scope</SelectItem>}
+                  ) && <SelectItem value="auto-project">{uiText('Scope')}</SelectItem>}
                 {projectOrganizationSections(projectGroups).map(({ name, projects }) => {
                   const options = projects.map((group) => (
                     <SelectItem
@@ -734,8 +750,8 @@ export function TaskLauncherForm({
                     }
                   }}
                 >
-                  <SelectTrigger aria-label="Server" className={triggerClass}>
-                    <SelectValue placeholder="Connect a computer" />
+                  <SelectTrigger aria-label={uiText('Server')} className={triggerClass}>
+                    <SelectValue placeholder={uiText('Connect a computer')} />
                   </SelectTrigger>
                   <SelectContent>
                     {runtimeRegistry.profiles.map((profile) => (
@@ -776,31 +792,31 @@ export function TaskLauncherForm({
               variant="outline"
               onClick={() => setRefresh((value) => value + 1)}
             >
-              Retry server connection
+              {uiText('Retry server connection')}
             </Button>
           </div>
         )}
       </div>
-      <footer className="flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l1/90 px-3.5 py-2 text-[11px] text-ink-tertiary">
-        <span>{busy ? 'Starting thread…' : loading ? 'Syncing computer…' : 'Ready'}</span>
+      <footer className="flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l1/90 px-3.5 py-2 text-micro text-ink-tertiary">
+        <span>{busy ? 'Starting thread…' : loading ? 'Syncing computer…' : uiText('Ready')}</span>
         <span className="flex items-center gap-3">
           <span className="inline-flex items-center gap-1">
-            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-[10px]">
+            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-micro">
               ↵
             </kbd>{' '}
-            Start
+            {uiText('Start')}
           </span>
           <span className="inline-flex items-center gap-1">
-            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-[10px]">
+            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-micro">
               ⇧↵
             </kbd>{' '}
             Newline
           </span>
           <span className="inline-flex items-center gap-1">
-            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-[10px]">
+            <kbd className="rounded border border-border-default bg-surface-l3 px-1 py-0.5 font-mono text-micro">
               Esc
             </kbd>{' '}
-            {back ? 'Back' : 'Close'}
+            {back ? uiText('Back') : uiText('Close')}
           </span>
         </span>
       </footer>

@@ -358,7 +358,7 @@ function QueueExample() {
             <QueueItem key={`${index}-${item}`}>
               <QueueItemIndicator />
               <QueueItemContent title={item}>{item}</QueueItemContent>
-              <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+              <span className="shrink-0 font-mono text-micro text-muted-foreground">
                 {index + 1}
               </span>
             </QueueItem>

@@ -88,7 +88,7 @@ export function QuestionAttachments({
         variant="ghost"
         size="sm"
         aria-label="Attach files to answer"
-        className="h-7 gap-1.5 px-1 text-[0.6875rem] text-muted-foreground"
+        className="h-7 gap-1.5 px-1 text-micro text-muted-foreground"
         disabled={disabled || count >= 5}
         onClick={() => input.current?.click()}
       >

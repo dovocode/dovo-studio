@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Disclosure } from '@dovo/studio-ui'
 import { useState } from 'react'
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription } from '@dovo/studio-ui'
@@ -17,11 +18,13 @@ const notices = [
   ['Apache License 2.0', apache],
 ] as const
 export function LicenseSettingsRow() {
+  const uiText = useInterfaceText()
+
   const [open, setOpen] = useState(false)
   return (
     <>
       <SettingRow
-        label="Open source notices"
+        label={uiText('Open source notices')}
         description="License notices for adapted UI components and optional simulator tools."
       >
         <Button variant="outline" onClick={() => setOpen(true)}>
@@ -30,7 +33,7 @@ export function LicenseSettingsRow() {
       </SettingRow>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-          <DialogTitle>Open source notices</DialogTitle>
+          <DialogTitle>{uiText('Open source notices')}</DialogTitle>
           <DialogDescription>
             Notices included with Dovo’s adapted components and optional tools.
           </DialogDescription>

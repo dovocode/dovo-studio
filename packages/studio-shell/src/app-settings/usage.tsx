@@ -41,6 +41,8 @@ const modelScorecardSchema = mutableStruct({
 })
 
 function LocalModelScorecard() {
+  const uiText = useInterfaceText()
+
   const { connected, request } = useSelectedWorkspace((store) => ({
     connected: store.connected,
     request: store.request,
@@ -69,7 +71,7 @@ function LocalModelScorecard() {
   }, [connected, request])
   if (!connected || (!rows.length && !loading && !error)) return null
   return (
-    <SettingsGroup title="Local model scorecard">
+    <SettingsGroup title={uiText('Local model scorecard')}>
       {error ? (
         <p role="alert" className="p-4 text-xs text-destructive">
           {error}
@@ -85,13 +87,13 @@ function LocalModelScorecard() {
             <thead className="text-left text-xs text-muted-foreground">
               <tr>
                 <th scope="col" className="py-1.5 font-normal">
-                  Model
+                  {uiText('Model')}
                 </th>
                 <th scope="col" className="py-1.5 text-right font-normal">
-                  Runs
+                  {uiText('Runs')}
                 </th>
                 <th scope="col" className="py-1.5 text-right font-normal">
-                  Avg tokens
+                  {uiText('Avg tokens')}
                 </th>
                 <th scope="col" className="py-1.5 text-right font-normal">
                   Total cost
@@ -101,7 +103,7 @@ function LocalModelScorecard() {
             <tbody>
               {rows.map((row) => (
                 <tr key={`${row.provider}:${row.model}`} className="border-t border-border/60">
-                  <td className="py-1.5 pr-2 font-mono text-[11px]">
+                  <td className="py-1.5 pr-2 font-mono text-micro">
                     {row.provider} / {row.model}
                   </td>
                   <td className="py-1.5 text-right tabular-nums">{row.runs}</td>
@@ -147,10 +149,10 @@ const Rows = memo(function Rows({ rows }: { rows: UsageRow[] }) {
               Turns / requests
             </th>
             <th scope="col" className="py-1.5 text-right font-normal">
-              Agent time
+              {uiText('Agent time')}
             </th>
             <th scope="col" className="py-1.5 text-right font-normal">
-              Tokens
+              {uiText('Tokens')}
             </th>
             <th scope="col" className="py-1.5 text-right font-normal">
               Est. cost
@@ -189,7 +191,7 @@ const Rows = memo(function Rows({ rows }: { rows: UsageRow[] }) {
               >
                 {row.tokenTurns ? formatUsageTokens(row.tokens) : '—'}
                 {row.tokenTurns < row.turns && (
-                  <span className="block text-[10px] text-muted-foreground">
+                  <span className="block text-micro text-muted-foreground">
                     {row.tokenTurns}/{row.turns} reported
                   </span>
                 )}
@@ -204,7 +206,7 @@ const Rows = memo(function Rows({ rows }: { rows: UsageRow[] }) {
               >
                 {row.pricedTurns ? formatUsageCost(row.estimatedCostUsd) : '—'}
                 {row.pricedTurns < row.turns && (
-                  <span className="block text-[10px] text-muted-foreground">
+                  <span className="block text-micro text-muted-foreground">
                     {row.pricedTurns}/{row.turns} priced
                   </span>
                 )}
@@ -243,6 +245,7 @@ export default function UsageSettings() {
     selectedComputer,
     view === 'limits' ? 'limits' : 'history',
   )
+  const showTotals = view !== 'limits' && hosts.length > 0
   const [period, setPeriod] = useState<keyof typeof periods>('week')
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -317,12 +320,12 @@ export default function UsageSettings() {
   )
   return (
     <SettingsPage
-      title="Usage & limits"
+      title={uiText('Usage & limits')}
       description="Usage across your computers. API-equivalent cost is an estimate, separate from subscription limits."
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Segmented
-          label="Usage view"
+          label={uiText('Usage view')}
           value={view}
           options={[
             ['costs', 'Costs'],
@@ -334,16 +337,16 @@ export default function UsageSettings() {
         <div className="flex w-full items-center gap-2 sm:w-auto">
           {runtimeOptions.length > 1 && (
             <ChoicePicker
-              aria-label="Computer"
+              aria-label={uiText('Computer')}
               value={computer}
               onValueChange={setComputer}
               className="sm:w-48"
             >
-              <option value="all">All computers</option>
+              <option value="all">{uiText('All computers')}</option>
               {runtimeOptions.map((entry) => (
                 <option key={entry.id} value={entry.id}>
                   {entry.name}
-                  {entry.connected ? '' : ' · Offline'}
+                  {entry.connected ? '' : uiText(' · Offline')}
                 </option>
               ))}
             </ChoicePicker>
@@ -353,7 +356,7 @@ export default function UsageSettings() {
             disabled={busy || !hosts.some((entry) => entry.connected)}
             onClick={refresh}
           >
-            {busy ? 'Refreshing…' : 'Refresh'}
+            {busy ? uiText('Refreshing…') : uiText('Refresh')}
           </Button>
         </div>
       </div>
@@ -362,7 +365,7 @@ export default function UsageSettings() {
           role="status"
           className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground"
         >
-          Connect a computer to see recorded usage and account limits.
+          {uiText('Connect a computer to see recorded usage and account limits.')}
         </p>
       )}
       {busy && (
@@ -382,7 +385,7 @@ export default function UsageSettings() {
             </p>
           ),
       )}
-      {view !== 'limits' && (
+      {showTotals && (
         <>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -394,7 +397,7 @@ export default function UsageSettings() {
               </p>
             </div>
             <SettingsSelect
-              label="Period"
+              label={uiText('Period')}
               value={period}
               className="sm:w-48"
               options={[
@@ -507,7 +510,7 @@ export default function UsageSettings() {
                   {hub.error ??
                     (hub.limits.length
                       ? `Updated ${hub.checkedAt ? new Date(hub.checkedAt).toLocaleString() : 'unknown'}`
-                      : 'No supported account limits reported.')}
+                      : uiText('No supported account limits reported.'))}
                 </p>
               )),
           )}
@@ -521,7 +524,7 @@ export default function UsageSettings() {
             )}
           />
           <div>
-            <h2 className="text-sm font-medium">Account limits</h2>
+            <h2 className="text-sm font-medium">{uiText('Account limits')}</h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
               Subscription windows and OpenCode budgets reported by connected agents.
             </p>
@@ -531,8 +534,9 @@ export default function UsageSettings() {
               role="status"
               className="rounded-lg border p-4 text-xs leading-relaxed text-muted-foreground"
             >
-              No account limits reported. Refresh to check connected computers. API-key accounts may
-              not have subscription limits.
+              {uiText(
+                'No account limits reported. Refresh to check connected computers. API-key accounts may not have subscription limits.',
+              )}
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-2">
@@ -574,7 +578,7 @@ export default function UsageSettings() {
                               <span className="font-medium">{limit.window}</span>
                               <span className="font-semibold tabular-nums">
                                 {expired
-                                  ? 'Awaiting reading'
+                                  ? uiText('Awaiting reading')
                                   : `${Math.round(remaining)}% left${state === 'fresh' ? '' : ` · ${state}`}`}
                               </span>
                             </div>
@@ -630,7 +634,7 @@ export default function UsageSettings() {
           <UsageStorage computer={selectedComputer} />
         </section>
       )}
-      {view !== 'limits' && (
+      {showTotals && (
         <UsagePrices
           rows={summary.models}
           computer={selectedComputer}
@@ -638,12 +642,12 @@ export default function UsageSettings() {
           onSaved={refresh}
         />
       )}
-      {view !== 'limits' && (
+      {showTotals && (
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="text-sm font-medium">Usage breakdown</h2>
+            <h2 className="text-sm font-medium">{uiText('Usage breakdown')}</h2>
             <Segmented
-              label="Group usage by"
+              label={uiText('Group usage by')}
               value={breakdown}
               options={[
                 ['accounts', 'Accounts'],
@@ -656,10 +660,10 @@ export default function UsageSettings() {
           <SettingsGroup
             title={
               breakdown === 'tasks'
-                ? '10 busiest threads by agent time'
+                ? uiText('10 busiest threads by agent time')
                 : breakdown === 'models'
-                  ? 'Models by agent time'
-                  : 'Accounts and subscriptions'
+                  ? uiText('Models by agent time')
+                  : uiText('Accounts and subscriptions')
             }
           >
             <Rows rows={summary[breakdown]} />

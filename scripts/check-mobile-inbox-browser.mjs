@@ -108,13 +108,15 @@ try {
             ],
             automations: [],
           },
-          approvals: [{ id: 'approval', taskId: 'thread', title: 'Review npm test', createdAt }],
+          approvals: [
+            { id: 'approval', taskId: 'thread', title: 'Review npm test', detail: '', createdAt },
+          ],
           questions: [
             {
               id: 'hidden',
               routing: 'parent',
               taskId: 'thread',
-              prompt: { title: 'Parent only' },
+              prompt: { title: 'Parent only', questions: [{ question: 'Parent only' }] },
               createdAt,
             },
           ],

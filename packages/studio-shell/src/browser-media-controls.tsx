@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Effect } from 'effect'
 import { startPolling } from '@dovo/client-runtime'
@@ -301,6 +302,8 @@ function MediaPermission({
     remember?: boolean,
   ) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [source, setSource] = useState('')
   const [query, setQuery] = useState('')
   const [kind, setKind] = useState<(typeof sourceTypes)[number]['id']>('tab')
@@ -567,7 +570,7 @@ function MediaPermission({
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border/60 px-6 py-4">
           <Button variant="outline" disabled={busy} onClick={() => onAnswer('deny')}>
-            {request.kind === 'user-media' ? 'Deny' : 'Cancel'}
+            {request.kind === 'user-media' ? uiText('Deny') : uiText('Cancel')}
           </Button>
           {request.kind === 'user-media' && (
             <Button
@@ -589,7 +592,11 @@ function MediaPermission({
               )
             }
           >
-            {display ? 'Share' : request.kind === 'user-media' ? 'Always allow' : 'Allow'}
+            {display
+              ? uiText('Share')
+              : request.kind === 'user-media'
+                ? uiText('Always allow')
+                : 'Allow'}
           </Button>
         </div>
       </DialogContent>

@@ -2536,6 +2536,7 @@ try {
   await tracker.getByRole('button', { name: 'Track page errors' }).click()
   await tracker.getByText(/3 errors tracked/).waitFor()
   await page.keyboard.press('Escape')
+  await tracker.waitFor({ state: 'hidden' })
   const setImage = async (color) => {
     await page.evaluate((color) => {
       const canvas = document.createElement('canvas')
@@ -2623,6 +2624,7 @@ try {
   await (await showMenu()).getByRole('button', { name: 'Stop and clear error timeline' }).click()
   await tracker.getByRole('button', { name: 'Track page errors' }).waitFor()
   await page.keyboard.press('Escape')
+  await tracker.waitFor({ state: 'hidden' })
   await pageAction('Copy selection')
   assert.equal(
     await page.evaluate(() => navigator.clipboard.readText()),
@@ -5551,9 +5553,9 @@ try {
     await search.press('Enter')
     await permissionList.waitFor()
     await permissionList.getByRole('button', { name: 'View certificate' }).waitFor()
-    // Radix restores focus after the palette's closing animation finishes.
+    // Check focus after the command palette has finished closing.
     await controlsPage.waitForFunction(
-      () => !document.querySelector('[role="dialog"][data-state="closed"]'),
+      () => !document.querySelector('[data-slot="dialog-content"][data-closed]'),
     )
     await controlsPage.evaluate(
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),

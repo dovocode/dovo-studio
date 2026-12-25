@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState, useEffect } from 'react'
 import {
   automationSchema,
@@ -24,6 +25,8 @@ export function RestoreDefinition({ runId }: { runId: string }) {
   return <RestoreEditor key={scope} scope={scope} runId={runId} />
 }
 function RestoreEditor({ scope, runId }: { scope: string; runId: string }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, connection, restoreSupported, flush, syncError } =
     useSelectedWorkspace((store) => ({
       request: store.request,
@@ -142,7 +145,7 @@ function RestoreEditor({ scope, runId }: { scope: string; runId: string }) {
           <div className="max-h-40 overflow-y-auto text-xs" aria-label="Definition changes">
             {changes.map((change) => (
               <p key={change.label}>
-                {change.label}: {change.before ?? 'None'} → {change.after ?? 'None'}
+                {change.label}: {change.before ?? uiText('None')} → {change.after ?? uiText('None')}
               </p>
             ))}
           </div>

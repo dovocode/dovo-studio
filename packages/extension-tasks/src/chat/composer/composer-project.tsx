@@ -328,7 +328,7 @@ export function ComposerProject({
         <span className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
           {branch && <span className="hidden max-w-28 truncate sm:inline">{branch}</span>}
           {(multipleMachines || !preferred) && (
-            <span className="startup-project-meta-pill inline-flex max-w-48 items-center gap-1.5 px-2 py-0.5 text-[0.6875rem]">
+            <span className="startup-project-meta-pill inline-flex max-w-48 items-center gap-1.5 px-2 py-0.5 text-micro">
               <RuntimeIcon
                 icon={machineSource?.runtimeIcon}
                 className="size-3 shrink-0 opacity-80"
@@ -385,7 +385,7 @@ export function ComposerProject({
         <span className="min-w-0 flex-1">
           <span className="block truncate">{group.name}</span>
           {multipleMachines && (
-            <span className="block truncate text-[0.6875rem] text-muted-foreground">
+            <span className="block truncate text-micro text-muted-foreground">
               {serverCount > 1 ? `${serverCount} servers` : group.entries[0]?.source.name}
               {defaultSource ? ` · Default: ${defaultSource.name}` : ''}
               {!preferred ? ' · Unavailable' : ''}
@@ -441,146 +441,137 @@ export function ComposerProject({
     [allProjectGroups, usageMap, activeRuntimeId],
   )
   const popoverContent = (
-    <Popover.Portal>
-      <Popover.Content
-        side={prominent || isWhisper ? 'bottom' : 'top'}
-        align={isWhisper ? 'center' : 'start'}
-        sideOffset={8}
-        aria-label="Choose a project"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          search.current?.focus()
-        }}
-        onEscapeKeyDown={(event) => {
-          if (busy) event.preventDefault()
-        }}
-        className="z-50 w-80 max-w-[calc(100vw-24px)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
-      >
-        <div className="mb-2 flex items-center gap-1.5">
-          <Input
-            ref={search}
-            aria-label="Search projects"
-            placeholder="Search projects"
-            value={query}
-            disabled={locked}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return
-              if (event.key === 'ArrowDown') {
-                event.preventDefault()
-                projects.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
-              }
-            }}
-            className="h-8 flex-1 text-xs"
-          />
-          {allProjectGroups.length > 1 && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={uiText('Sort projects')}
-              title={
-                sortBy === 'usage'
-                  ? 'Sorted by popularity and recently used. Click to sort A to Z.'
-                  : 'Sorted A to Z by organization. Click to sort by popularity and recently used.'
-              }
-              onClick={() => {
-                setSortExplicit(true)
-                setSortBy((prev) => (prev === 'usage' ? 'name' : 'usage'))
-              }}
-              className="h-8 shrink-0 gap-1 rounded-[var(--radius-control)] px-2 text-[0.6875rem] font-normal text-muted-foreground hover:text-foreground"
-            >
-              <ArrowDownWideNarrow className="size-3" aria-hidden="true" />
-              <span>{sortBy === 'usage' ? uiText('Popular') : uiText('A–Z')}</span>
-            </Button>
-          )}
-        </div>
-        <div
-          ref={projects}
-          role="group"
-          aria-label={uiText('Projects')}
+    <Popover.Content
+      side={prominent || isWhisper ? 'bottom' : 'top'}
+      align={isWhisper ? 'center' : 'start'}
+      sideOffset={8}
+      aria-label="Choose a project"
+      initialFocus={() => search.current}
+
+      className="z-50 w-80 max-w-[calc(100vw-24px)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
+    >
+      <div className="mb-2 flex items-center gap-1.5">
+        <Input
+          ref={search}
+          aria-label="Search projects"
+          placeholder="Search projects"
+          value={query}
+          disabled={locked}
+          onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing || event.keyCode === 229) return
-            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-            const buttons = Array.from(
-              event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
-            )
-            const index = buttons.findIndex((button) => button === event.target)
-            if (index < 0) return
-            event.preventDefault()
-            if (event.key === 'ArrowUp' && index === 0) {
-              search.current?.focus()
-              return
+            if (event.key === 'ArrowDown') {
+              event.preventDefault()
+              projects.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
             }
-            const next =
-              event.key === 'Home'
-                ? 0
-                : event.key === 'End'
-                  ? buttons.length - 1
-                  : (index + (event.key === 'ArrowDown' ? 1 : -1)) % buttons.length
-            buttons[next]?.focus()
           }}
-        >
-          {!prominent && scratch && <div className="mb-1 border-b pb-1">{projectRow(scratch)}</div>}
-          {autoAvailable && scratchRepository && (
-            <button
-              type="button"
-              aria-label="Scope mode"
-              aria-pressed={!!task.autoProject}
-              disabled={locked || !autoAvailable || !scratchRepository}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent"
-              onClick={chooseScope}
-            >
-              <ScanSearch className="size-4" />
-              <span className="flex-1">Scope</span>
-              {task.autoProject && <Check className="size-4" />}
-            </button>
-          )}
-          <div className="max-h-64 overflow-y-auto">
-            {useFlatUsageList
-              ? matches.map(projectRow)
-              : projectOrganizationSections(matches).map(({ name, projects }) => (
-                  <div key={name ?? ''}>
-                    {name && (
-                      <h3 className="px-2 pt-2 text-xs font-medium text-muted-foreground">
-                        {name}
-                      </h3>
-                    )}
-                    {projects.map(projectRow)}
-                  </div>
-                ))}
-            {!matches.length && (
-              <p role="status" className="p-2 text-xs text-muted-foreground">
-                {query.trim() ? 'No matching projects.' : 'No projects yet.'}
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="mt-2 border-t pt-2">
+          className="h-8 flex-1 text-xs"
+        />
+        {allProjectGroups.length > 1 && (
           <Button
             type="button"
             variant="ghost"
-            disabled={locked || !current?.online}
+            size="sm"
+            aria-label={uiText('Sort projects')}
+            title={
+              sortBy === 'usage'
+                ? 'Sorted by popularity and recently used. Click to sort A to Z.'
+                : 'Sorted A to Z by organization. Click to sort by popularity and recently used.'
+            }
             onClick={() => {
-              if (!current) return
-              setOpen(false)
-              setAdding(current)
+              setSortExplicit(true)
+              setSortBy((prev) => (prev === 'usage' ? 'name' : 'usage'))
             }}
-            className="w-full justify-start gap-2 px-2 text-sm font-normal"
+            className="h-8 shrink-0 gap-1 rounded-[var(--radius-control)] px-2 text-micro font-normal text-muted-foreground hover:text-foreground"
           >
-            <Plus className="size-4" />
-            {multipleMachines ? `Add project on ${current?.name ?? 'this server'}` : 'Add project'}
+            <ArrowDownWideNarrow className="size-3" aria-hidden="true" />
+            <span>{sortBy === 'usage' ? uiText('Popular') : uiText('A–Z')}</span>
           </Button>
+        )}
+      </div>
+      <div
+        ref={projects}
+        role="group"
+        aria-label={uiText('Projects')}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return
+          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+          const buttons = Array.from(
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
+          )
+          const index = buttons.findIndex((button) => button === event.target)
+          if (index < 0) return
+          event.preventDefault()
+          if (event.key === 'ArrowUp' && index === 0) {
+            search.current?.focus()
+            return
+          }
+          const next =
+            event.key === 'Home'
+              ? 0
+              : event.key === 'End'
+                ? buttons.length - 1
+                : (index + (event.key === 'ArrowDown' ? 1 : -1)) % buttons.length
+          buttons[next]?.focus()
+        }}
+      >
+        {!prominent && scratch && <div className="mb-1 border-b pb-1">{projectRow(scratch)}</div>}
+        {autoAvailable && scratchRepository && (
+          <button
+            type="button"
+            aria-label="Scope mode"
+            aria-pressed={!!task.autoProject}
+            disabled={locked || !autoAvailable || !scratchRepository}
+            className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent"
+            onClick={chooseScope}
+          >
+            <ScanSearch className="size-4" />
+            <span className="flex-1">Scope</span>
+            {task.autoProject && <Check className="size-4" />}
+          </button>
+        )}
+        <div className="max-h-64 overflow-y-auto">
+          {useFlatUsageList
+            ? matches.map(projectRow)
+            : projectOrganizationSections(matches).map(({ name, projects }) => (
+                <div key={name ?? ''}>
+                  {name && (
+                    <h3 className="px-2 pt-2 text-xs font-medium text-muted-foreground">{name}</h3>
+                  )}
+                  {projects.map(projectRow)}
+                </div>
+              ))}
+          {!matches.length && (
+            <p role="status" className="p-2 text-xs text-muted-foreground">
+              {query.trim() ? 'No matching projects.' : 'No projects yet.'}
+            </p>
+          )}
         </div>
-        {feedback}
-      </Popover.Content>
-    </Popover.Portal>
+      </div>
+      <div className="mt-2 border-t pt-2">
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={locked || !current?.online}
+          onClick={() => {
+            if (!current) return
+            setOpen(false)
+            setAdding(current)
+          }}
+          className="w-full justify-start gap-2 px-2 text-sm font-normal"
+        >
+          <Plus className="size-4" />
+          {multipleMachines ? `Add project on ${current?.name ?? 'this server'}` : 'Add project'}
+        </Button>
+      </div>
+      {feedback}
+    </Popover.Content>
   )
   const projectControl = (
     <Popover.Root
       open={open}
-      onOpenChange={(value) => {
-        if (busy) return
+      onOpenChange={(value, details) => {
+        if (busy) return details.cancel()
         setOpen(value)
         if (value) {
           setQuery('')
@@ -635,7 +626,7 @@ export function ComposerProject({
                 ? 'min-w-9 gap-2 shadow-none'
                 : isTray
                   ? 'h-7 min-w-0 gap-1.5 rounded-[var(--radius-control)] px-2 text-xs font-normal text-ink-secondary transition-colors hover:bg-control-hover/70 hover:text-ink-primary'
-                  : 'h-6 min-w-0 gap-1.5 rounded-lg px-2 text-[0.6875rem] font-normal'
+                  : 'h-6 min-w-0 gap-1.5 rounded-lg px-2 text-micro font-normal'
             }
           >
             {prominent && !autoAvailable && (
@@ -688,8 +679,8 @@ export function ComposerProject({
   const serverControl = showServerControl && (
     <Popover.Root
       open={serverOpen}
-      onOpenChange={(value) => {
-        if (busy) return
+      onOpenChange={(value, details) => {
+        if (busy) return details.cancel()
         setServerOpen(value)
         if (value) {
           setOpen(false)
@@ -706,7 +697,7 @@ export function ComposerProject({
           className={
             prominent
               ? 'min-h-11 min-w-0 max-w-56 gap-1.5 rounded-lg border border-border px-3 text-xs font-normal'
-              : 'h-6 min-w-0 gap-1.5 rounded-lg px-2 text-[0.6875rem] font-normal'
+              : 'h-6 min-w-0 gap-1.5 rounded-lg px-2 text-micro font-normal'
           }
         >
           <RuntimeIcon icon={current?.runtimeIcon} className="size-3.5" />
@@ -716,70 +707,66 @@ export function ComposerProject({
           <ChevronDown className="size-3" />
         </Button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          side={prominent ? 'bottom' : 'top'}
-          align="start"
-          sideOffset={8}
-          aria-label="Choose a server"
-          onEscapeKeyDown={(event) => {
-            if (busy) event.preventDefault()
-          }}
-          className="z-50 w-72 max-w-[calc(100vw-24px)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
-        >
-          <p className="px-2 pb-2 text-xs text-muted-foreground">
-            {task.autoProject ? (
-              'Select projects automatically on'
-            ) : (
-              <>Run {repository?.kind === 'scratch' ? 'No Project' : repository?.name} on</>
-            )}
-          </p>
-          {sources
-            .flatMap((source) => {
-              const target = serverRepository(source)
-              return target ? [{ source, target }] : []
-            })
-            .map(({ source, target }) => {
-              return (
-                <button
-                  key={source.runtimeId ?? 'local'}
-                  type="button"
-                  aria-label={source.name}
-                  aria-pressed={source.runtimeId === activeRuntimeId}
-                  disabled={locked || !source.online || !!target.gitIdentityError}
-                  onClick={() => void choose(source, target, true)}
-                  className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent disabled:opacity-40"
-                >
-                  <RuntimeIcon icon={source.runtimeIcon} className="size-4 shrink-0" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate">{source.name}</span>
-                    {(!source.online || target.gitIdentityError) && (
-                      <span className="block text-xs text-muted-foreground">
-                        {!source.online ? 'Offline' : target.gitIdentityError}
-                      </span>
-                    )}
-                  </span>
-                  {source.runtimeId === activeRuntimeId && <Check className="size-4 shrink-0" />}
-                </button>
-              )
-            })}
-          {!task.autoProject && repository && repository.kind !== 'scratch' && (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={locked || !connected}
-              className="mt-2 w-full justify-start gap-2 border-t px-2 text-sm font-normal"
-              onClick={() => {
-                setServerOpen(false)
-                setTransferring(true)
-              }}
-            >
-              <Plus className="size-4" /> Add to another computer
-            </Button>
+      <Popover.Content
+        side={prominent ? 'bottom' : 'top'}
+        align="start"
+        sideOffset={8}
+        aria-label="Choose a server"
+
+        className="z-50 w-72 max-w-[calc(100vw-24px)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
+      >
+        <p className="px-2 pb-2 text-xs text-muted-foreground">
+          {task.autoProject ? (
+            'Select projects automatically on'
+          ) : (
+            <>Run {repository?.kind === 'scratch' ? 'No Project' : repository?.name} on</>
           )}
-          {feedback}
-        </Popover.Content>
-      </Popover.Portal>
+        </p>
+        {sources
+          .flatMap((source) => {
+            const target = serverRepository(source)
+            return target ? [{ source, target }] : []
+          })
+          .map(({ source, target }) => {
+            return (
+              <button
+                key={source.runtimeId ?? 'local'}
+                type="button"
+                aria-label={source.name}
+                aria-pressed={source.runtimeId === activeRuntimeId}
+                disabled={locked || !source.online || !!target.gitIdentityError}
+                onClick={() => void choose(source, target, true)}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent disabled:opacity-40"
+              >
+                <RuntimeIcon icon={source.runtimeIcon} className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate">{source.name}</span>
+                  {(!source.online || target.gitIdentityError) && (
+                    <span className="block text-xs text-muted-foreground">
+                      {!source.online ? uiText('Offline') : target.gitIdentityError}
+                    </span>
+                  )}
+                </span>
+                {source.runtimeId === activeRuntimeId && <Check className="size-4 shrink-0" />}
+              </button>
+            )
+          })}
+        {!task.autoProject && repository && repository.kind !== 'scratch' && (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={locked || !connected}
+            className="mt-2 w-full justify-start gap-2 border-t px-2 text-sm font-normal"
+            onClick={() => {
+              setServerOpen(false)
+              setTransferring(true)
+            }}
+          >
+            <Plus className="size-4" /> Add to another computer
+          </Button>
+        )}
+        {feedback}
+      </Popover.Content>
     </Popover.Root>
   )
   const whisperRail =
@@ -821,8 +808,8 @@ export function ComposerProject({
         {allProjectGroups.length > 3 && (
           <Popover.Root
             open={open}
-            onOpenChange={(value) => {
-              if (busy) return
+            onOpenChange={(value, details) => {
+              if (busy) return details.cancel()
               setOpen(value)
               if (value) {
                 setQuery('')
@@ -888,8 +875,8 @@ export function ComposerProject({
           <div className="flex w-full flex-col gap-1.5 text-left">
             <div className="flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-1.5">
-                <span className="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
-                  Projects
+                <span className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
+                  {uiText('Projects')}
                 </span>
                 {allProjectGroups.length > 1 && (
                   <Button
@@ -906,7 +893,7 @@ export function ComposerProject({
                       setSortExplicit(true)
                       setSortBy((prev) => (prev === 'usage' ? 'name' : 'usage'))
                     }}
-                    className="h-5 gap-1 rounded-[var(--radius-control)] px-1.5 text-[0.6875rem] font-normal text-muted-foreground hover:text-foreground"
+                    className="h-5 gap-1 rounded-[var(--radius-control)] px-1.5 text-micro font-normal text-muted-foreground hover:text-foreground"
                   >
                     <ArrowDownWideNarrow className="size-3" aria-hidden="true" />
                     <span>{sortBy === 'usage' ? uiText('Popular') : uiText('A–Z')}</span>
@@ -956,7 +943,7 @@ export function ComposerProject({
                   className="h-6 gap-1 rounded-[var(--radius-control)] px-1.5 text-xs font-normal text-muted-foreground hover:text-foreground"
                 >
                   <Plus className="size-3.5" aria-hidden="true" />
-                  <span className="hidden sm:inline">Add</span>
+                  <span className="hidden sm:inline">{uiText('Add')}</span>
                 </Button>
               </div>
             </div>
@@ -995,7 +982,7 @@ export function ComposerProject({
                   : projectOrganizationSections(matches).map(({ name, projects }) => (
                       <div key={name ?? ''} className="startup-project-rows">
                         {name && (
-                          <h3 className="bg-surface-l1/40 px-3.5 py-1.5 text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+                          <h3 className="bg-surface-l1/40 px-3.5 py-1.5 text-micro font-medium uppercase tracking-wider text-muted-foreground">
                             {name}
                           </h3>
                         )}

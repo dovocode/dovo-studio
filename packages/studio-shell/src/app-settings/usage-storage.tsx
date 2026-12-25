@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import {
   usageStorageSchema,
@@ -16,6 +17,8 @@ type StorageHost = {
 }
 
 export function UsageStorage({ computer }: { computer: string }) {
+  const uiText = useInterfaceText()
+
   const hosts = useSelectedWorkspace(
     (store) =>
       store.runtimes
@@ -38,7 +41,7 @@ export function UsageStorage({ computer }: { computer: string }) {
   )
   return (
     <section className="space-y-3 rounded-lg border p-4 text-xs">
-      <h2 className="text-sm font-medium">Stored usage history</h2>
+      <h2 className="text-sm font-medium">{uiText('Stored usage history')}</h2>
       <p>
         Keep all records by default. Export stored records from any date, including records older
         than the 90-day chart. Retention cleanup deletes old usage records only. It does not delete
@@ -51,6 +54,8 @@ export function UsageStorage({ computer }: { computer: string }) {
   )
 }
 function StorageRow({ entry }: { entry: StorageHost }) {
+  const uiText = useInterfaceText()
+
   const readRuntime = useSelectedWorkspaceExact((store) => store.readRuntime)
   const [value, setValue] = useState<typeof usageStorageSchema.Type>()
   const [days, setDays] = useState('')
@@ -93,22 +98,22 @@ function StorageRow({ entry }: { entry: StorageHost }) {
     <div className="space-y-2 border-t pt-3">
       <p className="font-medium">{entry.name}</p>
       {!supported ? (
-        <p>Update this computer to manage stored usage history.</p>
+        <p>{uiText('Update this computer to manage stored usage history.')}</p>
       ) : (
         <>
           <p>
             {value
               ? `${value.count} records · ${value.oldest ?? 'No records'} to ${value.newest ?? 'No records'} · ${value.days === null ? 'Keep all' : `Keep ${value.days} days`}`
-              : 'Connect to load stored history.'}
+              : uiText('Connect to load stored history.')}
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <Input
               className="w-40"
-              aria-label="Usage retention days"
+              aria-label={uiText('Usage retention days')}
               type="number"
               min={1}
               max={36500}
-              placeholder="Keep all"
+              placeholder={uiText('Keep all')}
               value={days}
               disabled={disabled}
               onChange={(event) => setDays(event.target.value)}

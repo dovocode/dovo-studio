@@ -46,6 +46,29 @@ void test('desktop and web UI code uses Studio confirmations instead of native w
   assert.deepEqual(violations, [], 'Replace window.confirm/alert/prompt with useConfirmation')
 })
 
+// Browsers remove these APIs on a plain HTTP page, which is how phones and LAN clients open Dovo.
+void test('desktop and web UI code works on a plain HTTP address', () => {
+  const guardedFiles = [
+    'packages/studio-ui/src/clipboard.ts',
+    'packages/extension-tasks/src/browser/browser-pane.tsx',
+  ]
+  const violations = [...desktopUiRoots, 'packages/studio-core/src'].flatMap((dir) =>
+    walkFiles(join(root, dir), ['.ts', '.tsx'], [testFilePattern])
+      .filter(({ rel }) => !guardedFiles.includes(rel))
+      .filter(({ full }) =>
+        /navigator\.clipboard\??\s*\??\.(writeText|readText)|\bcrypto\.randomUUID\b/.test(
+          readFileSync(full, 'utf8'),
+        ),
+      )
+      .map(({ rel }) => rel),
+  )
+  assert.deepEqual(
+    violations,
+    [],
+    'Use copyTextToClipboard or readTextFromClipboard, and randomUUID from @dovo/protocol',
+  )
+})
+
 void test('desktop and web UI code uses shared Checkbox instead of raw checkbox inputs', () => {
   const violations = []
   for (const dir of desktopUiRoots) {
@@ -236,4 +259,109 @@ void test('desktop workspace sidebars avoid Tailwind bg-background utilities tha
     [],
     'Let @layer layouts own sidebar backgrounds so the top chrome stays continuous across traffic lights',
   )
+})
+
+const fixedTextSize = /\btext-\[\d*\.?\d+(?:px|rem)\]/g
+const paletteColor =
+  /\b(?:bg|text|border|ring|fill|stroke|from|via|to|outline|decoration|divide|accent|caret|shadow)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b/g
+
+// The theme preview draws a miniature app window, so its text is smaller than any label people read.
+const miniaturePreview = 'packages/studio-shell/src/app-settings/appearance.tsx'
+// People pick browser group colors by name, so these must not follow the theme.
+const namedGroupColors = 'packages/extension-tasks/src/browser/browser-groups.tsx'
+
+function classViolations(pattern, allowedFile) {
+  return [...desktopUiRoots, 'packages/web-ui/src'].flatMap((dir) =>
+    walkFiles(join(root, dir), ['.ts', '.tsx'], [testFilePattern])
+      .filter(({ rel }) => rel !== allowedFile)
+      .flatMap(({ full, rel }) =>
+        (readFileSync(full, 'utf8').match(pattern) ?? []).map((match) => `${rel}: ${match}`),
+      ),
+  )
+}
+
+void test('desktop and web text uses the shared type scale', () => {
+  assert.deepEqual('text-[11px] text-[0.625rem] text-[0.9em] text-micro'.match(fixedTextSize), [
+    'text-[11px]',
+    'text-[0.625rem]',
+  ])
+  assert.deepEqual(
+    classViolations(fixedTextSize, miniaturePreview),
+    [],
+    'Use text-micro, text-xs, text-control or text-sm so labels follow the text size setting',
+  )
+})
+
+void test('desktop and web colors come from the theme', () => {
+  assert.deepEqual(
+    'text-amber-600 dark:bg-slate-400/20 text-status-warning bg-chart-1'.match(paletteColor),
+    ['text-amber-600', 'bg-slate-400'],
+  )
+  assert.deepEqual(
+    classViolations(paletteColor, namedGroupColors),
+    [],
+    'Use status-*, chart-* or surface tokens so custom themes and contrast settings apply',
+  )
+})
+
+void test('spacing variables name a step that exists in the design scale', () => {
+  const scale = readFileSync(join(root, 'packages/design/src/kernel/constants.ts'), 'utf8')
+  const steps = scale.match(/SPACING_STEPS = \{([^}]*)\}/)?.[1] ?? ''
+  const known = new Set(
+    [...steps.matchAll(/^\s*([\d.]+):/gm)].map(([, step]) => step.replace('.', '_')),
+  )
+  assert.ok(known.has('2_5') && !known.has('7'), 'Read the spacing scale from the design kernel')
+  const violations = [...desktopUiRoots, 'packages/web-ui/src'].flatMap((dir) =>
+    walkFiles(join(root, dir), ['.css', '.ts', '.tsx'], [testFilePattern]).flatMap(
+      ({ full, rel }) =>
+        [...readFileSync(full, 'utf8').matchAll(/var\(--space-(\d+(?:_\d+)?)/g)]
+          .filter(([, step]) => !known.has(step))
+          .map(([match]) => `${rel}: ${match})`),
+    ),
+  )
+  assert.deepEqual(violations, [], 'An unknown step makes the browser drop the whole declaration')
+})
+
+const translatedAccessibleName = /aria-label=\{[^{}]*?uiText\(\s*'([^']+)'/g
+const labelSelector = /\[aria-label[*^$]?=\\?['"]([^'"\\]+)\\?['"]\]/g
+
+void test('styles do not select an element by a label that is translated', () => {
+  const labels = (pattern, text) => [...text.matchAll(pattern)].map(([, label]) => label)
+  assert.deepEqual(labels(translatedAccessibleName, `<b aria-label={uiText('Close')} title="x">`), [
+    'Close',
+  ])
+  assert.deepEqual(labels(labelSelector, `.bar [aria-label='Close'] {}`), ['Close'])
+  const translated = new Set()
+  const selected = []
+  for (const dir of desktopUiRoots)
+    for (const { full, rel } of walkFiles(join(root, dir), ['.css', '.tsx'], [testFilePattern])) {
+      const text = readFileSync(full, 'utf8')
+      if (rel.endsWith('.tsx'))
+        for (const label of labels(translatedAccessibleName, text)) translated.add(label)
+      else for (const label of labels(labelSelector, text)) selected.push(`${rel}: ${label}`)
+    }
+  assert.ok(translated.size > 100 && selected.length > 0, 'Read both labels and selectors')
+  assert.deepEqual(
+    selected.filter((entry) => translated.has(entry.slice(entry.indexOf(': ') + 2))),
+    [],
+    'Use a class or data attribute; the label changes with the interface language',
+  )
+})
+
+// Tailwind drops a class whose colour is unknown, so the element silently loses its colour.
+void test('desktop and web UI colour classes name a colour from the theme', () => {
+  const theme = readFileSync(join(root, 'packages/web-ui/src/theme.css'), 'utf8')
+  const known = new Set([...theme.matchAll(/--color-([a-z0-9-]+)\s*:/g)].map(([, name]) => name))
+  const colourClass =
+    /(?<![\w-])(?:text|bg|border|ring|outline|fill|stroke|divide|from|to|via|accent)-((?:ink|surface|status|control|accent)-[a-z0-9]+(?:-[a-z0-9]+)*)(?![\w-])/g
+  const unknownColours = (source) =>
+    [...source.matchAll(colourClass)].filter(([, name]) => !known.has(name)).map(([name]) => name)
+  assert.deepEqual(unknownColours('text-status-warning bg-control-hover/70'), [])
+  assert.deepEqual(unknownColours('text-status-warning-fg'), ['text-status-warning-fg'])
+  const violations = [...desktopUiRoots, 'packages/web-ui/src'].flatMap((dir) =>
+    walkFiles(join(root, dir), ['.tsx'], [testFilePattern]).flatMap(({ full, rel }) =>
+      unknownColours(readFileSync(full, 'utf8')).map((name) => `${rel}: ${name}`),
+    ),
+  )
+  assert.deepEqual(violations, [], 'Use a --color-* name from packages/web-ui/src/theme.css')
 })

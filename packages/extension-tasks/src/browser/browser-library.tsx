@@ -69,6 +69,8 @@ function BrowserLibraryEntry({
   onMove?: (folder: string) => void
   onRemove?: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [editing, setEditing] = useState(false)
   const ownerName = useSelectedWorkspace((store) => {
     if (tab.kind === 'web') return ''
@@ -97,20 +99,20 @@ function BrowserLibraryEntry({
         </span>
         <span className="min-w-0 flex-1 space-y-0.5">
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="truncate text-[13px] font-medium text-ink-primary">
+            <span className="truncate text-control font-medium text-ink-primary">
               {tab.title || displayUrl || 'Untitled page'}
             </span>
             {tab.folder && (
-              <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px] font-normal">
+              <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-micro font-normal">
                 <Folder size={10} className="mr-1 inline" />
                 {tab.folder}
               </Badge>
             )}
           </span>
-          <span className="block truncate font-mono text-[11px] text-ink-tertiary" title={tab.url}>
+          <span className="block truncate font-mono text-micro text-ink-tertiary" title={tab.url}>
             {displayUrl}
           </span>
-          <span className="flex min-w-0 items-center gap-1.5 pt-0.5 text-[10px] text-ink-tertiary">
+          <span className="flex min-w-0 items-center gap-1.5 pt-0.5 text-micro text-ink-tertiary">
             {tab.kind === 'web' ? (
               <Laptop size={10} className="shrink-0 opacity-75" aria-hidden="true" />
             ) : (
@@ -118,7 +120,7 @@ function BrowserLibraryEntry({
             )}
             <span className="truncate">{computer}</span>
             <span aria-hidden="true">·</span>
-            <span className="inline-flex max-w-36 shrink-0 items-center truncate rounded-md border border-border-hairline bg-surface-l3/80 px-1.5 py-0.5 text-[10px] font-medium leading-none text-ink-secondary">
+            <span className="inline-flex max-w-36 shrink-0 items-center truncate rounded-md border border-border-hairline bg-surface-l3/80 px-1.5 py-0.5 text-micro font-medium leading-none text-ink-secondary">
               {profile}
             </span>
           </span>
@@ -149,13 +151,13 @@ function BrowserLibraryEntry({
                 size="sm"
                 variant="ghost"
                 type="button"
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 onClick={() => setEditing(false)}
               >
-                Cancel
+                {uiText('Cancel')}
               </Button>
-              <Button size="sm" type="submit" className="h-6 px-2 text-[11px]">
-                Save
+              <Button size="sm" type="submit" className="h-6 px-2 text-micro">
+                {uiText('Save')}
               </Button>
             </div>
           </form>
@@ -163,7 +165,7 @@ function BrowserLibraryEntry({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 shrink-0 rounded-[var(--radius-control)] border-border-hairline bg-surface-l2/70 px-2.5 text-[11px] text-ink-secondary transition-colors hover:border-border-default hover:bg-surface-l3 hover:text-ink-primary"
+            className="h-7 shrink-0 rounded-[var(--radius-control)] border-border-hairline bg-surface-l2/70 px-2.5 text-micro text-ink-secondary transition-colors hover:border-border-default hover:bg-surface-l3 hover:text-ink-primary"
             aria-label={'Move bookmark ' + tab.title}
             onClick={() => setEditing(true)}
           >
@@ -245,7 +247,7 @@ export function BrowserLibrary({
                 : 'Open a saved page on its original computer and browser profile.'}
             </DialogDescription>
           </div>
-          <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
+          <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2.5 py-0.5 text-micro font-medium tabular-nums text-ink-secondary">
             {view === 'bookmarks' ? `${bookmarks.length} saved` : `${visits.length} visits`}
           </span>
         </header>
@@ -266,7 +268,7 @@ export function BrowserLibrary({
             {query && (
               <button
                 type="button"
-                aria-label="Clear search"
+                aria-label={uiText('Clear search')}
                 onClick={() => setQuery('')}
                 className="absolute right-2 top-1/2 flex size-5 -translate-y-1/2 items-center justify-center rounded-md text-ink-tertiary transition-colors hover:bg-surface-l3 hover:text-ink-primary"
               >
@@ -331,7 +333,7 @@ export function BrowserLibrary({
                   Clear history
                 </Button>
                 {localProfileHistory && (
-                  <p className="w-full text-[11px] text-ink-tertiary">
+                  <p className="w-full text-micro text-ink-tertiary">
                     Clear visits saved on this device, including extension history in all local
                     profiles. Bookmarks and recently closed tabs stay available.
                   </p>
@@ -360,7 +362,7 @@ export function BrowserLibrary({
             {sections.map(({ title: sectionTitle, tabs }) => (
               <section key={sectionTitle} aria-label={sectionTitle}>
                 {sections.length > 1 && (
-                  <h3 className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
+                  <h3 className="mb-1.5 px-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                     {sectionTitle}
                   </h3>
                 )}
@@ -392,7 +394,7 @@ export function BrowserLibrary({
           </div>
           {view === 'bookmarks' && (
             <div className="space-y-1.5 pt-2">
-              <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
+              <p className="px-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                 Sync & Manage
               </p>
               <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/40">

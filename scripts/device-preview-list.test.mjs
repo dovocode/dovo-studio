@@ -40,7 +40,7 @@ createRoot(document.getElementById('app')).render(<TooltipProvider>
 export { Button } from '${ui}/src/components/ui/button';
 export { IconButton } from '${ui}/src/components/icon-button';
 export { TooltipProvider } from '${ui}/src/components/ui/tooltip';
-export * as DropdownMenu from '@radix-ui/react-dropdown-menu';`,
+export * as DropdownMenu from '${ui}/src/components/ui/dropdown-menu';`,
       },
     ],
   )

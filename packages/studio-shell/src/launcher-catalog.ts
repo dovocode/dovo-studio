@@ -4,7 +4,7 @@ import {
   readSharedBrowserTabs,
 } from '@dovo/studio-core/shared-browser-tabs'
 import { useEffect, useRef, useState } from 'react'
-import { useStudioHost, type StudioCommand } from '@dovo/studio-core'
+import { useStudioHost, type StudioCommand, type StudioNavigation } from '@dovo/studio-core'
 import { useWorkspaceLiveRef } from './workspace-selector'
 import {
   approvalActions,
@@ -45,7 +45,7 @@ export function catalogRows(
   query: LauncherQuery,
   runtimes: RuntimeOverview[],
   commands: StudioCommand[],
-  open: (profile: string, view: string, entityId?: string) => void,
+  open: (runtimeId: string, target: StudioNavigation) => void,
 ) {
   const rows: { row: Action; score: number }[] = []
   const now = Date.now()
@@ -109,6 +109,8 @@ export function catalogRows(
     const runtimeId = profile.id
     if (related && runtimeId !== query.text) continue
     const label = profile.name + (connected ? '' : ' · offline')
+    const openProject = (repositoryId: string) =>
+      open(runtimeId, { viewId: 'tasks', projectKey: JSON.stringify([runtimeId, repositoryId]) })
     const repos = new Map(snapshot.workspace.repositories.map((repo) => [repo.id, repo.name]))
     const approvalsByTask = new Map<string, (typeof snapshot.approvals)[number][]>()
     for (const approval of snapshot.approvals) {
@@ -184,7 +186,7 @@ export function catalogRows(
       const detail = [label, projectName, task.agentName, reason ?? task.status]
         .filter(Boolean)
         .join(' · ')
-      const run = () => open(runtimeId, 'tasks', task.id)
+      const run = () => open(runtimeId, { viewId: 'tasks', entityId: task.id })
       const id = JSON.stringify([runtimeId, task.id])
       const priority = needs.has(task.id)
         ? 3
@@ -286,7 +288,7 @@ export function catalogRows(
         computerName: profile.name,
         ...(!connected ? { offline: true } : {}),
         priority: failed ? 2 : 0,
-        run: () => open(runtimeId, 'jobs', failed ? last.id : flow.id),
+        run: () => open(runtimeId, { viewId: 'jobs', entityId: failed ? last.id : flow.id }),
       })
     }
     if (!needle) {
@@ -328,8 +330,9 @@ export function catalogRows(
             run: () =>
               open(
                 runtimeId,
-                standalone ? 'terminals' : 'tasks',
-                standalone ? terminal.id : terminal.taskId,
+                standalone
+                  ? { viewId: 'terminals', entityId: terminal.id }
+                  : { viewId: 'tasks', entityId: terminal.taskId },
               ),
           })
         }
@@ -340,7 +343,7 @@ export function catalogRows(
       title: profile.name,
       category: 'Computer',
       detail: 'Switch computer',
-      run: () => open(runtimeId, 'tasks'),
+      run: () => open(runtimeId, { viewId: 'tasks' }),
     })
     for (const repo of snapshot.workspace.repositories) {
       if (!repo.archived)
@@ -350,7 +353,7 @@ export function catalogRows(
             title: repo.name,
             category: 'Project',
             detail: label + ' · ' + repo.path,
-            run: () => open(runtimeId, 'projects', repo.id),
+            run: () => openProject(repo.id),
           },
           repo.branch,
         )
@@ -363,7 +366,7 @@ export function catalogRows(
         title: 'Jira ' + link.issueId,
         category: 'Project link',
         detail: [label, project, 'Open project'].join(' · '),
-        run: () => open(runtimeId, 'projects', link.repositoryId),
+        run: () => openProject(link.repositoryId),
       })
     }
     for (const terminal of snapshot.terminals) {
@@ -377,8 +380,9 @@ export function catalogRows(
         run: () =>
           open(
             runtimeId,
-            standalone ? 'terminals' : 'tasks',
-            standalone ? terminal.id : terminal.taskId,
+            standalone
+              ? { viewId: 'terminals', entityId: terminal.id }
+              : { viewId: 'tasks', entityId: terminal.taskId },
           ),
       })
     }
@@ -472,19 +476,19 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
           : entry,
       ),
       commands,
-      (runtimeId, viewId, entityId) => {
-        if (viewId === 'tasks' && entityId && openThread) {
+      (runtimeId, target) => {
+        if (target.viewId === 'tasks' && target.entityId && openThread) {
           void openThread({
             runtimeId,
-            threadId: entityId,
+            threadId: target.entityId,
             title:
-              rows.find((row) => row.taskId === entityId && row.runtimeId === runtimeId)?.title ??
-              'Thread',
+              rows.find((row) => row.taskId === target.entityId && row.runtimeId === runtimeId)
+                ?.title ?? 'Thread',
           })
-        } else if (activeRuntimeId === runtimeId) navigate({ viewId, entityId })
+        } else if (activeRuntimeId === runtimeId) navigate(target)
         else
           void switchRuntime(runtimeId)
-            .then(() => navigate({ viewId, entityId }))
+            .then(() => navigate(target))
             .catch(console.error)
       },
     )

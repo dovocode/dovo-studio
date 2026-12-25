@@ -53,6 +53,8 @@ export function AcpRegistry({
   management?: boolean
   showRegistry?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, refreshRuntimes } = useSelectedWorkspace((store) => ({
     request: store.request,
     connected: store.connected,
@@ -139,7 +141,7 @@ export function AcpRegistry({
     <section className="grid gap-3 rounded-md border p-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-medium">ACP agents</h3>
+          <h3 className="text-sm font-medium">{uiText('ACP agents')}</h3>
           <p className="mt-1 text-xs text-muted-foreground">
             {management
               ? 'Install agents from the ACP registry on this computer. To use one in threads, add an agent profile for it.'
@@ -159,14 +161,16 @@ export function AcpRegistry({
       </div>
       {!management && (
         <ChoicePicker
-          aria-label="ACP agent installation"
+          aria-label={uiText('ACP agent installation')}
           value={agent.acpInstallationId ?? '__custom__'}
           disabled={!connected || !!busyId}
           onValueChange={selectInstallation}
         >
-          <option value="__custom__">Custom ACP command</option>
+          <option value="__custom__">{uiText('Custom ACP command')}</option>
           {agent.acpInstallationId && !selected && (
-            <option value={agent.acpInstallationId}>Saved installation (not listed)</option>
+            <option value={agent.acpInstallationId}>
+              {uiText('Saved installation (not listed)')}
+            </option>
           )}
           {installations.map((item) => (
             <option key={item.id} value={item.id}>
@@ -177,11 +181,11 @@ export function AcpRegistry({
       )}
       {management && installations.length > 0 && (
         <ChoicePicker
-          aria-label="Manage installed ACP agent"
+          aria-label={uiText('Manage installed ACP agent')}
           value={managedId}
           onValueChange={setManagedId}
         >
-          <option value="">Choose an installed agent to manage</option>
+          <option value="">{uiText('Choose an installed agent to manage')}</option>
           {installations.map((item) => (
             <option key={item.id} value={item.id}>
               {item.name} · {item.version}
@@ -207,7 +211,7 @@ export function AcpRegistry({
           }
         >
           {busyId === selected.id
-            ? 'Checking…'
+            ? uiText('Checking…')
             : selected.needsRepair
               ? 'Repair installation'
               : 'Check installation & updates'}
@@ -241,28 +245,28 @@ export function AcpRegistry({
               onClick={() => setBrowseOpen((value) => !value)}
             >
               {browseOpen
-                ? 'Hide registry'
+                ? uiText('Hide registry')
                 : `Browse registry${catalog ? ` · ${catalog.agents.length}` : ''}`}
             </Button>
           </div>
           {browseOpen && (
             <>
               <Input
-                aria-label="Search ACP registry"
-                placeholder="Search agents…"
+                aria-label={uiText('Search ACP registry')}
+                placeholder={uiText('Search agents…')}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
               {loading && (
                 <p role="status" className="text-xs text-muted-foreground">
-                  Loading registered agents…
+                  {uiText('Loading registered agents…')}
                 </p>
               )}
               {!loading && filtered?.length === 0 && !error && (
                 <p className="text-xs text-muted-foreground">
                   {search
                     ? 'No agents match this search.'
-                    : 'No agents are available in this registry.'}
+                    : uiText('No agents are available in this registry.')}
                 </p>
               )}
               {filtered?.map((entry) => {
@@ -297,10 +301,10 @@ export function AcpRegistry({
                               <Check size={13} />
                             ) : null}
                             {management
-                              ? 'Manage'
+                              ? uiText('Manage')
                               : agent.acpInstallationId === installed.id
-                                ? 'Selected'
-                                : 'Use'}
+                                ? uiText('Selected')
+                                : uiText('Use')}
                           </Button>
                           <Button
                             type="button"
@@ -361,7 +365,11 @@ export function AcpRegistry({
                             )
                           }
                         >
-                          {isBusy ? 'Installing…' : entry.available ? 'Install' : 'Unavailable'}
+                          {isBusy
+                            ? 'Installing…'
+                            : entry.available
+                              ? uiText('Install')
+                              : uiText('Unavailable')}
                         </Button>
                       )}
                     </div>
@@ -583,8 +591,8 @@ function AcpAuthentication({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Refresh sign-in status"
-          title="Refresh sign-in status"
+          aria-label={uiText('Refresh sign-in status')}
+          title={uiText('Refresh sign-in status')}
           disabled={!connected || !!busyId}
           onClick={() => void refreshMethods().catch((cause: unknown) => setError(message(cause)))}
         >
@@ -606,9 +614,9 @@ function AcpAuthentication({
         <div className="grid gap-2" role="status">
           <p className="text-xs text-muted-foreground">
             {waiting
-              ? 'Waiting for sign-in…'
+              ? uiText('Waiting for sign-in…')
               : methods.authentication.status === 'completed'
-                ? 'Sign-in completed. Check the connection to verify access.'
+                ? uiText('Sign-in completed. Check the connection to verify access.')
                 : methods.authentication.error}
           </p>
           {methods.authentication.urls.map((url) => (
@@ -649,7 +657,7 @@ function AcpAuthentication({
                 )
               }
             >
-              Cancel sign-in
+              {uiText('Cancel sign-in')}
             </Button>
           )}
           {waiting &&
@@ -662,7 +670,7 @@ function AcpAuthentication({
                   here to finish sign-in on this server.
                 </p>
                 <Input
-                  aria-label="Browser sign-in callback URL"
+                  aria-label={uiText('Browser sign-in callback URL')}
                   placeholder="http://localhost:…?code=…"
                   autoComplete="off"
                   value={callbackUrl}
@@ -684,7 +692,7 @@ function AcpAuthentication({
                     })
                   }
                 >
-                  Complete remote sign-in
+                  {uiText('Complete remote sign-in')}
                 </Button>
               </div>
             )}
@@ -717,10 +725,10 @@ function AcpAuthentication({
             }
           >
             {busyId === method.id
-              ? 'Waiting…'
+              ? uiText('Waiting…')
               : method.type === 'terminal'
-                ? 'Open terminal'
-                : 'Sign in'}
+                ? uiText('Open terminal')
+                : uiText('Sign in')}
           </Button>
         </div>
       ))}
@@ -736,7 +744,7 @@ function AcpAuthentication({
             )
           }
         >
-          Sign out
+          {uiText('Sign out')}
         </Button>
       )}
       <Disclosure title={<> Saved agent sessions </>}>
@@ -752,7 +760,7 @@ function AcpAuthentication({
             disabled={disabled || sessionsBusy}
             onClick={() => void loadSessions()}
           >
-            {sessionsBusy ? 'Loading…' : `${sessions ? 'Refresh' : 'Load'} agent sessions`}
+            {sessionsBusy ? uiText('Loading…') : `${sessions ? 'Refresh' : 'Load'} agent sessions`}
           </Button>
           {sessions && !sessions.sessions.length && (
             <p className="text-muted-foreground">No saved sessions.</p>
@@ -791,7 +799,7 @@ function AcpAuthentication({
                   disabled={sessionsBusy || disabled}
                   onClick={() => void loadSessions(sessions.nextCursor, true)}
                 >
-                  Load more
+                  {uiText('Load more')}
                 </Button>
               )}
             </div>
@@ -806,7 +814,7 @@ function AcpAuthentication({
       {!!terminal && (
         <div className="grid gap-2">
           <p className="text-xs text-muted-foreground">
-            Complete sign-in in the terminal, then check the connection.
+            {uiText('Complete sign-in in the terminal, then check the connection.')}
           </p>
           <Button
             type="button"
@@ -815,7 +823,7 @@ function AcpAuthentication({
             disabled={disabled || !!busyId}
             onClick={() => void closeTerminal()}
           >
-            Stop sign-in terminal
+            {uiText('Stop sign-in terminal')}
           </Button>
           <div className="flex h-64 min-h-0 overflow-hidden rounded border">
             <TerminalSession id={terminal} active />
@@ -830,7 +838,7 @@ function AcpAuthentication({
           disabled={disabled || !!busyId}
           onClick={() => void checkConnection()}
         >
-          {busyId === 'probe' ? 'Checking…' : 'Check connection'}
+          {busyId === 'probe' ? uiText('Checking…') : uiText('Check connection')}
         </Button>
       )}
       {!!notice && (

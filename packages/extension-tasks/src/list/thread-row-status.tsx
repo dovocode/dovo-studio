@@ -48,7 +48,7 @@ export function ThreadRowStatus({
   const description = format ? [label, age].filter(Boolean).join(' · ') : label
   return (
     <span
-      className={`studio-thread-status inline-flex items-center gap-1 text-[0.6875rem] font-normal ${format ? 'min-w-0 max-w-full' : 'shrink-0'}`}
+      className={`studio-thread-status inline-flex items-center gap-1 text-micro font-normal ${format ? 'min-w-0 max-w-full' : 'shrink-0'}`}
       data-thread-copy=""
       data-tone={tone}
       data-thread-state={state}

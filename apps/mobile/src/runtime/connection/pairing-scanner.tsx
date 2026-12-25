@@ -7,6 +7,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera'
 import { parsePairingInvitation, type PairingInvitation } from '@dovo/protocol'
 import { useApplicationState } from '../state/application-state'
 import { Action } from '../../ui/controls/action'
+import { IconButton } from '../../ui/controls/icon-button'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import { useAction } from '../../ui/controls/use-action'
@@ -48,10 +49,10 @@ export function PairingScanner({
     >
       <View style={[styles.screen, { padding: 20, gap: 16 }]}>
         <View style={[styles.row, { justifyContent: 'space-between' }]}>
-          <Text style={styles.title}>
+          <Text accessibilityRole="header" style={[styles.title, { flex: 1, minWidth: 0 }]}>
             <InterfaceText>{'Scan pairing QR code'}</InterfaceText>
           </Text>
-          <Action secondary label={uiText('Cancel')} onPress={onClose} />
+          <IconButton label={uiText('Close')} icon="close" variant="bordered" onPress={onClose} />
         </View>
         <Text style={styles.muted}>
           <InterfaceText>

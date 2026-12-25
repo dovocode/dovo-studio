@@ -115,7 +115,7 @@ export function BotStrip({
                     </span>
                     <span className={`min-w-0 ${rows ? 'flex-1 text-left' : 'w-full text-center'}`}>
                       <span
-                        className={`block truncate leading-4 ${horizontal ? 'text-[11px] tracking-[-0.01em]' : ''} ${attention || unread ? 'font-semibold text-foreground' : horizontal ? 'font-medium text-muted-foreground group-hover:text-foreground' : 'font-medium text-foreground/85 group-hover:text-foreground'}`}
+                        className={`block truncate leading-4 ${horizontal ? 'text-micro tracking-[-0.01em]' : ''} ${attention || unread ? 'font-semibold text-foreground' : horizontal ? 'font-medium text-muted-foreground group-hover:text-foreground' : 'font-medium text-foreground/85 group-hover:text-foreground'}`}
                       >
                         {entry.task.title}
                       </span>
@@ -123,8 +123,8 @@ export function BotStrip({
                         <span
                           className={
                             horizontal
-                              ? `mt-0.5 block truncate text-[10px] font-semibold leading-3 ${attentionColor}`
-                              : `mt-0.5 block text-[11px] font-medium leading-4 ${attentionColor}`
+                              ? `mt-0.5 block truncate text-micro font-semibold leading-3 ${attentionColor}`
+                              : `mt-0.5 block text-micro font-medium leading-4 ${attentionColor}`
                           }
                         >
                           {uiText(attention)}
@@ -133,17 +133,15 @@ export function BotStrip({
                     </span>
                   </button>
                 </ContextMenu.Trigger>
-                <ContextMenu.Portal>
-                  <ContextMenu.Content className="z-50 min-w-40 rounded-lg border bg-popover p-1 shadow-lg">
-                    <ContextMenu.Item
-                      disabled={busy || !entry.source.online}
-                      onSelect={() => onPin(entry)}
-                      className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-50"
-                    >
-                      {entry.task.pinned ? 'Unpin Bot' : 'Pin Bot'}
-                    </ContextMenu.Item>
-                  </ContextMenu.Content>
-                </ContextMenu.Portal>
+                <ContextMenu.Content className="z-50 min-w-40 rounded-lg border bg-popover p-1 shadow-lg">
+                  <ContextMenu.Item
+                    disabled={busy || !entry.source.online}
+                    onSelect={() => onPin(entry)}
+                    className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-50"
+                  >
+                    {entry.task.pinned ? 'Unpin Bot' : 'Pin Bot'}
+                  </ContextMenu.Item>
+                </ContextMenu.Content>
               </ContextMenu.Root>
             )
           })}
@@ -161,7 +159,7 @@ export function BotStrip({
           </span>
           {!!entries.length && (
             <span
-              className={`block w-full truncate text-center leading-4 text-muted-foreground group-hover:text-foreground ${horizontal ? 'text-[11px]' : ''}`}
+              className={`block w-full truncate text-center leading-4 text-muted-foreground group-hover:text-foreground ${horizontal ? 'text-micro' : ''}`}
             >
               {uiText('New Bot')}
             </span>

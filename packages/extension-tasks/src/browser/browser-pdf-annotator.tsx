@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Button, IconButton } from '@dovo/studio-ui'
 import {
@@ -107,6 +108,8 @@ export function BrowserPdfAnnotator({
   onSave: (annotatedBase64: string, suggestedName: string) => Promise<void>
   onClose: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [tool, setTool] = useState<AnnotationTool>('highlight')
   const [color, setColor] = useState<string>(HIGHLIGHT_COLORS[0].value)
   const [pageNumber, setPageNumber] = useState(1)
@@ -461,7 +464,7 @@ export function BrowserPdfAnnotator({
             onClick={() => void exportAnnotatedPdf()}
           >
             <Download size={13} />
-            {busy ? 'Saving…' : 'Save Annotated PDF'}
+            {busy ? uiText('Saving…') : 'Save Annotated PDF'}
           </Button>
           <IconButton
             type="button"
@@ -479,7 +482,7 @@ export function BrowserPdfAnnotator({
         </div>
       )}
       {noteDraft && (
-        <div className="flex items-center gap-2 border-b bg-amber-500/10 px-3 py-2 text-xs">
+        <div className="flex items-center gap-2 border-b bg-status-warning/10 px-3 py-2 text-xs">
           <input
             type="text"
             autoFocus
@@ -502,7 +505,7 @@ export function BrowserPdfAnnotator({
             className="h-7"
             onClick={() => setNoteDraft(null)}
           >
-            Cancel
+            {uiText('Cancel')}
           </Button>
         </div>
       )}

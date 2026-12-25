@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import {
   buildPluginConnectRequest,
@@ -33,8 +34,8 @@ export function VerifiedElicitationBadge({
       data-verified={resolved.verified ? 'true' : 'false'}
       className={
         resolved.verified
-          ? 'inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300'
-          : 'inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300'
+          ? 'inline-flex items-center gap-1 rounded-full border border-status-success/40 bg-status-success/10 px-2 py-0.5 text-micro font-medium text-status-success'
+          : 'inline-flex items-center gap-1 rounded-full border border-status-warning/40 bg-status-warning/10 px-2 py-0.5 text-micro font-medium text-status-warning'
       }
     >
       <span>{resolved.verified ? 'Requested by' : 'Unverified requester:'}</span>
@@ -48,7 +49,7 @@ export function PromptCancellationBanner({ reason }: { reason: PromptCancelReaso
   return (
     <div
       role="status"
-      className="rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-[11px] text-muted-foreground"
+      className="rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-micro text-muted-foreground"
     >
       {promptCancelReasonLabel(reason)}
     </div>
@@ -67,6 +68,8 @@ export function PluginConnectCard({
   busy?: boolean
   onConnect: (request: PluginConnectRequest) => void
 }) {
+  const uiText = useInterfaceText()
+
   if (!supported) return null
   const request = buildPluginConnectRequest(entry)
   if (!request) return null
@@ -79,17 +82,17 @@ export function PluginConnectCard({
       <div className="min-w-0 space-y-0.5">
         <div className="flex items-center gap-2">
           <span className="font-medium text-foreground">{entry.name}</span>
-          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] uppercase text-muted-foreground">
+          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro uppercase text-muted-foreground">
             {entry.kind}
           </span>
           {entry.marketplace && (
-            <span className="text-[10px] text-muted-foreground">from {entry.marketplace}</span>
+            <span className="text-micro text-muted-foreground">from {entry.marketplace}</span>
           )}
         </div>
-        <p className="text-[11px] text-muted-foreground">{entry.description}</p>
+        <p className="text-micro text-muted-foreground">{entry.description}</p>
       </div>
       <Button size="sm" disabled={busy} onClick={() => onConnect(request)}>
-        {busy ? 'Connecting…' : request.ctaLabel}
+        {busy ? uiText('Connecting…') : request.ctaLabel}
       </Button>
     </section>
   )
@@ -117,7 +120,7 @@ export function AccountSwitchShimmerDivider({
     <div
       role="status"
       aria-live="polite"
-      className="my-2 flex items-center gap-3 text-[11px] text-muted-foreground"
+      className="my-2 flex items-center gap-3 text-micro text-muted-foreground"
     >
       <span className="h-px flex-1 bg-border" />
       <span
@@ -157,7 +160,7 @@ export function LiveToolElapsedBadge({
   return (
     <span
       aria-label={`Tool elapsed ${label}`}
-      className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground"
+      className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro tabular-nums text-muted-foreground"
     >
       {label}
     </span>
@@ -177,13 +180,13 @@ export function TurnMetadataToolCardsStrip({
   const reviewCount = audits.filter((a) => a.verdict === 'review').length
 
   return (
-    <div aria-label="Turn tool cards" className="flex flex-wrap items-center gap-1.5 text-[11px]">
+    <div aria-label="Turn tool cards" className="flex flex-wrap items-center gap-1.5 text-micro">
       {cards.map((card) => (
         <span
           key={card.id}
           className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/30 px-2 py-0.5 text-foreground"
         >
-          <span className="rounded bg-muted px-1 py-0.25 font-mono text-[9px] uppercase text-muted-foreground">
+          <span className="rounded bg-muted px-1 py-0.25 font-mono text-micro uppercase text-muted-foreground">
             {card.kind}
           </span>
           <span className="font-medium">{card.title}</span>
@@ -196,8 +199,8 @@ export function TurnMetadataToolCardsStrip({
             blockedCount > 0
               ? 'inline-flex items-center rounded-md border border-destructive/40 bg-destructive/10 px-2 py-0.5 font-medium text-destructive'
               : reviewCount > 0
-                ? 'inline-flex items-center rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-medium text-amber-600 dark:text-amber-300'
-                : 'inline-flex items-center rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 font-medium text-emerald-700 dark:text-emerald-300'
+                ? 'inline-flex items-center rounded-md border border-status-warning/40 bg-status-warning/10 px-2 py-0.5 font-medium text-status-warning'
+                : 'inline-flex items-center rounded-md border border-status-success/40 bg-status-success/10 px-2 py-0.5 font-medium text-status-success'
           }
         >
           Guardian:{' '}
@@ -222,6 +225,8 @@ export function PinnedChatPlanCard({
   onTogglePin?: (pinned: boolean) => void
   onPromoteToBrief?: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [expanded, setExpanded] = useState(true)
   const completedCount = plan.steps.filter((s) => s.done).length
 
@@ -237,7 +242,7 @@ export function PinnedChatPlanCard({
           className="flex min-w-0 items-center gap-2 text-left"
         >
           <span className="font-semibold text-foreground">{plan.title}</span>
-          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
             {completedCount}/{plan.steps.length}
           </span>
         </button>
@@ -249,21 +254,21 @@ export function PinnedChatPlanCard({
           )}
           {onTogglePin && (
             <Button size="sm" variant="ghost" onClick={() => onTogglePin(!plan.pinned)}>
-              {plan.pinned ? 'Unpin' : 'Pin plan'}
+              {plan.pinned ? uiText('Unpin') : 'Pin plan'}
             </Button>
           )}
         </div>
       </div>
-      {plan.summary && <p className="text-[11px] text-muted-foreground">{plan.summary}</p>}
+      {plan.summary && <p className="text-micro text-muted-foreground">{plan.summary}</p>}
       {expanded && plan.steps.length > 0 && (
         <ol className="space-y-1 pl-1">
           {plan.steps.map((step, index) => (
-            <li key={`${step.label}-${index}`} className="flex items-center gap-2 text-[11px]">
+            <li key={`${step.label}-${index}`} className="flex items-center gap-2 text-micro">
               <span
                 className={
                   step.done
-                    ? 'inline-flex size-3.5 items-center justify-center rounded-full bg-emerald-500/20 text-[9px] text-emerald-700 dark:text-emerald-300'
-                    : 'inline-flex size-3.5 items-center justify-center rounded-full border border-border text-[9px] text-muted-foreground'
+                    ? 'inline-flex size-3.5 items-center justify-center rounded-full bg-status-success/20 text-glyph text-status-success'
+                    : 'inline-flex size-3.5 items-center justify-center rounded-full border border-border text-glyph text-muted-foreground'
                 }
               >
                 {step.done ? '✓' : index + 1}
@@ -295,6 +300,8 @@ export function UnifiedVoiceDictationPill({
   onCancel?: () => void
   advancedContent?: React.ReactNode
 }) {
+  const uiText = useInterfaceText()
+
   const [showAdvanced, setShowAdvanced] = useState(false)
   const clampedLevel = Math.max(0, Math.min(1, level))
   const bars = [0.35, 0.7, 1, 0.65, 0.4]
@@ -310,9 +317,9 @@ export function UnifiedVoiceDictationPill({
           <span
             className={
               mode === 'recording'
-                ? 'size-2 animate-pulse rounded-full bg-red-500'
+                ? 'size-2 animate-pulse rounded-full bg-status-error'
                 : mode === 'transcribing'
-                  ? 'size-2 animate-pulse rounded-full bg-amber-500'
+                  ? 'size-2 animate-pulse rounded-full bg-status-warning'
                   : 'size-2 rounded-full bg-muted-foreground/50'
             }
           />
@@ -330,7 +337,7 @@ export function UnifiedVoiceDictationPill({
             {bars.map((weight, idx) => (
               <span
                 key={idx}
-                className="w-0.5 rounded-full bg-red-500 transition-all"
+                className="w-0.5 rounded-full bg-status-error transition-all"
                 style={{ height: `${Math.max(20, Math.round(clampedLevel * weight * 100))}%` }}
               />
             ))}
@@ -341,9 +348,9 @@ export function UnifiedVoiceDictationPill({
           <button
             type="button"
             onClick={onCancel}
-            className="text-[11px] text-muted-foreground hover:text-foreground"
+            className="text-micro text-muted-foreground hover:text-foreground"
           >
-            Cancel
+            {uiText('Cancel')}
           </button>
         )}
 
@@ -351,15 +358,15 @@ export function UnifiedVoiceDictationPill({
           <button
             type="button"
             onClick={() => setShowAdvanced((prev) => !prev)}
-            className="text-[10px] text-muted-foreground hover:text-foreground"
+            className="text-micro text-muted-foreground hover:text-foreground"
           >
-            {showAdvanced ? 'Hide' : 'Advanced'}
+            {showAdvanced ? uiText('Hide') : uiText('Advanced')}
           </button>
         )}
       </div>
 
       {showAdvanced && advancedContent && (
-        <div className="rounded-md border border-border bg-muted/30 p-2 text-[11px]">
+        <div className="rounded-md border border-border bg-muted/30 p-2 text-micro">
           {advancedContent}
         </div>
       )}
@@ -395,7 +402,7 @@ export function HarnessLockReasonFooter({
 }) {
   if (!lock?.locked) return null
   return (
-    <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/30 px-2.5 py-1.5 text-[11px] text-muted-foreground">
+    <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/30 px-2.5 py-1.5 text-micro text-muted-foreground">
       <span>{lock.reason}</span>
       {lock.canUnlock && onUnlock && (
         <Button size="sm" variant="ghost" onClick={onUnlock}>

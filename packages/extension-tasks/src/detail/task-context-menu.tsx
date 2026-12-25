@@ -75,7 +75,7 @@ import {
   type TaskRowChanges,
 } from '../list/task-row-actions'
 const menuClass =
-  'studio-menu-surface studio-row-menu z-50 max-h-[min(80dvh,var(--radix-dropdown-menu-content-available-height,80dvh))] min-w-56 max-w-[calc(100vw-16px)] overflow-y-auto rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground'
+  'studio-menu-surface studio-row-menu z-50 max-h-[min(80dvh,var(--available-height,80dvh))] min-w-56 max-w-[calc(100vw-16px)] overflow-y-auto rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground'
 const itemClass =
   'flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-xs outline-none transition-colors data-[highlighted]:bg-accent/65 data-[disabled]:pointer-events-none data-[disabled]:opacity-40 [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground'
 const separatorClass = 'my-1 h-px bg-border/70'
@@ -430,459 +430,433 @@ export function TaskContextMenu({
     return (
       <Menu.Root onOpenChange={setMenuOpen}>
         {trigger}
-        <Menu.Portal>
-          <Menu.Content className={menuClass} collisionPadding={8}>
-            {selectionMenu}
-          </Menu.Content>
-        </Menu.Portal>
+        <Menu.Content className={menuClass} collisionPadding={8}>
+          {selectionMenu}
+        </Menu.Content>
       </Menu.Root>
     )
   return (
     <>
       <Menu.Root onOpenChange={setMenuOpen}>
         {trigger}
-        <Menu.Portal>
-          <Menu.Content
-            className={menuClass}
-            collisionPadding={8}
-            onCloseAutoFocus={(event) => {
-              if (dialog) event.preventDefault()
+        <Menu.Content
+          className={menuClass}
+          collisionPadding={8}
+          finalFocus={dialog ? 'none' : 'trigger'}
+        >
+          <Menu.Label className="max-w-64 truncate px-2.5 py-1.5 text-micro text-muted-foreground">
+            {task.bot
+              ? task.bot.role
+              : repository?.kind === 'scratch'
+                ? 'No Project'
+                : (repository?.name ?? 'No Project')}{' '}
+            · {source.name}
+          </Menu.Label>
+          {toolsMenu}
+          <Menu.Label className="px-2.5 py-1.5 text-micro font-medium text-muted-foreground">
+            {task.bot ? 'Bot' : 'Thread'}
+          </Menu.Label>
+          <Menu.Item
+            className={itemClass}
+            disabled={!canEdit}
+            onSelect={() => {
+              setError('')
+              setTitle(task.title)
+              setDialog('rename')
             }}
           >
-            <Menu.Label className="max-w-64 truncate px-2.5 py-1.5 text-[0.625rem] text-muted-foreground">
-              {task.bot
-                ? task.bot.role
-                : repository?.kind === 'scratch'
-                  ? 'No Project'
-                  : (repository?.name ?? 'No Project')}{' '}
-              · {source.name}
-            </Menu.Label>
-            {toolsMenu}
-            <Menu.Label className="px-2.5 py-1.5 text-[0.625rem] font-medium text-muted-foreground">
-              {task.bot ? 'Bot' : 'Thread'}
-            </Menu.Label>
+            <Pencil />
+            Rename…
+          </Menu.Item>
+          <Menu.Item className={itemClass} disabled={!canEdit} onSelect={pin}>
+            {task.pinned ? <PinOff /> : <Pin />}
+            {task.pinned ? uiText('Unpin') : uiText('Pin')}
+          </Menu.Item>
+          {!task.bot && (
+            <Menu.Item className={itemClass} disabled={!canSettle} onSelect={settle}>
+              {task.archived ? <Undo2 /> : <Check />}
+              {task.archived ? 'Reopen' : 'Settle'}
+            </Menu.Item>
+          )}
+          <Menu.Item
+            className={itemClass}
+            disabled={!canEdit || !turn || task.archived}
+            onSelect={() =>
+              void run(async () => {
+                if (!turn) return
+                if (!unread && selected) flushSync(onDeselect)
+                await client.request(
+                  '/api/tasks/viewed',
+                  {
+                    id: task.id,
+                    turnId: turn.id,
+                    viewed: unread,
+                    expectedRevision: task.viewedRevision ?? 0,
+                  },
+                  responses.ok,
+                )
+                await client.refresh()
+              })
+            }
+          >
+            {unread ? <MailOpen /> : <Mail />}
+            {unread ? 'Mark as read' : 'Mark as unread'}
+          </Menu.Item>
+          {!task.bot && !task.archived && (
+            <Menu.Sub>
+              <Menu.SubTrigger className={itemClass} disabled={!canSnooze}>
+                <AlarmClock />
+                Snooze
+                <ChevronRight className="ml-auto" />
+              </Menu.SubTrigger>
+              <Menu.SubContent className={menuClass} collisionPadding={8}>
+                {taskSnoozeMenuChoices(taskSnoozeMinutes, taskSnoozeSchedule).map(
+                  ({ id, until, label }) => (
+                    <Menu.Item key={id} className={itemClass} onSelect={() => snooze(until())}>
+                      {label}
+                    </Menu.Item>
+                  ),
+                )}
+                {snoozed && (
+                  <Menu.Item className={itemClass} onSelect={() => snooze(null)}>
+                    Unsnooze
+                  </Menu.Item>
+                )}
+              </Menu.SubContent>
+            </Menu.Sub>
+          )}
+          {(!selected || (host.popOutThread && source.runtimeId && local) || onSplit) && (
+            <>
+              <Menu.Separator className={separatorClass} />
+              <Menu.Label className="px-2.5 py-1.5 text-micro font-medium text-muted-foreground">
+                {uiText('Open')}
+              </Menu.Label>
+              {!selected && (
+                <Menu.Item
+                  className={itemClass}
+                  disabled={
+                    blocked || (!source.online && source.runtimeId !== store.activeRuntimeId)
+                  }
+                  onSelect={onOpen}
+                >
+                  <ArrowUpRight />
+                  {uiText('Open')}
+                </Menu.Item>
+              )}
+              {host.popOutThread && source.runtimeId && local && (
+                <Menu.Item
+                  className={itemClass}
+                  disabled={blocked}
+                  onSelect={() =>
+                    void run(async () => {
+                      if (host.popOutThread && source.runtimeId)
+                        await host.popOutThread({
+                          runtimeId: source.runtimeId,
+                          taskId: task.id,
+                          title: task.title,
+                        })
+                    })
+                  }
+                >
+                  Pop out thread
+                </Menu.Item>
+              )}
+              {onSplit && (
+                <Menu.Item className={itemClass} disabled={blocked || selected} onSelect={onSplit}>
+                  <Columns2 />
+                  Open side by side
+                </Menu.Item>
+              )}
+            </>
+          )}
+          <Menu.Separator className={separatorClass} />
+          {!task.bot && repository && repository.kind !== 'scratch' && (
             <Menu.Item
               className={itemClass}
               disabled={!canEdit}
-              onSelect={() => {
-                setError('')
-                setTitle(task.title)
-                setDialog('rename')
-              }}
+              onSelect={() => setDialog('transfer')}
             >
-              <Pencil />
-              Rename…
+              <Copy /> {task.execution === 'worktree' ? 'Copy worktree' : 'Copy project checkout'}{' '}
+              to another computer…
             </Menu.Item>
-            <Menu.Item className={itemClass} disabled={!canEdit} onSelect={pin}>
-              {task.pinned ? <PinOff /> : <Pin />}
-              {task.pinned ? 'Unpin' : 'Pin'}
-            </Menu.Item>
-            {!task.bot && (
-              <Menu.Item className={itemClass} disabled={!canSettle} onSelect={settle}>
-                {task.archived ? <Undo2 /> : <Check />}
-                {task.archived ? 'Reopen' : 'Settle'}
-              </Menu.Item>
-            )}
+          )}
+          {!task.bot && hasParentLink && (
             <Menu.Item
               className={itemClass}
-              disabled={!canEdit || !turn || task.archived}
-              onSelect={() =>
-                void run(async () => {
-                  if (!turn) return
-                  if (!unread && selected) flushSync(onDeselect)
-                  await client.request(
-                    '/api/tasks/viewed',
-                    {
-                      id: task.id,
-                      turnId: turn.id,
-                      viewed: unread,
-                      expectedRevision: task.viewedRevision ?? 0,
-                    },
-                    responses.ok,
-                  )
-                  await client.refresh()
-                })
+              disabled={!canPromoteSubthread}
+              title={
+                promotionBlockedByRun
+                  ? 'Wait for this subthread to finish or stop it before promoting.'
+                  : !canPromoteViaPromoteEndpoint && !canPromoteViaLegacyUnlink
+                    ? 'Update this computer to promote subthreads to normal threads.'
+                    : 'Remove parent link and move this subthread to the top-level thread list'
               }
+              onSelect={promoteSubthread}
             >
-              {unread ? <MailOpen /> : <Mail />}
-              {unread ? 'Mark as read' : 'Mark as unread'}
+              <ArrowUpRight />
+              Promote to normal thread
             </Menu.Item>
-            {!task.bot && !task.archived && (
+          )}
+          {!task.bot && source.threadHandoffsSupported && task.status !== 'draft' && (
+            <Menu.Item
+              className={itemClass}
+              disabled={!canEdit || !!task.archivedAt || !!task.machineHandoff}
+              onSelect={() => {
+                setError('')
+                setDialog('continue')
+              }}
+            >
+              <ArrowRightLeft /> Continue elsewhere…
+            </Menu.Item>
+          )}
+          {!task.bot && (
+            <>
               <Menu.Sub>
-                <Menu.SubTrigger className={itemClass} disabled={!canSnooze}>
-                  <AlarmClock />
-                  Snooze
-                  <ChevronRight className="ml-auto" />
+                <Menu.SubTrigger className={itemClass}>
+                  <Plus /> {uiText('New thread')} <ChevronRight className="ml-auto" />
                 </Menu.SubTrigger>
-                <Menu.Portal>
-                  <Menu.SubContent className={menuClass} collisionPadding={8}>
-                    {taskSnoozeMenuChoices(taskSnoozeMinutes, taskSnoozeSchedule).map(
-                      ({ id, until, label }) => (
-                        <Menu.Item key={id} className={itemClass} onSelect={() => snooze(until())}>
-                          {label}
-                        </Menu.Item>
-                      ),
-                    )}
-                    {snoozed && (
-                      <Menu.Item className={itemClass} onSelect={() => snooze(null)}>
-                        Unsnooze
-                      </Menu.Item>
-                    )}
-                  </Menu.SubContent>
-                </Menu.Portal>
-              </Menu.Sub>
-            )}
-            {(!selected || (host.popOutThread && source.runtimeId && local) || onSplit) && (
-              <>
-                <Menu.Separator className={separatorClass} />
-                <Menu.Label className="px-2.5 py-1.5 text-[0.625rem] font-medium text-muted-foreground">
-                  Open
-                </Menu.Label>
-                {!selected && (
-                  <Menu.Item
-                    className={itemClass}
-                    disabled={
-                      blocked || (!source.online && source.runtimeId !== store.activeRuntimeId)
-                    }
-                    onSelect={onOpen}
-                  >
-                    <ArrowUpRight />
-                    Open
-                  </Menu.Item>
-                )}
-                {host.popOutThread && source.runtimeId && local && (
-                  <Menu.Item
-                    className={itemClass}
-                    disabled={blocked}
-                    onSelect={() =>
-                      void run(async () => {
-                        if (host.popOutThread && source.runtimeId)
-                          await host.popOutThread({
-                            runtimeId: source.runtimeId,
-                            taskId: task.id,
-                            title: task.title,
-                          })
-                      })
-                    }
-                  >
-                    Pop out thread
-                  </Menu.Item>
-                )}
-                {onSplit && (
-                  <Menu.Item
-                    className={itemClass}
-                    disabled={blocked || selected}
-                    onSelect={onSplit}
-                  >
-                    <Columns2 />
-                    Open side by side
-                  </Menu.Item>
-                )}
-              </>
-            )}
-            <Menu.Separator className={separatorClass} />
-            {!task.bot && repository && repository.kind !== 'scratch' && (
-              <Menu.Item
-                className={itemClass}
-                disabled={!canEdit}
-                onSelect={() => setDialog('transfer')}
-              >
-                <Copy /> {task.execution === 'worktree' ? 'Copy worktree' : 'Copy project checkout'}{' '}
-                to another computer…
-              </Menu.Item>
-            )}
-            {!task.bot && hasParentLink && (
-              <Menu.Item
-                className={itemClass}
-                disabled={!canPromoteSubthread}
-                title={
-                  promotionBlockedByRun
-                    ? 'Wait for this subthread to finish or stop it before promoting.'
-                    : !canPromoteViaPromoteEndpoint && !canPromoteViaLegacyUnlink
-                      ? 'Update this computer to promote subthreads to normal threads.'
-                      : 'Remove parent link and move this subthread to the top-level thread list'
-                }
-                onSelect={promoteSubthread}
-              >
-                <ArrowUpRight />
-                Promote to normal thread
-              </Menu.Item>
-            )}
-            {!task.bot && source.threadHandoffsSupported && task.status !== 'draft' && (
-              <Menu.Item
-                className={itemClass}
-                disabled={!canEdit || !!task.archivedAt || !!task.machineHandoff}
-                onSelect={() => {
-                  setError('')
-                  setDialog('continue')
-                }}
-              >
-                <ArrowRightLeft /> Continue elsewhere…
-              </Menu.Item>
-            )}
-            {!task.bot && (
-              <>
-                <Menu.Sub>
-                  <Menu.SubTrigger className={itemClass}>
-                    <Plus /> {uiText('New thread')} <ChevronRight className="ml-auto" />
-                  </Menu.SubTrigger>
-                  <Menu.Portal>
-                    <Menu.SubContent className={menuClass} collisionPadding={8}>
-                      {task.checkoutBranch && task.execution === 'worktree' && (
-                        <Menu.Item
-                          className={itemClass}
-                          disabled={!canEdit || task.status === 'running'}
-                          onSelect={() =>
-                            void run(async () => {
-                              const result = await client.request(
-                                '/api/tasks/worktree-thread',
-                                { id: task.id, mode: 'reuse' },
-                                mutableStruct({ id: Schema.String }),
-                              )
-                              host.navigate({ viewId: 'tasks', entityId: result.id })
-                            })
-                          }
-                        >
-                          <Plus /> New thread on {branch}
-                        </Menu.Item>
-                      )}
-                      <Menu.Item
-                        className={itemClass}
-                        disabled={!canEdit || !repository}
-                        onSelect={onCreate}
-                      >
-                        <Plus />
-                        New thread in this project
-                      </Menu.Item>
-                      {onTemplate && !!templates.length && (
-                        <Menu.Sub>
-                          <Menu.SubTrigger className={itemClass} disabled={!canEdit || !repository}>
-                            <LayoutTemplate />
-                            New thread from template
-                            <ChevronRight className="ml-auto" />
-                          </Menu.SubTrigger>
-                          <Menu.Portal>
-                            <Menu.SubContent className={menuClass} collisionPadding={8}>
-                              {templates.map((template) => (
-                                <Menu.Item
-                                  key={template.id}
-                                  className={itemClass}
-                                  onSelect={() => onTemplate(template.id)}
-                                >
-                                  {template.name}
-                                </Menu.Item>
-                              ))}
-                            </Menu.SubContent>
-                          </Menu.Portal>
-                        </Menu.Sub>
-                      )}
-                      <Menu.Item
-                        className={itemClass}
-                        disabled={!canEdit || !repository || !local}
-                        onSelect={() => {
-                          setTemplateName(task.title)
-                          setTemplateLinks(false)
-                          setError('')
-                          setDialog('template')
-                        }}
-                      >
-                        <LayoutTemplate />
-                        Save as template…
-                      </Menu.Item>
-                    </Menu.SubContent>
-                  </Menu.Portal>
-                </Menu.Sub>
-                <Menu.Sub>
-                  <Menu.SubTrigger className={itemClass}>
-                    <Filter /> Project <ChevronRight className="ml-auto" />
-                  </Menu.SubTrigger>
-                  <Menu.Portal>
-                    <Menu.SubContent className={menuClass} collisionPadding={8}>
-                      <Menu.Item
-                        className={itemClass}
-                        disabled={!canEdit || !repository || !local}
-                        onSelect={() => setDialog('project')}
-                      >
-                        <Filter /> Project settings
-                      </Menu.Item>
-                      <Menu.Item
-                        className={itemClass}
-                        disabled={blocked || !repository}
-                        onSelect={onFilter}
-                      >
-                        <Filter />
-                        Filter by project
-                      </Menu.Item>
-                    </Menu.SubContent>
-                  </Menu.Portal>
-                </Menu.Sub>
-              </>
-            )}
-            <Menu.Sub>
-              <Menu.SubTrigger className={itemClass} disabled={blocked}>
-                <Copy />
-                {uiText('Copy')}
-                <ChevronRight className="ml-auto" />
-              </Menu.SubTrigger>
-              <Menu.Portal>
                 <Menu.SubContent className={menuClass} collisionPadding={8}>
-                  <Menu.Item
-                    className={itemClass}
-                    disabled={
-                      blocked || (!source.online && (!task.messages.length || !!task.historyBefore))
-                    }
-                    onSelect={() => void run(copyConversation)}
-                  >
-                    Conversation as Markdown
-                  </Menu.Item>
-                  {(
-                    [
-                      ['Title', task.title],
-                      ...(!task.bot
-                        ? [
-                            ['Branch', branch],
-                            ['Project path', repository?.path ?? ''],
-                          ]
-                        : []),
-                      ['Thread ID', task.id],
-                      [
-                        'Studio ID (for agents)',
-                        (() => {
-                          try {
-                            return studioReference(
-                              source.runtimeIdentity ??
-                                (local ? 'local' : (source.runtimeId ?? 'local')),
-                              'thread',
-                              task.id,
-                            )
-                          } catch {
-                            return ''
-                          }
-                        })(),
-                      ],
-                    ] as const
-                  ).map(([label, text]) => (
-                    <Menu.Item
-                      key={label}
-                      className={itemClass}
-                      disabled={!text}
-                      onSelect={() => void run(() => copyTextToClipboard(text))}
-                    >
-                      {label}
-                    </Menu.Item>
-                  ))}
-                </Menu.SubContent>
-              </Menu.Portal>
-            </Menu.Sub>
-            <Menu.Sub>
-              <Menu.SubTrigger className={itemClass}>
-                <Sparkles /> {uiText('Advanced')} <ChevronRight className="ml-auto" />
-              </Menu.SubTrigger>
-              <Menu.Portal>
-                <Menu.SubContent className={menuClass} collisionPadding={8}>
-                  {task.sessionId && !task.archived && (
+                  {task.checkoutBranch && task.execution === 'worktree' && (
                     <Menu.Item
                       className={itemClass}
-                      disabled={!canEdit || task.status === 'running' || !!task.queue?.length}
+                      disabled={!canEdit || task.status === 'running'}
                       onSelect={() =>
                         void run(async () => {
-                          await client.request('/api/tasks/compact', { id: task.id }, responses.ok)
+                          const result = await client.request(
+                            '/api/tasks/worktree-thread',
+                            { id: task.id, mode: 'reuse' },
+                            mutableStruct({ id: Schema.String }),
+                          )
+                          host.navigate({ viewId: 'tasks', entityId: result.id })
                         })
                       }
                     >
-                      Compact agent context
+                      <Plus /> New thread on {branch}
                     </Menu.Item>
                   )}
-                  {!task.bot && (
-                    <>
-                      <Menu.Item
-                        className={itemClass}
-                        disabled={!canEdit || task.status === 'running'}
-                        onSelect={() =>
-                          void run(async () => {
-                            const generated = await client.request(
-                              '/api/tasks/title',
-                              {
-                                taskId: task.id,
-                              },
-                              generatedTitleSchema,
-                            )
-                            await patch({
-                              title: generated.title,
-                            })
-                          })
-                        }
-                      >
-                        <Sparkles />
-                        Regenerate title
-                      </Menu.Item>
-                      <Menu.Item
-                        className={itemClass}
-                        disabled={!canEdit || !source.threadBehaviorSupported}
-                        onSelect={() => {
-                          setArchiveDays(String(task.archiveAfterSettledDays ?? 7))
-                          setError('')
-                          setDialog('automation-rules')
-                        }}
-                      >
-                        <Archive />
-                        Auto-settle & archive…
-                      </Menu.Item>
-                    </>
+                  <Menu.Item
+                    className={itemClass}
+                    disabled={!canEdit || !repository}
+                    onSelect={onCreate}
+                  >
+                    <Plus />
+                    New thread in this project
+                  </Menu.Item>
+                  {onTemplate && !!templates.length && (
+                    <Menu.Sub>
+                      <Menu.SubTrigger className={itemClass} disabled={!canEdit || !repository}>
+                        <LayoutTemplate />
+                        New thread from template
+                        <ChevronRight className="ml-auto" />
+                      </Menu.SubTrigger>
+                      <Menu.SubContent className={menuClass} collisionPadding={8}>
+                        {templates.map((template) => (
+                          <Menu.Item
+                            key={template.id}
+                            className={itemClass}
+                            onSelect={() => onTemplate(template.id)}
+                          >
+                            {template.name}
+                          </Menu.Item>
+                        ))}
+                      </Menu.SubContent>
+                    </Menu.Sub>
                   )}
+                  <Menu.Item
+                    className={itemClass}
+                    disabled={!canEdit || !repository || !local}
+                    onSelect={() => {
+                      setTemplateName(task.title)
+                      setTemplateLinks(false)
+                      setError('')
+                      setDialog('template')
+                    }}
+                  >
+                    <LayoutTemplate />
+                    Save as template…
+                  </Menu.Item>
                 </Menu.SubContent>
-              </Menu.Portal>
-            </Menu.Sub>
-            {!task.bot && (
-              <>
-                <Menu.Separator className={separatorClass} />
-                <Menu.Item className={itemClass} disabled={!canArchive} onSelect={archive}>
-                  <Archive />
-                  {task.archivedAt ? 'Restore thread' : 'Archive thread'}
-                </Menu.Item>
-                <Menu.Item
-                  className={`${itemClass} text-destructive`}
-                  disabled={
-                    !canEdit ||
-                    task.status === 'running' ||
-                    task.machineHandoff?.state === 'preparing'
-                  }
-                  onSelect={() => {
-                    setError('')
-                    if (readAppPreferences().confirmDelete)
-                      void run(() =>
-                        client.request(
-                          '/api/runtime/preferences/read',
-                          {},
-                          runtimePreferencesSchema,
-                        ),
-                      ).then((preferences) => {
-                        if (!preferences) return
-                        setRemoveWorktrees(preferences.removeWorktreesOnThreadDelete)
-                        setDialog('delete')
-                      })
-                    else
-                      void run(async () => {
-                        await client.request(
-                          '/api/tasks/lifecycle',
-                          { id: task.id, action: 'delete' },
-                          responses.ok,
+              </Menu.Sub>
+              <Menu.Sub>
+                <Menu.SubTrigger className={itemClass}>
+                  <Filter /> {uiText('Project')} <ChevronRight className="ml-auto" />
+                </Menu.SubTrigger>
+                <Menu.SubContent className={menuClass} collisionPadding={8}>
+                  <Menu.Item
+                    className={itemClass}
+                    disabled={!canEdit || !repository || !local}
+                    onSelect={() => setDialog('project')}
+                  >
+                    <Filter /> Project settings
+                  </Menu.Item>
+                  <Menu.Item
+                    className={itemClass}
+                    disabled={blocked || !repository}
+                    onSelect={onFilter}
+                  >
+                    <Filter />
+                    Filter by project
+                  </Menu.Item>
+                </Menu.SubContent>
+              </Menu.Sub>
+            </>
+          )}
+          <Menu.Sub>
+            <Menu.SubTrigger className={itemClass} disabled={blocked}>
+              <Copy />
+              {uiText('Copy')}
+              <ChevronRight className="ml-auto" />
+            </Menu.SubTrigger>
+            <Menu.SubContent className={menuClass} collisionPadding={8}>
+              <Menu.Item
+                className={itemClass}
+                disabled={
+                  blocked || (!source.online && (!task.messages.length || !!task.historyBefore))
+                }
+                onSelect={() => void run(copyConversation)}
+              >
+                Conversation as Markdown
+              </Menu.Item>
+              {(
+                [
+                  ['Title', task.title],
+                  ...(!task.bot
+                    ? [
+                        ['Branch', branch],
+                        ['Project path', repository?.path ?? ''],
+                      ]
+                    : []),
+                  ['Thread ID', task.id],
+                  [
+                    'Studio ID (for agents)',
+                    (() => {
+                      try {
+                        return studioReference(
+                          source.runtimeIdentity ??
+                            (local ? 'local' : (source.runtimeId ?? 'local')),
+                          'thread',
+                          task.id,
                         )
-                        if (selected) onDeselect()
-                        await client.refresh()
-                      })
-                  }}
+                      } catch {
+                        return ''
+                      }
+                    })(),
+                  ],
+                ] as const
+              ).map(([label, text]) => (
+                <Menu.Item
+                  key={label}
+                  className={itemClass}
+                  disabled={!text}
+                  onSelect={() => void run(() => copyTextToClipboard(text))}
                 >
-                  <Trash2 />
-                  Delete thread…
+                  {label}
                 </Menu.Item>
-              </>
-            )}
-          </Menu.Content>
-        </Menu.Portal>
+              ))}
+            </Menu.SubContent>
+          </Menu.Sub>
+          <Menu.Sub>
+            <Menu.SubTrigger className={itemClass}>
+              <Sparkles /> {uiText('Advanced')} <ChevronRight className="ml-auto" />
+            </Menu.SubTrigger>
+            <Menu.SubContent className={menuClass} collisionPadding={8}>
+              {task.sessionId && !task.archived && (
+                <Menu.Item
+                  className={itemClass}
+                  disabled={!canEdit || task.status === 'running' || !!task.queue?.length}
+                  onSelect={() =>
+                    void run(async () => {
+                      await client.request('/api/tasks/compact', { id: task.id }, responses.ok)
+                    })
+                  }
+                >
+                  Compact agent context
+                </Menu.Item>
+              )}
+              {!task.bot && (
+                <>
+                  <Menu.Item
+                    className={itemClass}
+                    disabled={!canEdit || task.status === 'running'}
+                    onSelect={() =>
+                      void run(async () => {
+                        const generated = await client.request(
+                          '/api/tasks/title',
+                          {
+                            taskId: task.id,
+                          },
+                          generatedTitleSchema,
+                        )
+                        await patch({
+                          title: generated.title,
+                        })
+                      })
+                    }
+                  >
+                    <Sparkles />
+                    Regenerate title
+                  </Menu.Item>
+                  <Menu.Item
+                    className={itemClass}
+                    disabled={!canEdit || !source.threadBehaviorSupported}
+                    onSelect={() => {
+                      setArchiveDays(String(task.archiveAfterSettledDays ?? 7))
+                      setError('')
+                      setDialog('automation-rules')
+                    }}
+                  >
+                    <Archive />
+                    Auto-settle & archive…
+                  </Menu.Item>
+                </>
+              )}
+            </Menu.SubContent>
+          </Menu.Sub>
+          {!task.bot && (
+            <>
+              <Menu.Separator className={separatorClass} />
+              <Menu.Item className={itemClass} disabled={!canArchive} onSelect={archive}>
+                <Archive />
+                {task.archivedAt ? 'Restore thread' : 'Archive thread'}
+              </Menu.Item>
+              <Menu.Item
+                className={`${itemClass} text-destructive`}
+                disabled={
+                  !canEdit ||
+                  task.status === 'running' ||
+                  task.machineHandoff?.state === 'preparing'
+                }
+                onSelect={() => {
+                  setError('')
+                  if (readAppPreferences().confirmDelete)
+                    void run(() =>
+                      client.request('/api/runtime/preferences/read', {}, runtimePreferencesSchema),
+                    ).then((preferences) => {
+                      if (!preferences) return
+                      setRemoveWorktrees(preferences.removeWorktreesOnThreadDelete)
+                      setDialog('delete')
+                    })
+                  else
+                    void run(async () => {
+                      await client.request(
+                        '/api/tasks/lifecycle',
+                        { id: task.id, action: 'delete' },
+                        responses.ok,
+                      )
+                      if (selected) onDeselect()
+                      await client.refresh()
+                    })
+                }}
+              >
+                <Trash2 />
+                Delete thread…
+              </Menu.Item>
+            </>
+          )}
+        </Menu.Content>
       </Menu.Root>
       {pending && !dialog && (
-        <p role="status" className="px-2.5 pb-2 text-[0.6875rem] text-muted-foreground">
+        <p role="status" className="px-2.5 pb-2 text-micro text-muted-foreground">
           Updating thread…
         </p>
       )}
@@ -976,7 +950,7 @@ export function TaskContextMenu({
                     )
                   }
                 >
-                  Never
+                  {uiText('Never')}
                 </Button>
                 {(
                   [
@@ -1034,7 +1008,7 @@ export function TaskContextMenu({
                     disabled={pending}
                     onClick={() => void run(() => patch({ archiveAfterSettledDays: days }))}
                   >
-                    {days ? `${days}d` : 'Never'}
+                    {days ? `${days}d` : uiText('Never')}
                   </Button>
                 ))}
                 <Button
@@ -1164,7 +1138,7 @@ export function TaskContextMenu({
                     {source.repositories.find(({ id }) => id === link.repositoryId)?.name ??
                       link.repositoryId}
                     {' · '}
-                    {link.access === 'edit' ? 'Edit' : 'Read-only'}
+                    {link.access === 'edit' ? uiText('Edit') : 'Read-only'}
                   </span>
                 ))}
               </div>
@@ -1240,7 +1214,7 @@ export function TaskContextMenu({
                 {uiText('Cancel')}
               </Button>
               <Button type="submit" disabled={!canEdit || !title.trim()}>
-                {pending ? 'Saving…' : 'Save title'}
+                {pending ? uiText('Saving…') : 'Save title'}
               </Button>
             </div>
           </form>
@@ -1281,7 +1255,7 @@ export function TaskContextMenu({
           )}
           <div className="flex justify-end gap-2">
             <Button
-              data-dialog-cancel
+              data-autofocus
               variant="outline"
               disabled={pending}
               onClick={() => setDialog(null)}

@@ -1,0 +1,167 @@
+import { useEffect, useState } from 'react'
+import {
+  mutableArray,
+  mutableStruct,
+  precedentRuleSchema,
+  responses,
+  threadTreatySchema,
+  type PrecedentRule,
+  type ThreadTreaty,
+} from '@dovo/protocol'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { Button } from '@dovo/studio-ui'
+import type { TaskSource } from '../list/task-collection'
+import { useTaskActionStore } from '../list/task-row-actions'
+
+/** Agreements between threads and deny-only rules learned on one computer. */
+export function ComputerRules({ source }: { source: TaskSource }) {
+  const uiText = useInterfaceText()
+  const { request } = useTaskActionStore()
+  const [precedents, setPrecedents] = useState<PrecedentRule[]>([])
+  const [treaties, setTreaties] = useState<ThreadTreaty[]>([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const showPrecedents = source.snapshot?.precedentsSupported === true
+  const showTreaties = source.snapshot?.treatiesSupported === true
+  useEffect(() => {
+    let current = true
+    function report(cause: unknown) {
+      if (current) setError(cause instanceof Error ? cause.message : String(cause))
+    }
+    if (showPrecedents)
+      void request(
+        '/api/trust-ledger/precedents',
+        undefined,
+        mutableStruct({ precedents: mutableArray(precedentRuleSchema) }),
+        'GET',
+      )
+        .then((result) => {
+          if (current) setPrecedents(result.precedents)
+        })
+        .catch(report)
+    if (showTreaties)
+      void request(
+        '/api/tasks/treaties',
+        undefined,
+        mutableStruct({ treaties: mutableArray(threadTreatySchema) }),
+        'GET',
+      )
+        .then((result) => {
+          if (current) setTreaties(result.treaties)
+        })
+        .catch(report)
+    return () => {
+      current = false
+    }
+  }, [request, showPrecedents, showTreaties])
+
+  async function update(action: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setBusy(false)
+    }
+  }
+  async function decide(id: string, status: 'signed' | 'declined') {
+    const { treaty } = await request(
+      '/api/tasks/treaties/decide',
+      { id, status },
+      mutableStruct({ treaty: threadTreatySchema }),
+    )
+    setTreaties((prev) => prev.map((t) => (t.id === id ? treaty : t)))
+  }
+  async function revoke(id: string) {
+    await request('/api/trust-ledger/precedents/revoke', { id }, responses.ok)
+    setPrecedents((prev) => prev.filter((p) => p.id !== id))
+  }
+  const title = (label: string, count: number) => (
+    <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+      {label} ({count}) · {source.name}
+    </h2>
+  )
+  return (
+    <>
+      {error && (
+        <p role="alert" className="text-xs text-status-error">
+          {error}
+        </p>
+      )}
+      {showTreaties && treaties.length > 0 && (
+        <div className="flex flex-col gap-1">
+          {title(uiText('Treaties'), treaties.length)}
+          {treaties.map((treaty) => (
+            <div
+              key={treaty.id}
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+            >
+              <div className="min-w-0 flex-1 break-words">
+                {treaty.summary} · <span className="text-muted-foreground">{treaty.status}</span>
+                <div className="font-mono">{treaty.filePath}</div>
+                {[
+                  { id: treaty.threadAId, paths: treaty.threadAOwnedPaths },
+                  { id: treaty.threadBId, paths: treaty.threadBOwnedPaths },
+                ].map(({ id, paths }) => (
+                  <div key={id}>
+                    {source.workspace.tasks.find((t) => t.id === id)?.title ?? id} ·{' '}
+                    {paths.join(', ') || '—'}
+                  </div>
+                ))}
+              </div>
+              {treaty.status === 'proposed' && (
+                <div className="flex shrink-0 gap-1">
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => void update(() => decide(treaty.id, 'signed'))}
+                  >
+                    {uiText('Sign')}
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void update(() => decide(treaty.id, 'declined'))}
+                  >
+                    {uiText('Decline')}
+                  </Button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+      {showPrecedents && precedents.length > 0 && (
+        <div className="flex flex-col gap-1">
+          {title(uiText('Precedents (deny-only)'), precedents.length)}
+          {precedents.map((rule) => (
+            <div
+              key={rule.id}
+              className="flex items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+            >
+              <span className="min-w-0 flex-1 break-words">
+                [{rule.category}] {rule.rationale}
+              </span>
+              <Button
+                type="button"
+                disabled={busy}
+                size="sm"
+                variant="ghost"
+                onClick={() => void update(() => revoke(rule.id))}
+              >
+                {uiText('Revoke')}
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </>
+  )
+}

@@ -158,7 +158,7 @@ export function GithubRepositoryPicker({
                 })
             }}
           >
-            Load more
+            {uiText('Load more')}
           </Button>
         )}
       </div>

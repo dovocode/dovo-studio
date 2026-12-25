@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { acpHarnessName } from '@dovo/protocol'
 import { useHarnessHandoff } from '@dovo/studio-core/harness-handoff'
 import { providers, responses, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
@@ -16,6 +17,8 @@ const selectInlineHarnessHandoffWorkspace = (store: WorkspaceContextValue) => ({
   connection: store.connection,
 })
 export function useInlineHarnessHandoff(task: Task, enabled = true) {
+  const uiText = useInterfaceText()
+
   const {
     request,
     flush,
@@ -91,7 +94,7 @@ export function useInlineHarnessHandoff(task: Task, enabled = true) {
                     : 'Retry harness switch'}
               </Button>
               <Button size="sm" variant="ghost" disabled={handoff.busy} onClick={handoff.cancel}>
-                Cancel
+                {uiText('Cancel')}
               </Button>
             </div>
           </div>

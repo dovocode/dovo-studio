@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { FlatList, Pressable, ScrollView, View } from 'react-native'
 import {
+  attentionDetail,
   inboxStateSyncSchema,
   mergeInboxState,
   needsInboxDecision,
@@ -248,7 +249,7 @@ export function MobileActivityInbox({
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 5,
-                  minHeight: 34,
+                  minHeight: 44,
                   paddingHorizontal: 10,
                   borderRadius: 8,
                   backgroundColor: active
@@ -289,7 +290,7 @@ export function MobileActivityInbox({
             accessibilityLabel={uiText('Mark read')}
             onPress={() => markKeysRead(unreadVisible.map((entry) => entry.key))}
             style={({ pressed }) => ({
-              minHeight: 34,
+              minHeight: 44,
               paddingHorizontal: 8,
               borderRadius: 8,
               justifyContent: 'center',
@@ -347,13 +348,23 @@ export function MobileActivityInbox({
         keyExtractor={(item) => item.key}
         contentContainerStyle={{ paddingBottom: 24 }}
         ListEmptyComponent={
-          <EmptyState
-            icon="checkCircle"
-            title={uiText('All caught up')}
-            description={uiText(
-              'All caught up. Approvals, Bot decisions, and finished threads appear here.',
-            )}
-          />
+          sources.some((source) => !source.offline) ? (
+            <EmptyState
+              icon="checkCircle"
+              title={uiText('All caught up')}
+              description={uiText(
+                'All caught up. Approvals, Bot decisions, and finished threads appear here.',
+              )}
+            />
+          ) : (
+            <EmptyState
+              icon="device"
+              title={uiText('No computer is connected')}
+              description={uiText(
+                'New approvals, questions and results appear when a computer reconnects.',
+              )}
+            />
+          )
         }
         renderItem={({ item }) => {
           const selected = selectedKeys.includes(item.key)
@@ -444,12 +455,12 @@ export function MobileActivityInbox({
                       </Text>
                     )}
                   </View>
-                  {!!item.subtitle && (
+                  {!!attentionDetail(item) && (
                     <Text
                       style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}
                       numberOfLines={1}
                     >
-                      {item.subtitle}
+                      {attentionDetail(item)}
                     </Text>
                   )}
                   <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5 }]}>

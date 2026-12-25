@@ -233,9 +233,12 @@ answer retry is acknowledged for the most recent 256 answers within the running 
 answers and replies to cancelled questions are rejected. Pending forms and retry acknowledgements
 are not restored after a runtime restart.
 
-The desktop composer groups reasoning, service tier and Daybreak in one picker. Fast is indicated
-with a bolt and only enabled when advertised by the current Codex harness/model. Access has a
-separate menu with descriptions of each supported permission mode.
+The desktop composer groups harness, model, reasoning, service tier and Daybreak in one picker. An
+icon rail on the left chooses which harness to browse, and a dot marks the one the thread uses. The
+models take one line each, and the reasoning levels have their own column beside them. In a narrow
+pane that column becomes a strip below the models. Hover a model to read its description. Fast is
+indicated with a bolt and only enabled when advertised by the current Codex harness/model. Access
+has a separate menu with descriptions of each supported permission mode.
 
 New tasks start with an explicit project and host device choice, even when only one device is
 connected. Desktop lists projects under their host; mobile chooses the device, then its project.
@@ -244,10 +247,12 @@ and checkout before submitting the first message.
 
 Choose a built-in provider or a saved custom agent from the composer's **Agent and model** picker
 (**Agent & model** on mobile). Custom agents bring their instructions, connection, skills and MCP
-servers. Changing the model, reasoning or access keeps the custom agent selected and applies to this
-task only. On desktop, **Use [provider] directly** switches back to a fresh built-in configuration;
-on mobile, select the built-in agent in the same picker. Reselecting the current custom agent keeps
-its task-specific settings.
+servers. On mobile, the model and reasoning show as one small line inside the composer. Select the
+composer, or that line, to show the model and access buttons below it. Changing the model, reasoning
+or access keeps the custom agent selected and applies to this task only. On desktop, **Use
+[provider] directly** switches back to a fresh built-in configuration; on mobile, select the
+built-in agent in the same picker. Reselecting the current custom agent keeps its task-specific
+settings.
 
 Tasks opened from a PR also start as unsent drafts, with “I want to work on this PR.” and the PR
 link in the composer. Choose the agent and edit the message before sending; the linked PR still

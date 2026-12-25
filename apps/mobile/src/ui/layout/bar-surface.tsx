@@ -1,5 +1,5 @@
 import { View, type ViewProps } from 'react-native'
-import { useLiquidGlassBar } from './floating-chrome'
+import { useLiquidGlass } from './floating-chrome'
 import { useInsideSheet } from './sheet'
 import { Surface } from './surface'
 
@@ -11,7 +11,7 @@ export function BarSurface({
   interactive = false,
   ...props
 }: ViewProps & { interactive?: boolean }) {
-  const glass = useLiquidGlassBar()
+  const glass = useLiquidGlass()
   const insideSheet = useInsideSheet()
   return glass && !insideSheet ? (
     <Surface glass interactive={interactive} borderRadius={999} {...props} />

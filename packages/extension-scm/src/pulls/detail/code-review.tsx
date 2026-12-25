@@ -1280,7 +1280,7 @@ function LocalPullCodeReviewPanel({
                   ))}
               </ChoicePicker>
             </div>
-            <p className="border-b px-4 py-2 text-[11px] text-muted-foreground">
+            <p className="border-b px-4 py-2 text-micro text-muted-foreground">
               {uiText('Captured evidence · {value0} · {value1}', {
                 value0: current.headSha.slice(0, 7),
                 value1: selectedPatch?.path,
@@ -1312,13 +1312,7 @@ function LocalPullCodeReviewPanel({
       )}
       {findingPatch && (
         <Dialog open onOpenChange={(open) => !open && setFindingPatch(undefined)}>
-          <DialogContent
-            className="max-w-4xl"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault()
-              findingTrigger.current?.focus({ preventScroll: true })
-            }}
-          >
+          <DialogContent className="max-w-4xl" finalFocus={() => findingTrigger.current}>
             <DialogTitle className="break-all">{findingPatch.finding.path}</DialogTitle>
             <DialogDescription>
               {uiText('Captured patch at {value0}', {
@@ -1368,11 +1362,9 @@ function LocalPullCodeReviewPanel({
           <DialogContent
             data-surface="solid"
             className="max-h-[85vh] overflow-y-auto break-words sm:max-w-2xl"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault()
+            finalFocus={() => {
               const trigger = previewTrigger.current
-              if (trigger && !trigger.disabled) trigger.focus()
-              else draftHeading.current?.focus()
+              return trigger && !trigger.disabled ? trigger : draftHeading.current
             }}
           >
             <DialogTitle>{uiText('Publish your review')}</DialogTitle>
@@ -1409,7 +1401,7 @@ function LocalPullCodeReviewPanel({
               </p>
             )}
             <Button
-              data-dialog-cancel
+              data-autofocus
               variant="outline"
               disabled={review.publishing}
               onClick={() => setPreview(undefined)}

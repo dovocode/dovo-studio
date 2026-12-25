@@ -9,6 +9,7 @@ export const Text=({children})=><span>{children}</span>;
 export const SafeModal=View;
 export const useTheme=()=>({styles:{}});
 export const Action=({label,onPress})=><button onClick={onPress}>{label}</button>;
+export const IconButton=Action;
 `
 const built = await bundleBrowser(
   {
@@ -66,7 +67,7 @@ return <div data-webview={id}/>;});`,
     },
     ...[
       '../ui/layout/safe-modal',
-      '../ui/controls/action',
+      '../ui/controls/icon-button',
       '../ui/content/text',
       '../ui/theme',
     ].map((path) => ({ path, importer: mobile, contents: controls })),

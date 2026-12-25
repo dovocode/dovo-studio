@@ -86,6 +86,6 @@ it.each([
 ])('decides whether bar controls bring their own glass: %s', async (_, change, glass) => {
   Object.assign(device, change)
   vi.resetModules()
-  const { useLiquidGlassBar } = await import('./floating-chrome')
-  expect(useLiquidGlassBar()).toBe(glass)
+  const { useLiquidGlass } = await import('./floating-chrome')
+  expect(useLiquidGlass()).toBe(glass)
 })

@@ -176,6 +176,7 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
     textSize,
     motion,
     chatWidth,
+    navigationLabels,
     appFontFamily,
     codeFontFamily,
     colorVision,
@@ -369,6 +370,7 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
     root.dataset.highContrast = String(highContrast)
     root.dataset.colorVision = colorVision
     root.dataset.chatWidth = chatWidth
+    root.dataset.navigationLabels = String(navigationLabels)
     root.dataset.skinEffects = skinEffects
     root.dataset.themeGlow = String(themeGlow)
     root.dataset.themeGradients = String(themeGradients)
@@ -650,6 +652,7 @@ export function useAppearance(onWindowColors?: (colors: WindowColors) => unknown
     textSize,
     motion,
     chatWidth,
+    navigationLabels,
     appFontFamily,
     codeFontFamily,
     colorVision,

@@ -251,20 +251,18 @@ function Node({ id, state }: { id: string; state: ExtensionViewState }) {
               {node.label}
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content className="z-50 rounded-md border bg-popover p-1 shadow-lg">
-              {node.items.map((item, index) => (
-                <DropdownMenu.Item
-                  key={index}
-                  className="cursor-pointer rounded px-2 py-1 text-sm outline-none focus:bg-accent"
-                  disabled={state.actionsDisabled}
-                  onSelect={() => void state.run(item.action)}
-                >
-                  {item.label}
-                </DropdownMenu.Item>
-              ))}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
+          <DropdownMenu.Content className="z-50 rounded-md border bg-popover p-1 shadow-lg">
+            {node.items.map((item, index) => (
+              <DropdownMenu.Item
+                key={index}
+                className="cursor-pointer rounded px-2 py-1 text-sm outline-none focus:bg-accent"
+                disabled={state.actionsDisabled}
+                onSelect={() => void state.run(item.action)}
+              >
+                {item.label}
+              </DropdownMenu.Item>
+            ))}
+          </DropdownMenu.Content>
         </DropdownMenu.Root>
       )
     case 'input':

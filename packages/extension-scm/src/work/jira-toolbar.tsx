@@ -114,7 +114,7 @@ export function JiraToolbar({
               variant="ghost"
               className={cn(
                 'studio-list-quick-filter h-7 shrink-0',
-                compact ? 'px-2 text-[11px]' : 'px-2.5',
+                compact ? 'px-2 text-micro' : 'px-2.5',
               )}
               aria-pressed={
                 state === preset.state &&
@@ -174,258 +174,254 @@ export function JiraToolbar({
                   size="sm"
                   variant="ghost"
                   className="studio-list-filter-trigger h-8 shrink-0 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary data-[active=true]:border-border-focus/40 data-[active=true]:bg-surface-selection data-[active=true]:text-ink-primary"
-                  aria-label="Filters"
+                  aria-label={uiText('Filters')}
                   data-active={activeFilters > 0 || undefined}
                 >
                   <SlidersHorizontal className="size-3.5" />
-                  <span>Filters</span>
+                  <span>{uiText('Filters')}</span>
                   {!!activeFilters && (
                     <span className="studio-list-filter-count">{activeFilters}</span>
                   )}
                 </Button>
               </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content
-                  aria-label="Jira filters"
-                  sideOffset={8}
-                  collisionPadding={12}
-                  align="start"
-                  className="z-50 max-h-[75vh] w-[22rem] max-w-[calc(100vw-24px)] space-y-3.5 overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-4 text-ink-primary shadow-xl"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold tracking-tight text-ink-primary">
-                      Narrow your issues
-                    </h3>
-                    {activeFilters > 0 && (
-                      <span className="rounded-full bg-surface-selection px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-primary">
-                        {activeFilters} active
-                      </span>
-                    )}
+              <Popover.Content
+                aria-label="Jira filters"
+                sideOffset={8}
+                collisionPadding={12}
+                align="start"
+                className="z-50 max-h-[75vh] w-[22rem] max-w-[calc(100vw-24px)] space-y-3.5 overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-4 text-ink-primary shadow-xl"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold tracking-tight text-ink-primary">
+                    Narrow your issues
+                  </h3>
+                  {activeFilters > 0 && (
+                    <span className="rounded-full bg-surface-selection px-2 py-0.5 text-micro font-medium tabular-nums text-ink-primary">
+                      {activeFilters} active
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1" role="group" aria-label="Status category">
+                  {(
+                    [
+                      ['all', 'All statuses', ''],
+                      ['todo', 'To do', 'bg-ink-secondary'],
+                      ['in-progress', 'In progress', 'bg-status-info'],
+                      ['done', 'Done', 'bg-status-done'],
+                    ] as const
+                  ).map(([value, label, dotClass]) => (
+                    <Button
+                      type="button"
+                      key={value}
+                      size="sm"
+                      variant="ghost"
+                      className="studio-list-quick-filter h-7 px-2.5"
+                      aria-pressed={(filters.statusCategory ?? 'all') === value && state === 'all'}
+                      onClick={() => {
+                        onState('all')
+                        onFilters({
+                          ...filters,
+                          statusCategory: value === 'all' ? undefined : value,
+                        })
+                      }}
+                    >
+                      {dotClass && (
+                        <span
+                          aria-hidden="true"
+                          className={cn('size-1.5 shrink-0 rounded-full', dotClass)}
+                        />
+                      )}
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+                <div className="border-t border-border-hairline pt-3">
+                  <ChoicePicker
+                    aria-label="Jira source"
+                    className="h-8 bg-surface-l2 text-xs"
+                    value={source}
+                    onValueChange={onSource}
+                  >
+                    <option value="">All sources</option>
+                    {sources.map((entry) => (
+                      <option key={entry.key} value={entry.key}>
+                        {entry.name} · {entry.runtimeName}
+                      </option>
+                    ))}
+                  </ChoicePicker>
+                </div>
+                <JiraBrowseControls
+                  source={browseSource}
+                  filters={filters}
+                  onFilters={onFilters}
+                  enabled={open}
+                />
+                <div className="space-y-2 border-t border-border-hairline pt-3">
+                  <div className="relative">
+                    <Search
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary"
+                    />
+                    <Input
+                      maxLength={100}
+                      className="h-8 bg-surface-l2 pl-8 text-xs"
+                      aria-label="Find filter values"
+                      placeholder="Find or enter a filter value…"
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                    />
                   </div>
-                  <div className="flex flex-wrap gap-1" role="group" aria-label="Status category">
-                    {(
-                      [
-                        ['all', 'All statuses', ''],
-                        ['todo', 'To do', 'bg-ink-secondary'],
-                        ['in-progress', 'In progress', 'bg-status-info'],
-                        ['done', 'Done', 'bg-status-done'],
-                      ] as const
-                    ).map(([value, label, dotClass]) => (
+                  <p className="text-micro leading-relaxed text-ink-tertiary">
+                    Suggestions come from loaded issues. Applied filters search Jira. My issues uses
+                    the signed-in account on each source’s computer. Team uses the standard Team
+                    field; enter the team ID from its Jira team URL.
+                  </p>
+                </div>
+                <section aria-label="Workflow status" className="space-y-1.5">
+                  <h4 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+                    Workflow status
+                  </h4>
+                  <div className="flex flex-wrap gap-1">
+                    {[
+                      ...new Set([
+                        ...issues.map((issue) => issue.state),
+                        ...(!['open', 'all', 'closed'].includes(state) ? [state] : []),
+                      ]),
+                    ]
+                      .sort()
+                      .filter((value) => value.toLowerCase().includes(search.toLowerCase()))
+                      .slice(0, 12)
+                      .map((value) => (
+                        <Button
+                          type="button"
+                          key={value}
+                          size="sm"
+                          variant="ghost"
+                          className="studio-list-quick-filter h-7 px-2.5"
+                          aria-pressed={state === value}
+                          onClick={() => {
+                            onState(value)
+                            onFilters({ ...filters, statusCategory: undefined })
+                          }}
+                        >
+                          {value}
+                        </Button>
+                      ))}
+                    {search.trim() && !issues.some((issue) => issue.state === search.trim()) && (
                       <Button
                         type="button"
-                        key={value}
                         size="sm"
-                        variant="ghost"
-                        className="studio-list-quick-filter h-7 px-2.5"
-                        aria-pressed={
-                          (filters.statusCategory ?? 'all') === value && state === 'all'
-                        }
+                        variant="outline"
+                        className="h-7 text-xs"
                         onClick={() => {
-                          onState('all')
-                          onFilters({
-                            ...filters,
-                            statusCategory: value === 'all' ? undefined : value,
-                          })
+                          onState(search.trim())
+                          onFilters({ ...filters, statusCategory: undefined })
                         }}
                       >
-                        {dotClass && (
-                          <span
-                            aria-hidden="true"
-                            className={cn('size-1.5 shrink-0 rounded-full', dotClass)}
-                          />
-                        )}
-                        {label}
+                        Use “{search.trim()}”
                       </Button>
-                    ))}
+                    )}
                   </div>
-                  <div className="border-t border-border-hairline pt-3">
-                    <ChoicePicker
-                      aria-label="Jira source"
-                      className="h-8 bg-surface-l2 text-xs"
-                      value={source}
-                      onValueChange={onSource}
-                    >
-                      <option value="">All sources</option>
-                      {sources.map((entry) => (
-                        <option key={entry.key} value={entry.key}>
-                          {entry.name} · {entry.runtimeName}
-                        </option>
-                      ))}
-                    </ChoicePicker>
-                  </div>
-                  <JiraBrowseControls
-                    source={browseSource}
-                    filters={filters}
-                    onFilters={onFilters}
-                    enabled={open}
-                  />
-                  <div className="space-y-2 border-t border-border-hairline pt-3">
-                    <div className="relative">
-                      <Search
-                        aria-hidden="true"
-                        className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-ink-tertiary"
-                      />
-                      <Input
-                        maxLength={100}
-                        className="h-8 bg-surface-l2 pl-8 text-xs"
-                        aria-label="Find filter values"
-                        placeholder="Find or enter a filter value…"
-                        value={search}
-                        onChange={(event) => setSearch(event.target.value)}
-                      />
-                    </div>
-                    <p className="text-[11px] leading-relaxed text-ink-tertiary">
-                      Suggestions come from loaded issues. Applied filters search Jira. My issues
-                      uses the signed-in account on each source’s computer. Team uses the standard
-                      Team field; enter the team ID from its Jira team URL.
-                    </p>
-                  </div>
-                  <section aria-label="Workflow status" className="space-y-1.5">
-                    <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
-                      Workflow status
-                    </h4>
-                    <div className="flex flex-wrap gap-1">
-                      {[
-                        ...new Set([
-                          ...issues.map((issue) => issue.state),
-                          ...(!['open', 'all', 'closed'].includes(state) ? [state] : []),
-                        ]),
-                      ]
-                        .sort()
-                        .filter((value) => value.toLowerCase().includes(search.toLowerCase()))
-                        .slice(0, 12)
-                        .map((value) => (
+                </section>
+                {choices.map((group) => {
+                  const options = [
+                    ...new Set([
+                      ...group.values,
+                      ...(filters[group.key] ? [filters[group.key]!] : []),
+                    ]),
+                  ]
+                    .filter(Boolean)
+                    .sort()
+                    .filter((value) => value.toLowerCase().includes(search.toLowerCase()))
+                    .slice(0, 12)
+                  const showCustom = !!search.trim() && !group.values.includes(search.trim())
+                  return (
+                    <section key={group.key} aria-label={group.name} className="space-y-1.5">
+                      <h4 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+                        {group.name}
+                      </h4>
+                      <div className="flex flex-wrap gap-1">
+                        {options.map((value) => (
                           <Button
-                            type="button"
                             key={value}
+                            type="button"
                             size="sm"
+                            className={cn(
+                              'studio-list-quick-filter h-7 px-2.5',
+                              'max-w-full whitespace-normal break-words text-left',
+                            )}
                             variant="ghost"
-                            className="studio-list-quick-filter h-7 px-2.5"
-                            aria-pressed={state === value}
-                            onClick={() => {
-                              onState(value)
-                              onFilters({ ...filters, statusCategory: undefined })
-                            }}
+                            aria-pressed={filters[group.key] === value}
+                            onClick={() =>
+                              onFilters({
+                                ...filters,
+                                [group.key]: filters[group.key] === value ? undefined : value,
+                              })
+                            }
                           >
                             {value}
                           </Button>
                         ))}
-                      {search.trim() && !issues.some((issue) => issue.state === search.trim()) && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs"
-                          onClick={() => {
-                            onState(search.trim())
-                            onFilters({ ...filters, statusCategory: undefined })
-                          }}
-                        >
-                          Use “{search.trim()}”
-                        </Button>
-                      )}
-                    </div>
-                  </section>
-                  {choices.map((group) => {
-                    const options = [
-                      ...new Set([
-                        ...group.values,
-                        ...(filters[group.key] ? [filters[group.key]!] : []),
-                      ]),
-                    ]
-                      .filter(Boolean)
-                      .sort()
-                      .filter((value) => value.toLowerCase().includes(search.toLowerCase()))
-                      .slice(0, 12)
-                    const showCustom = !!search.trim() && !group.values.includes(search.trim())
-                    return (
-                      <section key={group.key} aria-label={group.name} className="space-y-1.5">
-                        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
-                          {group.name}
-                        </h4>
-                        <div className="flex flex-wrap gap-1">
-                          {options.map((value) => (
-                            <Button
-                              key={value}
-                              type="button"
-                              size="sm"
-                              className={cn(
-                                'studio-list-quick-filter h-7 px-2.5',
-                                'max-w-full whitespace-normal break-words text-left',
-                              )}
-                              variant="ghost"
-                              aria-pressed={filters[group.key] === value}
-                              onClick={() =>
-                                onFilters({
-                                  ...filters,
-                                  [group.key]: filters[group.key] === value ? undefined : value,
-                                })
-                              }
-                            >
-                              {value}
-                            </Button>
-                          ))}
-                          {showCustom && (
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              className="h-7 text-xs"
-                              onClick={() => onFilters({ ...filters, [group.key]: search.trim() })}
-                            >
-                              Use “{search.trim()}”
-                            </Button>
-                          )}
-                          {!options.length && !showCustom && (
-                            <span className="text-[11px] text-ink-tertiary">
-                              Type above to enter a {group.name.toLowerCase()}.
-                            </span>
-                          )}
-                        </div>
-                      </section>
-                    )
-                  })}
-                  <div className="space-y-3 border-t border-border-hairline pt-3">
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
-                        Project links
-                      </p>
-                      <ChoicePicker
-                        aria-label="Project links"
-                        className="h-8 bg-surface-l2 text-xs"
-                        value={linked}
-                        onValueChange={onLinked}
-                      >
-                        <option value="all">All project links</option>
-                        <option value="unlinked">Not linked to a project</option>
-                        <option value="linked">Linked to a project</option>
-                      </ChoicePicker>
-                      <p className="text-[11px] text-ink-tertiary">
-                        Project links filter loaded results in Dovo.
-                      </p>
-                    </div>
-                    <div className="space-y-1.5">
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
-                        Sort order
-                      </p>
-                      <ChoicePicker
-                        aria-label="Sort results"
-                        className="h-8 bg-surface-l2 text-xs"
-                        value={sort}
-                        onValueChange={onSort}
-                      >
-                        <option value="updated">
-                          Default · {view === 'board' ? 'Jira rank' : 'recently updated'}
-                        </option>
-                        <option value="rank">Jira rank · per source</option>
-                        <option value="recent">Recently updated · per source</option>
-                        <option value="project">Source</option>
-                        <option value="title">Title · within each source</option>
-                      </ChoicePicker>
-                    </div>
+                        {showCustom && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            onClick={() => onFilters({ ...filters, [group.key]: search.trim() })}
+                          >
+                            Use “{search.trim()}”
+                          </Button>
+                        )}
+                        {!options.length && !showCustom && (
+                          <span className="text-micro text-ink-tertiary">
+                            Type above to enter a {group.name.toLowerCase()}.
+                          </span>
+                        )}
+                      </div>
+                    </section>
+                  )
+                })}
+                <div className="space-y-3 border-t border-border-hairline pt-3">
+                  <div className="space-y-1.5">
+                    <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+                      Project links
+                    </p>
+                    <ChoicePicker
+                      aria-label="Project links"
+                      className="h-8 bg-surface-l2 text-xs"
+                      value={linked}
+                      onValueChange={onLinked}
+                    >
+                      <option value="all">All project links</option>
+                      <option value="unlinked">Not linked to a project</option>
+                      <option value="linked">Linked to a project</option>
+                    </ChoicePicker>
+                    <p className="text-micro text-ink-tertiary">
+                      Project links filter loaded results in Dovo.
+                    </p>
                   </div>
-                </Popover.Content>
-              </Popover.Portal>
+                  <div className="space-y-1.5">
+                    <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+                      Sort order
+                    </p>
+                    <ChoicePicker
+                      aria-label="Sort results"
+                      className="h-8 bg-surface-l2 text-xs"
+                      value={sort}
+                      onValueChange={onSort}
+                    >
+                      <option value="updated">
+                        Default · {view === 'board' ? 'Jira rank' : 'recently updated'}
+                      </option>
+                      <option value="rank">Jira rank · per source</option>
+                      <option value="recent">Recently updated · per source</option>
+                      <option value="project">Source</option>
+                      <option value="title">Title · within each source</option>
+                    </ChoicePicker>
+                  </div>
+                </div>
+              </Popover.Content>
             </Popover.Root>
           </div>
         </div>
@@ -492,7 +488,7 @@ export function JiraToolbar({
             className="h-7 px-2 text-xs text-ink-secondary hover:text-ink-primary"
             onClick={onClear}
           >
-            Clear filters
+            {uiText('Clear filters')}
           </Button>
         </div>
       )}

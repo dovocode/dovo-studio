@@ -10,6 +10,10 @@ export async function recordDictation(
   onLevel?: (level: number) => void,
 ) {
   signal.throwIfAborted()
+  if (!globalThis.navigator?.mediaDevices)
+    throw new Error(
+      'Browsers block the microphone on a plain HTTP address. Use the desktop or mobile app to dictate.',
+    )
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
     video: false,

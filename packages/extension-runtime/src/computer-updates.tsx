@@ -155,7 +155,7 @@ export function ComputerUpdates() {
               disabled={state.checking}
               onClick={() => void manager.check()}
             >
-              {state.checking ? 'Checking…' : 'Check updates'}
+              {state.checking ? uiText('Checking…') : 'Check updates'}
             </Button>
           </div>
           {state.error && (

@@ -251,7 +251,7 @@ export function BrowserDownloadsPanel({
               </DialogDescription>
             </div>
             {items.length > 0 && (
-              <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
+              <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2.5 py-0.5 text-micro font-medium tabular-nums text-ink-secondary">
                 {items.length} {items.length === 1 ? 'file' : 'files'}
               </span>
             )}
@@ -278,7 +278,7 @@ export function BrowserDownloadsPanel({
                     Require a local scan before opening downloads in Dovo
                   </span>
                 </label>
-                <p className="pl-6 text-[11px] leading-relaxed text-ink-tertiary">
+                <p className="pl-6 text-micro leading-relaxed text-ink-tertiary">
                   {managed ? 'Required by browser policy. ' : ''}Uses installed ClamAV or Microsoft
                   Defender across all profiles on this desktop. Scans can miss threats; when
                   enabled, opening is blocked if the scanner is unavailable.
@@ -301,7 +301,7 @@ export function BrowserDownloadsPanel({
                   <Download size={16} aria-hidden="true" />
                 </span>
                 <p className="text-xs font-medium text-ink-secondary">No downloads yet</p>
-                <p className="max-w-xs text-[11px] text-ink-tertiary">
+                <p className="max-w-xs text-micro text-ink-tertiary">
                   Files you download in this browser profile will appear here.
                 </p>
               </div>
@@ -343,21 +343,21 @@ export function BrowserDownloadsPanel({
                         <div className="min-w-0 flex-1 space-y-0.5">
                           <div className="flex min-w-0 items-center gap-2">
                             <p
-                              className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-primary"
+                              className="min-w-0 flex-1 truncate text-control font-medium text-ink-primary"
                               title={item.filename || displayName}
                             >
                               {displayName}
                             </p>
                             <span
-                              className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium leading-none ${status.className}`}
+                              className={`shrink-0 rounded-full border px-2 py-0.5 text-micro font-medium leading-none ${status.className}`}
                             >
                               {status.label}
                             </span>
                           </div>
-                          <p className="truncate text-[11px] text-ink-tertiary" title={item.url}>
+                          <p className="truncate text-micro text-ink-tertiary" title={item.url}>
                             {source}
                           </p>
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5 text-[11px] tabular-nums text-ink-secondary">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5 text-micro tabular-nums text-ink-secondary">
                             <span>{formatDownloadSize(item)}</span>
                             {item.state === 'complete' && !item.exists && (
                               <>
@@ -437,7 +437,7 @@ export function BrowserDownloadsPanel({
                       )}
 
                       {item.state === 'complete' && item.exists && item.danger === 'file' && (
-                        <p className="flex items-start gap-1.5 rounded-[var(--radius-inner)] border border-status-warning-border bg-status-warning-soft px-2.5 py-1.5 text-[11px] text-status-warning">
+                        <p className="flex items-start gap-1.5 rounded-[var(--radius-inner)] border border-status-warning-border bg-status-warning-soft px-2.5 py-1.5 text-micro text-status-warning">
                           <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
                           <span>
                             This file may run code. Review it in its folder before opening.
@@ -461,7 +461,7 @@ export function BrowserDownloadsPanel({
                                   ? 'secondary'
                                   : 'outline'
                               }
-                              className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[11px]"
+                              className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-micro"
                               disabled={
                                 busy !== null || (operation === 'resume' && !item.canResume)
                               }
@@ -485,7 +485,7 @@ export function BrowserDownloadsPanel({
                               type="button"
                               size="sm"
                               variant="ghost"
-                              className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[11px] text-ink-secondary hover:text-ink-primary"
+                              className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-micro text-ink-secondary hover:text-ink-primary"
                               disabled={busy !== null || item.malwareScan?.status === 'scanning'}
                               onClick={() => void act('scan', item.id)}
                             >
@@ -503,7 +503,7 @@ export function BrowserDownloadsPanel({
           </div>
 
           <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border-hairline bg-surface-l1/60 px-5 py-3">
-            <span className="truncate text-[11px] text-ink-tertiary">
+            <span className="truncate text-micro text-ink-tertiary">
               {activeCount > 0
                 ? `${activeCount} active ${activeCount === 1 ? 'download' : 'downloads'}`
                 : 'Saved to your Downloads folder'}

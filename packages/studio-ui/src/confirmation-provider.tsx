@@ -103,14 +103,8 @@ function ConfirmationDialog({
       <DialogContent
         data-surface={options.destructive ? 'solid' : undefined}
         className="max-w-md"
-        onOpenAutoFocus={(event) => {
-          event.preventDefault()
-          cancel.current?.focus()
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault()
-          if (returnFocus?.isConnected) returnFocus.focus()
-        }}
+        initialFocus={() => cancel.current}
+        finalFocus={() => returnFocus}
       >
         <DialogHeader>
           <DialogTitle>{options.title}</DialogTitle>

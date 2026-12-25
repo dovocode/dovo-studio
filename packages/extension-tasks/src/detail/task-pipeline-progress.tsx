@@ -40,14 +40,14 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
       className="studio-pipeline-progress overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/80 text-xs shadow-none"
     >
       <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l3/35 px-3 py-2">
-        <p className="flex items-center gap-1.5 text-[11px] font-medium text-ink-secondary">
+        <p className="flex items-center gap-1.5 text-micro font-medium text-ink-secondary">
           <Activity
             aria-hidden="true"
             className={`size-3.5 shrink-0 ${activeCount > 0 ? 'text-primary' : 'text-ink-tertiary'}`}
           />
           Watching pipelines
         </p>
-        <span className="inline-flex items-center gap-1 rounded-full bg-surface-l3 px-2 py-0.5 text-[10px] font-medium tabular-nums text-ink-secondary">
+        <span className="inline-flex items-center gap-1 rounded-full bg-surface-l3 px-2 py-0.5 text-micro font-medium tabular-nums text-ink-secondary">
           {activeCount > 0 ? `${activeCount} running` : pipelines.length}
         </span>
       </div>
@@ -111,18 +111,18 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
                   />
                 </a>
                 <span
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium tabular-nums ${pillTone}`}
+                  className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-micro font-medium tabular-nums ${pillTone}`}
                 >
                   {measured ? `${progress.completed}/${progress.total} jobs · ` : ''}
                   {signal.label}
                 </span>
               </div>
               {(item.revision || item.attempt) && (
-                <div className="flex flex-wrap items-center gap-2 pl-4 text-[11px] text-ink-tertiary">
+                <div className="flex flex-wrap items-center gap-2 pl-4 text-micro text-ink-tertiary">
                   {item.revision && (
                     <span
                       title={item.revision}
-                      className="inline-flex items-center gap-1 rounded-md bg-surface-l3/75 px-1.5 py-0.5 font-mono text-[10.5px] text-ink-secondary"
+                      className="inline-flex items-center gap-1 rounded-md bg-surface-l3/75 px-1.5 py-0.5 font-mono text-micro text-ink-secondary"
                     >
                       <GitCommitHorizontal
                         aria-hidden="true"
@@ -143,7 +143,7 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
                 value={measured ? progress.completed : undefined}
               />
               {(!connected || error || item.error || item.pausedReason) && (
-                <p className="pl-4 text-[11px] text-ink-tertiary">
+                <p className="pl-4 text-micro text-ink-tertiary">
                   {!connected
                     ? 'Offline · Last known progress'
                     : error || item.pausedReason || item.error}

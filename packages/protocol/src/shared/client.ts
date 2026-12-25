@@ -12,7 +12,7 @@ import {
   PEER_CONNECTION_ERROR,
 } from '../runtime/connection/peer.js'
 import { Data, Effect, Result, Exit, Schedule, Schema } from 'effect'
-import { decodeResult, ValidationError } from './schema.js'
+import { decodeResult, ResponseValidationError, type ValidationError } from './schema.js'
 import type { RuntimeConnection } from '../runtime/connection/runtime.js'
 import { runtimeRequestTimeout } from './request-timeout.js'
 import { runtimeUrl } from './runtime-url.js'
@@ -255,7 +255,9 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
     const decodeResponse = (value: unknown) =>
       Effect.suspend(() => {
         const result = decodeResult(schema, value)
-        return result.success ? Effect.succeed(result.data) : Effect.fail(result.error)
+        if (result.success) return Effect.succeed(result.data)
+        const { cause, issues } = result.error
+        return Effect.fail(new ResponseValidationError({ cause, issues }))
       })
     const parseJson = (text: string) =>
       Effect.try({

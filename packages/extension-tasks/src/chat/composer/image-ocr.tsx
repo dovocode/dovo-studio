@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { ScanText } from 'lucide-react'
 import { attachmentReadSchema, attachmentOcrResultSchema, type Attachment } from '@dovo/protocol'
@@ -29,6 +30,8 @@ export function ImageOcr({
   attachText?: (text: string, name: string) => Promise<void>
   compact?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, address, token, runtimeId } =
     useSelectedWorkspace(selectImageOcrWorkspace)
   const [open, setOpen] = useState(false)
@@ -89,7 +92,7 @@ export function ImageOcr({
         variant="ghost"
         className={
           compact
-            ? 'size-5 shrink-0 rounded-md p-0 text-foreground/85 hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:size-7'
+            ? 'size-6 shrink-0 rounded-md p-0 text-foreground/85 hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:size-7'
             : 'size-7 shrink-0 rounded-md text-muted-foreground [@media(pointer:coarse)]:size-11'
         }
         aria-label={`Extract text from ${file.name}`}
@@ -139,7 +142,7 @@ export function ImageOcr({
                 disabled={busy || !connected}
                 onClick={() => void extract()}
               >
-                Try again
+                {uiText('Try again')}
               </Button>
             )}
             {attachText && (
@@ -162,7 +165,7 @@ export function ImageOcr({
               </Button>
             )}
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              Close
+              {uiText('Close')}
             </Button>
           </div>
         </DialogContent>

@@ -34,7 +34,7 @@ const ui = `export {EmptyState} from '${root}packages/studio-ui/src/components/e
 export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '${root}packages/studio-ui/src/components/ui/select.tsx';
 export {Checkbox} from '${root}packages/studio-ui/src/components/ui/checkbox.tsx';
 export * from '${root}packages/studio-ui/src/sidebar-header.tsx';
-export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export * as ContextMenu from '@radix-ui/react-context-menu';
+export * as DropdownMenu from '${root}packages/studio-ui/src/components/ui/dropdown-menu';export * as ContextMenu from '${root}packages/studio-ui/src/components/ui/context-menu';
 export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;
 export const Input=props=><input {...props}/>;export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={e=>onValueChange(e.target.value)}>{children}</select>;
 export const Badge=({children})=><span>{children}</span>;export const PageHeader=({title,children})=><header><h1>{title}</h1>{children}</header>;

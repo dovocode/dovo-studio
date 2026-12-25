@@ -107,11 +107,11 @@ export function ModelRaceBar({
             className="h-7 px-2 text-xs"
             onClick={() => setPickedWinnerId(null)}
           >
-            Dismiss
+            {uiText('Dismiss')}
           </Button>
         </div>
         {error && (
-          <p role="alert" className="w-full text-[11px] text-destructive">
+          <p role="alert" className="w-full text-micro text-destructive">
             {error}
           </p>
         )}
@@ -156,12 +156,12 @@ export function ModelRaceBar({
               onClick={() => onSelectTask(row.id)}
               aria-current={active ? 'page' : undefined}
               className={cn(
-                'inline-flex max-w-80 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] transition-colors',
+                'inline-flex max-w-80 items-center gap-1.5 rounded-md border px-2 py-1 text-micro transition-colors',
                 active
                   ? 'border-primary/50 bg-primary/10 font-medium text-foreground'
                   : 'border-border/70 bg-background/70 text-muted-foreground hover:bg-muted hover:text-foreground',
               )}
-              title={`${row.label} (${row.provider}${row.model ? `/${row.model}` : ''}) · ${row.status} · ${row.filesChanged} files${raceLineChanges(row)}`}
+              title={`${row.label} (${row.provider}${row.model ? `/${row.model}` : ''}) · ${row.status} · ${row.filesChanged} ${row.filesChanged === 1 ? 'file' : 'files'}${raceLineChanges(row)}`}
             >
               {row.status === 'running' ? (
                 <LoaderCircle
@@ -192,7 +192,7 @@ export function ModelRaceBar({
       <div className="flex max-w-full flex-wrap items-center gap-2">
         {cleanupSupported && (
           <label
-            className="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground"
+            className="inline-flex items-center gap-1.5 text-micro text-muted-foreground"
             title={uiText('Remove losing competitor worktree folders on disk (branches stay kept)')}
           >
             <Toggle
@@ -216,7 +216,7 @@ export function ModelRaceBar({
       </div>
       <CheckpointComparison raceId={task.raceId} />
       {error && (
-        <p role="alert" className="w-full text-[11px] text-destructive">
+        <p role="alert" className="w-full text-micro text-destructive">
           {error}
         </p>
       )}

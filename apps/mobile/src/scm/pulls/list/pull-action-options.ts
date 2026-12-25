@@ -1,4 +1,4 @@
-import type { PullAction, PullDetail } from '@dovo/protocol'
+import { pullMainAction, type PullAction, type PullDetail, type PullSignal } from '@dovo/protocol'
 
 const labels = {
   comment: 'Comment',
@@ -15,7 +15,7 @@ const labels = {
 
 export type PullActionOption = { action: keyof typeof labels; label: string }
 
-export function pullActionOptions(detail: PullDetail) {
+export function pullActionOptions(detail: PullDetail, headline: PullSignal) {
   const actions = (detail.capabilities?.actions ?? [])
     .filter((value): value is PullActionOption['action'] => value in labels)
     .filter(
@@ -50,8 +50,10 @@ export function pullActionOptions(detail: PullDetail) {
               : 'Enable auto-merge'
             : labels[action],
     }))
-  const primary =
-    actions.find(({ action }) => action === 'review') ??
-    actions.find(({ action }) => action === 'comment')
+  const main = pullMainAction(detail.pull, {
+    headline,
+    available: actions.map(({ action }) => action),
+  })
+  const primary = actions.find(({ action }) => action === (main ?? 'comment'))
   return { primary, secondary: actions.filter((option) => option !== primary) }
 }

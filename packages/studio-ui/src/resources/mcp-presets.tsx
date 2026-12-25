@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import {
   mcpPresetCategories,
@@ -16,6 +17,7 @@ import {
   DialogTitle,
   Input,
 } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '../clipboard'
 
 const authLabels: Record<McpPreset['authMode'], string> = {
   oauth: 'Built-in OAuth',
@@ -35,6 +37,8 @@ export function McpPresetPicker({
   onSelect: (server: McpServer, notes: string[]) => void
   onClose: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [category, setCategory] = useState<'all' | McpPresetCategory>('all')
   const [query, setQuery] = useState('')
   const [expandedCliId, setExpandedCliId] = useState<string | null>(null)
@@ -58,7 +62,7 @@ export function McpPresetPicker({
     >
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>MCP presets</DialogTitle>
+          <DialogTitle>{uiText('MCP presets')}</DialogTitle>
           <DialogDescription>
             Connect Gmail, Outlook, calendars, and productivity tools to {scope}. Selecting a preset
             opens the editor with setup instructions so you can sign in and test before saving.
@@ -78,7 +82,7 @@ export function McpPresetPicker({
               className="rounded-full"
               onClick={() => setCategory('all')}
             >
-              All
+              {uiText('All')}
             </Button>
             {mcpPresetCategories.map((item) => (
               <Button
@@ -114,7 +118,7 @@ export function McpPresetPicker({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-medium text-foreground">{preset.name}</span>
-                      <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.6875rem] font-medium text-secondary-foreground">
+                      <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-micro font-medium text-secondary-foreground">
                         {authLabels[preset.authMode]}
                       </span>
                     </div>
@@ -136,7 +140,7 @@ export function McpPresetPicker({
                         >
                           <div className="min-w-0">
                             <div className="font-medium text-foreground">{step.label}</div>
-                            <code className="block truncate text-[0.6875rem] text-muted-foreground">
+                            <code className="block truncate text-micro text-muted-foreground">
                               {step.command}
                             </code>
                           </div>
@@ -144,12 +148,12 @@ export function McpPresetPicker({
                             size="sm"
                             variant="outline"
                             onClick={() => {
-                              void navigator.clipboard?.writeText(step.command).then(() => {
+                              void copyTextToClipboard(step.command).then(() => {
                                 setCopiedCommand(step.command)
                               })
                             }}
                           >
-                            {copiedCommand === step.command ? 'Copied' : 'Copy'}
+                            {copiedCommand === step.command ? uiText('Copied') : uiText('Copy')}
                           </Button>
                         </div>
                       ))}
@@ -159,7 +163,9 @@ export function McpPresetPicker({
               )
             })}
             {!visible.length && (
-              <p className="py-6 text-center text-xs text-muted-foreground">No matching presets.</p>
+              <p className="py-6 text-center text-xs text-muted-foreground">
+                {uiText('No matching presets.')}
+              </p>
             )}
           </div>
         </div>

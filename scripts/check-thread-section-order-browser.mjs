@@ -146,6 +146,10 @@ try {
   )
   await waitingSummary.click()
   assert.deepEqual(await names(), ['Working', 'Waiting'], 'Closing a section preserves its order')
+  const workingSummary = page.locator('summary').filter({ hasText: 'Working' })
+  await chevron(workingSummary, true)
+  await workingSummary.click()
+  await page.waitForFunction(() => window.collapsedSections().includes('working'))
   const savedCollapse = await page.evaluate(() => window.collapsedSections())
   await page.evaluate(() => {
     window.temporary = {
@@ -186,7 +190,6 @@ try {
   )
   assert.deepEqual(await page.evaluate(() => window.collapsedSections()), savedCollapse)
   // Keyboard activation is a user toggle and must persist, just like a pointer click.
-  const workingSummary = page.locator('summary').filter({ hasText: 'Working' })
   await chevron(workingSummary, false)
   await workingSummary.focus()
   await page.keyboard.press('Enter')
@@ -447,7 +450,18 @@ try {
         archived: state === 'settled',
       })),
     ]
-    window.source.snapshot = { questions: [{ taskId: 'attention' }, { taskId: 'pin-attention' }] }
+    window.source.snapshot = {
+      questions: [
+        {
+          taskId: 'attention',
+          prompt: { title: 'Build', questions: [{ question: 'Which build?' }] },
+        },
+        {
+          taskId: 'pin-attention',
+          prompt: { title: 'Build', questions: [{ question: 'Which build?' }] },
+        },
+      ],
+    }
     await window.remount()
   })
   for (const grouping of ['status', 'project', 'none']) {

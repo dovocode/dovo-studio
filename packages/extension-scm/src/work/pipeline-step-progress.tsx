@@ -4,7 +4,7 @@ import { pipelineSignal, type ForgePipelineJob } from '@dovo/protocol'
 export function PipelineStepProgress({ job }: { job: ForgePipelineJob }) {
   const steps = job.steps
   if (!steps?.length)
-    return <span className="block text-[11px] text-ink-tertiary">Steps not reported</span>
+    return <span className="block text-micro text-ink-tertiary">Steps not reported</span>
   const completed = steps.filter((step) => pipelineSignal(step.status).phase === 'finished').length
   return (
     <span
@@ -12,7 +12,7 @@ export function PipelineStepProgress({ job }: { job: ForgePipelineJob }) {
       role="group"
       aria-label={`${job.name} step progress`}
     >
-      <span className="block text-[11px] tabular-nums text-ink-tertiary">
+      <span className="block text-micro tabular-nums text-ink-tertiary">
         {completed}/{steps.length} steps complete
       </span>
       <span className="flex flex-wrap gap-1">

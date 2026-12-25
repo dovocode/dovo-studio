@@ -823,7 +823,7 @@ export function ProjectTransferSettings({
               onClick={() => void start()}
             >
               {busy
-                ? 'Preparing…'
+                ? uiText('Preparing…')
                 : handoffTask
                   ? 'Move thread'
                   : createThread
@@ -878,22 +878,20 @@ export function ProjectTransferDialog({
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
-        if (!open) onClose()
+      onOpenChange={(open, details) => {
+        if (open) return
+        const input = details.event?.target
+        if (
+          details.reason === 'escape-key' &&
+          input instanceof HTMLInputElement &&
+          input.hasAttribute('data-ignored-search') &&
+          input.value
+        )
+          return details.cancel()
+        onClose()
       }}
     >
-      <DialogContent
-        className="project-transfer-dialog max-w-xl"
-        onEscapeKeyDown={(event) => {
-          const input = event.target
-          if (
-            input instanceof HTMLInputElement &&
-            input.hasAttribute('data-ignored-search') &&
-            input.value
-          )
-            event.preventDefault()
-        }}
-      >
+      <DialogContent className="project-transfer-dialog max-w-xl">
         <DialogTitle>
           {sourceTask && continuation
             ? 'Continue on another computer'

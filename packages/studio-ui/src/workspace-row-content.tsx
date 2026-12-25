@@ -68,10 +68,10 @@ export function WorkspaceRowContent({
         title={value.label ?? value.text}
         aria-label={value.label ?? (iconOnly ? value.text : undefined)}
         className={cn(
-          'inline-flex min-w-0 items-center gap-1 text-[11px] leading-[15px]',
+          'inline-flex min-w-0 items-center gap-1 text-micro leading-[15px]',
           !(item === 'title' || (item === 'project' && !iconOnly && !value.dimmed)) && quietText,
           item === 'title' &&
-            'min-w-8 flex-1 text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-foreground',
+            'min-w-8 flex-1 text-control font-medium leading-[18px] tracking-[-0.01em] text-foreground',
           item === 'project' &&
             !iconOnly &&
             (value.dimmed

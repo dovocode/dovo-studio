@@ -74,8 +74,8 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
     export {ComposerSurface,ComposerSubmit,ComposerTextarea} from '../studio-ui/src/composer-surface';
     export const ContextMenu={Root:Box,Trigger:Box,Content:Box,Label:Box,Sub:Box,SubTrigger:Box,Portal:Box,SubContent:Box,Item:Box};
-    export * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-    export * as Popover from '@radix-ui/react-popover';
+    export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';
+    export * as Popover from '../studio-ui/src/components/ui/popover';
     export const useHarnessAvailability=()=>({available:new Set(['harness:codex']),loaded:true,loading:false,error:'',claudeAutoLimits:new Map(),sandboxNotes:[],refresh:()=>{}});
   `,
   './use-attachments': `export const useAttachments=task=>({submissionFiles:task.draftAttachments??[],failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{},files:task.draftAttachments??[],previews:[],uploading:[],busy:false,error:'',upload:()=>{},remove:()=>{}});`,

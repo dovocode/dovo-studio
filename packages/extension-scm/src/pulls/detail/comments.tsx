@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useLayoutEffect, useSyncExternalStore } from 'react'
 import { pullDiscussionGroups } from '@dovo/protocol'
 import { PullPatch } from './patch'
@@ -88,7 +89,7 @@ export function PullComments({
               target="_blank"
               rel="noreferrer"
               aria-label={`View ${comment.author}'s ${comment.kind} on ${forgeLabels[actionContext?.detail.pull.provider ?? 'github']}`}
-              className="ml-auto shrink-0 text-[11px] text-ink-tertiary underline-offset-4 hover:text-ink-primary hover:underline"
+              className="ml-auto shrink-0 text-micro text-ink-tertiary underline-offset-4 hover:text-ink-primary hover:underline"
             >
               {comment.date ? (
                 <time dateTime={comment.date}>{formatDateTime(comment.date)}</time>
@@ -146,6 +147,8 @@ export function PullComments({
 }
 
 function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discussionKey: string }) {
+  const uiText = useInterfaceText()
+
   const { discussionKey } = props
   const hash = useSyncExternalStore(subscribeToHash, readHash, () => '')
   const fragment = props.fragment || hash
@@ -181,7 +184,7 @@ function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discus
             <span
               key={author}
               title={author}
-              className="flex size-6 items-center justify-center rounded-full border bg-secondary text-[10px] font-medium text-foreground"
+              className="flex size-6 items-center justify-center rounded-full border bg-secondary text-micro font-medium text-foreground"
             >
               {author.slice(0, 2).toUpperCase()}
             </span>
@@ -191,7 +194,7 @@ function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discus
           Resolved · {props.comments[0]?.path ?? 'Discussion'} · {props.comments.length}{' '}
           {props.comments.length === 1 ? 'comment' : 'comments'}
         </span>
-        <span>{open ? 'Hide' : 'Show'}</span>
+        <span>{open ? uiText('Hide') : uiText('Show')}</span>
       </summary>
       {open && (
         <div className="p-2">

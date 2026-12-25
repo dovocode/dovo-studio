@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Checkbox } from '@dovo/studio-ui'
 import {
@@ -21,6 +22,8 @@ export function LauncherCapture({
   close: () => void
   source: 'clipboard' | 'screen'
 }) {
+  const uiText = useInterfaceText()
+
   const [save, keep] = useState(false)
   const [image, setImage] = useState('')
   const [issue, fail] = useState('')
@@ -147,7 +150,7 @@ export function LauncherCapture({
             }}
           >
             <img
-              alt="Image preview"
+              alt={uiText('Image preview')}
               ref={img}
               draggable={false}
               src={'data:image/png;base64,' + image}
@@ -178,10 +181,10 @@ export function LauncherCapture({
       )}
       <div className="flex justify-end gap-2">
         <Button autoFocus variant="outline" onClick={close}>
-          Cancel
+          {uiText('Cancel')}
         </Button>
         <Button disabled={busy || !image} onClick={() => void extract()}>
-          {busy ? 'Reading…' : 'Extract text'}
+          {busy ? uiText('Reading…') : 'Extract text'}
         </Button>
       </div>
     </div>

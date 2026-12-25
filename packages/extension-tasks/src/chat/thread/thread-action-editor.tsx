@@ -203,7 +203,7 @@ export function ThreadActionEditor({
               type="submit"
               disabled={busy || !connected || !!issue || !repository || !draft.prompt.trim()}
             >
-              {busy ? 'Sending…' : draft.attempt ? 'Retry Send' : 'Send'}
+              {busy ? uiText('Sending…') : draft.attempt ? 'Retry Send' : uiText('Send')}
             </Button>
           </div>
         </form>

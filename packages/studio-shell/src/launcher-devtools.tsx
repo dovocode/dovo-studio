@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -189,6 +190,8 @@ export function LauncherDevTools({
   back: () => void
   dismiss: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [mode, setMode] = useState<DevToolMode>(initialMode)
   const [jwtInput, setJwtInput] = useState('')
   const [pattern, setPattern] = useState('\\b[A-Z]{2,}-\\d+\\b')
@@ -271,7 +274,7 @@ export function LauncherDevTools({
       }}
     >
       <header className={LAUNCHER_HEADER_BAR}>
-        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+        <Button size="icon-sm" variant="ghost" aria-label={uiText('Back')} onClick={back}>
           <ArrowLeft size={15} />
         </Button>
         <h2 className="shrink-0 text-xs font-semibold tracking-tight text-ink-primary">DevTools</h2>
@@ -290,7 +293,7 @@ export function LauncherDevTools({
               key={id}
               type="button"
               className={
-                'inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-inner)] px-2 py-1 text-[11px] font-medium transition-colors ' +
+                'inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-inner)] px-2 py-1 text-micro font-medium transition-colors ' +
                 (mode === id
                   ? 'bg-surface-l3 text-ink-primary shadow-sm'
                   : 'text-ink-tertiary hover:text-ink-primary')
@@ -308,13 +311,13 @@ export function LauncherDevTools({
         {mode === 'jwt' && (
           <>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-ink-secondary">
+              <span className="text-micro font-medium text-ink-secondary">
                 Decode JWT locally (never leaves this device)
               </span>
               <Button
                 size="sm"
                 variant="outline"
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 onClick={() =>
                   void readTextFromClipboard()
                     .then((text) => {
@@ -340,51 +343,51 @@ export function LauncherDevTools({
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   {jwt.exp !== undefined && (
-                    <Badge variant="secondary" className="px-2 py-0.5 text-[11px]">
+                    <Badge variant="secondary" className="px-2 py-0.5 text-micro">
                       {jwt.exp > Date.now()
                         ? `Valid · expires ${new Date(jwt.exp).toLocaleString()}`
                         : `Expired ${formatRelativeTime(jwt.exp)}`}
                     </Badge>
                   )}
                   {jwt.iat !== undefined && (
-                    <span className="text-[11px] text-ink-tertiary">
+                    <span className="text-micro text-ink-tertiary">
                       Issued {formatRelativeTime(jwt.iat)}
                     </span>
                   )}
                 </div>
                 <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
+                    <span className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                       Header
                     </span>
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-6 px-2 text-[11px]"
+                      className="h-6 px-2 text-micro"
                       onClick={() => copyValue(JSON.stringify(jwt.header, null, 2), 'Header')}
                     >
-                      <Copy size={12} /> Copy
+                      <Copy size={12} /> {uiText('Copy')}
                     </Button>
                   </div>
-                  <pre className="overflow-auto font-mono text-[11px] text-ink-primary">
+                  <pre className="overflow-auto font-mono text-micro text-ink-primary">
                     {JSON.stringify(jwt.header, null, 2)}
                   </pre>
                 </div>
                 <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
+                    <span className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                       Payload
                     </span>
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-6 px-2 text-[11px]"
+                      className="h-6 px-2 text-micro"
                       onClick={() => copyValue(JSON.stringify(jwt.payload, null, 2), 'Payload')}
                     >
-                      <Copy size={12} /> Copy
+                      <Copy size={12} /> {uiText('Copy')}
                     </Button>
                   </div>
-                  <pre className="overflow-auto font-mono text-[11px] text-ink-primary">
+                  <pre className="overflow-auto font-mono text-micro text-ink-primary">
                     {JSON.stringify(jwt.payload, null, 2)}
                   </pre>
                 </div>
@@ -422,7 +425,7 @@ export function LauncherDevTools({
             />
             <div className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold text-ink-secondary">
+                <span className="text-micro font-semibold text-ink-secondary">
                   {regexResult.matches.length}{' '}
                   {regexResult.matches.length === 1 ? 'match' : 'matches'}
                 </span>
@@ -430,7 +433,7 @@ export function LauncherDevTools({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-6 px-2 text-[11px]"
+                    className="h-6 px-2 text-micro"
                     onClick={() => copyValue(regexResult.matches.join('\n'), 'Matches')}
                   >
                     <Copy size={12} /> Copy matches
@@ -442,7 +445,7 @@ export function LauncherDevTools({
                   <Badge
                     key={`${idx}-${match}`}
                     variant="secondary"
-                    className="px-2 py-0.5 font-mono text-[11px]"
+                    className="px-2 py-0.5 font-mono text-micro"
                   >
                     {match}
                   </Badge>
@@ -477,10 +480,10 @@ export function LauncherDevTools({
             >
               {contrast && (
                 <>
-                  <span className="rounded bg-black/55 px-2 py-0.5 font-mono text-[11px] text-white">
+                  <span className="rounded bg-black/55 px-2 py-0.5 font-mono text-micro text-white">
                     White {contrast.white}:1 {contrast.white >= 4.5 ? 'AA' : 'Fail'}
                   </span>
-                  <span className="rounded bg-white/80 px-2 py-0.5 font-mono text-[11px] text-black">
+                  <span className="rounded bg-white/80 px-2 py-0.5 font-mono text-micro text-black">
                     Black {contrast.black}:1 {contrast.black >= 4.5 ? 'AA' : 'Fail'}
                   </span>
                 </>
@@ -500,7 +503,7 @@ export function LauncherDevTools({
                   <span className="font-mono text-xs font-medium text-ink-primary">
                     {item.value}
                   </span>
-                  <span className="text-[11px] text-ink-tertiary">{item.title}</span>
+                  <span className="text-micro text-ink-tertiary">{item.title}</span>
                 </button>
               ))}
             </div>
@@ -513,24 +516,24 @@ export function LauncherDevTools({
               <textarea
                 aria-label="Original text"
                 placeholder="Original text (A)…"
-                className="h-24 resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-2 font-mono text-[11px] text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                className="h-24 resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-2 font-mono text-micro text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
                 value={diffLeft}
                 onChange={(e) => setDiffLeft(e.target.value)}
               />
               <textarea
                 aria-label="Modified text"
                 placeholder="Modified text (B)…"
-                className="h-24 resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-2 font-mono text-[11px] text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
+                className="h-24 resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-l1 p-2 font-mono text-micro text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
                 value={diffRight}
                 onChange={(e) => setDiffRight(e.target.value)}
               />
             </div>
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-[11px]">
-                <Badge variant="secondary" className="px-1.5 py-0 font-mono text-[10px]">
+              <div className="flex items-center gap-2 text-micro">
+                <Badge variant="secondary" className="px-1.5 py-0 font-mono text-micro">
                   +{diffLines.filter((l) => l.kind === 'add').length}
                 </Badge>
-                <Badge variant="secondary" className="px-1.5 py-0 font-mono text-[10px]">
+                <Badge variant="secondary" className="px-1.5 py-0 font-mono text-micro">
                   -{diffLines.filter((l) => l.kind === 'remove').length}
                 </Badge>
               </div>
@@ -538,7 +541,7 @@ export function LauncherDevTools({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-6 px-2 text-[11px]"
+                  className="h-6 px-2 text-micro"
                   onClick={() =>
                     copyValue(
                       diffLines
@@ -555,7 +558,7 @@ export function LauncherDevTools({
                 </Button>
               )}
             </div>
-            <div className="max-h-64 overflow-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l1 p-2 font-mono text-[11px]">
+            <div className="max-h-64 overflow-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l1 p-2 font-mono text-micro">
               {!diffLines.length ? (
                 <p className="py-6 text-center text-ink-tertiary">
                   Paste text in A and B to compare
@@ -586,7 +589,7 @@ export function LauncherDevTools({
           <>
             <Input
               ref={inputRef}
-              aria-label="Cron expression"
+              aria-label={uiText('Cron expression')}
               className="font-mono text-sm"
               placeholder="*/15 9-17 * * 1-5"
               value={cronExpr}
@@ -604,7 +607,7 @@ export function LauncherDevTools({
                   key={expr}
                   size="sm"
                   variant="outline"
-                  className="h-6 px-2 text-[11px]"
+                  className="h-6 px-2 text-micro"
                   onClick={() => setCronExpr(expr)}
                 >
                   {label}
@@ -617,7 +620,7 @@ export function LauncherDevTools({
               </p>
             ) : (
               <div className="space-y-1.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
+                <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                   Next 5 runs (local time)
                 </p>
                 {cronRuns.map((run) => (
@@ -626,7 +629,7 @@ export function LauncherDevTools({
                     className="flex items-center justify-between gap-2 rounded-[var(--radius-inner)] bg-surface-l1/70 px-2.5 py-1.5 font-mono text-xs text-ink-primary"
                   >
                     <span>{run.toLocaleString()}</span>
-                    <span className="text-[10px] text-ink-tertiary">{run.toISOString()}</span>
+                    <span className="text-micro text-ink-tertiary">{run.toISOString()}</span>
                   </div>
                 ))}
               </div>
@@ -652,7 +655,7 @@ export function LauncherDevTools({
                   onClick={() => copyValue(item.value, item.label)}
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
+                    <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                       {item.label}
                     </p>
                     <p className="truncate font-mono text-xs text-ink-primary">{item.value}</p>
@@ -668,7 +671,7 @@ export function LauncherDevTools({
       <footer className={LAUNCHER_FOOTER_BAR}>
         <span>{copied ? `Copied ${copied}` : 'Local offline developer utility'}</span>
         <span className="inline-flex items-center gap-1">
-          <Kbd>Esc</Kbd> Back
+          <Kbd>Esc</Kbd> {uiText('Back')}
         </span>
       </footer>
     </section>

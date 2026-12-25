@@ -146,9 +146,7 @@ export function TaskQuestions({
       data-human-input-task={taskId}
     >
       {questions.length > 1 && (
-        <p className="pb-1 text-[0.625rem] text-muted-foreground">
-          {questions.length} requests waiting
-        </p>
+        <p className="pb-1 text-micro text-muted-foreground">{questions.length} requests waiting</p>
       )}
       {pending.taskId !== taskId && (
         <p className="pb-1 text-xs text-muted-foreground">

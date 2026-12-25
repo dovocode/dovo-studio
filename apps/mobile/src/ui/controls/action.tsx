@@ -2,6 +2,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Platform, Pressable } from 'react-native'
 import { Text } from '../content/text'
 import { IconButton } from './icon-button'
+import { buttonBevel } from './button-bevel'
 import type { IconName } from './icon'
 import { useTheme } from '../theme'
 type ActionProps = {
@@ -55,10 +56,11 @@ function TextAction({
   compact = false,
   destructive: dangerous = false,
 }: ActionProps) {
-  const { colors } = useTheme()
+  const { colors, mode, highContrast } = useTheme()
 
   const danger = dangerous
   const filled = variant === 'default'
+  const raised = variant !== 'ghost' && !disabled && !highContrast
   return (
     <Pressable
       testID={label}
@@ -93,10 +95,11 @@ function TextAction({
           : variant === 'outline'
             ? pressed
               ? colors.selection
-              : colors.background
+              : colors.elevated
             : 'transparent',
-        opacity: disabled ? 0.4 : pressed ? 0.78 : 1,
-        transform: [{ scale: !disabled && pressed ? 0.98 : 1 }],
+        boxShadow: !raised || pressed ? 'none' : buttonBevel(mode, filled ? 'solid' : 'neutral'),
+        opacity: disabled ? 0.4 : pressed && !raised ? 0.78 : 1,
+        transform: [{ translateY: raised && pressed ? 1 : 0 }],
       })}
     >
       <Text

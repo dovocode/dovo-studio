@@ -9,7 +9,7 @@ import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { Icon, type IconName } from '../ui/controls/icon'
 import { useAction } from '../ui/controls/use-action'
-import { useLiquidGlassBar } from '../ui/layout/floating-chrome'
+import { useLiquidGlass } from '../ui/layout/floating-chrome'
 import { Sheet } from '../ui/layout/sheet'
 import { Surface } from '../ui/layout/surface'
 import { useTheme } from '../ui/theme'
@@ -87,7 +87,7 @@ function BotWorkControls({
     }
   })
   const { colors, styles } = useTheme()
-  const glass = useLiquidGlassBar()
+  const glass = useLiquidGlass()
   const lastMessageId = task.messages.at(-1)?.id
   const [revision, setRevision] = useState<{ revision: string; lastMessageId: string }>()
   const [homeOpen, setHomeOpen] = useState(false)

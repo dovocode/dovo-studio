@@ -1,3 +1,4 @@
+import { designTokens } from '@dovo/design'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   createContext,
@@ -9,7 +10,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { AccessibilityInfo, Alert, Pressable, View } from 'react-native'
+import { AccessibilityInfo, Alert, Pressable } from 'react-native'
 import { Schema } from 'effect'
 import type { RuntimeProfile, Task } from '@dovo/protocol'
 import * as runtimeContext from '../../runtime/connection/context'
@@ -17,6 +18,7 @@ import type { Runtime } from '../../runtime/connection/context'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
+import { Surface } from '../../ui/layout/surface'
 import { useTheme } from '../../ui/theme'
 import { taskListActionInput, type TaskListAction } from './task-list-action'
 
@@ -128,19 +130,18 @@ export function TaskListUndoProvider({ children }: { children: ReactNode }) {
     <Context.Provider value={context}>
       {children}
       {notice && (
-        <View
+        <Surface
+          glass
           accessibilityLiveRegion="polite"
+          borderRadius={designTokens.radius.overlay}
           style={{
             position: 'absolute',
             bottom: 80,
             left: 16,
             right: 16,
-            paddingHorizontal: 16,
+            paddingLeft: 16,
+            paddingRight: 8,
             paddingVertical: 8,
-            borderRadius: 12,
-            backgroundColor: colors.elevated,
-            borderWidth: 1,
-            borderColor: colors.border,
             flexDirection: 'row',
             alignItems: 'center',
             justifyContent: 'space-between',
@@ -170,7 +171,7 @@ export function TaskListUndoProvider({ children }: { children: ReactNode }) {
           >
             <Icon name="close" size={18} color={colors.muted} />
           </Pressable>
-        </View>
+        </Surface>
       )}
     </Context.Provider>
   )

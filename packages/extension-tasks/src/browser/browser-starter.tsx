@@ -63,7 +63,7 @@ export function BrowserStarter({
                 type="button"
                 variant="ghost"
                 size="sm"
-                className="h-7 gap-1.5 rounded-full px-2.5 text-xs font-normal text-muted-foreground/80 hover:text-foreground"
+                className="h-7 gap-1.5 rounded-full px-2.5 text-xs font-normal text-muted-foreground hover:text-foreground"
                 onClick={() => address.onNavigate(value, false)}
                 disabled={busy || address.disabled}
               >
@@ -73,7 +73,7 @@ export function BrowserStarter({
             ))}
           </div>
           {canDropLocalFiles && (
-            <p className="mt-2 text-center text-[11px] text-muted-foreground/70">
+            <p className="mt-2 text-center text-micro text-muted-foreground">
               Drop an HTML, PDF, or image file anywhere in Browser to open it.
             </p>
           )}

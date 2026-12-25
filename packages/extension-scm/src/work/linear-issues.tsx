@@ -76,7 +76,7 @@ export function LinearIssuesDialog({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {sources.length > 1 && (
             <div className="grid gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 p-3 text-xs">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+              <span className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                 {uiText('Computer')}
               </span>
               <Select value={id} onValueChange={setId}>
@@ -122,7 +122,7 @@ function LinearSources({ source }: { source: RuntimeOverview }) {
     <div className="space-y-4">
       {(options.length > 1 || !selected) && (
         <div className="grid gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 p-3 text-xs">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+          <span className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
             {uiText('Linear source')}
           </span>
           <Select value={selected ? id : ''} onValueChange={setId}>
@@ -253,7 +253,7 @@ function LinearList({
             aria-pressed={activeStatusFilter === 'all'}
             onClick={() => setStatusFilter('all')}
           >
-            All
+            {uiText('All')}
             <span className="studio-list-filter-count">{issues.items.length}</span>
           </Button>
           {statusCounts.map(([status, count]) => (
@@ -315,7 +315,7 @@ function LinearList({
                     className="size-3.5 shrink-0 text-ink-tertiary transition-transform group-open:rotate-90"
                   />
                   <span
-                    className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-medium leading-none ${issueStatusPillClass(tone)}`}
+                    className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 font-mono text-micro font-medium leading-none ${issueStatusPillClass(tone)}`}
                   >
                     {issue.identifier} · {issue.status}
                   </span>
@@ -439,7 +439,7 @@ function LinearIssueEditor({
         <>
           <div className="flex flex-wrap items-end justify-between gap-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 p-3">
             <div className="grid gap-1.5 text-xs">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+              <span className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                 {uiText('Status')}
               </span>
               <Select
@@ -474,7 +474,7 @@ function LinearIssueEditor({
           </div>
           {actions.issue.comments.length > 0 && (
             <div className="space-y-2">
-              <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+              <p className="inline-flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                 <MessageSquare aria-hidden="true" className="size-3" />
                 Comments · {actions.issue.comments.length}
               </p>

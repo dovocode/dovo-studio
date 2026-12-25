@@ -11,6 +11,8 @@ import {
   type BotItemStatus,
   type Task,
   type UsageRosterEntry,
+  approvalRequestText,
+  questionRequestText,
 } from '@dovo/protocol'
 import { BotAsksLedgerPanel } from '../chat/competitive-workspace-ui'
 import { useWorkspace } from '@dovo/studio-core'
@@ -24,6 +26,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@dovo/studio-ui'
+import { BotItemDecision, useBotHomeDraft } from './bot-item-decision'
 import { BotRoomsPanel, BotSecurityTransparencyPanel } from './bot-rooms-and-trust'
 import { LiveUsageRosterPanel } from './usage-roster-and-handoff'
 
@@ -37,8 +40,8 @@ export function BotHomePanel({
   const uiText = useInterfaceText()
   const { workspace, snapshot, activeRuntimeId, connected, request } = useWorkspace()
   const supported = snapshot?.botItemsSupported === true
-  const [title, setTitle] = useState('')
-  const [doneMeans, setDoneMeans] = useState('')
+  const [title, setTitle] = useBotHomeDraft(task.id, 'new-item', 'title')
+  const [doneMeans, setDoneMeans] = useBotHomeDraft(task.id, 'new-item', 'done-means')
   const [creating, setCreating] = useState(false)
   const [busyId, setBusyId] = useState('')
   const [error, setError] = useState('')
@@ -60,8 +63,6 @@ export function BotHomePanel({
   }, [connected, snapshot?.botAsksLedgerSupported, request, task.id])
   const [sectionTab, setSectionTab] = useState<'items' | 'rooms' | 'trust' | 'usage'>('items')
   const [rosterEntries, setRosterEntries] = useState<UsageRosterEntry[]>([])
-  const [resolveComments, setResolveComments] = useState<Record<string, string>>({})
-  const [selectedChoices, setSelectedChoices] = useState<Record<string, string[]>>({})
 
   useEffect(() => {
     if (sectionTab !== 'usage' || !connected || !snapshot?.usageRosterSupported) return
@@ -132,19 +133,22 @@ export function BotHomePanel({
               id: a.id,
               taskId: a.taskId,
               title: a.title,
-              subtitle: a.detail,
+              subtitle: approvalRequestText(a),
               createdAt: task.updatedAt ?? task.createdAt,
             })),
-            pendingQuestions: (snapshot?.questions ?? []).map((q) => ({
-              id: q.id,
-              taskId: q.taskId,
-              title: q.prompt.title || 'Question waiting for you',
-              createdAt: q.createdAt ?? task.updatedAt ?? task.createdAt,
-            })),
+            pendingQuestions: (snapshot?.questions ?? [])
+              .filter((q) => q.routing !== 'parent')
+              .map((q) => ({
+                id: q.id,
+                taskId: q.taskId,
+                title: q.prompt.title || uiText('Question waiting for you'),
+                subtitle: questionRequestText(q),
+                createdAt: q.createdAt ?? task.updatedAt ?? task.createdAt,
+              })),
           },
         ],
       }),
-    [task, activeRuntimeId, snapshot, connected, workspace, items],
+    [task, activeRuntimeId, snapshot, connected, workspace, items, uiText],
   )
 
   if (!supported) {
@@ -200,8 +204,8 @@ export function BotHomePanel({
     }
   }
 
-  const resolveItem = async (item: BotItem, nextStatus: 'in-progress' | 'done' = 'in-progress') => {
-    if (!connected) return
+  const resolveItem = async (item: BotItem, selectedValues: string[], comment: string) => {
+    if (!connected) return false
     setBusyId(item.id)
     setError('')
     try {
@@ -210,16 +214,16 @@ export function BotHomePanel({
         {
           id: item.id,
           expectedRevision: item.revision,
-          selectedValues: selectedChoices[item.id] ?? [],
-          comment: resolveComments[item.id] ?? '',
-          nextStatus,
+          selectedValues,
+          comment,
+          nextStatus: 'in-progress',
         },
         Schema.Unknown,
       )
-      setResolveComments((prev) => ({ ...prev, [item.id]: '' }))
-      setSelectedChoices((prev) => ({ ...prev, [item.id]: [] }))
+      return true
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
+      return false
     } finally {
       setBusyId('')
     }
@@ -246,19 +250,6 @@ export function BotHomePanel({
     }
   }
 
-  const toggleChoice = (itemId: string, value: string, multi?: boolean) => {
-    setSelectedChoices((prev) => {
-      const current = prev[itemId] ?? []
-      if (!multi) return { ...prev, [itemId]: [value] }
-      return {
-        ...prev,
-        [itemId]: current.includes(value)
-          ? current.filter((v) => v !== value)
-          : [...current, value],
-      }
-    })
-  }
-
   const renderItemCard = (item: BotItem) => {
     const busy = busyId === item.id
     const isClosed = item.status === 'done' || item.status === 'canceled'
@@ -280,59 +271,19 @@ export function BotHomePanel({
             )}
           </div>
           {item.waitState && (
-            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-soft px-2 py-0.5 text-[11px] font-medium text-status-warning">
+            <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-soft px-2 py-0.5 text-micro font-medium text-status-warning">
               <Clock className="size-3" />
               {item.waitState.label}
             </span>
           )}
         </div>
 
-        {item.status === 'needs-you' && item.needsYou && (
-          <div className="flex flex-col gap-2 rounded-md border border-primary/30 bg-primary/5 p-2.5">
-            {!!item.needsYou.comment && <p className="text-foreground">{item.needsYou.comment}</p>}
-            {item.needsYou.prompt && (
-              <div className="flex flex-col gap-1.5">
-                <div className="font-medium text-foreground">{item.needsYou.prompt.ask}</div>
-                <div className="flex flex-wrap gap-1.5">
-                  {item.needsYou.prompt.options.map((opt) => {
-                    const active = (selectedChoices[item.id] ?? []).includes(opt.value)
-                    return (
-                      <Button
-                        key={opt.value}
-                        size="sm"
-                        variant={active ? 'default' : 'outline'}
-                        disabled={!connected || busy}
-                        onClick={() =>
-                          toggleChoice(item.id, opt.value, item.needsYou?.prompt?.multi)
-                        }
-                      >
-                        {opt.label}
-                        {opt.recommended ? ` · ${uiText('Recommended')}` : ''}
-                      </Button>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-            <div className="flex items-center gap-1.5">
-              <Input
-                value={resolveComments[item.id] ?? ''}
-                onChange={(e) =>
-                  setResolveComments((prev) => ({ ...prev, [item.id]: e.target.value }))
-                }
-                placeholder={uiText('Add a note or decision…')}
-                className="h-7 text-xs"
-                disabled={!connected || busy}
-              />
-              <Button
-                size="sm"
-                disabled={!connected || busy}
-                onClick={() => resolveItem(item, 'in-progress')}
-              >
-                {uiText('Send decision')}
-              </Button>
-            </div>
-          </div>
+        {item.status === 'needs-you' && (
+          <BotItemDecision
+            item={item}
+            disabled={!connected || busy}
+            onSend={(selectedValues, comment) => resolveItem(item, selectedValues, comment)}
+          />
         )}
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -341,7 +292,7 @@ export function BotHomePanel({
               <button
                 key={`${link.kind}:${link.target}`}
                 type="button"
-                className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                className="rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground hover:text-foreground"
                 onClick={() => {
                   if ((link.kind === 'worker' || link.kind === 'thread') && onOpenTask) {
                     onOpenTask(link.target)
@@ -361,7 +312,7 @@ export function BotHomePanel({
               >
                 <SelectTrigger
                   aria-label={uiText('Reassign item')}
-                  className="h-7 w-auto min-w-28 px-2 text-[11px]"
+                  className="h-7 w-auto min-w-28 px-2 text-micro"
                 >
                   <SelectValue />
                 </SelectTrigger>
@@ -478,7 +429,7 @@ export function BotHomePanel({
         <>
           {!connected && (
             <div className="rounded-md bg-muted px-2.5 py-1.5 text-xs text-muted-foreground">
-              {uiText('Last saved state')} — {uiText('Reconnect to update Bot items.')}
+              {uiText('Last saved state')} · {uiText('Reconnect to update Bot items.')}
             </div>
           )}
           {!!error && (

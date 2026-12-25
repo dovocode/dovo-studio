@@ -78,6 +78,10 @@ const mocks = {
   '../../ui/content/text': "export {Text} from 'react-native';",
   '../../ui/controls/action': `import {Pressable,Text} from 'react-native';export const Action=({label,onPress,disabled,icon})=><Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} disabled={disabled} style={{minHeight:44,minWidth:44,justifyContent:'center',maxWidth:'100%'}}><Text style={{fontSize:14,color:'#8ad5b0'}}>{icon==='back'?'←':icon==='next'?'→':label}</Text></Pressable>;`,
 }
+mocks['../../ui/controls/icon-button'] = mocks['../../ui/controls/action'].replace(
+  'const Action=',
+  'const IconButton=',
+)
 mocks['./text'] = mocks['../../ui/content/text']
 mocks['../content/text'] = mocks['../../ui/content/text']
 mocks['../theme'] = mocks['../../ui/theme']

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace, useWorkspaceLiveRef } from '../../workspace-selector'
@@ -62,6 +63,8 @@ export function SecureInputCard({
   connected: boolean
   embedded?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const field = useRef<HTMLInputElement>(null)
   const envelope = useRef<SecureInputReply | null>(null)
   const sending = useRef(false)
@@ -217,7 +220,7 @@ export function SecureInputCard({
           onClick={() => void act(false)}
         >
           {busy
-            ? 'Sending…'
+            ? uiText('Sending…')
             : envelope.current || input.status === 'running'
               ? 'Check submission'
               : destination.kind === 'command'

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Disclosure } from './disclosure'
 import {
   acpInstallationLabel,
@@ -50,6 +51,8 @@ export function HarnessFields({
   onChange: (value: TaskHarness) => void
   claudeAutoLimit?: ClaudeAutoRestriction
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, snapshot } = useWorkspace()
   const installations = snapshot?.acpInstallations ?? []
   const autoLimit = value.provider === 'claude' ? claudeAutoLimit : undefined
@@ -59,9 +62,9 @@ export function HarnessFields({
   )
   return (
     <div className="grid gap-3">
-      <FormField label="Harness">
+      <FormField label={uiText('Harness')}>
         <ChoicePicker
-          aria-label="Harness"
+          aria-label={uiText('Harness')}
           value={
             selectedAgentId
               ? `agent:${selectedAgentId}`
@@ -174,9 +177,9 @@ export function HarnessFields({
           })
         }
       />
-      <FormField label="Access mode">
+      <FormField label={uiText('Access mode')}>
         <ChoicePicker
-          aria-label="Harness access"
+          aria-label={uiText('Harness access')}
           value={permissionPolicyLabel(value) === 'Custom' ? 'custom' : value.permission}
           onValueChange={(permission) =>
             onChange(
@@ -186,7 +189,7 @@ export function HarnessFields({
         >
           {permissionPolicyLabel(value) === 'Custom' && (
             <option value="custom" disabled>
-              Custom
+              {uiText('Custom')}
             </option>
           )}
           {selectableAccessModes(value.permission, value.provider, value.acpInstallationId).map(
@@ -221,7 +224,9 @@ export function HarnessFields({
         <div className="mt-3 grid gap-3">
           {value.provider !== 'cursor' &&
             (value.provider !== 'acp' || !value.acpInstallationId) && (
-              <FormField label={value.provider === 'opencode' ? 'Server URL' : 'Executable'}>
+              <FormField
+                label={value.provider === 'opencode' ? uiText('Server URL') : uiText('Executable')}
+              >
                 <Input
                   aria-label="Harness endpoint"
                   value={value.endpoint}
@@ -239,7 +244,7 @@ export function HarnessFields({
             )}
           {(['hermes', 'vibe', 'copilot', 'grok', 'muse'].includes(value.provider) ||
             (value.provider === 'acp' && !value.acpInstallationId)) && (
-            <FormField label="Arguments (one per line)">
+            <FormField label={uiText('Arguments (one per line)')}>
               <Textarea
                 aria-label="Harness arguments"
                 value={(value.args ?? []).join('\n')}
@@ -254,7 +259,7 @@ export function HarnessFields({
           )}
           <FormField label="Thread instructions">
             <Textarea
-              aria-label="Harness instructions"
+              aria-label={uiText('Harness instructions')}
               value={value.instructions}
               onChange={(e) =>
                 onChange({

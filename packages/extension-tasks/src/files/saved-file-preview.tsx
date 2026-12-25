@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 import { CheckpointDiff, HighlightedCodeExcerpt } from './saved-file-diff'
 import { EditableCsvViewer, InteractiveJupyterViewer } from './rich-data-viewers'
@@ -61,6 +62,8 @@ export function SavedFilePreview({
   sideThreadSnapshot?: { before: string; after: string }
   renderCheckpointDiff?: (file: ChangedFile) => ReactNode
 }) {
+  const uiText = useInterfaceText()
+
   const {
     request,
     activeRuntimeId,
@@ -378,7 +381,7 @@ export function SavedFilePreview({
     <Button
       size="sm"
       variant="ghost"
-      className="h-6 px-2 text-[0.6875rem]"
+      className="h-6 px-2 text-micro"
       onClick={() => {
         window.dispatchEvent(
           new CustomEvent('dovo:append-draft', {
@@ -440,7 +443,7 @@ export function SavedFilePreview({
       <Button
         size="sm"
         variant="ghost"
-        className="h-6 px-2 text-[0.6875rem]"
+        className="h-6 px-2 text-micro"
         onClick={() => {
           if (!hasFullText) setManualFullKey(ownerKey)
           setRichView(true)
@@ -496,7 +499,7 @@ export function SavedFilePreview({
               {error}
             </p>
             <Button size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>
-              Retry
+              {uiText('Retry')}
             </Button>
           </>
         ) : current && connected ? (
@@ -505,7 +508,7 @@ export function SavedFilePreview({
               Saved diff could not be loaded.
             </p>
             <Button size="sm" variant="outline" onClick={() => setAttempt((value) => value + 1)}>
-              Retry
+              {uiText('Retry')}
             </Button>
           </>
         ) : (
@@ -637,7 +640,7 @@ export function SavedFilePreview({
                     {showSize ? ` · ${fileSizeLabel(size)}` : ''}
                   </p>
                   {side?.truncated && (
-                    <span className="text-[0.6875rem] text-muted-foreground">First 64 KB</span>
+                    <span className="text-micro text-muted-foreground">First 64 KB</span>
                   )}
                 </div>
                 {side?.image ? (
@@ -664,7 +667,7 @@ export function SavedFilePreview({
                   <p className="break-all p-3 font-mono text-muted-foreground">{metadata.hash}</p>
                 ) : null}
                 {side?.truncated && (
-                  <p className="border-t bg-muted/10 px-3 py-2 text-[0.6875rem] text-muted-foreground">
+                  <p className="border-t bg-muted/10 px-3 py-2 text-micro text-muted-foreground">
                     First 64 KB shown. Load the full diff to compare changes beyond this preview.
                   </p>
                 )}

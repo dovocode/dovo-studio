@@ -195,7 +195,7 @@ function PreviewPane({
             <IconButton
               label={uiText('Show browser controls')}
               icon="collapse"
-              variant="plain"
+              variant="bordered"
               onPress={() => onExpand(false)}
             />
           </View>

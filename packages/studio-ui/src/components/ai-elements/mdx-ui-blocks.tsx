@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { createContext, useContext, useId, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
@@ -48,6 +49,7 @@ import {
   MdxUiTimelineStatus,
   MdxUiTone,
 } from '@dovo/protocol'
+import { copyTextToClipboard } from '../../clipboard'
 import { cn } from '../../lib/utils'
 import { FileTypeIcon } from '../../file-tree'
 import { MdxDynamicNodeView } from './mdx-dynamic-blocks'
@@ -194,7 +196,7 @@ function MdxFileRefPill({
   const loc = line !== undefined ? (endLine ? `:${line}-${endLine}` : `:${line}`) : ''
   const display = label ? `${label} (${path}${loc})` : `${path}${loc}`
   const cls =
-    'inline-flex max-w-full items-center gap-1.5 rounded-md border border-border-hairline bg-surface-l1 px-2 py-0.5 font-mono text-[11px] text-ink-primary'
+    'inline-flex max-w-full items-center gap-1.5 rounded-md border border-border-hairline bg-surface-l1 px-2 py-0.5 font-mono text-micro text-ink-primary'
   if (onOpenFile) {
     return (
       <button
@@ -226,6 +228,8 @@ function MdxFindingView({
   node: MdxUiFindingNode
   renderMarkdown?: (text: string) => ReactNode
 }) {
+  const uiText = useInterfaceText()
+
   return (
     <div
       className={cn(
@@ -236,7 +240,7 @@ function MdxFindingView({
       <div className="flex flex-wrap items-center gap-2">
         <span
           className={cn(
-            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide leading-none',
+            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-micro font-semibold uppercase tracking-wide leading-none',
             severityBadgeClass[node.severity],
           )}
         >
@@ -245,7 +249,7 @@ function MdxFindingView({
         </span>
         <span className="text-sm font-semibold text-ink-primary">{node.title}</span>
         {node.rule && (
-          <span className="rounded bg-surface-l1 px-1.5 py-0.5 font-mono text-[10.5px] text-ink-tertiary">
+          <span className="rounded bg-surface-l1 px-1.5 py-0.5 font-mono text-micro text-ink-tertiary">
             {node.rule}
           </span>
         )}
@@ -264,8 +268,8 @@ function MdxFindingView({
       )}
       {node.fix && (
         <div className="mt-2.5 rounded-lg border border-status-success/25 bg-status-success/10 px-2.5 py-1.5 text-xs text-ink-primary">
-          <span className="mr-1.5 font-semibold text-status-success">Fix:</span>
-          <span className="font-mono text-[11.5px]">{node.fix}</span>
+          <span className="mr-1.5 font-semibold text-status-success">{uiText('Fix:')}</span>
+          <span className="font-mono text-xs">{node.fix}</span>
         </div>
       )}
     </div>
@@ -273,6 +277,8 @@ function MdxFindingView({
 }
 
 function MdxHttpNode({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }) {
+  const uiText = useInterfaceText()
+
   const [tab, setTab] = useState<'response' | 'request'>(node.response ? 'response' : 'request')
   const [copied, setCopied] = useState(false)
   const activePayload = tab === 'request' ? node.request : node.response
@@ -293,7 +299,7 @@ function MdxHttpNode({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }) {
         <Globe className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
         <span
           className={cn(
-            'rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-bold leading-none',
+            'rounded border px-1.5 py-0.5 font-mono text-micro font-bold leading-none',
             httpMethodClass[node.method],
           )}
         >
@@ -305,7 +311,7 @@ function MdxHttpNode({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }) {
         {node.status !== undefined && (
           <span
             className={cn(
-              'rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-semibold leading-none tabular-nums',
+              'rounded-full border px-2 py-0.5 font-mono text-micro font-semibold leading-none tabular-nums',
               toneBadgeClass[statusTone],
             )}
           >
@@ -313,7 +319,7 @@ function MdxHttpNode({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }) {
           </span>
         )}
         {node.duration && (
-          <span className="font-mono text-[11px] text-ink-tertiary tabular-nums">
+          <span className="font-mono text-micro text-ink-tertiary tabular-nums">
             {node.duration}
           </span>
         )}
@@ -329,7 +335,7 @@ function MdxHttpNode({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }) {
                   aria-selected={tab === 'request'}
                   onClick={() => setTab('request')}
                   className={cn(
-                    'rounded-md px-2 py-0.5 text-[11px] font-medium',
+                    'rounded-md px-2 py-0.5 text-micro font-medium',
                     tab === 'request'
                       ? 'bg-surface-l3 text-ink-primary ring-1 ring-border-hairline'
                       : 'text-ink-secondary hover:text-ink-primary',
@@ -345,7 +351,7 @@ function MdxHttpNode({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }) {
                   aria-selected={tab === 'response'}
                   onClick={() => setTab('response')}
                   className={cn(
-                    'rounded-md px-2 py-0.5 text-[11px] font-medium',
+                    'rounded-md px-2 py-0.5 text-micro font-medium',
                     tab === 'response'
                       ? 'bg-surface-l3 text-ink-primary ring-1 ring-border-hairline'
                       : 'text-ink-secondary hover:text-ink-primary',
@@ -359,24 +365,24 @@ function MdxHttpNode({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }) {
               <button
                 type="button"
                 onClick={() => {
-                  void navigator.clipboard?.writeText(activePayload).then(() => {
+                  void copyTextToClipboard(activePayload).then(() => {
                     setCopied(true)
                     window.setTimeout(() => setCopied(false), 1400)
                   })
                 }}
-                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-ink-secondary hover:bg-control-hover hover:text-ink-primary"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-micro text-ink-secondary hover:bg-control-hover hover:text-ink-primary"
               >
                 {copied ? (
                   <Check className="size-3 text-status-success" />
                 ) : (
                   <Copy className="size-3" />
                 )}
-                <span>{copied ? 'Copied' : 'Copy'}</span>
+                <span>{copied ? uiText('Copied') : uiText('Copy')}</span>
               </button>
             )}
           </div>
           {activePayload && (
-            <pre className="m-0 max-h-64 overflow-auto p-3 font-mono text-[11.5px] leading-relaxed text-ink-primary">
+            <pre className="m-0 max-h-64 overflow-auto p-3 font-mono text-xs leading-relaxed text-ink-primary">
               <code>{activePayload}</code>
             </pre>
           )}
@@ -387,6 +393,8 @@ function MdxHttpNode({ node }: { node: Extract<MdxUiNode, { kind: 'http' }> }) {
 }
 
 function MdxCommandNode({ node }: { node: Extract<MdxUiNode, { kind: 'command' }> }) {
+  const uiText = useInterfaceText()
+
   const [active, setActive] = useState(0)
   const [copied, setCopied] = useState(false)
   const current = node.variants[Math.min(active, node.variants.length - 1)]!
@@ -401,7 +409,7 @@ function MdxCommandNode({ node }: { node: Extract<MdxUiNode, { kind: 'command' }
               <span className="truncate text-xs font-semibold text-ink-primary">{node.title}</span>
             )}
             {node.cwd && (
-              <span className="truncate font-mono text-[11px] text-ink-tertiary">{node.cwd}</span>
+              <span className="truncate font-mono text-micro text-ink-tertiary">{node.cwd}</span>
             )}
           </div>
           {node.variants.length > 1 && (
@@ -414,7 +422,7 @@ function MdxCommandNode({ node }: { node: Extract<MdxUiNode, { kind: 'command' }
                   aria-selected={idx === active}
                   onClick={() => setActive(idx)}
                   className={cn(
-                    'rounded-md px-2 py-0.5 text-[11px] font-medium',
+                    'rounded-md px-2 py-0.5 text-micro font-medium',
                     idx === active
                       ? 'bg-surface-l3 text-ink-primary ring-1 ring-border-hairline'
                       : 'text-ink-secondary hover:text-ink-primary',
@@ -436,15 +444,15 @@ function MdxCommandNode({ node }: { node: Extract<MdxUiNode, { kind: 'command' }
           type="button"
           aria-label="Copy command"
           onClick={() => {
-            void navigator.clipboard?.writeText(current.command).then(() => {
+            void copyTextToClipboard(current.command).then(() => {
               setCopied(true)
               window.setTimeout(() => setCopied(false), 1400)
             })
           }}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border-hairline bg-surface-l1 px-2 py-1 text-[11px] font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary"
+          className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border-hairline bg-surface-l1 px-2 py-1 text-micro font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary"
         >
           {copied ? <Check className="size-3 text-status-success" /> : <Copy className="size-3" />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
+          <span>{copied ? uiText('Copied') : uiText('Copy')}</span>
         </button>
       </div>
     </section>
@@ -489,7 +497,7 @@ function MdxSparklineNode({ node }: { node: Extract<MdxUiNode, { kind: 'sparklin
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-hairline bg-surface-l2/75 px-3.5 py-2.5">
       <div className="min-w-0">
         {node.label && (
-          <div className="text-[11px] font-medium uppercase tracking-wide text-ink-tertiary">
+          <div className="text-micro font-medium uppercase tracking-wide text-ink-tertiary">
             {node.label}
           </div>
         )}
@@ -583,7 +591,7 @@ function MdxDonutChartNode({ node }: { node: Extract<MdxUiNode, { kind: 'donut-c
                 </span>
               )}
               {node.centerLabel && (
-                <span className="text-[10px] text-ink-tertiary">{node.centerLabel}</span>
+                <span className="text-micro text-ink-tertiary">{node.centerLabel}</span>
               )}
             </div>
           )}
@@ -712,7 +720,7 @@ function MdxTabsNode({
             >
               <span>{tab.label}</span>
               {tab.badge && (
-                <span className="rounded-full bg-surface-l2 px-1.5 py-px text-[10px] font-semibold tabular-nums text-ink-tertiary">
+                <span className="rounded-full bg-surface-l2 px-1.5 py-px text-micro font-semibold tabular-nums text-ink-tertiary">
                   {tab.badge}
                 </span>
               )}
@@ -779,25 +787,27 @@ const timelineDotClass: Record<MdxUiTimelineStatus, string> = {
 }
 
 function MdxCodeCopyButton({ text, label }: { text: string; label: string }) {
+  const uiText = useInterfaceText()
+
   const [copied, setCopied] = useState(false)
   return (
     <button
       type="button"
       aria-label={label}
       onClick={() => {
-        void navigator.clipboard?.writeText(text).then(() => {
+        void copyTextToClipboard(text).then(() => {
           setCopied(true)
           window.setTimeout(() => setCopied(false), 1500)
         })
       }}
-      className="inline-flex h-6 items-center gap-1 rounded-md border border-border-hairline bg-surface-l3 px-2 text-[11px] font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary"
+      className="inline-flex h-6 items-center gap-1 rounded-md border border-border-hairline bg-surface-l3 px-2 text-micro font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary"
     >
       {copied ? (
         <Check className="size-3 text-status-success" aria-hidden="true" />
       ) : (
         <Copy className="size-3" aria-hidden="true" />
       )}
-      <span>{copied ? 'Copied' : 'Copy'}</span>
+      <span>{copied ? uiText('Copied') : uiText('Copy')}</span>
     </button>
   )
 }
@@ -812,7 +822,7 @@ function MdxFileTreeEntryView({ entry }: { entry: MdxUiFileTreeEntry }) {
         {entry.badge && (
           <span
             className={cn(
-              'rounded-full border px-1.5 py-px font-sans text-[10px] font-medium leading-none',
+              'rounded-full border px-1.5 py-px font-sans text-micro font-medium leading-none',
               toneBadgeClass[entry.tone],
             )}
           >
@@ -846,7 +856,7 @@ function MdxFileTreeEntryView({ entry }: { entry: MdxUiFileTreeEntry }) {
         {entry.badge && (
           <span
             className={cn(
-              'rounded-full border px-1.5 py-px font-sans text-[10px] font-medium leading-none',
+              'rounded-full border px-1.5 py-px font-sans text-micro font-medium leading-none',
               toneBadgeClass[entry.tone],
             )}
           >
@@ -888,6 +898,8 @@ function MdxNodeView({
   node: MdxUiNode
   renderMarkdown?: (text: string) => ReactNode
 }) {
+  const uiText = useInterfaceText()
+
   switch (node.kind) {
     case 'text':
       return renderMarkdown ? (
@@ -951,7 +963,7 @@ function MdxNodeView({
               {node.badge && (
                 <span
                   className={cn(
-                    'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10.5px] font-medium leading-none',
+                    'inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-micro font-medium leading-none',
                     toneBadgeClass[node.tone === 'neutral' ? 'info' : node.tone],
                   )}
                 >
@@ -973,7 +985,7 @@ function MdxNodeView({
     case 'metric':
       return (
         <div className="rounded-xl border border-border-hairline bg-surface-l2/75 px-3.5 py-3">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+          <div className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
             {node.label}
           </div>
           <div className="mt-1 flex flex-wrap items-baseline gap-2">
@@ -1133,7 +1145,7 @@ function MdxNodeView({
                     />
                   </div>
                   {bar.caption && (
-                    <div className="mt-0.5 text-[11px] text-ink-tertiary">{bar.caption}</div>
+                    <div className="mt-0.5 text-micro text-ink-tertiary">{bar.caption}</div>
                   )}
                 </div>
               )
@@ -1180,10 +1192,10 @@ function MdxNodeView({
                 aria-hidden="true"
               />
               <span className="truncate font-mono">{node.title ?? 'Diff'}</span>
-              <span className="shrink-0 font-mono text-[11px] font-semibold text-status-success">
+              <span className="shrink-0 font-mono text-micro font-semibold text-status-success">
                 +{node.added}
               </span>
-              <span className="shrink-0 font-mono text-[11px] font-semibold text-status-danger">
+              <span className="shrink-0 font-mono text-micro font-semibold text-status-danger">
                 -{node.removed}
               </span>
             </div>
@@ -1225,14 +1237,16 @@ function MdxNodeView({
           <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l1/80 px-3 py-2">
             <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-ink-primary">
               <FileCode2 className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
-              <span className="truncate font-mono">{node.title ?? node.lang ?? 'Code'}</span>
+              <span className="truncate font-mono">
+                {node.title ?? node.lang ?? uiText('Code')}
+              </span>
               {node.lang && node.title && (
-                <span className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-px font-sans text-[10px] font-medium text-ink-tertiary">
+                <span className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-px font-sans text-micro font-medium text-ink-tertiary">
                   {node.lang}
                 </span>
               )}
             </div>
-            <MdxCodeCopyButton text={node.code} label="Copy code" />
+            <MdxCodeCopyButton text={node.code} label={uiText('Copy code')} />
           </div>
           {!node.showLineNumbers && renderMarkdown ? (
             <div className="[&_.studio-markdown]:m-0 [&_pre]:m-0 [&_pre]:rounded-none [&_pre]:border-0">
@@ -1263,14 +1277,14 @@ function MdxNodeView({
             <div className="flex min-w-0 items-center gap-2 font-mono text-xs font-medium text-ink-primary">
               <TerminalIcon className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
               <span className="truncate">
-                {node.command ? `$ ${node.command}` : (node.title ?? 'Terminal')}
+                {node.command ? `$ ${node.command}` : (node.title ?? uiText('Terminal'))}
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               {node.exitCode !== undefined && (
                 <span
                   className={cn(
-                    'rounded-full border px-2 py-px text-[10.5px] font-semibold tabular-nums',
+                    'rounded-full border px-2 py-px text-micro font-semibold tabular-nums',
                     toneBadgeClass[node.exitCode === 0 ? 'success' : 'danger'],
                   )}
                 >
@@ -1317,7 +1331,7 @@ function MdxNodeView({
                   <div className="flex flex-wrap items-baseline gap-2">
                     <span className="text-xs font-semibold text-ink-primary">{event.title}</span>
                     {event.time && (
-                      <span className="font-mono text-[11px] text-ink-tertiary">{event.time}</span>
+                      <span className="font-mono text-micro text-ink-tertiary">{event.time}</span>
                     )}
                   </div>
                   {event.children.map((child, childIdx) => (
@@ -1368,7 +1382,7 @@ function MdxNodeView({
                   {opt.badge && (
                     <span
                       className={cn(
-                        'shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-medium leading-none',
+                        'shrink-0 rounded-full border px-2 py-0.5 text-micro font-medium leading-none',
                         toneBadgeClass[opt.tone === 'neutral' ? 'info' : opt.tone],
                       )}
                     >
@@ -1436,7 +1450,7 @@ function MdxNodeView({
           {node.title && (
             <div className="flex items-center justify-between gap-2">
               <h4 className="m-0 text-xs font-semibold text-ink-primary">{node.title}</h4>
-              <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-0.5 text-[10.5px] font-medium tabular-nums text-ink-secondary">
+              <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-0.5 text-micro font-medium tabular-nums text-ink-secondary">
                 {node.findings.length} {node.findings.length === 1 ? 'finding' : 'findings'}
               </span>
             </div>
@@ -1455,9 +1469,9 @@ function MdxNodeView({
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l2/70">
           <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l1/75 px-3.5 py-2">
             <span className="text-xs font-semibold text-ink-primary">
-              {node.title ?? 'Checklist'}
+              {node.title ?? uiText('Checklist')}
             </span>
-            <span className="font-mono text-[11px] text-ink-tertiary tabular-nums">
+            <span className="font-mono text-micro text-ink-tertiary tabular-nums">
               {passed}/{node.items.length}
             </span>
           </div>
@@ -1477,12 +1491,12 @@ function MdxNodeView({
                     <MdxInlineMarkdown text={item.label} renderMarkdown={renderMarkdown} />
                   </div>
                   {item.children && item.children.length > 0 ? (
-                    <div className="mt-1 space-y-1.5 text-[11.5px] text-ink-secondary">
+                    <div className="mt-1 space-y-1.5 text-xs text-ink-secondary">
                       <MdxChildren nodes={item.children} renderMarkdown={renderMarkdown} />
                     </div>
                   ) : (
                     item.note && (
-                      <div className="mt-0.5 text-[11.5px] text-ink-secondary">
+                      <div className="mt-0.5 text-xs text-ink-secondary">
                         <MdxInlineMarkdown text={item.note} renderMarkdown={renderMarkdown} />
                       </div>
                     )
@@ -1506,24 +1520,24 @@ function MdxNodeView({
               {node.title}
             </div>
           )}
-          <div className="max-h-72 overflow-auto divide-y divide-border-hairline/60 font-mono text-[11.5px]">
+          <div className="max-h-72 overflow-auto divide-y divide-border-hairline/60 font-mono text-xs">
             {node.entries.map((entry, idx) => (
               <div key={idx} className="flex items-baseline gap-2 px-3 py-1.5">
                 {entry.time && (
-                  <span className="shrink-0 text-[10.5px] text-ink-tertiary tabular-nums">
+                  <span className="shrink-0 text-micro text-ink-tertiary tabular-nums">
                     {entry.time}
                   </span>
                 )}
                 <span
                   className={cn(
-                    'shrink-0 rounded px-1.5 py-px text-[10px] font-semibold uppercase',
+                    'shrink-0 rounded px-1.5 py-px text-micro font-semibold uppercase',
                     logLevelClass[entry.level],
                   )}
                 >
                   {entry.level}
                 </span>
                 {entry.source && (
-                  <span className="shrink-0 text-[11px] font-medium text-ink-secondary">
+                  <span className="shrink-0 text-micro font-medium text-ink-secondary">
                     {entry.source}
                   </span>
                 )}
@@ -1558,8 +1572,8 @@ function MdxNodeView({
         <span className="inline-flex flex-wrap items-center gap-1 align-middle">
           {node.keys.map((key, idx) => (
             <span key={idx} className="inline-flex items-center gap-1">
-              {idx > 0 && <span className="text-[10px] text-ink-tertiary">+</span>}
-              <kbd className="inline-flex min-w-5 items-center justify-center rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-primary shadow-[0_1px_0_var(--border-hairline)]">
+              {idx > 0 && <span className="text-micro text-ink-tertiary">+</span>}
+              <kbd className="inline-flex min-w-5 items-center justify-center rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-micro font-medium text-ink-primary shadow-[0_1px_0_var(--border-hairline)]">
                 {key}
               </kbd>
             </span>
@@ -1601,13 +1615,13 @@ function MdxNodeView({
       return (
         <span className="inline-flex flex-wrap items-center gap-1.5 align-middle">
           {node.title && (
-            <span className="mr-0.5 text-[11px] font-medium text-ink-secondary">{node.title}:</span>
+            <span className="mr-0.5 text-micro font-medium text-ink-secondary">{node.title}:</span>
           )}
           {node.tags.map((tag, idx) => (
             <span
               key={idx}
               className={cn(
-                'inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-medium',
+                'inline-flex items-center rounded-md border px-2 py-0.5 text-micro font-medium',
                 toneBadgeClass[tag.tone],
               )}
             >
@@ -1639,10 +1653,10 @@ function MdxNodeView({
               />
             ))}
           </span>
-          <span className="font-mono text-[11px] tabular-nums text-ink-secondary">
+          <span className="font-mono text-micro tabular-nums text-ink-secondary">
             {node.value}/{node.max}
           </span>
-          {node.caption && <span className="text-[11px] text-ink-tertiary">{node.caption}</span>}
+          {node.caption && <span className="text-micro text-ink-tertiary">{node.caption}</span>}
         </span>
       )
     }
@@ -1660,7 +1674,7 @@ function MdxNodeView({
         <span className="inline-flex items-center gap-2 rounded-full border border-border-hairline bg-surface-l1 py-0.5 pl-1 pr-2.5 align-middle">
           <span
             className={cn(
-              'relative inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold',
+              'relative inline-flex size-6 shrink-0 items-center justify-center rounded-full border text-micro font-semibold',
               toneBadgeClass[node.tone],
             )}
           >
@@ -1680,7 +1694,7 @@ function MdxNodeView({
           </span>
           <span className="inline-flex flex-col leading-tight">
             <span className="text-xs font-medium text-ink-primary">{node.name}</span>
-            {node.role && <span className="text-[10.5px] text-ink-tertiary">{node.role}</span>}
+            {node.role && <span className="text-micro text-ink-tertiary">{node.role}</span>}
           </span>
         </span>
       )
@@ -1696,13 +1710,13 @@ function MdxNodeView({
         >
           <div className="min-w-0 flex-1 space-y-1">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[13.5px] font-semibold text-ink-primary group-hover/link:text-ink-accent">
+              <span className="text-control font-semibold text-ink-primary group-hover/link:text-ink-accent">
                 {node.title}
               </span>
               {node.badge && (
                 <span
                   className={cn(
-                    'rounded-full border px-2 py-0.5 text-[10.5px] font-medium',
+                    'rounded-full border px-2 py-0.5 text-micro font-medium',
                     toneBadgeClass[node.tone],
                   )}
                 >
@@ -1714,7 +1728,7 @@ function MdxNodeView({
               <p className="m-0 text-xs leading-relaxed text-ink-secondary">{node.description}</p>
             )}
             {node.domain && (
-              <div className="flex items-center gap-1.5 text-[11px] text-ink-tertiary">
+              <div className="flex items-center gap-1.5 text-micro text-ink-tertiary">
                 <Globe className="size-3 shrink-0" aria-hidden="true" />
                 <span className="truncate font-mono">{node.domain}</span>
               </div>
@@ -1750,7 +1764,7 @@ function MdxNodeView({
               {node.badge && (
                 <span
                   className={cn(
-                    'rounded-full border px-2 py-0.5 text-[10.5px] font-semibold',
+                    'rounded-full border px-2 py-0.5 text-micro font-semibold',
                     toneBadgeClass[node.tone],
                   )}
                 >
@@ -1759,7 +1773,7 @@ function MdxNodeView({
               )}
             </div>
             {node.children.length > 0 && (
-              <div className="space-y-1.5 text-[13px] leading-relaxed text-ink-primary">
+              <div className="space-y-1.5 text-control leading-relaxed text-ink-primary">
                 <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
               </div>
             )}
@@ -1807,7 +1821,7 @@ function MdxNodeView({
           <div className="flex items-start gap-2.5">
             <QuoteIcon className="mt-0.5 size-4 shrink-0 text-ink-tertiary/70" aria-hidden="true" />
             <div className="min-w-0 flex-1 space-y-2">
-              <div className="space-y-1.5 text-[13.5px] italic leading-relaxed text-ink-primary">
+              <div className="space-y-1.5 text-control italic leading-relaxed text-ink-primary">
                 <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
               </div>
               {(node.author || node.source) && (
@@ -1843,7 +1857,7 @@ function MdxNodeView({
           {node.label && (
             <span
               className={cn(
-                'shrink-0 text-[11px] font-medium uppercase tracking-wider',
+                'shrink-0 text-micro font-medium uppercase tracking-wider',
                 node.tone === 'neutral' ? 'text-ink-tertiary' : toneTextClass[node.tone],
               )}
             >
@@ -1933,7 +1947,7 @@ function MdxNodeView({
                 <dt className="flex flex-wrap items-center gap-2 text-xs font-semibold text-ink-primary">
                   <span>{item.term}</span>
                   {item.badge && (
-                    <span className="rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-px text-[10px] font-medium text-ink-secondary">
+                    <span className="rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-px text-micro font-medium text-ink-secondary">
                       {item.badge}
                     </span>
                   )}
@@ -1963,7 +1977,7 @@ function MdxNodeView({
             <span className="text-xs font-semibold text-ink-primary">
               {node.title ?? 'Test results'}
             </span>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] font-medium tabular-nums">
+            <div className="flex flex-wrap items-center gap-2 text-micro font-medium tabular-nums">
               <span className="text-status-success">{node.passed} passed</span>
               {node.failed > 0 && <span className="text-status-danger">{node.failed} failed</span>}
               {node.skipped > 0 && (
@@ -1992,18 +2006,16 @@ function MdxNodeView({
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       {caseIcon[tc.status]}
-                      <span className="truncate font-mono text-[11.5px] text-ink-primary">
-                        {tc.name}
-                      </span>
+                      <span className="truncate font-mono text-xs text-ink-primary">{tc.name}</span>
                     </div>
                     {tc.duration && (
-                      <span className="shrink-0 font-mono text-[10.5px] tabular-nums text-ink-tertiary">
+                      <span className="shrink-0 font-mono text-micro tabular-nums text-ink-tertiary">
                         {tc.duration}
                       </span>
                     )}
                   </div>
                   {tc.error && (
-                    <pre className="m-0 whitespace-pre-wrap break-words rounded-md bg-status-danger/10 px-2.5 py-1.5 font-mono text-[11px] text-status-danger">
+                    <pre className="m-0 whitespace-pre-wrap break-words rounded-md bg-status-danger/10 px-2.5 py-1.5 font-mono text-micro text-status-danger">
                       {tc.error}
                     </pre>
                   )}
@@ -2027,29 +2039,29 @@ function MdxNodeView({
               <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <code className="font-mono text-[11.5px] font-semibold text-ink-primary">
+                    <code className="font-mono text-xs font-semibold text-ink-primary">
                       {item.name}
                     </code>
                     {item.required && (
-                      <span className="rounded-full border border-status-warning/30 bg-status-warning/10 px-1.5 py-px text-[10px] font-medium text-status-warning">
+                      <span className="rounded-full border border-status-warning/30 bg-status-warning/10 px-1.5 py-px text-micro font-medium text-status-warning">
                         required
                       </span>
                     )}
                     {item.secret && (
-                      <span className="inline-flex items-center gap-0.5 rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-px text-[10px] font-medium text-ink-secondary">
+                      <span className="inline-flex items-center gap-0.5 rounded-full border border-border-hairline bg-surface-l2 px-1.5 py-px text-micro font-medium text-ink-secondary">
                         <Lock className="size-2.5" aria-hidden="true" />
                         secret
                       </span>
                     )}
                   </div>
                   {item.value !== undefined && (
-                    <code className="rounded bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+                    <code className="rounded bg-surface-l2 px-1.5 py-0.5 font-mono text-micro text-ink-secondary">
                       {item.secret ? '••••••••' : item.value}
                     </code>
                   )}
                 </div>
                 {item.description && (
-                  <p className="m-0 text-[11.5px] text-ink-secondary">{item.description}</p>
+                  <p className="m-0 text-xs text-ink-secondary">{item.description}</p>
                 )}
               </div>
             ))}
@@ -2066,7 +2078,7 @@ function MdxNodeView({
                 {node.title ?? 'Schema'}
               </span>
               {node.kindLabel && (
-                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px font-mono text-[10.5px] text-ink-secondary">
+                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px font-mono text-micro text-ink-secondary">
                   {node.kindLabel}
                 </span>
               )}
@@ -2077,25 +2089,25 @@ function MdxNodeView({
               <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <code className="font-mono text-[11.5px] font-semibold text-ink-primary">
+                    <code className="font-mono text-xs font-semibold text-ink-primary">
                       {field.name}
                       {field.required ? '' : '?'}
                     </code>
-                    <code className="rounded bg-status-info/10 px-1.5 py-px font-mono text-[11px] text-status-info">
+                    <code className="rounded bg-status-info/10 px-1.5 py-px font-mono text-micro text-status-info">
                       {field.type}
                     </code>
                     {field.required && (
-                      <span className="text-[10px] font-medium text-status-warning">required</span>
+                      <span className="text-micro font-medium text-status-warning">required</span>
                     )}
                   </div>
                   {field.defaultValue !== undefined && (
-                    <span className="font-mono text-[10.5px] text-ink-tertiary">
+                    <span className="font-mono text-micro text-ink-tertiary">
                       = {field.defaultValue}
                     </span>
                   )}
                 </div>
                 {field.description && (
-                  <p className="m-0 text-[11.5px] text-ink-secondary">{field.description}</p>
+                  <p className="m-0 text-xs text-ink-secondary">{field.description}</p>
                 )}
               </div>
             ))}
@@ -2119,7 +2131,7 @@ function MdxNodeView({
                 {node.title ?? 'Changelog'}
               </span>
               {node.date && (
-                <span className="font-mono text-[11px] text-ink-tertiary">{node.date}</span>
+                <span className="font-mono text-micro text-ink-tertiary">{node.date}</span>
               )}
             </div>
           )}
@@ -2128,7 +2140,7 @@ function MdxNodeView({
               <li key={idx} className="flex items-start gap-2.5 px-3.5 py-2 text-xs">
                 <span
                   className={cn(
-                    'mt-px shrink-0 rounded border px-1.5 py-px text-[10px] font-semibold uppercase',
+                    'mt-px shrink-0 rounded border px-1.5 py-px text-micro font-semibold uppercase',
                     changeBadge[entry.type],
                   )}
                 >
@@ -2136,7 +2148,7 @@ function MdxNodeView({
                 </span>
                 <div className="min-w-0 flex-1 space-y-1 leading-relaxed text-ink-primary">
                   {entry.scope && (
-                    <strong className="mr-1 font-mono text-[11px] font-semibold text-ink-secondary">
+                    <strong className="mr-1 font-mono text-micro font-semibold text-ink-secondary">
                       {entry.scope}:
                     </strong>
                   )}
@@ -2162,11 +2174,11 @@ function MdxNodeView({
                 className="size-4 shrink-0 text-status-info"
                 aria-hidden="true"
               />
-              <code className="rounded bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-primary">
+              <code className="rounded bg-surface-l2 px-1.5 py-0.5 font-mono text-micro font-semibold text-ink-primary">
                 {node.hash.slice(0, 9)}
               </code>
               {node.branch && (
-                <span className="rounded-full border border-status-info/25 bg-status-info/10 px-2 py-px font-mono text-[10.5px] text-status-info">
+                <span className="rounded-full border border-status-info/25 bg-status-info/10 px-2 py-px font-mono text-micro text-status-info">
                   {node.branch}
                 </span>
               )}
@@ -2174,7 +2186,7 @@ function MdxNodeView({
             {(node.files !== undefined ||
               node.additions !== undefined ||
               node.deletions !== undefined) && (
-              <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums">
+              <div className="flex items-center gap-2 font-mono text-micro tabular-nums">
                 {node.files !== undefined && (
                   <span className="text-ink-tertiary">{node.files} files</span>
                 )}
@@ -2187,9 +2199,9 @@ function MdxNodeView({
               </div>
             )}
           </div>
-          <p className="mt-2 mb-0 text-[13px] font-medium text-ink-primary">{node.message}</p>
+          <p className="mt-2 mb-0 text-control font-medium text-ink-primary">{node.message}</p>
           {(node.author || node.date) && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-tertiary">
+            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-micro text-ink-tertiary">
               {node.author && <span>{node.author}</span>}
               {node.author && node.date && <span>·</span>}
               {node.date && <span>{node.date}</span>}
@@ -2241,7 +2253,7 @@ function MdxNodeView({
               x="46"
               y="44"
               textAnchor="middle"
-              className="fill-current text-[13px] font-bold text-ink-primary"
+              className="fill-current text-control font-bold text-ink-primary"
             >
               {node.value}
               {node.unit ?? ''}
@@ -2249,7 +2261,7 @@ function MdxNodeView({
           </svg>
           <div className="min-w-0 space-y-0.5">
             <div className="text-xs font-semibold text-ink-primary">{node.label}</div>
-            <div className="font-mono text-[11px] tabular-nums text-ink-tertiary">
+            <div className="font-mono text-micro tabular-nums text-ink-tertiary">
               Range {node.min}–{node.max}
               {node.unit ?? ''}
             </div>
@@ -2284,7 +2296,7 @@ function MdxNodeView({
                   {node.columns.map((col, idx) => (
                     <span
                       key={idx}
-                      className="w-7 text-center font-mono text-[10px] text-ink-tertiary"
+                      className="w-7 text-center font-mono text-micro text-ink-tertiary"
                     >
                       {col}
                     </span>
@@ -2293,7 +2305,7 @@ function MdxNodeView({
               )}
               {node.rows.map((row, rIdx) => (
                 <div key={rIdx} className="flex items-center gap-1.5">
-                  <span className="w-14 shrink-0 truncate text-right font-mono text-[10.5px] text-ink-secondary">
+                  <span className="w-14 shrink-0 truncate text-right font-mono text-micro text-ink-secondary">
                     {row.label}
                   </span>
                   {row.values.map((val, cIdx) => {
@@ -2303,7 +2315,7 @@ function MdxNodeView({
                         key={cIdx}
                         title={`${row.label} ${node.columns[cIdx] ?? cIdx + 1}: ${val}`}
                         className={cn(
-                          'inline-flex h-6 w-7 items-center justify-center rounded font-mono text-[10px] tabular-nums text-ink-primary',
+                          'inline-flex h-6 w-7 items-center justify-center rounded font-mono text-micro tabular-nums text-ink-primary',
                           heatTone[node.tone],
                         )}
                         style={{ opacity: intensity }}
@@ -2345,10 +2357,10 @@ function MdxNodeView({
               <div key={idx} className="space-y-1.5 px-3.5 py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[13px] font-semibold text-ink-primary">{ms.title}</span>
+                    <span className="text-control font-semibold text-ink-primary">{ms.title}</span>
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold capitalize',
+                        'rounded-full border px-2 py-px text-micro font-semibold capitalize',
                         msBadge[ms.status],
                       )}
                     >
@@ -2356,7 +2368,7 @@ function MdxNodeView({
                     </span>
                   </div>
                   {ms.date && (
-                    <span className="font-mono text-[11px] text-ink-tertiary">{ms.date}</span>
+                    <span className="font-mono text-micro text-ink-tertiary">{ms.date}</span>
                   )}
                 </div>
                 {ms.progress !== undefined && (
@@ -2367,7 +2379,7 @@ function MdxNodeView({
                         style={{ width: `${ms.progress}%` }}
                       />
                     </div>
-                    <span className="font-mono text-[10.5px] tabular-nums text-ink-tertiary">
+                    <span className="font-mono text-micro tabular-nums text-ink-tertiary">
                       {ms.progress}%
                     </span>
                   </div>
@@ -2394,7 +2406,7 @@ function MdxNodeView({
         >
           <span>{node.label}</span>
           {node.value && (
-            <span className="border-l border-current/20 pl-1.5 font-mono text-[11px] opacity-85">
+            <span className="border-l border-current/20 pl-1.5 font-mono text-micro opacity-85">
               {node.value}
             </span>
           )}
@@ -2413,11 +2425,11 @@ function MdxNodeView({
           )}
         >
           {node.label && <span className="font-medium opacity-80">{node.label}</span>}
-          <time className="font-mono text-[11.5px] tabular-nums">{node.value}</time>
+          <time className="font-mono text-xs tabular-nums">{node.value}</time>
           {node.timezone && (
-            <span className="font-mono text-[10.5px] opacity-70">{node.timezone}</span>
+            <span className="font-mono text-micro opacity-70">{node.timezone}</span>
           )}
-          {node.relative && <span className="text-[11px] opacity-75">({node.relative})</span>}
+          {node.relative && <span className="text-micro opacity-75">({node.relative})</span>}
         </span>
       )
 
@@ -2466,14 +2478,14 @@ function MdxNodeView({
           />
           <span className="flex flex-wrap items-baseline gap-1.5">
             {node.name && <span className="font-semibold text-ink-primary">{node.name}</span>}
-            <code className="font-mono text-[11px] text-ink-secondary">{node.hex}</code>
+            <code className="font-mono text-micro text-ink-secondary">{node.hex}</code>
             {node.token && (
-              <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-tertiary">
+              <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro text-ink-tertiary">
                 {node.token}
               </span>
             )}
             {node.contrast && (
-              <span className="text-[10.5px] text-ink-tertiary">AA {node.contrast}</span>
+              <span className="text-micro text-ink-tertiary">AA {node.contrast}</span>
             )}
             {node.usage && <span className="text-ink-secondary">· {node.usage}</span>}
           </span>
@@ -2499,15 +2511,17 @@ function MdxNodeView({
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           {(node.title || node.status || node.duration) && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
-              <span className="font-semibold text-ink-primary">{node.title ?? 'Pipeline'}</span>
+              <span className="font-semibold text-ink-primary">
+                {node.title ?? uiText('Pipeline')}
+              </span>
               <div className="flex items-center gap-2">
                 {node.duration && (
-                  <span className="font-mono text-[11px] text-ink-tertiary">{node.duration}</span>
+                  <span className="font-mono text-micro text-ink-tertiary">{node.duration}</span>
                 )}
                 {node.status && (
                   <span
                     className={cn(
-                      'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                      'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                       stageBadge[node.status],
                     )}
                   >
@@ -2531,7 +2545,7 @@ function MdxNodeView({
                     <span className="text-xs font-semibold text-ink-primary">{stage.name}</span>
                     <span
                       className={cn(
-                        'rounded-full border px-1.5 py-px font-mono text-[10px] font-semibold',
+                        'rounded-full border px-1.5 py-px font-mono text-micro font-semibold',
                         stageBadge[stage.status],
                       )}
                     >
@@ -2539,7 +2553,7 @@ function MdxNodeView({
                     </span>
                   </div>
                   {(stage.duration || stage.detail) && (
-                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-ink-secondary">
+                    <div className="mt-1 flex flex-wrap items-center gap-1.5 text-micro text-ink-secondary">
                       {stage.duration && <span className="font-mono">{stage.duration}</span>}
                       {stage.detail && <span>{stage.detail}</span>}
                     </div>
@@ -2581,23 +2595,21 @@ function MdxNodeView({
                     />
                     <span className="font-medium text-ink-primary">{svc.name}</span>
                     {svc.region && (
-                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-tertiary">
+                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro text-ink-tertiary">
                         {svc.region}
                       </span>
                     )}
                   </div>
                   <div className="flex items-center gap-2.5">
                     {svc.latency && (
-                      <span className="font-mono text-[11px] text-ink-secondary">
-                        {svc.latency}
-                      </span>
+                      <span className="font-mono text-micro text-ink-secondary">{svc.latency}</span>
                     )}
                     {svc.uptime && (
-                      <span className="font-mono text-[11px] text-ink-tertiary">{svc.uptime}</span>
+                      <span className="font-mono text-micro text-ink-tertiary">{svc.uptime}</span>
                     )}
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10.5px] font-semibold capitalize',
+                        'rounded-full border px-2 py-px text-micro font-semibold capitalize',
                         toneBadgeClass[tone],
                       )}
                     >
@@ -2633,7 +2645,7 @@ function MdxNodeView({
               <span className="font-semibold text-ink-primary">{node.name}</span>
               <span
                 className={cn(
-                  'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                  'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                   toneBadgeClass[sevTone[node.severity] ?? 'warning'],
                 )}
               >
@@ -2642,7 +2654,7 @@ function MdxNodeView({
             </div>
             <span
               className={cn(
-                'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                 toneBadgeClass[statusTone[node.status] ?? 'info'],
               )}
             >
@@ -2650,7 +2662,7 @@ function MdxNodeView({
             </span>
           </div>
           <div className="space-y-2 p-3.5 text-xs">
-            <pre className="m-0 overflow-x-auto rounded-lg border border-border-hairline bg-surface-l2/70 px-3 py-2 font-mono text-[11.5px] text-ink-primary">
+            <pre className="m-0 overflow-x-auto rounded-lg border border-border-hairline bg-surface-l2/70 px-3 py-2 font-mono text-xs text-ink-primary">
               {node.condition}
             </pre>
             <div className="flex flex-wrap items-center justify-between gap-2 text-ink-secondary">
@@ -2672,9 +2684,9 @@ function MdxNodeView({
                   href={node.runbookHref}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-medium text-accent-primary no-underline hover:underline"
+                  className="inline-flex items-center gap-1 font-medium text-ink-accent no-underline hover:underline"
                 >
-                  Runbook
+                  {uiText('Runbook')}
                   <ArrowUpRight className="size-3" aria-hidden="true" />
                 </a>
               )}
@@ -2705,21 +2717,21 @@ function MdxNodeView({
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <code className="font-mono font-semibold text-ink-primary">{dep.name}</code>
-                  <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-tertiary">
+                  <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro text-ink-tertiary">
                     {dep.kind}
                   </span>
                   {dep.license && (
-                    <span className="text-[11px] text-ink-tertiary">{dep.license}</span>
+                    <span className="text-micro text-ink-tertiary">{dep.license}</span>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-[11.5px] text-ink-secondary">
+                  <span className="font-mono text-xs text-ink-secondary">
                     {dep.version}
                     {dep.latest && dep.latest !== dep.version ? ` → ${dep.latest}` : ''}
                   </span>
                   <span
                     className={cn(
-                      'rounded-full border px-2 py-px text-[10.5px] font-semibold capitalize',
+                      'rounded-full border px-2 py-px text-micro font-semibold capitalize',
                       toneBadgeClass[depTone[dep.status] ?? 'neutral'],
                     )}
                   >
@@ -2745,7 +2757,9 @@ function MdxNodeView({
             <table className="m-0 w-full border-collapse text-xs">
               <thead>
                 <tr className="border-b border-border-hairline bg-surface-l2/40">
-                  <th className="px-3 py-2 text-left font-semibold text-ink-secondary">Role</th>
+                  <th className="px-3 py-2 text-left font-semibold text-ink-secondary">
+                    {uiText('Role')}
+                  </th>
                   {node.columns.map((col, idx) => (
                     <th
                       key={idx}
@@ -2771,7 +2785,7 @@ function MdxNodeView({
                           ) : denied ? (
                             <span className="text-ink-tertiary">—</span>
                           ) : (
-                            <span className="rounded bg-surface-l2 px-1.5 py-px text-[10.5px] text-ink-secondary">
+                            <span className="rounded bg-surface-l2 px-1.5 py-px text-micro text-ink-secondary">
                               {row.permissions[cIdx] ?? '—'}
                             </span>
                           )}
@@ -2793,7 +2807,7 @@ function MdxNodeView({
           {node.title && (
             <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
               <span className="font-semibold text-ink-primary">{node.title}</span>
-              <span className="text-[11px] text-ink-tertiary">
+              <span className="text-micro text-ink-tertiary">
                 {node.lowerIsBetter ? 'Lower is better' : 'Higher is better'}
               </span>
             </div>
@@ -2824,7 +2838,7 @@ function MdxNodeView({
                       {deltaPct !== undefined && (
                         <span
                           className={cn(
-                            'rounded-full border px-1.5 py-px text-[10.5px] font-semibold',
+                            'rounded-full border px-1.5 py-px text-micro font-semibold',
                             improved ? toneBadgeClass.success : toneBadgeClass.danger,
                           )}
                         >
@@ -2856,8 +2870,8 @@ function MdxNodeView({
       return (
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
-            <span className="font-semibold text-ink-primary">{node.title ?? 'Trace'}</span>
-            <span className="font-mono text-[11px] tabular-nums text-ink-tertiary">
+            <span className="font-semibold text-ink-primary">{node.title ?? uiText('Trace')}</span>
+            <span className="font-mono text-micro tabular-nums text-ink-tertiary">
               {node.totalMs} ms total
             </span>
           </div>
@@ -2876,7 +2890,7 @@ function MdxNodeView({
                   <div className="min-w-0 truncate" style={{ paddingLeft: `${span.depth * 12}px` }}>
                     <span className="font-medium text-ink-primary">{span.name}</span>
                     {span.service && (
-                      <span className="ml-1.5 text-[10.5px] text-ink-tertiary">{span.service}</span>
+                      <span className="ml-1.5 text-micro text-ink-tertiary">{span.service}</span>
                     )}
                   </div>
                   <div className="relative h-2.5 overflow-hidden rounded-full bg-surface-l2">
@@ -2885,7 +2899,7 @@ function MdxNodeView({
                       style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                     />
                   </div>
-                  <span className="text-right font-mono text-[11px] tabular-nums text-ink-secondary">
+                  <span className="text-right font-mono text-micro tabular-nums text-ink-secondary">
                     {span.durationMs}ms
                   </span>
                 </div>
@@ -2901,14 +2915,16 @@ function MdxNodeView({
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
             <div className="flex items-center gap-2">
-              <span className="font-semibold text-ink-primary">{node.title ?? 'SQL Query'}</span>
+              <span className="font-semibold text-ink-primary">
+                {node.title ?? uiText('SQL Query')}
+              </span>
               {node.dialect && (
-                <span className="rounded bg-surface-l1 px-1.5 py-px font-mono text-[10.5px] uppercase text-ink-secondary">
+                <span className="rounded bg-surface-l1 px-1.5 py-px font-mono text-micro uppercase text-ink-secondary">
                   {node.dialect}
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-2 font-mono text-[11px] text-ink-tertiary">
+            <div className="flex items-center gap-2 font-mono text-micro text-ink-tertiary">
               {node.duration && <span>{node.duration}</span>}
               {node.rows !== undefined && <span>{node.rows} rows</span>}
             </div>
@@ -2919,7 +2935,7 @@ function MdxNodeView({
           {node.plan && (
             <div className="border-t border-border-hairline bg-surface-l1 px-3.5 py-2 text-xs text-ink-secondary">
               <span className="font-semibold text-ink-primary">Plan: </span>
-              <span className="font-mono text-[11.5px]">{node.plan}</span>
+              <span className="font-mono text-xs">{node.plan}</span>
             </div>
           )}
         </section>
@@ -2939,7 +2955,7 @@ function MdxNodeView({
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={cn(
-                  'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                  'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                   toneBadgeClass[sevTone[node.severity] ?? 'danger'],
                 )}
               >
@@ -2947,7 +2963,7 @@ function MdxNodeView({
               </span>
               <code className="font-mono font-semibold text-ink-primary">{node.id}</code>
               {node.cvss !== undefined && (
-                <span className="font-mono text-[11px] text-ink-secondary">
+                <span className="font-mono text-micro text-ink-secondary">
                   CVSS {node.cvss.toFixed(1)}
                 </span>
               )}
@@ -2957,9 +2973,9 @@ function MdxNodeView({
                 href={node.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-accent-primary no-underline hover:underline"
+                className="inline-flex items-center gap-1 text-micro font-medium text-ink-accent no-underline hover:underline"
               >
-                Advisory
+                {uiText('Advisory')}
                 <ArrowUpRight className="size-3" aria-hidden="true" />
               </a>
             )}
@@ -3009,14 +3025,14 @@ function MdxNodeView({
               <div key={idx} className="space-y-1.5 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-tertiary">
+                    <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro text-ink-tertiary">
                       {step.order ?? String(idx + 1).padStart(2, '0')}
                     </span>
                     <span className="font-semibold text-ink-primary">{step.title}</span>
                     {!step.reversible && (
                       <span
                         className={cn(
-                          'rounded-full border px-1.5 py-px text-[10px] font-semibold',
+                          'rounded-full border px-1.5 py-px text-micro font-semibold',
                           toneBadgeClass.warning,
                         )}
                       >
@@ -3026,7 +3042,7 @@ function MdxNodeView({
                   </div>
                   <span
                     className={cn(
-                      'rounded-full border px-2 py-px text-[10.5px] font-semibold',
+                      'rounded-full border px-2 py-px text-micro font-semibold',
                       toneBadgeClass[migTone[step.status] ?? 'neutral'],
                     )}
                   >
@@ -3056,14 +3072,14 @@ function MdxNodeView({
           <div className="grid grid-cols-2 divide-x divide-y divide-border-hairline sm:grid-cols-4 sm:divide-y-0">
             {node.items.map((item, idx) => (
               <div key={idx} className="space-y-0.5 px-3.5 py-2.5">
-                <div className="text-[11px] text-ink-tertiary">{item.label}</div>
+                <div className="text-micro text-ink-tertiary">{item.label}</div>
                 <div
                   className={cn('text-base font-semibold tabular-nums', toneTextClass[item.tone])}
                 >
                   {item.value}
                 </div>
                 {item.delta && (
-                  <div className="font-mono text-[11px] text-ink-secondary">{item.delta}</div>
+                  <div className="font-mono text-micro text-ink-secondary">{item.delta}</div>
                 )}
               </div>
             ))}
@@ -3078,7 +3094,7 @@ function MdxNodeView({
           {node.title && (
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-ink-primary">{node.title}</span>
-              <span className="font-mono text-[11px] text-ink-tertiary">
+              <span className="font-mono text-micro text-ink-tertiary">
                 {total}
                 {node.unit ? ` ${node.unit}` : ''}
               </span>
@@ -3102,7 +3118,7 @@ function MdxNodeView({
                   aria-hidden="true"
                 />
                 <span className="font-medium text-ink-primary">{seg.label}</span>
-                <span className="font-mono text-[11px] tabular-nums">
+                <span className="font-mono text-micro tabular-nums">
                   {seg.value}
                   {node.unit ? ` ${node.unit}` : ''} ({Math.round((seg.value / total) * 100)}%)
                 </span>
@@ -3129,7 +3145,7 @@ function MdxNodeView({
                 <div key={idx} className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium text-ink-primary">{step.label}</span>
-                    <span className="font-mono text-[11px] tabular-nums text-ink-secondary">
+                    <span className="font-mono text-micro tabular-nums text-ink-secondary">
                       {step.value}
                       {node.unit ? ` ${node.unit}` : ''} ({pct}%)
                     </span>
@@ -3140,7 +3156,7 @@ function MdxNodeView({
                       style={{ width: `${pct}%` }}
                     />
                   </div>
-                  {step.note && <div className="text-[11px] text-ink-tertiary">{step.note}</div>}
+                  {step.note && <div className="text-micro text-ink-tertiary">{step.note}</div>}
                 </div>
               )
             })}
@@ -3156,15 +3172,17 @@ function MdxNodeView({
       return (
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
-            <span className="font-semibold text-ink-primary">{node.title ?? 'Scorecard'}</span>
+            <span className="font-semibold text-ink-primary">
+              {node.title ?? uiText('Scorecard')}
+            </span>
             <div className="flex items-center gap-2">
-              <span className="font-mono text-[11px] tabular-nums text-ink-secondary">
+              <span className="font-mono text-micro tabular-nums text-ink-secondary">
                 {totalPct}%
               </span>
               {node.grade && (
                 <span
                   className={cn(
-                    'rounded-full border px-2 py-px text-[11px] font-bold',
+                    'rounded-full border px-2 py-px text-micro font-bold',
                     toneBadgeClass.success,
                   )}
                 >
@@ -3182,10 +3200,10 @@ function MdxNodeView({
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-ink-primary">{row.label}</span>
                       {row.weight && (
-                        <span className="text-[10.5px] text-ink-tertiary">{row.weight}</span>
+                        <span className="text-micro text-ink-tertiary">{row.weight}</span>
                       )}
                     </div>
-                    <span className="font-mono text-[11px] tabular-nums text-ink-secondary">
+                    <span className="font-mono text-micro tabular-nums text-ink-secondary">
                       {row.score} / {row.max}
                     </span>
                   </div>
@@ -3242,7 +3260,7 @@ function MdxNodeView({
                                 <span
                                   key={mIdx}
                                   className={cn(
-                                    'rounded-md border px-2 py-0.5 text-[11px] font-medium',
+                                    'rounded-md border px-2 py-0.5 text-micro font-medium',
                                     toneBadgeClass[cell.tone],
                                   )}
                                 >
@@ -3280,7 +3298,7 @@ function MdxNodeView({
               >
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className={cn('font-semibold', toneTextClass[col.tone])}>{col.title}</span>
-                  <span className="rounded-full bg-surface-l1 px-1.5 py-px font-mono text-[10.5px] text-ink-tertiary">
+                  <span className="rounded-full bg-surface-l1 px-1.5 py-px font-mono text-micro text-ink-tertiary">
                     {col.cards.length}
                   </span>
                 </div>
@@ -3299,7 +3317,7 @@ function MdxNodeView({
                         </div>
                       )}
                       {(card.tag || card.assignee || card.priority) && (
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-ink-tertiary">
+                        <div className="flex flex-wrap items-center gap-1.5 text-micro text-ink-tertiary">
                           {card.tag && (
                             <span
                               className={cn(
@@ -3335,7 +3353,7 @@ function MdxNodeView({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               {node.id && (
-                <code className="rounded bg-surface-l1 px-1.5 py-px font-mono text-[11px] font-semibold text-ink-secondary">
+                <code className="rounded bg-surface-l1 px-1.5 py-px font-mono text-micro font-semibold text-ink-secondary">
                   {node.id}
                 </code>
               )}
@@ -3344,11 +3362,11 @@ function MdxNodeView({
             <div className="flex items-center gap-2">
               {node.owner && <span className="text-ink-tertiary">{node.owner}</span>}
               {node.date && (
-                <span className="font-mono text-[11px] text-ink-tertiary">{node.date}</span>
+                <span className="font-mono text-micro text-ink-tertiary">{node.date}</span>
               )}
               <span
                 className={cn(
-                  'rounded-full border px-2 py-px text-[10.5px] font-semibold capitalize',
+                  'rounded-full border px-2 py-px text-micro font-semibold capitalize',
                   toneBadgeClass[adrTone[node.status] ?? 'info'],
                 )}
               >
@@ -3359,7 +3377,7 @@ function MdxNodeView({
           <div className="space-y-2.5 p-3.5 text-xs">
             {node.context && (
               <div>
-                <div className="font-semibold text-ink-secondary">Context</div>
+                <div className="font-semibold text-ink-secondary">{uiText('Context')}</div>
                 <div className="mt-0.5 text-ink-primary">{node.context}</div>
               </div>
             )}
@@ -3401,7 +3419,7 @@ function MdxNodeView({
               {node.channel && (
                 <span
                   className={cn(
-                    'rounded-full border px-2 py-px text-[10.5px] font-semibold',
+                    'rounded-full border px-2 py-px text-micro font-semibold',
                     toneBadgeClass.info,
                   )}
                 >
@@ -3410,7 +3428,7 @@ function MdxNodeView({
               )}
             </div>
             {node.date && (
-              <span className="font-mono text-[11px] text-ink-tertiary">{node.date}</span>
+              <span className="font-mono text-micro text-ink-tertiary">{node.date}</span>
             )}
           </div>
           <div className="divide-y divide-border-hairline">
@@ -3419,7 +3437,7 @@ function MdxNodeView({
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={cn(
-                      'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                      'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                       toneBadgeClass[itemTone[item.kind] ?? 'neutral'],
                     )}
                   >
@@ -3429,7 +3447,7 @@ function MdxNodeView({
                     <MdxInlineMarkdown text={item.title} renderMarkdown={renderMarkdown} />
                   </span>
                   {item.pr && (
-                    <span className="font-mono text-[11px] text-ink-tertiary">{item.pr}</span>
+                    <span className="font-mono text-micro text-ink-tertiary">{item.pr}</span>
                   )}
                 </div>
                 {item.children && item.children.length > 0 ? (
@@ -3464,14 +3482,14 @@ function MdxNodeView({
               <code className="font-mono font-semibold text-ink-secondary">{node.key}</code>
               <span
                 className={cn(
-                  'rounded-full border px-2 py-px text-[10.5px] font-semibold capitalize',
+                  'rounded-full border px-2 py-px text-micro font-semibold capitalize',
                   toneBadgeClass[stateTone[node.state] ?? 'neutral'],
                 )}
               >
                 {node.state}
               </span>
               {node.priority && (
-                <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-secondary">
+                <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro text-ink-secondary">
                   {node.priority}
                 </span>
               )}
@@ -3481,9 +3499,9 @@ function MdxNodeView({
                 href={node.href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-accent-primary no-underline hover:underline"
+                className="inline-flex items-center gap-1 text-ink-accent no-underline hover:underline"
               >
-                Open
+                {uiText('Open')}
                 <ArrowUpRight className="size-3" aria-hidden="true" />
               </a>
             )}
@@ -3497,12 +3515,12 @@ function MdxNodeView({
           {(node.assignee || node.labels.length > 0) && (
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               {node.assignee && (
-                <span className="text-[11px] text-ink-tertiary">@{node.assignee}</span>
+                <span className="text-micro text-ink-tertiary">@{node.assignee}</span>
               )}
               {node.labels.map((label, idx) => (
                 <span
                   key={idx}
-                  className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-[10.5px] text-ink-secondary"
+                  className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-micro text-ink-secondary"
                 >
                   {label}
                 </span>
@@ -3526,7 +3544,7 @@ function MdxNodeView({
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={cn(
-                  'rounded-full border px-2 py-px text-[10.5px] font-semibold capitalize',
+                  'rounded-full border px-2 py-px text-micro font-semibold capitalize',
                   toneBadgeClass[prTone[node.state] ?? 'neutral'],
                 )}
               >
@@ -3537,7 +3555,7 @@ function MdxNodeView({
               </code>
               {node.author && <span className="text-ink-tertiary">by {node.author}</span>}
             </div>
-            <div className="flex items-center gap-2 font-mono text-[11px]">
+            <div className="flex items-center gap-2 font-mono text-micro">
               {node.additions !== undefined && (
                 <span className="text-status-success">+{node.additions}</span>
               )}
@@ -3545,7 +3563,7 @@ function MdxNodeView({
                 <span className="text-status-danger">-{node.deletions}</span>
               )}
               {node.checks && (
-                <span className="rounded bg-surface-l2 px-1.5 py-px text-[10.5px] text-ink-secondary">
+                <span className="rounded bg-surface-l2 px-1.5 py-px text-micro text-ink-secondary">
                   {node.checks}
                 </span>
               )}
@@ -3554,7 +3572,7 @@ function MdxNodeView({
                   href={node.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-0.5 text-accent-primary no-underline hover:underline"
+                  className="inline-flex items-center gap-0.5 text-ink-accent no-underline hover:underline"
                 >
                   PR
                   <ArrowUpRight className="size-3" aria-hidden="true" />
@@ -3564,7 +3582,7 @@ function MdxNodeView({
           </div>
           <div className="text-sm font-semibold text-ink-primary">{node.title}</div>
           {(node.sourceBranch || node.targetBranch) && (
-            <div className="font-mono text-[11px] text-ink-tertiary">
+            <div className="font-mono text-micro text-ink-tertiary">
               {node.sourceBranch ?? 'head'} → {node.targetBranch ?? 'main'}
             </div>
           )}
@@ -3583,7 +3601,7 @@ function MdxNodeView({
           {node.badge && (
             <span
               className={cn(
-                'rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold',
+                'rounded-full border px-2.5 py-0.5 text-micro font-semibold',
                 toneBadgeClass[node.tone],
               )}
             >
@@ -3641,7 +3659,7 @@ function MdxNodeView({
                   {item.badge && (
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold',
+                        'rounded-full border px-2 py-px text-micro font-semibold',
                         toneBadgeClass[item.tone],
                       )}
                     >
@@ -3671,7 +3689,7 @@ function MdxNodeView({
                 className={cn(
                   'space-y-3 rounded-xl border p-4 text-xs',
                   plan.highlighted
-                    ? 'border-accent-primary/60 bg-surface-l2/60'
+                    ? 'border-ink-accent/60 bg-surface-l2/60'
                     : 'border-border-hairline bg-surface-l1',
                 )}
               >
@@ -3680,7 +3698,7 @@ function MdxNodeView({
                   {plan.badge && (
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold',
+                        'rounded-full border px-2 py-px text-micro font-semibold',
                         plan.highlighted ? toneBadgeClass.info : toneBadgeClass.neutral,
                       )}
                     >
@@ -3723,21 +3741,19 @@ function MdxNodeView({
               <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <code className="font-mono font-semibold text-ink-primary">{param.name}</code>
-                  <code className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-secondary">
+                  <code className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro text-ink-secondary">
                     {param.type}
                   </code>
                   {param.location && (
-                    <span className="rounded-full border border-border-hairline px-1.5 py-px font-mono text-[10px] uppercase text-ink-tertiary">
+                    <span className="rounded-full border border-border-hairline px-1.5 py-px font-mono text-micro uppercase text-ink-tertiary">
                       {param.location}
                     </span>
                   )}
                   {param.required && (
-                    <span className="text-[10.5px] font-semibold text-status-warning">
-                      required
-                    </span>
+                    <span className="text-micro font-semibold text-status-warning">required</span>
                   )}
                   {param.defaultValue && (
-                    <span className="font-mono text-[10.5px] text-ink-tertiary">
+                    <span className="font-mono text-micro text-ink-tertiary">
                       default: {param.defaultValue}
                     </span>
                   )}
@@ -3766,7 +3782,7 @@ function MdxNodeView({
                 <div className="flex items-center gap-2">
                   <span className="text-ink-primary">{item.action}</span>
                   {item.scope && (
-                    <span className="rounded bg-surface-l2 px-1.5 py-px text-[10.5px] text-ink-tertiary">
+                    <span className="rounded bg-surface-l2 px-1.5 py-px text-micro text-ink-tertiary">
                       {item.scope}
                     </span>
                   )}
@@ -3775,7 +3791,7 @@ function MdxNodeView({
                   {item.keys.map((key, kIdx) => (
                     <kbd
                       key={kIdx}
-                      className="rounded border border-border-strong/60 bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-ink-primary shadow-2xs"
+                      className="rounded border border-border-strong/60 bg-surface-l2 px-1.5 py-0.5 font-mono text-micro font-semibold text-ink-primary shadow-2xs"
                     >
                       {key}
                     </kbd>
@@ -3798,7 +3814,7 @@ function MdxNodeView({
           {hasLiveNodes ? (
             <MdxChildren nodes={node.resolvedChildren!} renderMarkdown={renderMarkdown} />
           ) : node.resolvedText !== undefined ? (
-            <span className="text-[13.5px] leading-relaxed text-ink-primary">
+            <span className="text-control leading-relaxed text-ink-primary">
               {node.resolvedText}
             </span>
           ) : node.children.length > 0 ? (
@@ -3841,7 +3857,7 @@ function MdxNodeView({
               </div>
               <span
                 className={cn(
-                  'shrink-0 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide',
+                  'shrink-0 rounded-full border px-2 py-0.5 text-micro font-semibold uppercase tracking-wide',
                   toneBadgeClass[stageTone[node.stage]],
                 )}
               >
@@ -3849,7 +3865,7 @@ function MdxNodeView({
               </span>
             </div>
             {(node.impact || node.effort || node.confidence || node.audience) && (
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <div className="flex flex-wrap items-center gap-1.5 text-micro">
                 {node.impact && (
                   <span
                     className={cn(
@@ -3878,14 +3894,15 @@ function MdxNodeView({
               </div>
             )}
             {node.children.length > 0 && (
-              <div className="space-y-1.5 text-[13px] leading-relaxed text-ink-primary">
+              <div className="space-y-1.5 text-control leading-relaxed text-ink-primary">
                 <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
               </div>
             )}
           </div>
           {node.nextStep && (
             <div className="border-t border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs text-ink-secondary">
-              <span className="font-semibold text-ink-primary">Next step:</span> {node.nextStep}
+              <span className="font-semibold text-ink-primary">{uiText('Next step:')}</span>{' '}
+              {node.nextStep}
             </div>
           )}
         </section>
@@ -3904,21 +3921,19 @@ function MdxNodeView({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
             <div className="min-w-0 space-y-0.5">
               <div className="text-xs font-semibold text-ink-primary">
-                {node.title ?? 'Feasibility'}
+                {node.title ?? uiText('Feasibility')}
               </div>
-              {node.summary && (
-                <div className="text-[11.5px] text-ink-secondary">{node.summary}</div>
-              )}
+              {node.summary && <div className="text-xs text-ink-secondary">{node.summary}</div>}
             </div>
             <div className="flex items-center gap-1.5">
               {node.effort && (
-                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-0.5 text-[10.5px] font-semibold uppercase text-ink-secondary">
-                  Effort {node.effort}
+                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-0.5 text-micro font-semibold uppercase text-ink-secondary">
+                  {uiText('Effort')} {node.effort}
                 </span>
               )}
               <span
                 className={cn(
-                  'rounded-full border px-2 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide',
+                  'rounded-full border px-2 py-0.5 text-micro font-semibold uppercase tracking-wide',
                   toneBadgeClass[verdictTone[node.verdict]],
                 )}
               >
@@ -3933,13 +3948,13 @@ function MdxNodeView({
                   <span className="font-semibold text-ink-primary">{item.dimension}</span>
                   <div className="flex items-center gap-1.5">
                     {item.effort && (
-                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] uppercase text-ink-tertiary">
+                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro uppercase text-ink-tertiary">
                         {item.effort}
                       </span>
                     )}
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                         toneBadgeClass[verdictTone[item.verdict]],
                       )}
                     >
@@ -3949,8 +3964,8 @@ function MdxNodeView({
                 </div>
                 {item.detail && <div className="text-ink-secondary">{item.detail}</div>}
                 {item.mitigation && (
-                  <div className="rounded-lg border border-status-info/25 bg-status-info/10 px-2.5 py-1.5 text-[11.5px] text-ink-primary">
-                    <span className="font-semibold text-status-info">Mitigation:</span>{' '}
+                  <div className="rounded-lg border border-status-info/25 bg-status-info/10 px-2.5 py-1.5 text-xs text-ink-primary">
+                    <span className="font-semibold text-status-info">{uiText('Mitigation:')}</span>{' '}
                     {item.mitigation}
                   </div>
                 )}
@@ -3996,13 +4011,13 @@ function MdxNodeView({
                 <div className="flex items-center justify-between gap-2">
                   <span
                     className={cn(
-                      'text-[11px] font-semibold uppercase tracking-wide',
+                      'text-micro font-semibold uppercase tracking-wide',
                       toneTextClass[col.tone],
                     )}
                   >
                     {col.label}
                   </span>
-                  <span className="text-[10.5px] tabular-nums text-ink-tertiary">
+                  <span className="text-micro tabular-nums text-ink-tertiary">
                     {col.items.length}
                   </span>
                 </div>
@@ -4041,7 +4056,7 @@ function MdxNodeView({
       return (
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
-            {node.title ?? 'Assumptions'}
+            {node.title ?? uiText('Assumptions')}
           </div>
           <div className="divide-y divide-border-hairline">
             {node.items.map((item, idx) => (
@@ -4049,7 +4064,7 @@ function MdxNodeView({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
                     className={cn(
-                      'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                      'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                       toneBadgeClass[statusTone[item.status]],
                     )}
                   >
@@ -4057,19 +4072,21 @@ function MdxNodeView({
                   </span>
                   <span
                     className={cn(
-                      'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                      'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                       toneBadgeClass[riskTone[item.risk]],
                     )}
                   >
                     {item.risk} risk
                   </span>
                   {item.owner && (
-                    <span className="text-[11px] text-ink-tertiary">Owner: {item.owner}</span>
+                    <span className="text-micro text-ink-tertiary">
+                      {uiText('Owner:')} {item.owner}
+                    </span>
                   )}
                 </div>
                 <div className="font-medium leading-relaxed text-ink-primary">{item.statement}</div>
                 {item.test && (
-                  <div className="text-[11.5px] text-ink-secondary">
+                  <div className="text-xs text-ink-secondary">
                     <span className="font-semibold text-ink-primary">Validation test:</span>{' '}
                     {item.test}
                   </div>
@@ -4099,22 +4116,22 @@ function MdxNodeView({
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2">
             <span className="text-xs font-semibold text-ink-primary">
-              {node.title ?? 'Hypothesis'}
+              {node.title ?? uiText('Hypothesis')}
             </span>
             <div className="flex flex-wrap items-center gap-1.5">
               {node.confidence && (
-                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-[10px] font-medium text-ink-secondary">
+                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-micro font-medium text-ink-secondary">
                   Confidence: {node.confidence}
                 </span>
               )}
               {node.effort && (
-                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-[10px] font-medium uppercase text-ink-secondary">
+                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-micro font-medium uppercase text-ink-secondary">
                   Effort: {node.effort}
                 </span>
               )}
               <span
                 className={cn(
-                  'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                  'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                   toneBadgeClass[statusTone[node.status]],
                 )}
               >
@@ -4125,7 +4142,7 @@ function MdxNodeView({
           <div className="space-y-2 p-3.5 text-xs">
             {rows.map((row) => (
               <div key={row.label} className="grid grid-cols-1 gap-1 sm:grid-cols-[96px_1fr]">
-                <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                <span className="text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
                   {row.label}
                 </span>
                 <span className="leading-relaxed text-ink-primary">{row.text}</span>
@@ -4137,7 +4154,7 @@ function MdxNodeView({
               </div>
             )}
             {node.killCriteria && (
-              <div className="rounded-lg border border-status-warning/30 bg-status-warning/10 px-2.5 py-1.5 text-[11.5px] text-ink-primary">
+              <div className="rounded-lg border border-status-warning/30 bg-status-warning/10 px-2.5 py-1.5 text-xs text-ink-primary">
                 <span className="font-semibold text-status-warning">Stop / Kill criteria:</span>{' '}
                 {node.killCriteria}
               </div>
@@ -4156,8 +4173,8 @@ function MdxNodeView({
       return (
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
-            <span>{node.title ?? 'Open questions'}</span>
-            <span className="text-[11px] font-normal tabular-nums text-ink-tertiary">
+            <span>{node.title ?? uiText('Open questions')}</span>
+            <span className="text-micro font-normal tabular-nums text-ink-tertiary">
               {node.items.length}
             </span>
           </div>
@@ -4168,23 +4185,25 @@ function MdxNodeView({
                   {item.blocking && (
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                         toneBadgeClass.danger,
                       )}
                     >
-                      Blocking
+                      {uiText('Blocking')}
                     </span>
                   )}
                   <span
                     className={cn(
-                      'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                      'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                       toneBadgeClass[statusTone[item.status]],
                     )}
                   >
                     {item.status}
                   </span>
                   {item.owner && (
-                    <span className="text-[11px] text-ink-tertiary">Owner: {item.owner}</span>
+                    <span className="text-micro text-ink-tertiary">
+                      {uiText('Owner:')} {item.owner}
+                    </span>
                   )}
                 </div>
                 <div className="font-semibold leading-snug text-ink-primary">{item.question}</div>
@@ -4199,7 +4218,7 @@ function MdxNodeView({
                       <span
                         key={oIdx}
                         className={cn(
-                          'rounded-md border px-2 py-0.5 text-[11px]',
+                          'rounded-md border px-2 py-0.5 text-micro',
                           item.defaultOption === opt
                             ? 'border-status-info/40 bg-status-info/10 font-medium text-status-info'
                             : 'border-border-hairline bg-surface-l2 text-ink-secondary',
@@ -4212,7 +4231,7 @@ function MdxNodeView({
                   </div>
                 )}
                 {item.defaultOption && !item.options.includes(item.defaultOption) && (
-                  <div className="text-[11px] text-ink-tertiary">
+                  <div className="text-micro text-ink-tertiary">
                     Default if unanswered:{' '}
                     <span className="font-medium text-ink-primary">{item.defaultOption}</span>
                   </div>
@@ -4234,7 +4253,7 @@ function MdxNodeView({
               {node.recommended && (
                 <span
                   className={cn(
-                    'rounded-full border px-2 py-px text-[10px] font-semibold',
+                    'rounded-full border px-2 py-px text-micro font-semibold',
                     toneBadgeClass.success,
                   )}
                 >
@@ -4246,7 +4265,7 @@ function MdxNodeView({
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-border-hairline bg-surface-l2/40 text-[11px] uppercase tracking-wide text-ink-tertiary">
+                <tr className="border-b border-border-hairline bg-surface-l2/40 text-micro uppercase tracking-wide text-ink-tertiary">
                   <th className="px-3 py-2 font-semibold">Criterion</th>
                   {hasWeights && <th className="px-3 py-2 font-semibold">Weight</th>}
                   {node.options.map((opt) => {
@@ -4271,7 +4290,7 @@ function MdxNodeView({
                   <tr key={idx}>
                     <td className="px-3 py-2 font-medium text-ink-primary">{row.criterion}</td>
                     {hasWeights && (
-                      <td className="px-3 py-2 text-[11px] text-ink-tertiary">
+                      <td className="px-3 py-2 text-micro text-ink-tertiary">
                         {row.weight ?? '—'}
                       </td>
                     )}
@@ -4305,9 +4324,9 @@ function MdxNodeView({
       return (
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
-            <span>{node.title ?? 'User journey'}</span>
+            <span>{node.title ?? uiText('User journey')}</span>
             {node.persona && (
-              <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-[10.5px] font-medium text-ink-secondary">
+              <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-micro font-medium text-ink-secondary">
                 {node.persona}
               </span>
             )}
@@ -4320,7 +4339,7 @@ function MdxNodeView({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-hairline bg-surface-l1 text-[10.5px] font-semibold tabular-nums text-ink-secondary">
+                    <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-hairline bg-surface-l1 text-micro font-semibold tabular-nums text-ink-secondary">
                       {idx + 1}
                     </span>
                     <span className="font-semibold text-ink-primary">{stage.stage}</span>
@@ -4328,7 +4347,7 @@ function MdxNodeView({
                   {stage.touchpoint && (
                     <span
                       className={cn(
-                        'shrink-0 rounded-full border px-1.5 py-px text-[10px] font-medium',
+                        'shrink-0 rounded-full border px-1.5 py-px text-micro font-medium',
                         toneBadgeClass[stage.tone],
                       )}
                     >
@@ -4337,21 +4356,23 @@ function MdxNodeView({
                   )}
                 </div>
                 {stage.actor && (
-                  <div className="text-[11px] text-ink-tertiary">Actor: {stage.actor}</div>
+                  <div className="text-micro text-ink-tertiary">
+                    {uiText('Actor:')} {stage.actor}
+                  </div>
                 )}
                 {stage.pain && (
-                  <div className="rounded-md border border-status-warning/25 bg-status-warning/10 px-2 py-1 text-[11.5px] text-ink-primary">
+                  <div className="rounded-md border border-status-warning/25 bg-status-warning/10 px-2 py-1 text-xs text-ink-primary">
                     <span className="font-semibold text-status-warning">Pain:</span> {stage.pain}
                   </div>
                 )}
                 {stage.opportunity && (
-                  <div className="rounded-md border border-status-info/25 bg-status-info/10 px-2 py-1 text-[11.5px] text-ink-primary">
+                  <div className="rounded-md border border-status-info/25 bg-status-info/10 px-2 py-1 text-xs text-ink-primary">
                     <span className="font-semibold text-status-info">Idea:</span>{' '}
                     {stage.opportunity}
                   </div>
                 )}
                 {stage.outcome && (
-                  <div className="text-[11.5px] text-ink-secondary">
+                  <div className="text-xs text-ink-secondary">
                     <span className="font-semibold text-status-success">Outcome:</span>{' '}
                     {stage.outcome}
                   </div>
@@ -4411,10 +4432,10 @@ function MdxNodeView({
                 >
                   <div className="flex items-baseline justify-between gap-2">
                     <span className={cn('font-semibold', toneTextClass[q.tone])}>{q.label}</span>
-                    <span className="text-[10.5px] text-ink-tertiary">{q.subtitle}</span>
+                    <span className="text-micro text-ink-tertiary">{q.subtitle}</span>
                   </div>
                   {qItems.length === 0 ? (
-                    <div className="text-[11px] italic text-ink-tertiary">None</div>
+                    <div className="text-micro italic text-ink-tertiary">{uiText('None')}</div>
                   ) : (
                     <ul className="m-0 list-none space-y-1.5 p-0">
                       {qItems.map((item, idx) => (
@@ -4430,7 +4451,7 @@ function MdxNodeView({
                             {item.tag && (
                               <span
                                 className={cn(
-                                  'rounded-full border px-1.5 py-px text-[10px] font-medium',
+                                  'rounded-full border px-1.5 py-px text-micro font-medium',
                                   toneBadgeClass[q.tone],
                                 )}
                               >
@@ -4439,7 +4460,7 @@ function MdxNodeView({
                             )}
                           </div>
                           {item.note && (
-                            <div className="mt-0.5 text-[11px] text-ink-secondary">{item.note}</div>
+                            <div className="mt-0.5 text-micro text-ink-secondary">{item.note}</div>
                           )}
                         </li>
                       ))}
@@ -4467,20 +4488,20 @@ function MdxNodeView({
                 {item.area && <div className="font-semibold text-ink-primary">{item.area}</div>}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="rounded-lg border border-border-hairline border-l-[3px] border-l-status-warning bg-surface-l2/40 p-2.5">
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                    <div className="mb-1 text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
                       {node.beforeLabel}
                     </div>
                     <div className="leading-relaxed text-ink-secondary">{item.before}</div>
                   </div>
                   <div className="rounded-lg border border-border-hairline border-l-[3px] border-l-status-success bg-status-success/5 p-2.5">
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-status-success">
+                    <div className="mb-1 text-micro font-semibold uppercase tracking-wide text-status-success">
                       {node.afterLabel}
                     </div>
                     <div className="leading-relaxed text-ink-primary">{item.after}</div>
                   </div>
                 </div>
                 {item.impact && (
-                  <div className="text-[11.5px] text-ink-secondary">
+                  <div className="text-xs text-ink-secondary">
                     <span className="font-semibold text-ink-primary">Why it matters:</span>{' '}
                     {item.impact}
                   </div>
@@ -4508,27 +4529,27 @@ function MdxNodeView({
           )}
         >
           <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="font-mono text-[11px] font-semibold text-ink-primary">
+            <span className="font-mono text-micro font-semibold text-ink-primary">
               {region.label}
             </span>
             <div className="flex items-center gap-1">
               {region.badge && (
-                <span className="rounded border border-border-hairline bg-surface-l1 px-1.5 py-px text-[10px] text-ink-secondary">
+                <span className="rounded border border-border-hairline bg-surface-l1 px-1.5 py-px text-micro text-ink-secondary">
                   {region.badge}
                 </span>
               )}
-              <span className="font-mono text-[9.5px] uppercase text-ink-tertiary">
+              <span className="font-mono text-micro uppercase text-ink-tertiary">
                 {region.area}
               </span>
             </div>
           </div>
-          {region.note && <div className="text-[11px] text-ink-secondary">{region.note}</div>}
+          {region.note && <div className="text-micro text-ink-secondary">{region.note}</div>}
           {region.items.length > 0 && (
             <div className="flex flex-wrap gap-1">
               {region.items.map((item, iIdx) => (
                 <span
                   key={iIdx}
-                  className="rounded border border-border-hairline bg-surface-l1/90 px-2 py-0.5 text-[10.5px] text-ink-primary"
+                  className="rounded border border-border-hairline bg-surface-l1/90 px-2 py-0.5 text-micro text-ink-primary"
                 >
                   {item}
                 </span>
@@ -4566,10 +4587,10 @@ function MdxNodeView({
                 </span>
               )}
               <span className="text-xs font-semibold text-ink-primary">
-                {node.title ?? 'Wireframe'}
+                {node.title ?? uiText('Wireframe')}
               </span>
             </div>
-            <span className="rounded bg-surface-l1 px-1.5 py-px font-mono text-[10px] uppercase text-ink-tertiary">
+            <span className="rounded bg-surface-l1 px-1.5 py-px font-mono text-micro uppercase text-ink-tertiary">
               {node.device}
             </span>
           </div>
@@ -4597,7 +4618,7 @@ function MdxNodeView({
             {bottomRegions.map((r, i) => renderZone(r, `bot-${i}`))}
           </div>
           {node.caption && (
-            <figcaption className="border-t border-border-hairline bg-surface-l2/40 px-3 py-1.5 text-[11px] text-ink-tertiary">
+            <figcaption className="border-t border-border-hairline bg-surface-l2/40 px-3 py-1.5 text-micro text-ink-tertiary">
               {node.caption}
             </figcaption>
           )}
@@ -4617,7 +4638,7 @@ function MdxNodeView({
             <span className="font-semibold text-ink-primary">{node.title}</span>
             <span
               className={cn(
-                'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                 toneBadgeClass[urgencyTone[node.urgency] ?? 'warning'],
               )}
             >
@@ -4628,7 +4649,7 @@ function MdxNodeView({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {node.who && (
                 <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
-                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
                     Affected
                   </div>
                   <div className="text-ink-primary">{node.who}</div>
@@ -4636,7 +4657,7 @@ function MdxNodeView({
               )}
               {node.problem && (
                 <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
-                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
                     Problem
                   </div>
                   <div className="text-ink-primary">{node.problem}</div>
@@ -4644,7 +4665,7 @@ function MdxNodeView({
               )}
               {node.rootCause && (
                 <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
-                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
                     Root cause
                   </div>
                   <div className="text-ink-primary">{node.rootCause}</div>
@@ -4652,7 +4673,7 @@ function MdxNodeView({
               )}
               {node.costOfInaction && (
                 <div className="rounded-lg border border-status-warning/25 bg-status-warning/10 p-2.5">
-                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-status-warning">
+                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-status-warning">
                     Cost of inaction
                   </div>
                   <div className="text-ink-primary">{node.costOfInaction}</div>
@@ -4660,12 +4681,13 @@ function MdxNodeView({
               )}
             </div>
             {node.evidence && (
-              <div className="text-[11.5px] text-ink-secondary">
-                <span className="font-semibold text-ink-primary">Evidence:</span> {node.evidence}
+              <div className="text-xs text-ink-secondary">
+                <span className="font-semibold text-ink-primary">{uiText('Evidence:')}</span>{' '}
+                {node.evidence}
               </div>
             )}
             {node.children.length > 0 && (
-              <div className="space-y-1.5 text-[13px] leading-relaxed text-ink-primary">
+              <div className="space-y-1.5 text-control leading-relaxed text-ink-primary">
                 <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
               </div>
             )}
@@ -4681,7 +4703,7 @@ function MdxNodeView({
             <div className="flex flex-wrap items-center gap-2">
               <span
                 className={cn(
-                  'inline-flex size-6 items-center justify-center rounded-full border text-[11px] font-semibold uppercase',
+                  'inline-flex size-6 items-center justify-center rounded-full border text-micro font-semibold uppercase',
                   toneBadgeClass[node.tone],
                 )}
               >
@@ -4691,7 +4713,7 @@ function MdxNodeView({
               {node.role && <span className="text-ink-tertiary">· {node.role}</span>}
             </div>
             {node.context && (
-              <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-[10.5px] text-ink-secondary">
+              <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-micro text-ink-secondary">
                 {node.context}
               </span>
             )}
@@ -4705,15 +4727,15 @@ function MdxNodeView({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {node.goal && (
                 <div className="rounded-lg border border-status-success/25 bg-status-success/5 p-2.5">
-                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-status-success">
-                    Goal
+                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-status-success">
+                    {uiText('Goal')}
                   </div>
                   <div className="text-ink-primary">{node.goal}</div>
                 </div>
               )}
               {node.pain && (
                 <div className="rounded-lg border border-status-warning/25 bg-status-warning/10 p-2.5">
-                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-status-warning">
+                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-status-warning">
                     Friction
                   </div>
                   <div className="text-ink-primary">{node.pain}</div>
@@ -4722,13 +4744,13 @@ function MdxNodeView({
             </div>
             {node.needs.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-tertiary">
-                  Needs:
+                <span className="text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
+                  {uiText('Needs:')}
                 </span>
                 {node.needs.map((need, idx) => (
                   <span
                     key={idx}
-                    className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] text-ink-primary"
+                    className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-micro text-ink-primary"
                   >
                     {need}
                   </span>
@@ -4746,14 +4768,14 @@ function MdxNodeView({
             <span className="font-semibold text-ink-primary">{node.title}</span>
             <div className="flex flex-wrap items-center gap-1.5">
               {node.actor && (
-                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-[10.5px] text-ink-secondary">
+                <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px text-micro text-ink-secondary">
                   {node.actor}
                 </span>
               )}
               {node.outcome && (
                 <span
                   className={cn(
-                    'rounded-full border px-2 py-px text-[10.5px] font-semibold',
+                    'rounded-full border px-2 py-px text-micro font-semibold',
                     toneBadgeClass[node.tone],
                   )}
                 >
@@ -4766,7 +4788,7 @@ function MdxNodeView({
             <dl className="m-0 space-y-1.5">
               {node.given && (
                 <div className="grid grid-cols-[64px_1fr] gap-2">
-                  <dt className="font-mono text-[10.5px] font-semibold uppercase text-ink-tertiary">
+                  <dt className="font-mono text-micro font-semibold uppercase text-ink-tertiary">
                     Given
                   </dt>
                   <dd className="m-0 text-ink-primary">{node.given}</dd>
@@ -4774,29 +4796,29 @@ function MdxNodeView({
               )}
               {node.when && (
                 <div className="grid grid-cols-[64px_1fr] gap-2">
-                  <dt className="font-mono text-[10.5px] font-semibold uppercase text-status-info">
-                    When
+                  <dt className="font-mono text-micro font-semibold uppercase text-status-info">
+                    {uiText('When')}
                   </dt>
                   <dd className="m-0 text-ink-primary">{node.when}</dd>
                 </div>
               )}
               {node.then && (
                 <div className="grid grid-cols-[64px_1fr] gap-2">
-                  <dt className="font-mono text-[10.5px] font-semibold uppercase text-status-success">
-                    Then
+                  <dt className="font-mono text-micro font-semibold uppercase text-status-success">
+                    {uiText('Then')}
                   </dt>
                   <dd className="m-0 text-ink-primary">{node.then}</dd>
                 </div>
               )}
             </dl>
             {node.edgeCase && (
-              <div className="rounded-md border border-status-warning/25 bg-status-warning/10 px-2.5 py-1.5 text-[11.5px] text-ink-primary">
-                <span className="font-semibold text-status-warning">Edge case:</span>{' '}
+              <div className="rounded-md border border-status-warning/25 bg-status-warning/10 px-2.5 py-1.5 text-xs text-ink-primary">
+                <span className="font-semibold text-status-warning">{uiText('Edge case:')}</span>{' '}
                 {node.edgeCase}
               </div>
             )}
             {node.children.length > 0 && (
-              <div className="space-y-1.5 text-[13px] leading-relaxed text-ink-primary">
+              <div className="space-y-1.5 text-control leading-relaxed text-ink-primary">
                 <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
               </div>
             )}
@@ -4833,16 +4855,16 @@ function MdxNodeView({
                       {branch.recommended && (
                         <span
                           className={cn(
-                            'rounded-full border px-2 py-px text-[10px] font-semibold',
+                            'rounded-full border px-2 py-px text-micro font-semibold',
                             toneBadgeClass.success,
                           )}
                         >
-                          Recommended
+                          {uiText('Recommended')}
                         </span>
                       )}
                       <span
                         className={cn(
-                          'rounded-full border px-2 py-px text-[10.5px] font-semibold',
+                          'rounded-full border px-2 py-px text-micro font-semibold',
                           toneBadgeClass[branch.tone],
                         )}
                       >
@@ -4851,7 +4873,7 @@ function MdxNodeView({
                     </div>
                   </div>
                   {branch.action && (
-                    <div className="text-[11.5px] text-ink-secondary">
+                    <div className="text-xs text-ink-secondary">
                       <span className="font-semibold text-ink-primary">Next:</span> {branch.action}
                     </div>
                   )}
@@ -4866,8 +4888,8 @@ function MdxNodeView({
       return (
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
-            <span>{node.title ?? 'Non-goals'}</span>
-            <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px font-mono text-[10.5px] text-ink-tertiary">
+            <span>{node.title ?? uiText('Non-goals')}</span>
+            <span className="rounded-full border border-border-hairline bg-surface-l1 px-2 py-px font-mono text-micro text-ink-tertiary">
               {node.items.length} excluded
             </span>
           </div>
@@ -4876,7 +4898,7 @@ function MdxNodeView({
               <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
                 <div className="flex items-start gap-2">
                   <span
-                    className="mt-0.5 font-mono text-[11px] font-bold text-status-danger"
+                    className="mt-0.5 font-mono text-micro font-bold text-status-danger"
                     aria-hidden="true"
                   >
                     ✕
@@ -4884,11 +4906,13 @@ function MdxNodeView({
                   <span className="font-medium text-ink-primary">{item.item}</span>
                 </div>
                 {item.reason && (
-                  <div className="pl-5 text-[11.5px] text-ink-secondary">{item.reason}</div>
+                  <div className="pl-5 text-xs text-ink-secondary">{item.reason}</div>
                 )}
                 {item.revisitWhen && (
-                  <div className="pl-5 text-[11px] text-ink-tertiary">
-                    <span className="font-semibold text-ink-secondary">Revisit when:</span>{' '}
+                  <div className="pl-5 text-micro text-ink-tertiary">
+                    <span className="font-semibold text-ink-secondary">
+                      {uiText('Revisit when:')}
+                    </span>{' '}
                     {item.revisitWhen}
                   </div>
                 )}
@@ -4919,7 +4943,7 @@ function MdxNodeView({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                         toneBadgeClass[lvlTone[item.likelihood] ?? 'warning'],
                       )}
                     >
@@ -4927,26 +4951,26 @@ function MdxNodeView({
                     </span>
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                         toneBadgeClass[lvlTone[item.impact] ?? 'warning'],
                       )}
                     >
                       I:{item.impact}
                     </span>
                     {item.owner && (
-                      <span className="text-[11px] text-ink-tertiary">{item.owner}</span>
+                      <span className="text-micro text-ink-tertiary">{item.owner}</span>
                     )}
                   </div>
                 </div>
                 {item.mitigation && (
-                  <div className="text-[11.5px] text-ink-secondary">
-                    <span className="font-semibold text-ink-primary">Mitigation:</span>{' '}
+                  <div className="text-xs text-ink-secondary">
+                    <span className="font-semibold text-ink-primary">{uiText('Mitigation:')}</span>{' '}
                     {item.mitigation}
                   </div>
                 )}
                 {item.fallback && (
-                  <div className="text-[11.5px] text-ink-secondary">
-                    <span className="font-semibold text-status-warning">Fallback:</span>{' '}
+                  <div className="text-xs text-ink-secondary">
+                    <span className="font-semibold text-status-warning">{uiText('Fallback:')}</span>{' '}
                     {item.fallback}
                   </div>
                 )}
@@ -4963,21 +4987,21 @@ function MdxNodeView({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
             <span className="font-semibold text-ink-primary">{node.title}</span>
             {node.effort && (
-              <span className="rounded bg-surface-l1 px-1.5 py-px font-mono text-[10.5px] uppercase text-ink-secondary">
-                Effort {node.effort}
+              <span className="rounded bg-surface-l1 px-1.5 py-px font-mono text-micro uppercase text-ink-secondary">
+                {uiText('Effort')} {node.effort}
               </span>
             )}
           </div>
           <div className="space-y-2.5 p-3.5 text-xs">
-            {node.goal && <div className="text-[13px] text-ink-primary">{node.goal}</div>}
+            {node.goal && <div className="text-control text-ink-primary">{node.goal}</div>}
             {node.layers.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                <span className="text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
                   Path:
                 </span>
                 {node.layers.map((layer, idx) => (
                   <span key={idx} className="inline-flex items-center gap-1.5">
-                    <span className="rounded-md border border-status-info/30 bg-status-info/10 px-2 py-0.5 font-mono text-[11px] font-medium text-ink-primary">
+                    <span className="rounded-md border border-status-info/30 bg-status-info/10 px-2 py-0.5 font-mono text-micro font-medium text-ink-primary">
                       {layer}
                     </span>
                     {idx < node.layers.length - 1 && (
@@ -4992,7 +5016,7 @@ function MdxNodeView({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {node.proves && (
                 <div className="rounded-lg border border-status-success/25 bg-status-success/5 p-2.5">
-                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-status-success">
+                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-status-success">
                     Proves
                   </div>
                   <div className="text-ink-primary">{node.proves}</div>
@@ -5000,7 +5024,7 @@ function MdxNodeView({
               )}
               {node.demo && (
                 <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
-                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
                     Demo
                   </div>
                   <div className="text-ink-primary">{node.demo}</div>
@@ -5009,13 +5033,13 @@ function MdxNodeView({
             </div>
             {node.cuts.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10.5px] font-semibold uppercase tracking-wide text-ink-tertiary">
+                <span className="text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
                   Stubbed / cut:
                 </span>
                 {node.cuts.map((cut, idx) => (
                   <span
                     key={idx}
-                    className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] text-ink-secondary"
+                    className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-micro text-ink-secondary"
                   >
                     {cut}
                   </span>
@@ -5023,13 +5047,13 @@ function MdxNodeView({
               </div>
             )}
             {node.exitCriteria && (
-              <div className="text-[11.5px] text-ink-secondary">
-                <span className="font-semibold text-ink-primary">Exit criteria:</span>{' '}
+              <div className="text-xs text-ink-secondary">
+                <span className="font-semibold text-ink-primary">{uiText('Exit criteria:')}</span>{' '}
                 {node.exitCriteria}
               </div>
             )}
             {node.children.length > 0 && (
-              <div className="space-y-1.5 text-[13px] leading-relaxed text-ink-primary">
+              <div className="space-y-1.5 text-control leading-relaxed text-ink-primary">
                 <MdxChildren nodes={node.children} renderMarkdown={renderMarkdown} />
               </div>
             )}
@@ -5056,20 +5080,20 @@ function MdxNodeView({
               <div key={idx} className="space-y-1.5 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] font-semibold text-ink-secondary">
+                    <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro font-semibold text-ink-secondary">
                       {slice.slice}
                     </span>
                     <span className="font-semibold text-ink-primary">{slice.title}</span>
                   </div>
                   <div className="flex items-center gap-1.5">
                     {slice.effort && (
-                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] uppercase text-ink-secondary">
+                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro uppercase text-ink-secondary">
                         {slice.effort}
                       </span>
                     )}
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                        'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                         toneBadgeClass[sliceTone[slice.status] ?? 'info'],
                       )}
                     >
@@ -5078,13 +5102,13 @@ function MdxNodeView({
                   </div>
                 </div>
                 {slice.value && (
-                  <div className="text-[11.5px] text-ink-secondary">
+                  <div className="text-xs text-ink-secondary">
                     <span className="font-semibold text-ink-primary">Value:</span> {slice.value}
                   </div>
                 )}
                 {slice.verification && (
-                  <div className="text-[11.5px] text-ink-secondary">
-                    <span className="font-semibold text-status-success">Verify:</span>{' '}
+                  <div className="text-xs text-ink-secondary">
+                    <span className="font-semibold text-status-success">{uiText('Verify:')}</span>{' '}
                     {slice.verification}
                   </div>
                 )}
@@ -5107,22 +5131,22 @@ function MdxNodeView({
             {node.hops.map((hop, idx) => (
               <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 font-mono text-[10px] text-ink-tertiary">
+                  <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 font-mono text-micro text-ink-tertiary">
                     {idx + 1}
                   </span>
-                  <span className="rounded-md border border-border-hairline bg-surface-l2/60 px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-primary">
+                  <span className="rounded-md border border-border-hairline bg-surface-l2/60 px-2 py-0.5 font-mono text-micro font-semibold text-ink-primary">
                     {hop.from}
                   </span>
                   <span className="text-ink-tertiary" aria-hidden="true">
                     →
                   </span>
-                  <span className="rounded-md border border-border-hairline bg-surface-l2/60 px-2 py-0.5 font-mono text-[11px] font-semibold text-ink-primary">
+                  <span className="rounded-md border border-border-hairline bg-surface-l2/60 px-2 py-0.5 font-mono text-micro font-semibold text-ink-primary">
                     {hop.to}
                   </span>
                   {hop.protocol && (
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px font-mono text-[10px] font-semibold',
+                        'rounded-full border px-2 py-px font-mono text-micro font-semibold',
                         toneBadgeClass[hop.tone],
                       )}
                     >
@@ -5132,11 +5156,11 @@ function MdxNodeView({
                   {hop.label && <span className="font-medium text-ink-primary">{hop.label}</span>}
                 </div>
                 {(hop.data || hop.note) && (
-                  <div className="pl-7 text-[11.5px] text-ink-secondary">
+                  <div className="pl-7 text-xs text-ink-secondary">
                     {hop.data && (
                       <span>
                         <span className="font-semibold text-ink-primary">Payload:</span>{' '}
-                        <code className="font-mono text-[11px]">{hop.data}</code>
+                        <code className="font-mono text-micro">{hop.data}</code>
                       </span>
                     )}
                     {hop.data && hop.note && <span> · </span>}
@@ -5158,10 +5182,12 @@ function MdxNodeView({
       return (
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
-            <span className="font-semibold text-ink-primary">{node.title ?? 'Blast radius'}</span>
+            <span className="font-semibold text-ink-primary">
+              {node.title ?? uiText('Blast radius')}
+            </span>
             <span
               className={cn(
-                'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+                'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                 toneBadgeClass[impactTone[node.risk] ?? 'warning'],
               )}
             >
@@ -5175,13 +5201,13 @@ function MdxNodeView({
                   <span className="font-semibold text-ink-primary">{surface.surface}</span>
                   <div className="flex items-center gap-1.5">
                     {surface.compat && (
-                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] text-ink-secondary">
+                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro text-ink-secondary">
                         {surface.compat}
                       </span>
                     )}
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                         toneBadgeClass[impactTone[surface.impact] ?? 'warning'],
                       )}
                     >
@@ -5190,14 +5216,15 @@ function MdxNodeView({
                   </div>
                 </div>
                 {surface.change && (
-                  <div className="text-[11.5px] text-ink-secondary">{surface.change}</div>
+                  <div className="text-xs text-ink-secondary">{surface.change}</div>
                 )}
               </div>
             ))}
           </div>
           {node.rollback && (
-            <div className="border-t border-border-hairline bg-surface-l2/40 px-3.5 py-2 text-[11.5px] text-ink-secondary">
-              <span className="font-semibold text-ink-primary">Rollback:</span> {node.rollback}
+            <div className="border-t border-border-hairline bg-surface-l2/40 px-3.5 py-2 text-xs text-ink-secondary">
+              <span className="font-semibold text-ink-primary">{uiText('Rollback:')}</span>{' '}
+              {node.rollback}
             </div>
           )}
         </section>
@@ -5231,7 +5258,7 @@ function MdxNodeView({
                   <div className="flex flex-wrap items-center gap-2">
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                         toneBadgeClass[kindTone[link.kind] ?? 'info'],
                       )}
                     >
@@ -5241,11 +5268,11 @@ function MdxNodeView({
                   </div>
                   <div className="flex items-center gap-1.5">
                     {link.owner && (
-                      <span className="text-[11px] text-ink-tertiary">{link.owner}</span>
+                      <span className="text-micro text-ink-tertiary">{link.owner}</span>
                     )}
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                         toneBadgeClass[statusTone[link.status] ?? 'neutral'],
                       )}
                     >
@@ -5253,7 +5280,7 @@ function MdxNodeView({
                     </span>
                   </div>
                 </div>
-                {link.note && <div className="text-[11.5px] text-ink-secondary">{link.note}</div>}
+                {link.note && <div className="text-xs text-ink-secondary">{link.note}</div>}
               </div>
             ))}
           </div>
@@ -5272,8 +5299,8 @@ function MdxNodeView({
           <div className="overflow-x-auto">
             <table className="m-0 w-full border-collapse text-xs">
               <thead>
-                <tr className="border-b border-border-hairline bg-surface-l2/40 text-left text-[11px] text-ink-tertiary">
-                  <th className="px-3 py-2 font-semibold">Metric</th>
+                <tr className="border-b border-border-hairline bg-surface-l2/40 text-left text-micro text-ink-tertiary">
+                  <th className="px-3 py-2 font-semibold">{uiText('Metric')}</th>
                   <th className="px-3 py-2 font-semibold">Baseline</th>
                   <th className="px-3 py-2 font-semibold">Target</th>
                   <th className="px-3 py-2 font-semibold">Measurement</th>
@@ -5287,7 +5314,7 @@ function MdxNodeView({
                       {item.mustHave && (
                         <span
                           className={cn(
-                            'ml-1.5 rounded-full border px-1.5 py-px text-[9.5px] font-semibold uppercase',
+                            'ml-1.5 rounded-full border px-1.5 py-px text-micro font-semibold uppercase',
                             toneBadgeClass.info,
                           )}
                         >
@@ -5295,10 +5322,10 @@ function MdxNodeView({
                         </span>
                       )}
                     </td>
-                    <td className="px-3 py-2 font-mono text-[11.5px] text-ink-secondary">
+                    <td className="px-3 py-2 font-mono text-xs text-ink-secondary">
                       {item.baseline ?? '—'}
                     </td>
-                    <td className="px-3 py-2 font-mono text-[11.5px] font-semibold text-status-success">
+                    <td className="px-3 py-2 font-mono text-xs font-semibold text-status-success">
                       {item.target}
                     </td>
                     <td className="px-3 py-2 text-ink-secondary">{item.method ?? '—'}</td>
@@ -5319,9 +5346,11 @@ function MdxNodeView({
       return (
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
-            <span className="font-semibold text-ink-primary">{node.title ?? 'Rollout plan'}</span>
+            <span className="font-semibold text-ink-primary">
+              {node.title ?? uiText('Rollout plan')}
+            </span>
             {node.flag && (
-              <code className="rounded border border-border-hairline bg-surface-l1 px-2 py-px font-mono text-[10.5px] text-ink-secondary">
+              <code className="rounded border border-border-hairline bg-surface-l1 px-2 py-px font-mono text-micro text-ink-secondary">
                 flag: {node.flag}
               </code>
             )}
@@ -5331,23 +5360,23 @@ function MdxNodeView({
               <div key={idx} className="space-y-1 px-3.5 py-2.5 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex size-5 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 font-mono text-[10px] text-ink-tertiary">
+                    <span className="inline-flex size-5 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 font-mono text-micro text-ink-tertiary">
                       {idx + 1}
                     </span>
                     <span className="font-semibold text-ink-primary">{phase.phase}</span>
                     {phase.audience && (
-                      <span className="text-[11px] text-ink-secondary">· {phase.audience}</span>
+                      <span className="text-micro text-ink-secondary">· {phase.audience}</span>
                     )}
                   </div>
                   <div className="flex items-center gap-1.5">
                     {phase.duration && (
-                      <span className="font-mono text-[11px] text-ink-tertiary">
+                      <span className="font-mono text-micro text-ink-tertiary">
                         {phase.duration}
                       </span>
                     )}
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                        'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                         toneBadgeClass[phaseTone[phase.status] ?? 'neutral'],
                       )}
                     >
@@ -5356,16 +5385,18 @@ function MdxNodeView({
                   </div>
                 </div>
                 {phase.gate && (
-                  <div className="pl-7 text-[11.5px] text-ink-secondary">
-                    <span className="font-semibold text-ink-primary">Gate:</span> {phase.gate}
+                  <div className="pl-7 text-xs text-ink-secondary">
+                    <span className="font-semibold text-ink-primary">{uiText('Gate:')}</span>{' '}
+                    {phase.gate}
                   </div>
                 )}
               </div>
             ))}
           </div>
           {node.rollback && (
-            <div className="border-t border-border-hairline bg-surface-l2/40 px-3.5 py-2 text-[11.5px] text-ink-secondary">
-              <span className="font-semibold text-status-warning">Rollback:</span> {node.rollback}
+            <div className="border-t border-border-hairline bg-surface-l2/40 px-3.5 py-2 text-xs text-ink-secondary">
+              <span className="font-semibold text-status-warning">{uiText('Rollback:')}</span>{' '}
+              {node.rollback}
             </div>
           )}
         </section>
@@ -5382,18 +5413,18 @@ function MdxNodeView({
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
             <span className="font-semibold text-ink-primary">
-              {node.title ?? 'Effort breakdown'}
+              {node.title ?? uiText('Effort breakdown')}
             </span>
             <div className="flex items-center gap-1.5">
               {node.total && (
-                <span className="rounded bg-surface-l1 px-2 py-px font-mono text-[11px] font-semibold text-ink-primary">
+                <span className="rounded bg-surface-l1 px-2 py-px font-mono text-micro font-semibold text-ink-primary">
                   {node.total}
                 </span>
               )}
               {node.confidence && (
                 <span
                   className={cn(
-                    'rounded-full border px-2 py-px text-[10px] font-semibold uppercase',
+                    'rounded-full border px-2 py-px text-micro font-semibold uppercase',
                     toneBadgeClass[confTone[node.confidence] ?? 'warning'],
                   )}
                 >
@@ -5409,21 +5440,21 @@ function MdxNodeView({
                   <span className="font-medium text-ink-primary">{task.area}</span>
                   <div className="flex items-center gap-1.5">
                     {task.owner && (
-                      <span className="text-[11px] text-ink-tertiary">{task.owner}</span>
+                      <span className="text-micro text-ink-tertiary">{task.owner}</span>
                     )}
                     {task.size && (
-                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-[10.5px] uppercase text-ink-secondary">
+                      <span className="rounded bg-surface-l2 px-1.5 py-px font-mono text-micro uppercase text-ink-secondary">
                         {task.size}
                       </span>
                     )}
                     {task.estimate && (
-                      <span className="font-mono text-[11px] font-semibold text-ink-primary">
+                      <span className="font-mono text-micro font-semibold text-ink-primary">
                         {task.estimate}
                       </span>
                     )}
                   </div>
                 </div>
-                {task.note && <div className="text-[11.5px] text-ink-secondary">{task.note}</div>}
+                {task.note && <div className="text-xs text-ink-secondary">{task.note}</div>}
               </div>
             ))}
           </div>
@@ -5435,9 +5466,11 @@ function MdxNodeView({
       return (
         <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
-            <span className="font-semibold text-ink-primary">{node.title ?? 'State flow'}</span>
+            <span className="font-semibold text-ink-primary">
+              {node.title ?? uiText('State flow')}
+            </span>
             {node.initial && (
-              <span className="font-mono text-[11px] text-ink-tertiary">
+              <span className="font-mono text-micro text-ink-tertiary">
                 start: <strong className="text-ink-primary">{node.initial}</strong>
               </span>
             )}
@@ -5453,7 +5486,7 @@ function MdxNodeView({
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span
                       className={cn(
-                        'rounded-full border px-2 py-px font-mono text-[11px] font-semibold',
+                        'rounded-full border px-2 py-px font-mono text-micro font-semibold',
                         toneBadgeClass[st.tone],
                       )}
                     >
@@ -5461,27 +5494,27 @@ function MdxNodeView({
                     </span>
                     <div className="flex items-center gap-1">
                       {isInitial && (
-                        <span className="rounded bg-surface-l1 px-1.5 py-px text-[9.5px] font-semibold uppercase text-ink-secondary">
+                        <span className="rounded bg-surface-l1 px-1.5 py-px text-micro font-semibold uppercase text-ink-secondary">
                           start
                         </span>
                       )}
                       {st.terminal && (
-                        <span className="rounded bg-surface-l1 px-1.5 py-px text-[9.5px] font-semibold uppercase text-ink-tertiary">
+                        <span className="rounded bg-surface-l1 px-1.5 py-px text-micro font-semibold uppercase text-ink-tertiary">
                           end
                         </span>
                       )}
                     </div>
                   </div>
                   {st.description && (
-                    <div className="text-[11.5px] text-ink-secondary">{st.description}</div>
+                    <div className="text-xs text-ink-secondary">{st.description}</div>
                   )}
                   {st.transitions.length > 0 && (
                     <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                      <span className="text-[10.5px] text-ink-tertiary">→</span>
+                      <span className="text-micro text-ink-tertiary">→</span>
                       {st.transitions.map((next, nIdx) => (
                         <span
                           key={nIdx}
-                          className="rounded border border-border-hairline bg-surface-l1 px-1.5 py-px font-mono text-[10.5px] text-ink-primary"
+                          className="rounded border border-border-hairline bg-surface-l1 px-1.5 py-px font-mono text-micro text-ink-primary"
                         >
                           {next}
                         </span>
@@ -5508,6 +5541,8 @@ function MdxNodeView({
 }
 
 function MdxSignalActionNode({ node }: { node: Extract<MdxUiNode, { kind: 'signal-action' }> }) {
+  const uiText = useInterfaceText()
+
   const runtime = useContext(MdxSignalsContext)
   const [busy, setBusy] = useState(false)
   const [pendingConfirm, setPendingConfirm] = useState<string | null>(null)
@@ -5567,17 +5602,17 @@ function MdxSignalActionNode({ node }: { node: Extract<MdxUiNode, { kind: 'signa
             type="button"
             disabled={busy}
             onClick={() => void run(true)}
-            className="rounded bg-ink-primary px-2 py-0.5 text-[11px] font-medium text-surface-l1 hover:opacity-90 disabled:opacity-50"
+            className="rounded bg-ink-primary px-2 py-0.5 text-micro font-medium text-surface-l1 hover:opacity-90 disabled:opacity-50"
           >
-            {busy ? 'Running…' : 'Confirm'}
+            {busy ? uiText('Running…') : uiText('Confirm')}
           </button>
           <button
             type="button"
             disabled={busy}
             onClick={() => setPendingConfirm(null)}
-            className="rounded border border-border-hairline px-2 py-0.5 text-[11px] font-medium text-ink-secondary hover:bg-control-hover"
+            className="rounded border border-border-hairline px-2 py-0.5 text-micro font-medium text-ink-secondary hover:bg-control-hover"
           >
-            Cancel
+            {uiText('Cancel')}
           </button>
         </span>
       ) : (
@@ -5596,14 +5631,14 @@ function MdxSignalActionNode({ node }: { node: Extract<MdxUiNode, { kind: 'signa
             'hover:brightness-105',
           )}
         >
-          <span>{busy ? 'Running…' : node.label}</span>
+          <span>{busy ? uiText('Running…') : node.label}</span>
         </button>
       )}
       {feedback && (
         <span
           role="status"
           className={cn(
-            'text-[11px] font-medium',
+            'text-micro font-medium',
             feedback.tone === 'success' ? 'text-status-success' : 'text-status-danger',
           )}
         >
@@ -5615,10 +5650,12 @@ function MdxSignalActionNode({ node }: { node: Extract<MdxUiNode, { kind: 'signa
 }
 
 function MdxCopyTextNode({ node }: { node: Extract<MdxUiNode, { kind: 'copy-text' }> }) {
+  const uiText = useInterfaceText()
+
   const [copied, setCopied] = useState(false)
   const display = node.masked ? '••••••••' : node.value
   const handleCopy = () => {
-    void navigator.clipboard?.writeText(node.value).then(() => {
+    void copyTextToClipboard(node.value).then(() => {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1500)
     })
@@ -5626,15 +5663,13 @@ function MdxCopyTextNode({ node }: { node: Extract<MdxUiNode, { kind: 'copy-text
   return (
     <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-border-hairline bg-surface-l1 px-2.5 py-1 text-xs">
       {node.label && <span className="font-medium text-ink-secondary">{node.label}</span>}
-      <span
-        className={cn('truncate text-ink-primary', node.monospace && 'font-mono text-[11.5px]')}
-      >
+      <span className={cn('truncate text-ink-primary', node.monospace && 'font-mono text-xs')}>
         {display}
       </span>
       <button
         type="button"
         onClick={handleCopy}
-        aria-label={copied ? 'Copied' : 'Copy text'}
+        aria-label={copied ? uiText('Copied') : 'Copy text'}
         className="inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-control-hover text-ink-secondary hover:text-ink-primary"
       >
         {copied ? (
@@ -5680,7 +5715,7 @@ function MdxAccordionNode({
                 type="button"
                 aria-expanded={isOpen}
                 onClick={() => toggle(idx)}
-                className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-[13px] font-medium text-ink-primary hover:bg-surface-l2/50"
+                className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-control font-medium text-ink-primary hover:bg-surface-l2/50"
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <ChevronRight
@@ -5693,13 +5728,13 @@ function MdxAccordionNode({
                   <span className="truncate">{item.title}</span>
                 </span>
                 {item.badge && (
-                  <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-[10.5px] text-ink-secondary">
+                  <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-micro text-ink-secondary">
                     {item.badge}
                   </span>
                 )}
               </button>
               {isOpen && (
-                <div className="space-y-2 border-t border-border-hairline bg-surface-l2/20 px-3.5 py-3 text-[13px] leading-relaxed text-ink-primary">
+                <div className="space-y-2 border-t border-border-hairline bg-surface-l2/20 px-3.5 py-3 text-control leading-relaxed text-ink-primary">
                   <MdxChildren nodes={item.children} renderMarkdown={renderMarkdown} />
                 </div>
               )}

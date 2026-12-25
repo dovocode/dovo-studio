@@ -101,7 +101,7 @@ export function PreparationProgress({
               <ActivityIcon className="relative size-5" />
             </div>
             <div className="min-w-0 flex-1 py-1">
-              <p className="mb-1 text-[0.625rem] font-medium uppercase tracking-wider text-muted-foreground">
+              <p className="mb-1 text-micro font-medium uppercase tracking-wider text-muted-foreground">
                 Step {stepIndex + 1} of {preparation.steps.length}
               </p>
               <p className="text-sm font-semibold" key={activity.id}>
@@ -151,7 +151,7 @@ export function PreparationProgress({
               {step.detail && (
                 <code
                   title={step.detail}
-                  className="min-w-0 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-[0.6875rem] text-muted-foreground"
+                  className="min-w-0 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground"
                 >
                   {step.detail}
                 </code>
@@ -164,7 +164,7 @@ export function PreparationProgress({
             {preparation.error && (
               <p
                 role="alert"
-                className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-[0.6875rem] text-destructive"
+                className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-micro text-destructive"
               >
                 {preparation.error}
               </p>
@@ -179,7 +179,7 @@ export function PreparationProgress({
                   )}
                   {uiText('Retry')}
                 </Button>
-                <span className="text-[0.6875rem] text-muted-foreground">
+                <span className="text-micro text-muted-foreground">
                   {retryError && retryError !== preparation.error
                     ? retryError
                     : 'Your message stays queued until the run starts.'}

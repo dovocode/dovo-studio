@@ -1,5 +1,15 @@
 import { build } from 'esbuild'
+import { readdir, readFile } from 'node:fs/promises'
 export { chromium } from 'playwright'
+
+/** Fixed overlays need the application's sizing and scroll constraints. */
+export async function addDesktopStyles(page) {
+  const assets = new URL('../../apps/desktop/dist/assets/', import.meta.url)
+  for (const file of await readdir(assets)) {
+    if (file.endsWith('.css'))
+      await page.addStyleTag({ content: await readFile(new URL(file, assets), 'utf8') })
+  }
+}
 
 // Fixtures that exercise taps but do not drive native drag handlers.
 export const passiveNativeGestures = `

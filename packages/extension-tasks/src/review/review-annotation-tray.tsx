@@ -82,7 +82,7 @@ export function ReviewAnnotationTray({
               className="flex items-start justify-between gap-2 rounded-md border border-border bg-muted/30 p-2"
             >
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+                <div className="flex items-center gap-1.5 font-mono text-micro text-muted-foreground">
                   <span>
                     {ann.path}:L{ann.startLine}
                     {ann.endLine > ann.startLine ? `-L${ann.endLine}` : ''}

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowUpRight, ExternalLink, Globe, Laptop, Lock, RotateCw, UserRound } from 'lucide-react'
 import {
@@ -55,6 +56,8 @@ function RemoteComputerRow({
   busy: boolean
   choose: (profileId: string, runtimeId: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const catalog = useRemoteBrowserProfiles(profile)
   const profiles = catalog.profiles ?? []
   const disabled = busy || !catalog.connected || !!catalog.error
@@ -68,10 +71,10 @@ function RemoteComputerRow({
         >
           <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
         </span>
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-primary">
+        <span className="min-w-0 flex-1 truncate text-control font-medium text-ink-primary">
           {name}
         </span>
-        <span role="status" className="shrink-0 text-[11px] text-ink-tertiary">
+        <span role="status" className="shrink-0 text-micro text-ink-tertiary">
           Loading profiles…
         </span>
       </div>
@@ -89,21 +92,21 @@ function RemoteComputerRow({
             <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[13px] font-medium text-ink-primary">{name}</p>
-            <p role="alert" className="break-words text-[11px] text-status-danger">
+            <p className="truncate text-control font-medium text-ink-primary">{name}</p>
+            <p role="alert" className="break-words text-micro text-status-danger">
               {catalog.error}
             </p>
           </div>
           <Button
             size="sm"
             variant="outline"
-            className="h-7 shrink-0 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-[11px]"
+            className="h-7 shrink-0 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-micro"
             disabled={busy}
             aria-label={`Retry profiles on ${name}`}
             onClick={() => void catalog.refresh()}
           >
             <RotateCw className="size-3" aria-hidden="true" />
-            Retry
+            {uiText('Retry')}
           </Button>
         </div>
       </div>
@@ -126,10 +129,10 @@ function RemoteComputerRow({
         >
           <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
         </span>
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-primary">
+        <span className="min-w-0 flex-1 truncate text-control font-medium text-ink-primary">
           {name}
         </span>
-        <span className="inline-flex max-w-32 shrink-0 items-center gap-1 truncate rounded-md border border-border-hairline bg-surface-l3/80 px-2 py-0.5 text-[10px] font-medium leading-none text-ink-secondary">
+        <span className="inline-flex max-w-32 shrink-0 items-center gap-1 truncate rounded-md border border-border-hairline bg-surface-l3/80 px-2 py-0.5 text-micro font-medium leading-none text-ink-secondary">
           {item.emoji && <span aria-hidden="true">{item.emoji}</span>}
           <span className="truncate">{item.name}</span>
         </span>
@@ -151,7 +154,7 @@ function RemoteComputerRow({
           >
             <RuntimeIcon icon={runtimeIcon} className="size-3.5" />
           </span>
-          <span className="min-w-0 truncate text-[13px] font-medium text-ink-primary">{name}</span>
+          <span className="min-w-0 truncate text-control font-medium text-ink-primary">{name}</span>
         </div>
         <div className="flex flex-wrap gap-1.5 pl-11">
           {profiles.map((item) => (
@@ -263,6 +266,8 @@ function ExternalBrowserLinkChooserDialog({
   onOpen: (tabId: string) => void
   onConsume: (id: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const { localRuntimeId, connectedRuntimes } = useSelectedWorkspace(
     selectChooserRuntimes,
     sameChooserRuntimes,
@@ -331,7 +336,7 @@ function ExternalBrowserLinkChooserDialog({
             </p>
           </div>
           {queuedCount > 1 && (
-            <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2 py-0.5 text-[10px] font-medium tabular-nums text-ink-secondary">
+            <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2 py-0.5 text-micro font-medium tabular-nums text-ink-secondary">
               +{queuedCount - 1} more
             </span>
           )}
@@ -357,13 +362,13 @@ function ExternalBrowserLinkChooserDialog({
                       {summary.host}
                     </p>
                     {summary.protocol && (
-                      <span className="shrink-0 rounded-md border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-ink-tertiary">
+                      <span className="shrink-0 rounded-md border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-micro font-medium leading-none tracking-wide text-ink-tertiary">
                         {summary.protocol}
                       </span>
                     )}
                   </div>
                 )}
-                <p className="max-h-20 overflow-y-auto font-mono text-[11px] leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
+                <p className="max-h-20 overflow-y-auto font-mono text-micro leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
                   {link.url}
                 </p>
               </div>
@@ -371,9 +376,9 @@ function ExternalBrowserLinkChooserDialog({
           </DialogDescription>
 
           <section className="min-w-0 space-y-1.5">
-            <h3 className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
+            <h3 className="flex items-center gap-1.5 px-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
               <Laptop className="size-3 shrink-0" aria-hidden="true" />
-              On this computer
+              {uiText('On this computer')}
             </h3>
             <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/30">
               {localProfiles.map((profile, index) => (
@@ -386,11 +391,11 @@ function ExternalBrowserLinkChooserDialog({
                   className="group flex w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left transition-colors first:rounded-t-[calc(var(--radius-card)-1px)] last:rounded-b-[calc(var(--radius-card)-1px)] hover:bg-surface-l2/80 focus-visible:bg-surface-l2/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-border-focus disabled:pointer-events-none disabled:opacity-50"
                 >
                   <ProfileAvatar emoji={profile.emoji} />
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-primary">
+                  <span className="min-w-0 flex-1 truncate text-control font-medium text-ink-primary">
                     {profile.name}
                   </span>
                   {index === 0 && (
-                    <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2 py-0.5 text-[10px] font-medium leading-none text-ink-accent">
+                    <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2 py-0.5 text-micro font-medium leading-none text-ink-accent">
                       Primary
                     </span>
                   )}
@@ -405,7 +410,7 @@ function ExternalBrowserLinkChooserDialog({
 
           {connectedRuntimes.length > 0 && (
             <section className="min-w-0 space-y-1.5">
-              <h3 className="flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
+              <h3 className="flex items-center gap-1.5 px-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                 <Globe className="size-3 shrink-0" aria-hidden="true" />
                 Remote browsers
                 <span className="tabular-nums opacity-70">{connectedRuntimes.length}</span>
@@ -438,7 +443,7 @@ function ExternalBrowserLinkChooserDialog({
         <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border-hairline bg-surface-l1/60 px-5 py-3">
           <div className="min-w-0">
             {queuedCount > 1 && (
-              <p role="status" className="truncate text-[11px] tabular-nums text-ink-tertiary">
+              <p role="status" className="truncate text-micro tabular-nums text-ink-tertiary">
                 {queuedCount} links waiting
               </p>
             )}

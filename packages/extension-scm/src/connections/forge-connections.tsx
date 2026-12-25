@@ -239,8 +239,8 @@ function ConnectionForm({
         </p>
       </div>
       <fieldset disabled={busy || !connected} className="grid gap-4">
-        <legend className="mb-3 text-sm font-medium">Connection details</legend>
-        <FormField label="Provider">
+        <legend className="mb-3 text-sm font-medium">{uiText('Connection details')}</legend>
+        <FormField label={uiText('Provider')}>
           <Select
             disabled={busy || !connected}
             value={provider}
@@ -268,7 +268,7 @@ function ConnectionForm({
             </SelectContent>
           </Select>
         </FormField>
-        <FormField label="Connection name">
+        <FormField label={uiText('Connection name')}>
           <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
@@ -276,7 +276,7 @@ function ConnectionForm({
             maxLength={100}
           />
         </FormField>
-        <FormField label={provider === 'azure-devops' ? 'Organization URL' : 'Server URL'}>
+        <FormField label={provider === 'azure-devops' ? 'Organization URL' : uiText('Server URL')}>
           <Input
             required
             type="url"
@@ -288,9 +288,9 @@ function ConnectionForm({
         </FormField>
       </fieldset>
       <fieldset disabled={busy || !connected} className="grid gap-4 border-t pt-4">
-        <legend className="text-sm font-medium">Authentication</legend>
+        <legend className="text-sm font-medium">{uiText('Authentication')}</legend>
         {provider === 'bitbucket' && credential !== 'cli' && (
-          <FormField label="Atlassian account email">
+          <FormField label={uiText('Atlassian account email')}>
             <Input
               required
               type="email"
@@ -301,7 +301,7 @@ function ConnectionForm({
           </FormField>
         )}
         {provider === 'github' && (
-          <FormField label="Authentication">
+          <FormField label={uiText('Authentication')}>
             <Select
               disabled={busy || !connected}
               value={credential}
@@ -321,12 +321,14 @@ function ConnectionForm({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="gh">GitHub CLI account</SelectItem>
+                <SelectItem value="gh">{uiText('GitHub CLI account')}</SelectItem>
                 <SelectItem value="gh-wrapper">
-                  GitHub CLI wrapper · environment selector
+                  {uiText('GitHub CLI wrapper · environment selector')}
                 </SelectItem>
-                <SelectItem value="environment">Token from runtime environment</SelectItem>
-                <SelectItem value="token">API token</SelectItem>
+                <SelectItem value="environment">
+                  {uiText('Token from runtime environment')}
+                </SelectItem>
+                <SelectItem value="token">{uiText('API token')}</SelectItem>
               </SelectContent>
             </Select>
           </FormField>
@@ -346,7 +348,7 @@ function ConnectionForm({
         ) : (
           <>
             {provider !== 'github' && (
-              <FormField label="Authentication">
+              <FormField label={uiText('Authentication')}>
                 <Select
                   disabled={busy || !connected}
                   value={credential}
@@ -372,12 +374,16 @@ function ConnectionForm({
                   </SelectTrigger>
                   <SelectContent>
                     {provider !== 'gitlab' && (
-                      <SelectItem value="cli">Signed-in CLI account</SelectItem>
+                      <SelectItem value="cli">{uiText('Signed-in CLI account')}</SelectItem>
                     )}
-                    <SelectItem value="token">API token</SelectItem>
-                    <SelectItem value="environment">Runtime environment variable</SelectItem>
+                    <SelectItem value="token">{uiText('API token')}</SelectItem>
+                    <SelectItem value="environment">
+                      {uiText('Runtime environment variable')}
+                    </SelectItem>
                     {provider === 'bitbucket' && (
-                      <SelectItem value="reference">Secret manager reference</SelectItem>
+                      <SelectItem value="reference">
+                        {uiText('Secret manager reference')}
+                      </SelectItem>
                     )}
                   </SelectContent>
                 </Select>
@@ -386,18 +392,18 @@ function ConnectionForm({
             {credential === 'cli' ? (
               <>
                 {['gitea', 'forgejo'].includes(provider) && (
-                  <FormField label="CLI">
+                  <FormField label={uiText('CLI')}>
                     <Select
                       disabled={busy || !connected}
                       value={cliTool}
                       onValueChange={(v) => setCliTool(v === 'fj' ? 'fj' : 'tea')}
                     >
-                      <SelectTrigger aria-label="CLI" className="w-full">
+                      <SelectTrigger aria-label={uiText('CLI')} className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="fj">Forgejo CLI (fj)</SelectItem>
-                        <SelectItem value="tea">Gitea CLI (tea)</SelectItem>
+                        <SelectItem value="fj">{uiText('Forgejo CLI (fj)')}</SelectItem>
+                        <SelectItem value="tea">{uiText('Gitea CLI (tea)')}</SelectItem>
                       </SelectContent>
                     </Select>
                   </FormField>
@@ -439,7 +445,7 @@ function ConnectionForm({
                   <p className="text-xs text-muted-foreground">
                     {retainedSecretName
                       ? `${retainedSecretName} reference saved on this runtime. It is not shown on other devices.`
-                      : 'Enter the secret manager reference for this account.'}
+                      : uiText('Enter the secret manager reference for this account.')}
                   </p>
                   <Button
                     type="button"
@@ -448,12 +454,12 @@ function ConnectionForm({
                     className="justify-self-start"
                     onClick={() => setSecret(defaultSecretReference('onepassword'))}
                   >
-                    {retainedSecretName ? 'Replace reference' : 'Add reference'}
+                    {retainedSecretName ? uiText('Replace reference') : uiText('Add reference')}
                   </Button>
                 </div>
               )
             ) : credential === 'token' ? (
-              <FormField label={retainsToken ? 'Replace token (optional)' : 'API token'}>
+              <FormField label={retainsToken ? 'Replace token (optional)' : uiText('API token')}>
                 <Input
                   type="password"
                   autoComplete="new-password"
@@ -487,7 +493,9 @@ function ConnectionForm({
                 {credential === 'environment'
                   ? 'Set the variable on the runtime host and restart it.'
                   : credential === 'reference'
-                    ? 'The runtime reads the token with its own secret manager login and never returns the token or reference to clients. A rejected token or an explicit refresh reads the reference again.'
+                    ? uiText(
+                        'The runtime reads the token with its own secret manager login and never returns the token or reference to clients. A rejected token or an explicit refresh reads the reference again.',
+                      )
                     : 'The token stays on this runtime and is never returned to clients.'}
               </p>
             )}
@@ -526,7 +534,7 @@ function ConnectionForm({
             ) : (
               <Save aria-hidden="true" />
             )}
-            Save connection
+            {uiText('Save connection')}
           </Button>
         </div>
       </fieldset>
@@ -536,10 +544,10 @@ function ConnectionForm({
       >
         {error ||
           (busy ? (
-            'Saving connection…'
+            uiText('Saving connection…')
           ) : (
             <span aria-hidden="true" className="invisible">
-              Saving connection…
+              {uiText('Saving connection…')}
             </span>
           ))}
       </p>
@@ -581,7 +589,7 @@ function ConnectionsContent({
     <div className="space-y-5" aria-label="Source control connections">
       {!connected && (
         <p role="status" className="text-xs text-muted-foreground">
-          Offline · Showing saved accounts. Reconnect this computer to make changes.
+          {uiText('Offline · Showing saved accounts. Reconnect this computer to make changes.')}
         </p>
       )}
       {loading && (
@@ -590,7 +598,7 @@ function ConnectionsContent({
         </p>
       )}
       <SettingsGroup
-        title="Automatic GitHub CLI"
+        title={uiText('Automatic GitHub CLI')}
         description="Runtime default · No saved connection required."
       >
         <article className="grid gap-3 px-4 py-3" aria-label="Automatic GitHub CLI connection">
@@ -625,7 +633,7 @@ function ConnectionsContent({
         </article>
       </SettingsGroup>
       <SettingsGroup
-        title="Saved connections"
+        title={uiText('Saved connections')}
         description="Add an account to choose a specific GitHub user or another Git provider."
       >
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
@@ -772,7 +780,7 @@ function ConnectionsContent({
                         })
                     }}
                   >
-                    {busy ? 'Removing…' : 'Remove connection'}
+                    {busy ? uiText('Removing…') : uiText('Remove connection')}
                   </Button>
                 </div>
               )}
@@ -836,7 +844,7 @@ export function ForgeConnectionsButton({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-h-[85dvh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Source control</DialogTitle>
+            <DialogTitle>{uiText('Source control')}</DialogTitle>
             <DialogDescription>
               Connect GitHub, Bitbucket, Forgejo, Gitea or Azure DevOps to this runtime.
             </DialogDescription>

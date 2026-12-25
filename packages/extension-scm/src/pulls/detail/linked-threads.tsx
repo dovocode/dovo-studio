@@ -28,7 +28,7 @@ export function PullLinkedThreads({ pull }: { pull: PullSummary }) {
   return (
     <section aria-label="Linked Studio threads" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+        <h2 className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
           {threads.length ? `Linked threads · ${threads.length}` : 'No linked threads'}
         </h2>
         <Button
@@ -61,7 +61,7 @@ export function PullLinkedThreads({ pull }: { pull: PullSummary }) {
               <MessageSquare className="size-3.5 shrink-0 text-ink-tertiary" />
               <span className="min-w-0">
                 <span className="block truncate font-medium text-ink-primary">{task.title}</span>
-                <span className="block text-[11px] text-ink-tertiary">
+                <span className="block text-micro text-ink-tertiary">
                   {runtimeComputerName(runtime)}
                   {runtime.connected ? '' : ' · Offline'}
                 </span>

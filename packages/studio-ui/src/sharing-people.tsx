@@ -30,10 +30,11 @@ export function SharingPeopleManager({
     void people.run(action)
   }
   return (
-    <div className="space-y-4 text-sm" aria-label="Friends and organisations">
+    <div className="space-y-4 text-sm" aria-label={uiText('Friends and organisations')}>
       <p className="text-xs text-muted-foreground">
-        Add friends once, then choose them when sharing. Organisations let you share with everyone
-        in a group. These permissions never grant access to your computers.
+        {uiText(
+          'Add friends once, then choose them when sharing. Organisations let you share with everyone in a group. These permissions never grant access to your computers.',
+        )}
       </p>
       <p className="break-all text-xs text-muted-foreground">
         Your sharing ID: <span className="select-all">{userId}</span>
@@ -43,8 +44,8 @@ export function SharingPeopleManager({
           {people.error}
         </p>
       )}
-      <section className="space-y-3" aria-label="Friends">
-        <h3 className="font-medium">Friends</h3>
+      <section className="space-y-3" aria-label={uiText('Friends')}>
+        <h3 className="font-medium">{uiText('Friends')}</h3>
         <form
           className="flex gap-2"
           onSubmit={(event) => {
@@ -55,18 +56,18 @@ export function SharingPeopleManager({
           }}
         >
           <Input
-            aria-label="Friend sharing ID"
-            placeholder="Friend’s sharing ID"
+            aria-label={uiText('Friend sharing ID')}
+            placeholder={uiText('Friend’s sharing ID')}
             value={friend}
             maxLength={500}
             onChange={(event) => setFriend(event.target.value)}
             className="min-w-0 flex-1"
           />
-          <Button disabled={people.busy || !friend.trim()}>Add friend</Button>
+          <Button disabled={people.busy || !friend.trim()}>{uiText('Add friend')}</Button>
         </form>
         {people.directory?.friends.length === 0 && (
           <p className="text-xs text-muted-foreground">
-            No friends yet. They’ll receive your request in Studio.
+            {uiText('No friends yet. They’ll receive your request in Studio.')}
           </p>
         )}
         {people.directory?.friends.map((person) => (
@@ -75,10 +76,10 @@ export function SharingPeopleManager({
             <p className="break-all text-xs text-muted-foreground">
               {person.id} ·{' '}
               {person.status === 'accepted'
-                ? 'Friend'
+                ? uiText('Friend')
                 : person.status === 'incoming'
-                  ? 'Wants to add you'
-                  : 'Request sent'}
+                  ? uiText('Wants to add you')
+                  : uiText('Request sent')}
             </p>
             <div className="flex flex-wrap gap-2">
               {person.status === 'incoming' && (
@@ -87,7 +88,7 @@ export function SharingPeopleManager({
                   disabled={people.busy}
                   onClick={() => run({ action: 'acceptFriend', userId: person.id })}
                 >
-                  Accept friend
+                  {uiText('Accept friend')}
                 </Button>
               )}
               <Button
@@ -105,17 +106,17 @@ export function SharingPeopleManager({
                 }
               >
                 {person.status === 'accepted'
-                  ? 'Remove friend'
+                  ? uiText('Remove friend')
                   : person.status === 'incoming'
-                    ? 'Decline'
-                    : 'Cancel request'}
+                    ? uiText('Decline')
+                    : uiText('Cancel request')}
               </Button>
             </div>
           </div>
         ))}
       </section>
-      <section className="space-y-3 border-t pt-4" aria-label="Organisations">
-        <h3 className="font-medium">Organisations</h3>
+      <section className="space-y-3 border-t pt-4" aria-label={uiText('Organisations')}>
+        <h3 className="font-medium">{uiText('Organisations')}</h3>
         <form
           className="flex gap-2"
           onSubmit={(event) => {
@@ -126,8 +127,8 @@ export function SharingPeopleManager({
           }}
         >
           <Input
-            aria-label="Organisation name"
-            placeholder="Organisation name"
+            aria-label={uiText('Organisation name')}
+            placeholder={uiText('Organisation name')}
             value={name}
             maxLength={100}
             onChange={(event) => setName(event.target.value)}
@@ -137,7 +138,7 @@ export function SharingPeopleManager({
         </form>
         {people.directory?.organizations.length === 0 && (
           <p className="text-xs text-muted-foreground">
-            Create an organisation and invite people to join.
+            {uiText('Create an organisation and invite people to join.')}
           </p>
         )}
         {people.directory?.organizations.map((org) => (
@@ -151,10 +152,10 @@ export function SharingPeopleManager({
               <span className="text-xs text-muted-foreground">
                 ·{' '}
                 {org.status === 'invited'
-                  ? 'Invitation'
+                  ? uiText('Invitation')
                   : org.ownerId === userId
-                    ? 'Owner'
-                    : 'Member'}
+                    ? uiText('Owner')
+                    : uiText('Member')}
               </span>
             </p>
             {org.status === 'invited' ? (
@@ -163,21 +164,22 @@ export function SharingPeopleManager({
                   disabled={people.busy}
                   onClick={() => run({ action: 'acceptOrganization', organizationId: org.id })}
                 >
-                  Join organisation
+                  {uiText('Join organisation')}
                 </Button>
                 <Button
                   variant="ghost"
                   disabled={people.busy}
                   onClick={() => run({ action: 'removeMember', organizationId: org.id, userId })}
                 >
-                  Decline
+                  {uiText('Decline')}
                 </Button>
               </div>
             ) : (
               <>
                 <p className="text-xs text-muted-foreground">
-                  Members can open organisation sharing links. New members gain access; leaving or
-                  removal stops access. Downloaded copies cannot be recalled.
+                  {uiText(
+                    'Members can open organisation sharing links. New members gain access; leaving or removal stops access. Downloaded copies cannot be recalled.',
+                  )}
                 </p>
                 {org.members.map((member) => (
                   <div key={member.id} className="flex items-center justify-between gap-2">
@@ -186,10 +188,10 @@ export function SharingPeopleManager({
                       <span className="text-xs text-muted-foreground">
                         ·{' '}
                         {member.id === org.ownerId
-                          ? 'Owner'
+                          ? uiText('Owner')
                           : member.status === 'invited'
-                            ? 'Invited'
-                            : 'Member'}
+                            ? uiText('Invited')
+                            : uiText('Member')}
                       </span>
                     </p>
                     {org.ownerId === userId && member.id !== userId && (
@@ -231,7 +233,7 @@ export function SharingPeopleManager({
                   >
                     <Input
                       aria-label={`Invite to ${org.name}`}
-                      placeholder="Sharing ID"
+                      placeholder={uiText('Sharing ID')}
                       value={invite[org.id] ?? ''}
                       maxLength={500}
                       onChange={(event) =>
@@ -259,7 +261,9 @@ export function SharingPeopleManager({
                     })
                   }
                 >
-                  {org.ownerId === userId ? 'Delete organisation' : 'Leave organisation'}
+                  {org.ownerId === userId
+                    ? uiText('Delete organisation')
+                    : uiText('Leave organisation')}
                 </Button>
               </>
             )}
@@ -292,7 +296,7 @@ export function SharingPeopleManager({
                 })
               }}
             >
-              Confirm
+              {uiText('Confirm')}
             </Button>
             <Button
               variant="outline"
@@ -305,7 +309,7 @@ export function SharingPeopleManager({
         </div>
       )}
       <Button size="sm" variant="ghost" disabled={people.busy} onClick={() => void people.run()}>
-        {people.busy ? 'Updating…' : 'Refresh friends and organisations'}
+        {people.busy ? uiText('Updating…') : uiText('Refresh friends and organisations')}
       </Button>
     </div>
   )

@@ -7,13 +7,14 @@ const mobile = root + 'apps/mobile/src/'
 const desktop = root + 'packages/extension-tasks/src/'
 const native = `
 import {useImperativeHandle} from 'react';
-export const View=({children})=><div>{children}</div>;
-export const ScrollView=({children})=><div>{children}</div>;
+export const View=({children,accessibilityLabel})=><div aria-label={accessibilityLabel}>{children}</div>;
+export const ScrollView=({children,accessibilityLabel})=><div aria-label={accessibilityLabel}>{children}</div>;export const useWindowDimensions=()=>({fontScale:1,width:390,height:844});
 export const Text=({children,accessibilityRole})=><span role={accessibilityRole}>{children}</span>;
 export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole})=><button aria-label={accessibilityLabel} role={accessibilityRole} disabled={disabled} onClick={onPress}>{children}</button>;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const Choice=({label,items,value,onChange,disabled})=><select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;
 export const SearchField=({label,value,onChangeText})=><input aria-label={label} value={value} onChange={e=>onChangeText(e.target.value)}/>;
+export const IconButton=Action;export const Chip=Action;export const chipRow={};
 export const Field=()=>null;export const Icon=()=>null;export const HarnessIcon=()=>null;export const Switch=()=>null;
 export const Sheet=({children,ref,onClose})=>{useImperativeHandle(ref,()=>({dismiss:onClose}),[onClose]);return <section>{children}</section>};
 export const useTheme=()=>({styles:{},colors:{}});
@@ -26,14 +27,9 @@ try {
     const stubs = isMobile
       ? [
           { path: 'react-native', contents: native },
-          ...['action', 'choice', 'field', 'icon', 'switch'].map((name) => ({
+          ...['action', 'choice', 'field', 'icon', 'icon-button', 'switch'].map((name) => ({
             path: '../ui/controls/' + name,
             importer: mobile + 'agents/',
-            contents: native,
-          })),
-          ...['./icon', '../content/text', '../theme'].map((path) => ({
-            path,
-            importer: mobile + 'ui/controls/chip',
             contents: native,
           })),
           { path: '../ui/content/text', importer: mobile + 'agents/', contents: native },
@@ -41,6 +37,7 @@ try {
           { path: './harness-icon', importer: mobile + 'agents/', contents: native },
           ...[
             '../../ui/controls/action',
+            '../../ui/controls/chip',
             '../../ui/controls/choice',
             '../../ui/controls/field',
             '../../ui/content/text',
@@ -129,16 +126,19 @@ return <Controls key={task.id} task={task} onClose={()=>window.closes++}/>};crea
       exact: true,
     })
     if (isMobile) {
-      assert.deepEqual(await page.getByLabel('Filter models').locator('option').allTextContents(), [
-        'All providers',
-        'Favorites',
-        'Saved agents',
-        'Codex',
-        'OpenCode',
-        'Claude',
-      ])
-      await page.getByRole('button', { name: 'codex model', exact: true }).waitFor()
+      assert.deepEqual(
+        await page
+          .getByLabel('Harnesses', { exact: true })
+          .getByRole('button')
+          .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label'))),
+        ['Codex', 'OpenCode', 'Claude'],
+      )
+      await page.getByRole('button', { name: 'opencode model', exact: true }).waitFor()
     }
+    const browseClaude = async () => {
+      if (isMobile) await page.getByRole('button', { name: 'Claude', exact: true }).click()
+    }
+    await browseClaude()
     await choose.click()
     if (!isMobile) await page.getByRole('button', { name: 'Save harness', exact: true }).click()
     await page.waitForFunction(() => window.task.harness.provider === 'claude')
@@ -146,6 +146,7 @@ return <Controls key={task.id} task={task} onClose={()=>window.closes++}/>};crea
     assert.equal(await page.evaluate(() => window.task.draft), 'Keep draft')
     assert.equal(await page.evaluate(() => window.task.bot.role), 'Manager')
     await page.evaluate(() => window.reset({ id: 'busy-bot', status: 'running' }))
+    await browseClaude()
     await choose.click()
     if (!isMobile) await page.getByRole('button', { name: 'Save harness', exact: true }).click()
     await page.waitForFunction(() => window.calls[0]?.path === '/api/tasks/pending-harness')

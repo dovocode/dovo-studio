@@ -449,7 +449,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                   size="sm"
                   aria-label={uiText('Needs attention')}
                   className={cn(
-                    'studio-list-quick-filter h-8 shrink-0 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-ink-secondary hover:bg-control-bg-hover hover:text-ink-primary focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-status-warning/15 aria-pressed:text-status-warning',
+                    'studio-list-quick-filter h-8 shrink-0 gap-1.5 rounded-[var(--radius-control)] px-2.5 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary focus-visible:outline-2 focus-visible:outline-primary aria-pressed:bg-status-warning/15 aria-pressed:text-status-warning',
                     selected && 'w-full justify-start',
                   )}
                   pressed={attentionOnly}
@@ -458,7 +458,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                   <AlertCircle className="size-3.5 shrink-0" aria-hidden="true" />
                   <span>{uiText('Needs attention')}</span>
                   {attentionCount > 0 && (
-                    <span className="tabular-nums text-[11px] font-medium text-status-warning">
+                    <span className="tabular-nums text-micro font-medium text-status-warning">
                       {attentionCount}
                     </span>
                   )}
@@ -466,7 +466,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
               </div>
               {!selected && (
                 <div className="mx-auto mt-2 flex w-full max-w-4xl items-center justify-between gap-2">
-                  <p role="status" className="text-[11px] text-ink-tertiary">
+                  <p role="status" className="text-micro text-ink-tertiary">
                     {loading && !rows.length ? (
                       uiText('Loading automations…')
                     ) : (
@@ -585,7 +585,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                             'group/row flex min-w-0 items-center gap-1 transition-colors duration-[var(--motion-instant)]',
                             selected
                               ? 'rounded-[var(--radius-control)]'
-                              : 'hover:bg-control-bg-hover/70',
+                              : 'hover:bg-control-hover/70',
                             active &&
                               (selected ? 'studio-nav-selected' : 'bg-surface-selection/60'),
                           )}
@@ -622,7 +622,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                               <span
                                 className={cn(
                                   'studio-collection-title truncate',
-                                  !selected && 'text-[0.8125rem] font-medium leading-snug',
+                                  !selected && 'text-control font-medium leading-snug',
                                 )}
                               >
                                 {row.flow.name}
@@ -660,12 +660,12 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                                       : uiText('Not run yet')}
                                 </span>
                                 {paused && (
-                                  <span className="text-[11px] font-normal text-ink-tertiary">
+                                  <span className="text-micro font-normal text-ink-tertiary">
                                     · {uiText('Triggers paused')}
                                   </span>
                                 )}
                                 {!row.runtime.connected && (
-                                  <span className="text-[11px] font-normal text-ink-tertiary">
+                                  <span className="text-micro font-normal text-ink-tertiary">
                                     · {uiText(row.runtime.error ? 'Offline' : 'Connecting…')} ·{' '}
                                     {uiText('Last saved state')}
                                   </span>
@@ -690,7 +690,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                                 {!selected && scheduleText && (
                                   <>
                                     <span aria-hidden="true">·</span>
-                                    <span className="truncate font-mono text-[11px] text-ink-tertiary">
+                                    <span className="truncate font-mono text-micro text-ink-tertiary">
                                       {scheduleText}
                                     </span>
                                   </>
@@ -804,7 +804,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
                                     <div className="font-medium text-foreground">
                                       {starter.name}
                                     </div>
-                                    <div className="mt-1 text-[11px] text-muted-foreground">
+                                    <div className="mt-1 text-micro text-muted-foreground">
                                       {starter.summary}
                                     </div>
                                   </button>
@@ -970,7 +970,7 @@ export default function JobsView({ entityId, automationTarget, navigationKey }: 
               }
               onClick={() => void startCreation()}
             >
-              {busy ? 'Creating…' : 'Create automation'}
+              {busy ? uiText('Creating…') : 'Create automation'}
             </Button>
           </DialogFooter>
         </DialogContent>

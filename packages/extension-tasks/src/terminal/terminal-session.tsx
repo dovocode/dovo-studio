@@ -441,73 +441,71 @@ export function TerminalSession({
           )}
         </div>
       </ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Content className="z-50 min-w-40 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl">
+      <ContextMenu.Content className="z-50 min-w-40 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl">
+        <ContextMenu.Item
+          className={menuItem}
+          disabled={!hasSelection}
+          onSelect={() => void clipboard('copy')}
+        >
+          {uiText('Copy')}
+        </ContextMenu.Item>
+        <ContextMenu.Item
+          className={menuItem}
+          disabled={!active || !connected || !writable || readOnly}
+          onSelect={() => void clipboard('paste')}
+        >
+          Paste
+        </ContextMenu.Item>
+        <ContextMenu.Item className={menuItem} onSelect={() => setFindOpen(true)}>
+          Find in terminal
+        </ContextMenu.Item>
+        <ContextMenu.Item
+          className={menuItem}
+          onSelect={() => {
+            const terminal = currentMenu()?.terminal
+            terminal?.selectAll()
+            terminal?.focus()
+          }}
+        >
+          Select all
+        </ContextMenu.Item>
+        <ContextMenu.Item
+          className={menuItem}
+          onSelect={() => {
+            const terminal = currentMenu()?.terminal
+            terminal?.scrollToBottom()
+            terminal?.focus()
+          }}
+        >
+          Jump to latest
+        </ContextMenu.Item>
+        {supportsView && (
           <ContextMenu.Item
             className={menuItem}
-            disabled={!hasSelection}
-            onSelect={() => void clipboard('copy')}
+            disabled={!active || !connected}
+            onSelect={() =>
+              void setSeen(unread).catch((cause: unknown) => setActionError(String(cause)))
+            }
           >
-            {uiText('Copy')}
+            {unread ? 'Mark read' : 'Mark unread'}
           </ContextMenu.Item>
-          <ContextMenu.Item
-            className={menuItem}
-            disabled={!active || !connected || !writable || readOnly}
-            onSelect={() => void clipboard('paste')}
-          >
-            Paste
-          </ContextMenu.Item>
-          <ContextMenu.Item className={menuItem} onSelect={() => setFindOpen(true)}>
-            Find in terminal
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            className={menuItem}
-            onSelect={() => {
-              const terminal = currentMenu()?.terminal
-              terminal?.selectAll()
-              terminal?.focus()
-            }}
-          >
-            Select all
-          </ContextMenu.Item>
-          <ContextMenu.Item
-            className={menuItem}
-            onSelect={() => {
-              const terminal = currentMenu()?.terminal
-              terminal?.scrollToBottom()
-              terminal?.focus()
-            }}
-          >
-            Jump to latest
-          </ContextMenu.Item>
-          {supportsView && (
+        )}
+        {onAddSelection && (
+          <>
+            <ContextMenu.Separator className="my-1 h-px bg-border" />
             <ContextMenu.Item
               className={menuItem}
-              disabled={!active || !connected}
-              onSelect={() =>
-                void setSeen(unread).catch((cause: unknown) => setActionError(String(cause)))
-              }
+              disabled={!hasSelection}
+              onSelect={() => {
+                const context = currentMenu()
+                if (context) addSelection(context.selection)
+              }}
             >
-              {unread ? 'Mark read' : 'Mark unread'}
+              Add selection to message
             </ContextMenu.Item>
-          )}
-          {onAddSelection && (
-            <>
-              <ContextMenu.Separator className="my-1 h-px bg-border" />
-              <ContextMenu.Item
-                className={menuItem}
-                disabled={!hasSelection}
-                onSelect={() => {
-                  const context = currentMenu()
-                  if (context) addSelection(context.selection)
-                }}
-              >
-                Add selection to message
-              </ContextMenu.Item>
-            </>
-          )}
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
+          </>
+        )}
+      </ContextMenu.Content>
     </ContextMenu.Root>
   )
 }

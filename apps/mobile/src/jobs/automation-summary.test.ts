@@ -67,6 +67,11 @@ describe('automation list and detail summaries', () => {
       progress: '0 of 2 steps',
     })
   })
+  it('counts a single step in the singular', () => {
+    expect(
+      automationRunSummary(run({ steps: undefined, completedNodes: ['a'] }), new Set()).progress,
+    ).toBe('1 step completed')
+  })
   it('supports previous runs without per-step snapshots', () => {
     expect(
       automationRunSummary(

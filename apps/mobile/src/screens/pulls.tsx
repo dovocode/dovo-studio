@@ -25,6 +25,7 @@ import { useApplicationState } from '../runtime/state/application-state'
 import {
   comparePulls,
   pullNextStep,
+  pullRowSignals,
   matchesPull,
   pullNeedsAttention,
   pullLabelChoices,
@@ -536,10 +537,7 @@ export default function PullsScreen() {
             p.checksState !== undefined || p.statusError ? pullChecks(p) : undefined
           const reviewSignal =
             p.reviewDecision !== undefined || p.statusError ? pullReview(p) : undefined
-          const nextSignal = p.state === 'open' && !p.draft ? pullNextStep(p) : undefined
-          const statusSignals = [checksSignal, reviewSignal, nextSignal].filter(
-            (signal): signal is PullSignal => !!signal,
-          )
+          const statusSignals = pullRowSignals(p)
           const failedChecks = pullChecks(p).tone === 'danger'
           const reviewRequested = p.state === 'open' && !p.draft && p.viewerReviewRequested
           const showQuickActions = !marked.length && (failedChecks || reviewRequested)
@@ -570,7 +568,10 @@ export default function PullsScreen() {
                     value10: p.state === 'open' ? pullNextStep(p).label : '',
                     value11: p.additions != null ? `${p.additions} lines added. ` : '',
                     value12: p.deletions != null ? `${p.deletions} lines deleted. ` : '',
-                    value13: p.commentCount != null ? `${p.commentCount} comments.` : '',
+                    value13:
+                      p.commentCount != null
+                        ? `${p.commentCount} ${p.commentCount === 1 ? 'comment' : 'comments'}.`
+                        : '',
                   },
                 )}
                 onPress={() => {
@@ -722,9 +723,12 @@ export default function PullsScreen() {
                           <View style={[styles.row, { gap: 3 }]}>
                             <Icon name="chat" size={11} color={colors.muted} />
                             <Text
-                              accessibilityLabel={uiText('{value0} comments', {
-                                value0: p.commentCount,
-                              })}
+                              accessibilityLabel={uiText(
+                                p.commentCount === 1 ? '{value0} comment' : '{value0} comments',
+                                {
+                                  value0: p.commentCount,
+                                },
+                              )}
                               style={[
                                 styles.muted,
                                 { fontSize: 11.5, fontVariant: ['tabular-nums'] },
@@ -915,7 +919,12 @@ export default function PullsScreen() {
         }
       />
       {rowActions && (
-        <Sheet ref={rowMenu} title={rowActions.title} onClose={() => setRowActions(null)}>
+        <Sheet
+          size="half"
+          ref={rowMenu}
+          title={rowActions.title}
+          onClose={() => setRowActions(null)}
+        >
           <Text style={styles.muted}>
             #{rowActions.number} · {rowActions.repositoryName}
           </Text>
@@ -1027,7 +1036,7 @@ export default function PullsScreen() {
         </Sheet>
       )}
       {filters && (
-        <Sheet title={uiText('PR filters')} onClose={() => setFilters(false)}>
+        <Sheet size="half" title={uiText('PR filters')} onClose={() => setFilters(false)}>
           <Text style={styles.text}>
             <InterfaceText>{'Projects in overview'}</InterfaceText>
           </Text>

@@ -152,7 +152,7 @@ function RepositoryResults({
             })
           }
         >
-          Load more
+          {uiText('Load more')}
         </Button>
       )}
     </section>
@@ -173,6 +173,8 @@ export function ForgeRepositoryFields({
   allowAutomatic?: boolean
   repositoryId?: string
 }) {
+  const uiText = useInterfaceText()
+
   const { connected } = useWorkspace()
   const { connections, loading, error, reload } = useForgeConnections()
   const [browse, setBrowse] = useApplicationState(false)
@@ -201,7 +203,7 @@ export function ForgeRepositoryFields({
               disabled={disabled || loading || !connected}
             >
               <RefreshCw className="size-3" />
-              Refresh
+              {uiText('Refresh')}
             </Button>
           </div>
         </div>
@@ -279,7 +281,7 @@ export function ForgeRepositoryFields({
                 onClick={() => setBrowse((v) => !v)}
               >
                 <BookMarked className="size-3.5" />
-                {browse ? 'Hide' : 'Browse'}
+                {browse ? uiText('Hide') : 'Browse'}
               </Button>
             </div>
           </div>

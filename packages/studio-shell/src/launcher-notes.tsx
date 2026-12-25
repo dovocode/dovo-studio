@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Copy, MessageSquarePlus, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { Badge, Button, Kbd } from '@dovo/studio-ui'
@@ -67,6 +68,8 @@ export function LauncherNotes({
   ask: (context: string) => void
   prompt: (text: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [notes, setNotes] = useState<NoteItem[]>(loadNotes)
   const [activeId, setActiveId] = useState<string>(() => loadNotes()[0]?.id ?? 'default')
   const [copied, setCopied] = useState(false)
@@ -130,7 +133,7 @@ export function LauncherNotes({
       }}
     >
       <header className={LAUNCHER_HEADER_BAR}>
-        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+        <Button size="icon-sm" variant="ghost" aria-label={uiText('Back')} onClick={back}>
           <ArrowLeft size={15} />
         </Button>
         <h2 className="flex-1 text-xs font-semibold tracking-tight text-ink-primary">
@@ -139,12 +142,12 @@ export function LauncherNotes({
         <Button
           size="sm"
           variant="outline"
-          className="h-7 gap-1 px-2 text-[11px]"
+          className="h-7 gap-1 px-2 text-micro"
           onClick={createNote}
         >
           <Plus size={12} /> New Note
         </Button>
-        <Badge variant="secondary" className="px-1.5 py-0 text-[10px] font-normal">
+        <Badge variant="secondary" className="px-1.5 py-0 text-micro font-normal">
           Auto-saved
         </Badge>
       </header>
@@ -155,7 +158,7 @@ export function LauncherNotes({
             <div
               key={note.id}
               className={
-                'inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-inner)] px-2 py-1 text-[11px] font-medium transition-colors ' +
+                'inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-inner)] px-2 py-1 text-micro font-medium transition-colors ' +
                 (active
                   ? 'bg-surface-l3 text-ink-primary ring-1 ring-inset ring-border-default'
                   : 'text-ink-tertiary hover:bg-control-hover hover:text-ink-primary')
@@ -223,7 +226,7 @@ export function LauncherNotes({
             }
           >
             <Copy size={13} />
-            {copied ? 'Copied' : 'Copy'}
+            {copied ? uiText('Copied') : uiText('Copy')}
           </Button>
           <Button size="sm" variant="outline" disabled={!trimmed} onClick={() => ask(current.text)}>
             <Sparkles size={13} />
@@ -236,7 +239,7 @@ export function LauncherNotes({
             onClick={() => prompt(current.text)}
           >
             <MessageSquarePlus size={13} />
-            Thread
+            {uiText('Thread')}
           </Button>
           <Button
             size="sm"
@@ -252,7 +255,7 @@ export function LauncherNotes({
             }}
           >
             <Trash2 size={13} />
-            {confirmClear ? 'Confirm' : 'Clear'}
+            {confirmClear ? uiText('Confirm') : uiText('Clear')}
           </Button>
           <span className="ml-1 inline-flex items-center gap-1">
             <Kbd>Esc</Kbd>

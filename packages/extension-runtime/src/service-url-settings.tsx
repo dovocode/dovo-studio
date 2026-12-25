@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useId, useState } from 'react'
 import { ACCOUNT_DIRECTORY_URL, normalizeServiceUrls } from '@dovo/protocol'
 import {
@@ -13,6 +14,8 @@ type ServiceUrlDraft = Partial<Record<ServiceUrlField, { before: string; value: 
 const labels = { connectOrigin: 'Dovo Connect URL', artifactsOrigin: 'Dovo Artifacts URL' }
 
 export function ServiceUrlSettings() {
+  const uiText = useInterfaceText()
+
   const saved = useAppPreferences()
   const preferenceError = useAppPreferenceSaveError()
   const [draft, setDraft] = useState<ServiceUrlDraft>({})
@@ -80,20 +83,20 @@ export function ServiceUrlSettings() {
   return (
     <form
       className="space-y-4"
-      aria-label="Dovo service URLs"
+      aria-label={uiText('Dovo service URLs')}
       onSubmit={(event) => {
         event.preventDefault()
         save()
       }}
     >
       <SettingsGroup
-        title="Dovo services"
+        title={uiText('Dovo services')}
         saveRequired
         description="Saved on this device. Account sessions stay separate for each Connect server."
       >
         <div className="space-y-4 pt-2">
-          <label className="block space-y-1 text-[0.8125rem]" htmlFor={`${id}-connect`}>
-            <span className="font-medium">Dovo Connect URL</span>
+          <label className="block space-y-1 text-control" htmlFor={`${id}-connect`}>
+            <span className="font-medium">{uiText('Dovo Connect URL')}</span>
             <Input
               id={`${id}-connect`}
               aria-describedby={`${id}-connect-help`}
@@ -109,13 +112,13 @@ export function ServiceUrlSettings() {
             Used for new computer setup. Existing Connect connections keep their server until
             Connect is disabled and enabled again through LAN / VPN pairing.
           </p>
-          <label className="block space-y-1 text-[0.8125rem]" htmlFor={`${id}-artifacts`}>
-            <span className="font-medium">Dovo Artifacts URL</span>
+          <label className="block space-y-1 text-control" htmlFor={`${id}-artifacts`}>
+            <span className="font-medium">{uiText('Dovo Artifacts URL')}</span>
             <Input
               id={`${id}-artifacts`}
               aria-describedby={`${id}-artifacts-help`}
               value={fields.artifactsOrigin}
-              placeholder="Automatic — from Connect"
+              placeholder={uiText('Automatic — from Connect')}
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}

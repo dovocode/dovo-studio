@@ -49,7 +49,6 @@ export function TaskSearchDialog({
   const [activeKey, setActiveKey] = useState('')
   const [showSubthreads, setShowSubthreads] = useState(false)
   const input = useRef<HTMLInputElement>(null)
-  const opener = useRef<HTMLElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const listId = useId()
   const lastMode = useRef<TaskSearchMode | null>(null)
@@ -177,17 +176,7 @@ export function TaskSearchDialog({
     <Dialog open={!!mode} onOpenChange={(value) => !value && onClose()}>
       <DialogContent
         className="top-[20%] max-w-xl translate-y-0 gap-2 p-2 [&_[data-dialog-close]]:-right-4 [&_[data-dialog-close]]:-top-4"
-        onOpenAutoFocus={(event) => {
-          const focused = document.activeElement
-          opener.current = focused instanceof HTMLElement ? focused : null
-          event.preventDefault()
-          input.current?.focus({ preventScroll: true })
-        }}
-        onCloseAutoFocus={(event) => {
-          if (!opener.current?.isConnected) return
-          event.preventDefault()
-          opener.current.focus({ preventScroll: true })
-        }}
+        initialFocus={() => input.current}
       >
         <DialogTitle className="sr-only">
           {mode === 'messages' ? 'Search conversations' : 'Go to thread'}

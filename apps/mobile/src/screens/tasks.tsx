@@ -50,6 +50,7 @@ import {
 import { useNavigation } from '../shell/navigation'
 import { useKeyboardSearch } from '../shell/keyboard-search'
 import { useMoreActions } from '../shell/more-actions'
+import { MobileActivityInboxSheet } from '../workspace/activity-inbox-sheet'
 import {
   useCallback,
   useDeferredValue,
@@ -157,6 +158,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
   const [creatingBot, setCreatingBot] = useApplicationState(false)
   const [rowLayoutOpen, setRowLayoutOpen] = useApplicationState(false)
   const [organizing, setOrganizing] = useApplicationState(false)
+  const [inboxOpen, setInboxOpen] = useApplicationState(false)
   const [filtering, setFiltering] = useApplicationState(false)
   const filterSheet = useRef<SheetHandle>(null)
   const filtersActive = !!(search.trim() || project || (!archived && source !== 'all'))
@@ -861,6 +863,12 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                   ? []
                   : [
                       {
+                        label: uiText('Activity Inbox'),
+                        icon: 'checkCircle' as const,
+                        overflow: true,
+                        onPress: () => setInboxOpen(true),
+                      },
+                      {
                         label: uiText('Customize workspace rows'),
                         icon: 'tune' as const,
                         overflow: true,
@@ -970,6 +978,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
       {filtering && !car && (
         <Sheet
           ref={filterSheet}
+          size="half"
           title={uiText('Filter threads')}
           onClose={() => setFiltering(false)}
         >
@@ -1059,6 +1068,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           }}
         />
       )}
+      {inboxOpen && <MobileActivityInboxSheet onClose={() => setInboxOpen(false)} />}
       {organizing && <SectionOrderSheet onClose={() => setOrganizing(false)} />}
       <ClearScrollEdge>
         <FlatList

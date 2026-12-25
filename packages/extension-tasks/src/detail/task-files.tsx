@@ -92,7 +92,7 @@ function FormattedFile({
           <Button
             size="sm"
             variant="secondary"
-            className="h-6 shrink-0 px-2 text-[11px]"
+            className="h-6 shrink-0 px-2 text-micro"
             onClick={() => {
               const quoted = selectedQuote
                 .split(/\r?\n/)
@@ -275,7 +275,7 @@ function HighlightedFile({
         <Button
           size="sm"
           variant="outline"
-          className="h-6 px-2 text-[0.625rem]"
+          className="h-6 px-2 text-micro"
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
             onReference(
@@ -292,28 +292,28 @@ function HighlightedFile({
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[0.625rem]"
+            className="h-6 px-2 text-micro"
             disabled={draft.saving}
             onClick={() => {
               setDraft(draftKey, null)
               setEditRevision((value) => value + 1)
             }}
           >
-            Discard
+            {uiText('Discard')}
           </Button>
           <Button
             size="sm"
             variant="outline"
-            className="h-6 px-2 text-[0.625rem]"
+            className="h-6 px-2 text-micro"
             disabled={draft.saving}
             onClick={() => void persist()}
           >
-            {draft.saving ? 'Saving…' : draft.error ? 'Retry save' : 'Save draft'}
+            {draft.saving ? uiText('Saving…') : draft.error ? 'Retry save' : 'Save draft'}
           </Button>
           <Button
             size="sm"
             variant="outline"
-            className="h-6 px-2 text-[0.625rem]"
+            className="h-6 px-2 text-micro"
             disabled={draft.saving || readOnly}
             onClick={startEditing}
           >
@@ -325,7 +325,7 @@ function HighlightedFile({
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[0.625rem]"
+            className="h-6 px-2 text-micro"
             onClick={() => {
               setDraft(draftKey, null)
               stopEditing()
@@ -337,7 +337,7 @@ function HighlightedFile({
           <Button
             size="sm"
             variant="default"
-            className="h-6 px-2 text-[0.625rem]"
+            className="h-6 px-2 text-micro"
             onClick={() => {
               stopEditing()
               void persist()
@@ -351,7 +351,7 @@ function HighlightedFile({
         <Button
           size="sm"
           variant="outline"
-          className="h-6 px-2 text-[0.625rem]"
+          className="h-6 px-2 text-micro"
           disabled={readOnly || !!selection || !canEdit}
           title={actionsTarget ? lineSelectionHint : undefined}
           onClick={startEditing}
@@ -432,7 +432,7 @@ function HighlightedFile({
       </div>
       {/* In a pane header the idle hint moves to the Edit button tooltip; status lines stay. */}
       {(editing || readOnly || !actionsTarget) && (
-        <div className="border-t px-3 py-1 text-[0.625rem] text-muted-foreground">
+        <div className="border-t px-3 py-1 text-micro text-muted-foreground">
           {editing
             ? `Editing file · ${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'}Z undo · ${/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl+'}F find`
             : readOnly
@@ -883,7 +883,7 @@ export function TaskFiles({
               ) : (
                 <span>Draft from another thread or checkout: {path}</span>
               )}
-              {draft.saving && <span>Saving…</span>}
+              {draft.saving && <span>{uiText('Saving…')}</span>}
               {draft.error && <span role="alert">{draft.error}</span>}
               <Button
                 size="sm"

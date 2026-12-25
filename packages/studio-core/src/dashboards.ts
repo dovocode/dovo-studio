@@ -218,7 +218,9 @@ export function useDashboards(
   dataSources = false,
   saveReceipts = false,
 ) {
-  const [dashboards, setDashboards] = useState<Dashboard[]>([])
+  /** Undefined until this computer or its saved copy reported a list. */
+  const [list, setList] = useState<Dashboard[]>()
+  const dashboards = list ?? []
   const [selection, select] = useState('')
   const [draft, edit] = useState<Dashboard>()
   const [draftBase, setDraftBase] = useState<Dashboard>()
@@ -233,7 +235,7 @@ export function useDashboards(
 
   function publish(next: Dashboard[]) {
     loaded.current = true
-    setDashboards(next)
+    setList(next)
     select((id) => (next.some((entry) => entry.id === id) ? id : (next[0]?.id ?? '')))
   }
 
@@ -308,6 +310,7 @@ export function useDashboards(
   }, [connected, focused, dataSources])
 
   return {
+    loaded: list !== undefined,
     dashboards,
     dashboard,
     select,

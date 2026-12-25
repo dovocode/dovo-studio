@@ -342,9 +342,9 @@ message history open focused pages with a computer selector. Changes save on the
 are shared with its other paired devices. Manage computers still provides the existing connection
 and runtime controls. Settings search includes the controls on the focused pages.
 
-The mobile model picker has a full-width provider chooser. Opening or filtering providers does not
-change the selected model; choosing a model commits the change. The chooser and model list share the
-surrounding sheet’s scroll area, and saved favorites stay with their computer.
+The mobile model picker shows the harnesses as an icon rail beside the model list. A dot marks the
+harness in use. Browsing or filtering does not change the selected model; choosing a model commits
+the change. Saved favorites stay with their computer.
 
 ## Task defaults
 

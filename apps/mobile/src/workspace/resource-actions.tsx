@@ -95,7 +95,7 @@ function ThreadActions({
     owner?.snapshot?.runtimeId ?? owner?.profile.connection.runtimeId,
   )
   return (
-    <Sheet title={item.title} onClose={onClose}>
+    <Sheet size="half" title={item.title} onClose={onClose}>
       {copyStudioId && <Action secondary {...copyStudioId} />}
       <Action
         secondary
@@ -195,7 +195,7 @@ function StandaloneActions({
     onClose()
   }
   return (
-    <Sheet title={item.title} onClose={onClose}>
+    <Sheet size="half" title={item.title} onClose={onClose}>
       <Text>
         {item.detail} · {item.status}
       </Text>

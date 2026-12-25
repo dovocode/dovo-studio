@@ -50,7 +50,7 @@ export function TaskEmptyState({
           variant="ghost"
           size="sm"
           onClick={onBrowse}
-          className="h-7 rounded-full px-2.5 text-xs font-normal text-muted-foreground/75 hover:text-foreground"
+          className="h-7 rounded-full px-2.5 text-xs font-normal text-muted-foreground hover:text-foreground"
         >
           Browse threads
         </Button>

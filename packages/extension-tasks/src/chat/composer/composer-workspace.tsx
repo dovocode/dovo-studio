@@ -120,7 +120,7 @@ export function ComposerWorkspace({
       )
   }
   const itemClass =
-    'flex cursor-default items-center justify-between gap-4 rounded-md px-3 py-2 text-xs outline-none focus:bg-accent data-[state=checked]:bg-accent'
+    'flex cursor-default items-center justify-between gap-4 rounded-md px-3 py-2 text-xs outline-none focus:bg-accent data-[checked]:bg-accent'
   const act = async (operation: () => Promise<Schema.Schema.Type<typeof branchesSchema>>) => {
     setBusy(true)
     setError('')
@@ -146,7 +146,7 @@ export function ComposerWorkspace({
         inert={disabled || undefined}
       >
         <div className="startup-r4-details-section flex items-center justify-between gap-2 py-2.5">
-          <span className="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+          <span className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
             {uiText('Thread setup')}
           </span>
           {onCloseDetails && (
@@ -163,7 +163,7 @@ export function ComposerWorkspace({
           )}
         </div>
         <div className="startup-r4-details-section space-y-1.5">
-          <span className="block text-[0.6875rem] text-muted-foreground">{uiText('Scope')}</span>
+          <span className="block text-micro text-muted-foreground">{uiText('Scope')}</span>
           <div className="-mx-1">
             <ComposerProject
               task={task}
@@ -178,13 +178,11 @@ export function ComposerWorkspace({
         {permissionLabel && (
           <div className="startup-r4-details-section space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[0.6875rem] text-muted-foreground">
-                {uiText('Permissions')}
-              </span>
+              <span className="text-micro text-muted-foreground">{uiText('Permissions')}</span>
               <span className="truncate font-medium text-foreground">{permissionLabel}</span>
             </div>
             {permissionSummary && (
-              <p className="text-[0.6875rem] leading-relaxed text-muted-foreground">
+              <p className="text-micro leading-relaxed text-muted-foreground">
                 {permissionSummary}
               </p>
             )}
@@ -292,7 +290,7 @@ export function ComposerWorkspace({
         className={
           isDetailsLayout
             ? 'h-7 w-full justify-between gap-1.5 border border-border/70 bg-background/60 px-2.5 text-xs shadow-none'
-            : 'h-6 w-auto gap-1.5 border-0 bg-transparent bg-none px-2 text-[0.6875rem] shadow-none'
+            : 'h-6 w-auto gap-1.5 border-0 bg-transparent bg-none px-2 text-micro shadow-none'
         }
         value={task.autoProjectExecution ?? 'default'}
         icons={{
@@ -324,7 +322,7 @@ export function ComposerWorkspace({
             <ComposerSandbox task={task} disabled={disabled} />
           </div>
           <div className="space-y-1">
-            <span className="block text-[0.6875rem] text-muted-foreground">Scope checkout</span>
+            <span className="block text-micro text-muted-foreground">Scope checkout</span>
             {scopeChoice}
           </div>
         </div>,
@@ -350,7 +348,7 @@ export function ComposerWorkspace({
             className={
               isDetailsLayout
                 ? 'h-7 w-full justify-start gap-1.5 rounded-[var(--radius-control)] border border-border/70 bg-background/60 px-2.5 text-xs font-normal text-foreground hover:bg-accent'
-                : 'h-6 gap-1.5 px-2 text-[0.6875rem] font-normal'
+                : 'h-6 gap-1.5 px-2 text-micro font-normal'
             }
             disabled={disabled || !editable || !connected}
             onClick={() => setLinkingProjects(true)}
@@ -379,7 +377,7 @@ export function ComposerWorkspace({
           </Dialog>
         </>
       ) : (
-        <span className="inline-flex h-6 items-center gap-1.5 px-2 text-[0.6875rem] text-muted-foreground">
+        <span className="inline-flex h-6 items-center gap-1.5 px-2 text-micro text-muted-foreground">
           <Folder className="size-3 shrink-0" />
           Project folder
         </span>
@@ -412,7 +410,7 @@ export function ComposerWorkspace({
           className={
             isDetailsLayout
               ? 'h-7 w-full justify-between gap-1.5 rounded-[var(--radius-control)] border border-border/70 bg-background/60 px-2.5 text-xs font-normal text-foreground hover:bg-accent'
-              : 'h-6 gap-1.5 px-2 text-[0.6875rem] font-normal'
+              : 'h-6 gap-1.5 px-2 text-micro font-normal'
           }
           aria-label="Working directory"
           title={
@@ -440,94 +438,90 @@ export function ComposerWorkspace({
           <ChevronDown className="size-3 shrink-0 opacity-70" />
         </Button>
       </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          onCloseAutoFocus={(event) => {
-            if (open) event.preventDefault()
+      <DropdownMenu.Content
+        finalFocus={open ? 'none' : 'trigger'}
+        side="top"
+        align="start"
+        sideOffset={8}
+        className="z-50 w-80 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
+      >
+        <DropdownMenu.RadioGroup
+          value={task.existingWorktreePath ? 'existing' : (task.execution ?? 'main')}
+          onValueChange={(execution) => {
+            if (disabled || !editable) return
+            if (execution === 'existing') {
+              showWorktrees()
+              return
+            }
+            if (execution === 'worktree') {
+              setOpen(true)
+              void act(() =>
+                request('/api/scm/branches', { repositoryId: task.repositoryId }, branchesSchema),
+              )
+            }
+            if (execution === 'main' || execution === 'worktree')
+              setWorkspace((w) =>
+                updateTask(w, task.id, (t) =>
+                  canChangeTaskCheckout(t)
+                    ? {
+                        ...t,
+                        execution,
+                        existingWorktreePath: undefined,
+                      }
+                    : t,
+                ),
+              )
           }}
-          side="top"
-          align="start"
-          sideOffset={8}
-          className="z-50 w-80 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
         >
-          <DropdownMenu.RadioGroup
-            value={task.existingWorktreePath ? 'existing' : (task.execution ?? 'main')}
-            onValueChange={(execution) => {
-              if (disabled || !editable) return
-              if (execution === 'existing') {
-                showWorktrees()
-                return
-              }
-              if (execution === 'worktree') {
-                setOpen(true)
-                void act(() =>
-                  request('/api/scm/branches', { repositoryId: task.repositoryId }, branchesSchema),
-                )
-              }
-              if (execution === 'main' || execution === 'worktree')
-                setWorkspace((w) =>
-                  updateTask(w, task.id, (t) =>
-                    canChangeTaskCheckout(t)
-                      ? {
-                          ...t,
-                          execution,
-                          existingWorktreePath: undefined,
-                        }
-                      : t,
-                  ),
-                )
-            }}
-          >
-            {(['main', 'worktree'] as const).map((mode) => (
-              <DropdownMenu.RadioItem
-                key={mode}
-                value={mode}
-                data-value={mode}
-                disabled={disabled}
-                className={`${itemClass} my-1 min-h-20 justify-start gap-3 border border-transparent data-[state=checked]:border-border`}
-              >
-                {mode === 'main' ? (
-                  <Folder className="size-5 shrink-0" />
-                ) : (
-                  <GitFork className="size-5 shrink-0" />
-                )}
-                <span className="flex-1 space-y-1">
-                  <span className="block font-medium text-foreground">
-                    {mode === 'main' ? 'Local checkout' : 'New worktree'}
-                  </span>
-                  <span className="block text-[0.6875rem] leading-relaxed text-muted-foreground">
-                    {mode === 'main'
-                      ? `Use ${repository?.branch || 'the current branch'} and its local changes.`
-                      : 'Separate folder and branch. Your current checkout stays untouched.'}
-                  </span>
-                </span>
-                <DropdownMenu.ItemIndicator>
-                  <Check className="size-3" />
-                </DropdownMenu.ItemIndicator>
-              </DropdownMenu.RadioItem>
-            ))}
+          {(['main', 'worktree'] as const).map((mode) => (
             <DropdownMenu.RadioItem
-              value="existing"
+              key={mode}
+              value={mode}
+              data-value={mode}
               disabled={disabled}
-              className={`${itemClass} my-1 min-h-16 justify-start gap-3 border border-transparent data-[state=checked]:border-border`}
+              className={`${itemClass} my-1 min-h-20 justify-start gap-3 border border-transparent data-[checked]:border-border`}
             >
-              <GitFork className="size-5 shrink-0" />
+              {mode === 'main' ? (
+                <Folder className="size-5 shrink-0" />
+              ) : (
+                <GitFork className="size-5 shrink-0" />
+              )}
               <span className="flex-1 space-y-1">
-                <span className="block font-medium text-foreground">Existing worktree</span>
-                <span className="block text-[0.6875rem] leading-relaxed text-muted-foreground">
-                  Use its current branch and uncommitted files.
+                <span className="block font-medium text-foreground">
+                  {mode === 'main' ? 'Local checkout' : 'New worktree'}
+                </span>
+                <span className="block text-micro leading-relaxed text-muted-foreground">
+                  {mode === 'main'
+                    ? `Use ${repository?.branch || 'the current branch'} and its local changes.`
+                    : 'Separate folder and branch. Your current checkout stays untouched.'}
                 </span>
               </span>
               <DropdownMenu.ItemIndicator>
                 <Check className="size-3" />
               </DropdownMenu.ItemIndicator>
             </DropdownMenu.RadioItem>
-          </DropdownMenu.RadioGroup>
-          <p className="px-3 pb-2 pt-1 text-[0.6875rem] leading-relaxed text-muted-foreground">
-            New worktrees are created on first send. Existing worktrees keep their current files.
-          </p>
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
+          ))}
+          <DropdownMenu.RadioItem
+            value="existing"
+            disabled={disabled}
+            className={`${itemClass} my-1 min-h-16 justify-start gap-3 border border-transparent data-[checked]:border-border`}
+          >
+            <GitFork className="size-5 shrink-0" />
+            <span className="flex-1 space-y-1">
+              <span className="block font-medium text-foreground">Existing worktree</span>
+              <span className="block text-micro leading-relaxed text-muted-foreground">
+                Use its current branch and uncommitted files.
+              </span>
+            </span>
+            <DropdownMenu.ItemIndicator>
+              <Check className="size-3" />
+            </DropdownMenu.ItemIndicator>
+          </DropdownMenu.RadioItem>
+        </DropdownMenu.RadioGroup>
+        <p className="px-3 pb-2 pt-1 text-micro leading-relaxed text-muted-foreground">
+          New worktrees are created on first send. Existing worktrees keep their current files.
+        </p>
+      </DropdownMenu.Content>
     </DropdownMenu.Root>
   ) : null
   const branchControl = showBranch ? (
@@ -565,7 +559,7 @@ export function ComposerWorkspace({
               ? 'h-7 min-w-0 max-w-44 gap-1 rounded-[var(--radius-control)] px-2 text-xs font-normal text-muted-foreground hover:bg-accent/60 hover:text-foreground'
               : isDetailsLayout
                 ? 'h-7 w-full justify-between gap-1.5 rounded-[var(--radius-control)] border border-border/70 bg-background/60 px-2.5 text-xs font-normal text-foreground hover:bg-accent'
-                : 'ml-auto h-6 min-w-0 max-w-48 gap-1 px-2 text-[0.6875rem] font-normal'
+                : 'ml-auto h-6 min-w-0 max-w-48 gap-1 px-2 text-micro font-normal'
           }
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -587,116 +581,113 @@ export function ComposerWorkspace({
           {layout !== 'tray' && <ChevronDown className="size-3 shrink-0 opacity-70" />}
         </Button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          side="top"
-          align={layout === 'tray' ? 'start' : 'end'}
-          sideOffset={8}
-          className="z-50 max-h-72 w-64 overflow-y-auto rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
-          aria-label="Checkout branches"
-        >
+      <Popover.Content
+        side="top"
+        align={layout === 'tray' ? 'start' : 'end'}
+        sideOffset={8}
+        className="z-50 max-h-72 w-64 overflow-y-auto rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
+        aria-label="Checkout branches"
+      >
+        <p className="px-2 py-1 text-xs text-muted-foreground">
+          {choosingBase ? 'Create worktree from branch' : 'Switch branch'}
+        </p>
+        {choosingBase && (
+          <label className="flex items-start gap-2 px-2 py-2 text-xs">
+            <Checkbox
+              className="mt-0.5"
+              checked={task.worktreeIncludeChanges ?? false}
+              onCheckedChange={(value) => {
+                const checked = value === true
+                setWorkspace((w) =>
+                  updateTask(w, task.id, (current) =>
+                    canChangeTaskCheckout(current)
+                      ? {
+                          ...current,
+                          worktreeIncludeChanges: checked,
+                          worktreeBaseBranch: undefined,
+                        }
+                      : current,
+                  ),
+                )
+              }}
+            />
+            <span>
+              Include uncommitted changes
+              <span className="block text-muted-foreground">
+                Starts from current files. Source stays unchanged.
+              </span>
+            </span>
+          </label>
+        )}
+        {choosingBase && branches && !branches.branches.length && (
           <p className="px-2 py-1 text-xs text-muted-foreground">
-            {choosingBase ? 'Create worktree from branch' : 'Switch branch'}
+            No commits yet. An empty starting commit will be created only on the new thread branch.
           </p>
-          {choosingBase && (
-            <label className="flex items-start gap-2 px-2 py-2 text-xs">
-              <Checkbox
-                className="mt-0.5"
-                checked={task.worktreeIncludeChanges ?? false}
-                onCheckedChange={(value) => {
-                  const checked = value === true
+        )}
+        {branches?.branches.map((branch) => (
+          <Button
+            key={branch.ref}
+            type="button"
+            variant="ghost"
+            disabled={
+              busy ||
+              (choosingBase && !!task.worktreeIncludeChanges) ||
+              (!choosingBase && (branch.name === branches.current || branch.checkedOut))
+            }
+            className="h-8 w-full justify-between text-xs font-normal"
+            onClick={() =>
+              void act(async () => {
+                if (choosingBase) {
                   setWorkspace((w) =>
-                    updateTask(w, task.id, (current) =>
-                      canChangeTaskCheckout(current)
-                        ? {
-                            ...current,
-                            worktreeIncludeChanges: checked,
-                            worktreeBaseBranch: undefined,
-                          }
-                        : current,
+                    updateTask(w, task.id, (t) =>
+                      canChangeTaskCheckout(t) ? { ...t, worktreeBaseBranch: branch.ref } : t,
                     ),
                   )
-                }}
-              />
-              <span>
-                Include uncommitted changes
-                <span className="block text-muted-foreground">
-                  Starts from current files. Source stays unchanged.
-                </span>
-              </span>
-            </label>
-          )}
-          {choosingBase && branches && !branches.branches.length && (
-            <p className="px-2 py-1 text-xs text-muted-foreground">
-              No commits yet. An empty starting commit will be created only on the new thread
-              branch.
-            </p>
-          )}
-          {branches?.branches.map((branch) => (
-            <Button
-              key={branch.ref}
-              type="button"
-              variant="ghost"
-              disabled={
-                busy ||
-                (choosingBase && !!task.worktreeIncludeChanges) ||
-                (!choosingBase && (branch.name === branches.current || branch.checkedOut))
-              }
-              className="h-8 w-full justify-between text-xs font-normal"
-              onClick={() =>
-                void act(async () => {
-                  if (choosingBase) {
-                    setWorkspace((w) =>
-                      updateTask(w, task.id, (t) =>
-                        canChangeTaskCheckout(t) ? { ...t, worktreeBaseBranch: branch.ref } : t,
-                      ),
-                    )
-                    setOpen(false)
-                    return branches
-                  }
-                  const next = await request(
-                    '/api/scm/branch',
-                    {
-                      repositoryId: task.repositoryId,
-                      taskId: task.id,
-                      action: 'switch',
-                      name: branch.ref,
-                      revision: branches.revision,
-                    },
-                    branchesSchema,
-                  )
                   setOpen(false)
-                  return next
-                })
-              }
-            >
-              {branch.name}
-              {(choosingBase
-                ? [branch.ref, branch.name].includes(
-                    task.worktreeBaseBranch ??
-                      defaultWorktreeBase(
-                        branches.branches,
-                        branches.current,
-                        task.worktreeFromOrigin,
-                        branches.originDefault,
-                      ) ??
-                      '',
-                  )
-                : branch.name === branches.current) && <Check className="size-3" />}
-            </Button>
-          ))}
-          {busy && (
-            <p role="status" className="p-2 text-xs">
-              Loading branches…
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="p-2 text-xs text-destructive">
-              {error}
-            </p>
-          )}
-        </Popover.Content>
-      </Popover.Portal>
+                  return branches
+                }
+                const next = await request(
+                  '/api/scm/branch',
+                  {
+                    repositoryId: task.repositoryId,
+                    taskId: task.id,
+                    action: 'switch',
+                    name: branch.ref,
+                    revision: branches.revision,
+                  },
+                  branchesSchema,
+                )
+                setOpen(false)
+                return next
+              })
+            }
+          >
+            {branch.name}
+            {(choosingBase
+              ? [branch.ref, branch.name].includes(
+                  task.worktreeBaseBranch ??
+                    defaultWorktreeBase(
+                      branches.branches,
+                      branches.current,
+                      task.worktreeFromOrigin,
+                      branches.originDefault,
+                    ) ??
+                    '',
+                )
+              : branch.name === branches.current) && <Check className="size-3" />}
+          </Button>
+        ))}
+        {busy && (
+          <p role="status" className="p-2 text-xs">
+            Loading branches…
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="p-2 text-xs text-destructive">
+            {error}
+          </p>
+        )}
+      </Popover.Content>
     </Popover.Root>
   ) : null
   const worktreeDialog = (
@@ -737,7 +728,7 @@ export function ComposerWorkspace({
                 <span className="block truncate text-xs font-medium">
                   {item.branch || item.path.split('/').at(-1)}
                 </span>
-                <span className="block truncate text-[0.6875rem] text-muted-foreground">
+                <span className="block truncate text-micro text-muted-foreground">
                   {item.path}
                   {item.dirty ? ' · Uncommitted changes' : ''}
                 </span>
@@ -772,13 +763,13 @@ export function ComposerWorkspace({
         </div>
         {checkoutControl && (
           <div className="space-y-1">
-            <span className="block text-[0.6875rem] text-muted-foreground">Checkout</span>
+            <span className="block text-micro text-muted-foreground">Checkout</span>
             {checkoutControl}
           </div>
         )}
         {branchControl && (
           <div className="space-y-1">
-            <span className="block text-[0.6875rem] text-muted-foreground">Branch</span>
+            <span className="block text-micro text-muted-foreground">Branch</span>
             {branchControl}
           </div>
         )}

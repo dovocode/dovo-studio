@@ -98,9 +98,10 @@ additional API requests.
 ## PR status panel
 
 Desktop, web and mobile show a status panel at the top of each PR detail. The header shows merge
-readiness from the provider and the actions that the provider supports. Review, merge and auto-merge
-actions use the existing dialogs and confirmation rules. Update a branch on the server when the
-provider requires it; the existing server link opens the PR.
+readiness from the provider and one main action for the next step: **Mark ready for review** on a
+draft, **Update branch** when the provider requires it, **Merge** when the PR is ready, **Reopen
+pull request** on a closed PR, and **Review** in all other cases. Every other supported action is in
+the **PR actions** menu. The actions use the existing dialogs and confirmation rules.
 
 Select **Checks** to open check reports. Select **Comments** to open the first unresolved code
 thread, or activity when no code comments are loaded. Select **Approvals** to open review activity.

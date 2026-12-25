@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { ReviewGuide } from '@dovo/protocol'
 import { Button } from '../components/ui/button'
 
@@ -14,11 +15,18 @@ export function ReviewGuideCard({
   onMove: (position: number, reviewed?: number) => Promise<boolean>
   onOpenFile: (path: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const step = guide.steps[guide.position]
   if (!step) return null
   const blocked = busy || disabled
   return (
-    <details key={guide.id} open className="my-2 rounded-lg border p-3" aria-label="Guided review">
+    <details
+      key={guide.id}
+      open
+      className="my-2 rounded-lg border p-3"
+      aria-label={uiText('Guided review')}
+    >
       <summary className="cursor-pointer font-medium">
         Guided review · {guide.seen.length}/{guide.steps.length} steps reviewed
       </summary>
@@ -52,7 +60,7 @@ export function ReviewGuideCard({
             {excerpt.path}:{excerpt.start}–{excerpt.end} ·{' '}
             {excerpt.side === 'after' ? 'new' : 'old'} version
           </figcaption>
-          <pre className="max-h-64 overflow-auto p-2 text-[11px]">
+          <pre className="max-h-64 overflow-auto p-2 text-micro">
             <code>{excerpt.text}</code>
           </pre>
         </figure>
@@ -71,13 +79,13 @@ export function ReviewGuideCard({
             disabled={disabled}
             onClick={() => onOpenFile(path)}
           >
-            Open {path}
+            {uiText('Open')} {path}
           </Button>
         ))}
       </div>
       {!!step.questions.length && (
         <div className="mt-3">
-          <p className="font-medium">Questions to check</p>
+          <p className="font-medium">{uiText('Questions to check')}</p>
           <ul className="mt-1 list-disc space-y-1 pl-4">
             {step.questions.map((question, index) => (
               <li key={index}>{question}</li>
@@ -92,7 +100,7 @@ export function ReviewGuideCard({
           disabled={blocked || guide.position === 0}
           onClick={() => void onMove(guide.position - 1)}
         >
-          Previous step
+          {uiText('Previous step')}
         </Button>
         <Button
           size="sm"
@@ -100,7 +108,7 @@ export function ReviewGuideCard({
           disabled={blocked || guide.position === guide.steps.length - 1}
           onClick={() => void onMove(guide.position + 1)}
         >
-          Next step
+          {uiText('Next step')}
         </Button>
         <Button
           size="sm"
@@ -110,15 +118,15 @@ export function ReviewGuideCard({
           }
         >
           {guide.seen.includes(guide.position)
-            ? 'Step reviewed'
+            ? uiText('Step reviewed')
             : guide.position === guide.steps.length - 1
-              ? 'Mark final step reviewed'
-              : 'Mark reviewed and continue'}
+              ? uiText('Mark final step reviewed')
+              : uiText('Mark reviewed and continue')}
         </Button>
       </div>
       {guide.seen.length === guide.steps.length && (
         <p role="status" className="mt-2 font-medium">
-          Walkthrough complete. File viewed marks and review submission remain separate.
+          {uiText('Walkthrough complete. File viewed marks and review submission remain separate.')}
         </p>
       )}
     </details>

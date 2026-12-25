@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStudioHost, useWorkspace, WorkspaceScope } from '@dovo/studio-core'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
@@ -64,6 +65,8 @@ function clientInfo(appInfo: ReturnType<typeof useStudioHost>['appInfo']): Probl
 }
 
 export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
+  const uiText = useInterfaceText()
+
   const { runtimes, activeRuntimeId, readRuntime, refreshRuntime, storageError, syncError } =
     useWorkspace()
   const { appInfo, openThread } = useStudioHost()
@@ -211,10 +214,12 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
     >
       <DialogContent className="max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-24px)] max-w-2xl overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>Report a problem</DialogTitle>
+          <DialogTitle>{uiText('Report a problem')}</DialogTitle>
           <DialogDescription>
             {local
-              ? 'Preview app diagnostics on this device. Triage requires a connected computer that supports problem reports.'
+              ? uiText(
+                  'Preview app diagnostics on this device. Triage requires a connected computer that supports problem reports.',
+                )
               : reviewed
                 ? 'Check what Dovo will send. Starting creates a new thread without a project.'
                 : 'An agent on your computer reads the diagnostics and the Dovo source for your version, then drafts an issue for you to review. Nothing is filed for you.'}
@@ -237,7 +242,7 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
             clientErrors={errors.length}
             timelineSupported={snapshot?.problemReportTimelineSupported === true}
           >
-            <FormField label="Computer">
+            <FormField label={uiText('Computer')}>
               <Select
                 value={target?.profile.id ?? ''}
                 disabled={locked}
@@ -246,7 +251,7 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
                   setRuntimeId(value)
                 }}
               >
-                <SelectTrigger aria-label="Computer">
+                <SelectTrigger aria-label={uiText('Computer')}>
                   <SelectValue placeholder="No connected computer supports problem reports" />
                 </SelectTrigger>
                 <SelectContent>
@@ -293,11 +298,11 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
           {local ? (
             <>
               <Button variant="outline" onClick={onClose}>
-                Close
+                {uiText('Close')}
               </Button>
               {available && (
                 <Button variant="outline" onClick={() => setShowLocal(false)}>
-                  Back to report
+                  {uiText('Back to report')}
                 </Button>
               )}
               <Button
@@ -308,7 +313,7 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
                   )
                 }
               >
-                Copy diagnostics
+                {uiText('Copy diagnostics')}
               </Button>
             </>
           ) : reviewed ? (
@@ -321,25 +326,29 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
                   setError('')
                 }}
               >
-                Edit report
+                {uiText('Edit report')}
               </Button>
               <Button disabled={busy || !!selectionIssue} onClick={() => void start()}>
-                {busy ? 'Starting…' : attempt.current ? 'Retry start' : 'Start triage thread'}
+                {busy
+                  ? 'Starting…'
+                  : attempt.current
+                    ? uiText('Retry start')
+                    : uiText('Start triage thread')}
               </Button>
             </>
           ) : (
             <>
               <Button variant="outline" disabled={locked} onClick={() => setShowLocal(true)}>
-                Local diagnostics
+                {uiText('Local diagnostics')}
               </Button>
               <Button variant="outline" disabled={busy} onClick={onClose}>
-                Cancel
+                {uiText('Cancel')}
               </Button>
               <Button
                 disabled={busy || !target?.available || !form.description.trim()}
                 onClick={() => void preview()}
               >
-                {busy ? 'Preparing preview…' : 'Preview'}
+                {busy ? 'Preparing preview…' : uiText('Preview')}
               </Button>
             </>
           )}

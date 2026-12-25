@@ -5,6 +5,7 @@ import {
   hasSteeringQueueItem,
   isTaskQueuePaused,
 } from '@dovo/studio-core/composer-queue'
+import { designTokens } from '@dovo/design'
 import { Effect } from 'effect'
 import {
   watchMessage,
@@ -31,12 +32,13 @@ import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useAction } from '../../ui/controls/use-action'
+import { ActivityIconColumn, COMPOSER_PADDING, COMPOSER_TEXT_EDGE } from './composer-columns'
 import { QueueMenu } from './queue-menu'
 import { Icon } from '../../ui/controls/icon'
 import { IconButton } from '../../ui/controls/icon-button'
 import { useTheme } from '../../ui/theme'
 import { useTaskConversation } from '../conversation/state/provider'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Sheet } from '../../ui/layout/sheet'
 const selectMessageQueueRuntime = (runtime: Runtime) => ({
   connected: runtime.connected,
@@ -46,20 +48,12 @@ const selectMessageQueueRuntime = (runtime: Runtime) => ({
   promptQueueStagingSupported: runtime.snapshot?.promptQueueStagingSupported === true,
 })
 
-export function MessageQueue({
-  task,
-  embedded = false,
-  renderHeader,
-  visible = true,
-}: {
-  task: Task
-  embedded?: boolean
-  renderHeader?: (playback: ReactNode) => ReactNode
-  visible?: boolean
-}) {
+export function MessageQueue({ task, visible = true }: { task: Task; visible?: boolean }) {
   const uiText = useInterfaceText()
 
-  const { colors, mode, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
+  const hairline = highContrast ? 1 : 0.5
+  const note = { paddingLeft: COMPOSER_TEXT_EDGE, paddingRight: 14, paddingVertical: 6 }
   const [selectedId, setSelectedId] = useState<string | null>(null)
 
   const {
@@ -277,654 +271,630 @@ export function MessageQueue({
     />
   )
   return (
-    <View style={renderHeader ? undefined : embedded ? { paddingHorizontal: 12 } : undefined}>
-      {renderHeader?.(playback)}
-      <View
-        testID="Queued messages"
-        accessibilityLabel={uiText('{value0} queued messages, {value1}', {
-          value0: queue.length,
-          value1: queuePaused ? 'paused' : 'after this turn',
-        })}
-        style={
-          embedded
-            ? {
-                paddingHorizontal: 0,
-                paddingVertical: 0,
-                display: visible ? 'flex' : 'none',
-              }
-            : {
-                marginHorizontal: 12,
-                marginBottom: -16,
-                paddingBottom: 16,
-                paddingHorizontal: 10,
-                borderTopLeftRadius: 16,
-                borderTopRightRadius: 16,
-                borderWidth: 1,
-                borderBottomWidth: 0,
-                borderColor: colors.border,
-                backgroundColor: colors.surface,
-              }
-        }
+    <View
+      testID="Queued messages"
+      accessibilityLabel={uiText('{value0} queued messages, {value1}', {
+        value0: queue.length,
+        value1: queuePaused ? 'paused' : 'after this turn',
+      })}
+      style={{ display: visible ? 'flex' : 'none' }}
+    >
+      <Text
+        accessibilityLiveRegion="polite"
+        style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden' }}
       >
-        <Text
-          accessibilityLiveRegion="polite"
-          style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden' }}
-        >
-          {uiText('{value0} queued {value1}{value2}', {
-            value0: queue.length,
-            value1: queue.length === 1 ? 'message' : 'messages',
-            value2: queuePaused ? ', paused' : '',
-          })}
+        {uiText('{value0} queued {value1}{value2}', {
+          value0: queue.length,
+          value1: queue.length === 1 ? 'message' : 'messages',
+          value2: queuePaused ? ', paused' : '',
+        })}
+      </Text>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          minHeight: designTokens.touchTarget,
+          paddingHorizontal: COMPOSER_PADDING,
+          borderBottomWidth: hairline,
+          borderBottomColor: colors.border,
+        }}
+      >
+        <ActivityIconColumn>
+          <Icon name="queue" size={14} color={colors.muted} />
+        </ActivityIconColumn>
+        <Text style={[styles.muted, { flex: 1, minWidth: 0 }]}>
+          {queuePaused ? uiText('Paused') : uiText('Runs after this turn')}
         </Text>
-        {!renderHeader && (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 8,
-              minHeight: 44,
-              borderBottomWidth: 1,
-              borderBottomColor: colors.border,
-            }}
-          >
-            <Text style={styles.muted}>
-              {queuePaused ? uiText('Paused') : uiText('Runs after this turn')}
-            </Text>
-            {playback}
-          </View>
-        )}
-        {(busy || pendingQueueSend) && (
-          <Text accessibilityLiveRegion="polite" style={styles.muted}>
-            <InterfaceText>{'Waiting for confirmation'}</InterfaceText>
-          </Text>
-        )}
-        <GestureDetector gesture={drag.scrollGesture}>
-          <ScrollView
-            ref={drag.scroll}
-            removeClippedSubviews={false}
-            onLayout={({ nativeEvent: { layout } }) => {
-              drag.viewport.current.height = layout.height
-            }}
-            onContentSizeChange={(_width, height) => {
-              drag.viewport.current.contentHeight = height
-            }}
-            onScroll={({ nativeEvent: { contentOffset } }) => {
-              drag.viewport.current.offset = contentOffset.y
-            }}
-            scrollEventThrottle={16}
-            style={{ maxHeight: 180 }}
-            accessibilityLabel={uiText('Queued message list')}
-            nestedScrollEnabled
-            keyboardShouldPersistTaps="handled"
-          >
-            {queue.map((message, index) => {
-              const reorderIndex = confirmed.findIndex((item) => item.id === message.id)
-              const source = messageSourceFor(message)
-              const pendingMessage = pendingMessages.find((item) => item.message.id === message.id)
-              const removeDisabled =
-                !connected ||
-                busy ||
-                !!task.archived ||
-                !!task.archivedAt ||
-                !!pendingMessage ||
-                !!message.steering
-              const paused = message.paused || task.queuePaused
-              const sendDisabled =
-                removeDisabled ||
-                !!actions.editing ||
-                (!queueSendNowSupported && task.status !== 'running') ||
-                !canSendQueuedImmediately(task, message)
-              const immediateLabel = uiText('Send queued message {value0} immediately', {
-                value0: index + 1,
-              })
-              const sendNow = () => change(queueSendNowSupported ? 'send-now' : 'steer', message.id)
-              const sendWhenIdle = queueSendNowSupported && task.status !== 'running'
-              const blockedBy =
-                firstPaused >= 0 && firstPaused < index ? firstPaused + 1 : undefined
-              const state = [
-                paused ? 'Paused' : '',
-                blockedBy ? `Waiting behind paused message ${blockedBy}` : '',
-              ]
-                .filter(Boolean)
-                .join(' · ')
-              const preview =
-                watchMessagePreview(message) ||
-                message.attachments?.map((file) => file.name).join(', ') ||
-                ''
-              // Keep a native stacking context before drag styles change; otherwise Fabric
-              // reparents the gesture targets and cancels the active native pan.
-              return (
-                <View
-                  key={message.id}
-                  collapsable={false}
-                  testID={`Queued message row ${index + 1}`}
-                  accessibilityLabel={
-                    highlightedCopy === message.id ? uiText('Duplicated queued message') : undefined
+        {playback}
+      </View>
+      {(busy || pendingQueueSend) && (
+        <Text accessibilityLiveRegion="polite" style={[styles.muted, note]}>
+          <InterfaceText>{'Waiting for confirmation'}</InterfaceText>
+        </Text>
+      )}
+      <GestureDetector gesture={drag.scrollGesture}>
+        <ScrollView
+          ref={drag.scroll}
+          removeClippedSubviews={false}
+          onLayout={({ nativeEvent: { layout } }) => {
+            drag.viewport.current.height = layout.height
+          }}
+          onContentSizeChange={(_width, height) => {
+            drag.viewport.current.contentHeight = height
+          }}
+          onScroll={({ nativeEvent: { contentOffset } }) => {
+            drag.viewport.current.offset = contentOffset.y
+          }}
+          scrollEventThrottle={16}
+          style={{ maxHeight: 180 }}
+          accessibilityLabel={uiText('Queued message list')}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+        >
+          {queue.map((message, index) => {
+            const reorderIndex = confirmed.findIndex((item) => item.id === message.id)
+            const source = messageSourceFor(message)
+            const pendingMessage = pendingMessages.find((item) => item.message.id === message.id)
+            const removeDisabled =
+              !connected ||
+              busy ||
+              !!task.archived ||
+              !!task.archivedAt ||
+              !!pendingMessage ||
+              !!message.steering
+            const paused = message.paused || task.queuePaused
+            const sendDisabled =
+              removeDisabled ||
+              !!actions.editing ||
+              (!queueSendNowSupported && task.status !== 'running') ||
+              !canSendQueuedImmediately(task, message)
+            const immediateLabel = uiText('Send queued message {value0} immediately', {
+              value0: index + 1,
+            })
+            const sendNow = () => change(queueSendNowSupported ? 'send-now' : 'steer', message.id)
+            const sendWhenIdle = queueSendNowSupported && task.status !== 'running'
+            const blockedBy = firstPaused >= 0 && firstPaused < index ? firstPaused + 1 : undefined
+            const state = [
+              paused ? 'Paused' : '',
+              blockedBy ? `Waiting behind paused message ${blockedBy}` : '',
+            ]
+              .filter(Boolean)
+              .join(' · ')
+            const preview =
+              watchMessagePreview(message) ||
+              message.attachments?.map((file) => file.name).join(', ') ||
+              ''
+            // Keep a native stacking context before drag styles change; otherwise Fabric
+            // reparents the gesture targets and cancels the active native pan.
+            return (
+              <View
+                key={message.id}
+                collapsable={false}
+                testID={`Queued message row ${index + 1}`}
+                accessibilityLabel={
+                  highlightedCopy === message.id ? uiText('Duplicated queued message') : undefined
+                }
+                onLayout={({ nativeEvent: { layout } }) => {
+                  drag.rows.current.set(message.id, layout)
+                  if (duplicateReceipt?.taskId === task.id && duplicateReceipt.id === message.id) {
+                    drag.scroll.current?.scrollTo({
+                      y: Math.max(0, layout.y - 8),
+                      animated: true,
+                    })
+                    setDuplicateReceipt(null)
                   }
-                  onLayout={({ nativeEvent: { layout } }) => {
-                    drag.rows.current.set(message.id, layout)
-                    if (
-                      duplicateReceipt?.taskId === task.id &&
-                      duplicateReceipt.id === message.id
-                    ) {
-                      drag.scroll.current?.scrollTo({
-                        y: Math.max(0, layout.y - 8),
-                        animated: true,
-                      })
-                      setDuplicateReceipt(null)
-                    }
-                    if (highlightedCopy === message.id)
-                      drag.scroll.current?.scrollTo({
-                        y: Math.max(0, layout.y - 8),
-                        animated: true,
-                      })
-                  }}
-                  style={{
-                    minHeight: 44,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    paddingHorizontal: 8,
-                    borderBottomWidth: index < queue.length - 1 ? 1 : 0,
-                    borderColor: colors.border,
-                    ...(highlightedCopy === message.id
-                      ? { backgroundColor: colors.selection }
-                      : {}),
-                    ...(drag.drag?.id === message.id
-                      ? {
-                          transform: [{ translateY: drag.drag.translation }],
-                          zIndex: 2,
-                          backgroundColor: colors.surface,
-                          opacity: 0.85,
-                        }
-                      : {}),
-                  }}
-                >
-                  <QueueDragTarget
-                    handle
-                    scrollGesture={drag.scrollGesture}
-                    enabled={canDrag && !pendingMessage && !message.steering}
-                    begin={() => drag.begin(message.id)}
-                    update={drag.update}
-                    end={drag.end}
-                    cancel={drag.cancel}
-                  >
-                    <View testID={`Drag queued message ${index + 1}`}>
-                      <Text
-                        accessibilityLabel={
-                          pendingMessage
-                            ? pendingMessage.state === 'failed'
-                              ? uiText('Could not send · Retry from composer')
-                              : pendingMessage.state === 'accepted'
-                                ? uiText('Accepted')
-                                : uiText('Waiting for confirmation')
-                            : uiText('Message {value0}{value1}', {
-                                value0: index + 1,
-                                value1: state ? `, ${state}` : '',
-                              })
-                        }
-                        style={[
-                          styles.muted,
-                          {
-                            width: 24,
-                            height: 24,
-                            lineHeight: 24,
-                            borderRadius: 12,
-                            overflow: 'hidden',
-                            backgroundColor: colors.selection,
-                            textAlign: 'center',
-                            fontSize: 11,
-                          },
-                        ]}
-                      >
-                        {pendingMessage
-                          ? pendingMessage.state === 'failed'
-                            ? '!'
-                            : pendingMessage.state === 'accepted'
-                              ? index + 1
-                              : '…'
-                          : index + 1}
-                      </Text>
-                      {(paused || blockedBy) && (
-                        <View
-                          style={{
-                            position: 'absolute',
-                            right: -3,
-                            bottom: -2,
-                            borderRadius: 6,
-                            padding: 2,
-                            backgroundColor: colors.surface,
-                          }}
-                        >
-                          <Icon
-                            name={paused ? 'pause' : 'history'}
-                            size={10}
-                            color={paused ? colors.warning : colors.muted}
-                          />
-                        </View>
-                      )}
-                    </View>
-                  </QueueDragTarget>
-                  {drag.drag?.drop?.messageId === message.id && (
-                    <View
-                      pointerEvents="none"
-                      style={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        height: 2,
-                        ...(drag.drag.drop.edge === 'before' ? { top: 0 } : { bottom: 0 }),
-                        backgroundColor: colors.accent,
-                      }}
-                    />
-                  )}
-                  <QueueDragTarget
-                    scrollGesture={drag.scrollGesture}
-                    enabled={canDrag && !pendingMessage && !message.steering}
-                    begin={() => drag.begin(message.id)}
-                    update={drag.update}
-                    end={drag.end}
-                    cancel={drag.cancel}
-                  >
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityHint={uiText(
-                        'Queued message {value0} of {value1}, {value2}.{value3}',
-                        {
-                          value0: index + 1,
-                          value1: queue.length,
-                          value2: message.steering ? 'being delivered' : 'not sent',
-                          value3:
-                            canDrag && !pendingMessage && !message.steering
-                              ? ' Touch and hold to reorder.'
-                              : '',
-                        },
-                      )}
-                      accessibilityActions={
-                        canDrag && !pendingMessage && !message.steering
-                          ? [
-                              { name: 'increment', label: uiText('Move message later') },
-                              { name: 'decrement', label: uiText('Move message earlier') },
-                            ]
-                          : undefined
+                  if (highlightedCopy === message.id)
+                    drag.scroll.current?.scrollTo({
+                      y: Math.max(0, layout.y - 8),
+                      animated: true,
+                    })
+                }}
+                style={{
+                  minHeight: designTokens.touchTarget,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  paddingHorizontal: COMPOSER_PADDING,
+                  borderBottomWidth: index < queue.length - 1 ? hairline : 0,
+                  borderColor: colors.border,
+                  ...(highlightedCopy === message.id ? { backgroundColor: colors.selection } : {}),
+                  ...(drag.drag?.id === message.id
+                    ? {
+                        transform: [{ translateY: drag.drag.translation }],
+                        zIndex: 2,
+                        backgroundColor: colors.surface,
+                        opacity: 0.85,
                       }
-                      onAccessibilityAction={({ nativeEvent: { actionName } }) => {
-                        const source = confirmed.findIndex((item) => item.id === message.id)
-                        if (!canDrag || source < 0 || pendingMessage) return
-                        if (actionName === 'decrement' && source > 0)
-                          change('move', message.id, confirmed[source - 1].id)
-                        if (actionName === 'increment' && source < confirmed.length - 1)
-                          change('move', message.id, confirmed[source + 2]?.id ?? null)
-                      }}
-                      accessibilityLabel={uiText(
-                        'View queued message {value0}: {value1}{value2}{value3}{value4}',
+                    : {}),
+                }}
+              >
+                <QueueDragTarget
+                  handle
+                  scrollGesture={drag.scrollGesture}
+                  enabled={canDrag && !pendingMessage && !message.steering}
+                  begin={() => drag.begin(message.id)}
+                  update={drag.update}
+                  end={drag.end}
+                  cancel={drag.cancel}
+                >
+                  <View testID={`Drag queued message ${index + 1}`}>
+                    <Text
+                      accessibilityLabel={
+                        pendingMessage
+                          ? pendingMessage.state === 'failed'
+                            ? uiText('Could not send · Retry from composer')
+                            : pendingMessage.state === 'accepted'
+                              ? uiText('Accepted')
+                              : uiText('Waiting for confirmation')
+                          : uiText('Message {value0}{value1}', {
+                              value0: index + 1,
+                              value1: state ? `, ${state}` : '',
+                            })
+                      }
+                      style={[
+                        styles.muted,
                         {
-                          value0: index + 1,
-                          value1: preview,
-                          value2: state ? `; ${state}` : '',
-                          value3: message.turnSettings ? '; custom turn settings' : '',
-                          value4: message.plan ? '; plan mode' : '',
+                          width: 24,
+                          height: 24,
+                          lineHeight: 24,
+                          borderRadius: 12,
+                          overflow: 'hidden',
+                          backgroundColor: colors.selection,
+                          textAlign: 'center',
+                          fontSize: 11,
                         },
-                      )}
-                      onPress={() => setSelectedId(message.id)}
-                      style={{
-                        flex: 1,
-                        minWidth: 0,
-                        minHeight: 44,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 4,
-                      }}
+                      ]}
                     >
-                      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                        {source && source.kind !== 'user' && (
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.text, { fontSize: 12, fontWeight: '500' }]}
-                          >
-                            {messageSourceLabel(source)}
-                          </Text>
-                        )}
-                        <Text
-                          numberOfLines={1}
-                          ellipsizeMode="tail"
-                          style={[styles.text, { fontSize: 13, lineHeight: 20, minWidth: 0 }]}
-                        >
-                          {preview.replace(/\s+/g, ' ')}
-                          {!!message.text &&
-                            !!message.attachments?.length &&
-                            uiText(' · {value0} files', { value0: message.attachments.length })}
-                        </Text>
-                      </View>
-                      {message.plan && (
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            gap: 3,
-                            borderRadius: 999,
-                            backgroundColor: colors.selection,
-                            paddingHorizontal: 7,
-                            paddingVertical: 2,
-                          }}
-                        >
-                          <Icon name="checklist" size={11} color={colors.accent} />
-                          <Text
-                            numberOfLines={1}
-                            style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}
-                          >
-                            {uiText('Plan')}
-                          </Text>
-                        </View>
-                      )}
-                      {message.turnSettings &&
-                        (() => {
-                          const badge = turnSettingsBadge(message.turnSettings, acpInstallations)
-                          return (
-                            <View
-                              accessibilityLabel={badge.fullLabel}
-                              style={{
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 4,
-                                maxWidth: 148,
-                                borderRadius: 999,
-                                borderWidth: 1,
-                                borderColor: colors.border,
-                                backgroundColor: colors.surface,
-                                paddingHorizontal: 7,
-                                paddingVertical: 2,
-                              }}
-                            >
-                              <HarnessIcon
-                                provider={badge.iconProvider}
-                                harness={badge.harness}
-                                size={12}
-                              />
-                              <Text
-                                numberOfLines={1}
-                                ellipsizeMode="tail"
-                                style={{
-                                  flexShrink: 1,
-                                  fontSize: 11,
-                                  fontWeight: '500',
-                                  color: colors.text,
-                                }}
-                              >
-                                {badge.pillLabel}
-                              </Text>
-                            </View>
-                          )
-                        })()}
-                    </Pressable>
-                  </QueueDragTarget>
-
-                  <QueueMenu
-                    label={uiText('Actions for queued message {value0}', { value0: index + 1 })}
-                    actions={[
-                      {
-                        title: uiText('Move earlier'),
-                        label: uiText('Move queued message {value0} earlier', {
-                          value0: index + 1,
-                        }),
-                        icon: 'moveUp',
-                        disabled: !canDrag || reorderIndex <= 0,
-                        onPress: () => change('move', message.id, confirmed[reorderIndex - 1]?.id),
-                      },
-                      {
-                        title: uiText('Move later'),
-                        label: uiText('Move queued message {value0} later', { value0: index + 1 }),
-                        icon: 'moveDown',
-                        disabled:
-                          !canDrag || reorderIndex < 0 || reorderIndex >= confirmed.length - 1,
-                        onPress: () =>
-                          change('move', message.id, confirmed[reorderIndex + 2]?.id ?? null),
-                      },
-                      {
-                        title: paused ? uiText('Resume') : uiText('Pause'),
-                        label: uiText('{value0} queued message {value1}', {
-                          value0: paused ? 'Resume' : 'Pause',
-                          value1: index + 1,
-                        }),
-                        icon: paused ? 'play' : 'pause',
-                        disabled:
-                          !connected ||
-                          busy ||
-                          task.archived ||
-                          !!task.archivedAt ||
-                          !!pendingMessage ||
-                          !!message.steering,
-                        onPress: () =>
-                          message.paused
-                            ? change('resume-message', message.id)
-                            : task.queuePaused
-                              ? change('resume')
-                              : change('pause-message', message.id),
-                      },
-                      {
-                        title: uiText('Edit'),
-                        label: uiText('Edit queued message {value0}', { value0: index + 1 }),
-                        icon: 'edit',
-                        disabled: !canEdit(message),
-                        onPress: () => actions.beginEdit(message),
-                      },
-                      {
-                        title: uiText('Duplicate'),
-                        label: uiText('Duplicate queued message {value0}', { value0: index + 1 }),
-                        icon: 'copy',
-                        disabled:
-                          !connected ||
-                          busy ||
-                          task.archived ||
-                          !!task.archivedAt ||
-                          !!pendingMessage ||
-                          !!message.steering ||
-                          queue.length >= 50,
-                        onPress: () => change('duplicate', message.id),
-                      },
-                      {
-                        title: queueSendNowSupported
-                          ? uiText('Send immediately')
-                          : uiText('Steer now'),
-                        label: queueSendNowSupported
-                          ? immediateLabel
-                          : uiText('Steer with message {value0}', { value0: index + 1 }),
-                        icon: sendWhenIdle ? 'send' : 'steer',
-                        disabled: sendDisabled,
-                        onPress: sendNow,
-                      },
-                      {
-                        title: uiText('Remove'),
-                        label: uiText('Remove queued message {value0}', { value0: index + 1 }),
-                        icon: 'close',
-                        disabled: removeDisabled,
-                        onPress: () => change('remove', message.id),
-                      },
-                      {
-                        title: uiText('Return to composer'),
-                        label: uiText('Return message {value0} to composer', { value0: index + 1 }),
-                        icon: 'restore',
-                        disabled: !canEdit(message),
-                        onPress: () => {
-                          void actions.restoreQueuedMessage(message)
-                        },
-                      },
-                    ]}
-                  />
-                  <IconButton
-                    icon="trash"
-                    label={uiText('Remove queued message {value0}', { value0: index + 1 })}
-                    disabled={removeDisabled}
-                    onPress={() => change('remove', message.id)}
-                  />
-                  <IconButton
-                    icon={sendWhenIdle ? 'send' : 'steer'}
-                    label={
-                      sendWhenIdle
-                        ? immediateLabel
-                        : uiText('Steer with queued message {value0}', { value0: index + 1 })
-                    }
-                    disabled={sendDisabled}
-                    onPress={sendNow}
-                  />
-                </View>
-              )
-            })}
-          </ScrollView>
-        </GestureDetector>
-        {selected && (
-          <Sheet
-            title={uiText('Queued message {value0}', { value0: selectedIndex + 1 })}
-            onClose={() => setSelectedId(null)}
-          >
-            {!selectedWatch && selectedSource && selectedSource.kind !== 'user' && (
-              <MessageSource source={selectedSource} taskId={task.id} />
-            )}
-            {(task.queuePaused ||
-              selected.paused ||
-              (firstPaused >= 0 && firstPaused < selectedIndex)) && (
-              <Text style={styles.muted}>
-                {task.queuePaused
-                  ? uiText('Queue paused')
-                  : selected.paused
-                    ? uiText('Paused')
-                    : uiText('Waiting behind paused message {value0}', { value0: firstPaused + 1 })}
-              </Text>
-            )}
-            {selectedWatch ? (
-              <WatchMessageCard
-                update={selectedWatch}
-                taskId={task.id}
-                renderTitle={
-                  selectedWatch.kind === 'thread' && selectedWatch.thread
-                    ? (content) => (
-                        <MessageSource
-                          source={{
-                            kind: 'thread',
-                            runtimeId: selectedWatch.thread!.runtimeId,
-                            ...(selectedWatch.thread!.runtimeIdentity
-                              ? { runtimeIdentity: selectedWatch.thread!.runtimeIdentity }
-                              : {}),
-                            threadId: selectedWatch.thread!.threadId,
-                            title: selectedWatch.title,
-                            ...(selectedWatch.thread!.computerName
-                              ? { computerName: selectedWatch.thread!.computerName }
-                              : {}),
-                          }}
-                          taskId={task.id}
-                          style={{ minHeight: 36, minWidth: 0, justifyContent: 'center' }}
-                        >
-                          {content}
-                        </MessageSource>
-                      )
-                    : undefined
-                }
-              />
-            ) : selected.text ? (
-              (() => {
-                const segments = parseUserMessageQuotes(selected.text)
-                if (!segments.some((segment) => segment.kind === 'quote')) {
-                  return (
-                    <Text selectable style={styles.text}>
-                      {selected.text}
+                      {pendingMessage
+                        ? pendingMessage.state === 'failed'
+                          ? '!'
+                          : pendingMessage.state === 'accepted'
+                            ? index + 1
+                            : '…'
+                        : index + 1}
                     </Text>
-                  )
-                }
-                const quoteBg =
-                  mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(0, 0, 0, 0.045)'
-                return (
-                  <View style={{ gap: 8 }}>
-                    {segments.map((segment, segmentIndex) =>
-                      segment.kind === 'quote' ? (
-                        <View
-                          key={`quote-${segmentIndex}`}
-                          style={{
-                            borderRadius: 10,
-                            borderLeftWidth: 3,
-                            borderLeftColor: colors.accent,
-                            backgroundColor: quoteBg,
-                            paddingVertical: 8,
-                            paddingHorizontal: 10,
-                            gap: 4,
-                          }}
-                        >
-                          {!!segment.label && (
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-                              <Icon name="quote" size={11} color={colors.accent} />
-                              <Text style={[styles.muted, { fontSize: 11.5, fontWeight: '600' }]}>
-                                {segment.label}
-                              </Text>
-                            </View>
-                          )}
-                          <Text
-                            selectable
-                            style={[styles.text, { fontSize: 13.5, lineHeight: 19, opacity: 0.86 }]}
-                          >
-                            {segment.quote}
-                          </Text>
-                        </View>
-                      ) : (
-                        <Text key={`text-${segmentIndex}`} selectable style={styles.text}>
-                          {segment.text}
-                        </Text>
-                      ),
+                    {(paused || blockedBy) && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          right: -3,
+                          bottom: -2,
+                          borderRadius: 6,
+                          padding: 2,
+                          backgroundColor: colors.surface,
+                        }}
+                      >
+                        <Icon
+                          name={paused ? 'pause' : 'history'}
+                          size={10}
+                          color={paused ? colors.warning : colors.muted}
+                        />
+                      </View>
                     )}
                   </View>
-                )
-              })()
-            ) : (
-              <Text selectable style={styles.text}>
-                {selected.attachments?.map((file) => file.name).join(', ')}
-              </Text>
-            )}
-            {!!selected.text && !!selected.attachments?.length && (
-              <Text style={styles.muted}>
-                {selected.attachments.map((file) => file.name).join(', ')}
-              </Text>
-            )}
-            {selected.turnSettings &&
-              (() => {
-                const badge = turnSettingsBadge(selected.turnSettings, acpInstallations)
-                return (
+                </QueueDragTarget>
+                {drag.drag?.drop?.messageId === message.id && (
                   <View
+                    pointerEvents="none"
                     style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      height: 2,
+                      ...(drag.drag.drop.edge === 'before' ? { top: 0 } : { bottom: 0 }),
+                      backgroundColor: colors.accent,
+                    }}
+                  />
+                )}
+                <QueueDragTarget
+                  scrollGesture={drag.scrollGesture}
+                  enabled={canDrag && !pendingMessage && !message.steering}
+                  begin={() => drag.begin(message.id)}
+                  update={drag.update}
+                  end={drag.end}
+                  cancel={drag.cancel}
+                >
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityHint={uiText(
+                      'Queued message {value0} of {value1}, {value2}.{value3}',
+                      {
+                        value0: index + 1,
+                        value1: queue.length,
+                        value2: message.steering ? 'being delivered' : 'not sent',
+                        value3:
+                          canDrag && !pendingMessage && !message.steering
+                            ? ' Touch and hold to reorder.'
+                            : '',
+                      },
+                    )}
+                    accessibilityActions={
+                      canDrag && !pendingMessage && !message.steering
+                        ? [
+                            { name: 'increment', label: uiText('Move message later') },
+                            { name: 'decrement', label: uiText('Move message earlier') },
+                          ]
+                        : undefined
+                    }
+                    onAccessibilityAction={({ nativeEvent: { actionName } }) => {
+                      const source = confirmed.findIndex((item) => item.id === message.id)
+                      if (!canDrag || source < 0 || pendingMessage) return
+                      if (actionName === 'decrement' && source > 0)
+                        change('move', message.id, confirmed[source - 1].id)
+                      if (actionName === 'increment' && source < confirmed.length - 1)
+                        change('move', message.id, confirmed[source + 2]?.id ?? null)
+                    }}
+                    accessibilityLabel={uiText(
+                      'View queued message {value0}: {value1}{value2}{value3}{value4}',
+                      {
+                        value0: index + 1,
+                        value1: preview,
+                        value2: state ? `; ${state}` : '',
+                        value3: message.turnSettings ? '; custom turn settings' : '',
+                        value4: message.plan ? '; plan mode' : '',
+                      },
+                    )}
+                    onPress={() => setSelectedId(message.id)}
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      minHeight: 44,
                       flexDirection: 'row',
                       alignItems: 'center',
-                      alignSelf: 'flex-start',
-                      gap: 6,
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      backgroundColor: colors.surface,
-                      paddingHorizontal: 10,
-                      paddingVertical: 5,
+                      gap: 4,
                     }}
                   >
-                    <HarnessIcon provider={badge.iconProvider} harness={badge.harness} size={14} />
-                    <Text style={[styles.text, { fontSize: 12.5, fontWeight: '500' }]}>
-                      {badge.fullLabel}
-                    </Text>
-                  </View>
-                )
-              })()}
-            {selected.turnSettings && (
-              <Text style={styles.muted}>
-                <InterfaceText>
-                  {
-                    'This message uses its own turn settings. Edit it to use thread defaults before steering.'
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      {source && source.kind !== 'user' && (
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.text, { fontSize: 12, fontWeight: '500' }]}
+                        >
+                          {messageSourceLabel(source)}
+                        </Text>
+                      )}
+                      <Text
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                        style={[styles.text, { fontSize: 13, lineHeight: 20, minWidth: 0 }]}
+                      >
+                        {preview.replace(/\s+/g, ' ')}
+                        {!!message.text &&
+                          !!message.attachments?.length &&
+                          uiText(
+                            message.attachments.length === 1
+                              ? ' · {value0} file'
+                              : ' · {value0} files',
+                            {
+                              value0: message.attachments.length,
+                            },
+                          )}
+                      </Text>
+                    </View>
+                    {message.plan && (
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 3,
+                          borderRadius: 999,
+                          backgroundColor: colors.selection,
+                          paddingHorizontal: 7,
+                          paddingVertical: 2,
+                        }}
+                      >
+                        <Icon name="checklist" size={11} color={colors.accent} />
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}
+                        >
+                          {uiText('Plan')}
+                        </Text>
+                      </View>
+                    )}
+                    {message.turnSettings &&
+                      (() => {
+                        const badge = turnSettingsBadge(message.turnSettings, acpInstallations)
+                        return (
+                          <View
+                            accessibilityLabel={badge.fullLabel}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              maxWidth: 148,
+                              borderRadius: 999,
+                              borderWidth: 1,
+                              borderColor: colors.border,
+                              backgroundColor: colors.surface,
+                              paddingHorizontal: 7,
+                              paddingVertical: 2,
+                            }}
+                          >
+                            <HarnessIcon
+                              provider={badge.iconProvider}
+                              harness={badge.harness}
+                              size={12}
+                            />
+                            <Text
+                              numberOfLines={1}
+                              ellipsizeMode="tail"
+                              style={{
+                                flexShrink: 1,
+                                fontSize: 11,
+                                fontWeight: '500',
+                                color: colors.text,
+                              }}
+                            >
+                              {badge.pillLabel}
+                            </Text>
+                          </View>
+                        )
+                      })()}
+                  </Pressable>
+                </QueueDragTarget>
+
+                <QueueMenu
+                  label={uiText('Actions for queued message {value0}', { value0: index + 1 })}
+                  actions={[
+                    {
+                      title: uiText('Move earlier'),
+                      label: uiText('Move queued message {value0} earlier', {
+                        value0: index + 1,
+                      }),
+                      icon: 'moveUp',
+                      disabled: !canDrag || reorderIndex <= 0,
+                      onPress: () => change('move', message.id, confirmed[reorderIndex - 1]?.id),
+                    },
+                    {
+                      title: uiText('Move later'),
+                      label: uiText('Move queued message {value0} later', { value0: index + 1 }),
+                      icon: 'moveDown',
+                      disabled:
+                        !canDrag || reorderIndex < 0 || reorderIndex >= confirmed.length - 1,
+                      onPress: () =>
+                        change('move', message.id, confirmed[reorderIndex + 2]?.id ?? null),
+                    },
+                    {
+                      title: paused ? uiText('Resume') : uiText('Pause'),
+                      label: uiText('{value0} queued message {value1}', {
+                        value0: paused ? 'Resume' : 'Pause',
+                        value1: index + 1,
+                      }),
+                      icon: paused ? 'play' : 'pause',
+                      disabled:
+                        !connected ||
+                        busy ||
+                        task.archived ||
+                        !!task.archivedAt ||
+                        !!pendingMessage ||
+                        !!message.steering,
+                      onPress: () =>
+                        message.paused
+                          ? change('resume-message', message.id)
+                          : task.queuePaused
+                            ? change('resume')
+                            : change('pause-message', message.id),
+                    },
+                    {
+                      title: uiText('Edit'),
+                      label: uiText('Edit queued message {value0}', { value0: index + 1 }),
+                      icon: 'edit',
+                      disabled: !canEdit(message),
+                      onPress: () => actions.beginEdit(message),
+                    },
+                    {
+                      title: uiText('Duplicate'),
+                      label: uiText('Duplicate queued message {value0}', { value0: index + 1 }),
+                      icon: 'copy',
+                      disabled:
+                        !connected ||
+                        busy ||
+                        task.archived ||
+                        !!task.archivedAt ||
+                        !!pendingMessage ||
+                        !!message.steering ||
+                        queue.length >= 50,
+                      onPress: () => change('duplicate', message.id),
+                    },
+                    {
+                      title: queueSendNowSupported
+                        ? uiText('Send immediately')
+                        : uiText('Steer now'),
+                      label: queueSendNowSupported
+                        ? immediateLabel
+                        : uiText('Steer with message {value0}', { value0: index + 1 }),
+                      icon: sendWhenIdle ? 'send' : 'steer',
+                      disabled: sendDisabled,
+                      onPress: sendNow,
+                    },
+                    {
+                      title: uiText('Remove'),
+                      label: uiText('Remove queued message {value0}', { value0: index + 1 }),
+                      icon: 'close',
+                      disabled: removeDisabled,
+                      onPress: () => change('remove', message.id),
+                    },
+                    {
+                      title: uiText('Return to composer'),
+                      label: uiText('Return message {value0} to composer', { value0: index + 1 }),
+                      icon: 'restore',
+                      disabled: !canEdit(message),
+                      onPress: () => {
+                        void actions.restoreQueuedMessage(message)
+                      },
+                    },
+                  ]}
+                />
+                <IconButton
+                  icon="trash"
+                  label={uiText('Remove queued message {value0}', { value0: index + 1 })}
+                  disabled={removeDisabled}
+                  onPress={() => change('remove', message.id)}
+                />
+                <IconButton
+                  icon={sendWhenIdle ? 'send' : 'steer'}
+                  label={
+                    sendWhenIdle
+                      ? immediateLabel
+                      : uiText('Steer with queued message {value0}', { value0: index + 1 })
                   }
-                </InterfaceText>
-              </Text>
-            )}
-          </Sheet>
-        )}
-        {!!error && (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {error}
-          </Text>
-        )}
-      </View>
+                  disabled={sendDisabled}
+                  onPress={sendNow}
+                />
+              </View>
+            )
+          })}
+        </ScrollView>
+      </GestureDetector>
+      {selected && (
+        <Sheet
+          title={uiText('Queued message {value0}', { value0: selectedIndex + 1 })}
+          onClose={() => setSelectedId(null)}
+        >
+          {!selectedWatch && selectedSource && selectedSource.kind !== 'user' && (
+            <MessageSource source={selectedSource} taskId={task.id} />
+          )}
+          {(task.queuePaused ||
+            selected.paused ||
+            (firstPaused >= 0 && firstPaused < selectedIndex)) && (
+            <Text style={styles.muted}>
+              {task.queuePaused
+                ? uiText('Queue paused')
+                : selected.paused
+                  ? uiText('Paused')
+                  : uiText('Waiting behind paused message {value0}', { value0: firstPaused + 1 })}
+            </Text>
+          )}
+          {selectedWatch ? (
+            <WatchMessageCard
+              update={selectedWatch}
+              taskId={task.id}
+              renderTitle={
+                selectedWatch.kind === 'thread' && selectedWatch.thread
+                  ? (content) => (
+                      <MessageSource
+                        source={{
+                          kind: 'thread',
+                          runtimeId: selectedWatch.thread!.runtimeId,
+                          ...(selectedWatch.thread!.runtimeIdentity
+                            ? { runtimeIdentity: selectedWatch.thread!.runtimeIdentity }
+                            : {}),
+                          threadId: selectedWatch.thread!.threadId,
+                          title: selectedWatch.title,
+                          ...(selectedWatch.thread!.computerName
+                            ? { computerName: selectedWatch.thread!.computerName }
+                            : {}),
+                        }}
+                        taskId={task.id}
+                        style={{ minHeight: 44, minWidth: 0, justifyContent: 'center' }}
+                      >
+                        {content}
+                      </MessageSource>
+                    )
+                  : undefined
+              }
+            />
+          ) : selected.text ? (
+            (() => {
+              const segments = parseUserMessageQuotes(selected.text)
+              if (!segments.some((segment) => segment.kind === 'quote')) {
+                return (
+                  <Text selectable style={styles.text}>
+                    {selected.text}
+                  </Text>
+                )
+              }
+              return (
+                <View style={{ gap: 8 }}>
+                  {segments.map((segment, segmentIndex) =>
+                    segment.kind === 'quote' ? (
+                      <View
+                        key={`quote-${segmentIndex}`}
+                        style={{
+                          borderRadius: 10,
+                          borderLeftWidth: 3,
+                          borderLeftColor: colors.accent,
+                          backgroundColor: colors.elevated,
+                          paddingVertical: 8,
+                          paddingHorizontal: 10,
+                          gap: 4,
+                        }}
+                      >
+                        {!!segment.label && (
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                            <Icon name="quote" size={11} color={colors.accent} />
+                            <Text style={[styles.muted, { fontSize: 11.5, fontWeight: '600' }]}>
+                              {segment.label}
+                            </Text>
+                          </View>
+                        )}
+                        <Text
+                          selectable
+                          style={[styles.text, { fontSize: 13.5, lineHeight: 19, opacity: 0.86 }]}
+                        >
+                          {segment.quote}
+                        </Text>
+                      </View>
+                    ) : (
+                      <Text key={`text-${segmentIndex}`} selectable style={styles.text}>
+                        {segment.text}
+                      </Text>
+                    ),
+                  )}
+                </View>
+              )
+            })()
+          ) : (
+            <Text selectable style={styles.text}>
+              {selected.attachments?.map((file) => file.name).join(', ')}
+            </Text>
+          )}
+          {!!selected.text && !!selected.attachments?.length && (
+            <Text style={styles.muted}>
+              {selected.attachments.map((file) => file.name).join(', ')}
+            </Text>
+          )}
+          {selected.turnSettings &&
+            (() => {
+              const badge = turnSettingsBadge(selected.turnSettings, acpInstallations)
+              return (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    alignSelf: 'flex-start',
+                    gap: 6,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: colors.border,
+                    backgroundColor: colors.surface,
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                  }}
+                >
+                  <HarnessIcon provider={badge.iconProvider} harness={badge.harness} size={14} />
+                  <Text style={[styles.text, { fontSize: 12.5, fontWeight: '500' }]}>
+                    {badge.fullLabel}
+                  </Text>
+                </View>
+              )
+            })()}
+          {selected.turnSettings && (
+            <Text style={styles.muted}>
+              <InterfaceText>
+                {
+                  'This message uses its own turn settings. Edit it to use thread defaults before steering.'
+                }
+              </InterfaceText>
+            </Text>
+          )}
+        </Sheet>
+      )}
+      {!!error && (
+        <Text accessibilityRole="alert" style={[styles.error, note]}>
+          {error}
+        </Text>
+      )}
     </View>
   )
 }

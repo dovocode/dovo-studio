@@ -941,65 +941,63 @@ export function WorkContent({
               <MoreHorizontal className="size-4" />
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              align="end"
-              sideOffset={6}
-              className="z-50 min-w-44 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-xl"
-            >
-              {issue && (
-                <>
-                  <DropdownMenu.Item
-                    className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
-                    onSelect={() => setForm('edit')}
-                  >
-                    Edit issue
-                  </DropdownMenu.Item>
-                  <DropdownMenu.Item
-                    className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
-                    onSelect={() => setForm('comment')}
-                  >
-                    Comment
-                  </DropdownMenu.Item>
-                  {options?.provider === 'jira' && (
-                    <DropdownMenu.Item
-                      className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
-                      onSelect={() => setForm('transition')}
-                    >
-                      Change status
-                    </DropdownMenu.Item>
-                  )}
-                </>
-              )}
-              {pipeline && options?.pipelineActions.includes('run') && (
+          <DropdownMenu.Content
+            align="end"
+            sideOffset={6}
+            className="z-50 min-w-44 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-xl"
+          >
+            {issue && (
+              <>
                 <DropdownMenu.Item
                   className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
-                  onSelect={() => setForm('run')}
+                  onSelect={() => setForm('edit')}
                 >
-                  Run pipeline
+                  Edit issue
                 </DropdownMenu.Item>
-              )}
-              {pipeline &&
-                options?.pipelineActions
-                  .filter((action) => action !== 'run')
-                  .filter((action) => pipelineActionAllowed(action, pipeline.run.status))
-                  .map((action) => (
-                    <DropdownMenu.Item
-                      key={action}
-                      className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover data-[disabled]:opacity-40"
-                      disabled={
-                        (action === 'enable' || action === 'disable') && !pipeline.run.definition
-                      }
-                      onSelect={() => {
-                        setError('')
-                        setConfirm(action)
-                      }}
-                    >
-                      {action[0]!.toUpperCase() + action.slice(1)}
-                    </DropdownMenu.Item>
-                  ))}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
+                <DropdownMenu.Item
+                  className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
+                  onSelect={() => setForm('comment')}
+                >
+                  Comment
+                </DropdownMenu.Item>
+                {options?.provider === 'jira' && (
+                  <DropdownMenu.Item
+                    className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
+                    onSelect={() => setForm('transition')}
+                  >
+                    Change status
+                  </DropdownMenu.Item>
+                )}
+              </>
+            )}
+            {pipeline && options?.pipelineActions.includes('run') && (
+              <DropdownMenu.Item
+                className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover"
+                onSelect={() => setForm('run')}
+              >
+                Run pipeline
+              </DropdownMenu.Item>
+            )}
+            {pipeline &&
+              options?.pipelineActions
+                .filter((action) => action !== 'run')
+                .filter((action) => pipelineActionAllowed(action, pipeline.run.status))
+                .map((action) => (
+                  <DropdownMenu.Item
+                    key={action}
+                    className="cursor-default rounded-[var(--radius-sm)] px-3 py-2 text-xs outline-none data-[highlighted]:bg-control-hover data-[disabled]:opacity-40"
+                    disabled={
+                      (action === 'enable' || action === 'disable') && !pipeline.run.definition
+                    }
+                    onSelect={() => {
+                      setError('')
+                      setConfirm(action)
+                    }}
+                  >
+                    {action[0]!.toUpperCase() + action.slice(1)}
+                  </DropdownMenu.Item>
+                ))}
+          </DropdownMenu.Content>
         </DropdownMenu.Root>
       )}
     </>
@@ -1113,7 +1111,7 @@ export function WorkContent({
               </span>
               {search && (
                 <Button variant="ghost" size="sm" onClick={() => setSearch('')}>
-                  Clear search
+                  {uiText('Clear search')}
                 </Button>
               )}
             </div>
@@ -1135,7 +1133,7 @@ export function WorkContent({
             )}
             {busy && !(issue || pipeline || rows.length) && (
               <p role="status" className="mb-3 text-xs text-ink-secondary">
-                Loading…
+                {uiText('Loading…')}
               </p>
             )}
             {error && (
@@ -1246,7 +1244,7 @@ export function WorkContent({
                       <>
                         <span>{row.author}</span>
                         {row.priority && (
-                          <span className="rounded border border-border-default bg-surface-l2 px-1.5 py-0.5 text-[11px] font-medium text-ink-primary">
+                          <span className="rounded border border-border-default bg-surface-l2 px-1.5 py-0.5 text-micro font-medium text-ink-primary">
                             Priority: {row.priority}
                           </span>
                         )}
@@ -1257,7 +1255,7 @@ export function WorkContent({
                         </span>
                         {row.labels.slice(0, 3).map((label) => (
                           <span
-                            className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px]"
+                            className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-micro"
                             key={label}
                           >
                             {label}
@@ -1439,7 +1437,7 @@ export function WorkContent({
                     })
                 }}
               >
-                Confirm {confirm}
+                {uiText('Confirm')} {confirm}
               </Button>
             </DialogContent>
           </Dialog>

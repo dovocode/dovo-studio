@@ -49,6 +49,7 @@ import {
   DialogTitle,
   Input,
 } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 
 type ToolTab = 'experiment' | 'bisect' | 'scorecard' | 'platform'
 
@@ -515,7 +516,7 @@ export function FrontierLabsDialog({
                   </div>
                   <p className="text-muted-foreground">{outcome.hypothesis}</p>
                   {outcome.output && (
-                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-[11px] text-muted-foreground">
+                    <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-micro text-muted-foreground">
                       {outcome.output}
                     </pre>
                   )}
@@ -547,13 +548,13 @@ export function FrontierLabsDialog({
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="font-medium text-foreground">Local Model Scorecard</p>
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-micro text-muted-foreground">
                           {outcome.scopeLabel}
                         </span>
                       </div>
 
                       {recommendation && (
-                        <div className="space-y-1 rounded-md border border-border/70 bg-background/70 px-2.5 py-2 text-[11px]">
+                        <div className="space-y-1 rounded-md border border-border/70 bg-background/70 px-2.5 py-2 text-micro">
                           {recommendation.kind === 'recommended' ? (
                             <>
                               <div className="flex flex-wrap items-center gap-1.5">
@@ -582,7 +583,7 @@ export function FrontierLabsDialog({
                         <p className="text-muted-foreground">No recorded runs yet.</p>
                       ) : (
                         <div className="overflow-x-auto">
-                          <table className="w-full text-left text-[11px]">
+                          <table className="w-full text-left text-micro">
                             <thead className="text-muted-foreground">
                               <tr>
                                 <th className="py-1 pr-2 font-normal">{uiText('Model')}</th>
@@ -620,12 +621,12 @@ export function FrontierLabsDialog({
                                         </span>
                                         {evidenceSupported &&
                                           row.routing?.status === 'recommended' && (
-                                            <span className="rounded bg-primary/10 px-1 py-0.5 font-sans text-[10px] font-medium text-primary">
+                                            <span className="rounded bg-primary/10 px-1 py-0.5 font-sans text-micro font-medium text-primary">
                                               {uiText('Recommended')}
                                             </span>
                                           )}
                                         {evidenceSupported && row.mixedModels && (
-                                          <span className="rounded bg-muted px-1 py-0.5 font-sans text-[10px] text-muted-foreground">
+                                          <span className="rounded bg-muted px-1 py-0.5 font-sans text-micro text-muted-foreground">
                                             {uiText('Mixed')}
                                           </span>
                                         )}
@@ -638,7 +639,7 @@ export function FrontierLabsDialog({
                                       <td className="py-1 px-2 text-right tabular-nums">
                                         <div>{verification.primary}</div>
                                         {verification.secondary && (
-                                          <div className="text-[10px] text-muted-foreground">
+                                          <div className="text-micro text-muted-foreground">
                                             {verification.secondary}
                                           </div>
                                         )}
@@ -650,7 +651,7 @@ export function FrontierLabsDialog({
                                     <td className="py-1 pl-2 text-right tabular-nums">
                                       <div>{cost.primary}</div>
                                       {cost.secondary && (
-                                        <div className="text-[10px] text-muted-foreground">
+                                        <div className="text-micro text-muted-foreground">
                                           {cost.secondary}
                                         </div>
                                       )}
@@ -724,18 +725,15 @@ export function FrontierLabsDialog({
                 }}
                 onExportAuditCsv={() => {
                   void request('/api/diagnostics/audit-csv', { rows: [] }, Schema.Unknown)
-                    .then((res) => {
-                      const csv = (res as { csv?: string })?.csv ?? ''
-                      if (typeof navigator !== 'undefined' && navigator.clipboard && csv) {
-                        void navigator.clipboard.writeText(csv)
-                      }
-                      setAuditCsvNotice('Audit CSV copied to clipboard.')
-                    })
-                    .catch(() => {})
+                    .then((res) => copyTextToClipboard((res as { csv?: string })?.csv ?? ''))
+                    .then(() => setAuditCsvNotice('Audit CSV copied to clipboard.'))
+                    .catch((cause: unknown) =>
+                      setAuditCsvNotice(cause instanceof Error ? cause.message : String(cause)),
+                    )
                 }}
               />
               {auditCsvNotice && (
-                <p className="text-[11px] text-muted-foreground">{auditCsvNotice}</p>
+                <p className="text-micro text-muted-foreground">{auditCsvNotice}</p>
               )}
             </div>
           )}

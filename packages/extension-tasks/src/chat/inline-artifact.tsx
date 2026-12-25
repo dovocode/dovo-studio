@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { CodeXml, Eye, Layers, RotateCw } from 'lucide-react'
 import {
@@ -33,6 +34,8 @@ export function InlineArtifact({
   reference: ArtifactReference
   onOpen: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected } = useSelectedWorkspace(selectInlineArtifact)
   const previewTheme = useArtifactPreviewTheme()
   const root = useRef<HTMLDivElement>(null)
@@ -172,14 +175,16 @@ export function InlineArtifact({
         onConfirm={signalBridge.confirmPendingAction}
         onCancel={signalBridge.cancelPendingAction}
       />
-      <div className="flex items-center justify-between gap-2 rounded-b-[var(--radius-card)] border-t border-border-hairline bg-surface-l2/60 px-3.5 py-1.5 text-[11px] text-ink-tertiary">
+      <div className="flex items-center justify-between gap-2 rounded-b-[var(--radius-card)] border-t border-border-hairline bg-surface-l2/60 px-3.5 py-1.5 text-micro text-ink-tertiary">
         <span className="flex min-w-0 items-center gap-1.5">
           <ArtifactIcon format={reference.format} className="size-3.5 shrink-0" />
           <span className="truncate font-medium text-ink-secondary">
             {artifactLabel(reference)}
           </span>
         </span>
-        <span className="shrink-0 tabular-nums">Version {reference.revision}</span>
+        <span className="shrink-0 tabular-nums">
+          {uiText('Version')} {reference.revision}
+        </span>
       </div>
     </div>
   )

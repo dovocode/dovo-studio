@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useState } from 'react'
 import {
   collectGlobalShortcutBindings,
@@ -45,6 +46,8 @@ function Keys({ keys }: { keys: string }) {
 }
 
 export default function KeyboardShortcuts() {
+  const uiText = useInterfaceText()
+
   const { sendWith, taskLauncherShortcut, shortcutOverrides } = useAppPreferences()
   const { taskLauncher, navigate } = useStudioHost()
   const [filter, setFilter] = useState<ShortcutFilter>('all')
@@ -206,7 +209,7 @@ export default function KeyboardShortcuts() {
   return (
     <SettingsPage
       local
-      title="Keyboard shortcuts"
+      title={uiText('Keyboard shortcuts')}
       description="All system-wide, in-app, custom command, and app shortcuts on this device."
     >
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
@@ -269,7 +272,7 @@ export default function KeyboardShortcuts() {
               : `${globalConflicts.length} global shortcut conflicts detected`}
           </p>
           {globalConflicts.map((conflict) => (
-            <p key={conflict.canonical} className="text-[0.7rem] text-destructive/90">
+            <p key={conflict.canonical} className="text-micro text-destructive/90">
               {formatGlobalShortcut(conflict.bindings[0]?.raw ?? conflict.canonical)} is assigned to{' '}
               {conflict.bindings.map((entry) => entry.label).join(' and ')}. Change or clear one so
               both work reliably.
@@ -280,7 +283,7 @@ export default function KeyboardShortcuts() {
 
       {taskLauncher && (filter === 'all' || filter === 'system') && (
         <SettingsGroup
-          title="System-wide"
+          title={uiText('System-wide')}
           description="Global shortcuts that work from any application on this computer."
         >
           {globalError && (
@@ -290,7 +293,7 @@ export default function KeyboardShortcuts() {
           )}
           {matchesQuery('Global new thread shortcut', taskLauncherShortcut) && (
             <SettingRow
-              label="Global new thread shortcut"
+              label={uiText('Global new thread shortcut')}
               description={
                 conflictsForGlobalShortcut('launcher:new-thread', globalConflicts).length
                   ? `Conflicts with ${conflictsForGlobalShortcut(
@@ -303,7 +306,7 @@ export default function KeyboardShortcuts() {
               }
             >
               <SettingsSelect
-                label="Global new thread shortcut"
+                label={uiText('Global new thread shortcut')}
                 value={taskLauncherShortcut || 'disabled'}
                 options={[
                   ['CommandOrControl+Shift+Space', `${mod} + Shift + Space`],
@@ -351,7 +354,7 @@ export default function KeyboardShortcuts() {
 
       {(filter === 'all' || filter === 'app') && (
         <>
-          <SettingsGroup title="Application shortcuts">
+          <SettingsGroup title={uiText('Application shortcuts')}>
             <p className="px-4 py-2 text-xs text-muted-foreground">
               Select a shortcut field and press a key with Ctrl, Command or Alt. Changes apply on
               this device. Editors, terminals and open dialogs keep their keys.
@@ -365,7 +368,7 @@ export default function KeyboardShortcuts() {
               {matchingAppShortcutIds.map((id) => (
                 <div key={id} className="flex flex-wrap items-center gap-2 px-4 py-3 text-xs">
                   <label className="min-w-48 flex-1" htmlFor={`shortcut-${id}`}>
-                    {applicationShortcuts[id].label}
+                    {uiText(applicationShortcuts[id].label)}
                   </label>
                   <Input
                     id={`shortcut-${id}`}
@@ -420,7 +423,7 @@ export default function KeyboardShortcuts() {
                       save(next)
                     }}
                   >
-                    Reset
+                    {uiText('Reset')}
                   </Button>
                 </div>
               ))}
@@ -466,7 +469,7 @@ export default function KeyboardShortcuts() {
 
       {taskLauncher && (filter === 'all' || filter === 'custom') && (
         <SettingsGroup
-          title="Custom command & app shortcuts"
+          title={uiText('Custom command & app shortcuts')}
           description="Shortcuts assigned to custom launcher commands and desktop apps."
         >
           {customCommandShortcuts.length === 0 && appShortcuts.length === 0 ? (

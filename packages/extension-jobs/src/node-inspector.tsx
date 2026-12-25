@@ -68,7 +68,6 @@ export function NodeInspector({
           <FormField label="Trigger">
             <ChoicePicker
               aria-label="Trigger"
-              className="h-9 w-full rounded-md border bg-background px-2"
               value={data.trigger}
               onValueChange={(selection) => {
                 const value = selection
@@ -414,7 +413,6 @@ export function NodeInspector({
               <FormField label="Repository">
                 <ChoicePicker
                   aria-label="Repository"
-                  className="h-9 w-full rounded-md border bg-background px-2"
                   value={data.repositoryId}
                   onValueChange={(selection) => field({ repositoryId: selection })}
                 >
@@ -428,7 +426,6 @@ export function NodeInspector({
               <FormField label="Working directory">
                 <ChoicePicker
                   aria-label="Working directory"
-                  className="h-9 rounded-md border bg-background px-2 text-xs"
                   value={data.execution ?? 'main'}
                   onValueChange={(selection) => {
                     const execution = selection

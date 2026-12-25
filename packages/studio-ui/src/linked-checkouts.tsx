@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState, useRef, useLayoutEffect } from 'react'
 import {
   randomUUID,
@@ -27,6 +28,8 @@ export function LinkedCheckoutEditor({
   showTitle?: boolean
   emptyDescription?: string
 }) {
+  const uiText = useInterfaceText()
+
   const latest = useRef({ value, onChange })
   useLayoutEffect(() => {
     latest.current = { value, onChange }
@@ -38,7 +41,7 @@ export function LinkedCheckoutEditor({
   const repositories = useWorkspaceSelector(selectRepositories)
   const projects = repositories.filter((repo) => repo.kind !== 'scratch')
   return (
-    <section className="min-w-0 space-y-3" aria-label="Linked projects">
+    <section className="min-w-0 space-y-3" aria-label={uiText('Linked projects')}>
       <div
         className={
           !showTitle && !value.length
@@ -53,7 +56,7 @@ export function LinkedCheckoutEditor({
             <p className="text-xs text-muted-foreground">{emptyDescription}</p>
           </>
         )}
-        {showTitle && <h3 className="text-sm font-medium">Linked projects</h3>}
+        {showTitle && <h3 className="text-sm font-medium">{uiText('Linked projects')}</h3>}
         <Button
           variant={value.length ? 'outline' : 'default'}
           size="sm"
@@ -70,7 +73,7 @@ export function LinkedCheckoutEditor({
             ])
           }
         >
-          Add checkout
+          {uiText('Add checkout')}
         </Button>
       </div>
       {(showTitle || !!value.length) && (
@@ -106,6 +109,8 @@ function LinkedCheckoutFields({
   onChange: (link: LinkedCheckout) => void
   onRemove: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const request = useWorkspaceSelector(selectRequest)
   const [worktrees, setWorktrees] = useState<Array<{ path: string; branch: string }>>([])
   const [error, setError] = useState('')
@@ -162,9 +167,9 @@ function LinkedCheckoutFields({
   return (
     <div className="min-w-0 space-y-2 rounded-md border p-3">
       <label className="block text-xs">
-        Project
+        {uiText('Project')}
         <ChoicePicker
-          aria-label="Linked project"
+          aria-label={uiText('Linked project')}
           className="mt-1 w-full"
           value={link.repositoryId}
           disabled={disabled || busy}
@@ -190,9 +195,9 @@ function LinkedCheckoutFields({
         </ChoicePicker>
       </label>
       <label className="block text-xs">
-        Checkout
+        {uiText('Checkout')}
         <ChoicePicker
-          aria-label="Linked checkout"
+          aria-label={uiText('Linked checkout')}
           className="mt-1 w-full"
           value={mode}
           disabled={disabled || busy}
@@ -200,11 +205,11 @@ function LinkedCheckoutFields({
             void chooseMode(mode)
           }}
         >
-          <option value="main">Main checkout</option>
+          <option value="main">{uiText('Main checkout')}</option>
           {!repo?.kind && (
             <>
-              <option value="worktree">New worktree</option>
-              <option value="existing">Existing worktree</option>
+              <option value="worktree">{uiText('New worktree')}</option>
+              <option value="existing">{uiText('Existing worktree')}</option>
             </>
           )}
         </ChoicePicker>
@@ -229,10 +234,10 @@ function LinkedCheckoutFields({
       {mode === 'worktree' && (
         <div className="grid min-w-0 grid-cols-2 gap-2 [&>label]:min-w-0">
           <label className="text-xs">
-            Base branch
+            {uiText('Base branch')}
             <Input
               aria-label="Linked base branch"
-              placeholder="Project default"
+              placeholder={uiText('Project default')}
               disabled={disabled}
               value={link.baseBranch ?? ''}
               onChange={(event) =>
@@ -241,10 +246,10 @@ function LinkedCheckoutFields({
             />
           </label>
           <label className="text-xs">
-            Branch name
+            {uiText('Branch name')}
             <Input
               aria-label="Linked branch name"
-              placeholder="From thread title"
+              placeholder={uiText('From thread title')}
               disabled={disabled}
               value={link.branch ?? ''}
               onChange={(event) => onChange({ ...link, branch: event.target.value || undefined })}
@@ -262,8 +267,8 @@ function LinkedCheckoutFields({
             if (access === 'read-only' || access === 'edit') onChange({ ...link, access })
           }}
         >
-          <option value="read-only">Reference only</option>
-          <option value="edit">Allow edits</option>
+          <option value="read-only">{uiText('Reference only')}</option>
+          <option value="edit">{uiText('Allow edits')}</option>
         </ChoicePicker>
         <Button
           size="sm"
@@ -272,7 +277,7 @@ function LinkedCheckoutFields({
           disabled={disabled || busy}
           onClick={onRemove}
         >
-          Remove link
+          {uiText('Remove link')}
         </Button>
       </div>
       {error && (

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { ExternalLink, GitPullRequest, Unlink } from 'lucide-react'
 import {
@@ -19,6 +20,8 @@ import {
 } from '@dovo/studio-ui'
 import { pullReference, taskPullLinks } from '../detail/task-pull-links'
 export function TaskPullLinkDialog({ task, onClose }: { task: Task; onClose: () => void }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, setWorkspace, flush } = useWorkspace()
   const [reference, setReference] = useApplicationState('')
   const [busy, setBusy] = useApplicationState(false)
@@ -121,7 +124,7 @@ export function TaskPullLinkDialog({ task, onClose }: { task: Task; onClose: () 
                   #{pull.number} · {pull.title}
                 </span>
                 {task.pullRequest?.url === pull.url && (
-                  <span className="text-[0.625rem] text-muted-foreground">
+                  <span className="text-micro text-muted-foreground">
                     Source PR · used for checkout
                   </span>
                 )}
@@ -171,7 +174,7 @@ export function TaskPullLinkDialog({ task, onClose }: { task: Task; onClose: () 
               (task.linkedPullRequests?.length ?? 0) >= 20
             }
           >
-            {busy ? 'Saving…' : 'Link PR'}
+            {busy ? uiText('Saving…') : 'Link PR'}
           </Button>
         </form>
         {!connected && (

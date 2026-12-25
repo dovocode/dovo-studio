@@ -17,11 +17,11 @@ const KIND_STYLES: Record<ApprovalActionKind, { label: string; className: string
   },
   delete: {
     label: 'Destructive',
-    className: 'border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-300',
+    className: 'border-status-warning/50 bg-status-warning/10 text-status-warning',
   },
   'external-send': {
     label: 'External send',
-    className: 'border-amber-500/50 bg-amber-500/10 text-amber-600 dark:text-amber-300',
+    className: 'border-status-warning/50 bg-status-warning/10 text-status-warning',
   },
   ordinary: {
     label: 'Standard',
@@ -64,12 +64,12 @@ export function ApprovalActionCard({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-foreground">{formatted.summary}</span>
-        <span className={`rounded border px-1.5 py-0.5 text-[11px] font-medium ${badge.className}`}>
+        <span className={`rounded border px-1.5 py-0.5 text-micro font-medium ${badge.className}`}>
           {badge.label}
         </span>
       </div>
       {formatted.rows.length > 0 && (
-        <dl className="grid max-h-56 grid-cols-[minmax(96px,auto)_1fr] gap-x-3 gap-y-1 overflow-y-auto pr-1 text-[11px]">
+        <dl className="grid max-h-56 grid-cols-[minmax(96px,auto)_1fr] gap-x-3 gap-y-1 overflow-y-auto pr-1 text-micro">
           {formatted.rows.map((row) => (
             <div key={row.label} className="contents">
               <dt className="text-muted-foreground">{row.label}</dt>
@@ -79,7 +79,7 @@ export function ApprovalActionCard({
         </dl>
       )}
       {!canPersist && (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-micro text-muted-foreground">
           High-risk action: always requires one-time approval and never inherits session grants.
         </p>
       )}
@@ -119,14 +119,14 @@ export function ActiveSessionGrantsBanner({
         {grants.map((grant) => (
           <span
             key={grant.id}
-            className="inline-flex items-center gap-1.5 rounded border border-border bg-background px-2 py-0.5 text-[11px]"
+            className="inline-flex items-center gap-1.5 rounded border border-border bg-background px-2 py-0.5 text-micro"
           >
             <span>{grant.label}</span>
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              className="h-5 px-1 text-[11px]"
+              className="h-5 px-1 text-micro"
               onClick={() => onRevoke(grant.id)}
             >
               Turn off

@@ -203,7 +203,7 @@ export function WorkTaskLinks({
           >
             <Sparkles aria-hidden="true" className="size-3.5" />
             {busy
-              ? 'Preparing…'
+              ? uiText('Preparing…')
               : created
                 ? 'Open created thread'
                 : error && attemptedRepository.current
@@ -216,7 +216,7 @@ export function WorkTaskLinks({
             <div className="flex flex-wrap items-center gap-1.5">
               <span className="inline-flex items-center gap-1 text-xs text-ink-tertiary">
                 <FolderGit2 aria-hidden="true" className="size-3.5 shrink-0" />
-                Project
+                {uiText('Project')}
               </span>
               <ChoicePicker
                 aria-label="Linked Dovo project"
@@ -232,7 +232,7 @@ export function WorkTaskLinks({
                   </option>
                 ))}
               </ChoicePicker>
-              {linking && <span className="text-xs text-ink-tertiary">Saving…</span>}
+              {linking && <span className="text-xs text-ink-tertiary">{uiText('Saving…')}</span>}
             </div>
           )}
         </div>
@@ -277,7 +277,7 @@ export function WorkTaskLinks({
                   {task.title}
                 </span>
                 {jiraSourceId && (
-                  <span className="max-w-32 truncate rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[11px] text-ink-secondary">
+                  <span className="max-w-32 truncate rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-micro text-ink-secondary">
                     {
                       workspace.repositories.find(
                         (repository) => repository.id === task.repositoryId,
@@ -285,7 +285,7 @@ export function WorkTaskLinks({
                     }
                   </span>
                 )}
-                <span className="rounded-full bg-surface-l3 px-2 py-0.5 text-[11px] capitalize text-ink-secondary">
+                <span className="rounded-full bg-surface-l3 px-2 py-0.5 text-micro capitalize text-ink-secondary">
                   {task.archived ? 'Settled' : task.status}
                 </span>
                 <ArrowRight
@@ -350,7 +350,11 @@ export function WorkTaskLinks({
                 {uiText('Cancel')}
               </Button>
               <Button type="submit" disabled={!destination || busy || disabled || !connected}>
-                {busy ? 'Preparing…' : error ? 'Retry thread creation' : 'Create thread draft'}
+                {busy
+                  ? uiText('Preparing…')
+                  : error
+                    ? 'Retry thread creation'
+                    : 'Create thread draft'}
               </Button>
             </div>
           </form>

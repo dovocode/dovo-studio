@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   useCallback,
   useEffect,
@@ -206,6 +207,8 @@ export function useFileMentions({
   prompts?: readonly SavedPrompt[]
   onManagePrompts?: () => void
 }) {
+  const uiText = useInterfaceText()
+
   // Streaming and terminal updates replace the workspace; lookups need only the connection.
   const { request, connected, connection } = useWorkspaceSelector(
     selectConversationConnection,
@@ -754,7 +757,7 @@ export function useFileMentions({
         trigger === '@'
           ? 'Bots, agents, models and MCP servers'
           : trigger === '@file:'
-            ? 'Files'
+            ? uiText('Files')
             : trigger === '@symbol:'
               ? 'Symbols'
               : trigger === '/'

@@ -23,7 +23,7 @@ export function RaceEvidence({ row }: { row: ModelRaceSummaryRow }) {
   ].filter(Boolean)
   return (
     <span
-      className="block text-[11px] tabular-nums text-muted-foreground"
+      className="block text-micro tabular-nums text-muted-foreground"
       title={uiText('Last turn duration and estimated cost')}
     >
       {details.join(' · ')}

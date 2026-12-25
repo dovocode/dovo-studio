@@ -1061,6 +1061,25 @@ try {
     await page.getByRole('button', { name: 'Expand composer activity', exact: true }).click()
     const queuedRow = page.locator('[aria-label="Queued follow-ups"] li').first()
     const rowBounds = await queuedRow.boundingBox()
+    // Heading, rows and status line share one icon column and one button column.
+    const columns = await page.locator('.studio-composer-activity').evaluate((card) => {
+      const centre = (node) => {
+        const { x, width } = node.getBoundingClientRect()
+        return Math.round(x + width / 2)
+      }
+      const heading = card.querySelector('[aria-label="Queued follow-ups"] > div')
+      const row = card.querySelector('[aria-label="Queued follow-ups"] li')
+      const face = card.querySelector('.studio-composer-activity-face')
+      return {
+        icons: [heading, row, face].map((line) =>
+          centre(line.querySelector('svg, .studio-composer-pill-spark, :scope > span')),
+        ),
+        buttons: [heading, face].map((line) => centre([...line.querySelectorAll('svg')].at(-1))),
+        steer: centre(row.querySelector('[aria-label^="Steer with queued message"] svg')),
+      }
+    })
+    assert.equal(new Set(columns.icons).size, 1, JSON.stringify(columns))
+    assert.equal(new Set([...columns.buttons, columns.steer]).size, 1, JSON.stringify(columns))
     // Narrow panels reserve a second line for actions without squeezing the preview.
     const secondaryActions = await queuedRow.locator('[data-queue-actions]').boundingBox()
     const steerControl = await queuedRow

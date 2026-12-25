@@ -6,12 +6,10 @@ export function TerminalCloseDialog({
   labels,
   onCancel,
   onConfirm,
-  onRestoreFocus,
 }: {
   labels: readonly string[]
   onCancel: () => void
   onConfirm: () => void
-  onRestoreFocus: () => void
 }) {
   const uiText = useInterfaceText()
 
@@ -22,12 +20,7 @@ export function TerminalCloseDialog({
         if (!open) onCancel()
       }}
     >
-      <DialogContent
-        onCloseAutoFocus={(event) => {
-          event.preventDefault()
-          onRestoreFocus()
-        }}
-      >
+      <DialogContent finalFocus={'none'}>
         <DialogTitle>
           {labels.length === 1 ? 'Close terminal?' : `Close ${labels.length} terminal panes?`}
         </DialogTitle>

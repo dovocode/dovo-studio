@@ -11,7 +11,10 @@ export function useFloatingChrome() {
   return Platform.OS === 'ios' && !highContrast && !reduceTransparency && !lowPower
 }
 
-/** Before iOS 26 the bar itself is a material, so controls in it must not add another. */
-export function useLiquidGlassBar() {
+/**
+ * Whether the system can draw real glass. Everything else shows a solid palette fill: a
+ * see-through copy is hard to read and looks out of place beside the system's own controls.
+ */
+export function useLiquidGlass() {
   return useFloatingChrome() && iosMajor >= 26
 }

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useAppPreferences, updateAppPreferences, useConfirmation } from '@dovo/studio-core'
 import { Disclosure } from '@dovo/studio-ui'
 import { useEffect } from 'react'
@@ -33,6 +34,8 @@ export function ScopedAgents({
   repository?: Repository
   onOpenRuntime: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const { snapshot, workspace, request, connected, refreshRuntimes, runtimes, activeRuntimeId } =
     useWorkspace()
   const { globalModelPreferences, globalModelPreferencesUpdatedAt } = useAppPreferences()
@@ -213,7 +216,7 @@ export function ScopedAgents({
     <section className="studio-agents-profiles space-y-3">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h2 className="text-sm font-semibold">Agent profiles</h2>
+          <h2 className="text-sm font-semibold">{uiText('Agent profiles')}</h2>
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             Customize a provider profile or add your own.
           </p>
@@ -310,13 +313,13 @@ export function ScopedAgents({
                   />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className="truncate text-[0.8125rem] font-medium text-foreground">
+                      <span className="truncate text-control font-medium text-foreground">
                         {agent.name}
                       </span>
                       {favorite && (
                         <Star
                           aria-hidden="true"
-                          className="size-3 shrink-0 text-amber-500"
+                          className="size-3 shrink-0 text-status-warning"
                           fill="currentColor"
                         />
                       )}
@@ -409,11 +412,7 @@ export function ScopedAgents({
                         : 'Favorite: show first in the composer'
                     }
                     aria-pressed={isAgentFavorite(selected.id)}
-                    className={
-                      isAgentFavorite(selected.id)
-                        ? 'text-amber-500 hover:text-amber-400'
-                        : undefined
-                    }
+                    className={isAgentFavorite(selected.id) ? 'text-status-warning' : undefined}
                     disabled={!connected || busy}
                     onClick={() => toggleFavorite(selected)}
                   >
@@ -456,7 +455,7 @@ export function ScopedAgents({
                       ) : (
                         <Trash2 className="size-3.5" aria-hidden="true" />
                       )}
-                      {inheritedSelected ? 'Reset' : 'Delete'}
+                      {inheritedSelected ? uiText('Reset') : uiText('Delete')}
                     </Button>
                   )}
                 </div>
@@ -512,10 +511,10 @@ export function ScopedAgents({
             >
               <h3 className="text-sm font-medium">
                 {!connected
-                  ? 'Computer offline'
+                  ? uiText('Computer offline')
                   : error
                     ? 'Profiles could not be loaded'
-                    : 'Loading agent profiles…'}
+                    : uiText('Loading agent profiles…')}
               </h3>
               <p className="max-w-sm text-xs text-muted-foreground">
                 {!connected

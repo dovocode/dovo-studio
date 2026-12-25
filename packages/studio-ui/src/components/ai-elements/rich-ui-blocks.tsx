@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState, type ComponentProps } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -18,6 +19,7 @@ import type {
   RichCardList,
   SafeSvgDiagram,
 } from '@dovo/protocol'
+import { copyTextToClipboard } from '../../clipboard'
 import { cn } from '../../lib/utils'
 
 export function SvgDiagramView({
@@ -29,6 +31,8 @@ export function SvgDiagramView({
   source: string
   className?: string
 }) {
+  const uiText = useInterfaceText()
+
   const [showSource, setShowSource] = useState(false)
   const [fullscreen, setFullscreen] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -43,7 +47,7 @@ export function SvgDiagramView({
   }, [fullscreen])
 
   const handleCopy = () => {
-    void navigator.clipboard?.writeText(source).then(() => {
+    void copyTextToClipboard(source).then(() => {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1600)
     })
@@ -66,7 +70,7 @@ export function SvgDiagramView({
   return (
     <figure
       data-svg-diagram
-      aria-label={diagram.caption ?? 'SVG diagram'}
+      aria-label={diagram.caption ?? uiText('SVG diagram')}
       className={cn(
         'group/svg not-prose relative my-3.5 overflow-hidden rounded-2xl border border-border-hairline bg-surface-l1/85 p-4 sm:p-5',
         className,
@@ -75,20 +79,20 @@ export function SvgDiagramView({
       <div className="absolute right-2.5 top-2.5 z-10 flex items-center gap-1 opacity-0 motion-safe:transition-opacity group-hover/svg:opacity-100 focus-within:opacity-100">
         <button
           type="button"
-          aria-label={showSource ? 'Show SVG diagram' : 'Show SVG source'}
-          title={showSource ? 'Show diagram' : 'View source'}
+          aria-label={showSource ? uiText('Show SVG diagram') : uiText('Show SVG source')}
+          title={showSource ? uiText('Show diagram') : uiText('View source')}
           onClick={() => setShowSource((prev) => !prev)}
-          className="inline-flex h-7 items-center gap-1 rounded-md border border-border-hairline bg-surface-l3/90 px-2 text-[11px] font-medium text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
+          className="inline-flex h-7 items-center gap-1 rounded-md border border-border-hairline bg-surface-l3/90 px-2 text-micro font-medium text-ink-secondary backdrop-blur-xs hover:bg-control-hover hover:text-ink-primary"
         >
           {showSource ? (
             <>
               <ImageIcon className="size-3" aria-hidden="true" />
-              <span>Diagram</span>
+              <span>{uiText('Diagram')}</span>
             </>
           ) : (
             <>
               <Code2 className="size-3" aria-hidden="true" />
-              <span>Source</span>
+              <span>{uiText('Source')}</span>
             </>
           )}
         </button>
@@ -134,7 +138,7 @@ export function SvgDiagramView({
           <div className="flex w-full items-center justify-center overflow-x-auto">
             <img
               src={svgDataUri}
-              alt={diagram.caption ?? 'SVG diagram'}
+              alt={diagram.caption ?? uiText('SVG diagram')}
               className="mx-auto block h-auto max-w-full"
             />
           </div>
@@ -183,7 +187,7 @@ export function SvgDiagramView({
             >
               <img
                 src={svgDataUri}
-                alt={diagram.caption ?? 'SVG diagram'}
+                alt={diagram.caption ?? uiText('SVG diagram')}
                 className="mx-auto block h-auto max-h-[75vh] max-w-full"
               />
               {diagram.caption && (
@@ -229,17 +233,17 @@ function RichCardRow({ item }: { item: RichCardItem }) {
               href={item.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="break-words text-[15px] font-semibold leading-snug text-ink-primary underline decoration-ink-tertiary decoration-dotted underline-offset-[5px] hover:decoration-ink-primary hover:decoration-solid"
+              className="break-words text-sm font-semibold leading-snug text-ink-primary underline decoration-ink-tertiary decoration-dotted underline-offset-[5px] hover:decoration-ink-primary hover:decoration-solid"
             >
               {item.title}
             </a>
           ) : (
-            <h4 className="m-0 break-words text-[15px] font-semibold leading-snug text-ink-primary">
+            <h4 className="m-0 break-words text-sm font-semibold leading-snug text-ink-primary">
               {item.title}
             </h4>
           )}
           {item.badge && (
-            <span className="inline-flex items-center rounded-full border border-ink-accent/30 bg-surface-selection/70 px-2 py-px text-[10px] font-medium text-ink-accent">
+            <span className="inline-flex items-center rounded-full border border-ink-accent/30 bg-surface-selection/70 px-2 py-px text-micro font-medium text-ink-accent">
               {item.badge}
             </span>
           )}
@@ -248,7 +252,7 @@ function RichCardRow({ item }: { item: RichCardItem }) {
         {(item.price || item.rating) && (
           <div className="flex flex-wrap items-center gap-2">
             {item.price && (
-              <span className="text-[15px] font-semibold tabular-nums text-ink-primary">
+              <span className="text-sm font-semibold tabular-nums text-ink-primary">
                 {item.price}
               </span>
             )}
@@ -326,7 +330,7 @@ export function InlineSourceCitationPill({
       {...props}
       data-source-citation
       title={citation.host ? `${citation.label} (${citation.host})` : citation.label}
-      className="mx-0.5 inline-flex max-w-52 items-center gap-1.5 rounded-full border border-border-hairline bg-surface-l2/90 px-2 py-0.5 align-baseline text-[11px] font-medium leading-tight text-ink-secondary no-underline motion-safe:transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
+      className="mx-0.5 inline-flex max-w-52 items-center gap-1.5 rounded-full border border-border-hairline bg-surface-l2/90 px-2 py-0.5 align-baseline text-micro font-medium leading-tight text-ink-secondary no-underline motion-safe:transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
     >
       <span className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-ink-accent/15 text-ink-accent">
         <Globe className="size-2.5" aria-hidden="true" />

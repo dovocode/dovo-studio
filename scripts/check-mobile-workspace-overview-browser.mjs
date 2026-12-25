@@ -47,6 +47,11 @@ export const GestureDetector=({gesture,children})=>{
 const stubs = [
   // Real Bot strip and creation controls are covered by check-mobile-task-list-rendering-browser.mjs.
   { path: '../bots/bot-strip', importer: workspace, contents: 'export const BotStrip=()=>null;' },
+  {
+    path: '../widgets/agent-widgets-panel',
+    importer: workspace,
+    contents: 'export const AgentWidgetsPanel=()=>null;',
+  },
   { path: '../bots/bot-create', importer: workspace, contents: 'export const CreateBot=()=>null;' },
   { path: 'react-native', contents: controls },
   { path: 'react-native-gesture-handler', contents: controls + dragGestures },
@@ -357,7 +362,7 @@ try {
     .getByTestId('Workspace row field thread')
     .getByText('Review the onboarding flow', { exact: true })
     .waitFor()
-  await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
+  await rowEditor.getByRole('button', { name: 'Close sheet', exact: true }).click()
   await page.evaluate(() => window.setUnified(false))
   await page.getByRole('heading', { name: 'Terminals', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Customize workspace rows', exact: true }).click()
@@ -370,7 +375,7 @@ try {
   )
   await rowEditor.getByRole('combobox', { name: 'Row height' }).selectOption('uniform')
   await rowEditor.getByText('/project/shell', { exact: true }).waitFor()
-  await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
+  await rowEditor.getByRole('button', { name: 'Close sheet', exact: true }).click()
   await page.evaluate(() => window.setUnified(true))
   const profileField = (title) =>
     page.getByTestId(`Workspace browser ${title}`).getByTestId('Workspace row field profile')
@@ -498,7 +503,9 @@ try {
           ...owner.snapshot,
           runtimeId: 'mac-identity',
           workspace: { ...owner.snapshot.workspace, tasks: [parent, child, nested] },
-          questions: [{ taskId: 'nested' }],
+          questions: [
+            { taskId: 'nested', prompt: { title: '', questions: [{ question: 'Which one?' }] } },
+          ],
         },
       },
       {

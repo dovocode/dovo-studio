@@ -58,7 +58,7 @@ const css=s=>{const v=Array.isArray(s)?Object.assign({},...s.map(css)):s??{};ret
 export const View=({children,style,accessibilityLiveRegion})=><div aria-live={accessibilityLiveRegion} style={{display:'flex',flexDirection:'column',boxSizing:'border-box',...css(style)}}>{children}</div>;
 export const Pressable=({children,onPress,style,accessibilityLabel,accessibilityRole})=><button role={accessibilityRole} aria-label={accessibilityLabel} onClick={onPress} style={{display:'flex',flexDirection:'column',border:0,font:'inherit',textAlign:'start',background:'transparent',...css(style)}}>{children}</button>;
 export const Text=({children,style})=><span style={css(style)}>{children}</span>;
-export const StyleSheet={flatten:css};export const Platform={OS:'ios'};export const useWindowDimensions=()=>({fontScale:1});
+export const StyleSheet={flatten:css};export const ActivityIndicator=()=>null;export const Platform={OS:'ios'};export const useWindowDimensions=()=>({fontScale:1});
 `,
     },
     {
@@ -92,6 +92,21 @@ export const StyleSheet={flatten:css};export const Platform={OS:'ios'};export co
       path: '../../runtime/preferences/app-preferences',
       importer: mobile + 'src/ui/content/',
       contents: 'export const carZoom=1.5;export const useCarMode=()=>false;',
+    },
+    {
+      path: '../ui/controls/icon',
+      importer: mobile + 'src/notifications/',
+      contents: 'export const Icon=()=>null;',
+    },
+    ...['./icon', './icon-button', '../theme'].map((path) => ({
+      path,
+      importer: mobile + 'src/ui/controls/pill.tsx',
+      contents: `export const Icon=()=>null;export const IconButton=()=>null;export const useTheme=()=>({colors:{text:'#eee',border:'#555'}});`,
+    })),
+    {
+      path: '../theme',
+      importer: mobile + 'src/ui/layout/',
+      contents: `export const useTheme=()=>({colors:{surface:'#222',border:'#555'},highContrast:true});`,
     },
     {
       path: '../ui/theme',

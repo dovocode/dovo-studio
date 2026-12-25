@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   applicationShortcutLabel,
   resolveStudioSkin,
@@ -77,6 +78,8 @@ export function TitleBar({
   onDevices: () => void
   onSearch: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [recoveringRuntime, setRecoveringRuntime] = useApplicationState(false)
   const { appInfo } = useStudioHost()
   const { shortcutOverrides, skin, customSkins } = useAppPreferences()
@@ -197,8 +200,8 @@ export function TitleBar({
         )}
         {showCursor && <span className="studio-terminal-brand-cursor" aria-hidden="true" />}
         {appInfo && appInfo.channel !== 'stable' && (
-          <span className="rounded border px-1.5 text-[10px] text-muted-foreground">
-            {appInfo.channel === 'nightly' ? 'Nightly' : 'Dev'}
+          <span className="rounded border px-1.5 text-micro text-muted-foreground">
+            {appInfo.channel === 'nightly' ? uiText('Nightly') : 'Dev'}
           </span>
         )}
       </div>
@@ -216,7 +219,7 @@ export function TitleBar({
                     variant="outline"
                     size="sm"
                     disabled={recoveringRuntime}
-                    className="studio-titlebar-button h-6 border-status-warning/50 px-2 text-[11px] text-status-warning"
+                    className="studio-titlebar-button h-6 border-status-warning/50 px-2 text-micro text-status-warning"
                     onClick={() => {
                       setRecoveringRuntime(true)
                       void onRecoverLocalRuntime().finally(() => setRecoveringRuntime(false))
@@ -236,7 +239,7 @@ export function TitleBar({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="studio-titlebar-button h-6 px-1.5 text-[11px] text-status-warning"
+                    className="studio-titlebar-button h-6 px-1.5 text-micro text-status-warning"
                     onClick={onDevices}
                   >
                     {pendingSavedActions} saved
@@ -254,7 +257,7 @@ export function TitleBar({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="studio-titlebar-button h-6 px-1.5 text-[11px] text-muted-foreground"
+                    className="studio-titlebar-button h-6 px-1.5 text-micro text-muted-foreground"
                     onClick={onDevices}
                   >
                     HTTP sync
@@ -280,7 +283,12 @@ export function TitleBar({
                   <span className="studio-titlebar-device-count">
                     {online}/{devices}
                   </span>
-                  <span className="studio-titlebar-status" data-online={online > 0} />
+                  <span
+                    className="studio-titlebar-status"
+                    data-status={
+                      !devices || online === devices ? 'online' : online ? 'partial' : 'offline'
+                    }
+                  />
                 </Button>
               </TooltipTrigger>
               <TooltipContent>
