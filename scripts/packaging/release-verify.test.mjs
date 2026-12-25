@@ -30,7 +30,12 @@ void test('Windows release artifacts run on the nightly schedule (or stable/opt-
     await readFile(new URL('../../.github/workflows/check.yml', import.meta.url), 'utf8'),
   ).jobs.windows
   assert.equal(check['runs-on'], 'windows-2025')
-  assert.equal(check.if, undefined, 'Windows checks run on pushes and pull requests')
+  assert.equal(check.needs, 'changes')
+  assert.equal(
+    check.if,
+    "needs.changes.outputs.runtime_platform == 'true'",
+    'Windows checks run on pushes and pull requests whenever runtime or platform code changes',
+  )
   assert.deepEqual(
     parsedWorkflow.on.schedule.map((entry) => entry.cron),
     ['17 2 * * *', '17 5,8,11,14,17,20,23 * * *'],
