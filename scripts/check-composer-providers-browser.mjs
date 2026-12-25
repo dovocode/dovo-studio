@@ -11,6 +11,7 @@ const mocks = {
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
   '../ui/controls/field': `export const SearchField=({label,value,onChangeText})=><input aria-label={label} value={value} onChange={event=>onChangeText(event.target.value)}/>;`,
   '../ui/controls/action': `export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
+  '../ui/controls/chip': `export const chipRow={};export const Chip=({label,accessibilityLabel=label,selected=false,disabled,onPress})=><button aria-label={accessibilityLabel} aria-pressed={selected} disabled={disabled} onClick={onPress}>{label}</button>;`,
   '@react-native-async-storage/async-storage': `export default {getItem:async()=>null,setItem:async()=>{}};`,
   'expo-crypto': `export const CryptoDigestAlgorithm={SHA256:'SHA-256'};export const digestStringAsync=async(_,text)=>text;`,
   './agent-avatar': `export const AgentAvatar=()=>null;`,

@@ -121,7 +121,7 @@ type Session = {
   cdp: CDPSession
   safeAreaInsets?: BrowserSafeAreaInsets
   pendingInput?: QueuedInput
-  statePending: boolean
+  statePending?: Promise<boolean>
   favicon?: string | null
   themeColor?: string | null
   state: Extract<
@@ -836,7 +836,6 @@ export class RemoteBrowsers {
         release,
         page,
         cdp: await context.newCDPSession(page),
-        statePending: false,
         state: {
           type: 'state',
           sessionId: id,
@@ -1349,95 +1348,102 @@ export class RemoteBrowsers {
     if (playing) this.scheduleClose(taskId, session)
     else await this.closeSession(session, 'expired')
   }
-  private async state(session: Session) {
-    if (session.page.isClosed()) return
+  private async state(session: Session): Promise<boolean> {
+    if (session.page.isClosed()) return false
     if (session.dialog || session.authChallenge) {
       this.emit(session, session.state)
-      return
+      return true
     }
     if (session.statePending) {
       this.scheduleState(session)
-      return
+      return await session.statePending
     }
-    session.statePending = true
-    try {
-      const documentId = session.certificateDocumentId
-      const url = session.page.url()
-      const history = decode(
-        browserNavigationHistorySchema,
-        await session.cdp.send('Page.getNavigationHistory'),
-      )
-      const historyStart = Math.max(0, history.currentIndex - 50)
-      const info = await session.page.evaluate(() => {
-        let active: Element | null = document.activeElement
-        while (active && 'shadowRoot' in active && active.shadowRoot?.activeElement) {
-          active = active.shadowRoot.activeElement
+    let settled = false
+    const run = (async (): Promise<boolean> => {
+      try {
+        const documentId = session.certificateDocumentId
+        const url = session.page.url()
+        const history = decode(
+          browserNavigationHistorySchema,
+          await session.cdp.send('Page.getNavigationHistory'),
+        )
+        const historyStart = Math.max(0, history.currentIndex - 50)
+        const info = await session.page.evaluate(() => {
+          let active: Element | null = document.activeElement
+          while (active && 'shadowRoot' in active && active.shadowRoot?.activeElement) {
+            active = active.shadowRoot.activeElement
+          }
+          const inIframe = active instanceof HTMLIFrameElement
+          const editable =
+            (active instanceof HTMLInputElement &&
+              !active.disabled &&
+              !active.readOnly &&
+              ['text', 'search', 'tel', 'url', 'email', 'password', 'number'].includes(
+                active.type,
+              )) ||
+            (active instanceof HTMLTextAreaElement && !active.disabled && !active.readOnly) ||
+            (active instanceof HTMLElement && active.isContentEditable)
+          return { title: document.title, editable, inIframe }
+        })
+        if (documentId !== session.certificateDocumentId || url !== session.page.url()) {
+          this.scheduleState(session)
+          return false
         }
-        const inIframe = active instanceof HTMLIFrameElement
-        const editable =
-          (active instanceof HTMLInputElement &&
-            !active.disabled &&
-            !active.readOnly &&
-            ['text', 'search', 'tel', 'url', 'email', 'password', 'number'].includes(
-              active.type,
-            )) ||
-          (active instanceof HTMLTextAreaElement && !active.disabled && !active.readOnly) ||
-          (active instanceof HTMLElement && active.isContentEditable)
-        return { title: document.title, editable, inIframe }
-      })
-      if (documentId !== session.certificateDocumentId || url !== session.page.url()) {
-        this.scheduleState(session)
-        return
+        session.state = {
+          type: 'state',
+          sessionId: session.id,
+          certificateDocumentId: documentId,
+          createdTabs: session.state.createdTabs,
+          url:
+            session.failedNavigation ?? (url.startsWith('chrome-error:') ? session.state.url : url),
+          title: info.title,
+          favicon: session.favicon,
+          ...(session.themeColor !== undefined ? { themeColor: session.themeColor } : {}),
+          editable: info.editable || (info.inIframe && session.interaction?.editable === true),
+          back: history.currentIndex > 0,
+          navigationHistory: {
+            currentIndex: history.currentIndex - historyStart,
+            entries: history.entries.slice(historyStart, history.currentIndex + 51),
+          },
+          forward: history.currentIndex < history.entries.length - 1,
+          loading: session.loading,
+          touch: true,
+          primaryModifier: process.platform === 'darwin' ? 'Meta' : 'Control',
+          ...(session.agentActiveAt && Date.now() - session.agentActiveAt < 60000
+            ? { agentActiveAt: session.agentActiveAt }
+            : {}),
+          ...(session.zoomFactor !== undefined ? { zoomFactor: session.zoomFactor } : {}),
+          ...(session.muted !== undefined ? { muted: session.muted } : {}),
+          ...(session.colorScheme ? { colorScheme: session.colorScheme } : {}),
+          ...(session.userAgent !== undefined ? { userAgent: session.userAgent } : {}),
+          ...(session.serviceWorkers ? { serviceWorkers: session.serviceWorkers } : {}),
+          ...(session.certError !== undefined ? { certError: session.certError } : {}),
+          ...(session.bypassedHosts?.size ? { bypassedHosts: [...session.bypassedHosts] } : {}),
+        }
+        this.emit(session, session.state)
+        return true
+      } catch (error) {
+        // Chromium temporarily has no active page while committing/replacing a document.
+        // Keep the stream and its last known controls alive; DOMContentLoaded/load will
+        // publish the new history. This is not a broken socket or a failed user command.
+        const message = errorMessage(error)
+        if (
+          !message.includes('Not attached to an active page') &&
+          !message.includes('Execution context was destroyed')
+        )
+          throw error
+        this.emit(session, {
+          ...session.state,
+          loading: session.loading,
+        })
+        return true
+      } finally {
+        settled = true
+        session.statePending = undefined
       }
-      session.state = {
-        type: 'state',
-        sessionId: session.id,
-        certificateDocumentId: documentId,
-        createdTabs: session.state.createdTabs,
-        url:
-          session.failedNavigation ?? (url.startsWith('chrome-error:') ? session.state.url : url),
-        title: info.title,
-        favicon: session.favicon,
-        ...(session.themeColor !== undefined ? { themeColor: session.themeColor } : {}),
-        editable: info.editable || (info.inIframe && session.interaction?.editable === true),
-        back: history.currentIndex > 0,
-        navigationHistory: {
-          currentIndex: history.currentIndex - historyStart,
-          entries: history.entries.slice(historyStart, history.currentIndex + 51),
-        },
-        forward: history.currentIndex < history.entries.length - 1,
-        loading: session.loading,
-        touch: true,
-        primaryModifier: process.platform === 'darwin' ? 'Meta' : 'Control',
-        ...(session.agentActiveAt && Date.now() - session.agentActiveAt < 60000
-          ? { agentActiveAt: session.agentActiveAt }
-          : {}),
-        ...(session.zoomFactor !== undefined ? { zoomFactor: session.zoomFactor } : {}),
-        ...(session.muted !== undefined ? { muted: session.muted } : {}),
-        ...(session.colorScheme ? { colorScheme: session.colorScheme } : {}),
-        ...(session.userAgent !== undefined ? { userAgent: session.userAgent } : {}),
-        ...(session.serviceWorkers ? { serviceWorkers: session.serviceWorkers } : {}),
-        ...(session.certError !== undefined ? { certError: session.certError } : {}),
-        ...(session.bypassedHosts?.size ? { bypassedHosts: [...session.bypassedHosts] } : {}),
-      }
-      this.emit(session, session.state)
-    } catch (error) {
-      // Chromium temporarily has no active page while committing/replacing a document.
-      // Keep the stream and its last known controls alive; DOMContentLoaded/load will
-      // publish the new history. This is not a broken socket or a failed user command.
-      const message = errorMessage(error)
-      if (
-        !message.includes('Not attached to an active page') &&
-        !message.includes('Execution context was destroyed')
-      )
-        throw error
-      this.emit(session, {
-        ...session.state,
-        loading: session.loading,
-      })
-    } finally {
-      session.statePending = false
-    }
+    })()
+    if (!settled) session.statePending = run
+    return await run
   }
   private async sharpFrame(session: Session) {
     // Capture the current surface without Playwright's screenshot emulation /
@@ -1545,7 +1551,7 @@ export class RemoteBrowsers {
         await session.page.bringToFront()
         await this.syncStream(session)
         this.scheduleSharpFrame(session)
-        await this.state(session)
+        if (!(await this.state(session)) && !session.page.isClosed()) listener(session.state)
       }
       if (session.failedNavigation)
         listener({

@@ -281,3 +281,112 @@ it('releases a failed acquisition and keeps queued artifact renders from retirin
   expect(instance.close).toHaveBeenCalledTimes(1)
   await browsers.dispose()
 })
+
+it('delivers initial state before attach resolves when a state refresh is already in flight or superseded', async () => {
+  const browsers = new RemoteBrowsers()
+  const history = deferred<{
+    currentIndex: number
+    entries: { id: number; url: string; title: string }[]
+  }>()
+  let currentUrl = 'http://127.0.0.1/same-tab'
+  const cdpSend = vi.fn<(method: string) => Promise<unknown>>(async (method) => {
+    if (method === 'Page.getNavigationHistory') return await history.promise
+    return {}
+  })
+  const page = {
+    isClosed: () => false,
+    url: () => currentUrl,
+    bringToFront: vi.fn<() => Promise<void>>(async () => {}),
+    viewportSize: () => null,
+    evaluate: vi.fn<() => Promise<{ title: string; editable: boolean; inIframe: boolean }>>(
+      async () => ({ title: 'Same tab', editable: false, inIframe: false }),
+    ),
+  }
+  const session = {
+    id: 'session-1',
+    uploads: { message: () => undefined },
+    logs: [],
+    release: async () => {},
+    page,
+    cdp: { send: cdpSend },
+    state: {
+      type: 'state' as const,
+      sessionId: 'session-1',
+      url: currentUrl,
+      title: '',
+      editable: false,
+      back: false,
+      forward: false,
+      loading: false,
+      touch: true,
+      primaryModifier: 'Control' as const,
+    },
+    touching: false,
+    sharpVersion: 0,
+    mouseButtons: 0,
+    listeners: new Set(),
+    visibleListeners: new Set(),
+    queue: Promise.resolve(),
+    queued: 0,
+    loading: false,
+    streaming: false,
+    stream: Promise.resolve(),
+    stateTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+    idle: undefined as ReturnType<typeof setTimeout> | undefined,
+    sharpTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+    captureIdle: undefined as ReturnType<typeof setTimeout> | undefined,
+  }
+  browsers['sessions'].set('context-recovery', Promise.resolve(session as never))
+  vi.spyOn(
+    browsers as unknown as { syncStream: () => Promise<void> },
+    'syncStream',
+  ).mockResolvedValue(undefined)
+
+  // Start an earlier state refresh so attach() encounters statePending already set.
+  const backgroundState = browsers['state'](session as never)
+  const received: { type: string; sessionId?: string; title?: string }[] = []
+  let attached = false
+  const attaching = browsers.attach('context-recovery', (message) => {
+    received.push(message as { type: string; sessionId?: string; title?: string })
+  })
+  void attaching.then(() => {
+    attached = true
+  })
+  await vi.waitFor(() => expect(page.bringToFront).toHaveBeenCalledTimes(1))
+  await Promise.resolve()
+  expect(attached).toBe(false)
+
+  history.resolve({
+    currentIndex: 0,
+    entries: [{ id: 1, url: currentUrl, title: 'Same tab' }],
+  })
+  const detachFirst = await attaching
+  await backgroundState
+  expect(received.find((message) => message.type === 'state')).toMatchObject({
+    type: 'state',
+    sessionId: 'session-1',
+    title: 'Same tab',
+  })
+  detachFirst()
+
+  // If the URL changes while state() is reading, attach() still delivers the known state.
+  cdpSend.mockImplementationOnce(async () => {
+    currentUrl = 'http://127.0.0.1/next-tab'
+    return { currentIndex: 0, entries: [{ id: 1, url: currentUrl, title: 'Next tab' }] }
+  })
+  const secondReceived: { type: string; sessionId?: string }[] = []
+  const detachSecond = await browsers.attach('context-recovery', (message) => {
+    secondReceived.push(message as { type: string; sessionId?: string })
+  })
+  expect(secondReceived.find((message) => message.type === 'state')).toMatchObject({
+    type: 'state',
+    sessionId: 'session-1',
+  })
+  detachSecond()
+  clearTimeout(session.stateTimer)
+  clearTimeout(session.idle)
+  clearTimeout(session.sharpTimer)
+  clearTimeout(session.captureIdle)
+  browsers['sessions'].clear()
+  await browsers.dispose()
+})
