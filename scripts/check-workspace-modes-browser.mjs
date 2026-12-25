@@ -49,6 +49,14 @@ window.fetch=async(url,init={})=>{
  const parsed=new URL(url),path=parsed.pathname,input=init.body?JSON.parse(init.body):undefined;
  window.calls.push({path,input});
  if(path==='/api/snapshot')return Response.json({...snapshot,workspaceTerminalRequestIdSupported:true,terminalWorkspaceToolsSupported:window.legacyTerminalRuntime?undefined:true,revision:++window.revision});
+ if(path==='/api/workspace'){
+  if(input?.collection==='tasks'){
+   let item=snapshot.workspace.tasks.find(entry=>entry.id===input.id);
+   if(!item&&input.create){item=input.create;snapshot.workspace.tasks.push(item)}
+   if(item&&input.changes)for(const [key,value] of Object.entries(input.changes))item[key]=value.after;
+  }
+  return Response.json({revision:++window.revision,outcome:'applied'});
+ }
  if(path==='/health')return Response.json({service:'dovo-runtime',runtimeId:snapshot.runtimeId});
  if(path==='/api/retrieval/peers')return Response.json({ok:true});
  if(path==='/api/mutations/status')return Response.json({version:1});
@@ -175,6 +183,8 @@ async function checkWorkspaceModes() {
   await page.evaluate(() => window.host.navigate({ viewId: 'general' }))
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
   await view(settings)
+  // Keep floating Settings open even after the 300ms composer draft debounce persists the thread.
+  await page.waitForFunction(() => window.calls.some((call) => call.path === '/api/workspace'))
   await view(settings.getByRole('textbox', { name: 'Search settings', exact: true }))
   assert.equal(await draft.evaluate((node) => node.isConnected), true)
   await settings.getByRole('button', { name: 'Close', exact: true }).click()

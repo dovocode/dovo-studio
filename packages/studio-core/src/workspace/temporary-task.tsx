@@ -112,15 +112,27 @@ export function TemporaryTaskWorkspace({
     // durable creation, so typing or retrying must not enqueue another creation edit.
     if (updated.draft.trim() && !starting.current && !starts.current.size) commit()
   }
+  const inSnapshot = root.snapshot?.workspace.tasks.some((item) => item.id === task.id) ?? false
+  const persistedInSnapshot = useRef(false)
+  if (inSnapshot) persistedInSnapshot.current = true
+  const rootTask = root.workspace.tasks.find((item) => item.id === task.id)
+  const latestTask = useRef(draft)
+  if (rootTask) latestTask.current = rootTask
+  else if (!committed.current) latestTask.current = draft
   const value: WorkspaceContextValue = {
     ...root,
-    workspace: committed.current
-      ? root.workspace
-      : {
-          ...root.workspace,
-          // The outbox may already project this thread while its first message is in flight.
-          tasks: [draft, ...root.workspace.tasks.filter((item) => item.id !== task.id)],
-        },
+    workspace:
+      committed.current && (!!rootTask || persistedInSnapshot.current)
+        ? root.workspace
+        : {
+            ...root.workspace,
+            // The outbox may already project this thread while its first message is in flight,
+            // and a committed draft stays projected until the post-patch snapshot includes it.
+            tasks: [
+              latestTask.current,
+              ...root.workspace.tasks.filter((item) => item.id !== task.id),
+            ],
+          },
     setWorkspace,
     flush: async (taskId) => {
       if (committed.current) await root.flush(taskId)

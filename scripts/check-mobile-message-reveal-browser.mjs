@@ -26,6 +26,7 @@ const stubs = imports
         './state/scroll',
         '../../notifications/viewport',
         '../../ui/layout/chrome-insets',
+        '../../ui/layout/clear-scroll-edge',
       ].includes(path),
   )
   .map(([, names, path]) => ({

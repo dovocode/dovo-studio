@@ -6425,7 +6425,7 @@ function BrowserContent({
               </Button>
             </div>
           )}
-          {hubEnabled && !filteredDevices.length && !busy && (
+          {hubEnabled && !filteredDevices.length && !busy && !error && (
             <p className="text-[13px] text-muted-foreground">
               No devices found. Connect a phone to the host or create a simulator.
             </p>

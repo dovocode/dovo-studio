@@ -781,7 +781,10 @@ function WorkbenchContent({
         setSettingsNavigationKey((key) => key + 1)
         return true
       }
-      if (navigation.settingsTarget) {
+      const keepSettings = Boolean(
+        options?.replace && !options?.fromUrl && target.viewId === next.viewId,
+      )
+      if (navigation.settingsTarget && !keepSettings) {
         navigation.settingsTarget = null
         setSettingsTarget(null)
       }
@@ -835,6 +838,13 @@ function WorkbenchContent({
   )
   const navigate = useCallback(
     async (next: StudioNavigation, options?: NavigationOptions) => {
+      const keepSettings = Boolean(
+        options?.replace &&
+        !options?.fromUrl &&
+        settingsNavigation.current.settingsTarget &&
+        settingsNavigation.current.target.viewId === next.viewId,
+      )
+      if (keepSettings) return commitNavigation(next, options)
       const attempt = ++navigationAttempt.current
       const runtimeId = currentRuntime.current
       if (

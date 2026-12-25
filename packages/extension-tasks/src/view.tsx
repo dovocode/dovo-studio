@@ -304,7 +304,7 @@ export default function TasksView({
       ))
   useEffect(() => {
     if (!entityId && storedTask && !deselected)
-      host.navigate({ viewId: 'tasks', entityId: storedTask.id })
+      host.navigate({ viewId: 'tasks', entityId: storedTask.id }, { replace: true })
   }, [entityId, storedTask?.id, deselected])
   const compact = useCompactLayout()
   const [viewerExpanded, setViewerExpanded] = useState(false)
@@ -2742,7 +2742,7 @@ export default function TasksView({
                 onCommit={(draft) => {
                   setSelectedId(draft.id)
                   setDeselected(false)
-                  host.navigate({ viewId: 'tasks', entityId: draft.id })
+                  host.navigate({ viewId: 'tasks', entityId: draft.id }, { replace: true })
                 }}
               />
             ) : task ? (
