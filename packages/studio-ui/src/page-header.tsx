@@ -20,7 +20,7 @@ export function PageHeader({
   return (
     <HeaderContent enabled={!embedded}>
       <header
-        className="studio-page-header border-b"
+        className="studio-page-header"
         data-window-edge={!embedded || undefined}
         data-window-right-edge={!embedded || undefined}
         data-embedded={embedded || undefined}

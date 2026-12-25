@@ -1202,10 +1202,11 @@ try {
       await page.getByRole('button', { name: 'Threads', exact: true }).click()
       await page.locator('.studio-titlebar:not([data-sidebar-brand=true])').waitFor()
       const brandAfterCollapse = await page.locator('.studio-titlebar-brand').boundingBox()
-      assert.equal(
-        brandBeforeCollapse.x,
-        brandAfterCollapse.x,
-        'Brand does not move when the sidebar collapses',
+      const toggle = await page.locator('.studio-sidebar-toggle[data-fallback]').boundingBox()
+      assert.equal(toggle.x, brandBeforeCollapse.x, 'The toggle takes the leading titlebar slot')
+      assert.ok(
+        brandAfterCollapse.x >= toggle.x + toggle.width,
+        'The brand moves clear of the toggle when the sidebar collapses',
       )
       assert.equal(brandBeforeCollapse.y, brandAfterCollapse.y)
       assert.equal(await page.locator('.studio-titlebar').count(), 1)

@@ -56,6 +56,12 @@
     overflow: hidden;
   }
   .studio-header-layout[data-compact='false']
+    .studio:has(.studio-navigation[aria-label='Main navigation'])
+    > .studio-titlebar {
+    padding-left: calc(var(--studio-navigation-width) + var(--studio-brand-inset, 16px));
+  }
+  /* Keep after the navigation inset: both match while the sidebar is collapsed. */
+  .studio-header-layout[data-compact='false']
     .studio:has(> .studio-sidebar-toggle[data-fallback])
     > .studio-titlebar {
     padding-left: calc(
@@ -125,11 +131,6 @@
   }
   .studio[data-platform='darwin'][data-thread-window='true'] {
     --studio-brand-inset: 96px;
-  }
-  .studio-header-layout[data-compact='false']
-    .studio:has(.studio-navigation[aria-label='Main navigation'])
-    > .studio-titlebar {
-    padding-left: calc(var(--studio-navigation-width) + var(--studio-brand-inset));
   }
   .studio-titlebar[data-sidebar-brand='true'] {
     justify-content: flex-start;

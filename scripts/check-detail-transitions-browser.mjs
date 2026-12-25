@@ -257,6 +257,101 @@ try {
     await toolsShoulder.evaluate((shoulder) => getComputedStyle(shoulder).borderTopLeftRadius),
     'Terminal and Files use the same corner radius',
   )
+  // With the sidebar hidden, page headers move into the window titlebar beside the toggle.
+  const collapsed = await page.evaluate(() => {
+    const host = document.createElement('div')
+    host.className = 'studio-header-layout'
+    host.dataset.inlineHeader = 'false'
+    host.dataset.compact = 'false'
+    host.innerHTML = `
+      <div class="studio">
+        <header class="studio-titlebar">
+          <span class="studio-titlebar-brand">Dovo Studio</span>
+          <div class="studio-window-header-slot">
+            <div class="studio-window-header-content">
+              <header class="studio-page-header">Inbox</header>
+              <header class="studio-task-thread-header studio-pane-header">
+                Thread<span class="studio-pane-shoulder"></span>
+              </header>
+            </div>
+          </div>
+        </header>
+        <button class="studio-sidebar-toggle" data-slot="button" data-fallback="true"></button>
+        <nav class="studio-navigation" aria-label="Main navigation"></nav>
+        <header class="studio-page-header" data-embedded="true">Embedded</header>
+      </div>
+    `
+    document.body.appendChild(host)
+    const find = (selector) => host.querySelector(selector)
+    const shoulder = find('.studio-pane-shoulder')
+    const result = {
+      toggleRight: find('.studio-sidebar-toggle').getBoundingClientRect().right,
+      brandLeft: find('.studio-titlebar-brand').getBoundingClientRect().left,
+      titlebarRule: getComputedStyle(find('.studio-window-header-content > .studio-page-header'))
+        .borderBottomWidth,
+      embeddedRule: getComputedStyle(find('[data-embedded]')).borderBottomColor,
+      hairline: getComputedStyle(find('.studio-titlebar')).borderBottomColor,
+      shoulder: getComputedStyle(shoulder).backgroundColor,
+      curves: ['::before', '::after'].map((part) => getComputedStyle(shoulder, part).content),
+    }
+    host.remove()
+    return result
+  })
+  assert.ok(
+    collapsed.brandLeft >= collapsed.toggleRight,
+    `The sidebar toggle must not cover the brand: ${JSON.stringify(collapsed)}`,
+  )
+  assert.equal(collapsed.titlebarRule, '0px', 'A titlebar page header has no rule of its own')
+  assert.equal(collapsed.embeddedRule, collapsed.hairline, 'Page headers use the hairline color')
+  assert.equal(collapsed.shoulder, 'rgba(0, 0, 0, 0)', 'A titlebar has no pane shoulder')
+  assert.deepEqual(collapsed.curves, ['none', 'none'])
+
+  // The needs-input marker sits in the list gutter, so its titles line up with other sections.
+  const measureSections = () =>
+    page.evaluate(() => {
+      const host = document.createElement('div')
+      host.className = 'studio studio-header-layout'
+      host.innerHTML = `
+      <aside class="studio-task-sidebar"><div class="studio-sidebar-list">
+        ${['needs-input', 'open']
+          .map(
+            (id) => `<section data-section="${id}"><div class="studio-thread-section-card">
+              <div class="studio-thread-card">${id}</div></div></section>`,
+          )
+          .join('')}
+      </div></aside>
+    `
+      document.body.appendChild(host)
+      const [waiting, open] = [...host.querySelectorAll('.studio-thread-card')].map(
+        (card) => card.getBoundingClientRect().left,
+      )
+      const marker = getComputedStyle(host.querySelector('.studio-thread-section-card'), '::before')
+      const list = parseFloat(
+        getComputedStyle(host.querySelector('.studio-sidebar-list')).paddingLeft,
+      )
+      const probe = document.createElement('i')
+      probe.style.cssText = 'forced-color-adjust: none; background-color: CanvasText'
+      host.append(probe)
+      const result = {
+        waiting,
+        open,
+        color: marker.backgroundColor,
+        canvasText: getComputedStyle(probe).backgroundColor,
+        width: marker.width,
+        inGutter: list + parseFloat(marker.left),
+      }
+      host.remove()
+      return result
+    })
+  const sections = await measureSections()
+  assert.equal(sections.waiting, sections.open, 'Needs-input threads keep the shared left edge')
+  assert.equal(sections.width, '2px')
+  assert.ok(sections.inGutter >= 0, 'The needs-input marker is not clipped by its list')
+  await page.emulateMedia({ forcedColors: 'active' })
+  const forced = await measureSections()
+  await page.emulateMedia({ forcedColors: 'none' })
+  assert.equal(forced.color, forced.canvasText, 'The marker stays visible in forced colors')
+
   // Verify webpage theme-color tinting flows into the right-pane concave shoulder and flips toolbar ink contrast.
   const tinted = await page.evaluate(() => {
     const panel = document.querySelector('.studio-thread-tools-panel')

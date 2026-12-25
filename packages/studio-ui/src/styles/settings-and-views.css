@@ -204,6 +204,16 @@
       transform: scaleX(-1);
     }
 
+    /* In the window titlebar there is no pane below for the shoulder to join. */
+    .studio .studio-window-header-content .studio-pane-header,
+    .studio .studio-window-header-content .studio-pane-header > .studio-pane-shoulder {
+      background: transparent;
+    }
+    .studio .studio-window-header-content .studio-pane-shoulder::before,
+    .studio .studio-window-header-content .studio-pane-shoulder::after {
+      content: none;
+    }
+
     .studio .studio-thread-pane-frame:has(> .studio-task-thread-header) {
       --studio-thread-pane-top: var(--studio-header-height, 52px);
     }
@@ -804,6 +814,17 @@
     border: 0;
     background: transparent;
     padding: 0;
+  }
+  /* Rows, lists and tables run edge to edge. Other content lines up with the rows,
+     and its own padding utilities still win. */
+  .studio-settings-card
+    > :is(div, details, p):not(
+      .studio-setting-row,
+      .studio-agent-editor,
+      .divide-y,
+      :has(> .studio-setting-row)
+    ) {
+    padding: var(--space-3) var(--space-4);
   }
   .studio-disclosure > summary {
     display: flex;

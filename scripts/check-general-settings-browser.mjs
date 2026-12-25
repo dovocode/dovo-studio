@@ -1061,6 +1061,19 @@ try {
   await choose('Time format', '24-hour')
   assert.equal(await preference('timeFormat'), '24h')
   await openLocal('Appearance')
+  await page.getByText('Browse palettes', { exact: true }).click()
+  const themeGroup = page.locator('.studio-settings-group[data-setting-label="Theme"]')
+  const leftEdge = (text) =>
+    themeGroup
+      .getByText(text, { exact: true })
+      .first()
+      .evaluate((element) => element.getBoundingClientRect().left)
+  assert.equal(
+    await leftEdge('Each palette includes light and dark colors.'),
+    await leftEdge('Color scheme'),
+    'Card content that is not a row lines up with the rows',
+  )
+  await page.getByText('Browse palettes', { exact: true }).click()
   await choose('Status colors', 'GitHub colorblind')
   assert.equal(await preference('colorVision'), 'blue-orange')
   const assertColorNear = async (cssColor, expectedHex, label) => {
