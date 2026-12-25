@@ -73,34 +73,45 @@ export async function handleAgentToolsMcpRequest(
   const address = `http://${host}`
   const parsedBody = await body(request, 2 * 1024 * 1024)
   const parentRunId = grant.bindingId ?? grant.runId
-  const state = sessionStates.use(
+  await sessionStates.use(
     `${grant.taskId}:${parentRunId}`,
     () => new Set(services.terminals.list().map((terminal) => terminal.id)),
+    (state) => {
+      const server = createTaskToolsMcpServer({
+        taskId: grant.taskId,
+        address,
+        token: activeToken,
+        parentRunId,
+        readOnly: grant.readOnly || grant.sandboxMode === 'read-only',
+        terminalsDisabled: !!grant.sandboxMode && grant.sandboxMode !== 'danger-full-access',
+        memoryScopes: grant.memoryScopes,
+        deviceHubEnabled: grant.deviceHub,
+        studioTools: grant.studioTools ?? noStudioTools(),
+        linkedProjectsEnabled: grant.linkedProjects ?? true,
+        artifactsEnabled: grant.artifacts,
+        pipelineWatchingEnabled: grant.pipelineWatching,
+        pullRequestWatchingEnabled: grant.pullRequestWatching,
+        skillsEnabled: grant.skillsEnabled ?? (grant.skills?.length ?? 0) > 0,
+        compactToolsEnabled: grant.compactTools ?? false,
+        compactToolsProfile: grant.compactToolsProfile,
+        isSubagent: grant.isSubagent ?? false,
+        botSuggestEnabled: grant.botSuggestEnabled ?? grant.memoryScopes.includes('bot'),
+        schemaProfile: grant.schemaProfile,
+        terminals: state.terminals,
+        codeResults: state.codeResults,
+      })
+      return serveMcpRequest(server, grant.signal, request, response, parsedBody)
+    },
   )
+}
 
-  const server = createTaskToolsMcpServer({
-    taskId: grant.taskId,
-    address,
-    token: activeToken,
-    parentRunId,
-    readOnly: grant.readOnly || grant.sandboxMode === 'read-only',
-    terminalsDisabled: !!grant.sandboxMode && grant.sandboxMode !== 'danger-full-access',
-    memoryScopes: grant.memoryScopes,
-    deviceHubEnabled: grant.deviceHub,
-    studioTools: grant.studioTools ?? noStudioTools(),
-    linkedProjectsEnabled: grant.linkedProjects ?? true,
-    artifactsEnabled: grant.artifacts,
-    pipelineWatchingEnabled: grant.pipelineWatching,
-    pullRequestWatchingEnabled: grant.pullRequestWatching,
-    skillsEnabled: grant.skillsEnabled ?? (grant.skills?.length ?? 0) > 0,
-    compactToolsEnabled: grant.compactTools ?? false,
-    compactToolsProfile: grant.compactToolsProfile,
-    isSubagent: grant.isSubagent ?? false,
-    botSuggestEnabled: grant.botSuggestEnabled ?? grant.memoryScopes.includes('bot'),
-    schemaProfile: grant.schemaProfile,
-    terminals: state.terminals,
-    codeResults: state.codeResults,
-  })
+async function serveMcpRequest(
+  server: ReturnType<typeof createTaskToolsMcpServer>,
+  signal: AbortSignal,
+  request: IncomingMessage,
+  response: ServerResponse,
+  parsedBody: unknown,
+) {
   // Many ACP and native HTTP MCP clients send `Accept: application/json`, `*/*`, or omit `Accept`.
   // Normalize before delegating to the SDK transport so stateless POST calls never fail with 406,
   // and return direct JSON unless the client explicitly asks for SSE only.
@@ -123,14 +134,14 @@ export async function handleAgentToolsMcpRequest(
   const onResponseClose = () => {
     if (!response.writableEnded) abortTransport()
   }
-  grant.signal.addEventListener('abort', abortTransport, { once: true })
+  signal.addEventListener('abort', abortTransport, { once: true })
   request.once('aborted', abortTransport)
   response.once('close', onResponseClose)
   try {
     await server.connect(transport)
     await transport.handleRequest(request, response, parsedBody)
   } finally {
-    grant.signal.removeEventListener('abort', abortTransport)
+    signal.removeEventListener('abort', abortTransport)
     request.off('aborted', abortTransport)
     response.off('close', onResponseClose)
     if (originalAccept === undefined) delete request.headers.accept

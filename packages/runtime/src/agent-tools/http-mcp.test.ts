@@ -6,7 +6,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js'
 import { startRuntime } from '../index.js'
 import { fixture } from '../testing/fixture.js'
-import { runtimeIntegration, waitForRuntime } from '../testing/integration.js'
+import { deferred, runtimeIntegration, waitForRuntime } from '../testing/integration.js'
 import type { AgentAdapter, AgentRun } from '../agents/execution/types.js'
 import { taskToolsHttpServer } from './config.js'
 import { snapshotTag } from '../http/support/body.js'
@@ -823,4 +823,74 @@ it('resolveCompactTaskTools selects lazy profile for Antigravity ACP, standard f
       provider: 'codex',
     }),
   ).toEqual({ enabled: false, profile: 'standard' })
+})
+
+it('keeps a terminal reachable when many other runs start during its launch', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'http-mcp-launch-owner-token-32-characters',
+    port: 0,
+  })
+  cleanups.push(() => runtime.close())
+  const s = runtime.services
+  s.store.update(() => f.workspace)
+  const permissions = { provider: 'claude', permission: 'full-access' } as const
+  const run = (taskId: string, runId: string) => {
+    s.store.updateTask(taskId, (task) => ({ ...task, status: 'running', activeRunId: runId }))
+    const token = s.runCredentials.issue(
+      {
+        taskId,
+        runId,
+        permissions,
+        readOnly: false,
+        artifacts: false,
+        pipelineWatching: false,
+        pullRequestWatching: false,
+        deviceHub: false,
+        memoryScopes: [],
+      },
+      new AbortController().signal,
+    )
+    return async (method: string, params: object = {}) => {
+      const response = await fetch(`http://127.0.0.1:${runtime.port}/api/agent-tools/mcp`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      })
+      expect(response.status).toBe(200)
+      const { result } = (await response.json()) as { result: unknown }
+      return result
+    }
+  }
+  const createTask = (title: string) =>
+    s.tasks.create({ title, repositoryId: 'repo', agentId: 'agent', objective: '' }).id
+  const tool = async (call: ReturnType<typeof run>, name: string, args: object) =>
+    textResult(CallToolResultSchema.parse(await call('tools/call', { name, arguments: args })))
+
+  const launching = run(createTask('Launching'), 'launching')
+  const started = deferred<void>()
+  const release = deferred<void>()
+  const selectedDirectory = s.checkouts.selectedDirectory.bind(s.checkouts)
+  vi.spyOn(s.checkouts, 'selectedDirectory').mockImplementation(async (...args) => {
+    started.resolve()
+    await release.promise
+    return selectedDirectory(...args)
+  })
+  const launch = tool(launching, 'terminal_run', {
+    command: 'node --version',
+    check: true,
+    waitMs: 5000,
+  })
+  await started.promise
+  const others = createTask('Others')
+  for (let index = 0; index < 130; index++) await run(others, `other-${index}`)('ping')
+  release.resolve()
+  const { text } = await launch
+  const { id } = JSON.parse(text) as { id: string }
+  expect(await tool(launching, 'terminal_read', { id, summary: true })).toMatchObject({
+    isError: false,
+    text: expect.stringContaining(id),
+  })
 })
