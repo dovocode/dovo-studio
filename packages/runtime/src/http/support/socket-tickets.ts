@@ -15,6 +15,7 @@ export class SocketTickets {
       checkpointMetadata?: boolean
       initialSync?: SyncTicketRequest
       progress?: boolean
+      deflateFrames?: boolean
     }
   >()
   issue(
@@ -27,6 +28,7 @@ export class SocketTickets {
     checkpointMetadata = false,
     initialSync?: SyncTicketRequest,
     progress = false,
+    deflateFrames = false,
   ) {
     const now = Date.now()
     for (const [key, value] of this.tickets) {
@@ -49,6 +51,7 @@ export class SocketTickets {
       checkpointMetadata,
       initialSync,
       progress,
+      deflateFrames,
       expires: now + 30000,
     })
     return ticket

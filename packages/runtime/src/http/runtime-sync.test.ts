@@ -2270,3 +2270,78 @@ it('reuses fast snapshot reprojection on thread switch even after 15s idle', asy
   // Thread selection must reproject instead of blocking on a full runtimeSnapshot().
   expect(sampleSpy).not.toHaveBeenCalled()
 })
+
+it.each([
+  { client: 'iOS', socket: { perMessageDeflate: false }, binary: true },
+  { client: 'browser', socket: {}, binary: false },
+])('sends compressed live sync to a $client client with the same result', async (options) => {
+  const { startRuntimeSync, watchRuntimeTask } = await import('@dovo/protocol')
+  const { runtime, address } = await setup()
+  const history = Array.from({ length: 30 }, (_, index) => ({
+    id: `m${index}`,
+    role: 'assistant' as const,
+    text: `Réponse ${index} 🚀 ${'the runtime keeps each thread on its own computer '.repeat(20)}`,
+  }))
+  runtime.services.store.updateTaskHistory('task', (task) => ({ ...task, messages: history }))
+  let received = 0
+  const kinds = new Set<string>()
+  vi.stubGlobal(
+    'WebSocket',
+    class extends WebSocket {
+      constructor(url: string) {
+        super(url, options.socket)
+        this.on('upgrade', (response) =>
+          response.socket.on('data', (chunk: Buffer) => (received += chunk.length)),
+        )
+        this.on('message', (_data, isBinary) => kinds.add(isBinary ? 'binary' : 'text'))
+      }
+    },
+  )
+  cleanup.push(() => {
+    vi.unstubAllGlobals()
+  })
+  const connection = { address, token }
+  cleanup.push(watchRuntimeTask(connection, 'task'))
+  let snapshot: import('@dovo/protocol').RuntimeSnapshot | undefined
+  const sync = startRuntimeSync(connection, { onSnapshot: (value) => (snapshot = value) })
+  cleanup.push(sync.stop)
+  await expect.poll(() => sync.online()).toBe(true)
+  let text = ''
+  for (let index = 0; index < 40; index++) {
+    text += `Zeile ${index} — token 🧪\n`
+    runtime.services.store.updateTaskHistory('task', (task) => ({
+      ...task,
+      messages: [...history, { id: 'live', role: 'assistant', text }],
+    }))
+    await new Promise((done) => setTimeout(done, 5))
+  }
+  await expect.poll(() => snapshot?.workspace.tasks[0]?.messages.at(-1)?.text).toBe(text)
+  expect(snapshot!.workspace.tasks[0]!.messages.map((message) => message.text)).toEqual([
+    ...history.map((message) => message.text),
+    text,
+  ])
+  expect([...kinds]).toEqual([options.binary ? 'binary' : 'text'])
+  // The plain snapshot alone has more than 30 KB of message text.
+  expect(received).toBeLessThan(16 * 1024)
+})
+
+it('keeps text frames for a client which does not ask for compression', async () => {
+  const { address } = await setup()
+  const response = await fetch(`${address}/api/sync/ticket?format=4&task=task`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const ticket = decode(syncTicketSchema, await response.json())
+  expect(ticket.deflateFrames).toBeUndefined()
+  const socket = new WebSocket(
+    `${address.replace('http:', 'ws:')}/ws/sync?ticket=${ticket.ticket}`,
+    { perMessageDeflate: false },
+  )
+  cleanup.push(() => socket.terminate())
+  const message = once(socket, 'message')
+  await once(socket, 'open')
+  socket.send(JSON.stringify({ type: 'resume' }))
+  const [raw, isBinary] = await message
+  expect(isBinary).toBe(false)
+  expect(decode(syncFrameSchema, JSON.parse(String(raw))).type).toBe('snapshot')
+})

@@ -3130,6 +3130,7 @@ export function route(
             : undefined
         const autoResume = url.searchParams.get('autoResume') === '1'
         const progress = url.searchParams.get('progress') === '1'
+        const deflateFrames = url.searchParams.get('deflateFrames') === '1'
         const initialSync = autoResume
           ? decode(syncTicketRequestSchema, yield* serviceResult(body(request, 4096)))
           : undefined
@@ -3159,11 +3160,13 @@ export function route(
             !!tasks && url.searchParams.get('checkpoints') === 'metadata',
             initialSync,
             progress,
+            deflateFrames,
           ),
           // The initial resume always ends with an ordered heartbeat for its final cursor.
           resumeHeartbeat: true,
           ...(autoResume ? { autoResume: true as const } : {}),
           ...(progress ? { progress: true as const } : {}),
+          ...(deflateFrames ? { deflateFrames: true as const } : {}),
           identityProbe: true as const,
           ...(format === '4' || format === '5' || format === '6' || format === '7' || format === '8'
             ? { format: Number(format) }

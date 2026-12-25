@@ -417,6 +417,8 @@ export const syncTicketSchema = mutableStruct({
   autoResume: Schema.optional(Schema.Literal(true)),
   identityProbe: Schema.optional(Schema.Literal(true)),
   progress: Schema.optional(Schema.Literal(true)),
+  /** Frames can arrive deflated in binary messages when the socket has no compression. */
+  deflateFrames: Schema.optional(Schema.Literal(true)),
 })
 function equalIdOrder(a: readonly { id: string }[] | undefined, b: readonly { id: string }[]) {
   if (!a || a.length !== b.length) return false

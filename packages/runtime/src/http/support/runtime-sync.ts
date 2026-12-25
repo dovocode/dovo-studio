@@ -18,10 +18,13 @@ import type { Activity } from '../../storage/activity.js'
 import { reprojectRuntimeSnapshot, runtimeSnapshot } from './runtime-snapshot.js'
 import { memoryAttribution } from '../../diagnostics/memory-attribution.js'
 import { snapshotTag } from './body.js'
+import { createSyncFrameDeflater } from './sync-frame-deflate.js'
 
 type ActivityEvent = Schema.Schema.Type<typeof activitySchema>['events'][number]
 type Client = {
   socket: WebSocket
+  /** Present only when the socket itself does not compress. */
+  deflater?: ReturnType<typeof createSyncFrameDeflater>
   ready: boolean
   detailScopes: Set<string>
   scopes: Map<string, ActivityEvent[]>
@@ -77,6 +80,7 @@ export function attachRuntimeSync(
   collectionUpdates = false,
   initialSync?: SyncTicketRequest,
   progress = false,
+  deflateFrames = false,
 ) {
   let hub = hubs.get(services)
   if (!hub) {
@@ -98,6 +102,7 @@ export function attachRuntimeSync(
     collectionUpdates,
     initialSync,
     progress,
+    deflateFrames,
   )
 }
 export async function disposeRuntimeSync(services: Services) {
@@ -308,6 +313,7 @@ class RuntimeSync {
     collectionUpdates = false,
     initialSync?: SyncTicketRequest,
     progress = false,
+    deflateFrames = false,
   ) {
     let current = this.view(
       token,
@@ -325,6 +331,16 @@ class RuntimeSync {
     const connectedAt = Date.now()
     const client: Client = {
       socket,
+      ...(deflateFrames && !socket.extensions.includes('permessage-deflate')
+        ? {
+            deflater: createSyncFrameDeflater({
+              send: (frame) => {
+                if (socket.readyState === WebSocket.OPEN) socket.send(frame)
+              },
+              fail: () => socket.close(1011, 'Sync compression failed'),
+            }),
+          }
+        : {}),
       ready: false,
       scopes: new Map(),
       detailScopes: new Set(),
@@ -647,6 +663,7 @@ class RuntimeSync {
     }
     socket.on('close', () => {
       clearTimeout(timeout)
+      client.deflater?.close()
       for (const scope of client.scopes.keys()) this.releaseScope(scope)
       client.scopes.clear()
       client.activityVersions.clear()
@@ -673,22 +690,29 @@ class RuntimeSync {
       this.scheduleTick()
     }
   }
+  private buffered(client: Client) {
+    return client.socket.bufferedAmount + (client.deflater?.pendingBytes() ?? 0)
+  }
+  private transmit(client: Client, wire: string) {
+    if (client.deflater) client.deflater.write(wire)
+    else client.socket.send(wire)
+  }
   private send(client: Client, wire: string) {
     if (client.socket.readyState !== WebSocket.OPEN) return
-    if (client.socket.bufferedAmount === 0)
+    if (this.buffered(client) === 0)
       client.bufferLimit = Math.max(16 * 1024 * 1024, Buffer.byteLength(wire) * 2)
-    if (client.socket.bufferedAmount > client.bufferLimit) {
+    if (this.buffered(client) > client.bufferLimit) {
       client.socket.close(1013, 'Sync client is too slow')
       return
     }
-    client.socket.send(wire)
+    this.transmit(client, wire)
   }
   private sendControl(client: Client, wire: string) {
     // Allow tiny liveness/progress frames past the 64 KB data backpressure gate so slow
     // readers draining a baseline stay alive while still respecting `client.bufferLimit`.
     if (client.socket.readyState !== WebSocket.OPEN) return false
-    if (client.socket.bufferedAmount >= client.bufferLimit) return false
-    client.socket.send(wire)
+    if (this.buffered(client) >= client.bufferLimit) return false
+    this.transmit(client, wire)
     return true
   }
   private keepAlive(view: View) {
@@ -741,7 +765,7 @@ class RuntimeSync {
   private writable(client: Client) {
     // Bound queued live traffic to a small window. A single baseline/frame may be
     // larger; wait for it to drain instead of piling updates behind it or reconnecting.
-    return client.socket.readyState === WebSocket.OPEN && client.socket.bufferedAmount < 64 * 1024
+    return client.socket.readyState === WebSocket.OPEN && this.buffered(client) < 64 * 1024
   }
   private catchUp(view: View, client: Client) {
     if (client.sequence === view.sequence || !this.writable(client)) return

@@ -19,6 +19,7 @@ import {
   syncFrameSchema,
   syncTicketSchema,
 } from './sync.js'
+import { createSyncFrameInflater } from './sync-frame-inflate.js'
 import { snapshotSchema, type RuntimeConnection, type RuntimeSnapshot } from './runtime.js'
 import type { activitySchema } from '../../automation/activity.js'
 import { retainActivityEvents, createActivityCompactor } from '../../automation/activity.js'
@@ -847,6 +848,7 @@ export function startRuntimeSync(
         autoResume: '1',
         progress: '1',
         checkpoints: 'metadata',
+        deflateFrames: '1',
       })
       for (const id of initialTasks) query.append('task', id)
       if (listLimit !== undefined) query.set('settled', String(listLimit))
@@ -891,6 +893,8 @@ export function startRuntimeSync(
         failRuntimeStreamingRoute(connection, selectedRoute.origin)
         throw error
       }
+      const inflateFrame = ticket.deflateFrames ? createSyncFrameInflater() : undefined
+      if (inflateFrame) current.binaryType = 'arraybuffer'
       socket = current
       socketRoute = selectedRoute.origin
       socketInstance = ticket.runtimeInstanceId
@@ -929,8 +933,12 @@ export function startRuntimeSync(
       current.onmessage = (event) => {
         if (stopped || current !== socket) return
         try {
-          if (typeof event.data !== 'string') throw new Error('Invalid sync frame')
-          const frame = decode(syncFrameSchema, JSON.parse(event.data))
+          const wire: unknown =
+            inflateFrame && event.data instanceof ArrayBuffer
+              ? inflateFrame(event.data)
+              : event.data
+          if (typeof wire !== 'string') throw new Error('Invalid sync frame')
+          const frame = decode(syncFrameSchema, JSON.parse(wire))
           lastSeen = Date.now()
           if (frame.type === 'progress') {
             lastProgressAt = lastSeen

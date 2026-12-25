@@ -475,6 +475,7 @@ export function createRuntimeServer(
             ticket.resourceId === 'runtime-sync-8',
             ticket.initialSync,
             ticket.progress === true,
+            ticket.deflateFrames === true,
           )
         })
         return
