@@ -1196,8 +1196,19 @@ async function checkSendFollowAndHistoryRetention(browser, css) {
     // one bridge history page overlapping a11 must rejoin all 11 retained turns and stay at bottom.
     await sendPage.evaluate(() => {
       window.sendHistoryRequests = []
+      let dispatchedPreCommitScroll = false
       window.handleSendHistory = async (body) => {
         if (body.before === 'u12') {
+          if (!dispatchedPreCommitScroll) {
+            dispatchedPreCommitScroll = true
+            // Replay a clamp-to-top scroll event arriving after the fetch resolves
+            // but before React commits the updated cursor from setLoaded.
+            void Promise.resolve()
+              .then(() => Promise.resolve())
+              .then(() => {
+                document.querySelector('[role=log] > div')?.dispatchEvent(new Event('scroll'))
+              })
+          }
           return {
             messages: [
               {

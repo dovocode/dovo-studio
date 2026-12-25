@@ -21,6 +21,12 @@ import {
 } from './history-retention'
 
 const emptyPages: ConversationPage[] = []
+type PendingHistoryLoad = {
+  scope: string
+  generation: number
+  controller: AbortController
+  awaitingCommit: boolean
+}
 const selectHistoryConnection = (value: ReturnType<typeof useWorkspace>) => ({
   ...selectConversationConnection(value),
   recentHistorySupported: value.snapshot?.recentHistorySupported,
@@ -45,6 +51,7 @@ export function useConversationHistory<
     scope: string
     revision: number
     pages: ConversationPage[]
+    settled?: PendingHistoryLoad
   }>(() => ({
     scope,
     revision,
@@ -57,9 +64,7 @@ export function useConversationHistory<
   })
   const active = useRef(scope)
   const generation = useRef(0)
-  const pending = useRef<{ scope: string; generation: number; controller: AbortController } | null>(
-    null,
-  )
+  const pending = useRef<PendingHistoryLoad | null>(null)
   const previous = useRef({ scope, live })
   const latest = useRef(live)
   latest.current = live
@@ -167,6 +172,7 @@ export function useConversationHistory<
           pending.current?.scope === scope ||
           (prefetchEnabled.current && refill.current > live.messages.length))
           ? {
+              ...value,
               scope,
               revision,
               pages: compactConversationPages([
@@ -201,7 +207,12 @@ export function useConversationHistory<
       : live.historyBefore
   const load = useCommittedCallback(async (targetMessages?: number) => {
     if (!cursor || !connected || pending.current?.scope === scope) return
-    const operation = { scope, generation: generation.current, controller: new AbortController() }
+    const operation = {
+      scope,
+      generation: generation.current,
+      controller: new AbortController(),
+      awaitingCommit: false,
+    }
     pending.current = operation
     setDelivery({ scope, busy: true, error: '' })
     try {
@@ -253,11 +264,13 @@ export function useConversationHistory<
           turns: live.turns ?? [],
           historyRevision: revision,
         }
+        operation.awaitingCommit = true
         setLoaded((value) => {
           const existing = value.scope === scope ? value.pages : []
           return {
             scope,
             revision,
+            settled: operation,
             pages: bridged
               ? mergeConversationBridgePage(bridged.pages, page, existing, livePage).pages
               : compactConversationPages([page, ...existing, livePage]),
@@ -276,11 +289,15 @@ export function useConversationHistory<
           error: cause instanceof Error ? cause.message : String(cause),
         })
     } finally {
-      if (pending.current === operation) pending.current = null
+      if (pending.current === operation && !operation.awaitingCommit) pending.current = null
       if (operation.generation === generation.current)
         setDelivery((value) => (value.scope === scope ? { ...value, busy: false } : value))
     }
   })
+  // Release a settled fetch only after the new cursor commits so scroll events cannot re-fetch the old cursor.
+  useLayoutEffect(() => {
+    if (pending.current && loaded.settled === pending.current) pending.current = null
+  }, [loaded])
   useEffect(() => {
     if (retaining.current?.live === live && retaining.current.loaded === loaded) return
     if (
