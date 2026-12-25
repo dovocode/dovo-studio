@@ -45,6 +45,8 @@ export const liveTaskPropsSchema = mutableStruct({
   ),
   runtimeId: Schema.optional(maxValue(Schema.String, 200)),
   taskId: Schema.optional(maxValue(Schema.String, 200)),
+  /** The run that Stop ends. Absent in activities from older computers and apps. */
+  runId: Schema.optional(maxValue(Schema.String, 200)),
   approvalId: Schema.optional(maxValue(Schema.String, 200)),
 })
 export type LiveTaskProps = Schema.Schema.Type<typeof liveTaskPropsSchema>
@@ -113,6 +115,9 @@ export function liveTaskProps(
     startedAt: Date.parse(turn?.startedAt ?? task.createdAt) || 0,
     ...(actionTarget?.runtimeId ? { runtimeId: actionTarget.runtimeId.slice(0, 200) } : {}),
     taskId: task.id.slice(0, 200),
+    ...(task.status === 'running' && task.activeRunId
+      ? { runId: task.activeRunId.slice(0, 200) }
+      : {}),
     ...(actionTarget?.approvalId ? { approvalId: actionTarget.approvalId.slice(0, 200) } : {}),
   }
 }

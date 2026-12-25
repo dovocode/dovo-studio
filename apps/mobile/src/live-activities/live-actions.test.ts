@@ -12,12 +12,13 @@ import {
 const now = Date.parse('2026-12-24T12:00:00.000Z')
 const connection = { address: 'http://live-action.local', token: 'live-action-device-token' }
 const minutes = (count: number) => count * 60_000
-const stopRecord = (createdAt: number) =>
+const stopRecord = (createdAt: number, runId?: string) =>
   JSON.stringify({
     runtimeId: 'computer',
     taskId: 'thread',
     targetId: 'thread',
     action: 'stop',
+    runId,
     createdAt: new Date(createdAt).toISOString(),
   })
 
@@ -27,6 +28,9 @@ let computer: {
   /** Start times of the provider attempts, or none while the run is still in setup. */
   run: { id: string; startedAt: number; attempts?: number[] } | undefined
   rejection: { status: number; error: string } | undefined
+  /** How far the computer's clock is ahead of the phone. */
+  clockAhead: number
+  sendsDate: boolean
 }
 let commands: { path: string; body: unknown }[]
 let file: string
@@ -38,6 +42,8 @@ beforeEach(() => {
     online: true,
     run: { id: 'run-1', startedAt: now - minutes(1), attempts: [now - minutes(1)] },
     rejection: undefined,
+    clockAhead: 0,
+    sendsDate: true,
   }
   commands = []
   file = '{}'
@@ -47,7 +53,12 @@ beforeEach(() => {
     vi.fn<typeof fetch>(async (input, options) => {
       if (!computer.online) throw new TypeError('Network request failed')
       const { pathname } = new URL(input instanceof Request ? input.url : input)
-      if (pathname === '/api/snapshot') return Response.json(snapshot())
+      if (pathname === '/api/snapshot') {
+        const headers = computer.sendsDate
+          ? { date: new Date(Date.now() + computer.clockAhead).toUTCString() }
+          : undefined
+        return Response.json(snapshot(), { headers })
+      }
       commands.push({ path: pathname, body: JSON.parse(options?.body as string) })
       return computer.rejection
         ? Response.json({ error: computer.rejection.error }, { status: computer.rejection.status })
@@ -205,6 +216,67 @@ it('stops the same run after the provider replaced its first attempt', async () 
   await drain(createQueue())
   expect(commands).toEqual([stopCommand])
   expect(problems).toEqual([])
+})
+
+const hour = minutes(60)
+it.each([hour, -hour])(
+  'stops the named run when the computer clock differs by %d ms',
+  async (clockAhead) => {
+    computer.clockAhead = clockAhead
+    const startedAt = now - 1000 + clockAhead
+    computer.run = { id: 'run-1', startedAt, attempts: [startedAt] }
+    file = stopRecord(now, 'run-1')
+    await drain(createQueue())
+    expect(commands).toEqual([stopCommand])
+    expect(problems).toEqual([])
+  },
+)
+
+it.each([hour, -hour])(
+  'never stops a run that replaced the named one when the clock differs by %d ms',
+  async (clockAhead) => {
+    computer.clockAhead = clockAhead
+    const startedAt = now - minutes(2) + clockAhead
+    computer.run = { id: 'run-2', startedAt, attempts: [startedAt] }
+    file = stopRecord(now, 'run-1')
+    await drain(createQueue())
+    expect(commands).toEqual([])
+    expect(problems).toEqual([{ status: 'expired' }])
+    expect(file).toBe('{}')
+  },
+)
+
+it.each([hour, -hour])(
+  'compares ages for an older Stop when the clock differs by %d ms',
+  async (clockAhead) => {
+    computer.clockAhead = clockAhead
+    const tapped = now - minutes(1)
+    const older = tapped - 10_000 + clockAhead
+    computer.run = { id: 'run-1', startedAt: older, attempts: [older] }
+    file = stopRecord(tapped)
+    await drain(createQueue())
+    expect(commands).toEqual([stopCommand])
+
+    const newer = tapped + 10_000 + clockAhead
+    computer.run = { id: 'run-2', startedAt: newer, attempts: [newer] }
+    file = stopRecord(tapped)
+    await drain(createQueue())
+    expect(commands).toEqual([stopCommand])
+    expect(problems).toEqual([{ status: 'expired' }])
+  },
+)
+
+it('compares an older Stop directly when the computer sends no date', async () => {
+  computer.sendsDate = false
+  file = stopRecord(now)
+  await drain(createQueue())
+  expect(commands).toEqual([stopCommand])
+})
+
+it('reads the run from a link and keeps links without one', () => {
+  const link = 'dovo://live-action/stop?runtimeId=computer&taskId=thread&targetId=thread'
+  expect(parseLiveActionUrl(`${link}&runId=run-1`, now)).toMatchObject({ runId: 'run-1' })
+  expect(parseLiveActionUrl(link, now)).not.toHaveProperty('runId')
 })
 
 it('treats Stop as complete when the turn already finished', async () => {

@@ -324,6 +324,8 @@ export class LiveActivities {
               reposById.get(task.repositoryId) ?? '',
               this.needsInput(task.id),
               activeThreads,
+              undefined,
+              { runtimeId: row.runtimeId },
             )
           : {
               title: 'Task removed',

@@ -2,6 +2,7 @@ import {
   RuntimeRequestError,
   createRuntimeClient,
   responses,
+  runtimeResponseTime,
   runtimeSnapshotPath,
   snapshotSchema,
   type RuntimeConnection,
@@ -16,6 +17,8 @@ export type LiveAction = {
   runtimeId: string
   /** The thread for Stop, or the approval request for Allow and Deny. */
   targetId: string
+  /** The run that Stop was shown for. Activities from older versions do not name one. */
+  runId?: string
   createdAt: number
 }
 export type LiveActionOutcome =
@@ -29,6 +32,7 @@ type ActionFields = {
   runtimeId?: unknown
   taskId?: unknown
   targetId?: unknown
+  runId?: unknown
 }
 function liveAction(fields: ActionFields, createdAt: number): LiveAction | undefined {
   const { action, runtimeId } = fields
@@ -37,7 +41,8 @@ function liveAction(fields: ActionFields, createdAt: number): LiveAction | undef
     action === 'stop' ? [fields.taskId, fields.targetId] : [fields.targetId, fields.taskId]
   const targetId = ids.find((id) => typeof id === 'string' && id !== '')
   if (typeof runtimeId !== 'string' || !runtimeId || typeof targetId !== 'string') return
-  return { action, runtimeId, targetId, createdAt }
+  const runId = action === 'stop' && typeof fields.runId === 'string' ? fields.runId : ''
+  return { action, runtimeId, targetId, ...(runId && { runId }), createdAt }
 }
 
 /** Reads `dovo://live-action/<action>` links. A link has no time of its own, so it starts now. */
@@ -51,6 +56,7 @@ export function parseLiveActionUrl(url: string | null | undefined, now: number) 
         runtimeId: searchParams.get('runtimeId'),
         taskId: searchParams.get('taskId'),
         targetId: searchParams.get('targetId'),
+        runId: searchParams.get('runId'),
       },
       now,
     )
@@ -93,10 +99,20 @@ function runStartedAt(task: Task) {
   return Date.parse((first ? first.startedAt : task.workerAdmission?.queuedAt) ?? '')
 }
 
+/**
+ * An older Stop has only the phone's tap time, while the run has the computer's start time. Compare
+ * how long ago each happened on its own clock, so a wrong clock on either side does not matter.
+ */
+function startedAfterTap(task: Task, tappedAt: number, computerNow: number) {
+  const tapAge = Date.now() - tappedAt
+  const runAge = computerNow - runStartedAt(task)
+  return !(runAge >= tapAge)
+}
+
 /** Sends one action. Stop names the run it was tapped for, so it cannot end a newer turn. */
 export async function sendLiveAction(
   connection: RuntimeConnection,
-  { action, targetId, createdAt }: LiveAction,
+  { action, targetId, runId, createdAt }: LiveAction,
 ): Promise<LiveActionOutcome> {
   const client = createRuntimeClient(connection)
   try {
@@ -112,15 +128,18 @@ export async function sendLiveAction(
       )
       return { status: 'done' }
     }
-    const { workspace } = await client.request(
+    const snapshot = await client.request(
       runtimeSnapshotPath(connection),
       undefined,
       snapshotSchema,
       { method: 'GET', timeoutMs: 10_000 },
     )
-    const task = workspace.tasks.find((item) => item.id === targetId)
+    const task = snapshot.workspace.tasks.find((item) => item.id === targetId)
     if (!task?.activeRunId) return { status: 'done' }
-    if (!(runStartedAt(task) <= createdAt)) return { status: 'expired' }
+    const newerRun = runId
+      ? task.activeRunId !== runId
+      : startedAfterTap(task, createdAt, runtimeResponseTime(snapshot) ?? Date.now())
+    if (newerRun) return { status: 'expired' }
     await client.request(
       '/api/tasks/cancel',
       { id: targetId, runId: task.activeRunId },

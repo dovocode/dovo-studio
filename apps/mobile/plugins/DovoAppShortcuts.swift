@@ -490,16 +490,21 @@ struct DovoLiveActivityActionIntent: LiveActivityIntent {
   @Parameter(title: "Action")
   var action: String
 
+  /// The run that Stop ends. A Live Activity from an older version does not have it.
+  @Parameter(title: "Run ID")
+  var runId: String?
+
   init() {
     self.runtimeId = ""
     self.targetId = ""
     self.action = "allow"
   }
 
-  init(runtimeId: String, targetId: String, action: String) {
+  init(runtimeId: String, targetId: String, action: String, runId: String? = nil) {
     self.runtimeId = runtimeId
     self.targetId = targetId
     self.action = action
+    self.runId = runId
   }
 
   func perform() async throws -> some IntentResult {
@@ -522,13 +527,14 @@ struct DovoLiveActivityActionIntent: LiveActivityIntent {
       let dir = container.appendingPathComponent("dovo-keyboard", isDirectory: true)
       try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
       let file = dir.appendingPathComponent("pending-live-action.json")
-      let record: [String: Any] = [
+      var record: [String: Any] = [
         "runtimeId": runtimeId,
         "taskId": normalized == "stop" ? targetId : "",
         "targetId": targetId,
         "action": normalized,
         "createdAt": ISO8601DateFormatter().string(from: Date()),
       ]
+      if let runId, !runId.isEmpty { record["runId"] = runId }
       if let data = try? JSONSerialization.data(withJSONObject: record) {
         try? data.write(to: file, options: [.atomic])
       }

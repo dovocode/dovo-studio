@@ -67,7 +67,7 @@ export default createLiveActivity('DovoTask', (props: LiveTaskProps) => {
       {working && props.taskId && (
         <HStack spacing={10}>
           <Link
-            destination={`dovo://live-action/stop?runtimeId=${encodeURIComponent(props.runtimeId ?? '')}&taskId=${encodeURIComponent(props.taskId)}&targetId=${encodeURIComponent(props.taskId)}`}
+            destination={`dovo://live-action/stop?runtimeId=${encodeURIComponent(props.runtimeId ?? '')}&taskId=${encodeURIComponent(props.taskId)}&targetId=${encodeURIComponent(props.taskId)}${props.runId ? `&runId=${encodeURIComponent(props.runId)}` : ''}`}
           >
             <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#fbbf24')]}>
               Stop

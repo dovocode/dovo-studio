@@ -166,6 +166,15 @@ export type RuntimeRequestOptions = {
 // route check selects LAN while its response is in flight. Weak keys retain no tickets.
 const responseAddresses = new WeakMap<object, string>()
 export const runtimeResponseAddress = (value: object) => responseAddresses.get(value)
+const responseTimes = new WeakMap<object, number>()
+/** The computer's own clock when it answered, for comparing its timestamps without clock skew.
+ * Undefined when the answer had no readable `Date` header. */
+export const runtimeResponseTime = (value: object) => responseTimes.get(value)
+function rememberResponseTime(value: unknown, response: Response) {
+  const answeredAt = Date.parse(response.headers.get('date') ?? '')
+  if (typeof value === 'object' && value !== null && Number.isFinite(answeredAt))
+    responseTimes.set(value, answeredAt)
+}
 
 /** A single request; interruption aborts both the fetch and response body read.
  * GET and allowlisted POST reads and ID-deduplicated sends retry within the same deadline;
@@ -422,6 +431,7 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
               )
               if (parsed !== null && typeof parsed === 'object') conditional.refresh(parsed)
               rememberSnapshotTag(parsed, conditional.tag)
+              rememberResponseTime(parsed, response)
               return parsed
             }
             // Recover an evicted cache with one unconditional read; mutations are never retried.
@@ -498,6 +508,7 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
           const parsed = yield* decodeResponse(yield* parseJson(text))
           if (parsed !== null && typeof parsed === 'object')
             responseAddresses.set(parsed, transportTarget.origin)
+          rememberResponseTime(parsed, response)
           if (conditional) {
             conditional.save(
               response.headers.get('etag'),

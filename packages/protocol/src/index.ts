@@ -32,6 +32,7 @@ export {
   RuntimeRequestError,
   clearRuntimeRequestCache,
   getRuntimeSnapshotTag,
+  runtimeResponseTime,
 } from './shared/client.js'
 
 export * from './tasks/models.js'

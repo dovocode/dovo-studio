@@ -193,6 +193,7 @@ it('pushes the current action, queue size, and other active threads while backgr
     tasks: [
       {
         ...f.task,
+        activeRunId: 'run-1',
         activity: 'Running formatting checks',
         queue: [{ id: 'queued', role: 'user', text: 'Next', createdAt: '2026-09-23T00:00:00Z' }],
       },
@@ -200,7 +201,7 @@ it('pushes the current action, queue size, and other active threads while backgr
       { ...f.task, id: 'archived', archived: true },
     ],
   }))
-  f.service.register(f.device, f.registration)
+  f.service.register(f.device, { ...f.registration, runtimeId: 'phone-profile' })
   await f.service.flush()
   const pushedProps = (payload: unknown) => {
     const content = decode(
@@ -217,6 +218,9 @@ it('pushes the current action, queue size, and other active threads while backgr
     activity: 'Running formatting checks',
     queued: 1,
     activeThreads: 2,
+    // Stop in a pushed activity needs both to reach the exact run.
+    runtimeId: 'phone-profile',
+    runId: 'run-1',
   })
   f.input()
   await f.service.flush()
