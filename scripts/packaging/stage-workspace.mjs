@@ -46,7 +46,10 @@ export async function stageWorkspace(
         )
       }
       if (runtimePackages.has(relative))
-        await cp(join(root, relative, 'dist'), join(target, relative, 'dist'), { recursive: true })
+        await cp(join(root, relative, 'dist'), join(target, relative, 'dist'), {
+          recursive: true,
+          filter: (source) => !source.endsWith('.tsbuildinfo'),
+        })
     }
 }
 

@@ -37,6 +37,15 @@ Browser shards reuse the mobile, browser viewer and MCP app assets from the work
 still run every registered check, including generator validation such as
 `build-image-editor.mjs --check`. Full local verification reuses the outputs built by `pnpm verify`.
 
+## TypeScript reuse
+
+`tsconfig.base.json` turns on incremental mode, so a repeated typecheck only does the work that
+changed. Typechecks keep their state in each package's `node_modules/.cache/typescript`. Package
+builds keep theirs in `dist/build.tsbuildinfo`. The two must stay separate, and the build state must
+stay inside `dist`: TypeScript emits nothing when the state says that the output is current, so
+deleting `dist` has to delete the state too. Packaging leaves `*.tsbuildinfo` out of releases and
+build digests.
+
 ## Browser scheduling
 
 Local `pnpm test:browser` builds once before starting up to four shards. Override the shard count
