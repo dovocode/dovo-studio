@@ -5,7 +5,7 @@ import { Schema } from 'effect'
 import { agentWidgetSchema, mutableStruct } from '@dovo/protocol'
 import { CreateBot } from '../bots/bot-create'
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, Pressable, View } from 'react-native'
+import { FlatList, View } from 'react-native'
 import { router } from 'expo-router'
 import {
   orderThreadSections,
@@ -35,7 +35,7 @@ import { visitTab } from '../browser/browser-state'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
 import { SearchField } from '../ui/controls/field'
-import { Icon } from '../ui/controls/icon'
+import { EmptyState } from '../ui/content/empty-state'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 import { WorkspaceRowLayoutSheet } from './row-layout-settings'
@@ -43,6 +43,7 @@ import { WorkspaceStarter } from './workspace-starter'
 import { ResourceActions } from './resource-actions'
 import { StandaloneRow } from './standalone-row'
 import { TaskListRow, type TaskListRowActions } from '../tasks/list/task-list-row'
+import { ListSectionHeader, NeedsInputMarker } from '../tasks/list/list-section'
 import { taskListProjection, mobileThreadTree } from '../tasks/list/task-list-projection'
 import { useListScroll } from '../ui/layout/use-list-scroll'
 import { contentColumn } from '../ui/layout/content-column'
@@ -343,14 +344,9 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     if (!content) return null
     if (item.section === 'needs-input') {
       return (
-        <View
-          style={{
-            paddingLeft: 4,
-            borderLeftWidth: 2,
-            borderLeftColor: colors.warning,
-          }}
-        >
+        <View>
           {content}
+          <NeedsInputMarker />
         </View>
       )
     }
@@ -505,114 +501,45 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
           }}
           ListEmptyComponent={
             showBotStrip && preferences.botsInThreads !== false && bots.length ? undefined : (
-              <View style={{ padding: 24, alignItems: 'center', gap: 12 }}>
-                <Icon
-                  name={waitingForThreads ? 'tasks' : 'search'}
-                  size={28}
-                  color={colors.muted}
-                />
-                <Text style={styles.title}>
-                  {waitingForThreads ? uiText('Loading threads…') : uiText('No matching items')}
-                </Text>
-                <Text style={styles.muted}>
-                  {waitingForThreads
+              <EmptyState
+                icon={waitingForThreads ? 'tasks' : 'search'}
+                title={waitingForThreads ? uiText('Loading threads…') : uiText('No matching items')}
+                description={
+                  waitingForThreads
                     ? uiText('Connecting to your computers.')
-                    : uiText('Try another title, project or computer.')}
-                </Text>
-                {!waitingForThreads && (
-                  <Action
-                    secondary
-                    label={uiText('Clear filters')}
-                    onPress={() => setView({ search: '', kind: 'all', computer: 'all' })}
-                  />
-                )}
-              </View>
+                    : uiText('Try another title, project or computer.')
+                }
+                action={
+                  !waitingForThreads && (
+                    <Action
+                      secondary
+                      label={uiText('Clear filters')}
+                      onPress={() => setView({ search: '', kind: 'all', computer: 'all' })}
+                    />
+                  )
+                }
+              />
             )
           }
           renderItem={({ item: row, index }) =>
             row.kind === 'section' ? (
-              <View style={{ marginTop: index > 0 ? 10 : 2 }}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={uiText('{value0}, {value1} items', {
-                    value0: row.title,
-                    value1: row.count,
-                  })}
-                  accessibilityState={{
-                    expanded: !!query || !preferences.collapsedThreadSections.includes(row.id),
-                  }}
-                  hitSlop={{ top: 6, bottom: 6 }}
-                  onPress={() =>
-                    setMobileThreadSectionCollapsed(
-                      row.id,
-                      !preferences.collapsedThreadSections.includes(row.id),
-                    )
-                  }
-                  style={({ pressed }) => ({
-                    minHeight: 32,
-                    flexDirection: 'row',
-                    gap: 6,
-                    alignItems: 'center',
-                    paddingVertical: 5,
-                    paddingHorizontal: 8,
-                    borderRadius: 6,
-                    opacity: pressed ? 0.65 : 1,
-                  })}
-                >
-                  <Icon
-                    name={preferences.collapsedThreadSections.includes(row.id) ? 'next' : 'down'}
-                    size={11}
-                    color={colors.muted}
-                  />
-                  {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(row.id) && (
-                    <View
-                      style={{
-                        width: 5,
-                        height: 5,
-                        borderRadius: 2.5,
-                        backgroundColor:
-                          row.id === 'needs-input' || row.id === 'waiting'
-                            ? colors.warning
-                            : row.id === 'working'
-                              ? colors.accent
-                              : row.id === 'settled'
-                                ? colors.success
-                                : colors.muted,
-                      }}
-                    />
-                  )}
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.muted,
-                      {
-                        flexShrink: 1,
-                        fontWeight: '500',
-                        fontSize: 11.5,
-                        lineHeight: 15,
-                        letterSpacing: 0.5,
-                        textTransform: 'uppercase',
-                      },
-                    ]}
-                  >
-                    {row.title}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.muted,
-                      {
-                        fontSize: 11.5,
-                        lineHeight: 15,
-                        fontWeight: '500',
-                        opacity: highContrast ? 1 : 0.72,
-                        fontVariant: ['tabular-nums'],
-                      },
-                    ]}
-                  >
-                    {row.count}
-                  </Text>
-                </Pressable>
-              </View>
+              <ListSectionHeader
+                section={row.id}
+                title={row.title}
+                count={row.count}
+                expanded={!!query || !preferences.collapsedThreadSections.includes(row.id)}
+                accessibilityLabel={uiText('{value0}, {value1} items', {
+                  value0: row.title,
+                  value1: row.count,
+                })}
+                spaced={index > 0}
+                onPress={() =>
+                  setMobileThreadSectionCollapsed(
+                    row.id,
+                    !preferences.collapsedThreadSections.includes(row.id),
+                  )
+                }
+              />
             ) : row.kind === 'pages' ? (
               <View
                 style={{

@@ -33,6 +33,7 @@ import { SearchField } from '../ui/controls/field'
 import { EmptyState } from '../ui/content/empty-state'
 import { Choice } from '../ui/controls/choice'
 import { Action } from '../ui/controls/action'
+import { Chip, chipRow } from '../ui/controls/chip'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { useTheme } from '../ui/theme'
 
@@ -223,51 +224,28 @@ export default function ArtifactsScreen() {
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={{ gap: 8 }}
+                  style={[chipRow, { flexGrow: 0 }]}
+                  contentContainerStyle={{ gap: 6 }}
                 >
                   {(sources.some((entry) => entry.mdxSupported) ||
                   entries.some(({ artifact }) => artifact.format === 'mdx')
                     ? (['all', 'markdown', 'mdx', 'html', 'svg', 'code'] as const)
                     : (['all', 'markdown', 'html', 'svg', 'code'] as const)
                   ).map((value) => (
-                    <Pressable
+                    <Chip
                       key={value}
-                      accessibilityRole="button"
+                      label={value === 'all' ? uiText('All') : artifactFormatLabels[value]}
                       accessibilityLabel={
                         value === 'all' ? uiText('All formats') : artifactFormatLabels[value]
                       }
-                      accessibilityState={{ selected: value === format }}
+                      selected={value === format}
+                      count={
+                        matching.filter(
+                          ({ artifact }) => value === 'all' || artifact.format === value,
+                        ).length
+                      }
                       onPress={() => setFormat(value)}
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 6,
-                        minHeight: 38,
-                        paddingHorizontal: 12,
-                        borderRadius: 999,
-                        backgroundColor: value === format ? colors.selection : colors.surface,
-                        borderWidth: value === format ? (highContrast ? 1 : 0.5) : 0.5,
-                        borderColor: value === format ? colors.accent : colors.border,
-                        opacity: pressed ? 0.7 : 1,
-                      })}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          fontWeight: value === format ? '600' : '400',
-                          color: value === format ? colors.text : colors.muted,
-                        }}
-                      >
-                        {value === 'all' ? uiText('All') : artifactFormatLabels[value]}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: colors.muted }}>
-                        {
-                          matching.filter(
-                            ({ artifact }) => value === 'all' || artifact.format === value,
-                          ).length
-                        }
-                      </Text>
-                    </Pressable>
+                    />
                   ))}
                 </ScrollView>
                 <View

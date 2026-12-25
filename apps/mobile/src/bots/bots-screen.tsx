@@ -10,7 +10,11 @@ import { useMoreActions } from '../shell/more-actions'
 import { taskListProjection } from '../tasks/list/task-list-projection'
 import { TaskListRow } from '../tasks/list/task-list-row'
 import { ScreenHeader } from '../ui/layout/screen-header'
+import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
+import { contentColumn } from '../ui/layout/content-column'
+import { Action } from '../ui/controls/action'
 import { SearchField } from '../ui/controls/field'
+import { EmptyState } from '../ui/content/empty-state'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 import { CreateBot } from './bot-create'
@@ -55,6 +59,8 @@ export default function BotsScreen() {
         ?.snapshot?.workspace.tasks.find((task) => task.id === settings.taskId)
     : undefined
   const supported = overviews.some((owner) => owner.snapshot?.botsSupported)
+  const canCreate = overviews.some((owner) => owner.connected && owner.snapshot?.botsSupported)
+  const chrome = useChromeInsets()
   return (
     <View style={styles.screen}>
       <ScreenHeader
@@ -69,7 +75,7 @@ export default function BotsScreen() {
           {
             label: uiText('New Bot'),
             icon: 'add',
-            disabled: !overviews.some((owner) => owner.connected && owner.snapshot?.botsSupported),
+            disabled: !canCreate,
             onPress: () => setCreating(true),
           },
           ...more,
@@ -79,12 +85,18 @@ export default function BotsScreen() {
         contentInsetAdjustmentBehavior="automatic"
         data={rows}
         keyExtractor={(item) => item.row.key}
-        contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16, gap: 8 }}
+        contentContainerStyle={{
+          ...contentColumn.collection,
+          paddingHorizontal: 16,
+          paddingBottom: 16,
+          gap: 8,
+          ...visibleFill(chrome),
+        }}
         keyboardShouldPersistTaps="handled"
         ListHeaderComponent={
           <View style={{ gap: 8, paddingBottom: 8 }}>
             <SearchField label={uiText('Search Bots')} value={query} onChangeText={setQuery} />
-            {!supported && (
+            {!supported && !!rows.length && (
               <Text style={styles.muted}>
                 <InterfaceText>
                   {
@@ -103,13 +115,31 @@ export default function BotsScreen() {
         refreshing={busy}
         onRefresh={() => act(() => refreshAll())}
         ListEmptyComponent={
-          <Text style={styles.muted}>
-            {query
-              ? uiText('No matching Bots.')
-              : uiText(
-                  'No Bots yet. Create an assistant with a lasting role and responsibilities.',
-                )}
-          </Text>
+          query.trim() ? (
+            <EmptyState
+              icon="search"
+              title={uiText('No matching Bots.')}
+              description={uiText('Try a different search.')}
+              action={
+                <Action secondary label={uiText('Clear search')} onPress={() => setQuery('')} />
+              }
+            />
+          ) : (
+            <EmptyState
+              icon="agents"
+              title={uiText('No Bots yet')}
+              description={
+                supported
+                  ? uiText('Create an assistant with a lasting role and responsibilities.')
+                  : uiText(
+                      'Connect a computer with a runtime that supports Bots. Update older runtimes to create lasting assistants.',
+                    )
+              }
+              action={
+                canCreate && <Action label={uiText('New Bot')} onPress={() => setCreating(true)} />
+              }
+            />
+          )
         }
         renderItem={({ item }) => (
           <TaskListRow

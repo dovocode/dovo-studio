@@ -28,6 +28,9 @@ const mocks = {
   '../ui/controls/icon': `export const Icon=()=>null;`,
   '../ui/theme': `export const useTheme=()=>({styles:{muted:{color:'#a1a1aa'},error:{color:'#f66'}},colors:{text:'#fafafa',muted:'#a1a1aa',border:'#333',selection:'#303036',accent:'#8bd5ff'}});`,
 }
+mocks['./icon'] = mocks['../ui/controls/icon']
+mocks['../content/text'] = mocks['../ui/content/text']
+mocks['../theme'] = mocks['../ui/theme']
 const built = await build({
   alias: {
     react: dirname(webRequire.resolve('react/package.json')),

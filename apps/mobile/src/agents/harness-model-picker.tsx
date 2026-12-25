@@ -28,6 +28,7 @@ import { Text } from '../ui/content/text'
 import { SearchField } from '../ui/controls/field'
 import { Choice as ChoiceControl } from '../ui/controls/choice'
 import { Action } from '../ui/controls/action'
+import { Chip, chipRow } from '../ui/controls/chip'
 import { Icon } from '../ui/controls/icon'
 import { Switch } from '../ui/controls/switch'
 import { HarnessIcon } from './harness-icon'
@@ -185,53 +186,23 @@ function ComputerModelPicker({
           showsHorizontalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           accessibilityLabel={uiText('Harnesses')}
-          contentContainerStyle={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            paddingVertical: 2,
-          }}
+          style={[chipRow, { flexGrow: 0 }]}
+          contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
         >
-          {providers.map((choice) => {
-            const active = filter === choice.id
-            return (
-              <Pressable
-                key={choice.id}
-                accessibilityRole="button"
-                accessibilityLabel={choice.name}
-                accessibilityState={{ selected: active, disabled }}
-                disabled={disabled}
-                onPress={() => {
-                  setFilter(active ? 'all' : choice.id)
-                  setQuery('')
-                  setCustom(false)
-                }}
-                style={{
-                  minHeight: 36,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 6,
-                  paddingHorizontal: 11,
-                  borderRadius: 999,
-                  borderWidth: 1,
-                  borderColor: active ? colors.accent : colors.border,
-                  backgroundColor: active ? colors.selection : colors.surface,
-                }}
-              >
-                <HarnessIcon provider={choice.iconProvider ?? choice.provider} size={15} />
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    fontSize: 13,
-                    fontWeight: active ? '600' : '500',
-                    color: active ? colors.accent : colors.text,
-                  }}
-                >
-                  {choice.name}
-                </Text>
-              </Pressable>
-            )
-          })}
+          {providers.map((choice) => (
+            <Chip
+              key={choice.id}
+              label={choice.name}
+              selected={filter === choice.id}
+              disabled={disabled}
+              leading={<HarnessIcon provider={choice.iconProvider ?? choice.provider} size={15} />}
+              onPress={() => {
+                setFilter(filter === choice.id ? 'all' : choice.id)
+                setQuery('')
+                setCustom(false)
+              }}
+            />
+          ))}
         </ScrollView>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
@@ -279,6 +250,7 @@ function ComputerModelPicker({
             horizontal
             showsHorizontalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            style={[chipRow, { flexGrow: 0 }]}
             contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
           >
             {[
@@ -287,47 +259,18 @@ function ComputerModelPicker({
               ...(agent.reasoning && !efforts.some((effort) => effort.id === agent.reasoning)
                 ? [{ id: agent.reasoning, name: agent.reasoning }]
                 : []),
-            ].map((effort) => {
-              const active = (agent.reasoning ?? '') === effort.id
-              return (
-                <Pressable
-                  key={effort.id || '__default__'}
-                  accessibilityRole="button"
-                  accessibilityLabel={effort.name}
-                  accessibilityState={{ selected: active, disabled }}
-                  disabled={disabled}
-                  onPress={() =>
-                    choose(selection, changeModelSettings(agent, { reasoning: effort.id }, catalog))
-                  }
-                  style={{
-                    minHeight: 32,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    paddingHorizontal: 10,
-                    borderRadius: 999,
-                    borderWidth: 1,
-                    borderColor: active ? colors.accent : colors.border,
-                    backgroundColor: active ? colors.selection : colors.surface,
-                    opacity: disabled ? 0.45 : 1,
-                  }}
-                >
-                  {effort.id === 'ultra' && (
-                    <Icon name="ultra" size={12} color={active ? colors.accent : colors.muted} />
-                  )}
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      fontSize: 12,
-                      fontWeight: active ? '600' : '500',
-                      color: active ? colors.accent : colors.text,
-                    }}
-                  >
-                    {effort.name}
-                  </Text>
-                </Pressable>
-              )
-            })}
+            ].map((effort) => (
+              <Chip
+                key={effort.id || '__default__'}
+                label={effort.name}
+                selected={(agent.reasoning ?? '') === effort.id}
+                disabled={disabled}
+                icon={effort.id === 'ultra' ? 'ultra' : undefined}
+                onPress={() =>
+                  choose(selection, changeModelSettings(agent, { reasoning: effort.id }, catalog))
+                }
+              />
+            ))}
           </ScrollView>
         )}
       </View>

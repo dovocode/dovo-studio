@@ -1,3 +1,4 @@
+import { designTokens } from '@dovo/design'
 import { addRecentSearch, prepareRuntimeTask } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { randomUUID } from 'expo-crypto'
@@ -17,6 +18,7 @@ import {
 import { saveRuntimeDraft } from '../tasks/draft/use-draft'
 import { Text } from '../ui/content/text'
 import { SearchField } from '../ui/controls/field'
+import { Chip, chipRow } from '../ui/controls/chip'
 import { Icon, type IconName } from '../ui/controls/icon'
 import { Sheet, type SheetHandle } from '../ui/layout/sheet'
 import { useTheme } from '../ui/theme'
@@ -586,7 +588,7 @@ function QuickOpenContent({
               <ScrollView
                 horizontal
                 showsHorizontalScrollIndicator={false}
-                style={{ flexGrow: 0 }}
+                style={[chipRow, { flexGrow: 0 }]}
                 contentContainerStyle={{ gap: 6, alignItems: 'center' }}
               >
                 <View
@@ -613,35 +615,13 @@ function QuickOpenContent({
                   </Text>
                 </View>
                 {statusChips.length > 1 &&
-                  statusChips.map((chip) => {
-                    const active = statusFilter === chip.key
-                    return (
-                      <Pressable
-                        key={chip.key}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: active }}
-                        onPress={() =>
-                          setStatusFilter((current) =>
-                            current === chip.key && chip.key !== 'all' ? 'all' : chip.key,
-                          )
-                        }
-                        style={({ pressed }) => ({
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          gap: 5,
-                          minHeight: 32,
-                          paddingHorizontal: 10,
-                          borderRadius: 999,
-                          borderWidth: 1,
-                          borderColor: active ? colors.accent : colors.border,
-                          backgroundColor: active
-                            ? colors.selection
-                            : pressed
-                              ? colors.selection
-                              : colors.surface,
-                        })}
-                      >
-                        {chip.tone && (
+                  statusChips.map((chip) => (
+                    <Chip
+                      key={chip.key}
+                      label={chip.count !== undefined ? `${chip.label} ${chip.count}` : chip.label}
+                      selected={statusFilter === chip.key}
+                      leading={
+                        chip.tone && (
                           <View
                             style={{
                               width: 7,
@@ -650,19 +630,15 @@ function QuickOpenContent({
                               backgroundColor: statusToneColor(chip.tone),
                             }}
                           />
-                        )}
-                        <Text
-                          style={{
-                            fontSize: 12.5,
-                            fontWeight: active ? '600' : '500',
-                            color: active ? colors.text : colors.muted,
-                          }}
-                        >
-                          {chip.count !== undefined ? `${chip.label} ${chip.count}` : chip.label}
-                        </Text>
-                      </Pressable>
-                    )
-                  })}
+                        )
+                      }
+                      onPress={() =>
+                        setStatusFilter((current) =>
+                          current === chip.key && chip.key !== 'all' ? 'all' : chip.key,
+                        )
+                      }
+                    />
+                  ))}
               </ScrollView>
             )}
 
@@ -679,7 +655,12 @@ function QuickOpenContent({
                   <Pressable
                     accessibilityRole="button"
                     onPress={() => updateMobilePreferences({ recentThreadSearches: [] })}
-                    style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 6 }}
+                    style={({ pressed }) => ({
+                      minHeight: designTokens.touchTarget,
+                      justifyContent: 'center',
+                      paddingHorizontal: 6,
+                      opacity: pressed ? 0.65 : 1,
+                    })}
                   >
                     <Text style={[styles.muted, { color: colors.accent }]}>{uiText('Clear')}</Text>
                   </Pressable>
@@ -687,25 +668,11 @@ function QuickOpenContent({
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
+                  style={[chipRow, { flexGrow: 0 }]}
                   contentContainerStyle={{ gap: 6 }}
                 >
                   {recentThreadSearches.map((recent) => (
-                    <Pressable
-                      key={recent}
-                      accessibilityRole="button"
-                      onPress={() => setQuery(recent)}
-                      style={({ pressed }) => ({
-                        minHeight: 34,
-                        paddingHorizontal: 12,
-                        justifyContent: 'center',
-                        borderRadius: 999,
-                        backgroundColor: pressed ? colors.selection : colors.surface,
-                      })}
-                    >
-                      <Text numberOfLines={1} style={[styles.muted, { color: colors.text }]}>
-                        {recent}
-                      </Text>
-                    </Pressable>
+                    <Chip key={recent} label={recent} onPress={() => setQuery(recent)} />
                   ))}
                 </ScrollView>
               </View>

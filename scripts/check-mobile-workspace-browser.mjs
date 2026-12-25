@@ -69,7 +69,7 @@ export const Linking={openURL:async()=>{}};`,
   {
     path: '../../ui/theme',
     importer: mobile + 'tasks/creation/',
-    contents: 'export const useTheme=()=>({colors:{}});',
+    contents: 'export const useTheme=()=>({colors:{},styles:{}});',
   },
   {
     path: '../ui/layout/surface',
@@ -150,7 +150,6 @@ for (const [path, contents] of [
   ['../shell/more-actions', 'export const useMoreActions=()=>[];'],
   ['./standalone-row', 'export const StandaloneRow=({item})=><p>{item.title}</p>;'],
   ['./resource-actions', 'export const ResourceActions=()=>null;'],
-  ['../ui/controls/icon', 'export const Icon=()=>null;'],
   ['../ui/controls/field', 'export const SearchField=()=>null;'],
   ['../tasks/list/task-list-row', 'export const TaskListRow=()=>null;'],
 ])
@@ -168,6 +167,15 @@ for (const [path, contents] of [
   ['../ui/controls/field', 'export const Field=()=>null;'],
 ])
   stubs.push({ path, importer: terminal, contents })
+stubs.push({
+  ...stubs.find((stub) => stub.path === '../ui/content/empty-state'),
+  importer: workspace,
+})
+for (const path of ['../../ui/theme', '../../ui/content/text', '../../ui/controls/icon'])
+  stubs.push({
+    ...stubs.find((stub) => stub.path === path),
+    importer: mobile + 'tasks/list/list-section',
+  })
 for (const path of [
   '../ui/theme',
   '../ui/content/text',

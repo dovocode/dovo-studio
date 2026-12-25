@@ -50,6 +50,7 @@ import { usePulls } from '../scm/pulls/list/use-pulls'
 import { Choice } from '../ui/controls/choice'
 import { SearchField } from '../ui/controls/field'
 import { Action } from '../ui/controls/action'
+import { Chip, chipRow } from '../ui/controls/chip'
 import { useTheme } from '../ui/theme'
 import { formatShortDate } from '../ui/content/format-date'
 import { Icon } from '../ui/controls/icon'
@@ -372,193 +373,71 @@ export default function PullsScreen() {
                 styles.row,
                 {
                   flexWrap: 'wrap',
-                  gap: 4,
+                  columnGap: 6,
+                  rowGap: 0,
                 },
               ]}
             >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
+              <Chip
+                label={
                   repositoryId
                     ? (sources.find((source) => source.key === repositoryId)?.repository.name ??
                       uiText('Selected repository'))
                     : uiText('All repositories')
                 }
-                accessibilityState={{ selected: !!repositoryId }}
+                icon="projects"
+                trailingIcon="down"
+                selected={!!repositoryId}
                 onPress={() => setFilters(true)}
-                style={({ pressed }) => ({
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                  minHeight: 30,
-                  maxWidth: '100%',
-                  paddingHorizontal: 8,
-                  paddingVertical: 4,
-                  borderRadius: 8,
-                  backgroundColor: repositoryId
-                    ? colors.selection
-                    : pressed
-                      ? colors.elevated
-                      : 'transparent',
-                  opacity: pressed ? 0.72 : 1,
-                })}
-              >
-                <Icon
-                  name="projects"
-                  size={13}
-                  color={repositoryId ? colors.accent : colors.muted}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    flexShrink: 1,
-                    fontSize: 12.5,
-                    fontWeight: '500',
-                    color: repositoryId ? colors.accent : colors.muted,
-                  }}
-                >
-                  {repositoryId
-                    ? (sources.find((source) => source.key === repositoryId)?.repository.name ??
-                      uiText('Selected repository'))
-                    : uiText('All repositories')}
-                </Text>
-                <Icon name="down" size={11} color={repositoryId ? colors.accent : colors.muted} />
-              </Pressable>
+              />
               {(attentionCount > 0 || attention) && state === 'open' && (
-                <Pressable
-                  accessibilityRole="button"
+                <Chip
+                  label={uiText('{value0} need{value1} attention', {
+                    value0: attentionCount,
+                    value1: attentionCount === 1 ? 's' : '',
+                  })}
                   accessibilityLabel={
                     attention ? uiText('Show all PRs') : uiText('Show PRs needing attention')
                   }
-                  accessibilityState={{
-                    selected: attention,
-                  }}
+                  leading={
+                    <View
+                      style={{
+                        width: 5,
+                        height: 5,
+                        borderRadius: 2.5,
+                        backgroundColor: colors.accent,
+                      }}
+                    />
+                  }
+                  tone="accent"
+                  trailingIcon={attention ? 'check' : undefined}
+                  selected={attention}
                   onPress={() => {
                     setMarked([])
                     setAttention(!attention)
                   }}
-                  style={({ pressed }) => ({
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                    flexShrink: 1,
-                    maxWidth: '100%',
-                    minHeight: 30,
-                    paddingHorizontal: 8,
-                    paddingVertical: 4,
-                    borderRadius: 8,
-                    backgroundColor: attention
-                      ? colors.selection
-                      : pressed
-                        ? colors.elevated
-                        : 'transparent',
-                    opacity: pressed ? 0.72 : 1,
-                  })}
-                >
-                  <View
-                    style={{
-                      width: 5,
-                      height: 5,
-                      borderRadius: 2.5,
-                      backgroundColor: colors.accent,
-                      flexShrink: 0,
-                    }}
-                  />
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      flexShrink: 1,
-                      fontSize: 12.5,
-                      fontWeight: '600',
-                      color: colors.accent,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    <InterfaceText
-                      values={{ value0: attentionCount, value1: attentionCount === 1 ? 's' : '' }}
-                    >
-                      {'{value0} need{value1} attention'}
-                    </InterfaceText>
-                  </Text>
-                  {attention && <Icon name="check" size={12} color={colors.accent} />}
-                </Pressable>
+                />
               )}
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={uiText(savedViewsOpen ? 'Hide saved views' : 'Saved views')}
-                accessibilityState={{ expanded: savedViewsOpen, selected: savedViewsOpen }}
+              <Chip
+                label={uiText(savedViewsOpen ? 'Hide saved views' : 'Saved views')}
+                icon="star"
+                expanded={savedViewsOpen}
+                selected={savedViewsOpen}
                 onPress={() => setSavedViewsOpen(!savedViewsOpen)}
-                style={({ pressed }) => ({
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 4,
-                  minHeight: 30,
-                  maxWidth: '100%',
-                  paddingHorizontal: 8,
-                  paddingVertical: 4,
-                  borderRadius: 8,
-                  backgroundColor: savedViewsOpen
-                    ? colors.selection
-                    : pressed
-                      ? colors.elevated
-                      : 'transparent',
-                  opacity: pressed ? 0.72 : 1,
-                })}
-              >
-                <Icon name="star" size={12} color={savedViewsOpen ? colors.accent : colors.muted} />
-                <Text
-                  numberOfLines={1}
-                  style={{
-                    flexShrink: 1,
-                    fontSize: 12.5,
-                    fontWeight: '500',
-                    color: savedViewsOpen ? colors.accent : colors.muted,
-                  }}
-                >
-                  {uiText(savedViewsOpen ? 'Hide saved views' : 'Saved views')}
-                </Text>
-              </Pressable>
+              />
               {!!failedPages.length && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={uiText('Sources · {value0} pending', {
-                    value0: failedPages.length,
-                  })}
-                  accessibilityState={{ expanded: sourceStatus, selected: sourceStatus }}
+                <Chip
+                  label={uiText('Sources · {value0} pending', { value0: failedPages.length })}
+                  icon="error"
+                  tone="warning"
+                  expanded={sourceStatus}
+                  selected={sourceStatus}
                   onPress={() => setSourceStatus(!sourceStatus)}
-                  style={({ pressed }) => ({
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                    minHeight: 32,
-                    maxWidth: '100%',
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
-                    borderRadius: 999,
-                    backgroundColor: sourceStatus ? colors.selection : colors.surface,
-                    borderWidth: hairline,
-                    borderColor: sourceStatus ? colors.warning : colors.border,
-                    opacity: pressed ? 0.65 : 1,
-                  })}
-                >
-                  <Icon name="error" size={12} color={colors.warning} />
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      flexShrink: 1,
-                      fontSize: 12.5,
-                      fontWeight: '600',
-                      color: colors.warning,
-                      fontVariant: ['tabular-nums'],
-                    }}
-                  >
-                    {uiText('Sources · {value0} pending', { value0: failedPages.length })}
-                  </Text>
-                </Pressable>
+                />
               )}
             </View>
             {filtersActive && (
-              <View style={[styles.row, { justifyContent: 'space-between', gap: 8 }]}>
+              <View style={[styles.row, chipRow, { justifyContent: 'space-between', gap: 8 }]}>
                 <Text style={[styles.muted, { flex: 1, minWidth: 0, fontSize: 12 }]}>
                   {[
                     draft === 'draft' ? 'Drafts' : draft === 'ready' ? 'Ready for review' : '',
@@ -568,29 +447,7 @@ export default function PullsScreen() {
                     .join(' · ') || uiText('Filtered results')}
                 </Text>
                 {pulls.length > 0 && (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={uiText('Clear filters')}
-                    onPress={clearFilters}
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 4,
-                      minHeight: 28,
-                      paddingHorizontal: 9,
-                      paddingVertical: 4,
-                      borderRadius: 999,
-                      backgroundColor: colors.surface,
-                      borderWidth: hairline,
-                      borderColor: colors.border,
-                      opacity: pressed ? 0.65 : 1,
-                    })}
-                  >
-                    <Icon name="close" size={11} color={colors.muted} />
-                    <Text style={{ fontSize: 12, fontWeight: '500', color: colors.text }}>
-                      {uiText('Clear filters')}
-                    </Text>
-                  </Pressable>
+                  <Chip label={uiText('Clear filters')} icon="close" onPress={clearFilters} />
                 )}
               </View>
             )}
@@ -962,68 +819,27 @@ export default function PullsScreen() {
                     flexDirection: 'row',
                     flexWrap: 'wrap',
                     alignItems: 'center',
-                    gap: 8,
+                    columnGap: 8,
                     paddingHorizontal: 2,
-                    paddingBottom: 8,
+                    marginTop: chipRow.marginVertical,
+                    paddingBottom: 2,
                   }}
                 >
                   {failedChecks && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={uiText('View failed checks')}
+                    <Chip
+                      label={uiText('View failed checks')}
+                      icon="error"
+                      tone="danger"
                       onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'checks')}
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 5,
-                        minHeight: 32,
-                        maxWidth: '100%',
-                        paddingHorizontal: 11,
-                        paddingVertical: 5,
-                        borderRadius: 999,
-                        backgroundColor: colors.background,
-                        borderWidth: hairline,
-                        borderColor: colors.error,
-                        opacity: pressed ? 0.65 : 1,
-                      })}
-                    >
-                      <Icon name="error" size={13} color={colors.error} />
-                      <Text
-                        numberOfLines={1}
-                        style={{ fontSize: 12.5, fontWeight: '600', color: colors.error }}
-                      >
-                        {uiText('View failed checks')}
-                      </Text>
-                    </Pressable>
+                    />
                   )}
                   {reviewRequested && (
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={uiText('Review changes')}
+                    <Chip
+                      label={uiText('Review changes')}
+                      icon="changes"
+                      tone="accent"
                       onPress={() => openPull(p.runtimeId, p.repositoryId, p.number, 'changes')}
-                      style={({ pressed }) => ({
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 5,
-                        minHeight: 32,
-                        maxWidth: '100%',
-                        paddingHorizontal: 11,
-                        paddingVertical: 5,
-                        borderRadius: 999,
-                        backgroundColor: colors.selection,
-                        borderWidth: hairline,
-                        borderColor: colors.border,
-                        opacity: pressed ? 0.65 : 1,
-                      })}
-                    >
-                      <Icon name="changes" size={13} color={colors.accent} />
-                      <Text
-                        numberOfLines={1}
-                        style={{ fontSize: 12.5, fontWeight: '600', color: colors.accent }}
-                      >
-                        {uiText('Review changes')}
-                      </Text>
-                    </Pressable>
+                    />
                   )}
                 </View>
               )}

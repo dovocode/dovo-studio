@@ -204,6 +204,8 @@ export const Linking={openURL:async url=>window.openedArtifactLinks.push(url)};e
 mocks['../../shell/navigation'] = mocks['../shell/navigation']
 mocks['../controls/choice'] = mocks['../ui/controls/choice']
 mocks['../controls/field'] = mocks['../ui/controls/field']
+mocks['./icon'] = mocks['../ui/controls/icon']
+mocks['../content/text'] = mocks['../ui/content/text']
 const interfaces = await Promise.all(
   ['desktop', 'mobile', 'library', 'mobile-library'].map(async (platform) => {
     const contents =

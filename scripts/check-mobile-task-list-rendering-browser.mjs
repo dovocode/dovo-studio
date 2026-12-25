@@ -1118,6 +1118,7 @@ try {
     }),
   )
   await page.getByTestId('Task parent').getByLabel('Needs input', { exact: true }).waitFor()
+  await page.getByTestId('Needs input marker').waitFor({ state: 'attached' })
   assert.equal(await subthreadCount.innerText(), '5')
   assert.equal(await page.getByText('Remote child', { exact: true }).count(), 0)
   await page.evaluate(() => {
@@ -1911,6 +1912,7 @@ try {
       .getByTestId('Workspace thread Renamed overview')
       .getByLabel('Needs input', { exact: true })
       .waitFor()
+    await page.getByTestId('Needs input marker').waitFor({ state: 'attached' })
     console.log(
       'Mobile Unified overview: 100 unchanged rows, 30 hidden streaming updates, zero row renders; one rename renders one row and keeps navigation current.',
     )

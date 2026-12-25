@@ -33,6 +33,11 @@ try {
             '../ui/theme',
             './harness-icon',
           ].map((path) => ({ path, importer: mobile + 'agents/', contents: native })),
+          ...['./icon', '../content/text', '../theme'].map((path) => ({
+            path,
+            importer: mobile + 'ui/controls/chip',
+            contents: native,
+          })),
           {
             path: '../runtime/connection/provider',
             importer: mobile + 'agents/',

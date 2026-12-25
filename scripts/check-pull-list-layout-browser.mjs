@@ -60,6 +60,8 @@ async function bundle(isMobile) {
           [
             '../theme',
             './text',
+            './icon',
+            '../content/text',
             '../controls/icon',
             '../ui/content/text',
             '../ui/theme',

@@ -7,6 +7,7 @@ import { appVersion, appBuild, appChannel } from '../runtime/preferences/app-bui
 import { router } from 'expo-router'
 import { Alert, Pressable, ScrollView, View } from 'react-native'
 import { Icon } from '../ui/controls/icon'
+import { Chip, chipRow } from '../ui/controls/chip'
 import { useApplicationState } from '../runtime/state/application-state'
 import { SettingsGroup, SettingsRow } from './settings-group'
 import { SettingsSearchField as SearchField } from './settings-controls'
@@ -518,41 +519,21 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
               horizontal
               showsHorizontalScrollIndicator={false}
               accessibilityRole="tablist"
+              style={[chipRow, { flexGrow: 0 }]}
               contentContainerStyle={{ gap: 6 }}
             >
               {[
                 { id: 'all', title: uiText('All') },
                 ...groups.map((group) => ({ id: group.path, title: group.title })),
-              ].map((chip) => {
-                const selected = sectionFilter === chip.id
-                return (
-                  <Pressable
-                    key={chip.id}
-                    accessibilityRole="tab"
-                    accessibilityLabel={chip.title}
-                    accessibilityState={{ selected }}
-                    onPress={() => setSectionFilter(chip.id)}
-                    style={{
-                      paddingHorizontal: 12,
-                      paddingVertical: 6,
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderColor: selected ? colors.accent : colors.border,
-                      backgroundColor: selected ? colors.selection : colors.surface,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: selected ? '600' : '500',
-                        color: selected ? colors.text : colors.muted,
-                      }}
-                    >
-                      {chip.title}
-                    </Text>
-                  </Pressable>
-                )
-              })}
+              ].map((chip) => (
+                <Chip
+                  key={chip.id}
+                  role="tab"
+                  label={chip.title}
+                  selected={sectionFilter === chip.id}
+                  onPress={() => setSectionFilter(chip.id)}
+                />
+              ))}
             </ScrollView>
           </View>
         )}

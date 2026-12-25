@@ -76,6 +76,7 @@ import { sameRuntimeFields, useRuntimeSelector, type Runtime } from '../runtime/
 import { FleetOverview } from '../runtime/connection/fleet-overview'
 import { ProjectThreadFilter } from '../tasks/list/project-thread-filter'
 import { TaskListRow, type TaskListRowActions } from '../tasks/list/task-list-row'
+import { ListSectionHeader, NeedsInputMarker } from '../tasks/list/list-section'
 import {
   taskListProjection,
   mobileThreadTree,
@@ -118,7 +119,7 @@ const sameHiddenTasksScreenRuntime = (a: TasksScreenSlice, b: TasksScreenSlice) 
 export default function TasksScreen({ archived = false }: { archived?: boolean }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles, highContrast } = useTheme()
+  const { colors, styles } = useTheme()
   const panes = useTaskPanes()
   const { width } = useWindowDimensions()
 
@@ -642,98 +643,31 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           : item.entry.key,
     [grouping],
   )
-  const sectionDotColor = (key: string) =>
-    key === 'needs-input' || key === 'waiting'
-      ? colors.warning
-      : key === 'working'
-        ? colors.accent
-        : key === 'settled'
-          ? colors.success
-          : colors.muted
   const renderSectionHeader = (
     item: Extract<TaskListItem, { kind: 'group' }>,
     showDivider = false,
   ) => {
-    const dotColor = sectionDotColor(item.key)
+    const key = sectionKey(item.key)
     return (
-      <View style={{ marginTop: showDivider ? 10 : 2 }}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={uiText('{value0}, {value1} tasks', {
-            value0: item.name,
-            value1: item.count,
-          })}
-          accessibilityState={{
-            expanded: !collapsed.has(sectionKey(item.key)),
-          }}
-          hitSlop={{ top: 6, bottom: 6 }}
-          onPress={() => {
-            const key = sectionKey(item.key)
-            const closing = !collapsed.has(key)
-            setMobileThreadSectionCollapsed(key, closing)
-            if (closing && key === 'settled') {
-              setShowAllSettled(false)
-              setSettledLimit(settledSummaryPageSize)
-            }
-          }}
-          style={({ pressed }) => ({
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 6,
-            minHeight: 32,
-            paddingVertical: 5,
-            paddingHorizontal: 8,
-            borderRadius: 6,
-            opacity: pressed ? 0.65 : 1,
-          })}
-        >
-          <Icon
-            name={collapsed.has(sectionKey(item.key)) ? 'next' : 'down'}
-            size={11}
-            color={colors.muted}
-          />
-          {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(item.key) && (
-            <View
-              style={{
-                width: 5,
-                height: 5,
-                borderRadius: 2.5,
-                backgroundColor: dotColor,
-              }}
-            />
-          )}
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.muted,
-              {
-                flexShrink: 1,
-                fontSize: 11.5,
-                lineHeight: 15,
-                fontWeight: '500',
-                letterSpacing: 0.5,
-                textTransform: 'uppercase',
-              },
-            ]}
-          >
-            {item.name}
-          </Text>
-          <Text
-            style={[
-              styles.muted,
-              {
-                fontSize: 11.5,
-                lineHeight: 15,
-                fontWeight: '500',
-                opacity: highContrast ? 1 : 0.72,
-                fontVariant: ['tabular-nums'],
-              },
-            ]}
-          >
-            {item.count}
-          </Text>
-        </Pressable>
-      </View>
+      <ListSectionHeader
+        section={item.key}
+        title={item.name}
+        count={item.count}
+        expanded={!collapsed.has(key)}
+        accessibilityLabel={uiText('{value0}, {value1} tasks', {
+          value0: item.name,
+          value1: item.count,
+        })}
+        spaced={showDivider}
+        onPress={() => {
+          const closing = !collapsed.has(key)
+          setMobileThreadSectionCollapsed(key, closing)
+          if (closing && key === 'settled') {
+            setShowAllSettled(false)
+            setSettledLimit(settledSummaryPageSize)
+          }
+        }}
+      />
     )
   }
   const bulk = async (
@@ -1294,18 +1228,12 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                       : 'middle'
               return (
                 <View
-                  style={[
+                  style={
                     !archived &&
-                      (index === 0 || expandedItems[index - 1]?.kind === 'group') && {
-                        paddingTop: 2,
-                      },
-                    !archived &&
-                      item.section === 'needs-input' && {
-                        paddingLeft: 4,
-                        borderLeftWidth: 2,
-                        borderLeftColor: colors.warning,
-                      },
-                  ]}
+                    (index === 0 || expandedItems[index - 1]?.kind === 'group') && {
+                      paddingTop: 2,
+                    }
+                  }
                 >
                   <TaskListRow
                     density={preferences.threadDensity ?? 'compact'}
@@ -1334,6 +1262,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                       panes.selected.taskId === item.entry.task.id
                     }
                   />
+                  {!archived && item.section === 'needs-input' && <NeedsInputMarker />}
                 </View>
               )
             })()

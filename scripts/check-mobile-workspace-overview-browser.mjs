@@ -160,6 +160,15 @@ for (const path of [
   '../ui/theme',
 ])
   stubs.push({ path, importer: workspace, contents: controls })
+for (const [importer, paths] of [
+  [
+    'tasks/list/list-section',
+    ['../../ui/theme', '../../ui/content/text', '../../ui/controls/icon'],
+  ],
+  ['ui/content/empty-state', ['../theme', './text', '../controls/icon']],
+])
+  for (const path of paths)
+    stubs.push({ path, importer: root + 'apps/mobile/src/' + importer, contents: controls })
 
 const built = await bundleBrowser(
   {

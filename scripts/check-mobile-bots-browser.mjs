@@ -884,7 +884,7 @@ try {
   }
 
   const { page, errors } = await open()
-  await page.getByRole('button', { name: 'New Bot', exact: true }).click()
+  await page.getByRole('banner').getByRole('button', { name: 'New Bot', exact: true }).click()
   const runsOn = page.getByTestId('Runs on')
   // The picker stays visible with one ready computer, and the active computer is the default.
   assert.match(
@@ -996,7 +996,7 @@ try {
   // Closing keeps the frozen request in memory.
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.locator('[data-modal]').waitFor({ state: 'detached' })
-  await page.getByRole('button', { name: 'New Bot', exact: true }).click()
+  await page.getByRole('banner').getByRole('button', { name: 'New Bot', exact: true }).click()
   assert.deepEqual(await fields(page), text)
   assert.match(await runsOn.getAttribute('aria-label'), /^Runs on Travel laptop/)
 
@@ -1092,7 +1092,7 @@ try {
     first.input.createTask.id,
     'laptop',
   ])
-  await page.getByRole('button', { name: 'New Bot', exact: true }).click()
+  await page.getByRole('banner').getByRole('button', { name: 'New Bot', exact: true }).click()
   assert.deepEqual(await fields(page), ['', '', ''], 'A created Bot clears its draft')
 
   // A late reply to an old request cannot close or redirect a newer draft.
@@ -1110,12 +1110,15 @@ try {
   assert.notEqual(held.input.createTask.id, first.input.createTask.id)
   // Leaving the screen unmounts the in-flight sheet; the frozen request stays in memory.
   await page.evaluate(() => window.showScreen(false))
-  await page.getByRole('button', { name: 'New Bot', exact: true }).waitFor({ state: 'detached' })
+  await page
+    .getByRole('banner')
+    .getByRole('button', { name: 'New Bot', exact: true })
+    .waitFor({ state: 'detached' })
   await page.evaluate(() => {
     window.setHost('studio', (entry) => ({ ...entry, connected: false }))
     window.showScreen(true)
   })
-  await page.getByRole('button', { name: 'New Bot', exact: true }).click()
+  await page.getByRole('banner').getByRole('button', { name: 'New Bot', exact: true }).click()
   assert.deepEqual(await fields(page), ['Research Bot', 'Research lead', ''])
   await page.getByRole('button', { name: 'Discard earlier request', exact: true }).click()
   await page.getByRole('button', { name: 'Discard and allow a new request', exact: true }).click()
@@ -1148,7 +1151,7 @@ try {
   // A selected computer that stops being ready shows why. Nothing switches or sends silently.
   const sent = all.length
   await page.evaluate(() => window.setHost('studio', (entry) => ({ ...entry, connected: true })))
-  await page.getByRole('button', { name: 'New Bot', exact: true }).click()
+  await page.getByRole('banner').getByRole('button', { name: 'New Bot', exact: true }).click()
   await page.getByLabel('Bot name', { exact: true }).fill('Waiting Bot')
   await page.getByLabel('Role', { exact: true }).fill('Assistant')
   await runsOn.click()
@@ -1230,7 +1233,10 @@ try {
     const view = await open()
     const scoped = view.page.getByTestId('Runs on')
     const navigated = () => view.page.evaluate(() => (window.navigations ?? []).length)
-    await view.page.getByRole('button', { name: 'New Bot', exact: true }).click()
+    await view.page
+      .getByRole('banner')
+      .getByRole('button', { name: 'New Bot', exact: true })
+      .click()
     assert.match(await scoped.getAttribute('aria-label'), /^Runs on Mac Studio, Online/)
     await view.page.evaluate(() =>
       window.setHost('studio', (entry) => ({ ...entry, connected: false })),
@@ -1290,7 +1296,10 @@ try {
     assert.equal(kept.token, held.token)
 
     // The same holds when the computer is removed before the reply.
-    await view.page.getByRole('button', { name: 'New Bot', exact: true }).click()
+    await view.page
+      .getByRole('banner')
+      .getByRole('button', { name: 'New Bot', exact: true })
+      .click()
     await view.page.getByLabel('Bot name', { exact: true }).fill('Removed Bot')
     await view.page.getByLabel('Role', { exact: true }).fill('Assistant')
     await view.page.evaluate(() => (window.callMode = 'hold'))
@@ -1326,7 +1335,10 @@ try {
   // stays frozen, and the next retry replays the same request ID on the same pairing.
   {
     const view = await open()
-    await view.page.getByRole('button', { name: 'New Bot', exact: true }).click()
+    await view.page
+      .getByRole('banner')
+      .getByRole('button', { name: 'New Bot', exact: true })
+      .click()
     await view.page.getByLabel('Bot name', { exact: true }).fill('Closed Bot')
     await view.page.getByLabel('Role', { exact: true }).fill('Assistant')
     await view.page.evaluate(() => (window.callMode = 'hold'))
@@ -1340,7 +1352,10 @@ try {
       window.callMode = 'ok'
       window.showScreen(true)
     })
-    await view.page.getByRole('button', { name: 'New Bot', exact: true }).click()
+    await view.page
+      .getByRole('banner')
+      .getByRole('button', { name: 'New Bot', exact: true })
+      .click()
     assert.deepEqual(await fields(view.page), ['Closed Bot', 'Assistant', ''])
     await view.page
       .getByText('Retry sends the original request to Mac Studio. This prevents a duplicate Bot.', {
@@ -1359,7 +1374,10 @@ try {
   // An old reply on the same computer and pairing cannot close or route a newer request.
   {
     const view = await open()
-    await view.page.getByRole('button', { name: 'New Bot', exact: true }).click()
+    await view.page
+      .getByRole('banner')
+      .getByRole('button', { name: 'New Bot', exact: true })
+      .click()
     await view.page.getByLabel('Bot name', { exact: true }).fill('Old Bot')
     await view.page.getByLabel('Role', { exact: true }).fill('Assistant')
     await view.page.evaluate(() => (window.callMode = 'hold'))
@@ -1371,7 +1389,10 @@ try {
       window.setHost('studio', (entry) => ({ ...entry, connected: false }))
       window.showScreen(true)
     })
-    await view.page.getByRole('button', { name: 'New Bot', exact: true }).click()
+    await view.page
+      .getByRole('banner')
+      .getByRole('button', { name: 'New Bot', exact: true })
+      .click()
     await view.page.getByRole('button', { name: 'Discard earlier request', exact: true }).click()
     await view.page
       .getByRole('button', { name: 'Discard and allow a new request', exact: true })
@@ -1413,7 +1434,10 @@ try {
     ['light', 2, '/tmp/dovo-bot-create-mobile-large-text.png'],
   ]) {
     const view = await open({ mode, fontScale })
-    await view.page.getByRole('button', { name: 'New Bot', exact: true }).click()
+    await view.page
+      .getByRole('banner')
+      .getByRole('button', { name: 'New Bot', exact: true })
+      .click()
     await view.page.getByLabel('Bot name', { exact: true }).fill('Release assistant')
     await view.page.getByLabel('Role', { exact: true }).fill('Keep releases ready to ship')
     await view.page.getByTestId('Runs on').click()
