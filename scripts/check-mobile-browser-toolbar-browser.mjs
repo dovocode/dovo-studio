@@ -6,6 +6,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const mobile = root + 'apps/mobile'
 const require = createRequire(new URL('../apps/design-system/package.json', import.meta.url))
 const stubs = [
+  { path: 'expo', contents: 'export const requireOptionalNativeModule=()=>null;' },
   {
     path: '../../runtime/state/application-state',
     importer: mobile,

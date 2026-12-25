@@ -47,6 +47,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
     define: { 'process.env.NODE_ENV': '"production"' },
   },
   [
+    { path: 'expo', contents: 'export const requireOptionalNativeModule=()=>null;' },
     { path: 'react-native', contents: native },
     { path: './icon-button', importer: mobile + 'ui/controls/', contents: controls },
     { path: './icon', importer: mobile + 'ui/controls/', contents: controls },

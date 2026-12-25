@@ -1,6 +1,11 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText, useInterfaceLanguage } from '@dovo/studio-core/interface-language'
-import { mobileSettingsPathsInGroup, settingsGroups, type SettingsGroupId } from '@dovo/protocol'
+import {
+  mobileSettingsPath,
+  mobileSettingsPathsInGroup,
+  settingsGroups,
+  type SettingsGroupId,
+} from '@dovo/protocol'
 import type { IconName } from '../ui/controls/icon'
 import { mobileSettingsFields } from './settings-search-data'
 import { SettingsScrollView } from './settings-search'
@@ -31,14 +36,18 @@ const categorySlugs: Readonly<Record<SettingsGroupId, string>> = {
   support: 'support-settings',
 }
 const computersPath = `/settings/${categorySlugs.computers}`
-/** Links saved before the groups changed. Archived threads, the old History page, is in Threads. */
+/** Links saved before the groups changed. */
 const categoryAliases: Readonly<Record<string, string>> = {
   'new-task-defaults': categorySlugs.tasks,
   'running-task-settings': categorySlugs.tasks,
   'task-settings': categorySlugs.tasks,
-  'history-settings': categorySlugs.tasks,
   'help-settings': categorySlugs.support,
 }
+/** The old History group now spans two groups, so its links keep both pages together. */
+const historyPath = '/settings/history-settings'
+const historyPages = ['history.activity', 'history.archived'].flatMap(
+  (semanticId) => mobileSettingsPath(semanticId) ?? [],
+)
 const inheritedPages = new Set([
   '/settings/task-defaults',
   '/settings/task-lifecycle',
@@ -345,6 +354,8 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
       keywords: 'restore history deleted archive',
     },
   ] as const
+  const pagesAt = (paths: readonly string[]) =>
+    paths.flatMap((path) => pages.filter((page) => page.path === path))
   const groups = settingsGroups.map(({ id, title }) => ({
     title: uiText(title),
     path: `/settings/${categorySlugs[id]}`,
@@ -352,10 +363,14 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
       id === 'computers' && !profileCount
         ? uiText('Pair a computer to configure agents and project defaults.')
         : undefined,
-    items: mobileSettingsPathsInGroup(id).flatMap((path) =>
-      pages.filter((page) => page.path === path),
-    ),
+    items: pagesAt(mobileSettingsPathsInGroup(id)),
   }))
+  const historyCategory = {
+    title: uiText('History'),
+    path: historyPath,
+    footer: undefined,
+    items: pagesAt(historyPages),
+  }
   // Pairing unlocks the other pages, so it leads until a computer is connected.
   const orderedGroups = profileCount
     ? groups
@@ -364,7 +379,9 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         ...groups.filter((group) => group.path !== computersPath),
       ]
   const resolvedSlug = categorySlug ? (categoryAliases[categorySlug] ?? categorySlug) : undefined
-  const category = groups.find((group) => group.path === `/settings/${resolvedSlug}`)
+  const category = [...groups, historyCategory].find(
+    (group) => group.path === `/settings/${resolvedSlug}`,
+  )
   const deferredQuery = useDeferredValue(query)
   const needle = deferredQuery.trim().toLocaleLowerCase(locale)
   const matches = (

@@ -44,7 +44,7 @@ export type HeaderAction = {
 export function HeaderBackButton({ label, onPress }: { label?: string; onPress: () => void }) {
   const uiText = useInterfaceText()
   return (
-    <BarSurface>
+    <BarSurface interactive>
       <IconButton label={label ?? uiText('Back')} icon="back" onPress={onPress} />
     </BarSurface>
   )
@@ -95,7 +95,7 @@ export function ScreenHeader({
   const chrome = useChromeInsets()
   const inline = useContext(InlineScreenHeaderContext)
   const [menu, setMenu] = useApplicationState(false)
-  const glass = useLiquidGlassBar()
+  const glass = useLiquidGlassBar() && !inSheet
   const native = Platform.OS === 'ios' && !inSheet && !inline
   const directActions =
     (buttons?.filter((button) => !button.overflow).length ?? 0) + Number(!!actions)
@@ -105,7 +105,7 @@ export function ScreenHeader({
     : undefined
   const titlePadding = glass ? 14 : 0
   const heading = titleMenu ? (
-    <BarSurface style={{ width: titleWidth }}>
+    <BarSurface interactive={!titleMenuDisabled} style={{ width: titleWidth }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={uiText('Thread actions')}
@@ -328,7 +328,7 @@ export function ScreenHeader({
       {(!!actions || !!buttons?.length) && (
         <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 0, gap: 2 }}>
           {!!buttons?.length && (
-            <BarSurface style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+            <BarSurface interactive style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
               {buttons
                 .filter((button) => !button.overflow)
                 .map((button) => (

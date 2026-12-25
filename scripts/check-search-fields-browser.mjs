@@ -42,7 +42,7 @@ const mobileBundle = await bundleBrowser(
       resolveDir: root + 'apps/mobile',
       loader: 'tsx',
       contents: `import {createRoot} from 'react-dom/client';import {useState} from 'react';import {SearchField} from '${mobile}ui/controls/field';import {EmptyState} from '${mobile}ui/content/empty-state';import {IconButton} from '${mobile}ui/controls/icon-button';import {Action} from '${mobile}ui/controls/action';
-function App(){const [value,setValue]=useState('a search'),[selected,setSelected]=useState(false);return <main style={{display:'flex',flexDirection:'column',gap:16,padding:16}}><SearchField label="Find threads" value={value} onChangeText={setValue}/><SearchField label="Read only" value="Read only"/><SearchField label="Disabled" value="Disabled" editable={false} onChangeText={()=>{}}/><IconButton label="Toggle view" icon="filters" selected={selected} onPress={()=>setSelected(v=>!v)}/><EmptyState icon="tasks" title="No matching threads" description="Try another search or clear your filters." action={<Action label="Clear filters" onPress={()=>setValue('')}/>}/></main>}createRoot(document.getElementById('app')).render(<App/>);`,
+function App(){const [value,setValue]=useState('a search'),[selected,setSelected]=useState(false);return <main style={{display:'flex',flexDirection:'column',gap:16,padding:16}}><SearchField label="Find threads" value={value} onChangeText={setValue}/><SearchField label="Read only" value="Read only"/><SearchField label="Filtered" value={value} onChangeText={setValue} trailingAction={{label:'Filter threads',icon:'filters',onPress:()=>{}}}/><SearchField label="Disabled" value="Disabled" editable={false} onChangeText={()=>{}}/><IconButton label="Toggle view" icon="filters" selected={selected} onPress={()=>setSelected(v=>!v)}/><EmptyState icon="tasks" title="No matching threads" description="Try another search or clear your filters." action={<Action label="Clear filters" onPress={()=>setValue('')}/>}/></main>}createRoot(document.getElementById('app')).render(<App/>);`,
     },
     bundle: true,
     write: false,
@@ -54,6 +54,7 @@ function App(){const [value,setValue]=useState('a search'),[selected,setSelected
     },
   },
   [
+    { path: 'expo', contents: 'export const requireOptionalNativeModule=()=>null;' },
     { path: 'react-native', contents: native },
     ...['../theme', './text', '../content/text', './icon', '../controls/icon'].map((path) => ({
       path,
@@ -132,6 +133,15 @@ try {
             paddingRight: css.paddingRight,
           }
         })
+      if (nativeUI) {
+        const bounds = (name) => page.getByRole('button', { name, exact: true }).boundingBox()
+        const clearFiltered = await bounds('Clear filtered')
+        const filter = await bounds('Filter threads')
+        for (const target of [clearFiltered, filter])
+          assert.ok(target.width >= 44 && target.height >= 44, JSON.stringify(target))
+        assert.ok(clearFiltered.x + clearFiltered.width <= filter.x, 'Touch targets do not overlap')
+        assert.ok(filter.x + filter.width <= width - 16, 'The trailing action is not clipped')
+      }
       const populated = await searchGeometry()
       await input.fill('Different search')
       await clear.click()
@@ -170,7 +180,7 @@ try {
       )
       assert.equal(
         await page.getByRole('button', { name: /^Clear/ }).count(),
-        2,
+        nativeUI ? 3 : 2,
         'Read only and disabled fields have no clear action',
       )
       const toggle = page.getByRole('button', { name: 'Toggle view', exact: true })

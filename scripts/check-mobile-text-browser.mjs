@@ -39,6 +39,7 @@ function App(){const [dark,setDark]=useState(true);window.setDark=setDark;const 
     define: { 'process.env.NODE_ENV': '"production"', __DEV__: 'false' },
   },
   [
+    { path: 'expo', contents: 'export const requireOptionalNativeModule=()=>null;' },
     {
       path: '../../runtime/preferences/app-preferences',
       importer: mobile + '/src/ui/content/',

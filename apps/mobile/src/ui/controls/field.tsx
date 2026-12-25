@@ -91,13 +91,12 @@ export function SearchField({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={uiText('Clear {value0}', { value0: label.toLowerCase() })}
-              hitSlop={{ top: 4, bottom: 4, left: 4, right: 2 }}
               onPress={() => {
                 onChangeText?.('')
                 input.current?.focus()
               }}
               style={({ pressed }) => ({
-                width: 34,
+                width: designTokens.touchTarget,
                 minHeight: designTokens.touchTarget,
                 alignItems: 'center',
                 justifyContent: 'center',

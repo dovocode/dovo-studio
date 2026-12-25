@@ -546,7 +546,7 @@ export function SettingsNav({
                             aria-current={active ? 'page' : undefined}
                             aria-label={uiText(view.title)}
                             onClick={() => select(view.id)}
-                            className="flex min-h-8 min-w-0 flex-1 scroll-my-6 items-center gap-2 rounded-xl py-1 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            className="flex min-h-8 min-w-0 flex-1 scroll-my-6 items-center gap-2 rounded-xl py-1 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                           >
                             <Icon
                               size={16}

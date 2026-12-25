@@ -1414,7 +1414,9 @@ try {
       const region = document.querySelector('[aria-label="Settings navigation"]')
       const selected = region?.querySelector('[aria-current="page"]')
       if (!region || !selected) return false
-      return selected.getBoundingClientRect().bottom <= region.getBoundingClientRect().bottom
+      const visible = region.getBoundingClientRect()
+      const row = selected.getBoundingClientRect()
+      return row.top >= visible.top && row.bottom <= visible.bottom
     })
     assert.ok(
       (await navigation.getByRole('button', { name: title, exact: true }).boundingBox()).height <=

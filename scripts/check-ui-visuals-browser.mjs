@@ -55,6 +55,7 @@ function App(){const action=useAction();const[renderedTheme,setRenderedTheme]=us
     define: { 'process.env.NODE_ENV': '"production"' },
   },
   [
+    { path: 'expo', contents: 'export const requireOptionalNativeModule=()=>null;' },
     { path: 'react-native', contents: native },
     { path: 'expo-router', contents: 'export const Stack={};' },
     {

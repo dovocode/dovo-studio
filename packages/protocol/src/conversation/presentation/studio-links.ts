@@ -61,7 +61,7 @@ export function parseStudioLink(value: string): StudioLink | undefined {
       if (!page || (field && (field.length > 200 || /[\p{C}]/u.test(field)))) return
       return {
         kind: 'settings',
-        viewId: page[0] === 'speech' ? 'conversation-settings' : page[0],
+        viewId: page[0] === 'speech' ? 'speech-settings' : page[0],
         mobilePath: page[1],
         label: page[2],
         ...(field ? { field } : {}),

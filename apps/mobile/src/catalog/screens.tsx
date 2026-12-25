@@ -72,6 +72,7 @@ export const mobileCatalogScreens = {
   computers: DevicesScreen,
   settings: SettingsScreen,
   'app-preferences': () => <SettingsScreen categorySlug="app-preferences" />,
+  'conversation-settings': () => <SettingsScreen categorySlug="conversation-settings" />,
   'thread-settings': () => <SettingsScreen categorySlug="thread-settings" />,
   'new-task-defaults': () => <SettingsScreen categorySlug="new-task-defaults" />,
   'running-task-settings': () => <SettingsScreen categorySlug="running-task-settings" />,

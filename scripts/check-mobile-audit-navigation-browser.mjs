@@ -50,6 +50,7 @@ window.renderReview=()=>flushSync(()=>root.render(<Review/>));
     nodePaths: [mobile + 'node_modules', root + 'node_modules'],
   },
   [
+    { path: 'expo', contents: 'export const requireOptionalNativeModule=()=>null;' },
     { path: 'react-native', contents: native },
     {
       path: 'expo-router',

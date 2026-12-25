@@ -661,7 +661,7 @@ try {
       ['Computers', 'computer-settings'],
       ['Updates & diagnostics', 'support-settings'],
       ['Updates & diagnostics', 'help-settings'],
-      ['Threads', 'history-settings'],
+      ['History', 'history-settings'],
     ]
     for (const name of [
       'General',
@@ -677,6 +677,24 @@ try {
       await page.evaluate((route) => window.navigate('/settings/' + route), route)
       await page.getByRole('heading', { name, exact: true }).waitFor()
       await page.getByRole('button', { name: 'Back', exact: true }).click()
+    }
+    assert.equal(
+      await page.getByRole('tab', { name: 'History', exact: true }).count(),
+      0,
+      'The old History group stays out of the index',
+    )
+    for (const [name, route] of [
+      ['Activity & message history', '/settings/activity-retention'],
+      ['Archived threads', '/settings/archived'],
+    ]) {
+      await page.evaluate(() => window.navigate('/settings/history-settings'))
+      await page.getByRole('heading', { name: 'History', exact: true }).waitFor()
+      assert.equal(await page.getByRole('button', { name: 'Thread defaults' }).count(), 0)
+      await search.fill(name)
+      await row(name).click()
+      assert.equal(await page.evaluate(() => window.routeHistory.at(-1)), route)
+      await page.evaluate(() => window.navigate('/settings'))
+      await page.getByRole('heading', { name: 'Settings', exact: true }).waitFor()
     }
     await search.fill('Time format')
     await row('Time format').click()

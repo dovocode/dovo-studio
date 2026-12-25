@@ -11,7 +11,7 @@ import { resolveMarkdownLink } from './markdown-links.js'
 it('opens known settings and scoped studio destinations without mutation parameters', () => {
   expect(parseStudioLink('dovo://settings/speech?field=Voice%20pause')).toMatchObject({
     kind: 'settings',
-    viewId: 'conversation-settings',
+    viewId: 'speech-settings',
     mobilePath: '/settings/speech',
     field: 'Voice pause',
   })

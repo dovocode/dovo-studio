@@ -58,6 +58,7 @@ export const request=async(path,input)=>{
 export const workspace={connected:true,activeRuntimeId:'host',request};export const runtime={connected:true,profile:{id:'host'},read:request,call:(path,...args)=>{if(path.endsWith('/read')||path.endsWith('/organize'))throw new Error('Review reads must not refresh workspace snapshots or persist offline caches');return request(path,...args)}};
 `
 const mocks = {
+  expo: 'export const requireOptionalNativeModule=()=>null;',
   '@dovo/studio-core': `import {workspace} from 'test-store';export {providers} from '${root}/packages/studio-core/src/providers.ts';export const useWorkspace=()=>({...workspace,workspace:{agents:[]},snapshot:{}});export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
   '@dovo/studio-core/state': "export {useState as useApplicationState} from 'react';",
   '../../agents/model-settings': `export const ModelSettings=({agent,onChange,disabled})=><input aria-label="Mobile organizer model" disabled={disabled} value={agent.model} onChange={e=>onChange({...agent,model:e.target.value})}/>;`,

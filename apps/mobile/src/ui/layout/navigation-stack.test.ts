@@ -3,10 +3,12 @@ import { beforeEach, expect, it, vi } from 'vite-plus/test'
 const device = vi.hoisted(() => ({
   OS: 'ios',
   Version: '26.1',
+  lowPower: false,
   theme: { mode: 'dark', highContrast: false, reduceTransparency: false },
 }))
 vi.mock('react-native', () => ({ Platform: device }))
 vi.mock('expo-router', () => ({ Stack: () => null }))
+vi.mock('../../runtime/state/power', () => ({ useLowPowerMode: () => device.lowPower }))
 vi.mock('../theme', () => ({
   useTheme: () => ({ ...device.theme, colors: { background: '#101014', text: '#fff' } }),
 }))
@@ -27,6 +29,7 @@ const solid = {
 beforeEach(() => {
   device.OS = 'ios'
   device.Version = '26.1'
+  device.lowPower = false
   device.theme = { mode: 'dark', highContrast: false, reduceTransparency: false }
 })
 
@@ -59,6 +62,11 @@ it.each(['highContrast', 'reduceTransparency'] as const)(
   },
 )
 
+it('keeps a solid header in Low Power Mode', async () => {
+  device.lowPower = true
+  expect(await headerOptions()).toEqual(solid)
+})
+
 it('keeps a solid header on Android', async () => {
   device.OS = 'android'
   expect(await headerOptions()).toEqual(solid)
@@ -69,6 +77,7 @@ it.each([
   ['iOS 18, where the bar is already a material', { Version: '18.5' }, false],
   ['high contrast', { theme: { ...device.theme, highContrast: true } }, false],
   ['Reduce Transparency', { theme: { ...device.theme, reduceTransparency: true } }, false],
+  ['Low Power Mode', { lowPower: true }, false],
   ['Android', { OS: 'android' }, false],
 ])('decides whether bar controls bring their own glass: %s', async (_, change, glass) => {
   Object.assign(device, change)

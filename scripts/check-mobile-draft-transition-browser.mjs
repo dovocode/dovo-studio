@@ -8,6 +8,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 // Exercise the real route, startup controller, creation runtime and TaskDetail. Native
 // controls/conversation content are boundaries; their mount counts expose page replacement.
 const mocks = {
+  expo: 'export const requireOptionalNativeModule=()=>null;',
   // Bot controls have their own real-component suite. Keep their native archive sheet
   // outside this route/composer continuity fixture.
   '../../bots/bot-work-summary': 'export const BotWorkSummary=()=>null;',
