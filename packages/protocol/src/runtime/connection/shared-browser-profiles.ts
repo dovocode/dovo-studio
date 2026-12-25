@@ -52,8 +52,11 @@ function compareRevision(
   left: Pick<SharedBrowserProfileEntry, 'updatedAt' | 'changeId'>,
   right: Pick<SharedBrowserProfileEntry, 'updatedAt' | 'changeId'>,
 ) {
-  return left.updatedAt - right.updatedAt || left.changeId.localeCompare(right.changeId)
+  return left.updatedAt - right.updatedAt || left.changeId.localeCompare(right.changeId, 'en')
 }
+
+const linkDomainCount = (entry: SharedBrowserProfileEntry | undefined) =>
+  entry?.profile?.linkDomains?.length ?? 0
 
 function isBareBuiltInProfile(profile: BrowserProfile) {
   const keys = Object.keys(profile).filter((key) => Reflect.get(profile, key) !== undefined)
@@ -96,7 +99,11 @@ export function mergeSharedBrowserProfiles(
     if (raw.profile === null && raw.id === 'default') continue
     if (raw.profile && raw.profile.id !== raw.id) continue
     const current = byId.get(raw.id)
-    if (!current || compareRevision(raw, current) > 0) byId.set(raw.id, raw)
+    const order = current ? compareRevision(raw, current) : 1
+    // A merge can strip a conflicting domain without a new revision. Both computers must keep
+    // the complete copy, or each one keeps its own and they exchange profiles forever.
+    if (order > 0 || (order === 0 && linkDomainCount(raw) > linkDomainCount(current)))
+      byId.set(raw.id, raw)
   }
   const active: SharedBrowserProfileEntry[] = []
   const removed: SharedBrowserProfileEntry[] = []
@@ -117,8 +124,21 @@ export function mergeSharedBrowserProfiles(
     removed.length = MAX_REMOVED_PROFILES
   }
   const dedupedActive = stripDuplicateLinkDomains(active)
-  const entries = [...dedupedActive, ...removed].sort((a, b) => a.id.localeCompare(b.id))
+  const entries = [...dedupedActive, ...removed].sort((a, b) => a.id.localeCompare(b.id, 'en'))
   return { entries }
+}
+
+/** Profiles and removals which the other computer does not have yet. */
+export function pendingSharedBrowserProfiles(
+  local: SharedBrowserProfiles,
+  remote: SharedBrowserProfiles,
+): SharedBrowserProfiles | undefined {
+  const known = new Map(remote.entries.map((entry) => [entry.id, entry]))
+  const entries = local.entries.filter((entry) => {
+    const current = known.get(entry.id)
+    return !current || compareRevision(entry, current) > 0
+  })
+  return entries.length ? { entries } : undefined
 }
 
 /**
@@ -205,7 +225,7 @@ export function projectSharedBrowserProfiles(
       (entry): entry is SharedBrowserProfileEntry & { profile: BrowserProfile } =>
         entry.profile !== null && !isPrivateBrowserProfile(entry.id),
     )
-    .sort((a, b) => a.updatedAt - b.updatedAt || a.id.localeCompare(b.id))
+    .sort((a, b) => a.updatedAt - b.updatedAt || a.id.localeCompare(b.id, 'en'))
 
   const result: BrowserProfile[] = []
   const seen = new Set<string>()

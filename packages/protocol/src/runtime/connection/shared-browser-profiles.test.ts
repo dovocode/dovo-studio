@@ -3,6 +3,7 @@ import {
   diffBrowserProfilesToShared,
   emptySharedBrowserProfiles,
   mergeSharedBrowserProfiles,
+  pendingSharedBrowserProfiles,
   projectSharedBrowserProfiles,
   sharedBrowserProfilesIssue,
 } from './shared-browser-profiles.js'
@@ -123,5 +124,47 @@ it('captures creations/edits/deletions, projects onto another machine, and respe
   expect(staleRestartA.changed).toBe(false)
   expect(projectSharedBrowserProfiles(withWork, staleRestartA.shared)).toEqual([
     { id: 'default', name: 'Default' },
+  ])
+})
+
+it('converges when one computer stripped a link domain without a new revision', () => {
+  const work = (updatedAt: number, linkDomains?: string[]) => ({
+    id: 'work',
+    profile: { id: 'work', name: 'Work', ...(linkDomains ? { linkDomains } : {}) },
+    updatedAt,
+    changeId: `work-${updatedAt}`,
+  })
+  const home = (updatedAt: number, linkDomains?: string[]) => ({
+    id: 'home',
+    profile: { id: 'home', name: 'Home', ...(linkDomains ? { linkDomains } : {}) },
+    updatedAt,
+    changeId: `home-${updatedAt}`,
+  })
+  // B gave the domain to Home and then removed it, while A was offline with the first copy.
+  const a = { entries: [work(1, ['example.com'])] }
+  const b = mergeSharedBrowserProfiles(
+    mergeSharedBrowserProfiles(a, { entries: [home(2, ['example.com'])] }),
+    { entries: [home(3)] },
+  )
+  expect(b.entries.find(({ id }) => id === 'work')?.profile?.linkDomains).toBeUndefined()
+  const onA = mergeSharedBrowserProfiles(a, b)
+  const onB = mergeSharedBrowserProfiles(b, onA)
+  expect(onB).toEqual(onA)
+  expect(onA.entries.find(({ id }) => id === 'work')?.profile?.linkDomains).toEqual(['example.com'])
+  expect(pendingSharedBrowserProfiles(onA, onB)).toBeUndefined()
+})
+
+it('selects only profiles and removals which the other computer does not have', () => {
+  const entry = (id: string, updatedAt: number, removed = false) => ({
+    id,
+    profile: removed ? null : { id, name: id },
+    updatedAt,
+    changeId: `${id}-${updatedAt}`,
+  })
+  const local = { entries: [entry('a', 1), entry('b', 5, true), entry('c', 2), entry('d', 1)] }
+  const remote = { entries: [entry('a', 1), entry('b', 2), entry('c', 9)] }
+  expect(pendingSharedBrowserProfiles(local, remote)?.entries.map(({ id }) => id)).toEqual([
+    'b',
+    'd',
   ])
 })

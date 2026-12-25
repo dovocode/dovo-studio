@@ -24,18 +24,21 @@ import type { RuntimeProfile } from './runtime-fleet.js'
 import {
   emptySharedOrganizations,
   mergeSharedOrganizations,
+  pendingSharedOrganizations,
   sharedOrganizationsSchema,
   type SharedOrganizations,
 } from './shared-organizations.js'
 import {
   emptySharedPinnedTabs,
   mergeSharedPinnedTabs,
+  pendingSharedPinnedTabs,
   sharedPinnedTabsSchema,
   type SharedPinnedTabs,
 } from './shared-pinned-tabs.js'
 import {
   emptySharedBrowserProfiles,
   mergeSharedBrowserProfiles,
+  pendingSharedBrowserProfiles,
   sharedBrowserProfilesSchema,
   type SharedBrowserProfiles,
 } from './shared-browser-profiles.js'
@@ -285,7 +288,8 @@ export class SharedStateSynchronization {
         target,
         error: '',
         known: target.snapshot.defaults?.scopedSettings?.shared ?? [],
-        fingerprint: '',
+        // The runtime already shows these settings, so the first exchange needs no refresh.
+        fingerprint: target.snapshot.stateReplicationVersion === 1 ? remoteRevision(target) : '',
       }
       this.sessions.set(id, session)
       const valid = () =>
@@ -327,14 +331,14 @@ export class SharedStateSynchronization {
         let merged = mergeSharedOrganizations(local, remote)
         const expected = profile.connection.runtimeId ?? snapshot.runtimeId
         if (organizationExchangeKey(session.target, local) === session.organizationExchange) return
-        const send = JSON.stringify(merged) !== JSON.stringify(remote)
+        const send = pendingSharedOrganizations(merged, remote)
         if (send) {
           const result = await this.options.request(
             profile,
             '/api/state/organizations',
             {
               targetRuntimeId: expected,
-              organizations: merged,
+              organizations: send,
             },
             signal,
           )
@@ -373,14 +377,14 @@ export class SharedStateSynchronization {
         let merged = mergeSharedPinnedTabs(local, remote)
         const expected = profile.connection.runtimeId ?? snapshot.runtimeId
         if (pinnedTabsExchangeKey(session.target, local) === session.pinnedTabsExchange) return
-        const send = JSON.stringify(merged) !== JSON.stringify(remote)
+        const send = pendingSharedPinnedTabs(merged, remote)
         if (send) {
           const result = await this.options.request(
             profile,
             '/api/state/pinned-tabs',
             {
               targetRuntimeId: expected,
-              pinnedTabs: merged,
+              pinnedTabs: send,
             },
             signal,
           )
@@ -417,14 +421,14 @@ export class SharedStateSynchronization {
         const expected = profile.connection.runtimeId ?? snapshot.runtimeId
         if (browserProfilesExchangeKey(session.target, local) === session.browserProfilesExchange)
           return
-        const send = JSON.stringify(merged) !== JSON.stringify(remote)
+        const send = pendingSharedBrowserProfiles(merged, remote)
         if (send) {
           const result = await this.options.request(
             profile,
             '/api/state/browser-profiles',
             {
               targetRuntimeId: expected,
-              browserProfiles: merged,
+              browserProfiles: send,
             },
             signal,
           )
@@ -458,6 +462,7 @@ export class SharedStateSynchronization {
           state,
           peerId: target.profile.connection.runtimeId ?? target.snapshot?.runtimeId,
           intervalMs: this.options.intervalMs,
+          references: target.snapshot.stateReferencesSupported === true,
           beforeExchange: prepare,
           afterExchange: publish,
           onError: failure,

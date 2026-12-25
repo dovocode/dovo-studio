@@ -57,7 +57,7 @@ function compareRevision(
   left: Pick<SharedPinnedTabEntry, 'updatedAt' | 'changeId'>,
   right: Pick<SharedPinnedTabEntry, 'updatedAt' | 'changeId'>,
 ) {
-  return left.updatedAt - right.updatedAt || left.changeId.localeCompare(right.changeId)
+  return left.updatedAt - right.updatedAt || left.changeId.localeCompare(right.changeId, 'en')
 }
 
 export function mergeSharedPinnedTabs(
@@ -94,13 +94,26 @@ export function mergeSharedPinnedTabs(
     removed.sort((a, b) => compareRevision(b, a))
     removed.length = MAX_REMOVED_PINS
   }
-  const entries = [...active, ...removed].sort((a, b) => a.url.localeCompare(b.url))
+  const entries = [...active, ...removed].sort((a, b) => a.url.localeCompare(b.url, 'en'))
   return { entries }
+}
+
+/** Pins and removals which the other computer does not have yet. */
+export function pendingSharedPinnedTabs(
+  local: SharedPinnedTabs,
+  remote: SharedPinnedTabs,
+): SharedPinnedTabs | undefined {
+  const known = new Map(remote.entries.map((entry) => [canonicalPinnedTabKey(entry.url), entry]))
+  const entries = local.entries.filter((entry) => {
+    const current = known.get(canonicalPinnedTabKey(entry.url))
+    return !current || compareRevision(entry, current) > 0
+  })
+  return entries.length ? { entries } : undefined
 }
 
 /** Active shared pinned tabs ordered stably by when each was pinned. */
 export function activeSharedPinnedTabs(shared: SharedPinnedTabs): SharedPinnedTabEntry[] {
   return shared.entries
     .filter((entry) => entry.pinned)
-    .sort((a, b) => a.updatedAt - b.updatedAt || a.url.localeCompare(b.url))
+    .sort((a, b) => a.updatedAt - b.updatedAt || a.url.localeCompare(b.url, 'en'))
 }

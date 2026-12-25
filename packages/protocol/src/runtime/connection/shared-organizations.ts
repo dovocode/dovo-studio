@@ -36,18 +36,20 @@ export const emptySharedOrganizations = (): SharedOrganizations => ({
 })
 
 type Row = { id: string; updatedAt: number; changeId: string }
+const newerRow = (row: Row, current: Row | undefined) =>
+  !current ||
+  row.updatedAt > current.updatedAt ||
+  (row.updatedAt === current.updatedAt && row.changeId > current.changeId)
+function newerRows<T extends Row>(local: readonly T[], remote: readonly T[]) {
+  const known = new Map(remote.map((row) => [row.id, row]))
+  return local.filter((row) => newerRow(row, known.get(row.id)))
+}
 function mergeRows<T extends Row>(rows: readonly T[]) {
   const result = new Map<string, T>()
   for (const row of rows) {
-    const current = result.get(row.id)
-    if (
-      !current ||
-      row.updatedAt > current.updatedAt ||
-      (row.updatedAt === current.updatedAt && row.changeId > current.changeId)
-    )
-      result.set(row.id, row)
+    if (newerRow(row, result.get(row.id))) result.set(row.id, row)
   }
-  return [...result.values()].sort((left, right) => left.id.localeCompare(right.id))
+  return [...result.values()].sort((left, right) => left.id.localeCompare(right.id, 'en'))
 }
 
 export function mergeSharedOrganizations(left: SharedOrganizations, right: SharedOrganizations) {
@@ -56,6 +58,21 @@ export function mergeSharedOrganizations(left: SharedOrganizations, right: Share
     resources: mergeRows([...left.resources, ...right.resources]),
     projects: mergeRows([...left.projects, ...right.projects]),
   }
+}
+
+/** Rows which the other computer does not have yet. Every runtime merges a partial list. */
+export function pendingSharedOrganizations(
+  local: SharedOrganizations,
+  remote: SharedOrganizations,
+): SharedOrganizations | undefined {
+  const pending = {
+    names: newerRows(local.names, remote.names),
+    resources: newerRows(local.resources, remote.resources),
+    projects: newerRows(local.projects, remote.projects),
+  }
+  return pending.names.length || pending.resources.length || pending.projects.length
+    ? pending
+    : undefined
 }
 
 export function organizationGitIdentity(repository?: Repository) {

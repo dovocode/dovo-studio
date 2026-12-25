@@ -243,7 +243,7 @@ export function mergeSharedSettings(...sources: readonly (readonly SharedSetting
         ),
       })
     }
-  return [...values.values()].sort((a, b) => a.key.localeCompare(b.key))
+  return [...values.values()].sort((a, b) => a.key.localeCompare(b.key, 'en'))
 }
 
 /** Caller supplies only provider-confirmed aliases; arbitrary remote retargets are never aliases. */

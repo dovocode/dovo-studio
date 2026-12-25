@@ -422,6 +422,51 @@ selection changes. The desktop integration checks the shared stream through wind
 The Metro check validates the iOS transform in a Node VM. It does not run Hermes on a phone.
 Physical-phone latency and lock/unlock behavior remain unmeasured.
 
+## Bytes on the wire for live sync and settings, 2026-12-25
+
+`scripts/benchmark-wire-bytes.mjs` runs the production client against a real runtime and counts the
+TCP bytes in a proxy. The counts include HTTP headers, WebSocket framing and compression. They
+exclude TCP/IP and WebRTC headers. A peer tunnel carries the same byte stream, but this benchmark
+does not open one. The live fixture has 150 threads, one open thread with 40 messages, and 200
+streamed updates. The settings fixture has 12 presets and 60 saved edits.
+
+| Flow                                       | Before up | Before down | After up | After down |  Total |
+| ------------------------------------------ | --------: | ----------: | -------: | ---------: | -----: |
+| ios: cold connect                          |       695 |      72,857 |      711 |     13,463 | -80.7% |
+| ios: stream 200 updates                    |         0 |      81,037 |        0 |     18,023 | -77.8% |
+| ios: warm reconnect                        |       774 |         964 |      790 |        980 |  +1.8% |
+| ios: open another thread                   |       234 |       1,408 |      234 |        664 | -45.3% |
+| browser-android: cold connect              |       765 |      13,491 |      781 |     13,537 |  +0.4% |
+| browser-android: stream 200 updates        |         0 |      17,967 |        0 |     17,987 |  +0.1% |
+| browser-android: warm reconnect            |       844 |       1,033 |      860 |      1,054 |  +2.0% |
+| browser-android: open another thread       |       234 |         654 |      234 |        671 |  +1.9% |
+| settings: first pairing, 60 saved edits    |   374,844 |      13,040 |    6,510 |     12,921 | -95.0% |
+| settings: window focus or retry, no change |   374,271 |         749 |      681 |        767 | -99.6% |
+| settings: background, then foreground      |   374,271 |         749 |      681 |        767 | -99.6% |
+| settings: receive one remote edit          |   381,199 |       3,287 |    1,362 |      3,323 | -98.8% |
+| settings: app restart, no change           |   380,623 |         749 |    1,273 |      1,534 | -99.3% |
+
+Three causes explain the change:
+
+- SocketRocket, the WebSocket client in React Native on iOS, has no `permessage-deflate`. Live sync
+  therefore arrived as plain JSON on iPhone. The client now asks for deflated binary frames, and the
+  runtime uses them only when the socket itself does not compress. Browsers, Electron and Android
+  keep their text frames.
+- Each settings connection sent its journal from the start. A focused window, a foreground app and
+  each changed setting open such a connection. It now resumes from the acknowledged sequence.
+- The app sent each version which it received back to the same computer. It now sends the identity.
+
+Old clients and old runtimes keep the earlier format in both directions. Decoding costs JavaScript
+time on iOS: `node --jitless` needs about 8 ms for a 73 KB baseline and 129 ms for 1 MB. Hermes on a
+phone is unmeasured. On a fast LAN, a very large baseline can thus take longer than before.
+
+```sh
+pnpm --filter @dovo/runtime... -r build
+node scripts/benchmark-wire-bytes.mjs
+# Compare with another built checkout, or mix versions with only one of the two options.
+node scripts/benchmark-wire-bytes.mjs --runtime-root ../baseline --client-root ../baseline
+```
+
 ## Independent requests and thread Send barriers, 2026-11-11
 
 Known pure reads no longer wait for unrelated workspace writes. Reads of a changed project or thread

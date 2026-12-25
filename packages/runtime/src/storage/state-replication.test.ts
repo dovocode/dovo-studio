@@ -533,3 +533,184 @@ it('imports a long settings history in pages after restart and keeps exchanges a
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+const preset = (id: string, instructions = '') => ({
+  id,
+  name: id,
+  provider: 'codex',
+  model: 'gpt-5.5',
+  endpoint: '',
+  permission: 'workspace-write',
+  instructions,
+})
+type Fixture = Awaited<ReturnType<typeof fixture>>
+async function savePresets(f: Fixture, change: (current: object[]) => object[]) {
+  const read = await f.call('/api/agents/settings/read', { scope: 'global', includeAgents: true })
+  const { value } = await read.json()
+  const saved = await f.call('/api/agents/settings/save', {
+    scope: 'global',
+    includeAgents: true,
+    before: value,
+    after: { ...value, agents: change(value.agents ?? []) },
+  })
+  expect(saved.status).toBe(200)
+}
+const presets = (f: Fixture) =>
+  f.runtime.services.defaults
+    .get()
+    .scopedSettings?.shared.find((entry) => entry.key === 'global')
+    ?.value.agents?.map(({ id, instructions }) => `${id}:${instructions}`)
+/** The production app client, with request bytes counted before HTTP. */
+function appClient(edit: (snapshot: object) => object = (snapshot) => snapshot) {
+  let shared: SharedSettingsEntry[] = []
+  let saved: unknown
+  const errors: string[] = []
+  const bodies: string[] = []
+  const controller = new SharedStateSynchronization({
+    storage: {
+      load: () => saved,
+      save: (snapshot) => {
+        saved = structuredClone(snapshot)
+      },
+    },
+    createReplicaId: () => 'app:bridge',
+    readShared: () => shared,
+    publish: (value) => {
+      shared = value
+    },
+    error: (error) => {
+      if (error) errors.push(error)
+    },
+    intervalMs: null,
+    request: async (profile, path, input, signal) => {
+      const body = JSON.stringify(input)
+      bodies.push(body)
+      const response = await fetch(profile.connection.address + path, {
+        method: 'POST',
+        signal,
+        headers: {
+          Authorization: `Bearer ${profile.connection.token}`,
+          'Content-Type': 'application/json',
+        },
+        body,
+      })
+      if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`)
+      return response.json()
+    },
+  })
+  const connect = async (...runtimes: Fixture[]) => {
+    const targets = await Promise.all(
+      runtimes.map(async (f) => ({
+        profile: runtimeProfile({
+          address: `http://127.0.0.1:${f.runtime.port}`,
+          token: f.token,
+          runtimeId: f.runtime.services.runtimeId,
+        }),
+        snapshot: decode(snapshotSchema, edit(await (await f.call('/api/snapshot')).json())),
+        connected: true,
+      })),
+    )
+    controller.update(targets, true)
+  }
+  return { controller, connect, bodies, errors, shared: () => shared }
+}
+/** An app or runtime from before these capabilities reports none of them. */
+const withoutNewCapabilities = (snapshot: object) => ({
+  ...snapshot,
+  stateReferencesSupported: undefined,
+  sharedSettingItemsSupported: undefined,
+  syncFrameDeflateSupported: undefined,
+})
+
+it.each([
+  { app: 'current', edit: undefined },
+  { app: 'older', edit: withoutNewCapabilities },
+])(
+  'merges offline preset edits from two computers through a $app app, and settles',
+  async ({ edit }) => {
+    const a = await fixture()
+    const b = await fixture()
+    const app = appClient(edit)
+    try {
+      await savePresets(a, () => [preset('review'), preset('build')])
+      await app.connect(a, b)
+      await expect.poll(() => presets(b)).toEqual(['review:', 'build:'])
+      app.controller.update([], false)
+      // Both computers are out of reach of each other here.
+      await savePresets(a, (current) => [...current, preset('docs')])
+      await savePresets(b, () => [preset('review', 'Edited on B'), preset('build')])
+      expect(presets(a)).not.toEqual(presets(b))
+      await app.connect(a, b)
+      const merged = ['review:Edited on B', 'build:', 'docs:']
+      await expect
+        .poll(
+          () => {
+            app.controller.retry()
+            return [presets(a), presets(b), app.shared()[0]?.value.agents?.length]
+          },
+          { interval: 100, timeout: 5000 },
+        )
+        .toEqual([merged, merged, 3])
+      const revisions = [a, b].map((f) => f.runtime.services.stateReplication.status().revision)
+      app.controller.retry()
+      await expect.poll(() => app.bodies.length).toBeGreaterThan(0)
+      // A settled group creates no more merge versions.
+      expect([a, b].map((f) => f.runtime.services.stateReplication.status().revision)).toEqual(
+        revisions,
+      )
+      expect(app.errors).toEqual([])
+    } finally {
+      await app.controller.stop()
+      await Promise.all([a.close(), b.close()])
+    }
+  },
+)
+
+it('keeps settings requests inside the wire budget after the first exchange', async () => {
+  const f = await fixture()
+  const app = appClient()
+  const settle = async () => {
+    let count = -1
+    await expect
+      .poll(
+        () => {
+          const stable = app.bodies.length > 0 && app.bodies.length === count
+          count = app.bodies.length
+          return stable
+        },
+        { interval: 150, timeout: 5000 },
+      )
+      .toBe(true)
+    return app.bodies.splice(0).reduce((sum, body) => sum + Buffer.byteLength(body), 0)
+  }
+  const long = 'Review the change and explain each finding. '.repeat(20)
+  try {
+    await savePresets(f, () => Array.from({ length: 8 }, (_, i) => preset(`p${i}`, long)))
+    for (let index = 0; index < 20; index++)
+      await savePresets(f, (current) =>
+        current.map((item, position) =>
+          position === index % 8 ? preset(`p${position}`, `${long}${index}`) : item,
+        ),
+      )
+    const categoryBytes = Buffer.byteLength(
+      JSON.stringify(f.runtime.services.defaults.get().scopedSettings?.shared),
+    )
+    await app.connect(f)
+    await expect.poll(() => app.shared()[0]?.value.agents?.length).toBe(8)
+    // The app must not upload the 21 versions which it just downloaded.
+    expect(await settle()).toBeLessThan(categoryBytes)
+    app.controller.retry()
+    expect(await settle()).toBeLessThan(1024)
+    app.controller.update([], false)
+    await app.connect(f)
+    expect(await settle()).toBeLessThan(1024)
+    await savePresets(f, (current) => [...current, preset('remote')])
+    await app.connect(f)
+    await expect.poll(() => app.shared()[0]?.value.agents?.length).toBe(9)
+    expect(await settle()).toBeLessThan(2048)
+    expect(app.errors).toEqual([])
+  } finally {
+    await app.controller.stop()
+    await f.close()
+  }
+})

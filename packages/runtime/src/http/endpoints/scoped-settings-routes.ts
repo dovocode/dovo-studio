@@ -5,6 +5,7 @@ import {
   validateSharedEntry,
 } from '../../storage/shared-settings-validation.js'
 import { isDeepStrictEqual } from 'node:util'
+import { settingsChangeId } from '../../storage/shared-setting-items.js'
 import { randomUUID } from 'node:crypto'
 import { Effect, Struct } from 'effect'
 import type { IncomingMessage } from 'node:http'
@@ -440,13 +441,12 @@ export function scopedSettingsRoute(request: IncomingMessage, path: string) {
         const key = input.scope === 'global' ? 'global' : sharedProjectKey(repository)
         if (!key) throw new HttpError(400, 'The project has no shared identity')
         const updatedAt = Math.max(Date.now(), ...scoped.shared.map((entry) => entry.updatedAt + 1))
+        const previous = scoped.shared.find((entry) => entry.key === key)
         scoped.shared = mergeSharedSettings(scoped.shared, [
-          updateSharedSettingsEntry(
-            key,
-            scoped.shared.find((entry) => entry.key === key),
-            after,
-            { updatedAt, changeId: randomUUID() },
-          ),
+          updateSharedSettingsEntry(key, previous, after, {
+            updatedAt,
+            changeId: settingsChangeId(previous?.value ?? {}, after),
+          }),
         ])
         s.defaults.save({ ...current, scopedSettings: scoped }, false)
         s.store.bumpRevision()

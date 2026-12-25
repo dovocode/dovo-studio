@@ -37,6 +37,7 @@ import type { RuntimeDefaults } from './runtime-defaults.js'
 import type { RuntimePreferences } from './runtime-preferences.js'
 import type { RetrievalPeers } from '../retrieval/peers.js'
 import { validateSharedEntry } from './shared-settings-validation.js'
+import { mergedSettingItems } from './shared-setting-items.js'
 import { HttpError } from '../errors.js'
 import { replicationIdentity } from './replication-identity.js'
 import { sharedStateJournal } from './shared-state-journal.js'
@@ -79,6 +80,7 @@ export class SharedStateReplication {
   private stopPromise?: Promise<void>
   private revision = 0
   private imported = 0
+  private mergedRevision = -1
   private failure: string | null = null
 
   constructor(
@@ -125,6 +127,22 @@ export class SharedStateReplication {
       sharedSettingsVersions(this.defaults.get().scopedSettings?.shared ?? []),
     )
   }
+  /** Combine concurrent edits to different items of one category. */
+  private async mergeItems(state: DurableState<ScopedSettingsValue>) {
+    if (this.mergedRevision === state.dataRevision) return
+    for (const version of mergedSettingItems(state.versions())) {
+      try {
+        validateSharedEntry(sharedSettingsVersionEntry(version))
+      } catch (error) {
+        // Two valid edits can form an invalid category, for example with equal agent names.
+        // The newest edit stays in use, and the other one stays in the settings history.
+        if (error instanceof HttpError) continue
+        throw error
+      }
+      await state.importVersions([version])
+    }
+    this.mergedRevision = state.dataRevision
+  }
   private publish(state: DurableState<ScopedSettingsValue>) {
     const shared = sharedSettingsFromVersions(state.latest())
     this.defaults.mergeShared(shared)
@@ -145,6 +163,7 @@ export class SharedStateReplication {
   private async initialize() {
     const state = await this.ready
     await this.capture(state)
+    await this.mergeItems(state)
     this.publish(state)
     this.syncLocalBrowserProfiles()
     await this.refresh()
@@ -190,7 +209,8 @@ export class SharedStateReplication {
           state,
           peerId: peer.connection.runtimeId,
           beforeExchange: () => this.capture(state),
-          afterExchange: () => {
+          afterExchange: async () => {
+            await this.mergeItems(state)
             this.publish(state)
             session.connected = true
             session.error = null
@@ -350,6 +370,7 @@ export class SharedStateReplication {
     const state = await this.ready
     await this.capture(state)
     const response = await state.exchange(input)
+    await this.mergeItems(state)
     this.publish(state)
     return {
       ...response,
