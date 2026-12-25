@@ -1,4 +1,5 @@
 import { DeliveryReceipts } from './receipts.js'
+import { drainUpload } from './drain-upload.js'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { decode, relayMessageSchema, ValidationError, type RelayMessage } from '@dovo/protocol'
@@ -43,8 +44,7 @@ export function createRelay(options: {
       }
       if (bytes > 16_384) {
         respond(response, 413, { error: 'Notification is too large' })
-        // Discard the rest so the client can finish sending and read the response.
-        request.resume()
+        await drainUpload(request)
         return
       }
       let value: RelayMessage

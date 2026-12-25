@@ -16,15 +16,17 @@ export type DeliveryResult = { delivered: boolean; invalidToken: boolean }
 export class RelayConfigurationError extends Error {}
 /** The provider answered and refused the notification, so a retry cannot deliver it twice. */
 export class ProviderRejectionError extends Error {}
-/** FCM answers that prove refusal. A lost reply or an internal error stays ambiguous. */
-const firebaseRejections = new Set<unknown>([
-  'messaging/authentication-error',
-  'messaging/device-message-rate-exceeded',
+const appleRefusalStatuses = new Set([400, 403, 404, 405, 413, 429])
+/** Other 5xx answers do not prove that Apple dropped the notification. */
+const appleRefused = ({ status, reason }: { status: number; reason?: string }) =>
+  appleRefusalStatuses.has(status) ||
+  (status === 503 && (reason === 'ServiceUnavailable' || reason === 'Shutdown'))
+/** The Firebase SDK resends after a lost reply or a 503 and reports only the last answer. Rate limits,
+ * outages and expired credentials can follow a delivered attempt. These answers cannot, because they
+ * reject the message or its sender on every attempt. */
+const firebaseRefusals = new Set<unknown>([
   'messaging/invalid-argument',
-  'messaging/message-rate-exceeded',
   'messaging/mismatched-credential',
-  'messaging/server-unavailable',
-  'messaging/third-party-auth-error',
 ])
 export function appleNotificationPayload(value: RelayNotification) {
   const question = parseNotificationQuestion(value.data)
@@ -105,7 +107,11 @@ export function createDelivery(env = process.env) {
           result.reason === 'DeviceTokenNotForTopic'
         )
           return { delivered: false, invalidToken: true }
-        throw new ProviderRejectionError('Apple rejected the notification; check relay credentials')
+        if (appleRefused(result))
+          throw new ProviderRejectionError(
+            'Apple rejected the notification; check relay credentials',
+          )
+        throw new Error('Apple did not confirm the notification')
       }
       if (!firebase)
         throw new RelayConfigurationError('Firebase push is not configured on this relay')
@@ -119,7 +125,7 @@ export function createDelivery(env = process.env) {
           code === 'messaging/invalid-registration-token'
         )
           return { delivered: false, invalidToken: true }
-        if (firebaseRejections.has(code))
+        if (firebaseRefusals.has(code))
           throw new ProviderRejectionError('Firebase rejected the notification')
         throw new Error('Firebase delivery failed; check relay credentials and connectivity')
       }

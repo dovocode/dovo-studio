@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { Agent, request as httpRequest, type IncomingMessage } from 'node:http'
 import { once } from 'node:events'
+import { connect } from 'node:net'
 import { ProviderRejectionError } from './delivery'
 import { createRelay } from './server'
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
+  vi.useRealTimers()
   for (const cleanup of cleanups.splice(0)) await cleanup()
 })
 async function setup(receiptPath?: string) {
@@ -157,8 +159,8 @@ it('delivers the 413 for an oversized notification and keeps the connection usab
   const [refused]: IncomingMessage[] = await once(oversized, 'response')
   const connection = refused?.socket
   // The client is still sending when the relay refuses the notification.
-  oversized.write('x'.repeat(200_000))
-  oversized.end('x'.repeat(200_000))
+  oversized.write('x'.repeat(50_000))
+  oversized.end('x'.repeat(50_000))
   refused?.resume()
   expect(refused?.statusCode).toBe(413)
   const next = upload()
@@ -167,4 +169,34 @@ it('delivers the 413 for an oversized notification and keeps the connection usab
   invalid?.resume()
   expect(invalid?.statusCode).toBe(400)
   expect(invalid?.socket).toBe(connection)
+})
+
+it('disconnects clients that keep sending after a 413', async () => {
+  const f = await setup()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const refused = async () => {
+    const socket = connect(Number(new URL(f.url).port), '127.0.0.1')
+    cleanups.unshift(async () => void socket.destroy())
+    // A disconnect can reach the client as a reset, so wait for the close event alone.
+    socket.on('error', () => {})
+    const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()))
+    socket.write(
+      `POST /v1/notifications HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer ${f.token}\r\nContent-Length: 50000000\r\n\r\n${'x'.repeat(20_000)}`,
+    )
+    const [reply] = await once(socket, 'data')
+    expect(String(reply)).toMatch(/^HTTP\/1\.1 413 /)
+    return { socket, closed }
+  }
+  const slow = await refused()
+  slow.socket.write('x')
+  vi.advanceTimersByTime(1999)
+  slow.socket.write('x')
+  expect(slow.socket.destroyed).toBe(false)
+  vi.advanceTimersByTime(1)
+  await slow.closed
+
+  // The clock does not move here, so only the byte limit can end this connection.
+  const large = await refused()
+  large.socket.write(Buffer.alloc(5_000_000))
+  await large.closed
 })

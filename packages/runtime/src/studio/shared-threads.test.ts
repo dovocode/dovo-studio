@@ -375,3 +375,28 @@ it('resumes at once when a person enables updates again after an outage', async 
     await s.runtime.close()
   }
 })
+
+it('forgets the retry delay when the service permanently refuses a writer', async () => {
+  const s = await setup()
+  const threads = s.writer()
+  // A disabled writer has no public retry state, so this checks that no entry stays in memory.
+  const outages: unknown = Reflect.get(threads, 'outages')
+  try {
+    await threads.enable(s.config, 'owner')
+    await s.settled(1)
+    s.store.updateTask('task', (task) => ({ ...task, title: 'Edited' }))
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 503 }))
+    await threads.tick()
+    expect(outages).toHaveProperty('size', 1)
+    vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }))
+    await threads.tick()
+    expect(threads.status('task', s.config.id)).toEqual({
+      enabled: false,
+      error: 'Hosted sharing was paused, revoked or deleted',
+    })
+    expect(outages).toHaveProperty('size', 0)
+  } finally {
+    await threads.dispose()
+    await s.runtime.close()
+  }
+})

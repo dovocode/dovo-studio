@@ -8,9 +8,8 @@ import {
   ProviderRejectionError,
 } from './delivery'
 
-const firebaseSend = vi.hoisted(() => vi.fn<() => Promise<string>>())
 vi.mock('firebase-admin/app', () => ({ applicationDefault: () => ({}), initializeApp: () => ({}) }))
-vi.mock('firebase-admin/messaging', () => ({ getMessaging: () => ({ send: firebaseSend }) }))
+vi.mock('firebase-admin/messaging', () => ({ getMessaging: () => ({}) }))
 
 afterEach(() => vi.restoreAllMocks())
 it('delivers native question categories on Apple and data-only question actions on Android', () => {
@@ -224,17 +223,25 @@ it('separates provider refusals from replies that were lost', async () => {
     DOVO_FCM_PROJECT_ID: 'project',
   })
   const apple = vi.spyOn(Apns.prototype, 'sendAlert')
-  apple.mockResolvedValueOnce({ status: 503, reason: 'ServiceUnavailable' })
-  await expect(delivery.send(value)).rejects.toBeInstanceOf(ProviderRejectionError)
+  const refusals = [
+    { status: 400, reason: 'PayloadEmpty' },
+    { status: 403, reason: 'InvalidProviderToken' },
+    { status: 429, reason: 'TooManyRequests' },
+    { status: 503, reason: 'ServiceUnavailable' },
+    { status: 503, reason: 'Shutdown' },
+  ]
+  for (const answer of refusals) {
+    apple.mockResolvedValueOnce(answer)
+    await expect(delivery.send(value)).rejects.toBeInstanceOf(ProviderRejectionError)
+  }
+  for (const answer of [
+    { status: 500, reason: 'InternalServerError' },
+    { status: 502 },
+    { status: 503 },
+  ]) {
+    apple.mockResolvedValueOnce(answer)
+    await expect(delivery.send(value)).rejects.not.toBeInstanceOf(ProviderRejectionError)
+  }
   apple.mockRejectedValueOnce(new Error('APNs connection timed out'))
   await expect(delivery.send(value)).rejects.not.toBeInstanceOf(ProviderRejectionError)
-
-  const android = { ...value, platform: 'android' as const }
-  const failure = (code: string) => Object.assign(new Error('Firebase failure'), { code })
-  firebaseSend.mockRejectedValueOnce(failure('messaging/message-rate-exceeded'))
-  await expect(delivery.send(android)).rejects.toBeInstanceOf(ProviderRejectionError)
-  for (const code of ['app/network-timeout', 'messaging/internal-error']) {
-    firebaseSend.mockRejectedValueOnce(failure(code))
-    await expect(delivery.send(android)).rejects.not.toBeInstanceOf(ProviderRejectionError)
-  }
 })

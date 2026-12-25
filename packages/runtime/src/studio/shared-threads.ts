@@ -338,6 +338,7 @@ export class SharedThreads {
         if (!controller.signal.aborted) {
           const permanent =
             error instanceof HttpError && [400, 401, 403, 404, 413].includes(error.status)
+          if (permanent) this.outages.delete(row.id)
           this.db
             .prepare(
               'UPDATE shared_thread_writers SET config=CASE WHEN ? THEN NULL ELSE config END,error=? WHERE id=? AND config=?',

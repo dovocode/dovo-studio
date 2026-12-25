@@ -73,7 +73,10 @@ export async function handleAgentToolsMcpRequest(
   const address = `http://${host}`
   const parsedBody = await body(request, 2 * 1024 * 1024)
   const parentRunId = grant.bindingId ?? grant.runId
-  const state = sessionStates.use(`${grant.taskId}:${parentRunId}`)
+  const state = sessionStates.use(
+    `${grant.taskId}:${parentRunId}`,
+    () => new Set(services.terminals.list().map((terminal) => terminal.id)),
+  )
 
   const server = createTaskToolsMcpServer({
     taskId: grant.taskId,
