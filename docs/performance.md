@@ -426,9 +426,11 @@ Physical-phone latency and lock/unlock behavior remain unmeasured.
 
 The `threads-*` sections of `scripts/benchmark-wire-bytes.mjs` open two coding threads with 44 turns
 each: code in replies, saved checkpoints, five changed files and 220 tool calls per thread. The
-values are upload plus download, counted as in the next section. Each flow ends only when the
-decoded messages and activity equal the runtime's own data. "JSON size" turns all compression off;
-no client does that. The change compares `19e509a3f` with the new format.
+values are upload plus download, counted as in the next section. Each open, streamed turn, switch
+and reconnect ends only when the decoded messages and activity equal the runtime's own data. Cold
+open uses the desktop history request for up to 500 messages; mobile first asks for one page. "JSON
+size" turns all compression off; no client does that. The change compares `19e509a3f` with the new
+format.
 
 | Flow                                             | `22c224411` | `19e509a3f` |     Now | Change |
 | ------------------------------------------------ | ----------: | ----------: | ------: | -----: |
