@@ -2,7 +2,10 @@ import {
   peerAddress,
   registerPeerTransport,
   PEER_CONNECTION_ERROR,
+  isPeerAddress,
+  selectedRuntimeRoute,
   type PeerConfig,
+  type RuntimeConnection,
 } from '@dovo/protocol'
 
 type Tunnel = Awaited<ReturnType<typeof import('./peer-native').openPeerTunnel>>
@@ -14,6 +17,11 @@ const consumers = new Map<string, { readers: number; preconnect: boolean }>()
 const replacing = new Map<string, AbortController>()
 const retiringTimers = new Set<ReturnType<typeof setTimeout>>()
 const retiringTunnels = new Set<Tunnel>()
+/** How long an established tunnel outlives a switch to another app. */
+export const PEER_BACKGROUND_GRACE_MS = 10_000
+const RESUME_PROBE_MS = 750
+const verifying = new Map<string, Promise<void>>()
+let background: { startedAt: number; cancelDeadline: () => void } | undefined
 let active = true
 let online = true
 let internetReachable: boolean | undefined
@@ -34,6 +42,11 @@ export const subscribePeerConnections = (listener: () => void) => {
   }
 }
 export const peerConnectionReady = (address: string) => tunnels.get(address)?.alive() ?? false
+/** A computer reached over its local network needs no tunnel. */
+export const connectionReady = (connection: RuntimeConnection) =>
+  !isPeerAddress(connection.address) ||
+  selectedRuntimeRoute(connection).kind === 'local' ||
+  peerConnectionReady(connection.address)
 export const peerConnectionRoute = (address: string) => {
   const tunnel = tunnels.get(address)
   return tunnel?.alive() ? tunnel.route() : undefined
@@ -57,19 +70,20 @@ function closePeerConnection(address: string) {
   pending.delete(address)
   consumers.delete(address)
   tunnels.delete(address)
+  verifying.delete(address)
   attempt?.abort()
   replacement?.abort()
   tunnel?.close()
   publish()
 }
-export function closePeerConnections() {
+/** Stops negotiations and replacements without touching established tunnels. */
+function cancelNegotiations() {
   generation++
   const previousAttempts = [...attempts.values()]
   const previousReplacements = [...replacing.values()]
-  const previousTunnels = [...tunnels.values(), ...retiringTunnels]
+  const previousTunnels = [...retiringTunnels]
   attempts.clear()
   replacing.clear()
-  tunnels.clear()
   pending.clear()
   consumers.clear()
   for (const timer of retiringTimers) clearTimeout(timer)
@@ -78,19 +92,81 @@ export function closePeerConnections() {
   for (const attempt of previousAttempts) attempt.abort()
   for (const replacement of previousReplacements) replacement.abort()
   for (const tunnel of previousTunnels) tunnel.close()
+}
+export function closePeerConnections() {
+  const previousTunnels = [...tunnels.values()]
+  tunnels.clear()
+  verifying.clear()
+  cancelNegotiations()
+  for (const tunnel of previousTunnels) tunnel.close()
   publish()
 }
 export function setPeerConnectionsActive(value: boolean) {
+  background?.cancelDeadline()
+  background = undefined
   const changed = active !== value
   active = value
   if (!active) closePeerConnections()
   else if (changed) publish()
 }
-export function setPeerConnectionsAppState(state: string | null | undefined) {
+type Schedule = (callback: () => void, milliseconds: number) => () => void
+const scheduleTimer: Schedule = (callback, milliseconds) => {
+  const timer = setTimeout(callback, milliseconds)
+  return () => clearTimeout(timer)
+}
+export function setPeerConnectionsAppState(
+  state: string | null | undefined,
+  schedule: Schedule = scheduleTimer,
+) {
   // iOS becomes inactive for Control Center, Face ID and permission prompts.
   // Only a real background transition should invalidate the connection.
-  if (state === 'active') setPeerConnectionsActive(true)
-  else if (state === 'background') setPeerConnectionsActive(false)
+  if (state === 'background') enterBackground(schedule)
+  else if (state === 'active') enterForeground()
+}
+function enterBackground(schedule: Schedule) {
+  if (background) return
+  active = false
+  verifying.clear()
+  cancelNegotiations()
+  background = {
+    startedAt: Date.now(),
+    cancelDeadline: schedule(() => setPeerConnectionsActive(false), PEER_BACKGROUND_GRACE_MS),
+  }
+  publish()
+}
+function enterForeground() {
+  // iOS can suspend JavaScript before the deadline runs, so the clock decides as well.
+  const elapsed = background ? Date.now() - background.startedAt : 0
+  if (elapsed < 0 || elapsed > PEER_BACKGROUND_GRACE_MS) closePeerConnections()
+  else if (background) for (const [address, tunnel] of tunnels) verifyKeptTunnel(address, tunnel)
+  setPeerConnectionsActive(true)
+}
+/** The operating system can drop a socket during a short switch without reporting it. Requests
+ * wait for this check, so none of them is sent into a dead tunnel. */
+function verifyKeptTunnel(address: string, tunnel: Tunnel) {
+  const check = answersHealthCheck(tunnel).then((healthy) => {
+    if (verifying.get(address) !== check) return
+    verifying.delete(address)
+    if (healthy || tunnels.get(address) !== tunnel) return
+    closePeerConnection(address)
+    void ensure(address, { preconnect: true }).catch(() => {
+      // The next request reports why the computer cannot be reached.
+    })
+  })
+  verifying.set(address, check)
+}
+async function answersHealthCheck(tunnel: Tunnel) {
+  if (!tunnel.alive()) return false
+  const controller = new AbortController()
+  const deadline = setTimeout(() => controller.abort(), RESUME_PROBE_MS)
+  try {
+    const response = await fetch(tunnel.address + '/health', { signal: controller.signal })
+    return response.ok
+  } catch {
+    return false
+  } finally {
+    clearTimeout(deadline)
+  }
 }
 export function setPeerConnectionNetwork(state: {
   type?: string
@@ -185,6 +261,8 @@ function refreshExpiringTunnel(address: string, expiring: Tunnel) {
     })
 }
 async function ensure(address: string, options?: { preconnect?: boolean }) {
+  const verification = verifying.get(address)
+  if (verification) await verification
   if (!active) throw new Error('Open Dovo to reconnect directly to your computer.')
   if (!online)
     throw new Error('No network connection. Reconnect to Wi-Fi or cellular to reach your computer.')

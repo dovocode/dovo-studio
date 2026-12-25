@@ -1,5 +1,6 @@
 import type { RuntimeConnection } from './runtime.js'
 import { isPeerAddress } from './peer.js'
+import { canUseLocalNetwork } from './routes.js'
 /** Preserve explicit pairing and its credential; account access is a distinct fallback. */
 export function mergeAccountInternetConnection(
   previous: RuntimeConnection | undefined,
@@ -30,5 +31,8 @@ export function mergeAccountInternetConnection(
         : previous.internet
     return { ...incoming, ...(internet ? { internet } : {}) }
   }
-  return incoming
+  // Pairing the same computer again replaces the credential, not the user's network choice.
+  return previous.localNetwork && canUseLocalNetwork(incoming)
+    ? { ...incoming, localNetwork: true }
+    : incoming
 }

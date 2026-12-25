@@ -224,6 +224,7 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       path: 'expo-router',
       contents: `export const usePathname=()=>'/pull';export const router={push:href=>window.nav.push(href),canGoBack:()=>true,back:()=>window.nav.push('back'),replace:href=>window.nav.push(href)};`,
     },
+    { path: 'expo', contents: 'export const requireOptionalNativeModule=()=>null;' },
     {
       path: 'expo-crypto',
       contents: 'export const randomUUID=()=>"00000000-0000-4000-8000-000000000001";',

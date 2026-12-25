@@ -22,6 +22,7 @@ function freshRouteAddress(selection: Selection | undefined, now: number) {
 export type RuntimeRoute =
   | { kind: 'saved'; address: string }
   | { kind: 'alternate'; address: string; reason: RuntimeRouteFailover['reason'] }
+  | { kind: 'local'; address: string }
   | { kind: 'connect'; reason?: RuntimeRouteFailover['reason'] }
 let version = 0
 const listeners = new Set<() => void>()
@@ -94,6 +95,45 @@ function clearRoutes(id: string) {
   internetRoutes.delete(id + 'stream')
   if (saved?.selected || saved?.stream?.selected || changed) publishRuntimeRouteChange()
 }
+// Work that still holds a connection captured before the opt-out must stop using LAN too.
+const revokedLocalNetwork = new Set<string>()
+const localNetworkKey = (connection: RuntimeConnection) =>
+  JSON.stringify([connection.address, connection.token])
+/** Runtimes reject account credentials outside their own tunnel, so only a paired device
+ * token may use a direct route. */
+export const canUseLocalNetwork = (connection: RuntimeConnection) =>
+  isPeerAddress(connection.address) && !!connection.peer && !connection.accountSession
+const localNetworkEnabled = (connection: RuntimeConnection) =>
+  connection.localNetwork === true &&
+  canUseLocalNetwork(connection) &&
+  !revokedLocalNetwork.has(localNetworkKey(connection))
+const localNetworkAddresses = (connection: RuntimeConnection) =>
+  localNetworkEnabled(connection)
+    ? (routes.get(key(connection))?.addresses ?? connection.alternateAddresses ?? [])
+    : []
+/** A tunnel is only the fallback once this computer has a local address to try first. */
+export const prefersLocalNetwork = (connection: RuntimeConnection) =>
+  !!connection.runtimeId && localNetworkAddresses(connection).length > 0
+/** Change the opt-in and forget every learned local route, so turning it on starts from the
+ * next authenticated snapshot and turning it off leaves only Dovo Connect. */
+export function setLocalNetworkAccess(
+  connection: RuntimeConnection,
+  enabled: boolean,
+): RuntimeConnection {
+  if (!canUseLocalNetwork(connection))
+    throw new Error('Pair this computer with a QR code to use its local network addresses.')
+  return { ...connection, localNetwork: enabled || undefined, alternateAddresses: [] }
+}
+function connectFallback(connection: RuntimeConnection) {
+  if (connection.internet) return connection.internet
+  if (!connection.peer || !prefersLocalNetwork(connection)) return
+  return {
+    address: connection.address,
+    token: connection.token,
+    peer: connection.peer,
+    runtimeId: connection.runtimeId,
+  }
+}
 /** Replace cached routes when the owner accepts new pairing metadata. Discovery is cancelled
  * before any later operation selects an endpoint; already dispatched requests are not replayed. */
 export function reconcileRuntimeRoutes(previous: RuntimeConnection, next: RuntimeConnection) {
@@ -106,6 +146,8 @@ export function reconcileRuntimeRoutes(previous: RuntimeConnection, next: Runtim
   const saved = routes.get(oldKey)
   if (saved && next.runtimeId && saved.runtimeId !== next.runtimeId)
     throw new Error('This address belongs to a different runtime. Pair it again.')
+  if (next.localNetwork) revokedLocalNetwork.delete(localNetworkKey(next))
+  else if (previous.localNetwork) revokedLocalNetwork.add(localNetworkKey(previous))
   clearRoutes(oldKey)
   if (nextKey !== oldKey) clearRoutes(nextKey)
 }
@@ -130,9 +172,12 @@ export function learnRuntimeRoutes(
   snapshot: RuntimeSnapshot,
 ): RuntimeConnection {
   if (!snapshot.runtimeId) return connection
-  if (isPeerAddress(connection.address)) {
+  const localNetwork =
+    localNetworkEnabled(connection) && snapshot.peerLocalNetworkSupported === true
+  if (isPeerAddress(connection.address) && !localNetwork) {
     if (connection.runtimeId && connection.runtimeId !== snapshot.runtimeId)
       throw new Error('This connection belongs to a different runtime. Pair it again.')
+    if (routes.has(key(connection))) clearRoutes(key(connection))
     return { ...connection, runtimeId: snapshot.runtimeId, alternateAddresses: [] }
   }
   if (connection.runtimeId && connection.runtimeId !== snapshot.runtimeId)
@@ -173,9 +218,14 @@ export function runtimeTransportAddress(
 ) {
   const fallback = internetRoutes.get(key(connection) + purpose)
   if (fallback) return peerTransportAddress(fallback.peerAddress) ?? fallback.address
-  if (isPeerAddress(connection.address)) return peerTransportAddress(connection.address)
   const saved = routes.get(key(connection))
-  return (purpose === 'stream' ? saved?.stream?.selected : saved?.selected) ?? connection.address
+  const selected = purpose === 'stream' ? saved?.stream?.selected : saved?.selected
+  if (isPeerAddress(connection.address))
+    return (
+      (prefersLocalNetwork(connection) ? selected : undefined) ??
+      peerTransportAddress(connection.address)
+    )
+  return selected ?? connection.address
 }
 /** The selected route for the next request. An established live stream retains its own route. */
 export function selectedRuntimeRoute(
@@ -185,6 +235,8 @@ export function selectedRuntimeRoute(
   const saved = routes.get(key(connection))
   const selection = purpose === 'stream' ? saved?.stream : saved
   const fallback = internetRoutes.get(key(connection) + purpose)
+  if (!fallback && selection?.selected && prefersLocalNetwork(connection))
+    return { kind: 'local', address: selection.selected }
   if (fallback || isPeerAddress(connection.address))
     return { kind: 'connect', reason: fallback?.reason }
   return selection?.selected && selection.reason
@@ -197,6 +249,8 @@ export function runtimeRouteLabel(route: RuntimeRoute) {
       return `Saved address · ${route.address}`
     case 'alternate':
       return `Alternate address · ${route.address}`
+    case 'local':
+      return `Local network · ${route.address}`
     case 'connect':
       return route.reason ? 'Dovo Connect fallback' : 'Dovo Connect'
   }
@@ -205,7 +259,9 @@ export function runtimeRouteLabel(route: RuntimeRoute) {
 export function runtimePeerAddress(connection: RuntimeConnection, purpose: RoutePurpose = 'http') {
   return (
     internetRoutes.get(key(connection) + purpose)?.peerAddress ??
-    (isPeerAddress(connection.address) ? connection.address : undefined)
+    (isPeerAddress(connection.address) && selectedRuntimeRoute(connection, purpose).kind !== 'local'
+      ? connection.address
+      : undefined)
   )
 }
 export function invalidateRuntimeRoute(
@@ -275,7 +331,7 @@ async function resolveDirectRoute(
   timeoutMs = 3000,
 ) {
   if (signal.aborted) throw signal.reason
-  if (isPeerAddress(connection.address))
+  if (isPeerAddress(connection.address) && !prefersLocalNetwork(connection))
     return resolvePeerTransport(connection.address, connection.peer, signal)
   let saved = routes.get(key(connection))
   if (!saved && connection.runtimeId) {
@@ -342,11 +398,14 @@ async function probeDirectRoutes(
   purpose: RoutePurpose,
   timeoutMs = 3000,
 ) {
-  const candidates = [...new Set([connection.address, ...saved.addresses])].slice(0, 17)
+  const savedAddress = isPeerAddress(connection.address) ? undefined : connection.address
+  const candidates = [
+    ...new Set([...(savedAddress ? [savedAddress] : []), ...saved.addresses]),
+  ].slice(0, 17)
   // Probe in parallel within one deadline: several stale interfaces must not consume
   // the entire caller timeout before a healthy VPN address is considered.
   const expectedId = saved.runtimeId
-  const preferred = new URL(connection.address).origin
+  const preferred = savedAddress && new URL(savedAddress).origin
   const probes = new AbortController()
   const verified = candidates.map(async (address) => {
     try {
@@ -378,8 +437,8 @@ async function probeDirectRoutes(
     const primary = verified[0]!
     // Give the saved address time to win without holding a ready VPN route until timeout.
     let selected =
-      verified.length === 1
-        ? await primary
+      !preferred || verified.length === 1
+        ? undefined
         : await Promise.race([
             primary,
             new Promise<undefined>((resolve) => {
@@ -387,14 +446,14 @@ async function probeDirectRoutes(
             }),
           ])
     clearTimeout(preferenceTimer)
-    if (!selected && !signal.aborted && verified.length > 1)
+    if (!selected && !signal.aborted)
       selected = await Promise.any(
         verified.map(async (probe) => (await probe) ?? Promise.reject()),
       ).catch(() => undefined)
     if (signal.aborted) throw signal.reason
     if (selected) {
       const reason =
-        selected === preferred
+        !preferred || selected === preferred
           ? undefined
           : purpose === 'stream' && saved.streamCooldowns?.has(preferred)
             ? 'saved-address-stream-failed'
@@ -456,7 +515,7 @@ export async function resolveRuntimeEndpoint(
     if (!active.valid) throw new RouteChangedError()
   }
   try {
-    const internet = connection.internet
+    const internet = connectFallback(connection)
     if (!internet) {
       const address = await resolveDirectRoute(connection, signal, purpose)
       checkGeneration()

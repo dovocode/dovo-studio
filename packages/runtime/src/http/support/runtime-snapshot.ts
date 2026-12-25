@@ -1079,6 +1079,7 @@ export function runtimeSnapshot(
       runs,
       devices,
       peerUpgradeSupported: true,
+      peerLocalNetworkSupported: true,
       internet,
       internetSetupSupported: !deviceInInternet,
       relaySettings,

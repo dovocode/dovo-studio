@@ -60,6 +60,7 @@ export const disconnectedRuntime = {
   forgetRuntimeEffect: () => Effect.fail(disabled('Runtime mutations')),
   renameRuntimeEffect: () => Effect.fail(disabled('Runtime mutations')),
   upgradeInternetEffect: () => Effect.fail(disabled('Runtime mutations')),
+  setLocalNetworkEffect: () => Effect.fail(disabled('Runtime mutations')),
   setPeerRelayEffect: () => Effect.fail(disabled('Runtime mutations')),
   disconnectEffect: () => Effect.fail(disabled('Runtime connections')),
   refreshEffect: () => Effect.fail(disabled('Runtime refresh')),

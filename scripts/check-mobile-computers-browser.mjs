@@ -116,6 +116,7 @@ for (const [path, name] of [
   ['../runtime/connection/upgrade-internet', 'UpgradeInternet'],
   ['../runtime/connection/connect-settings', 'ConnectSettings'],
   ['../runtime/connection/relay-settings', 'RelaySettings'],
+  ['../runtime/connection/local-network-setting', 'LocalNetworkSetting'],
   ['../runtime/connection/peer-relay-choice', 'PeerRelayChoice'],
   ['../runtime/connection/connection-help', 'ConnectionHelp'],
 ])

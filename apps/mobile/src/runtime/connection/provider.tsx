@@ -23,6 +23,11 @@ import {
   attachmentUploadResultSchema,
   runtimeSnapshotPath,
   learnRuntimeRoutes,
+  prefersLocalNetwork,
+  reconcileRuntimeRoutes,
+  runtimeRouteVersion,
+  setLocalNetworkAccess,
+  subscribeRuntimeRoutes,
   retryRuntimeSync,
   resetRuntimeNetworkRoutes,
   startRuntimeSync,
@@ -65,11 +70,13 @@ import {
   forgetPeerConnection,
   peerConnectionVersion,
   subscribePeerConnections,
-  peerConnectionReady,
+  connectionReady,
+  PEER_BACKGROUND_GRACE_MS,
   replacePeerConnection,
   preparePeerConnection,
   preconnectPeerConnection,
 } from './peer-transport'
+import { scheduleInBackground } from '../state/power'
 import { mobileMutationStorage } from './mutation-storage'
 import {
   useMobilePreferences,
@@ -165,6 +172,9 @@ export type RuntimeReadEffect = <T extends Schema.Codec<unknown, unknown>>(
   method?: string,
   options?: { defer?: boolean },
 ) => Effect.Effect<T['Type'], Error>
+// The opt-in changes where a stream may connect, so the stream restarts with it.
+const syncConnectionKey = (connection: RuntimeConnection) =>
+  JSON.stringify([connection.address, connection.token, connection.localNetwork])
 const initialOverview = (profile: RuntimeProfile): RuntimeOverview => ({
   profile,
   snapshot: null,
@@ -233,6 +243,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     peerConnectionVersion,
     peerConnectionVersion,
   )
+  const routeVersion = useSyncExternalStore(
+    subscribeRuntimeRoutes,
+    runtimeRouteVersion,
+    runtimeRouteVersion,
+  )
   const [registryLoaded, setRegistryLoaded, registryWritable] = useApplicationState(false)
   const [restoreAttempt, setRestoreAttempt] = useApplicationState(0)
   const { computerRefresh } = useMobilePreferences()
@@ -256,7 +271,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     }
     const recoverOwner = (owner: RuntimeProfile) => {
       if (entryRef.current[owner.id]?.unauthorized) return
-      if (owner.connection.peer && isPeerAddress(owner.connection.address)) {
+      if (
+        owner.connection.peer &&
+        isPeerAddress(owner.connection.address) &&
+        !prefersLocalNetwork(owner.connection)
+      ) {
         void preconnectPeerConnection(owner.connection.address).catch(() => {})
       }
       retryRuntimeSync(owner.connection)
@@ -305,7 +324,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         backgrounded = true
         backgroundedAt = Date.now()
         cancelMobileResumeTiming()
-        setPeerConnectionsAppState(state)
+        setPeerConnectionsAppState(state, scheduleInBackground)
       } else if (state === 'active' && backgrounded) {
         const suspendedMs = Date.now() - backgroundedAt
         backgrounded = false
@@ -313,7 +332,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         setPeerConnectionsAppState(state)
         // Re-check native network state immediately: iOS can change Wi-Fi/cellular/VPN
         // while the app is suspended without delivering a background listener event.
-        if (suspendedMs >= 10_000) resetRuntimeNetworkRoutes()
+        if (suspendedMs >= PEER_BACKGROUND_GRACE_MS) resetRuntimeNetworkRoutes()
         const resumeNetworkSeq = networkEventSeq
         resumeConnection({
           readNetwork: () => Network.getNetworkStateAsync(),
@@ -733,7 +752,8 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
             const next = learned.get(profile.id)
             return next &&
               sameRuntimeConnection(profile.connection, next) &&
-              next.peer?.relay === profile.connection.peer?.relay
+              next.peer?.relay === profile.connection.peer?.relay &&
+              next.localNetwork === profile.connection.localNetwork
               ? { ...profile, connection: next }
               : profile
           }),
@@ -994,7 +1014,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   const refreshAll = useCallback(() => runClientEffect(refreshAllEffect()), [refreshAllEffect])
   const profile = registry.profiles.find((item) => item.id === registry.activeId) ?? null
   const selectedPeerAddress =
-    profile?.connection.peer && isPeerAddress(profile.connection.address)
+    profile?.connection.peer &&
+    isPeerAddress(profile.connection.address) &&
+    !prefersLocalNetwork(profile.connection)
       ? profile.connection.address
       : undefined
   useEffect(() => {
@@ -1461,6 +1483,28 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       }),
     [beforeReplace, changeRegistryEffect, updateEntry],
   )
+  const setLocalNetworkEffect = useCallback(
+    (id: string, enabled: boolean) =>
+      mobileWorkflow(function* () {
+        const previous = current.current.profiles.find((item) => item.id === id)?.connection
+        if (!previous) return yield* Effect.fail(new Error('This computer is no longer saved'))
+        const next = yield* Effect.try({
+          try: () => setLocalNetworkAccess(previous, enabled),
+          catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
+        })
+        // Requests must leave the local network at once, even while secure storage is slow.
+        reconcileRuntimeRoutes(previous, next)
+        yield* changeRegistryEffect((saved) => ({
+          ...saved,
+          profiles: saved.profiles.map((item) =>
+            item.id === id && sameRuntimeConnection(item.connection, previous)
+              ? { ...item, connection: setLocalNetworkAccess(item.connection, enabled) }
+              : item,
+          ),
+        })).pipe(Effect.tapError(() => Effect.sync(() => reconcileRuntimeRoutes(next, previous))))
+      }),
+    [changeRegistryEffect],
+  )
   const setPeerRelayEffect = useCallback(
     (id: string, relay: PeerRelayProvider | undefined) =>
       mobileWorkflow(function* () {
@@ -1808,14 +1852,14 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     const targetIds = new Set(targets.map((owner) => owner.id))
     for (const [id, existing] of warmSyncs.current) {
       const next = targets.find((owner) => owner.id === id)
-      const nextKey = next ? JSON.stringify([next.connection.address, next.connection.token]) : null
+      const nextKey = next ? syncConnectionKey(next.connection) : null
       if (!targetIds.has(id) || existing.connectionKey !== nextKey) {
         existing.stop()
         warmSyncs.current.delete(id)
       }
     }
     for (const owner of targets) {
-      const connectionKey = JSON.stringify([owner.connection.address, owner.connection.token])
+      const connectionKey = syncConnectionKey(owner.connection)
       if (warmSyncs.current.has(owner.id)) continue
       let stopped = false
       let wakeFallback = () => {}
@@ -2045,9 +2089,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
                 ? entries[item.id]
                 : initialOverview(item)),
               profile: item,
-              ...(!networkConnected ||
-              (isPeerAddress(item.connection.address) &&
-                !peerConnectionReady(item.connection.address))
+              ...(!networkConnected || !connectionReady(item.connection)
                 ? { connected: false }
                 : {}),
             },
@@ -2075,6 +2117,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       entries,
       previews,
       peerVersion,
+      routeVersion,
       mutationVersion,
       mutations,
       networkConnected,
@@ -2185,13 +2228,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   const sharedStateTargets = useMemo(
     () =>
       overviews.map((entry) =>
-        entry.connected &&
-        isPeerAddress(entry.profile.connection.address) &&
-        !peerConnectionReady(entry.profile.connection.address)
+        entry.connected && !connectionReady(entry.profile.connection)
           ? { ...entry, connected: false }
           : entry,
       ),
-    [overviews, peerVersion],
+    [overviews, peerVersion, routeVersion],
   )
   const sharedStateInput = useRef({ targets: sharedStateTargets, ready, appForeground })
   sharedStateInput.current = { targets: sharedStateTargets, ready, appForeground }
@@ -2387,9 +2428,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       ? 'A connection is waiting to finish pairing. Keep the computer online; recovery retries when you return to the app.'
       : '')
   const connected =
-    networkConnected &&
-    (active?.connected ?? false) &&
-    (!connection || !isPeerAddress(connection.address) || peerConnectionReady(connection.address))
+    networkConnected && (active?.connected ?? false) && (!connection || connectionReady(connection))
   // Mutation status is read through stable functions; its version still publishes a new value.
   const value = useMemo<Runtime>(
     () => ({
@@ -2444,6 +2483,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       forgetRuntimeEffect,
       renameRuntimeEffect,
       upgradeInternetEffect,
+      setLocalNetworkEffect,
       setPeerRelayEffect,
       disconnectEffect,
     }),
@@ -2500,6 +2540,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       forgetRuntimeEffect,
       renameRuntimeEffect,
       upgradeInternetEffect,
+      setLocalNetworkEffect,
       setPeerRelayEffect,
       disconnectEffect,
     ],

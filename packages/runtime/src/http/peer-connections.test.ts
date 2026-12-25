@@ -643,6 +643,15 @@ it('pairs remotely, carries authenticated HTTP and live WebSockets, then revokes
   const download = await peer.request(file.url + '?download=1')
   expect(download.status).toBe(200)
   expect(Buffer.from(await download.arrayBuffer())).toEqual(bytes)
+  // An opted-in phone uses the same credential over the LAN, without Connect or a tunnel.
+  const overLan = (path: string) =>
+    fetch(local + path, { headers: { Authorization: `Bearer ${claim.token}` } })
+  const direct = await overLan('/api/snapshot')
+  expect(direct.status).toBe(200)
+  expect(await direct.json()).toMatchObject({
+    runtimeId: runtime.services.runtimeId,
+    peerLocalNetworkSupported: true,
+  })
   // Revocation tears down idle keep-alive HTTP connections and live WebSockets on the tunnel.
   const idle = await keepAlive(peer.address)
   expect(await idle.response).toContain('200 OK')
@@ -651,6 +660,7 @@ it('pairs remotely, carries authenticated HTTP and live WebSockets, then revokes
   runtime.services.devices.revoke(device.id)
   expect(await idle.closed).toBe(true)
   expect(await liveClosed).toBe(true)
+  expect((await overLan('/api/snapshot')).status).toBe(401)
   await expect
     .poll(() => runtime.services.db.prepare('SELECT * FROM peer_connections').all())
     .toHaveLength(0)

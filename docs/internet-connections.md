@@ -37,6 +37,22 @@ matching runtime descriptor can restore LAN preference. Requests retain their se
 credential; ticketed sockets retain the transport that issued their ticket even if LAN recovers
 before the response arrives.
 
+### Local network access for a computer paired by QR
+
+A computer paired through Dovo Connect uses its encrypted tunnel for every request. To connect
+directly when the phone can reach the computer, open **Computers → your computer** on the phone and
+turn on **Use local network when available**. It is off by default.
+
+When it is on, the phone learns the LAN/VPN addresses from the computer's authenticated snapshots.
+It checks that `/health` reports the paired runtime identity before it sends the device token, and
+returns to Dovo Connect when no address answers. These connections work while the internet or the
+Connect broker is unavailable. They can use HTTP, which has no Dovo Connect encryption. Turning the
+setting off stops using the local addresses at once and deletes them.
+
+The computer must advertise `peerLocalNetworkSupported`. With an older runtime, the setting is
+unavailable and the phone stays on Dovo Connect. Account connections do not have the setting,
+because the runtime accepts their credential only inside its own tunnel.
+
 For a headless server, run `dovo-server connect on` through SSH and open the printed sign-in URL in
 your browser. Verify its confirmation code, then sign in to the same account on your phone.
 `dovo-server connect status` reports availability; `dovo-server connect off` disables internet
@@ -111,19 +127,22 @@ runtime listener on loopback: it cannot forward arbitrary ports or use desktop-o
 runtime authorization checks remain in place. Server-owned tunnel provenance denies local-only
 Studio APIs and binds authenticated HTTP/WebSocket access to the paired device. Unknown local
 connections to that dedicated listener are refused; forwarded headers cannot override provenance.
-Stream credits bound buffering in both directions. Connections close when mobile backgrounds and the
-selected internet computer starts reconnecting as soon as it returns, sharing negotiation with
-normal requests. Explicit LAN/VPN profiles keep their existing route preference. A temporary ICE
-disconnect has a ten-second recovery window before the tunnel and its sockets close. Failed ICE or a
-closed readiness channel closes them immediately. The heartbeat gives an outstanding probe a fresh
-response window when ICE recovers, even when the interruption occurs between heartbeat checks.
-Wi-Fi/cellular changes and network loss discard old tunnels and pending negotiations; live sync
-cancels its previous ticket request and reconnects immediately when connectivity returns or the
-connected network changes. Repeated events for the same connected network keep the tunnel.
-Cancellation and the setup deadline also interrupt pending native operations and ICE gathering.
-Uncertain mutations retain their existing idempotency/recovery behavior; transport reconnect does
-not replay them. Native background notification replies cannot establish WebRTC while JavaScript is
-suspended; unconfirmed answers stay saved for review in Dovo.
+Stream credits bound buffering in both directions. When mobile backgrounds, tunnels stay open for up
+to ten seconds so a short app switch does not reconnect. A return within that time checks each
+tunnel before using it and replaces one that does not answer. A later return always starts new
+tunnels, even if the system suspended Dovo before it could close them. The selected internet
+computer reconnects as soon as the app returns, sharing negotiation with normal requests. Explicit
+LAN/VPN profiles keep their existing route preference. A temporary ICE disconnect has a ten-second
+recovery window before the tunnel and its sockets close. Failed ICE or a closed readiness channel
+closes them immediately. The heartbeat gives an outstanding probe a fresh response window when ICE
+recovers, even when the interruption occurs between heartbeat checks. Wi-Fi/cellular changes and
+network loss discard old tunnels and pending negotiations; live sync cancels its previous ticket
+request and reconnects immediately when connectivity returns or the connected network changes.
+Repeated events for the same connected network keep the tunnel. Cancellation and the setup deadline
+also interrupt pending native operations and ICE gathering. Uncertain mutations retain their
+existing idempotency/recovery behavior; transport reconnect does not replay them. Native background
+notification replies cannot establish WebRTC while JavaScript is suspended; unconfirmed answers stay
+saved for review in Dovo.
 
 Updated phone, runtime and Connect builds negotiate **trickle ICE**: the signed offer and answer are
 sent without waiting for STUN/TURN discovery to finish. Both endpoints exchange candidates as they
@@ -153,10 +172,11 @@ write; outstanding writes and queued bytes remain bounded. It does not change a 
 latency or bandwidth limit, or keep an iOS app running in the background.
 
 Some CGNAT, symmetric-NAT and corporate networks need TURN. Direct-only connections report failure
-rather than switching to a relay or advertised LAN routes. TURN supports UDP and TCP/TLS. Set
-`DOVO_TURN_TLS_PORT` to a dedicated port (443 on a dedicated host, or 5349/8443 alongside an
-existing HTTPS ingress). UPnP is not used. Keep Dovo running and the computer awake. Existing
-HTTP/HTTPS LAN and VPN pairing remains available separately, including Tailscale/NetBird.
+rather than switching to a relay. They use advertised LAN routes only after
+[local network access](#local-network-access-for-a-computer-paired-by-qr) is on. TURN supports UDP
+and TCP/TLS. Set `DOVO_TURN_TLS_PORT` to a dedicated port (443 on a dedicated host, or 5349/8443
+alongside an existing HTTPS ingress). UPnP is not used. Keep Dovo running and the computer awake.
+Existing HTTP/HTTPS LAN and VPN pairing remains available separately, including Tailscale/NetBird.
 
 Mobile verifies a new account connection or an upgraded peer route using the authenticated
 `/api/snapshot?scope=overview` response, then loads subscribed threads with paged history. The
@@ -203,9 +223,10 @@ Updated clients negotiate lightweight health probes over the encrypted data chan
 tunnel that stops responding is closed within about 25 seconds so the normal connection flow can
 replace it. Older clients remain compatible without probes. Temporary ICE interruptions retain the
 existing 10-second recovery window. iOS inactive transitions such as Control Center and Face ID
-preserve the tunnel; backgrounding closes it, and returning to the foreground or restoring the
-network notifies connection subscribers immediately. Offline requests fail promptly without waiting
-for a new WebRTC setup timeout. Interrupted mutations are not replayed automatically.
+preserve the tunnel; more than ten seconds in the background closes it, and returning to the
+foreground or restoring the network notifies connection subscribers immediately. Offline requests
+fail promptly without waiting for a new WebRTC setup timeout. Interrupted mutations are not replayed
+automatically.
 
 The current desktop WebRTC implementation uses only the first STUN endpoint and first TURN endpoint
 from its configuration; Dovo prioritizes TLS TURN, preferring port 443. Multiple advertised URLs are

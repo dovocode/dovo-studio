@@ -402,6 +402,8 @@ export const snapshotSchema = mutableStruct({
   relaySettings: Schema.optional(relaySettingsSchema),
   relaySetupSupported: Schema.optional(Schema.Boolean),
   peerUpgradeSupported: Schema.optional(Schema.Boolean),
+  /** Tokens from QR pairing are accepted on the advertised LAN/VPN HTTP addresses. */
+  peerLocalNetworkSupported: Schema.optional(Schema.Literal(true)),
   remoteDesktopEnabled: Schema.optional(Schema.Boolean),
   remoteDesktopSession: Schema.optional(Schema.NullOr(remoteDesktopSessionSchema)),
   remoteDesktopStreamSupported: Schema.optional(Schema.Literal(true)),
@@ -1091,6 +1093,8 @@ export const connectionSchema = mutableStruct({
   token: minValue(Schema.String, 20),
   runtimeId: Schema.optional(Schema.String),
   alternateAddresses: Schema.optional(mutableArray(Schema.String)),
+  /** Opt-in for a QR-paired computer: use its advertised LAN/VPN addresses when reachable. */
+  localNetwork: Schema.optional(Schema.Literal(true)),
 })
 export const patchSchema = mutableStruct({
   collection: Schema.Literals(['agents', 'repositories', 'tasks', 'automations']),

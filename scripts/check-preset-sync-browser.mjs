@@ -99,6 +99,7 @@ createRoot(document.getElementById('app')).render(<ApplicationStateProvider><Pro
       },
       ...(mobile
         ? [
+            { path: 'expo', contents: 'export const requireOptionalNativeModule=()=>null;' },
             {
               path: 'expo-crypto',
               contents: `let id=0;export const randomUUID=()=>'00000000-0000-4000-8000-'+String(++id).padStart(12,'0');`,

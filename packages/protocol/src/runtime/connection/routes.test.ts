@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { Schema } from 'effect'
 import {
   learnRuntimeRoutes,
@@ -786,3 +786,131 @@ it.each(['http', 'stream'] as const)(
     }
   },
 )
+
+describe('local network access for a QR-paired computer', () => {
+  const peer = { origin: 'https://connect.dovo.studio', secret: 'c'.repeat(64) }
+  const tunnel = 'http://127.0.0.1:43210'
+  const lan = 'http://192.168.1.20:51464'
+  const vpn = 'http://100.64.0.9:51464'
+  const paired = {
+    address: peerAddress(peer),
+    peer,
+    token: 'qr-paired-device-token-long-enough',
+    runtimeId: 'paired-runtime',
+  }
+  const supported = {
+    ...snapshot,
+    peerLocalNetworkSupported: true as const,
+    runtimeAddresses: [lan, vpn],
+  }
+  const resolveTunnel = vi.fn<() => Promise<string>>()
+  const requests: { url: string; authorization: string | null }[] = []
+  const serve = (identities: Record<string, string | undefined>) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockImplementation(async (input, options) => {
+        const url = new URL(input instanceof Request ? input.url : String(input))
+        requests.push({
+          url: url.href,
+          authorization: new Headers(options?.headers).get('Authorization'),
+        })
+        const runtimeId = identities[url.origin]
+        if (!runtimeId) throw new Error('Unreachable')
+        return Response.json(
+          url.pathname === '/health' ? { service: 'dovo-runtime', runtimeId } : { ok: true },
+        )
+      }),
+    )
+  const send = (connection: Parameters<typeof createRuntimeClient>[0]) =>
+    createRuntimeClient(connection).request(
+      '/api/tasks/run',
+      { id: 'task' },
+      Schema.Struct({ ok: Schema.Boolean }),
+    )
+  beforeEach(() => {
+    requests.length = 0
+    resolveTunnel.mockReset().mockResolvedValue(tunnel)
+    registerPeerTransport({ address: () => tunnel, resolve: resolveTunnel })
+    routes.reconcileRuntimeRoutes(paired, routes.setLocalNetworkAccess(paired, true))
+  })
+
+  it('stays on Dovo Connect until the user opts in', async () => {
+    serve({ [lan]: 'paired-runtime', [tunnel]: 'paired-runtime' })
+    // A registry written by an older app has no setting.
+    const learned = learnRuntimeRoutes(paired, supported)
+    expect(learned.alternateAddresses).toEqual([])
+    await send(learned)
+    expect(requests.map(({ url }) => url)).toEqual([tunnel + '/api/tasks/run'])
+  })
+
+  it('stays on Dovo Connect when an older runtime does not advertise support', async () => {
+    serve({ [lan]: 'paired-runtime', [tunnel]: 'paired-runtime' })
+    const enabled = routes.setLocalNetworkAccess(paired, true)
+    learnRuntimeRoutes(enabled, supported)
+    const learned = learnRuntimeRoutes(enabled, {
+      ...supported,
+      peerLocalNetworkSupported: undefined,
+    })
+    expect(learned.alternateAddresses).toEqual([])
+    await send(learned)
+    expect(requests.map(({ url }) => url)).toEqual([tunnel + '/api/tasks/run'])
+  })
+
+  it('connects over HTTP on the LAN when Dovo Connect cannot be reached', async () => {
+    serve({ [lan]: 'paired-runtime' })
+    resolveTunnel.mockRejectedValue(new Error('Could not reach Dovo Connect'))
+    const saved = learnRuntimeRoutes(routes.setLocalNetworkAccess(paired, true), supported)
+    // Restarting the app leaves only the saved addresses.
+    routes.reconcileRuntimeRoutes(saved, saved)
+    await send(saved)
+    expect(requests.at(-1)).toEqual({
+      url: lan + '/api/tasks/run',
+      authorization: `Bearer ${paired.token}`,
+    })
+    expect(routes.selectedRuntimeRoute(saved)).toEqual({ kind: 'local', address: lan })
+    expect(routes.runtimePeerAddress(saved)).toBeUndefined()
+  })
+
+  it('never sends the token to a different computer and falls back to Dovo Connect', async () => {
+    serve({ [lan]: 'another-runtime', [tunnel]: 'paired-runtime' })
+    const learned = learnRuntimeRoutes(routes.setLocalNetworkAccess(paired, true), supported)
+    await send(learned)
+    expect(requests.filter(({ url }) => !url.startsWith(tunnel))).toEqual([
+      { url: lan + '/health', authorization: null },
+      { url: vpn + '/health', authorization: null },
+    ])
+    expect(requests.at(-1)?.url).toBe(tunnel + '/api/tasks/run')
+    expect(routes.selectedRuntimeRoute(learned)).toMatchObject({ kind: 'connect' })
+  })
+
+  it('stops using the LAN at once when turned off, even for work already holding it', async () => {
+    serve({ [lan]: 'paired-runtime', [tunnel]: 'paired-runtime' })
+    const enabled = learnRuntimeRoutes(routes.setLocalNetworkAccess(paired, true), supported)
+    await send(enabled)
+    expect(requests.at(-1)?.url).toBe(lan + '/api/tasks/run')
+    const disabled = routes.setLocalNetworkAccess(enabled, false)
+    routes.reconcileRuntimeRoutes(enabled, disabled)
+    expect(disabled).toEqual({ ...paired, alternateAddresses: [] })
+    requests.length = 0
+    await send(disabled)
+    await send(enabled)
+    expect(requests.map(({ url }) => url)).toEqual([
+      tunnel + '/api/tasks/run',
+      tunnel + '/api/tasks/run',
+    ])
+    expect(learnRuntimeRoutes(enabled, supported).alternateAddresses).toEqual([])
+
+    const again = routes.setLocalNetworkAccess(disabled, true)
+    routes.reconcileRuntimeRoutes(disabled, again)
+    await send(learnRuntimeRoutes(again, supported))
+    expect(requests.at(-1)?.url).toBe(lan + '/api/tasks/run')
+  })
+
+  it('refuses account connections, whose token works only inside its tunnel', () => {
+    const account = { ...paired, accountSession: 'session' }
+    expect(() => routes.setLocalNetworkAccess(account, true)).toThrow('Pair this computer')
+    expect(
+      learnRuntimeRoutes({ ...account, localNetwork: true }, supported).alternateAddresses,
+    ).toEqual([])
+  })
+})

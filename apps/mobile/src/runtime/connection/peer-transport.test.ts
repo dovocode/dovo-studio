@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vite-plus/test'
 import { peerAddress, resolvePeerTransport, peerTransportAddress } from '@dovo/protocol'
 import {
   closePeerConnections,
@@ -162,7 +162,7 @@ it('reuses a tunnel for the same network and opens a fresh one after Wi-Fi/cellu
   expect(peerConnectionRoute(address)).toBeUndefined()
 })
 
-it('keeps the tunnel through iOS inactive prompts and closes it only in background', async () => {
+it('keeps the tunnel through iOS inactive prompts', async () => {
   const tunnel = {
     address: 'http://127.0.0.1:12345',
     close: vi.fn<() => void>(),
@@ -175,9 +175,129 @@ it('keeps the tunnel through iOS inactive prompts and closes it only in backgrou
   setPeerConnectionsAppState('active')
   expect(peerConnectionReady(address)).toBe(true)
   expect(tunnel.close).not.toHaveBeenCalled()
-  setPeerConnectionsAppState('background')
-  expect(tunnel.close).toHaveBeenCalledOnce()
-  expect(peerConnectionReady(address)).toBe(false)
+})
+
+describe('a switch to another app', () => {
+  const openTunnel = (port: number) => ({
+    address: `http://127.0.0.1:${port}`,
+    close: vi.fn<() => void>(),
+    alive: () => true,
+    route: () => 'direct' as const,
+  })
+  const health = vi.fn<typeof fetch>()
+  const connect = async () => {
+    const kept = openTunnel(12345)
+    const fresh = openTunnel(23456)
+    native.open.mockResolvedValueOnce(kept).mockResolvedValueOnce(fresh)
+    await resolvePeerTransport(address, config, signal())
+    return { kept, fresh }
+  }
+  beforeEach(() => {
+    vi.useFakeTimers()
+    health.mockReset()
+    vi.stubGlobal('fetch', health)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it.each([1_000, 9_999])('reuses a healthy tunnel after %d ms', async (away) => {
+    const { kept } = await connect()
+    health.mockResolvedValue(Response.json({ ok: true }))
+    setPeerConnectionsAppState('background')
+    await vi.advanceTimersByTimeAsync(away)
+    expect(kept.close).not.toHaveBeenCalled()
+    setPeerConnectionsAppState('active')
+    expect(await resolvePeerTransport(address, config, signal())).toBe(kept.address)
+    expect(String(health.mock.calls[0]?.[0])).toBe(kept.address + '/health')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(kept.close).not.toHaveBeenCalled()
+    expect(native.open).toHaveBeenCalledOnce()
+  })
+
+  it('replaces a tunnel that no longer answers before any request uses it', async () => {
+    const { kept, fresh } = await connect()
+    health.mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('Aborted')))
+        }),
+    )
+    setPeerConnectionsAppState('background')
+    await vi.advanceTimersByTimeAsync(3_000)
+    setPeerConnectionsAppState('active')
+    const request = resolvePeerTransport(address, config, signal())
+    await vi.advanceTimersByTimeAsync(749)
+    expect(kept.close).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await request).toBe(fresh.address)
+    expect(kept.close).toHaveBeenCalledOnce()
+    expect(native.open).toHaveBeenCalledTimes(2)
+  })
+
+  it('reconnects at once when the kept socket is refused', async () => {
+    const { kept, fresh } = await connect()
+    health.mockRejectedValue(new Error('Connection refused'))
+    setPeerConnectionsAppState('background')
+    setPeerConnectionsAppState('active')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(peerTransportAddress(address)).toBe(fresh.address)
+    expect(kept.close).toHaveBeenCalledOnce()
+  })
+
+  it('closes every tunnel when the app stays in the background for 10 seconds', async () => {
+    const { kept } = await connect()
+    setPeerConnectionsAppState('background')
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(kept.close).toHaveBeenCalledOnce()
+    expect(peerConnectionReady(address)).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(native.open).toHaveBeenCalledOnce()
+  })
+
+  it('closes the tunnel on resume when iOS suspended the timer past the grace period', async () => {
+    const { kept, fresh } = await connect()
+    setPeerConnectionsAppState('background')
+    // Suspension stops timers while the wall clock continues.
+    vi.setSystemTime(Date.now() + 10_001)
+    setPeerConnectionsAppState('active')
+    expect(kept.close).toHaveBeenCalledOnce()
+    expect(health).not.toHaveBeenCalled()
+    expect(await resolvePeerTransport(address, config, signal())).toBe(fresh.address)
+  })
+
+  it('uses the native deadline when JavaScript timers stop in the background', async () => {
+    const { kept } = await connect()
+    const deadlines: { run: () => void; milliseconds: number }[] = []
+    setPeerConnectionsAppState('background', (run, milliseconds) => {
+      deadlines.push({ run, milliseconds })
+      return () => {}
+    })
+    expect(kept.close).not.toHaveBeenCalled()
+    expect(deadlines[0]?.milliseconds).toBe(10_000)
+    deadlines[0]?.run()
+    expect(kept.close).toHaveBeenCalledOnce()
+  })
+
+  it('drops a pending negotiation without waiting for the grace period', async () => {
+    let aborted = false
+    native.open.mockImplementationOnce(
+      (_config, _onClosed, abort) =>
+        new Promise((_resolve, reject) => {
+          abort?.addEventListener('abort', () => {
+            aborted = true
+            reject(new Error('Aborted'))
+          })
+        }),
+    )
+    const request = resolvePeerTransport(address, config, signal())
+    const rejected = expect(request).rejects.toThrow('Aborted')
+    await vi.waitFor(() => expect(native.open).toHaveBeenCalledOnce())
+    setPeerConnectionsAppState('background')
+    expect(aborted).toBe(true)
+    await rejected
+  })
 })
 
 it('rejects an old loopback address when the network changes during tunnel publication', async () => {

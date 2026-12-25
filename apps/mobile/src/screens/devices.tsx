@@ -38,6 +38,7 @@ import { PairComputer } from '../runtime/connection/pair-computer'
 import { UpgradeInternet } from '../runtime/connection/upgrade-internet'
 import { ConnectSettings } from '../runtime/connection/connect-settings'
 import { RelaySettings } from '../runtime/connection/relay-settings'
+import { LocalNetworkSetting } from '../runtime/connection/local-network-setting'
 import { PeerRelayChoice } from '../runtime/connection/peer-relay-choice'
 import { ConnectionHelp } from '../runtime/connection/connection-help'
 import { useConnectionTypes } from '../runtime/connection/connection-type'
@@ -582,6 +583,7 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
               onChange={(relay) => act(() => setPeerRelayEffect(profile.id, relay))}
             />
           )}
+          <LocalNetworkSetting />
           {profile.connection.internet && (
             <Text style={styles.muted}>
               <InterfaceText>

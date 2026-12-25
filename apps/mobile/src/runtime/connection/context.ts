@@ -106,6 +106,7 @@ export type Runtime = {
     previous: RuntimeConnection,
     peer: PeerConfig,
   ) => Effect.Effect<void, Error>
+  setLocalNetworkEffect: (id: string, enabled: boolean) => Effect.Effect<void, Error>
   setPeerRelayEffect: (
     id: string,
     relay: PeerRelayProvider | undefined,
