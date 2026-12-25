@@ -709,10 +709,10 @@ it('waits for a maintenance tool that briefly holds the account database', async
   expect(store.login(store.createLogin().login.id)).toBeDefined()
 })
 
-it('disconnects clients that keep sending after a 413', async () => {
+/** Opens an upload that the server refuses with a 413 before it ends. */
+async function oversizedUploads() {
   const f = await fixture()
   const { headers } = await f.login()
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const refused = async () => {
     const socket = connect(Number(new URL(f.base).port), '127.0.0.1')
     resources.push(() => void socket.destroy())
@@ -726,6 +726,12 @@ it('disconnects clients that keep sending after a 413', async () => {
     expect(String(reply)).toMatch(/^HTTP\/1\.1 413 /)
     return { socket, closed }
   }
+  return { ...f, headers, refused }
+}
+
+it('disconnects clients that keep sending after a 413', async () => {
+  const { refused } = await oversizedUploads()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const slow = await refused()
   slow.socket.write('x')
   vi.advanceTimersByTime(1999)
@@ -739,6 +745,25 @@ it('disconnects clients that keep sending after a 413', async () => {
   large.socket.write(Buffer.alloc(5_000_000))
   await large.closed
 })
+
+it.each(['byte limit', 'deadline', 'client disconnect'] as const)(
+  'frees every request slot when oversized uploads end by %s',
+  async (ending) => {
+    const f = await oversizedUploads()
+    if (ending === 'deadline') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const uploads = await Promise.all(Array.from({ length: 64 }, f.refused))
+    if (ending === 'deadline') vi.advanceTimersByTime(2000)
+    for (const { socket } of uploads) {
+      if (ending === 'byte limit') socket.write(Buffer.alloc(1_000_000))
+      if (ending === 'client disconnect') socket.resetAndDestroy()
+    }
+    await Promise.all(uploads.map((upload) => upload.closed))
+    vi.useRealTimers()
+    await expect
+      .poll(async () => (await f.request('/v1/login', { headers: f.headers })).status)
+      .toBe(200)
+  },
+)
 
 it('gives up on a held database lock before it delays health checks and signaling', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'dovo-connect-'))
