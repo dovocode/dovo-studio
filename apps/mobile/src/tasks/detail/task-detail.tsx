@@ -152,6 +152,7 @@ import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
 import { barTextScale } from '../../ui/layout/header-title-width'
 import { ChromeInsetsContext, useChromeInsets } from '../../ui/layout/chrome-insets'
+import { useLiquidGlassBar } from '../../ui/layout/floating-chrome'
 import {
   InlineScreenHeaderContext,
   HeaderBackButton,
@@ -1298,20 +1299,35 @@ function TaskDetailContent({
     />
   )
   const sideChatNeedsAttention = useSideChatNeedsAttention(task.id)
-  const pinnedAboveChat =
-    task.bot ||
+  const liquidGlass = useLiquidGlassBar()
+  const chrome = useChromeInsets()
+  const [botBarHeight, setBotBarHeight] = useState(52)
+  const otherPinnedAboveChat = Boolean(
+    task.bot?.state === 'paused' ||
     parentNavigation ||
     task.sideThread ||
     sideChatNeedsAttention ||
     (projectInfo && !car) ||
     viewed.error ||
-    findOpen
+    findOpen,
+  )
+  const botBarVisible = !fullChild && !native && !expandedPreview && !!task.bot
+  const floatBotBar =
+    botBarVisible &&
+    liquidGlass &&
+    chatVisible &&
+    !inspectorOpen &&
+    !otherPinnedAboveChat &&
+    chrome.top > 0
+  const pinnedAboveChat = otherPinnedAboveChat || (botBarVisible && !floatBotBar)
   // Only an unobstructed conversation insets itself. The native thread has its own header.
   const scrollUnder = fullNative || (chatVisible && !inspectorOpen && !pinnedAboveChat)
-  const chrome = useChromeInsets()
   const bodyChrome = useMemo(
-    () => ({ top: scrollUnder ? chrome.top : 0, bottom: chrome.bottom }),
-    [scrollUnder, chrome],
+    () => ({
+      top: scrollUnder ? chrome.top + (floatBotBar ? botBarHeight : 0) : 0,
+      bottom: chrome.bottom,
+    }),
+    [scrollUnder, chrome, floatBotBar, botBarHeight],
   )
   return (
     <View style={styles.screen}>
@@ -1709,7 +1725,7 @@ function TaskDetailContent({
           </Text>
         </View>
       )}
-      {!fullChild && !native && !expandedPreview && task.bot && (
+      {botBarVisible && !floatBotBar && (
         <BotWorkSummary
           task={task}
           onRoutines={() => setBotSettings('routines')}
@@ -2272,6 +2288,29 @@ function TaskDetailContent({
           </ConversationProvider>
         </ChromeInsetsContext.Provider>
       </View>
+      {floatBotBar && (
+        <View
+          pointerEvents="box-none"
+          onLayout={(event) => {
+            const next = Math.ceil(event.nativeEvent.layout.height)
+            setBotBarHeight((current) => (Math.abs(current - next) > 1 ? next : current))
+          }}
+          style={{
+            position: 'absolute',
+            top: chrome.top,
+            left: 0,
+            right: 0,
+            zIndex: 10,
+          }}
+        >
+          <BotWorkSummary
+            floating
+            task={task}
+            onRoutines={() => setBotSettings('routines')}
+            onWorkers={() => setPane('agents')}
+          />
+        </View>
+      )}
       {transferring && repository && !task.bot && (
         <ProjectTransferDialog
           repository={repository}

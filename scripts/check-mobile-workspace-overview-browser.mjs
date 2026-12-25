@@ -17,6 +17,7 @@ export const FlatList=forwardRef(({data,renderItem,keyExtractor,ListEmptyCompone
 export const Alert={alert:(title,message)=>window.alerts.push({title,message})};
 export const Share={share:async()=>{throw Error('Unexpected share fallback')}};
 export const Platform={OS:'ios'};
+export const useWindowDimensions=()=>({width:390,height:844,fontScale:1});
 export const StyleSheet={create:s=>s,flatten:s=>s};
 export const Linking={openURL:async()=>{}};
 export const AccessibilityInfo={announceForAccessibility:message=>{window.clipboardAnnouncement=message}};

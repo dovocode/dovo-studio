@@ -50,6 +50,8 @@ const SheetNavigation=window.fixtureSheetNavigation??=createContext(callback=>ca
 export const useSheetNavigation=()=>useContext(SheetNavigation);
 export const Sheet=forwardRef(function Sheet({title,children,onClose},ref){const parent=useSheetNavigation();const dismiss=after=>{onClose();after?.()};useImperativeHandle(ref,()=>({dismiss}));return <div role="dialog" aria-label={title}><SheetNavigation.Provider value={callback=>dismiss(()=>parent(callback))}>{children}</SheetNavigation.Provider><button onClick={onClose}>Close details</button></div>});
 export const ScreenHeader=({title,titleContent,buttons})=><header>{titleContent??<h1>{title}</h1>}{buttons?.map(button=><button key={button.label} aria-pressed={button.selected} disabled={button.disabled} onClick={button.onPress}>{button.label}</button>)}</header>;
+export const BarSurface=View;
+export const useLiquidGlassBar=()=>false;
 export const SettingsChoice=({label,value,items,onChange})=><label>{label}<select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;
 export const useTheme=()=>window.rowTheme??{styles:{},colors:{}};
 `
@@ -204,6 +206,8 @@ for (const [path, importer] of [
   ['../ui/layout/sheet', 'screens/tasks.tsx'],
   ['../ui/controls/icon', 'screens/tasks.tsx'],
   ['../ui/controls/icon-button', 'screens/tasks.tsx'],
+  ['../ui/layout/bar-surface', 'screens/tasks.tsx'],
+  ['../ui/layout/floating-chrome', 'screens/tasks.tsx'],
   ['../ui/layout/screen-header', 'screens/tasks.tsx'],
   ['../ui/theme', 'screens/tasks.tsx'],
   ['../../ui/theme', 'runtime/connection/fleet-overview.tsx'],

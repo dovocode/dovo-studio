@@ -1,6 +1,7 @@
 import { Capsule, Host, RoundedRectangle } from '@expo/ui/swift-ui'
 import { foregroundStyle, glassEffect } from '@expo/ui/swift-ui/modifiers'
 import { StyleSheet, View } from 'react-native'
+import { useLowPowerMode } from '../../runtime/state/power'
 import { useTheme } from '../theme'
 import { iosMajor } from './floating-chrome'
 import type { SurfaceProps } from './surface'
@@ -23,7 +24,8 @@ export function Surface({
   ...props
 }: SurfaceProps) {
   const { colors, mode, highContrast, reduceTransparency } = useTheme()
-  if (!glass || highContrast || reduceTransparency || iosMajor < 17) {
+  const lowPower = useLowPowerMode()
+  if (!glass || highContrast || reduceTransparency || lowPower || iosMajor < 17) {
     return (
       <View
         {...props}

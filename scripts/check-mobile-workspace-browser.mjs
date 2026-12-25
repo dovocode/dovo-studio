@@ -35,6 +35,7 @@ export const View=({children})=><div>{children}</div>;
 export const ScrollView=View;
 export const KeyboardAvoidingView=View;
 export const Platform={OS:'web'};
+export const useWindowDimensions=()=>({width:390,height:844,fontScale:1});
 export const Alert={alert(){}};
 export const TextInput=({accessibilityLabel,value,onChangeText,editable,placeholder,maxLength,onFocus,onBlur})=><textarea aria-label={accessibilityLabel} value={value} onChange={e=>onChangeText(e.target.value)} disabled={editable===false} placeholder={placeholder} maxLength={maxLength} onFocus={onFocus} onBlur={onBlur}/>;
 export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;

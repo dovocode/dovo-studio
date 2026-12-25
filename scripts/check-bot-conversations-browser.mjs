@@ -23,6 +23,10 @@ const shell = (path) => {
     return `export const Text=({children,style,accessibilityRole})=><span role={accessibilityRole} style={Object.assign({},...(Array.isArray(style)?style:[style]))}>{children}</span>;`
   if (path.endsWith('/ui/layout/sheet'))
     return `export const Sheet=({children,title,onClose})=><section role="dialog" aria-label={title}><h2>{title}</h2>{children}<button onClick={onClose}>Close</button></section>;`
+  if (path.endsWith('/ui/layout/bar-surface'))
+    return `export const BarSurface=({children,style,...props})=><div {...props} style={{display:'flex',flexDirection:'column',...Object.assign({},...(Array.isArray(style)?style.flat(Infinity):[style]))}}>{children}</div>;`
+  if (path.endsWith('/ui/layout/floating-chrome'))
+    return `export const iosMajor=0;export const useFloatingChrome=()=>false;export const useLiquidGlassBar=()=>false;`
   if (path.endsWith('/ui/controls/use-action'))
     return `import {useState,useRef} from 'react';export const useAction=()=>{const[busy,setBusy]=useState(false),[error,setError]=useState(''),pending=useRef(false);return{busy,error,act:work=>{if(pending.current)return;pending.current=true;setBusy(true);setError('');Promise.resolve().then(work).catch(error=>setError(error.message)).finally(()=>{pending.current=false;setBusy(false)})}}};`
 }

@@ -326,10 +326,17 @@ try {
   await threadContext.waitFor({ state: 'detached' })
   await page.evaluate(() => {
     window.os = 'ios'
-    window.renderHeader({})
+    window.renderHeader({ threadContext: 'Claude Code' })
   })
   const menu = page.getByRole('group', { name: 'More actions', exact: true })
   assert.equal(await menu.getAttribute('data-separate'), 'false', 'More is the only group')
+  await page.evaluate(() => window.renderTitle())
+  const singleRightTitle = await threadActions.boundingBox()
+  assert.equal(
+    singleRightTitle.width,
+    390 - 152,
+    'The title leaves the same 12pt gap beside Back and a single right button',
+  )
   await page.evaluate(() => {
     const overflow = window.headerButtons
     window.headerButtons = [
@@ -342,7 +349,7 @@ try {
   assert.equal(await menu.getAttribute('data-separate'), 'true', 'More has its own glass')
   await page.evaluate(() => window.renderTitle())
   const nativeTitle = await threadActions.boundingBox()
-  assert.equal(nativeTitle.width, 390 - 144 - 48 - 12, 'The title clears both glass groups')
+  assert.equal(nativeTitle.width, 390 - 152 - 48 - 8, 'The title clears both glass groups')
   assert.ok(nativeTitle.height >= 44)
   await page.evaluate(() => window.renderHeader({}))
   assert.deepEqual(

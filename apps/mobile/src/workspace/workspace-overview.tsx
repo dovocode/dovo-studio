@@ -5,7 +5,7 @@ import { Schema } from 'effect'
 import { agentWidgetSchema, mutableStruct } from '@dovo/protocol'
 import { CreateBot } from '../bots/bot-create'
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { FlatList, View } from 'react-native'
+import { FlatList, Platform, View, useWindowDimensions } from 'react-native'
 import { router } from 'expo-router'
 import {
   orderThreadSections,
@@ -32,6 +32,7 @@ import { useMoreActions } from '../shell/more-actions'
 import { useBrowserWorkspace } from '../browser/browser-workspace'
 import { useBrowserTabProfilesWithRuntime } from '../browser/use-browser-tab-profiles'
 import { visitTab } from '../browser/browser-state'
+import { headerSearchWidth } from '../ui/layout/header-title-width'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
 import { SearchField } from '../ui/controls/field'
@@ -355,13 +356,27 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const storageError = unified && browser.storageError
   const notice = error || storageError
   const filtered = !!(query || view.kind !== 'all' || view.computer !== 'all')
+  const { width } = useWindowDimensions()
   return (
     <View style={styles.screen}>
       <ScreenHeader
         title={unified ? uiText('Workspace') : uiText('Terminals')}
         scrollUnder={!notice}
         titleContent={
-          <View style={{ width: '100%', maxWidth: 600, minWidth: 0 }}>
+          <View
+            style={{
+              width:
+                Platform.OS === 'ios'
+                  ? headerSearchWidth(width, {
+                      hasBack: false,
+                      directActions: 2,
+                      hasOverflow: true,
+                    })
+                  : '100%',
+              maxWidth: 600,
+              minWidth: 0,
+            }}
+          >
             <SearchField
               inBar
               label={uiText('Search workspace')}

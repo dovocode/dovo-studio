@@ -97,11 +97,13 @@ export function ScreenHeader({
   const [menu, setMenu] = useApplicationState(false)
   const glass = useLiquidGlassBar() && !inSheet
   const native = Platform.OS === 'ios' && !inSheet && !inline
+  const hasOverflow = !!buttons?.some((button) => button.overflow)
   const directActions =
     (buttons?.filter((button) => !button.overflow).length ?? 0) + Number(!!actions)
-  const separateMenu = directActions > 0 && !!buttons?.some((button) => button.overflow)
+  const separateMenu = directActions > 0 && hasOverflow
+  const extraRightActions = Math.max(0, directActions + Number(hasOverflow) - 1)
   const titleWidth = native
-    ? headerTitleWidth(detailWidth || width, directActions, separateMenu)
+    ? headerTitleWidth(detailWidth || width, extraRightActions, separateMenu)
     : undefined
   const titlePadding = glass ? 14 : 0
   const heading = titleMenu ? (

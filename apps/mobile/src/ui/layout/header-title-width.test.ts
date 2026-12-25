@@ -1,10 +1,21 @@
 import { expect, it } from 'vite-plus/test'
-import { headerTitleWidth } from './header-title-width'
+import { headerSearchWidth, headerTitleWidth } from './header-title-width'
 
-it('makes room for each direct action and for a separate More group', () => {
-  expect(headerTitleWidth(393, 0)).toBe(249)
-  expect(headerTitleWidth(393, 1)).toBe(201)
-  expect(headerTitleWidth(393, 1, true)).toBe(189)
+it('leaves equal 12pt gaps beside Back and right toolbar groups', () => {
+  expect(headerTitleWidth(440, 0)).toBe(288)
+  expect(headerTitleWidth(440, 1)).toBe(240)
+  expect(headerTitleWidth(440, 1, true)).toBe(232)
+  expect(headerTitleWidth(393, 0)).toBe(241)
+  expect(headerTitleWidth(393, 1)).toBe(193)
+  expect(headerTitleWidth(393, 1, true)).toBe(185)
+})
+
+it('sizes in-bar search fields to clear Back and right toolbar groups', () => {
+  expect(headerSearchWidth(440, { hasOverflow: true })).toBe(344)
+  expect(headerSearchWidth(440, { hasBack: true })).toBe(344)
+  expect(headerSearchWidth(440, { directActions: 2, hasOverflow: true })).toBe(240)
+  expect(headerSearchWidth(1024, { hasOverflow: true })).toBe(600)
+  expect(headerSearchWidth(120, { hasBack: true, directActions: 2, hasOverflow: true })).toBe(0)
 })
 
 it('stops growing on wide panes and never goes negative', () => {

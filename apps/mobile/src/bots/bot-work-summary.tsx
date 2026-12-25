@@ -1,3 +1,4 @@
+import { designTokens } from '@dovo/design'
 import { Fragment, useState, type ReactNode } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Pressable, View } from 'react-native'
@@ -9,6 +10,8 @@ import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { Icon, type IconName } from '../ui/controls/icon'
 import { useAction } from '../ui/controls/use-action'
+import { BarSurface } from '../ui/layout/bar-surface'
+import { useLiquidGlassBar } from '../ui/layout/floating-chrome'
 import { Sheet } from '../ui/layout/sheet'
 import { useTheme } from '../ui/theme'
 import { MobileBotHome } from './bot-home'
@@ -18,6 +21,7 @@ export function BotWorkSummary(props: {
   task: Task
   onRoutines: () => void
   onWorkers: () => void
+  floating?: boolean
 }) {
   const profile = useSelectedRuntime(runtimeProvider, selectBotWorkProfile)
   return (
@@ -31,10 +35,12 @@ function BotWorkControls({
   task,
   onRoutines,
   onWorkers,
+  floating = false,
 }: {
   task: Task
   onRoutines: () => void
   onWorkers: () => void
+  floating?: boolean
 }) {
   const uiText = useInterfaceText()
   const {
@@ -82,6 +88,7 @@ function BotWorkControls({
     }
   })
   const { colors, styles } = useTheme()
+  const glass = useLiquidGlassBar()
   const lastMessageId = task.messages.at(-1)?.id
   const [revision, setRevision] = useState<{ revision: string; lastMessageId: string }>()
   const [homeOpen, setHomeOpen] = useState(false)
@@ -117,14 +124,15 @@ function BotWorkControls({
         onPress={onPress}
         style={({ pressed }) => ({
           flex: 1,
-          minHeight: 44,
-          minWidth: 44,
+          minHeight: designTokens.touchTarget,
+          minWidth: designTokens.touchTarget,
           flexDirection: 'row',
           alignItems: 'center',
           justifyContent: 'center',
           gap: 4,
           paddingHorizontal: 6,
-          backgroundColor: pressed ? colors.elevated : 'transparent',
+          backgroundColor: !glass && pressed ? colors.elevated : 'transparent',
+          opacity: glass && pressed ? 0.65 : 1,
         })}
       >
         <Icon name={name} size={14} color={tone === 'default' ? colors.muted : accentColor} />
@@ -208,75 +216,136 @@ function BotWorkControls({
       ),
     },
   ]
-  return (
-    <View
-      accessibilityLabel={uiText('Bot work overview')}
-      style={{ paddingHorizontal: 16, paddingVertical: 4, gap: 4 }}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+  const segmentItems = segments.map((item, index) => (
+    <Fragment key={item.key}>
+      {index > 0 && (
         <View
           style={{
-            flex: 1,
-            minWidth: 0,
-            flexDirection: 'row',
-            alignItems: 'center',
-            borderRadius: 22,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            overflow: 'hidden',
+            width: glass ? 0.5 : 1,
+            height: 18,
+            backgroundColor: colors.border,
+            opacity: glass ? 0.5 : 0.7,
           }}
-        >
-          {segments.map((item, index) => (
-            <Fragment key={item.key}>
-              {index > 0 && (
-                <View
-                  style={{
-                    width: 1,
-                    height: 18,
-                    backgroundColor: colors.border,
-                    opacity: 0.7,
-                  }}
-                />
-              )}
-              {item.element}
-            </Fragment>
-          ))}
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Archive and start new')}
-          disabled={archiveDisabled}
-          onPress={() => {
-            if (task.bot && lastMessageId)
-              setRevision({ revision: task.bot.revision, lastMessageId })
-          }}
-          style={({ pressed }) => ({
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            borderWidth: 1,
-            borderColor: colors.border,
-            backgroundColor: pressed ? colors.elevated : colors.surface,
-            alignItems: 'center',
-            justifyContent: 'center',
-            opacity: archiveDisabled ? 0.45 : 1,
-          })}
-        >
-          <Icon name="newChat" size={16} color={colors.muted} />
-        </Pressable>
-      </View>
-      {(!!status || !connected || !!offlineWorkers) && (
-        <Text style={[styles.muted, { fontSize: 13.5 }, failed ? styles.error : undefined]}>
-          {[
-            status,
-            offlineWorkers ? `${offlineWorkers} ${uiText('offline')}` : '',
-            !connected ? uiText('Last saved state') : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
+        />
       )}
+      {item.element}
+    </Fragment>
+  ))
+  const statusLine = [
+    status,
+    offlineWorkers ? `${offlineWorkers} ${uiText('offline')}` : '',
+    !connected ? uiText('Last saved state') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+  return (
+    <View
+      pointerEvents="box-none"
+      accessibilityLabel={uiText('Bot work overview')}
+      style={{ paddingHorizontal: 16, paddingVertical: 4, gap: 6 }}
+    >
+      <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {glass ? (
+          <BarSurface
+            interactive
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: 'row',
+              alignItems: 'center',
+              minHeight: designTokens.touchTarget,
+            }}
+          >
+            {segmentItems}
+          </BarSurface>
+        ) : (
+          <View
+            style={{
+              flex: 1,
+              minWidth: 0,
+              flexDirection: 'row',
+              alignItems: 'center',
+              borderRadius: 22,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.surface,
+              overflow: 'hidden',
+            }}
+          >
+            {segmentItems}
+          </View>
+        )}
+        {glass ? (
+          <BarSurface
+            interactive={!archiveDisabled}
+            style={{
+              width: designTokens.touchTarget,
+              height: designTokens.touchTarget,
+              opacity: archiveDisabled ? 0.45 : 1,
+            }}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Archive and start new')}
+              disabled={archiveDisabled}
+              onPress={() => {
+                if (task.bot && lastMessageId)
+                  setRevision({ revision: task.bot.revision, lastMessageId })
+              }}
+              style={({ pressed }) => ({
+                width: designTokens.touchTarget,
+                height: designTokens.touchTarget,
+                alignItems: 'center',
+                justifyContent: 'center',
+                opacity: pressed ? 0.65 : 1,
+              })}
+            >
+              <Icon name="newChat" size={16} color={colors.text} />
+            </Pressable>
+          </BarSurface>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Archive and start new')}
+            disabled={archiveDisabled}
+            onPress={() => {
+              if (task.bot && lastMessageId)
+                setRevision({ revision: task.bot.revision, lastMessageId })
+            }}
+            style={({ pressed }) => ({
+              width: designTokens.touchTarget,
+              height: designTokens.touchTarget,
+              borderRadius: designTokens.touchTarget / 2,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: pressed ? colors.elevated : colors.surface,
+              alignItems: 'center',
+              justifyContent: 'center',
+              opacity: archiveDisabled ? 0.45 : 1,
+            })}
+          >
+            <Icon name="newChat" size={16} color={colors.muted} />
+          </Pressable>
+        )}
+      </View>
+      {!!statusLine &&
+        (floating && glass ? (
+          <BarSurface
+            style={{
+              alignSelf: 'flex-start',
+              paddingHorizontal: 12,
+              paddingVertical: 4,
+            }}
+          >
+            <Text style={[styles.muted, { fontSize: 12.5 }, failed ? styles.error : undefined]}>
+              {statusLine}
+            </Text>
+          </BarSurface>
+        ) : (
+          <Text style={[styles.muted, { fontSize: 13.5 }, failed ? styles.error : undefined]}>
+            {statusLine}
+          </Text>
+        ))}
       {homeOpen && (
         <Sheet title={uiText('Bot Home')} onClose={() => setHomeOpen(false)}>
           <MobileBotHome task={task} />
