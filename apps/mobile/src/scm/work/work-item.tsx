@@ -1,4 +1,5 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
+import { IssueStatePill } from './issue-state'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useIssueDiscussion } from './use-issue-discussion'
 import { usePipelineSections } from './use-pipeline-sections'
@@ -941,23 +942,7 @@ function WorkItemContent({
                 },
               ]}
             >
-              <Text
-                style={[
-                  styles.text,
-                  {
-                    fontSize: 14,
-                    fontWeight: '600',
-                    backgroundColor: colors.elevated,
-                    borderColor: colors.border,
-                    borderWidth: 1,
-                    borderRadius: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 4,
-                  },
-                ]}
-              >
-                {issue.issue.state}
-              </Text>
+              <IssueStatePill state={issue.issue.state} />
               <Text style={styles.muted}>· {issue.issue.type}</Text>
               {jiraSourceId && (
                 <Text style={styles.muted}>
@@ -979,7 +964,7 @@ function WorkItemContent({
                 <InterfaceText
                   values={{
                     value0: (
-                      <Text style={styles.text}>
+                      <Text style={{ color: colors.text }}>
                         {(issue.issue.assigneeNames ?? issue.issue.assignees).join(', ') ||
                           uiText('Unassigned')}
                       </Text>
@@ -992,7 +977,9 @@ function WorkItemContent({
               {issue.issue.priority && (
                 <Text style={styles.muted}>
                   <InterfaceText
-                    values={{ value0: <Text style={styles.text}>{issue.issue.priority}</Text> }}
+                    values={{
+                      value0: <Text style={{ color: colors.text }}>{issue.issue.priority}</Text>,
+                    }}
                   >
                     {'Priority {value0}'}
                   </InterfaceText>
@@ -1001,7 +988,9 @@ function WorkItemContent({
               {!!issue.issue.author && (
                 <Text style={styles.muted}>
                   <InterfaceText
-                    values={{ value0: <Text style={styles.text}>{issue.issue.author}</Text> }}
+                    values={{
+                      value0: <Text style={{ color: colors.text }}>{issue.issue.author}</Text>,
+                    }}
                   >
                     {'Reported by {value0}'}
                   </InterfaceText>
@@ -1019,7 +1008,9 @@ function WorkItemContent({
                 <Text style={styles.muted}>
                   <InterfaceText
                     values={{
-                      value0: <Text style={styles.text}>{issue.issue.labels.join(' · ')}</Text>,
+                      value0: (
+                        <Text style={{ color: colors.text }}>{issue.issue.labels.join(' · ')}</Text>
+                      ),
                     }}
                   >
                     {'Labels {value0}'}

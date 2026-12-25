@@ -76,7 +76,7 @@ const mocks = {
   '../../ui/content/open-link': `export const openAppLink=async(url,external)=>window.external.push({url,external});export const useOpenAppLink=()=>openAppLink;`,
   '../../../ui/content/open-link': `export const openAppLink=async(url,external)=>window.external.push({url,external});export const useOpenAppLink=()=>openAppLink;`,
   '../../../ui/content/markdown': `export const Markdown=({text})=><p>{text}</p>;`,
-  '../../../ui/layout/screen-header': `export const ScreenHeader=({title,leading,actions})=><header><h2>{title}</h2>{leading}{actions}</header>;`,
+  '../../../ui/layout/screen-header': `export const HeaderBackButton=({label='Back',onPress})=><button onClick={onPress}>{label}</button>;export const ScreenHeader=({title,leading,actions})=><header><h2>{title}</h2>{leading}{actions}</header>;`,
   '../list/create-pull': `export const CreatePull=()=>null;`,
   './use-pull-detail': `export const usePullDetail=()=>({sections:Object.fromEntries(['overview','status','discussion','changes','checks','stack'].map(key=>[key,{ready:true,detail:window.detail,refresh:()=>{}}])),detail:window.detail,error:'',setError:()=>{},refresh:()=>{},invalidate:()=>{},busy:false,refreshing:false});`,
   '../list/pull-menu': `export const PullMenu=({onStartTask,onOpen})=><><button onClick={()=>onStartTask('new-branch')}>Start PR task</button><button onClick={onOpen}>Open on server</button></>;`,

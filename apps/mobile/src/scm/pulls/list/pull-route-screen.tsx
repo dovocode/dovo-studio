@@ -5,8 +5,7 @@ import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 import { RuntimeRoute } from '../../../shell/runtime-route'
 import { backToCollection } from '../../../shell/source-route'
-import { Action } from '../../../ui/controls/action'
-import { ScreenHeader } from '../../../ui/layout/screen-header'
+import { HeaderBackButton, ScreenHeader } from '../../../ui/layout/screen-header'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 import { PullDetail } from '../detail/pull-detail'
@@ -80,7 +79,7 @@ export function PullRouteScreen() {
         <View style={styles.screen}>
           <ScreenHeader
             title={uiText('Pull request')}
-            leading={<Action label={uiText('Back to PRs')} secondary onPress={back} />}
+            leading={<HeaderBackButton label={uiText('Back to PRs')} onPress={back} />}
           />
           <View style={styles.content}>
             <Text style={styles.title}>

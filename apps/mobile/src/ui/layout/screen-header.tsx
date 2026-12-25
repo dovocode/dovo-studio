@@ -40,6 +40,16 @@ export type HeaderAction = {
  * A floating header reserves its height here, so fixed content never sits behind it. Set
  * `scrollUnder` only while the next thing on screen is a scroll view with automatic insets.
  */
+/** The back control for an inline header, on the same surface as the other bar buttons. */
+export function HeaderBackButton({ label, onPress }: { label?: string; onPress: () => void }) {
+  const uiText = useInterfaceText()
+  return (
+    <BarSurface>
+      <IconButton label={label ?? uiText('Back')} icon="back" onPress={onPress} />
+    </BarSurface>
+  )
+}
+
 export function ScreenHeader({
   title: screenTitle,
   titleContent,
@@ -291,12 +301,7 @@ export function ScreenHeader({
         gap: 10,
       }}
     >
-      {leading ??
-        (back && !inSheet && (
-          <BarSurface>
-            <IconButton label={uiText('Back')} icon="back" onPress={back} />
-          </BarSurface>
-        ))}
+      {leading ?? (back && !inSheet && <HeaderBackButton onPress={back} />)}
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         {heading ?? (
           <>

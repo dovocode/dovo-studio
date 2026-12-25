@@ -1,3 +1,4 @@
+import { Chip } from '../../../ui/controls/chip'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useEffectEvent, useState } from 'react'
 import { AddPullsToThread } from '../list/add-to-thread'
@@ -35,12 +36,14 @@ export function PullLinkedThreads({ pull }: { pull: PullSummary }) {
   )
   return (
     <View accessibilityLabel={uiText('Linked Studio threads')} style={{ gap: 8 }}>
-      <Text style={styles.muted}>
-        <InterfaceText values={{ value0: threads.length }}>
-          {'Linked threads · {value0}'}
-        </InterfaceText>
-      </Text>
-      <Action secondary label={uiText('Link thread')} onPress={() => setLinking(true)} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        <Text style={[styles.muted, { flex: 1, minWidth: 0 }]}>
+          <InterfaceText values={{ value0: threads.length }}>
+            {'Linked threads · {value0}'}
+          </InterfaceText>
+        </Text>
+        <Chip icon="link" label={uiText('Link thread')} onPress={() => setLinking(true)} />
+      </View>
       {linking && <AddPullsToThread pulls={[pull]} onClose={() => setLinking(false)} />}
       {threads.map(({ task, runtime }) => (
         <Action

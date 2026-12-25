@@ -40,7 +40,7 @@ import {
 } from '../runtime/preferences/app-preferences'
 import { SettingsAction as Action, SettingsChoice as Choice } from '../screens/settings-controls'
 import { SettingsSheet, useSettingsTheme } from '../screens/settings-theme'
-import { SettingsSwitchRow } from '../screens/settings-group'
+import { SettingsSwitchRow, SettingsRow } from '../screens/settings-group'
 import { Text } from '../ui/content/text'
 import { Icon, type IconName } from '../ui/controls/icon'
 import { WorkspaceRowContent, type WorkspaceRowValues } from './row-content'
@@ -70,9 +70,9 @@ export function WorkspaceRowLayoutSettings() {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Action
-        secondary
-        label={uiText('Customize workspace rows')}
+      <SettingsRow
+        title={uiText('Customize workspace rows')}
+        icon="tune"
         disabled={!ready}
         onPress={() => setOpen(true)}
       />

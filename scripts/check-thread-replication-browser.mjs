@@ -15,7 +15,7 @@ export const Action=({label,onPress,disabled})=><button disabled={disabled} onCl
 export const Field=({label,value,onChangeText,editable})=><label>{label}<input aria-label={label} value={value} disabled={editable===false} onChange={e=>onChangeText(e.target.value)}/></label>;
 export const Button=({children,...props})=><button {...props}>{children}</button>;
 export const Input=props=><input {...props}/>;
-export const ScreenHeader=({title,subtitle,leading})=><header><h1>{title}</h1><p>{subtitle}</p>{leading}</header>;
+export const HeaderBackButton=({label='Back',onPress})=><button onClick={onPress}>{label}</button>;export const ScreenHeader=({title,subtitle,leading})=><header><h1>{title}</h1><p>{subtitle}</p>{leading}</header>;
 export const useTheme=()=>({styles:{}});
 `
 const browser = await chromium.launch()

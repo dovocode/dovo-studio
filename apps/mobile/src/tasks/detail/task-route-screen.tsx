@@ -21,7 +21,7 @@ import { useNavigation } from '../../shell/navigation'
 import { taskHref } from '../../shell/task-route'
 import { useRouteComputer } from '../../shell/use-route-computer'
 import { Action } from '../../ui/controls/action'
-import { ScreenHeader } from '../../ui/layout/screen-header'
+import { HeaderBackButton, ScreenHeader } from '../../ui/layout/screen-header'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import { useAction } from '../../ui/controls/use-action'
@@ -299,7 +299,7 @@ function TaskRouteContent({ startup }: { startup: boolean }) {
         title={uiText('Task')}
         subtitle={owner?.name}
         scrollUnder={!parentButton}
-        leading={<Action label={uiText('Back')} secondary onPress={backToTasks} />}
+        leading={<HeaderBackButton onPress={backToTasks} />}
       />
       {parentButton}
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>

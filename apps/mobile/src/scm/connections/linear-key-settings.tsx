@@ -4,7 +4,7 @@ import { View } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRuntime } from '../../runtime/connection/provider'
 import { SettingsField, SettingsAction, SettingsChoice } from '../../screens/settings-controls'
-import { SettingsGroup } from '../../screens/settings-group'
+import { SettingsGroup, settingsInset } from '../../screens/settings-group'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 
@@ -27,7 +27,7 @@ function LinearSettingsForm({ connections }: { connections?: LinearConnections }
   const disabled = !connected || settings.busy
   return (
     <SettingsGroup title="Linear">
-      <View style={{ padding: 14, gap: 10 }}>
+      <View style={{ padding: settingsInset, gap: 10 }}>
         <Text style={[styles.muted, { fontSize: 13 }]}>
           {settings.source === 'saved'
             ? uiText('A Linear API key is saved on this computer.')

@@ -13,7 +13,7 @@ import { useLiveActivities } from '../live-activities/provider'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { Text } from '../ui/content/text'
 import { SettingsPage, useSettingsTheme } from './settings-theme'
-import { SettingsGroup, SettingsSwitchRow } from './settings-group'
+import { SettingsGroup, SettingsNote, SettingsRow, SettingsSwitchRow } from './settings-group'
 import {
   useMobilePreferences,
   updateMobilePreferences,
@@ -76,11 +76,11 @@ export default function NotificationsSettingsScreen() {
             }
           />
           {anyPushFilterUnsupported && pushNotifyMode === 'needs-you' && (
-            <Text style={styles.muted}>
+            <SettingsNote>
               {uiText(
                 'Computers on an older runtime still send finished-turn notifications until updated.',
               )}
-            </Text>
+            </SettingsNote>
           )}
           {overviews.map((entry) => (
             <View key={entry.profile.id}>
@@ -128,16 +128,15 @@ export default function NotificationsSettingsScreen() {
             </View>
           ))}
         </SettingsGroup>
-        <Text style={styles.muted}>
-          <InterfaceText values={{ value0: notifications.permission }}>
-            {'System permission: {value0}'}
-          </InterfaceText>
-        </Text>
-        <Action
-          secondary
-          label={uiText('Open system notification settings')}
-          onPress={() => act(() => Linking.openSettings())}
-        />
+        <SettingsGroup
+          footer={uiText('System permission: {value0}', { value0: notifications.permission })}
+        >
+          <SettingsRow
+            title={uiText('Open system notification settings')}
+            icon="external"
+            onPress={() => act(() => Linking.openSettings())}
+          />
+        </SettingsGroup>
         {!!message && (
           <Text accessibilityLiveRegion="polite" style={styles.muted}>
             {message}

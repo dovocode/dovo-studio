@@ -50,7 +50,7 @@ const mocks = {
   '../ui/controls/field': `export const Field=()=>null;export const SearchField=({label,value,placeholder,onChangeText})=><input aria-label={label} value={value} placeholder={placeholder} onChange={e=>onChangeText(e.target.value)} style={{font:'inherit',minHeight:44,border:'1px solid #ccc',borderRadius:12,padding:'0 12px'}}/>;`,
   './icon-button': `export const IconButton=({label,onPress,disabled})=><button aria-label={label} disabled={disabled} onClick={onPress} style={{alignSelf:'flex-start',flexShrink:0,width:44,height:44,border:0,borderRadius:22,background:'#e2e2e7',fontSize:22}}>←</button>;`,
   'lucide-react-native': `const Icon=({color})=><span aria-hidden style={{color}}>●</span>;export const CircleCheck=Icon,CircleX=Icon,TriangleAlert=Icon;`,
-  './settings-group': `export const SettingsGroup=({title,footer,children})=><section><h2>{title}</h2>{children}<p>{footer}</p></section>;export const SettingsSwitchRow=({label,value,onValueChange})=><label>{label}<input type="checkbox" role="switch" aria-label={label} checked={value} onChange={e=>onValueChange(e.target.checked)}/></label>;`,
+  './settings-group': `export const settingsInset=16;export const SettingsRow=({title,disabled,onPress})=><button disabled={disabled} onClick={onPress}>{title}</button>;export const SettingsGroup=({title,footer,children})=><section><h2>{title}</h2>{children}<p>{footer}</p></section>;export const SettingsSwitchRow=({label,value,onValueChange})=><label>{label}<input type="checkbox" role="switch" aria-label={label} checked={value} onChange={e=>onValueChange(e.target.checked)}/></label>;`,
   '../../ui/controls/field': `
     import {useRef,useEffect,useImperativeHandle} from 'react';
     import {StyleSheet} from 'react-native';

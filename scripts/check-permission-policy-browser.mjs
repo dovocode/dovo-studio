@@ -62,7 +62,7 @@ const moduleMocks = new Map([
   ],
   [
     `${mobile}screens/settings-group.tsx`,
-    `export const SettingsGroup=({title,children})=><section aria-label={title}><h3>{title}</h3>{children}</section>;`,
+    `export const SettingsNote=({children})=><p>{children}</p>;export const SettingsGroup=({title,children})=><section aria-label={title}><h3>{title}</h3>{children}</section>;`,
   ],
   [
     `${mobile}ui/theme.ts`,

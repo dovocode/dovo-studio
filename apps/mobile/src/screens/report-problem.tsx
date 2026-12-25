@@ -36,7 +36,7 @@ import { TaskLauncherPicker } from '../tasks/creation/task-launcher-controls'
 import { taskHref } from '../shell/task-route'
 import { Text } from '../ui/content/text'
 import { ScreenHeader } from '../ui/layout/screen-header'
-import { SettingsGroup, SettingsSwitchRow } from './settings-group'
+import { SettingsGroup, SettingsSwitchRow, settingsInset } from './settings-group'
 import {
   SettingsAction as Action,
   SettingsChoice as Choice,
@@ -225,7 +225,7 @@ export default function ReportProblemScreen() {
             </InterfaceText>
           </Text>
           <SettingsGroup title={uiText('Local diagnostics')}>
-            <Text selectable style={[styles.text, mono, { padding: 12 }]}>
+            <Text selectable style={[styles.text, mono, { padding: settingsInset }]}>
               {diagnostics}
             </Text>
           </SettingsGroup>
@@ -277,7 +277,7 @@ export default function ReportProblemScreen() {
               </InterfaceText>
             </Text>
             <SettingsGroup title={uiText('First message')}>
-              <Text selectable style={[styles.text, mono, { padding: 12 }]}>
+              <Text selectable style={[styles.text, mono, { padding: settingsInset }]}>
                 {reviewed.preview.message}
               </Text>
             </SettingsGroup>
@@ -288,7 +288,7 @@ export default function ReportProblemScreen() {
                   value1: `${(reviewed.preview.attachment.bytes / 1024).toFixed(1)} KB`,
                 })}
               >
-                <Text selectable style={[styles.text, mono, { padding: 12 }]}>
+                <Text selectable style={[styles.text, mono, { padding: settingsInset }]}>
                   {reviewed.preview.attachment.text}
                 </Text>
               </SettingsGroup>
@@ -335,7 +335,7 @@ export default function ReportProblemScreen() {
                   }}
                 />
                 {target?.snapshot && target.scratch && selection && (
-                  <View style={{ padding: 12 }}>
+                  <View style={{ padding: settingsInset }}>
                     <TaskLauncherPicker
                       selection={selection}
                       snapshot={target.snapshot}

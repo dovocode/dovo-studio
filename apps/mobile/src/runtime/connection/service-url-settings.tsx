@@ -38,7 +38,7 @@ export function ServiceUrlSettings() {
       <Text style={styles.title}>
         <InterfaceText>{'Dovo services'}</InterfaceText>
       </Text>
-      <Text style={styles.text}>
+      <Text style={styles.muted}>
         <InterfaceText>
           {
             'Saved on this device. Account sessions stay separate for each Connect server. New computer setups use this URL. Existing computers keep their current server until Connect is disabled and enabled again through LAN / VPN pairing.'
@@ -67,7 +67,7 @@ export function ServiceUrlSettings() {
           setNotice('')
         }}
       />
-      <Text style={styles.text}>
+      <Text style={styles.muted}>
         <InterfaceText>
           {
             'Leave Artifacts blank to use the store announced by Connect. Configure the same custom URL on your Connect broker and artifact server; Studio checks they match before sharing.'
@@ -94,7 +94,7 @@ export function ServiceUrlSettings() {
         </Text>
       )}
       {!!notice && (
-        <Text accessibilityRole="text" style={styles.text}>
+        <Text accessibilityRole="text" style={styles.muted}>
           {notice}
         </Text>
       )}

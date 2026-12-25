@@ -100,4 +100,9 @@ export const iconAssets = {
   newChat: require('../../../assets/icons/newChat.png'),
   reply: require('../../../assets/icons/reply.png'),
   quote: require('../../../assets/icons/quote.png'),
+  notifications: require('../../../assets/icons/notifications.png'),
+  battery: require('../../../assets/icons/battery.png'),
+  appearance: require('../../../assets/icons/appearance.png'),
+  report: require('../../../assets/icons/report.png'),
+  usage: require('../../../assets/icons/usage.png'),
 } satisfies Record<IconName, ImageSourcePropType>

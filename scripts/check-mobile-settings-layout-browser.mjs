@@ -163,7 +163,7 @@ const built = await build({
       import {createMobileTheme,MobileThemeContext,useTheme} from './src/ui/theme';
       import {SettingsPage,SettingsSheet} from './src/screens/settings-theme';
       import {SettingsScrollView,SettingsAnchor,SettingsSearchContext} from './src/screens/settings-search';
-      import {SettingsGroup,SettingsRow,SettingsSwitchRow} from './src/screens/settings-group';
+      import {SettingsGroup,SettingsNote,SettingsRow,SettingsSwitchRow} from './src/screens/settings-group';
       import {SettingsChoice,SettingsField,SettingsAction} from './src/screens/settings-controls';
       import {SettingsTargetProvider,ScopedSettings} from './src/runtime/preferences/settings-target';
       import {SettingSource} from './src/runtime/preferences/setting-source';
@@ -203,6 +203,7 @@ const built = await build({
         return <MobileThemeContext.Provider value={createMobileTheme(palette,mode,undefined,{highContrast})}><SettingsPage>{probe?<SettingsSearchContext.Provider value={probeTarget}><SettingsScrollView searchHeaderHeight={probeHeaderHeight} stickyHeaderIndices={[0]} style={{flex:1}}><View accessibilityLabel='Probe scope header' onLayout={event=>setProbeHeaderHeight(event.nativeEvent.layout.height)} style={{height:84*window.fontScale,backgroundColor:'#333'}}><RNText>Scope header</RNText></View><View style={{height:800}}/><SettingsAnchor key={probeRevision} label='Probe setting'><View accessibilityLabel='Probe destination' style={{height:100}}><RNText>Probe setting</RNText></View></SettingsAnchor><View style={{height:1000}}/></SettingsScrollView></SettingsSearchContext.Provider>:navigation?<SettingsTargetProvider>{path==='/settings'?<SettingsScreen/>:<SettingsSection key={path}/>}</SettingsTargetProvider>:scopeOnly?<SettingsTargetProvider><ScopedSettings scrollable>{()=> <View style={{height:1800}}><RNText>Settings content</RNText></View>}</ScopedSettings></SettingsTargetProvider>:<ScrollView contentContainerStyle={{padding:16,gap:24}}>
           <SettingsGroup title="Computers"><SettingsRow title="Settings scope" subtitle="All projects on this computer" value={computer} icon="device" tint="#087f5b" mark={{icon:'stack',label:'Computer settings'}} onPress={()=>{}}/></SettingsGroup>
           <SettingsGroup title="Preferences"><Controls/></SettingsGroup>
+          <SettingsGroup title="Awake"><SettingsSwitchRow label="Stay awake" value onValueChange={()=>{}}/><SettingsNote>Applies while a thread runs.</SettingsNote></SettingsGroup>
           <SettingsTargetProvider><ScopedSettings>{()=> <SettingSource source="global" overridden={false} label="Worktree setup" setting={{field:{group:'taskDefaults',key:'setupCommand'},scope:'global',value:undefined,inheritedValue:undefined}}/>}</ScopedSettings></SettingsTargetProvider>
           <HarnessUpdates/>
         </ScrollView>}{sheet&&<SettingsSheet title="Edit computer" onClose={()=>setSheet(false)}><Controls/></SettingsSheet>}</SettingsPage></MobileThemeContext.Provider>;
@@ -389,6 +390,18 @@ try {
         (expected) => document.querySelector('#app>div').style.backgroundColor === expected,
         expectedDovoDarkRgb,
       )
+      const leftEdges = await page.evaluate(() => {
+        const left = (text) => {
+          const node = [...document.querySelectorAll('div,span')].find(
+            (element) => !element.children.length && element.textContent === text,
+          )
+          const range = document.createRange()
+          range.selectNodeContents(node)
+          return range.getBoundingClientRect().left
+        }
+        return ['Awake', 'Stay awake', 'Applies while a thread runs.'].map(left)
+      })
+      assert.equal(new Set(leftEdges).size, 1, `Card text shares one edge: ${leftEdges}`)
       const argumentsField = page.getByLabel('Shell arguments (one per line)', { exact: true })
       assert.equal(
         await argumentsField.evaluate((element) => element.scrollHeight <= element.clientHeight),

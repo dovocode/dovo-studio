@@ -49,7 +49,7 @@ import { Icon } from '../ui/controls/icon'
 import { Text } from '../ui/content/text'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
-import { SettingsGroup, SettingsSwitchRow } from './settings-group'
+import { SettingsGroup, SettingsSwitchRow, settingsInset } from './settings-group'
 import { CodeThemeSettings } from './code-theme'
 import { WorkspaceRowLayoutSettings } from '../workspace/row-layout-settings'
 
@@ -195,7 +195,7 @@ export default function AppearanceScreen() {
           />
           <View
             accessibilityLabel={uiText('Status color preview')}
-            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: 12 }}
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, padding: settingsInset }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
               <CircleCheck size={16} color={colors.success} accessible={false} />
@@ -308,7 +308,7 @@ export default function AppearanceScreen() {
                         flexDirection: 'row',
                         alignItems: 'center',
                         gap: 6,
-                        paddingHorizontal: 12,
+                        paddingHorizontal: settingsInset,
                         minHeight: 44,
                       }}
                     >
@@ -418,7 +418,7 @@ export default function AppearanceScreen() {
               flexDirection: 'row',
               flexWrap: 'wrap',
               gap: 10,
-              padding: 12,
+              padding: settingsInset,
             }}
           >
             {studioThemeIds.map((id) => {
@@ -492,7 +492,7 @@ export default function AppearanceScreen() {
               flexDirection: 'row',
               flexWrap: 'wrap',
               gap: 10,
-              padding: 12,
+              padding: settingsInset,
             }}
           >
             {studioSkinIds.map((id) => {
@@ -721,7 +721,7 @@ export default function AppearanceScreen() {
                   }
                 }}
               />
-              <View style={{ paddingHorizontal: 14, paddingBottom: 12, gap: 6 }}>
+              <View style={{ paddingHorizontal: settingsInset, paddingBottom: 12, gap: 6 }}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={uiText('Preview sound')}
@@ -762,7 +762,7 @@ export default function AppearanceScreen() {
         >
           <View
             style={{
-              padding: 14,
+              padding: settingsInset,
               gap: 4,
               borderBottomWidth: 1,
               borderBottomColor: colors.border,
@@ -793,7 +793,7 @@ export default function AppearanceScreen() {
           </View>
           <View
             style={{
-              paddingHorizontal: 14,
+              paddingHorizontal: settingsInset,
               paddingVertical: 12,
               gap: 10,
               borderBottomWidth: 1,

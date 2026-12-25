@@ -104,7 +104,7 @@ const stubs = [
     path: '../screens/settings-group',
     importer: workspace,
     contents:
-      'export const SettingsSwitchRow=({label,value,onValueChange})=><label><input type="checkbox" checked={value} onChange={event=>onValueChange(event.target.checked)}/>{label}</label>;',
+      'export const SettingsRow=({title,disabled,onPress})=><button disabled={disabled} onClick={onPress}>{title}</button>;export const SettingsSwitchRow=({label,value,onValueChange})=><label><input type="checkbox" checked={value} onChange={event=>onValueChange(event.target.checked)}/>{label}</label>;',
   },
   {
     path: '../runtime/state/app-active',

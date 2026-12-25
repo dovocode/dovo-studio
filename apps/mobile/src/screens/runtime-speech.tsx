@@ -23,7 +23,7 @@ import {
 import { Text } from '../ui/content/text'
 import { useDictationStatus } from './use-dictation-status'
 import { useSettingsTheme } from './settings-theme'
-import { SettingsGroup } from './settings-group'
+import { SettingsGroup, settingsInset } from './settings-group'
 import { SettingsAction, SettingsChoice as Choice } from './settings-controls'
 
 const DEVICE_TARGET = '__device__'
@@ -98,7 +98,7 @@ export function RuntimeSpeechSettings() {
         }
       />
       {selectedRuntimeId && !selectedComputer && (
-        <View style={{ padding: 12, gap: 8 }}>
+        <View style={{ padding: settingsInset, gap: 8 }}>
           <Text style={styles.muted}>
             <InterfaceText>
               {'Your default dictation computer is no longer paired on this phone.'}

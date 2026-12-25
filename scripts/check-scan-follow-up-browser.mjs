@@ -36,6 +36,7 @@ try {
       '@dovo/studio-core/interface-language': `export const useInterfaceText=()=>text=>text;`,
       'react-native': native,
       '../ui/controls/action': native,
+      '../ui/controls/chip': `export const Chip=({label,expanded,onPress})=><button aria-expanded={expanded} onClick={onPress}>{label}</button>;export const chipRow={};`,
       '../ui/controls/choice': native,
       '../ui/controls/field': native,
       '../ui/content/text': native,

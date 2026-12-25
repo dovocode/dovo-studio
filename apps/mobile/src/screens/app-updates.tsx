@@ -13,7 +13,7 @@ import { ScreenHeader } from '../ui/layout/screen-header'
 import { Text } from '../ui/content/text'
 import { SettingsAction as Action, SettingsChoice as Choice } from './settings-controls'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
-import { SettingsGroup, SettingsRow } from './settings-group'
+import { SettingsGroup, SettingsRow, settingsInset } from './settings-group'
 export default function AppUpdates() {
   const uiText = useInterfaceText()
 
@@ -168,7 +168,7 @@ export default function AppUpdates() {
               style={[
                 styles.text,
                 {
-                  padding: 14,
+                  padding: settingsInset,
                   fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
                 },
               ]}

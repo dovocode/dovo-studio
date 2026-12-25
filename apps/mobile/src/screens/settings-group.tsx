@@ -20,6 +20,31 @@ import { useSettingsTheme as useTheme } from './settings-theme'
 
 const GroupContext = createContext(false)
 
+/** Leading and trailing space for everything inside a settings card. */
+export const settingsInset = 16
+
+/** Explanatory text inside a settings card, aligned with the rows around it. */
+export function SettingsNote({
+  children,
+  alert = false,
+}: {
+  children: ReactNode
+  alert?: boolean
+}) {
+  const { styles } = useTheme()
+  return (
+    <Text
+      accessibilityRole={alert ? 'alert' : undefined}
+      style={[
+        alert ? styles.error : styles.muted,
+        { paddingHorizontal: settingsInset, paddingVertical: 12 },
+      ]}
+    >
+      {children}
+    </Text>
+  )
+}
+
 export function SettingsGroup({
   title,
   description,
@@ -60,7 +85,7 @@ export function SettingsGroup({
             onPress={() => setExpanded(!expanded)}
             style={{
               minHeight: 44,
-              paddingHorizontal: 2,
+              paddingHorizontal: settingsInset,
               flexDirection: 'row',
               alignItems: 'center',
               gap: 8,
@@ -76,7 +101,7 @@ export function SettingsGroup({
             style={[
               styles.muted,
               {
-                paddingHorizontal: 14,
+                paddingHorizontal: settingsInset,
                 fontSize: 12,
                 lineHeight: 16,
                 fontWeight: '600',
@@ -90,7 +115,7 @@ export function SettingsGroup({
           </Text>
         )}
         {description && (
-          <Text style={[styles.muted, { paddingHorizontal: 14 }]}>{description}</Text>
+          <Text style={[styles.muted, { paddingHorizontal: settingsInset }]}>{description}</Text>
         )}
         {open && (
           <View
@@ -110,7 +135,7 @@ export function SettingsGroup({
                     <View
                       style={{
                         height: StyleSheet.hairlineWidth,
-                        marginLeft: 16,
+                        marginLeft: settingsInset,
                         backgroundColor: colors.border,
                       }}
                     />
@@ -121,7 +146,9 @@ export function SettingsGroup({
             </GroupContext.Provider>
           </View>
         )}
-        {footer && <Text style={[styles.muted, { paddingHorizontal: 14 }]}>{footer}</Text>}
+        {footer && (
+          <Text style={[styles.muted, { paddingHorizontal: settingsInset }]}>{footer}</Text>
+        )}
       </View>
     </SettingsAnchor>
   )
@@ -186,7 +213,7 @@ export const SettingsRow = memo(function SettingsRow({
           minWidth: 0,
           flexDirection: 'row',
           alignItems: 'center',
-          paddingLeft: 14,
+          paddingLeft: settingsInset,
           gap: 12,
           minHeight: subtitle && !compact ? 58 : 48,
           opacity: disabled ? 0.45 : 1,
@@ -216,7 +243,7 @@ export const SettingsRow = memo(function SettingsRow({
             gap: 8,
             minHeight: subtitle && !compact ? 58 : 48,
             paddingVertical: compact ? 10 : 11,
-            marginRight: 14,
+            marginRight: settingsInset,
           }}
         >
           <View
@@ -267,7 +294,7 @@ export const SettingsRow = memo(function SettingsRow({
           onPress={mark.onPress}
           style={{
             position: 'absolute',
-            right: 37,
+            right: 39,
             top: 0,
             bottom: 0,
             width: 44,
@@ -285,7 +312,7 @@ export const SettingsRow = memo(function SettingsRow({
           style={{
             position: 'absolute',
             bottom: 0,
-            left: 54,
+            left: settingsInset + 40,
             right: 0,
             height: StyleSheet.hairlineWidth,
             backgroundColor: colors.border,
@@ -330,7 +357,7 @@ function SettingsSwitchControl({
         flexDirection: fontScale >= 1.5 ? 'column' : 'row',
         alignItems: fontScale >= 1.5 ? 'stretch' : 'center',
         gap: 12,
-        paddingHorizontal: 16,
+        paddingHorizontal: settingsInset,
         paddingVertical: 12,
         minHeight: 48,
         backgroundColor: pressed && !disabled ? colors.selection : 'transparent',

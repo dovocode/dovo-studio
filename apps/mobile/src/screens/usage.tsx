@@ -248,7 +248,7 @@ export default function UsageScreen() {
                 label={busy ? uiText('Refreshing…') : uiText('Refresh usage')}
                 onPress={refresh}
                 disabled={busy || !hosts.some((entry) => entry.connected)}
-                secondary
+                variant="outline"
               />
               {!hosts.length && (
                 <Text accessibilityLiveRegion="polite" style={styles.muted}>
@@ -269,25 +269,27 @@ export default function UsageScreen() {
             {view !== 'limits' && (
               <>
                 <View style={{ gap: 12 }}>
-                  <Choice
-                    label={uiText('Period')}
-                    value={period}
-                    items={[
-                      { id: 'day', name: uiText('Last 24 hours') },
-                      { id: 'week', name: uiText('Last 7 days') },
-                      { id: 'month', name: uiText('Last 30 days') },
-                      { id: 'quarter', name: uiText('Last 90 days') },
-                    ]}
-                    onChange={(value) => {
-                      if (
-                        value === 'day' ||
-                        value === 'week' ||
-                        value === 'month' ||
-                        value === 'quarter'
-                      )
-                        setPeriod(value)
-                    }}
-                  />
+                  <SettingsGroup>
+                    <Choice
+                      label={uiText('Period')}
+                      value={period}
+                      items={[
+                        { id: 'day', name: uiText('Last 24 hours') },
+                        { id: 'week', name: uiText('Last 7 days') },
+                        { id: 'month', name: uiText('Last 30 days') },
+                        { id: 'quarter', name: uiText('Last 90 days') },
+                      ]}
+                      onChange={(value) => {
+                        if (
+                          value === 'day' ||
+                          value === 'week' ||
+                          value === 'month' ||
+                          value === 'quarter'
+                        )
+                          setPeriod(value)
+                      }}
+                    />
+                  </SettingsGroup>
                   <Text style={styles.muted}>
                     <InterfaceText
                       values={{

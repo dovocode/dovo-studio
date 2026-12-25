@@ -218,7 +218,7 @@ export function Choice({
                 style={({ pressed }) => [
                   styles.row,
                   {
-                    paddingHorizontal: pill ? 10 : compactControl || quiet ? 4 : 12,
+                    paddingHorizontal: pill ? 10 : quiet ? 0 : compactControl ? 4 : 12,
                     paddingVertical: pill ? 6 : compactControl || quiet ? 8 : 12,
                     minHeight: pill ? 34 : 44,
                     flexWrap: 'nowrap',

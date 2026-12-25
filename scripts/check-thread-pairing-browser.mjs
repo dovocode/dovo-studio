@@ -15,7 +15,7 @@ export const Text=({children})=><span>{children}</span>;export const View=({chil
 export const ScrollView=View;
 export const SettingsPage=({title,description,children})=><section><h1>{title}</h1><p>{description}</p>{children}</section>;
 export const PageHeader=({title})=><h1>{title}</h1>;
-export const ScreenHeader=({title,leading})=><header>{leading}<h1>{title}</h1></header>;
+export const HeaderBackButton=({label='Back',onPress})=><button onClick={onPress}>{label}</button>;export const ScreenHeader=({title,leading})=><header>{leading}<h1>{title}</h1></header>;
 export const ActivityIndicator=()=> <span>Loading</span>;export const Keyboard={dismiss:()=>{}};
 export const Dialog=()=>null;export const DialogContent=()=>null;export const DialogHeader=()=>null;export const DialogTitle=()=>null;export const DialogDescription=()=>null;
 export const useTheme=()=>({styles:{},colors:{}});

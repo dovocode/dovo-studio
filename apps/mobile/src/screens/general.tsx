@@ -24,7 +24,13 @@ import { SettingsChoice as Choice } from './settings-controls'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { Text } from '../ui/content/text'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
-import { SettingsGroup, SettingsRow, SettingsSwitchRow } from './settings-group'
+import {
+  SettingsGroup,
+  SettingsNote,
+  SettingsRow,
+  SettingsSwitchRow,
+  settingsInset,
+} from './settings-group'
 import { Field } from '../ui/controls/field'
 import { SettingsAction as Action } from './settings-controls'
 import {
@@ -99,7 +105,7 @@ function BrowserCleanupMinutes({
   const [text, setText] = useState(String(value))
   useEffect(() => setText(String(value)), [value])
   return (
-    <View style={{ padding: 12 }}>
+    <View style={{ paddingHorizontal: settingsInset, paddingVertical: 12 }}>
       <Field
         label={label}
         value={text}
@@ -148,7 +154,6 @@ export default function GeneralScreen() {
   const uiText = useInterfaceText()
 
   const preferences = useMobilePreferences()
-  const { styles } = useTheme()
   const [biometricAvailable, setBiometricAvailable] = useState(false)
   useEffect(() => {
     let active = true
@@ -161,7 +166,12 @@ export default function GeneralScreen() {
   }, [])
   return (
     <LocalSettingsPage title={uiText('General')}>
-      <SettingsGroup title={uiText('Accessibility')}>
+      <SettingsGroup
+        title={uiText('Accessibility')}
+        footer={uiText(
+          'Announce new work in the open thread. Messages and steps include conversation content.',
+        )}
+      >
         <Choice
           label={uiText('Screen reader turn updates')}
           value={preferences.turnAnnouncements}
@@ -175,11 +185,6 @@ export default function GeneralScreen() {
             updateMobilePreferences({ turnAnnouncements: decode(turnAnnouncementsSchema, value) })
           }
         />
-        <Text style={styles.muted}>
-          {uiText(
-            'Announce new work in the open thread. Messages and steps include conversation content.',
-          )}
-        </Text>
       </SettingsGroup>
       <SettingsGroup
         title={uiText('Interface language')}
@@ -576,7 +581,6 @@ export function ConversationSettingsScreen() {
 export function SpeechSettingsScreen() {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
   const preferences = useMobilePreferences()
   const [recognitionLanguages, setRecognitionLanguages] = useState<string[]>([])
   const [voices, setVoices] = useState<Voice[]>([])
@@ -633,15 +637,11 @@ export function SpeechSettingsScreen() {
         )}
       >
         {loadingSpeech && (
-          <Text style={styles.muted}>
+          <SettingsNote>
             <InterfaceText>{'Loading speech options…'}</InterfaceText>
-          </Text>
+          </SettingsNote>
         )}
-        {!!speechError && (
-          <Text accessibilityRole="alert" style={styles.error}>
-            {speechError}
-          </Text>
-        )}
+        {!!speechError && <SettingsNote alert>{speechError}</SettingsNote>}
         <Choice
           label={uiText('Dictation language')}
           value={preferences.dictationLanguage}

@@ -16,7 +16,7 @@ import {
   useMobilePreferences,
 } from '../runtime/preferences/app-preferences'
 import { SettingsAction, SettingsChoice } from './settings-controls'
-import { SettingsGroup } from './settings-group'
+import { SettingsGroup, settingsInset } from './settings-group'
 import { Text } from '../ui/content/text'
 import { CodeThemeBrowser } from './code-theme-browser'
 import { useSettingsTheme } from './settings-theme'
@@ -78,7 +78,7 @@ export function CodeThemeSettings() {
           if (items.some((item) => item.id === codeTheme)) updateMobilePreferences({ codeTheme })
         }}
       />
-      <View style={{ paddingHorizontal: 12, paddingVertical: 4 }}>
+      <View style={{ paddingHorizontal: settingsInset, paddingVertical: 4 }}>
         <SettingsAction
           secondary
           label={uiText('Browse VS Code themes')}
@@ -107,7 +107,7 @@ export function CodeThemeSettings() {
       </View>
       {browse && <CodeThemeBrowser onClose={() => setBrowse(false)} onImport={saveTheme} />}
       {error && (
-        <View style={{ padding: 12 }}>
+        <View style={{ padding: settingsInset }}>
           <Text accessibilityRole="alert" style={styles.error}>
             {error}
           </Text>

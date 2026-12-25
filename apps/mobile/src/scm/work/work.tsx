@@ -66,6 +66,8 @@ import { useWorkCollection, type WorkPage } from './use-work-collection'
 import { matchesPipelineCommit } from './work-list'
 import { startsStatusGroup } from './jira-list'
 import { JiraBrowseControls } from './jira-browse-controls'
+import { Chip } from '../../ui/controls/chip'
+import { IssueStatePill, issueStateLabel } from './issue-state'
 import { JiraChip, JiraQuickViews, JiraFilterFields } from './jira-filters'
 type Mode = 'issues' | 'pipelines'
 const workPreferences = createDetailDrafts<{
@@ -587,34 +589,18 @@ export function WorkScreen({
                           ),
                         ].map((id) => ({
                           id,
-                          name: id,
+                          name: issueStateLabel(id),
                         })),
                       ]}
                     />
                   )}
                 </View>
-                <Pressable
-                  accessibilityRole="button"
+                <Chip
+                  label={uiText('Sources')}
                   accessibilityLabel={uiText('Manage issue sources and Jira')}
+                  icon="projects"
                   onPress={() => setSourcesOpen(true)}
-                  style={({ pressed }) => ({
-                    minHeight: 44,
-                    justifyContent: 'center',
-                    paddingHorizontal: 4,
-                    opacity: pressed ? 0.55 : 1,
-                  })}
-                >
-                  <Text
-                    style={[
-                      styles.muted,
-                      {
-                        color: colors.accent,
-                      },
-                    ]}
-                  >
-                    <InterfaceText>{'Sources'}</InterfaceText>
-                  </Text>
-                </Pressable>
+                />
               </View>
             )}
             <Text
@@ -664,7 +650,7 @@ export function WorkScreen({
                     },
                   ]}
                 >
-                  {row.state}
+                  {issueStateLabel(row.state)}
                 </Text>
               )}
             <Pressable
@@ -694,20 +680,7 @@ export function WorkScreen({
                 {'status' in row ? (
                   <WorkSignal status={row.status} emphasis />
                 ) : (
-                  <View
-                    style={{
-                      paddingHorizontal: 7,
-                      paddingVertical: 2,
-                      borderRadius: 999,
-                      backgroundColor: colors.surface,
-                      borderWidth: 0.5,
-                      borderColor: colors.border,
-                    }}
-                  >
-                    <Text style={[styles.muted, { fontSize: 11, fontWeight: '600' }]}>
-                      {row.state}
-                    </Text>
-                  </View>
+                  <IssueStatePill state={row.state} />
                 )}
                 <Text
                   numberOfLines={1}

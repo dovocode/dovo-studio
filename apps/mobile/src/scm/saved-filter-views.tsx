@@ -1,3 +1,4 @@
+import { Chip, chipRow } from '../ui/controls/chip'
 import { useState } from 'react'
 import { View } from 'react-native'
 import {
@@ -85,11 +86,15 @@ export function SavedFilterViews({
   return (
     <View style={{ gap: 6 }}>
       {!hideToggle && (
-        <Action
-          secondary
-          label={uiText(open ? 'Hide saved views' : 'Saved views')}
-          onPress={() => setOpen(!open)}
-        />
+        <View style={{ ...chipRow, flexDirection: 'row' }}>
+          <Chip
+            label={uiText(open ? 'Hide saved views' : 'Saved views')}
+            icon="star"
+            expanded={open}
+            selected={open}
+            onPress={() => setOpen(!open)}
+          />
+        </View>
       )}
       {open && (
         <View

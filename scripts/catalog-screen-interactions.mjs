@@ -152,12 +152,12 @@ export async function checkScreenInteractions(page, origin) {
     checks++
 
     await open('dovo-screens-mobile--automations')
-    const attention = page.getByRole('switch', { name: 'Needs attention', exact: true })
-    assert.equal(await attention.isChecked(), false)
+    const attention = page.getByRole('button', { name: 'Needs attention', exact: true })
+    assert.equal(await attention.getAttribute('aria-pressed'), 'false')
     await attention.press('Space')
-    assert.equal(await attention.isChecked(), true)
+    assert.equal(await attention.getAttribute('aria-pressed'), 'true')
     await attention.press('Space')
-    assert.equal(await attention.isChecked(), false)
+    assert.equal(await attention.getAttribute('aria-pressed'), 'false')
     checks++
 
     assert.deepEqual(errors, [], 'Screen compositions must not throw browser errors')

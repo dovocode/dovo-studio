@@ -122,24 +122,26 @@ export function PullReadinessPanel({
           >
             <Text style={[styles.text, { fontSize: 13, fontWeight: '600' }]}>{metric.title}</Text>
             <Text style={[styles.muted, { lineHeight: 18 }]}>{metric.signal.label}</Text>
-            <View
-              accessible={false}
-              style={{
-                marginTop: 'auto',
-                height: 5,
-                borderRadius: 3,
-                flexDirection: 'row',
-                overflow: 'hidden',
-                backgroundColor: colors.border,
-              }}
-            >
-              {metric.segments.map((segment, index) => (
-                <View
-                  key={index}
-                  style={{ flex: segment.count, backgroundColor: tones[segment.tone] }}
-                />
-              ))}
-            </View>
+            {metric.segments.length > 0 && (
+              <View
+                accessible={false}
+                style={{
+                  marginTop: 'auto',
+                  height: 5,
+                  borderRadius: 3,
+                  flexDirection: 'row',
+                  overflow: 'hidden',
+                  backgroundColor: colors.border,
+                }}
+              >
+                {metric.segments.map((segment, index) => (
+                  <View
+                    key={index}
+                    style={{ flex: segment.count, backgroundColor: tones[segment.tone] }}
+                  />
+                ))}
+              </View>
+            )}
           </Pressable>
         ))}
       </View>

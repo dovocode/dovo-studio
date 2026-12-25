@@ -44,7 +44,7 @@ import { SettingsChoice as Choice } from '../../screens/settings-controls'
 import { SettingsAction as Action } from '../../screens/settings-controls'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
-import { SettingsGroup, SettingsRow } from '../../screens/settings-group'
+import { SettingsGroup, SettingsRow, settingsInset } from '../../screens/settings-group'
 import { DirectoryPicker } from './directory-picker'
 import { suggestedProjectName } from './project-name'
 const defaults: Record<ForgeProvider, string> = {
@@ -233,7 +233,12 @@ function ConnectionsContent() {
         )}
         <SettingsGroup title={uiText('Automatic GitHub CLI')}>
           <GithubConnectionStatus automatic key={`automatic:${revision}`} />
-          <Text style={[styles.muted, { fontSize: 12, paddingHorizontal: 14, paddingBottom: 10 }]}>
+          <Text
+            style={[
+              styles.muted,
+              { fontSize: 12, paddingHorizontal: settingsInset, paddingBottom: 10 },
+            ]}
+          >
             <InterfaceText
               values={{
                 value0: automaticProjects.length,
@@ -249,7 +254,10 @@ function ConnectionsContent() {
         <SettingsGroup title={uiText('Saved accounts')}>
           {!loading && !error && !connections.length && (
             <Text
-              style={[styles.muted, { fontSize: 12, paddingHorizontal: 14, paddingVertical: 10 }]}
+              style={[
+                styles.muted,
+                { fontSize: 12, paddingHorizontal: settingsInset, paddingVertical: 10 },
+              ]}
             >
               <InterfaceText>
                 {'No saved accounts. Projects can use automatic GitHub CLI detection above.'}

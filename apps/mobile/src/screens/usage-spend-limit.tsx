@@ -11,7 +11,7 @@ import {
 import * as runtimeProvider from '../runtime/connection/provider'
 import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import { SettingsAction as Action, SettingsField as Field } from './settings-controls'
-import { SettingsGroup } from './settings-group'
+import { SettingsGroup, settingsInset } from './settings-group'
 import { Text } from '../ui/content/text'
 import { useSettingsTheme as useTheme } from './settings-theme'
 
@@ -73,7 +73,7 @@ function SpendLimitRow({ entry }: { entry: RuntimeOverview }) {
   const name = runtimeComputerName(entry)
   if (entry.snapshot && !entry.snapshot.unattendedSpendLimitSupported)
     return (
-      <Text style={[styles.muted, { padding: 12 }]}>
+      <Text style={[styles.muted, { padding: settingsInset }]}>
         {uiText('{value0}: update Dovo on this computer to set a spend limit.', { value0: name })}
       </Text>
     )
@@ -108,7 +108,7 @@ function SpendLimitRow({ entry }: { entry: RuntimeOverview }) {
       ? uiText('Off')
       : uiText('{value0} per thread family', { value0: formatSpendUsd(current) })
   return (
-    <View style={{ padding: 12, gap: 8 }}>
+    <View style={{ padding: settingsInset, gap: 8 }}>
       <Text style={styles.text}>
         {[name, status, entry.connected ? '' : uiText('Offline')].filter(Boolean).join(' · ')}
       </Text>

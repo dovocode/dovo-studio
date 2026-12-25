@@ -1,3 +1,4 @@
+import { SettingsGroup, SettingsRow } from '../../screens/settings-group'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Icon } from '../../ui/controls/icon'
 import { SettingsScrollView } from '../../screens/settings-search'
@@ -24,7 +25,6 @@ import {
 import { useApplicationState } from '../state/application-state'
 import { RuntimeScope, useRuntime } from '../connection/provider'
 import { SettingsChoice as Choice } from '../../screens/settings-controls'
-import { Action } from '../../ui/controls/action'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import { ProjectOrganizationSettings } from '../../scm/connections/project-organization'
@@ -183,66 +183,64 @@ export function ScopedSettings({
         </Text>
       )}
     </View>,
-    <View
-      key="choices"
-      accessibilityLabel={uiText('Settings choices')}
-      style={[styles.card, { gap: 8 }]}
-    >
-      <Choice
-        label={uiText('Project')}
-        row
-        value={target.projectId}
-        items={[
-          { id: '', name: uiText('All projects') },
-          ...(target.projectId && !projects.some((project) => project.id === target.projectId)
-            ? [{ id: target.projectId, name: uiText('Project unavailable') }]
-            : []),
-          ...projects.map((project) => ({
-            id: project.id,
-            name: project.archived ? `${project.name} · Archived` : project.name,
-          })),
-        ]}
-        onChange={(projectId) => setTarget({ ...target, projectId })}
-      />
-      {overviews.length > 1 && (
+    <View key="choices" accessibilityLabel={uiText('Settings choices')}>
+      <SettingsGroup>
         <Choice
-          label={uiText('Computer')}
+          label={uiText('Project')}
           row
-          value={target.environmentId}
+          value={target.projectId}
           items={[
-            { id: '', name: uiText('All computers') },
-            ...(target.environmentId &&
-            !overviews.some((entry) => entry.profile.id === target.environmentId)
-              ? [{ id: target.environmentId, name: uiText('Computer unavailable') }]
+            { id: '', name: uiText('All projects') },
+            ...(target.projectId && !projects.some((project) => project.id === target.projectId)
+              ? [{ id: target.projectId, name: uiText('Project unavailable') }]
               : []),
-            ...overviews.map((entry) => ({
-              id: entry.profile.id,
-              name: `${runtimeComputerName(entry)}${entry.connected ? '' : ' · Offline'}`,
+            ...projects.map((project) => ({
+              id: project.id,
+              name: project.archived ? `${project.name} · Archived` : project.name,
             })),
           ]}
-          onChange={(environmentId) => setTarget({ ...target, environmentId })}
+          onChange={(projectId) => setTarget({ ...target, projectId })}
         />
-      )}
-      {overviews.length === 1 && (
-        <Action
-          secondary
-          label={
-            target.environmentId
-              ? uiText('Edit shared defaults')
-              : uiText('Edit computer overrides')
-          }
-          onPress={() => {
-            const environmentId = target.environmentId ? '' : overviews[0].profile.id
-            const choices = settingsProjectChoices(overviews, environmentId)
-            setTarget({
-              environmentId,
-              projectId: choices.some((project) => project.id === target.projectId)
-                ? target.projectId
-                : '',
-            })
-          }}
-        />
-      )}
+        {overviews.length > 1 && (
+          <Choice
+            label={uiText('Computer')}
+            row
+            value={target.environmentId}
+            items={[
+              { id: '', name: uiText('All computers') },
+              ...(target.environmentId &&
+              !overviews.some((entry) => entry.profile.id === target.environmentId)
+                ? [{ id: target.environmentId, name: uiText('Computer unavailable') }]
+                : []),
+              ...overviews.map((entry) => ({
+                id: entry.profile.id,
+                name: `${runtimeComputerName(entry)}${entry.connected ? '' : ' · Offline'}`,
+              })),
+            ]}
+            onChange={(environmentId) => setTarget({ ...target, environmentId })}
+          />
+        )}
+        {overviews.length === 1 && (
+          <SettingsRow
+            icon="device"
+            title={
+              target.environmentId
+                ? uiText('Edit shared defaults')
+                : uiText('Edit computer overrides')
+            }
+            onPress={() => {
+              const environmentId = target.environmentId ? '' : overviews[0].profile.id
+              const choices = settingsProjectChoices(overviews, environmentId)
+              setTarget({
+                environmentId,
+                projectId: choices.some((project) => project.id === target.projectId)
+                  ? target.projectId
+                  : '',
+              })
+            }}
+          />
+        )}
+      </SettingsGroup>
     </View>,
     <View key="settings" style={{ gap: 28 }}>
       {!source ? (

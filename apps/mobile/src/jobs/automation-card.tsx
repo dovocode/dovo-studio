@@ -102,7 +102,7 @@ export function AutomationCard({
         />
       </View>
       {!flow.enabled && (
-        <Text style={styles.text}>
+        <Text style={styles.muted}>
           <InterfaceText>
             {
               'Test run performs real work. Triggers stay disabled and the next scheduled time stays unchanged.'

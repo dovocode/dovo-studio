@@ -16,6 +16,8 @@ export const SettingsSearchField=({label,value,onChangeText})=><input aria-label
 export const ScreenHeader=({title})=><h1>{title}</h1>;
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const Icon=()=>null;
+export const chipRow={};
+export const Chip=({label,selected=false,onPress})=><button aria-pressed={selected} onClick={onPress}>{label}</button>;
 export const AutomationRow=({flow,state,onOpenRun})=><div>{flow.name}{state.needsAttention&&<button onClick={()=>onOpenRun(state.latest.id)}>View run</button>}</div>;
 export const AutomationEditor=()=>null;
 export const EmptyState=({title,description,action})=><section><h2>{title}</h2><p>{description}</p>{action}</section>;
@@ -51,6 +53,7 @@ const mocks = [
     './settings-controls',
     '../ui/layout/screen-header',
     '../ui/controls/action',
+    '../ui/controls/chip',
     '../jobs/automation-row',
     '../jobs/automation-editor',
     '../runtime/connection/creation-target',
@@ -97,10 +100,10 @@ try {
   await page.getByRole('alert').filter({ hasText: 'Connection interrupted' }).waitFor()
   assert.equal(await page.locator('section').getAttribute('aria-busy'), 'false')
   assert.equal(await page.getByText('Saved automation', { exact: true }).count(), 1)
-  const attention = page.getByRole('switch', { name: 'Needs attention', exact: true })
-  assert.equal(await attention.isChecked(), false)
+  const attention = page.getByRole('button', { name: 'Needs attention', exact: true })
+  assert.equal(await attention.getAttribute('aria-pressed'), 'false')
   await attention.press('Space')
-  assert.equal(await attention.isChecked(), true)
+  assert.equal(await attention.getAttribute('aria-pressed'), 'true')
   await page.getByRole('heading', { name: 'No matching automations.' }).waitFor()
   await page.evaluate(() => {
     const source = window.source
@@ -125,7 +128,7 @@ try {
   await page.getByRole('button', { name: 'View run', exact: true }).click()
   assert.equal(await page.evaluate(() => window.navigated.params.runId), 'failed-run')
   await attention.click()
-  assert.equal(await attention.isChecked(), false)
+  assert.equal(await attention.getAttribute('aria-pressed'), 'false')
   await page.evaluate(() => (window.mode = 'stored'))
   await page.getByRole('button', { name: 'Retry loading automations', exact: true }).click()
   await page.getByRole('alert').filter({ hasText: 'Mac Studio refresh failed' }).waitFor()

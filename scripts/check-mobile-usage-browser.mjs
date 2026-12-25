@@ -17,6 +17,7 @@ export const useSettingsTheme=()=>({colors:{surface:'#f6f8fa',border:'#d0d7de',a
 export const SettingsField=({label,value,onChangeText,secureTextEntry,placeholder})=><label>{label}<input aria-label={label} type={secureTextEntry?'password':'text'} value={value} placeholder={placeholder} onChange={event=>onChangeText(event.target.value)} /></label>;
 export const SettingsAction=({label,disabled,onPress})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const SettingsChoice=({label,value,items,onChange})=><label>{label}<select aria-label={label} value={value} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;
+export const settingsInset=16;
 export const SettingsGroup=({title,footer,children})=><View>{title&&<h2>{title}</h2>}{children}{footer&&<Text>{footer}</Text>}</View>;
 `
 const built = await bundleBrowser(

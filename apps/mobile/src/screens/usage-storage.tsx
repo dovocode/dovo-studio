@@ -12,7 +12,7 @@ import { sameArrayBy, useSelectedRuntime } from '../runtime/connection/selector'
 import { copyText } from '../ui/content/clipboard'
 import { Text } from '../ui/content/text'
 import { SettingsAction as Action, SettingsField as Field } from './settings-controls'
-import { SettingsGroup } from './settings-group'
+import { SettingsGroup, settingsInset } from './settings-group'
 import { useSettingsTheme } from './settings-theme'
 
 export function UsageStorage({ computer }: { computer: string }) {
@@ -91,7 +91,7 @@ function StorageRow({ entry }: { entry: RuntimeOverview }) {
   }
   const disabled = busy || !supported || !entry.connected
   return (
-    <View style={{ padding: 12, gap: 8 }}>
+    <View style={{ padding: settingsInset, gap: 8 }}>
       <Text style={styles.text}>{runtimeComputerName(entry)}</Text>
       {!supported ? (
         <Text style={styles.muted}>

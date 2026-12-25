@@ -14,7 +14,7 @@ import type { Runtime } from '../../runtime/connection/context'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
-import { ScreenHeader } from '../../ui/layout/screen-header'
+import { HeaderBackButton, ScreenHeader } from '../../ui/layout/screen-header'
 import { useTheme } from '../../ui/theme'
 import { applyOlderReplicaPage, olderReplicaPageFit, replacedReplicaWindow } from './replica-window'
 
@@ -209,7 +209,7 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
       <ScreenHeader
         title={view.title}
         subtitle={owner?.ownerName}
-        leading={<Action label={uiText('Back')} secondary onPress={onBack} />}
+        leading={<HeaderBackButton onPress={onBack} />}
       />
       <View style={[styles.content, { paddingBottom: 8 }]}>
         <Text style={styles.muted}>

@@ -106,7 +106,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Appearance'),
           subtitle: uiText('Colors, accessibility, density and fonts'),
-          icon: 'preview',
+          icon: 'appearance',
           path: '/settings/appearance',
           group: 'Look & feel',
           local: true,
@@ -136,7 +136,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('System keyboard'),
           subtitle: uiText('Clipboard history, snippets, Quick AI and quick threads'),
-          icon: 'device',
+          icon: 'keyboard',
           path: '/settings/keyboard',
           group: 'Chat & voice',
           local: true,
@@ -146,7 +146,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Notifications'),
           subtitle: uiText('Task alerts, computer subscriptions and Live Activities'),
-          icon: 'settings',
+          icon: 'notifications',
           path: '/settings/notifications',
           group: 'Alerts & background',
           local: true,
@@ -156,7 +156,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Battery & background'),
           subtitle: uiText('Computer refresh and widget updates on this device'),
-          icon: 'settings',
+          icon: 'battery',
           path: '/settings/battery',
           group: 'Alerts & background',
           local: true,
@@ -175,7 +175,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Report a problem'),
           subtitle: uiText('Preview app diagnostics or start a triage thread'),
-          icon: 'info',
+          icon: 'report',
           path: '/settings/report-problem',
           group: 'Help',
           local: true,
@@ -190,7 +190,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Thread defaults'),
           subtitle: uiText('Agent, workspace and prompts'),
-          icon: 'settings',
+          icon: 'tune',
           path: '/settings/task-defaults',
           group: 'Shared defaults',
           keywords:
@@ -208,7 +208,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Thread lifecycle'),
           subtitle: uiText('Recovery, settling and archiving across scopes'),
-          icon: 'tasks',
+          icon: 'history',
           path: '/settings/task-lifecycle',
           group: 'Task workflow',
           keywords:
@@ -217,7 +217,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Thread & PR preferences'),
           subtitle: uiText('Task list, confirmations and merge preferences'),
-          icon: 'tasks',
+          icon: 'filters',
           path: '/settings/task-preferences',
           group: 'On this device',
           local: true,
@@ -227,7 +227,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Artifacts'),
           subtitle: uiText('Documents, previews and retention'),
-          icon: 'preview',
+          icon: 'artifactList',
           path: '/settings/artifacts',
           group: 'Files & outputs',
           keywords:
@@ -250,7 +250,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Agents'),
           subtitle: uiText('Codex, Claude Code and agent profiles'),
-          icon: 'chat',
+          icon: 'bot',
           tint: colors.done,
           path: '/settings/agents',
           group: 'Agent setup',
@@ -259,7 +259,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('MCP, skills & hooks'),
           subtitle: uiText('Shared tools and project or agent overrides'),
-          icon: 'jobs',
+          icon: 'mcp',
           tint: colors.success,
           path: '/settings/resources',
           group: 'Agent setup',
@@ -269,7 +269,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Memory'),
           subtitle: uiText('System, General and project notes'),
-          icon: 'fileText',
+          icon: 'memory',
           path: '/settings/memory',
           group: 'Knowledge',
           keywords: 'notes memory project system-wide general threads scopes enable disable',
@@ -279,7 +279,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
               {
                 title: uiText('Studio extensions'),
                 subtitle: uiText('Install and configure extension contributions'),
-                icon: 'jobs' as const,
+                icon: 'stack' as const,
                 path: '/settings/studio-extensions',
                 group: 'Agent setup',
                 keywords: 'extensions manifest tiles tools',
@@ -289,7 +289,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Usage & limits'),
           subtitle: uiText('Provider quotas, time and tokens across computers'),
-          icon: 'jobs',
+          icon: 'usage',
           tint: colors.warning,
           path: '/settings/usage',
           group: 'Usage',
@@ -304,7 +304,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Source control'),
           subtitle: uiText('Accounts and linked projects across your computers'),
-          icon: 'changes',
+          icon: 'projects',
           path: '/settings/source-control',
           group: 'Files & outputs',
           keywords:
@@ -313,7 +313,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
         {
           title: uiText('Pull requests & pipelines'),
           subtitle: uiText('PR linking, lifecycle and feedback watchers'),
-          icon: 'changes',
+          icon: 'pulls',
           path: '/settings/pull-requests',
           group: 'Task workflow',
           keywords:
@@ -455,7 +455,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
                 [
                   {
                     title: uiText('Appearance'),
-                    icon: 'preview' as const,
+                    icon: 'appearance' as const,
                     path: '/settings/appearance',
                     local: true,
                   },
@@ -467,7 +467,7 @@ export default function SettingsScreen({ categorySlug }: { categorySlug?: string
                   },
                   {
                     title: uiText('Thread defaults'),
-                    icon: 'settings' as const,
+                    icon: 'tune' as const,
                     path: '/settings/task-defaults',
                     local: false,
                   },

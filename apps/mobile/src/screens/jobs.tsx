@@ -8,7 +8,7 @@ import { AutomationRow } from '../jobs/automation-row'
 import { automationRowState } from '../jobs/automation-summary'
 import { useRef } from 'react'
 import { FlatList, Keyboard, View } from 'react-native'
-import { Switch } from '../ui/controls/switch'
+import { Chip, chipRow } from '../ui/controls/chip'
 import { router } from 'expo-router'
 import { Text } from '../ui/content/text'
 import { useRuntime } from '../runtime/connection/provider'
@@ -26,7 +26,7 @@ import { useNavigation } from '../shell/navigation'
 export default function JobsScreen() {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { styles } = useTheme()
 
   const { overviews, refreshAll } = useRuntime()
   const connected = overviews.some((entry) => entry.connected)
@@ -158,33 +158,20 @@ export default function JobsScreen() {
                 onPress={refresh}
               />
             )}
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-                borderBottomWidth: 0.5,
-                borderBottomColor: colors.border,
-                paddingBottom: 8,
-              }}
-            >
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <SearchField
-                  label={uiText('Search automations')}
-                  placeholder={uiText('Search automations')}
-                  value={query}
-                  onChangeText={setQuery}
-                />
-              </View>
-              <View style={{ minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={[styles.muted, { fontSize: 12 }]}>{uiText('Needs attention')}</Text>
-                <Switch
-                  accessibilityLabel={uiText('Needs attention')}
-                  value={attentionOnly}
-                  onValueChange={setAttentionOnly}
-                  hitSlop={8}
-                />
-              </View>
+            <SearchField
+              label={uiText('Search automations')}
+              placeholder={uiText('Search automations')}
+              value={query}
+              onChangeText={setQuery}
+            />
+            <View style={{ ...chipRow, flexDirection: 'row' }}>
+              <Chip
+                label={uiText('Needs attention')}
+                icon="error"
+                trailingIcon={attentionOnly ? 'check' : undefined}
+                selected={attentionOnly}
+                onPress={() => setAttentionOnly(!attentionOnly)}
+              />
             </View>
           </View>
         }

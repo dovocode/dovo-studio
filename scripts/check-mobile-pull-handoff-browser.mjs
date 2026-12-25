@@ -11,7 +11,7 @@ export const Action=({label,onPress,disabled})=><button disabled={disabled} onCl
 export const Choice=()=>null;export const Icon=()=>null;export const PullRequestIcon=()=>null;
 export const Field=({label,value,onChangeText})=><textarea aria-label={label} value={value} onChange={event=>onChangeText(event.target.value)} />;
 export const Sheet=({title,children})=><section aria-label={title}>{children}</section>;
-export const ScreenHeader=({title,leading,actions})=><header>{title}{leading}{actions}</header>;
+export const HeaderBackButton=({label='Back',onPress})=><button onClick={onPress}>{label}</button>;export const ScreenHeader=({title,leading,actions})=><header>{title}{leading}{actions}</header>;
 export const useTheme=()=>({colors:{},styles:{}});export const useSheetNavigation=()=>callback=>callback();
 export const Markdown=({text})=><span>{text}</span>;export const formatTime=()=>'';
 export const openAppLink=()=>{};export const readMobilePreferences=()=>({locale:'en',dateStyle:'relative'});

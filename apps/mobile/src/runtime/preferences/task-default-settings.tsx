@@ -53,7 +53,7 @@ import { SettingsField as Field } from '../../screens/settings-controls'
 import { SettingsAction as Action } from '../../screens/settings-controls'
 import { Switch } from '../../ui/controls/switch'
 import { useTheme } from '../../ui/theme'
-import { SettingsGroup } from '../../screens/settings-group'
+import { SettingsGroup, SettingsNote } from '../../screens/settings-group'
 import { ModelSettings } from '../../agents/model-settings'
 import {
   PermissionPolicyControls,
@@ -697,13 +697,13 @@ function TaskDefaultSettingsForm({
                   onChangeText={(setupCommand) => change({ ...draft, setupCommand })}
                 />
               )}
-              <Text style={styles.muted}>
+              <SettingsNote>
                 <InterfaceText>
                   {
                     'Setup runs in each new worktree using this runtime’s shell, before the agent starts. Five-minute limit. Failures stop startup; retrying the task retries setup. Use an idempotent command.'
                   }
                 </InterfaceText>
-              </Text>
+              </SettingsNote>
             </SettingsGroup>
           )}
         </View>

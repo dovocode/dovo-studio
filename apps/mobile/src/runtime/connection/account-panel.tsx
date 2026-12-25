@@ -55,7 +55,7 @@ export function AccountPanel({ onPair }: { onPair: (address: string) => void }) 
           ? uiText('Signed in as {value0}', { value0: directory.user.name })
           : uiText('Your computers, across devices')}
       </Text>
-      <Text style={styles.text}>
+      <Text style={styles.muted}>
         <InterfaceText>
           {
             'Use the same account as your computer for Dovo Connect. No pairing code needed. LAN / VPN pairing is separate and takes priority when available.'

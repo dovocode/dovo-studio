@@ -88,6 +88,11 @@ import {
   PinOff,
   AlarmClock,
   Archive,
+  BatteryMedium,
+  Bell,
+  Bug,
+  ChartColumn,
+  Palette,
   Undo2,
   ExternalLink,
   MessageCirclePlus,
@@ -195,6 +200,11 @@ const icons = {
   newChat: MessageCirclePlus,
   reply: Reply,
   quote: Quote,
+  notifications: Bell,
+  battery: BatteryMedium,
+  appearance: Palette,
+  report: Bug,
+  usage: ChartColumn,
 } satisfies Record<string, LucideIcon>
 export type IconName = keyof typeof icons
 export function Icon({

@@ -49,7 +49,7 @@ import { SettingsAction as Action } from './settings-controls'
 import { SettingsField as Field } from './settings-controls'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
 import { useAction } from '../ui/controls/use-action'
-import { SettingsGroup, SettingsRow } from './settings-group'
+import { SettingsGroup, SettingsRow, settingsInset } from './settings-group'
 import { ScreenHeader } from '../ui/layout/screen-header'
 export default function DevicesScreen() {
   const uiText = useInterfaceText()
@@ -690,7 +690,7 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
                 <View
                   key={device.id}
                   style={{
-                    padding: 14,
+                    padding: settingsInset,
                     gap: 2,
                   }}
                 >

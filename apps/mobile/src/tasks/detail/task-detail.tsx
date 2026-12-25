@@ -154,6 +154,7 @@ import { barTextScale } from '../../ui/layout/header-title-width'
 import { ChromeInsetsContext, useChromeInsets } from '../../ui/layout/chrome-insets'
 import {
   InlineScreenHeaderContext,
+  HeaderBackButton,
   ScreenHeader,
   type HeaderAction,
 } from '../../ui/layout/screen-header'
@@ -627,10 +628,7 @@ function InspectedThread({
   if (!owner || !task)
     return (
       <View style={styles.screen}>
-        <ScreenHeader
-          title={uiText('Task')}
-          leading={<Action secondary label={uiText('Back')} onPress={onClose} />}
-        />
+        <ScreenHeader title={uiText('Task')} leading={<HeaderBackButton onPress={onClose} />} />
         <Text style={[styles.muted, { padding: 16 }]}>
           {uiText(!owner || !sourceConnected ? 'Offline' : 'Loading conversation…')}
         </Text>
@@ -1189,7 +1187,7 @@ function TaskDetailContent({
   }, [pane, hasDiff])
   const [expandedPreview, setExpandedPreview] = useApplicationState(false)
   const detailWidth = inspector?.width ?? (panes.detailWidth || width)
-  const compactToolbar = Platform.OS === 'ios' && detailWidth < compactThreadToolbarWidth
+  const compactToolbar = detailWidth < compactThreadToolbarWidth
   const inspectorWidth =
     !inspector && Platform.OS === 'android' && !car && detailWidth >= 760 * Math.max(1, fontScale)
       ? Math.min(520, Math.round(detailWidth * 0.46))
@@ -1354,11 +1352,7 @@ function TaskDetailContent({
               : undefined
         }
         leading={
-          <Action
-            secondary
-            label={uiText('Back')}
-            onPress={pane === 'diff' || inspectorOpen ? backToChat : onBack}
-          />
+          <HeaderBackButton onPress={pane === 'diff' || inspectorOpen ? backToChat : onBack} />
         }
         collapsedMenuGroups={['Project', 'Advanced']}
         buttons={

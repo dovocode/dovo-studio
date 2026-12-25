@@ -44,7 +44,8 @@ try {
       './workspace/provider': `export const useWorkspace=()=>window.runtime;`,
       './workspace/runtime-sources': `export const useRuntimeSources=()=>window.sources;`,
       'react-native':
-        controls + `export const Alert={alert:(title,message,buttons)=>buttons.at(-1).onPress()};`,
+        controls +
+        `export const Switch=()=>null;export const Alert={alert:(title,message,buttons)=>buttons.at(-1).onPress()};`,
       '@dovo/client-runtime': `import {Effect} from 'effect';export const runClientEffect=Effect.runPromise;export {clientScopeKey} from '${root}/packages/client-runtime/src/effects/request-scope.ts';`,
       'expo-router': `export const router={push:()=>{}};`,
       'expo-crypto': `export const randomUUID=()=>crypto.randomUUID();`,

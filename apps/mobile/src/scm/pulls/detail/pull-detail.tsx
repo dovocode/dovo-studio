@@ -1,3 +1,4 @@
+import { Chip } from '../../../ui/controls/chip'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { usePullRevisionComparison } from '@dovo/studio-core/comparison'
 import { PullRevisionComparisonView } from './revision-comparison'
@@ -49,7 +50,7 @@ import { usePullTaskCreation } from '../list/start-pull-task'
 import { PullTabs } from './pull-tabs'
 import { PullStatus, Signal } from './pull-status'
 import { MobilePullArtifacts } from './pull-artifacts'
-import { ScreenHeader } from '../../../ui/layout/screen-header'
+import { HeaderBackButton, ScreenHeader } from '../../../ui/layout/screen-header'
 import { PullMenu } from '../list/pull-menu'
 import { PullActionSheet, type PullActionTarget } from '../list/pull-actions'
 import { pullActionOptions } from '../list/pull-action-options'
@@ -348,7 +349,7 @@ export function PullDetail({
         ]
           .filter(Boolean)
           .join(' · ')}
-        leading={<Action secondary label={backLabel} onPress={onBack} />}
+        leading={<HeaderBackButton label={backLabel} onPress={onBack} />}
         actions={
           detail ? (
             <PullMenu
@@ -616,16 +617,16 @@ export function PullDetail({
                 ))}
               </PullReadinessPanel>
               <PullLinkedThreads pull={detail.pull} />
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                <Action
-                  secondary
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
+                <Chip
+                  icon="chat"
                   label={uiText('Ask agent about this PR')}
                   disabled={actionDisabled}
                   onPress={() => setAgentContext({ detail })}
                 />
                 {tab === 'overview' && (
-                  <Action
-                    secondary
+                  <Chip
+                    icon="changes"
                     label={uiText('Review changes')}
                     onPress={() => {
                       setFragment('')

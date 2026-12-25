@@ -11,7 +11,7 @@ import { Icon } from '../ui/controls/icon'
 import { useTheme } from '../ui/theme'
 import { triggerSummary } from './linear-flow'
 import type { automationRowState } from './automation-summary'
-import { Action } from '../ui/controls/action'
+import { Chip } from '../ui/controls/chip'
 
 export function AutomationRow({
   flow,
@@ -124,12 +124,13 @@ export function AutomationRow({
         {!needsAttention && <Icon name="next" size={12} color={colors.muted} />}
       </Pressable>
       {needsAttention && latest && (
-        <Action
-          secondary
-          disabled={disabled}
-          label={uiText('View run')}
-          onPress={() => onOpenRun(latest.id)}
-        />
+        <View style={{ marginLeft: 12 }}>
+          <Chip
+            label={uiText('View run')}
+            disabled={disabled}
+            onPress={() => onOpenRun(latest.id)}
+          />
+        </View>
       )}
     </View>
   )
