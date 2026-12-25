@@ -2325,6 +2325,166 @@ it.each([
   expect(received).toBeLessThan(16 * 1024)
 })
 
+async function threadTraffic() {
+  const { startRuntimeSync, watchRuntimeTask, watchRuntimeActivity, createActivityCompactor } =
+    await import('@dovo/protocol')
+  const { runtime, address } = await setup()
+  runtime.services.store.update((workspace) => ({
+    ...workspace,
+    tasks: ['task', 'other'].map((id) => ({
+      id,
+      title: id,
+      agentId: '',
+      repositoryId: '',
+      status: 'draft' as const,
+      createdAt: '2026-12-25',
+      files: [],
+      draft: '',
+      example: false,
+      messages: [{ id: `${id}-reply`, role: 'assistant' as const, text: 'Ready' }],
+    })),
+  }))
+  const tool = (scope: string, id: string, status: string) =>
+    runtime.services.activity.add(
+      'tool',
+      scope,
+      'Command',
+      { turnId: 'turn', toolId: id, status, command: `check ${id}` },
+      `${scope}-${id}`,
+    )
+  for (const scope of ['task', 'other'])
+    for (let index = 0; index < 100; index++) tool(scope, `call-${index}`, 'completed')
+  const frames: SyncFrame[] = []
+  let characters = 0
+  vi.stubGlobal(
+    'WebSocket',
+    class extends WebSocket {
+      constructor(url: string) {
+        super(url)
+        this.on('message', (raw) => {
+          if (!Buffer.isBuffer(raw)) return
+          characters += raw.length
+          frames.push(decode(syncFrameSchema, JSON.parse(raw.toString('utf8'))))
+        })
+      }
+    },
+  )
+  cleanup.push(() => {
+    vi.unstubAllGlobals()
+  })
+  const connection = { address, token }
+  let snapshot: import('@dovo/protocol').RuntimeSnapshot | undefined
+  let events: Array<{ id: string }> = []
+  const start = () => {
+    const sync = startRuntimeSync(connection, { onSnapshot: (value) => (snapshot = value) })
+    cleanup.push(sync.stop)
+    return sync
+  }
+  const open = (scope: string) => {
+    const task = watchRuntimeTask(connection, scope)
+    const activity = watchRuntimeActivity(connection, scope, (next) => (events = next))
+    const close = () => {
+      activity()
+      task()
+    }
+    cleanup.push(close)
+    return close
+  }
+  const saved = (scope: string) =>
+    createActivityCompactor()(runtime.services.activity.list('', 'task-activity', 0, scope).events)
+  const shows = (scope: string) => expect.poll(() => events).toEqual(saved(scope))
+  const measure = async (work: () => Promise<void>) => {
+    frames.length = 0
+    characters = 0
+    await work()
+    return characters
+  }
+  return { runtime, start, open, shows, tool, frames, measure, thread: () => snapshot }
+}
+
+it('resumes the activity of a revisited thread and of a new connection with only its changes', async () => {
+  const { start, open, shows, tool, frames, measure } = await threadTraffic()
+  const first = start()
+  let close = open('task')
+  await shows('task')
+  const leave = async () => {
+    close()
+    close = open('other')
+    await shows('other')
+  }
+  await leave()
+  const unchanged = await measure(async () => {
+    close()
+    close = open('task')
+    await shows('task')
+  })
+  expect(frames.filter((frame) => frame.type === 'activity')).toEqual([])
+  expect(unchanged).toBeLessThan(1500)
+
+  await leave()
+  tool('task', 'call-3', 'failed')
+  tool('task', 'call-new', 'running')
+  const changed = await measure(async () => {
+    close()
+    close = open('task')
+    await shows('task')
+  })
+  expect(frames.filter((frame) => frame.type === 'activity')).toEqual([])
+  expect(changed).toBeLessThan(3000)
+
+  first.stop()
+  tool('task', 'call-offline', 'completed')
+  const reconnected = await measure(async () => {
+    start()
+    await shows('task')
+  })
+  expect(frames.filter((frame) => frame.type === 'activity')).toEqual([])
+  expect(reconnected).toBeLessThan(3000)
+})
+
+it('streams a reply and its tools within a wire budget and with exact decoded state', async () => {
+  const { runtime, start, open, shows, tool, frames, measure, thread } = await threadTraffic()
+  start()
+  open('task')
+  await shows('task')
+  let text = 'Ready'
+  const size = await measure(async () => {
+    for (let index = 0; index < 20; index++) {
+      text += ` token ${index}`
+      runtime.services.store.updateTaskHistory('task', (task) => ({
+        ...task,
+        messages: [{ ...task.messages[0]!, text }],
+      }))
+      tool('task', `live-${index}`, 'running')
+      await shows('task')
+    }
+    await expect.poll(() => thread()?.workspace.tasks[0]?.messages[0]?.text).toBe(text)
+  })
+  const deltas = frames.filter((frame) => frame.type === 'delta')
+  expect(deltas.length).toBeGreaterThan(0)
+  for (const frame of deltas) expect(frame.tag).toBeUndefined()
+  // One repeated list of 100 event IDs alone has more than 1,200 characters.
+  expect(size / 20).toBeLessThan(1200)
+})
+
+it('keeps snapshot tags and complete activity lists for clients without thread deltas', async () => {
+  const { runtime, open } = await setup()
+  const client = await open(token, 8, ['task'], true)
+  client.socket.send(JSON.stringify({ type: 'resume' }))
+  await client.wait('heartbeat')
+  const watch = (scopes: string[]) =>
+    client.socket.send(JSON.stringify({ type: 'watch', scopes, activityCursors: ['unknown.1'] }))
+  for (const id of ['one', 'two']) runtime.services.activity.add('tool', 'task', 'Command', {}, id)
+  watch(['task'])
+  expect(await client.wait('activity')).not.toHaveProperty('cursor')
+  runtime.services.activity.add('tool', 'task', 'Command', {}, 'three')
+  const delta = await client.wait('activity-delta')
+  expect(delta).not.toHaveProperty('cursor')
+  expect([...(delta.delta.order ?? [])].sort()).toEqual(['one', 'three', 'two'])
+  runtime.services.store.updateTask('task', (task) => ({ ...task, title: 'Renamed' }))
+  expect((await client.wait('delta')).tag).toMatch(/^W\/"snapshot-/)
+})
+
 it('keeps text frames for a client which does not ask for compression', async () => {
   const { address } = await setup()
   const response = await fetch(`${address}/api/sync/ticket?format=4&task=task`, {

@@ -29,7 +29,12 @@ afterEach(() => {
   vi.restoreAllMocks()
   vi.useRealTimers()
 })
-async function stalledSocketFixture(address: string, format?: number, resumeHeartbeat?: true) {
+async function stalledSocketFixture(
+  address: string,
+  format?: number,
+  resumeHeartbeat?: true,
+  threadDeltas?: true,
+) {
   const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
   class Socket {
     static instances: Socket[] = []
@@ -55,7 +60,9 @@ async function stalledSocketFixture(address: string, format?: number, resumeHear
     'fetch',
     vi
       .fn<typeof fetch>()
-      .mockImplementation(async () => Response.json({ ticket: 'ticket', format, resumeHeartbeat })),
+      .mockImplementation(async () =>
+        Response.json({ ticket: 'ticket', format, resumeHeartbeat, threadDeltas }),
+      ),
   )
   const receive = vi.fn<(value: RuntimeSnapshot) => void>()
   const wake = vi.fn<() => void>()
@@ -736,6 +743,67 @@ it('hands activity to a replacement listener without dropping its baseline or se
   await Promise.resolve()
   expect(receive).not.toHaveBeenCalled()
   expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({ scopes: ['task'] })
+})
+it('resumes a reopened activity list when a late frame crosses the request', async () => {
+  const address = 'http://activity-resume.local'
+  const connection = { address, token: 'stalled-socket-test-token' }
+  const { Socket, frame, live } = await stalledSocketFixture(address, 8, undefined, true)
+  const socket = Socket.instances[0]!
+  socket.readyState = 1
+  socket.onopen?.()
+  socket.onmessage?.({ data: frame })
+  const event = (id: string) => ({
+    id,
+    scope: 'task',
+    time: '2026-12-25',
+    kind: 'tool',
+    summary: 'Working',
+    payload: '{}',
+  })
+  const added = (id: string, base: string, cursor: string, count: number) =>
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'activity-delta',
+        scope: 'task',
+        base,
+        cursor,
+        delta: {
+          order: [id, [0, count]],
+          changes: [{ fields: { ...event(id), payload: undefined }, payload: '{}' }],
+        },
+      }),
+    })
+  const close = watchRuntimeActivity(connection, 'task', () => {})
+  await Promise.resolve()
+  expect(JSON.parse(socket.sent.at(-1)!)).not.toHaveProperty('activityCursors')
+  socket.onmessage?.({
+    data: JSON.stringify({
+      type: 'activity',
+      scope: 'task',
+      cursor: 'v.1',
+      order: ['one'],
+      events: [event('one')],
+    }),
+  })
+  close()
+  await Promise.resolve()
+  // Arrives while no view shows the thread.
+  added('two', 'v.1', 'v.2', 1)
+  const receive = vi.fn<(events: unknown[]) => void>()
+  stopped.push(watchRuntimeActivity(connection, 'task', receive, true))
+  await Promise.resolve()
+  expect(JSON.parse(socket.sent.at(-1)!)).toMatchObject({
+    scopes: ['task'],
+    activityCursors: ['v.2'],
+  })
+  expect(receive).not.toHaveBeenCalled()
+  // The runtime sent this before it read the request, so its answer still builds on v.2.
+  added('three', 'v.2', 'v.3', 2)
+  added('four', 'v.2', 'v.4', 2)
+  expect(receive.mock.lastCall?.[0]).toEqual([event('four'), event('two'), event('one')])
+  expect(live.online()).toBe(true)
+  expect(Socket.instances).toHaveLength(1)
+  expect(socket.readyState).toBe(1)
 })
 it('coalesces thread selection changes on a negotiated stream and ignores obsolete baselines', async () => {
   const address = 'http://live-subscriptions.local'

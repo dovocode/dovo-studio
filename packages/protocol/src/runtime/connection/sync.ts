@@ -284,8 +284,39 @@ const cursor = {
     Schema.check(Schema.isGreaterThanOrEqualTo(0)),
   ),
 }
+const orderCount = Schema.Number.pipe(
+  Schema.check(Schema.isInt()),
+  Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+)
+/** New IDs, and `[start, count]` runs which repeat a part of the previous order. */
+const orderRunsSchema = mutableArray(
+  Schema.Union([Schema.String, Schema.Tuple([orderCount, orderCount])]),
+)
+type OrderRuns = Schema.Schema.Type<typeof orderRunsSchema>
+function orderRuns(previous: readonly { id: string }[], next: readonly { id: string }[]) {
+  const positions = new Map(previous.map((item, index) => [item.id, index]))
+  const runs: Array<string | { start: number; count: number }> = []
+  for (const { id } of next) {
+    const position = positions.get(id)
+    const last = runs.at(-1)
+    if (position === undefined) runs.push(id)
+    else if (typeof last === 'object' && last.start + last.count === position) last.count++
+    else runs.push({ start: position, count: 1 })
+  }
+  return runs.map((run): OrderRuns[number] =>
+    typeof run === 'string' ? run : [run.start, run.count],
+  )
+}
+function expandOrder(previous: readonly { id: string }[], runs: OrderRuns): string[] {
+  return runs.flatMap((run) => {
+    if (typeof run === 'string') return [run]
+    const [start, count] = run
+    if (start + count > previous.length) throw new Error('Sync order baseline does not match')
+    return previous.slice(start, start + count).map((item) => item.id)
+  })
+}
 export const activityDeltaSchema = mutableStruct({
-  order: Schema.optional(order),
+  order: Schema.optional(orderRunsSchema),
   changes: mutableArray(
     mutableStruct({
       fields: activityEventSchema.mapFields(Struct.omit(['payload'])),
@@ -327,7 +358,8 @@ const syncFrameRawSchema = Schema.Union([
   mutableStruct({
     type: Schema.Literal('delta'),
     ...cursor,
-    tag: Schema.String,
+    /** Omitted for `threadDeltas` clients. The hash does not compress. */
+    tag: Schema.optional(Schema.String),
     base: Schema.Number,
     delta: syncDeltaSchema,
   }),
@@ -346,12 +378,16 @@ const syncFrameRawSchema = Schema.Union([
   mutableStruct({
     type: Schema.Literal('activity'),
     scope: Schema.String,
+    cursor: Schema.optional(Schema.String),
     order,
     events: activitySchema.fields.events,
   }),
   mutableStruct({
     type: Schema.Literal('activity-delta'),
     scope: Schema.String,
+    /** The list this delta changes. It can be a list from an earlier visit or connection. */
+    base: Schema.optional(Schema.String),
+    cursor: Schema.optional(Schema.String),
     delta: activityDeltaSchema,
   }),
   mutableStruct({ type: Schema.Literal('heartbeat'), ...cursor }),
@@ -359,6 +395,11 @@ const syncFrameRawSchema = Schema.Union([
 ])
 export type SyncFrame = Schema.Schema.Type<typeof syncFrameRawSchema>
 export const syncFrameSchema: Schema.Codec<SyncFrame, unknown> = syncFrameRawSchema
+const activityCursors = Schema.optional(
+  mutableArray(Schema.String.pipe(Schema.check(Schema.isMaxLength(64)))).pipe(
+    Schema.check(Schema.isMaxLength(8)),
+  ),
+)
 export const syncInputSchema = Schema.Union([
   mutableStruct({
     type: Schema.Literal('resume'),
@@ -388,9 +429,12 @@ export const syncInputSchema = Schema.Union([
         Schema.check(Schema.isMaxLength(8)),
       ),
     ),
+    /** Activity lists the client still holds for the scopes it starts to watch. */
+    activityCursors,
   }),
 ])
 export const syncTicketRequestSchema = mutableStruct({
+  activityCursors,
   resume: Schema.optional(
     mutableStruct({
       epoch: Schema.optional(Schema.String.pipe(Schema.check(Schema.isMaxLength(200)))),
@@ -419,6 +463,8 @@ export const syncTicketSchema = mutableStruct({
   progress: Schema.optional(Schema.Literal(true)),
   /** Frames can arrive deflated in binary messages when the socket has no compression. */
   deflateFrames: Schema.optional(Schema.Literal(true)),
+  /** Deltas omit the snapshot tag, and activity lists resume from a cursor. */
+  threadDeltas: Schema.optional(Schema.Literal(true)),
 })
 function equalIdOrder(a: readonly { id: string }[] | undefined, b: readonly { id: string }[]) {
   if (!a || a.length !== b.length) return false
@@ -1223,6 +1269,7 @@ type ActivityEvent = Schema.Schema.Type<typeof activityEventSchema>
 export function activityDelta(
   previous: ActivityEvent[],
   next: ActivityEvent[],
+  compactOrder = false,
 ): Schema.Schema.Type<typeof activityDeltaSchema> {
   const orderChanged = !equalIdOrder(previous, next)
   const old = orderChanged ? new Map(previous.map((event) => [event.id, event])) : undefined
@@ -1262,7 +1309,9 @@ export function activityDelta(
     changes.push({ fields, payload: update })
   }
   return {
-    ...(orderChanged ? { order: next.map((event) => event.id) } : {}),
+    ...(orderChanged
+      ? { order: compactOrder ? orderRuns(previous, next) : next.map((event) => event.id) }
+      : {}),
     changes,
   }
 }
@@ -1286,7 +1335,8 @@ export function applyActivityDelta(
         : old!.slice(0, patch.offset) + patch.insert + old!.slice(patch.offset + patch.remove)
     events.set(change.fields.id, { ...change.fields, payload })
   }
-  return (delta.order ?? previous.map((event) => event.id)).map((id) => {
+  const order = delta.order ? expandOrder(previous, delta.order) : previous.map((event) => event.id)
+  return order.map((id) => {
     const event = events.get(id)
     if (!event || event.scope !== scope) throw new Error('Activity baseline is missing')
     return event

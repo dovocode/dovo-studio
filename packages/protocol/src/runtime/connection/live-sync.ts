@@ -32,11 +32,14 @@ const runtimeIdentityProbeSchema = mutableStruct({
 
 type Events = Schema.Schema.Type<typeof activitySchema>['events']
 type Listener = (events: Events) => void
+type ActivityList = { cursor: string; events: Events; time: number }
 type Registration = {
   streamRoute?: RuntimeRoute
   tasks: Map<string, number>
   settled: Set<{ limit: number | undefined }>
   events: Map<string, Events>
+  /** Kept after a scope closes, so its next visit or connection receives only changes. */
+  activityLists: Map<string, ActivityList>
   compactors: Map<string, ReturnType<typeof createActivityCompactor>>
   expiry?: ReturnType<typeof setTimeout>
   cursor?: {
@@ -57,6 +60,17 @@ type Registration = {
   scopes: Map<string, Set<Listener>>
 }
 const registrations = new Map<string, Registration>()
+function trimActivityLists(value: Registration) {
+  const closed = [...value.activityLists].filter(([scope]) => !value.scopes.has(scope)).reverse()
+  let kept = 0
+  let characters = 0
+  for (const [scope, list] of closed) {
+    kept++
+    for (const event of list.events) characters += event.payload.length
+    if (kept > 8 || characters > 2 * 1024 * 1024 || Date.now() - list.time > 5 * 60 * 1000)
+      value.activityLists.delete(scope)
+  }
+}
 const preparing = new Map<string, { taskId: string; release: () => void }>()
 const key = (connection: RuntimeConnection) =>
   JSON.stringify([connection.address, connection.token])
@@ -69,6 +83,7 @@ const registration = (connection: RuntimeConnection) => {
       settled: new Set(),
       scopes: new Map(),
       events: new Map(),
+      activityLists: new Map(),
       compactors: new Map(),
       details: new Set(),
     }
@@ -564,6 +579,48 @@ export function startRuntimeSync(
   let request: AbortController | undefined
   let lastWatch: string | undefined
   const activities = value.events
+  let threadDeltas = false
+  let watchedScopes = new Set<string>()
+  // A late frame of the previous watch can advance a list after its cursor was sent.
+  const requestedLists = new Map<string, ActivityList>()
+  const watchedScope = (scope: string, detailScopes: readonly string[]) =>
+    JSON.stringify([scope, detailScopes.includes(scope)])
+  /** Cursors for the scopes this socket does not follow yet. */
+  const requestActivity = (scopes: readonly string[], detailScopes: readonly string[]) => {
+    const started = scopes.filter((scope) => !watchedScopes.has(watchedScope(scope, detailScopes)))
+    watchedScopes = new Set(scopes.map((scope) => watchedScope(scope, detailScopes)))
+    if (!threadDeltas) return []
+    return started.flatMap((scope) => {
+      const list = value.activityLists.get(scope)
+      if (!list) return []
+      requestedLists.set(scope, list)
+      return [list.cursor]
+    })
+  }
+  const receiveActivity = (
+    frame: Extract<
+      Schema.Schema.Type<typeof syncFrameSchema>,
+      { type: 'activity' | 'activity-delta' }
+    >,
+  ): Events | undefined => {
+    if (frame.type === 'activity') {
+      const byId = new Map(
+        [...(activities.get(frame.scope) ?? []), ...frame.events].map((item) => [item.id, item]),
+      )
+      return frame.order.map((id) => {
+        const item = byId.get(id)
+        if (!item || item.scope !== frame.scope) throw new Error('Activity baseline is missing')
+        return item
+      })
+    }
+    if (frame.base === undefined)
+      return applyActivityDelta(activities.get(frame.scope) ?? [], frame.delta, frame.scope)
+    const held = [value.activityLists.get(frame.scope), requestedLists.get(frame.scope)].find(
+      (list) => list?.cursor === frame.base,
+    )
+    if (held) return applyActivityDelta(held.events, frame.delta, frame.scope)
+    if (value.scopes.has(frame.scope)) throw new Error('Activity baseline is missing')
+  }
   const sendWatch = () => {
     if (stopped) return
     const nextLimit = settledLimit(value)
@@ -609,10 +666,19 @@ export function startRuntimeSync(
     }
     const wire = JSON.stringify(input)
     if (wire === lastWatch) return
+    const activityCursors = requestActivity(input.scopes, input.detailScopes)
     try {
       if (incremental && retained)
         pendingSelections.set(cursorKey(retained.epoch, retained.sequence), watchId + 1)
-      socket.send(incremental ? JSON.stringify({ ...input, watchId: ++watchId }) : wire)
+      socket.send(
+        incremental
+          ? JSON.stringify({
+              ...input,
+              ...(activityCursors.length ? { activityCursors } : {}),
+              watchId: ++watchId,
+            })
+          : wire,
+      )
       lastWatch = wire
     } catch {
       failHandshake()
@@ -682,6 +748,8 @@ export function startRuntimeSync(
     }
     selectionThrough = undefined
     pendingSelections.clear()
+    watchedScopes = new Set()
+    requestedLists.clear()
     const previous = socket
     socket = undefined
     lastWatch = undefined
@@ -787,6 +855,7 @@ export function startRuntimeSync(
     pendingSelections.clear()
     selectionBytes = 0
     activities.clear()
+    value.activityLists.clear()
     for (const compact of value.compactors.values()) compact([])
   }
   const reconnect = () => {
@@ -849,10 +918,14 @@ export function startRuntimeSync(
         progress: '1',
         checkpoints: 'metadata',
         deflateFrames: '1',
+        threadDeltas: '1',
       })
       for (const id of initialTasks) query.append('task', id)
       if (listLimit !== undefined) query.set('settled', String(listLimit))
+      trimActivityLists(value)
+      const heldLists = initialScopes.flatMap((scope) => value.activityLists.get(scope) ?? [])
       const ticketBody = {
+        ...(heldLists.length ? { activityCursors: heldLists.map((list) => list.cursor) } : {}),
         ...(initialResume ? { resume: initialResume } : {}),
         ...(initialScopes.length ? { scopes: initialScopes } : {}),
         ...(initialDetailScopes.length ? { detailScopes: initialDetailScopes } : {}),
@@ -879,6 +952,7 @@ export function startRuntimeSync(
       taskUpdates =
         ticket.format === 5 || ticket.format === 6 || ticket.format === 7 || ticket.format === 8
       incremental = ticket.format === 6 || ticket.format === 7 || ticket.format === 8
+      threadDeltas = ticket.threadDeltas === true
       const autoResume = ticket.autoResume === true
       const address = createRuntimeClient(connection).socketUrl('/ws/sync', ticket, {
         route: 'stream',
@@ -905,6 +979,7 @@ export function startRuntimeSync(
       resumeStarted = undefined
       socketStarted = lastSeen = Date.now()
       if (autoResume) {
+        requestActivity(initialScopes, initialDetailScopes)
         if (ticket.resumeHeartbeat && snapshot && epoch !== undefined && sequence !== undefined)
           reconnectBaseline = { snapshot, epoch, sequence, time: Date.now(), tasks: snapshotTasks }
         lastWatch = JSON.stringify({
@@ -951,20 +1026,20 @@ export function startRuntimeSync(
             return
           }
           if (frame.type === 'activity' || frame.type === 'activity-delta') {
+            if (frame.cursor === undefined && !value.scopes.has(frame.scope)) return
+            const next = receiveActivity(frame)
+            if (!next) return
+            const events = retainActivityEvents(activities.get(frame.scope) ?? [], next)
+            if (frame.cursor !== undefined) {
+              value.activityLists.delete(frame.scope)
+              value.activityLists.set(frame.scope, {
+                cursor: frame.cursor,
+                events,
+                time: Date.now(),
+              })
+              trimActivityLists(value)
+            }
             if (!value.scopes.has(frame.scope)) return
-            const old = activities.get(frame.scope) ?? []
-            const byId = new Map(old.map((item) => [item.id, item]))
-            if (frame.type === 'activity') for (const item of frame.events) byId.set(item.id, item)
-            const next =
-              frame.type === 'activity-delta'
-                ? applyActivityDelta(old, frame.delta, frame.scope)
-                : frame.order.map((id) => {
-                    const item = byId.get(id)
-                    if (!item || item.scope !== frame.scope)
-                      throw new Error('Activity baseline is missing')
-                    return item
-                  })
-            const events = retainActivityEvents(old, next)
             activities.set(frame.scope, events)
             const compact = value.compactors.get(frame.scope)
             let compacted: Events | undefined
@@ -1018,14 +1093,15 @@ export function startRuntimeSync(
             snapshot = applySnapshotDelta(snapshot, frame.delta)
             epoch = frame.epoch
             sequence = frame.sequence
+            // Without a server tag, the cursor still names this exact snapshot in this client.
+            setRuntimeSnapshotTag(snapshot, frame.tag ?? `sync-${epoch}-${sequence}`)
             if (frame.type === 'selection') selectionThrough = undefined
             if (frame.type === 'selection')
               snapshotTasks = selectionIdentity(
                 snapshot.detailTaskIds ?? [],
                 snapshot.olderSettled?.limit ?? listLimit,
               )
-            setRuntimeSnapshotTag(snapshot, frame.tag)
-            if (snapshotTasks === taskIdentity)
+            if (frame.tag && snapshotTasks === taskIdentity)
               seedRuntimeSnapshotCache(
                 new URL(connection.address).origin,
                 connection.token,
@@ -1215,6 +1291,7 @@ export function startRuntimeSync(
           () => {
             if (value.live) return
             value.cursor = undefined
+            value.activityLists.clear()
             if (
               !value.scopes.size &&
               !value.tasks.size &&

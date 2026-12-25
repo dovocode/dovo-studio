@@ -476,6 +476,7 @@ export function createRuntimeServer(
             ticket.initialSync,
             ticket.progress === true,
             ticket.deflateFrames === true,
+            ticket.threadDeltas === true,
           )
         })
         return

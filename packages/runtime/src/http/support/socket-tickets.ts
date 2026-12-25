@@ -16,6 +16,7 @@ export class SocketTickets {
       initialSync?: SyncTicketRequest
       progress?: boolean
       deflateFrames?: boolean
+      threadDeltas?: boolean
     }
   >()
   issue(
@@ -29,6 +30,7 @@ export class SocketTickets {
     initialSync?: SyncTicketRequest,
     progress = false,
     deflateFrames = false,
+    threadDeltas = false,
   ) {
     const now = Date.now()
     for (const [key, value] of this.tickets) {
@@ -52,6 +54,7 @@ export class SocketTickets {
       initialSync,
       progress,
       deflateFrames,
+      threadDeltas,
       expires: now + 30000,
     })
     return ticket

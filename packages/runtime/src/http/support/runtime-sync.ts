@@ -19,6 +19,7 @@ import { reprojectRuntimeSnapshot, runtimeSnapshot } from './runtime-snapshot.js
 import { memoryAttribution } from '../../diagnostics/memory-attribution.js'
 import { snapshotTag } from './body.js'
 import { createSyncFrameDeflater } from './sync-frame-deflate.js'
+import { createActivityVersions } from './activity-versions.js'
 
 type ActivityEvent = Schema.Schema.Type<typeof activitySchema>['events'][number]
 type Client = {
@@ -29,12 +30,18 @@ type Client = {
   detailScopes: Set<string>
   scopes: Map<string, ActivityEvent[]>
   activityVersions: Map<string, number>
+  /** The list each scope's next delta changes, for clients which negotiated `threadDeltas`. */
+  activityCursors: Map<string, string>
   heartbeat: number
   progress: boolean
   progressSentAt: number
   resuming: boolean
   bufferLimit: number
   sequence: number
+}
+type ActivityVersions = {
+  full: ReturnType<typeof createActivityVersions>
+  compact: ReturnType<typeof createActivityVersions>
 }
 type View = {
   id: string
@@ -46,6 +53,7 @@ type View = {
   incremental: boolean
   fileUpdates: boolean
   collectionUpdates: boolean
+  threadDeltas: boolean
   checkpointMetadata: boolean
   device: { id: string; owner: boolean }
   epoch: string
@@ -81,6 +89,7 @@ export function attachRuntimeSync(
   initialSync?: SyncTicketRequest,
   progress = false,
   deflateFrames = false,
+  threadDeltas = false,
 ) {
   let hub = hubs.get(services)
   if (!hub) {
@@ -103,6 +112,7 @@ export function attachRuntimeSync(
     initialSync,
     progress,
     deflateFrames,
+    threadDeltas,
   )
 }
 export async function disposeRuntimeSync(services: Services) {
@@ -143,13 +153,36 @@ class RuntimeSync {
       full: ActivityEvent[]
       compact?: ActivityEvent[]
       compactEvents: ReturnType<typeof createActivityCompactor>
+      versions: ActivityVersions
     }
   >()
+  /** Versions of scopes nobody watches now, so a revisit or reconnect can resume them. */
+  private idleActivity = new Map<
+    string,
+    { versions: ActivityVersions; expiry: ReturnType<typeof setTimeout> }
+  >()
+  private retainActivity(scope: string, versions: ActivityVersions) {
+    const expiry = setTimeout(() => this.idleActivity.delete(scope), 5 * 60 * 1000)
+    expiry.unref()
+    this.idleActivity.set(scope, { versions, expiry })
+    for (const oldest of this.idleActivity.keys()) {
+      if (this.idleActivity.size <= 8) break
+      this.takeActivity(oldest)
+    }
+  }
+  private takeActivity(scope: string) {
+    const idle = this.idleActivity.get(scope)
+    if (!idle) return
+    clearTimeout(idle.expiry)
+    this.idleActivity.delete(scope)
+    return idle.versions
+  }
   private releaseScope(scope: string) {
     const entry = this.activityScopes.get(scope)
     if (entry && !--entry.users) {
       entry.watch.stop()
       this.activityScopes.delete(scope)
+      this.retainActivity(scope, entry.versions)
     }
   }
   // Share a projection only between identical history scopes. Modern connections must never
@@ -205,6 +238,8 @@ class RuntimeSync {
     this.views.clear()
     for (const entry of this.activityScopes.values()) entry.watch.stop()
     this.activityScopes.clear()
+    for (const { expiry } of this.idleActivity.values()) clearTimeout(expiry)
+    this.idleActivity.clear()
     for (const projection of this.projections.values())
       pending.push(projection.pending.then(() => {}))
     this.projections.clear()
@@ -223,6 +258,7 @@ class RuntimeSync {
     fileUpdates = false,
     checkpointMetadata = false,
     collectionUpdates = false,
+    threadDeltas = false,
   ) {
     const device = this.services.devices.authenticate(token)
     const viewId = JSON.stringify([
@@ -242,6 +278,7 @@ class RuntimeSync {
       pagedHistory,
       settledLimit,
       checkpointMetadata,
+      threadDeltas,
     ])
     let view = this.views.get(viewId)
     if (!view || view.token !== token) {
@@ -256,6 +293,7 @@ class RuntimeSync {
         incremental,
         fileUpdates,
         collectionUpdates,
+        threadDeltas,
         checkpointMetadata,
         epoch: randomUUID(),
         token,
@@ -314,6 +352,7 @@ class RuntimeSync {
     initialSync?: SyncTicketRequest,
     progress = false,
     deflateFrames = false,
+    threadDeltas = false,
   ) {
     let current = this.view(
       token,
@@ -326,6 +365,7 @@ class RuntimeSync {
       fileUpdates,
       checkpointMetadata,
       collectionUpdates,
+      threadDeltas,
     )
     clearTimeout(current.expiry)
     const connectedAt = Date.now()
@@ -345,6 +385,7 @@ class RuntimeSync {
       scopes: new Map(),
       detailScopes: new Set(),
       activityVersions: new Map(),
+      activityCursors: new Map(),
       heartbeat: connectedAt,
       progress,
       progressSentAt: connectedAt,
@@ -396,6 +437,7 @@ class RuntimeSync {
                 scopes: input.scopes,
                 detailScopes: input.detailScopes,
                 watchId: input.watchId ?? pendingWatch.input.watchId,
+                activityCursors: input.activityCursors,
               }
         return
       }
@@ -426,6 +468,7 @@ class RuntimeSync {
                 fileUpdates,
                 checkpointMetadata,
                 collectionUpdates,
+                threadDeltas,
               )
               if (nextView !== current) {
                 // If the client only lags the current view by contiguous replayable deltas,
@@ -525,12 +568,15 @@ class RuntimeSync {
             const details = new Set(input.detailScopes ?? [])
             const next = new Map<string, ActivityEvent[]>()
             const nextVersions = new Map<string, number>()
+            const nextCursors = new Map<string, string>()
             for (const scope of input.scopes) {
               if (this.services.store.get().tasks.some((task) => task.id === scope)) {
                 const sameDetail = details.has(scope) === client.detailScopes.has(scope)
                 next.set(scope, sameDetail ? (client.scopes.get(scope) ?? []) : [])
                 const existingVersion = sameDetail ? client.activityVersions.get(scope) : undefined
                 if (existingVersion !== undefined) nextVersions.set(scope, existingVersion)
+                const cursor = sameDetail ? client.activityCursors.get(scope) : undefined
+                if (cursor !== undefined) nextCursors.set(scope, cursor)
               }
             }
             client.detailScopes = details
@@ -545,13 +591,29 @@ class RuntimeSync {
                   revision: -1,
                   full: [],
                   compactEvents: createActivityCompactor(),
+                  versions: this.takeActivity(scope) ?? {
+                    full: createActivityVersions(),
+                    compact: createActivityVersions(),
+                  },
                 }
                 this.activityScopes.set(scope, entry)
               }
               entry.users++
             }
+            if (threadDeltas && input.activityCursors)
+              for (const scope of next.keys()) {
+                if (nextCursors.has(scope)) continue
+                const versions = this.activityScopes.get(scope)?.versions
+                const held = versions?.[details.has(scope) ? 'full' : 'compact'].find(
+                  input.activityCursors,
+                )
+                if (!held) continue
+                next.set(scope, held.events)
+                nextCursors.set(scope, held.cursor)
+              }
             client.scopes = next
             client.activityVersions = nextVersions
+            client.activityCursors = nextCursors
             if (incremental && input.watchId !== undefined)
               this.send(
                 client,
@@ -658,6 +720,7 @@ class RuntimeSync {
           type: 'watch',
           scopes: initialSync.scopes,
           ...(initialSync.detailScopes?.length ? { detailScopes: initialSync.detailScopes } : {}),
+          ...(initialSync.activityCursors ? { activityCursors: initialSync.activityCursors } : {}),
         })
       }
     }
@@ -667,6 +730,7 @@ class RuntimeSync {
       for (const scope of client.scopes.keys()) this.releaseScope(scope)
       client.scopes.clear()
       client.activityVersions.clear()
+      client.activityCursors.clear()
       this.leave(current, client)
       if (![...this.views.values()].some((item) => item.clients.size)) {
         this.stopCommitted?.()
@@ -1010,7 +1074,7 @@ class RuntimeSync {
         epoch: view.epoch,
         sequence: view.sequence,
         base,
-        tag,
+        ...(view.threadDeltas ? {} : { tag }),
         delta: snapshotDelta(
           previous,
           next,
@@ -1098,9 +1162,38 @@ class RuntimeSync {
         cached.compact = undefined
         cached.revision = revision
       }
-      const events = client.detailScopes.has(scope)
-        ? cached.full
-        : (cached.compact ??= cached.compactEvents(cached.full))
+      const detailed = client.detailScopes.has(scope)
+      const events = detailed ? cached.full : (cached.compact ??= cached.compactEvents(cached.full))
+      if (view.threadDeltas) {
+        const version = cached.versions[detailed ? 'full' : 'compact'].record(events)
+        const base = client.activityCursors.get(scope)
+        // A resumed list gets an answer even without changes, because the client waits for it.
+        if (initial || base !== version.cursor)
+          this.send(
+            client,
+            JSON.stringify(
+              base === undefined
+                ? ({
+                    type: 'activity',
+                    scope,
+                    cursor: version.cursor,
+                    order: version.events.map((event) => event.id),
+                    events: version.events,
+                  } satisfies SyncFrame)
+                : ({
+                    type: 'activity-delta',
+                    scope,
+                    base,
+                    cursor: version.cursor,
+                    delta: activityDelta(previous, version.events, true),
+                  } satisfies SyncFrame),
+            ),
+          )
+        client.scopes.set(scope, version.events)
+        client.activityVersions.set(scope, revision)
+        client.activityCursors.set(scope, version.cursor)
+        continue
+      }
       if (view.compact && !initial) {
         const delta = activityDelta(previous, events)
         if (delta.changes.length || delta.order) {

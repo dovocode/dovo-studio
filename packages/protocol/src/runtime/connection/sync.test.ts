@@ -802,3 +802,25 @@ it('throws instead of silently dropping an unseen task or message ID when order 
     }),
   ).toThrow(/message baseline/i)
 })
+
+it('restores the exact activity order from runs of the previous order', () => {
+  const event = (id: string, payload = 'same') => ({
+    id,
+    time: '2026-12-25T10:00:00.000Z',
+    kind: 'tool',
+    scope: 'task',
+    summary: 'Command',
+    payload,
+  })
+  const list = (ids: string) => [...ids].map((id) => event(id))
+  const previous = list('abcdefgh')
+  for (const next of ['xabcdefg', 'abcdefgh', 'hgfedcba', 'abxyefz', 'h', '', 'cdab']) {
+    const delta = decode(activityDeltaSchema, activityDelta(previous, list(next), true))
+    expect(applyActivityDelta(previous, delta, 'task')).toEqual(list(next))
+  }
+  expect(activityDelta(previous, list('xabcdefg'), true).order).toEqual(['x', [0, 7]])
+  expect(activityDelta(previous, list('xab')).order).toEqual(['x', 'a', 'b'])
+  expect(() => applyActivityDelta(previous, { order: [[4, 5]], changes: [] }, 'task')).toThrow(
+    'Sync order baseline does not match',
+  )
+})
