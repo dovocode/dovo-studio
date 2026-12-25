@@ -825,19 +825,22 @@ it('resolveCompactTaskTools selects lazy profile for Antigravity ACP, standard f
   ).toEqual({ enabled: false, profile: 'standard' })
 })
 
-it('keeps a terminal reachable when many other runs start during its launch', async () => {
+async function mcpRuns() {
   const f = await fixture()
   cleanups.push(f.cleanup)
+  const permissions = { provider: 'claude', permission: 'full-access' } as const
+  f.workspace.agents[0] = { ...f.workspace.agents[0], ...permissions }
   const runtime = await startRuntime({
     databasePath: ':memory:',
-    ownerToken: 'http-mcp-launch-owner-token-32-characters',
+    ownerToken: 'http-mcp-session-owner-token-32-characters',
     port: 0,
   })
   cleanups.push(() => runtime.close())
   const s = runtime.services
   s.store.update(() => f.workspace)
-  const permissions = { provider: 'claude', permission: 'full-access' } as const
-  const run = (taskId: string, runId: string) => {
+  const createTask = (title: string) =>
+    s.tasks.create({ title, repositoryId: 'repo', agentId: 'agent', objective: '' }).id
+  const start = (taskId: string, runId: string, signal = new AbortController().signal) => {
     s.store.updateTask(taskId, (task) => ({ ...task, status: 'running', activeRunId: runId }))
     const token = s.runCredentials.issue(
       {
@@ -851,46 +854,149 @@ it('keeps a terminal reachable when many other runs start during its launch', as
         deviceHub: false,
         memoryScopes: [],
       },
-      new AbortController().signal,
+      signal,
     )
-    return async (method: string, params: object = {}) => {
-      const response = await fetch(`http://127.0.0.1:${runtime.port}/api/agent-tools/mcp`, {
+    s.runCredentials.codeDirectories(token, { cwd: f.directory, linked: [], mcp: [] })
+    const send = (
+      method: string,
+      params: object = {},
+      { signal, accept }: { signal?: AbortSignal; accept?: string } = {},
+    ) =>
+      fetch(`http://127.0.0.1:${runtime.port}/api/agent-tools/mcp`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        signal,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+          ...(accept ? { Accept: accept } : {}),
+        },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
       })
+    const tool = async (name: string, args: object) => {
+      const response = await send('tools/call', { name, arguments: args })
       expect(response.status).toBe(200)
       const { result } = (await response.json()) as { result: unknown }
-      return result
+      return textResult(CallToolResultSchema.parse(result))
     }
+    return { token, send, tool }
   }
-  const createTask = (title: string) =>
-    s.tasks.create({ title, repositoryId: 'repo', agentId: 'agent', objective: '' }).id
-  const tool = async (call: ReturnType<typeof run>, name: string, args: object) =>
-    textResult(CallToolResultSchema.parse(await call('tools/call', { name, arguments: args })))
+  type Run = ReturnType<typeof start>
+  const startOthers = async () => {
+    const others = createTask('Others')
+    for (let index = 0; index < 130; index++)
+      expect((await start(others, `other-${index}`).send('ping')).status).toBe(200)
+  }
+  const pauseLaunch = () => {
+    const started = deferred<void>()
+    const release = deferred<void>()
+    const selectedDirectory = s.checkouts.selectedDirectory.bind(s.checkouts)
+    vi.spyOn(s.checkouts, 'selectedDirectory').mockImplementation(async (...args) => {
+      started.resolve()
+      await release.promise
+      return selectedDirectory(...args)
+    })
+    return { started: started.promise, release: () => release.resolve() }
+  }
+  const retainResult = async (run: Run) => {
+    const { text } = await run.tool('code', { code: `return 'x'.repeat(70000)` })
+    const resultId = /"resultId":"([^"]+)"/.exec(text)?.[1]
+    if (!resultId) throw new Error(`Nothing was retained: ${text.slice(0, 200)}`)
+    return resultId
+  }
+  const readResult = (run: Run, resultId: string) =>
+    run.tool('code', {
+      code: `return (await tools.harness.read_tool_result({resultId:'${resultId}', limit:10})).length`,
+    })
+  return { s, createTask, start, startOthers, pauseLaunch, retainResult, readResult }
+}
 
-  const launching = run(createTask('Launching'), 'launching')
-  const started = deferred<void>()
-  const release = deferred<void>()
-  const selectedDirectory = s.checkouts.selectedDirectory.bind(s.checkouts)
-  vi.spyOn(s.checkouts, 'selectedDirectory').mockImplementation(async (...args) => {
-    started.resolve()
-    await release.promise
-    return selectedDirectory(...args)
-  })
-  const launch = tool(launching, 'terminal_run', {
-    command: 'node --version',
-    check: true,
-    waitMs: 5000,
-  })
-  await started.promise
-  const others = createTask('Others')
-  for (let index = 0; index < 130; index++) await run(others, `other-${index}`)('ping')
-  release.resolve()
-  const { text } = await launch
-  const { id } = JSON.parse(text) as { id: string }
-  expect(await tool(launching, 'terminal_read', { id, summary: true })).toMatchObject({
+it('keeps a terminal reachable when many other runs start during and after its launch', async () => {
+  const f = await mcpRuns()
+  const run = f.start(f.createTask('Launching'), 'launching')
+  const paused = f.pauseLaunch()
+  const launch = run.tool('terminal_run', { command: 'node --version', check: true, waitMs: 5000 })
+  await paused.started
+  await f.startOthers()
+  paused.release()
+  const { id } = JSON.parse((await launch).text) as { id: string }
+  await f.startOthers()
+  expect(await run.tool('terminal_read', { id, summary: true })).toMatchObject({
     isError: false,
     text: expect.stringContaining(id),
   })
 })
+
+it.each(['application/json', 'text/event-stream'])(
+  'releases a run whose client disconnects from a %s request and keeps its terminal',
+  async (accept) => {
+    const f = await mcpRuns()
+    const run = f.start(f.createTask('Disconnecting'), 'disconnecting')
+    const resultId = await f.retainResult(run)
+    expect((await f.readResult(run, resultId)).isError).toBe(false)
+    const paused = f.pauseLaunch()
+    const client = new AbortController()
+    const launch = run
+      .send(
+        'tools/call',
+        { name: 'terminal_run', arguments: { command: 'node --version', check: true } },
+        { signal: client.signal, accept },
+      )
+      .then((response) => response.text())
+    await paused.started
+    client.abort()
+    await expect(launch).rejects.toThrow('aborted')
+    await f.startOthers()
+    const evicted = await f.readResult(run, resultId)
+    expect(evicted).toMatchObject({ isError: true, text: expect.stringContaining('unavailable') })
+
+    // The runtime still finishes this launch, so the run must be able to reach the terminal.
+    paused.release()
+    await waitForRuntime(() => expect(f.s.terminals.list()).toHaveLength(1))
+    const { id } = f.s.terminals.list()[0]!
+    expect(await run.tool('terminal_read', { id, summary: true })).toMatchObject({
+      isError: false,
+      text: expect.stringContaining(id),
+    })
+  },
+)
+
+it.each(['application/json', 'text/event-stream'])(
+  'answers a cancelled run on a %s request, releases it and keeps its terminal for the next turn',
+  async (accept) => {
+    const f = await mcpRuns()
+    const taskId = f.createTask('Cancelling')
+    const controller = new AbortController()
+    const run = f.start(taskId, 'first-turn', controller.signal)
+    f.s.runCredentials.bind(run.token, 'session')
+    const resultId = await f.retainResult(run)
+    expect((await f.readResult(run, resultId)).isError).toBe(false)
+    const launch = run.send(
+      'tools/call',
+      {
+        name: 'terminal_run',
+        arguments: {
+          command: `node -e "setTimeout(() => {}, 60000)"`,
+          check: true,
+          waitMs: 60_000,
+        },
+      },
+      { signal: AbortSignal.timeout(5000), accept },
+    )
+    const { terminals } = f.s.runCredentials.authenticate(run.token)
+    await waitForRuntime(() => expect(terminals.size).toBe(1))
+    controller.abort()
+    const response = await launch
+    expect(response.status).toBe(accept === 'application/json' ? 401 : 200)
+    await response.text()
+
+    const next = f.start(taskId, 'second-turn')
+    f.s.runCredentials.bind(next.token, 'session')
+    await f.startOthers()
+    const evicted = await f.readResult(next, resultId)
+    expect(evicted).toMatchObject({ isError: true, text: expect.stringContaining('unavailable') })
+    const [id] = terminals
+    expect(await next.tool('terminal_read', { id, summary: true })).toMatchObject({
+      isError: false,
+    })
+  },
+)

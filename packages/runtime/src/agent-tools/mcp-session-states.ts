@@ -2,50 +2,40 @@ import { CodeResults } from './code-results.js'
 
 const MAX_SESSIONS = 128
 
-type SessionState = { terminals: Set<string>; codeResults: CodeResults }
-
-/** Terminals and retained results that outlive one MCP request. */
+/** Retained tool results that outlive one MCP request. Terminals belong to the run credential, so
+ * eviction never affects them. */
 export class McpSessionStates {
-  private sessions = new Map<string, { state: SessionState; requests: number }>()
+  private sessions = new Map<string, { codeResults: CodeResults; requests: number }>()
 
-  /** Runs one request with the state of its run. A run is never evicted during a request, which may
-   * be opening a terminal, or while it owns an open terminal, because it could not reach that
-   * terminal again. Concurrent requests and the runtime's terminal limit bound these extra runs. */
-  async use<T>(
-    scopeKey: string,
-    openTerminals: () => ReadonlySet<string>,
-    request: (state: SessionState) => Promise<T>,
-  ): Promise<T> {
-    const session = this.touch(scopeKey, openTerminals)
+  /** Runs one request with the results of its run. A run is never evicted during a request, which
+   * may still be retaining a result. */
+  async use<T>(scopeKey: string, request: (codeResults: CodeResults) => Promise<T>): Promise<T> {
+    const session = this.touch(scopeKey)
     session.requests++
     try {
-      return await request(session.state)
+      return await request(session.codeResults)
     } finally {
       session.requests--
     }
   }
 
-  private touch(scopeKey: string, openTerminals: () => ReadonlySet<string>) {
+  private touch(scopeKey: string) {
     const current = this.sessions.get(scopeKey)
     if (!current) {
-      for (const { state } of this.sessions.values()) state.codeResults.prune()
-      if (this.sessions.size >= MAX_SESSIONS) this.evict(openTerminals())
+      for (const { codeResults } of this.sessions.values()) codeResults.prune()
+      this.evict()
     }
-    const session = current ?? {
-      state: { terminals: new Set<string>(), codeResults: new CodeResults() },
-      requests: 0,
-    }
+    const session = current ?? { codeResults: new CodeResults(), requests: 0 }
     // A Map keeps insertion order, so reinserting moves this run to the most recent position.
     this.sessions.delete(scopeKey)
     this.sessions.set(scopeKey, session)
     return session
   }
 
-  private evict(open: ReadonlySet<string>) {
-    for (const [scopeKey, { state, requests }] of this.sessions) {
+  private evict() {
+    for (const [scopeKey, { requests }] of this.sessions) {
       if (this.sessions.size < MAX_SESSIONS) return
-      if (!requests && ![...state.terminals].some((id) => open.has(id)))
-        this.sessions.delete(scopeKey)
+      if (!requests) this.sessions.delete(scopeKey)
     }
   }
 }

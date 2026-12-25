@@ -73,36 +73,33 @@ export async function handleAgentToolsMcpRequest(
   const address = `http://${host}`
   const parsedBody = await body(request, 2 * 1024 * 1024)
   const parentRunId = grant.bindingId ?? grant.runId
-  await sessionStates.use(
-    `${grant.taskId}:${parentRunId}`,
-    () => new Set(services.terminals.list().map((terminal) => terminal.id)),
-    (state) => {
-      const server = createTaskToolsMcpServer({
-        taskId: grant.taskId,
-        address,
-        token: activeToken,
-        parentRunId,
-        readOnly: grant.readOnly || grant.sandboxMode === 'read-only',
-        terminalsDisabled: !!grant.sandboxMode && grant.sandboxMode !== 'danger-full-access',
-        memoryScopes: grant.memoryScopes,
-        deviceHubEnabled: grant.deviceHub,
-        studioTools: grant.studioTools ?? noStudioTools(),
-        linkedProjectsEnabled: grant.linkedProjects ?? true,
-        artifactsEnabled: grant.artifacts,
-        pipelineWatchingEnabled: grant.pipelineWatching,
-        pullRequestWatchingEnabled: grant.pullRequestWatching,
-        skillsEnabled: grant.skillsEnabled ?? (grant.skills?.length ?? 0) > 0,
-        compactToolsEnabled: grant.compactTools ?? false,
-        compactToolsProfile: grant.compactToolsProfile,
-        isSubagent: grant.isSubagent ?? false,
-        botSuggestEnabled: grant.botSuggestEnabled ?? grant.memoryScopes.includes('bot'),
-        schemaProfile: grant.schemaProfile,
-        terminals: state.terminals,
-        codeResults: state.codeResults,
-      })
-      return serveMcpRequest(server, grant.signal, request, response, parsedBody)
-    },
-  )
+  await sessionStates.use(`${grant.taskId}:${parentRunId}`, (codeResults) => {
+    const server = createTaskToolsMcpServer({
+      taskId: grant.taskId,
+      address,
+      token: activeToken,
+      parentRunId,
+      readOnly: grant.readOnly || grant.sandboxMode === 'read-only',
+      terminalsDisabled: !!grant.sandboxMode && grant.sandboxMode !== 'danger-full-access',
+      memoryScopes: grant.memoryScopes,
+      deviceHubEnabled: grant.deviceHub,
+      studioTools: grant.studioTools ?? noStudioTools(),
+      linkedProjectsEnabled: grant.linkedProjects ?? true,
+      artifactsEnabled: grant.artifacts,
+      pipelineWatchingEnabled: grant.pipelineWatching,
+      pullRequestWatchingEnabled: grant.pullRequestWatching,
+      skillsEnabled: grant.skillsEnabled ?? (grant.skills?.length ?? 0) > 0,
+      compactToolsEnabled: grant.compactTools ?? false,
+      compactToolsProfile: grant.compactToolsProfile,
+      isSubagent: grant.isSubagent ?? false,
+      botSuggestEnabled: grant.botSuggestEnabled ?? grant.memoryScopes.includes('bot'),
+      schemaProfile: grant.schemaProfile,
+      // The runtime records a terminal here when it opens, even if this request is cancelled first.
+      terminals: grant.terminals,
+      codeResults,
+    })
+    return serveMcpRequest(server, grant.signal, request, response, parsedBody)
+  })
 }
 
 async function serveMcpRequest(
@@ -112,6 +109,8 @@ async function serveMcpRequest(
   response: ServerResponse,
   parsedBody: unknown,
 ) {
+  const revoked = () => new HttpError(401, 'Agent run credential expired or revoked')
+  if (signal.aborted) throw revoked()
   // Many ACP and native HTTP MCP clients send `Accept: application/json`, `*/*`, or omit `Accept`.
   // Normalize before delegating to the SDK transport so stateless POST calls never fail with 406,
   // and return direct JSON unless the client explicitly asks for SSE only.
@@ -128,25 +127,37 @@ async function serveMcpRequest(
     sessionIdGenerator: undefined,
     enableJsonResponse: !wantsSseOnly,
   })
-  const abortTransport = () => {
-    void transport.close().catch(() => undefined)
+  const closeTransport = () => transport.close().catch(() => undefined)
+  let cancel = (_error: HttpError) => {}
+  const cancelled = new Promise<never>((_, reject) => {
+    cancel = reject
+  })
+  // Event streams do not wait for this promise.
+  cancelled.catch(() => undefined)
+  const onRevoked = () => {
+    void closeTransport()
+    // A reply that has started can still finish.
+    if (!response.headersSent) cancel(revoked())
   }
-  const onResponseClose = () => {
-    if (!response.writableEnded) abortTransport()
+  const onDisconnect = () => {
+    if (response.writableEnded) return
+    void closeTransport()
+    cancel(new HttpError(409, 'The MCP client disconnected'))
   }
-  signal.addEventListener('abort', abortTransport, { once: true })
-  request.once('aborted', abortTransport)
-  response.once('close', onResponseClose)
+  signal.addEventListener('abort', onRevoked, { once: true })
+  response.once('close', onDisconnect)
   try {
     await server.connect(transport)
-    await transport.handleRequest(request, response, parsedBody)
+    const handled = transport.handleRequest(request, response, parsedBody)
+    // In @modelcontextprotocol/sdk 1.32.3, close() in webStandardStreamableHttp.js drops a pending
+    // JSON response without settling handleRequest(). Event streams end normally.
+    await (wantsSseOnly ? handled : Promise.race([handled, cancelled]))
   } finally {
-    signal.removeEventListener('abort', abortTransport)
-    request.off('aborted', abortTransport)
-    response.off('close', onResponseClose)
+    signal.removeEventListener('abort', onRevoked)
+    response.off('close', onDisconnect)
     if (originalAccept === undefined) delete request.headers.accept
     else request.headers.accept = originalAccept
-    await transport.close().catch(() => undefined)
+    await closeTransport()
     await server.close().catch(() => undefined)
   }
 }
