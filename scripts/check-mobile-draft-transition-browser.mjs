@@ -77,7 +77,7 @@ const mocks = {
     export const useWindowDimensions=()=>({width:window.screenWidth??390,height:844});
   `,
   'react-native-safe-area-context': `export const useSafeAreaInsets=()=>({top:0,bottom:0});`,
-  'react-native-svg': `export default function Svg({children,width,height,viewBox,fill}){return <svg width={width} height={height} viewBox={viewBox} fill={fill}>{children}</svg>};export const Path=props=><path {...props}/>;`,
+  'react-native-svg': `export default function Svg({children,width,height,viewBox,fill}){return <svg width={width} height={height} viewBox={viewBox} fill={fill}>{children}</svg>};export const Defs=props=><defs {...props}/>;export const LinearGradient=props=><linearGradient {...props}/>;export const Path=props=><path {...props}/>;export const Rect=props=><rect {...props}/>;export const Stop=props=><stop {...props}/>;`,
   '@dovo/protocol': `
     export * from '${root}packages/protocol/src/index.ts';
     export const watchRuntimeTask=(connection,id)=>{

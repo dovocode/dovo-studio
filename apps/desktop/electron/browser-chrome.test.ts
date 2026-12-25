@@ -530,6 +530,7 @@ describe('openBrowserPageInChrome end-to-end with fixture launcher', () => {
     const userData = makeTempDir('dovo-chrome-e2e-userdata-')
     const home = makeTempDir('dovo-chrome-e2e-home-')
     const captureFile = join(userData, 'launched.json')
+    const captureTempFile = `${captureFile}.tmp`
     const pwnedFile = join(userData, 'pwned')
 
     mkdirSync(join(fsRoot, 'opt', 'google', 'chrome'), { recursive: true })
@@ -538,7 +539,8 @@ describe('openBrowserPageInChrome end-to-end with fixture launcher', () => {
       fixtureChrome,
       `#!${process.execPath}\n` +
         `const fs = require('node:fs');\n` +
-        `fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), token: process.env.DOVO_OWNER_TOKEN ?? null }));\n`,
+        `fs.writeFileSync(${JSON.stringify(captureTempFile)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), token: process.env.DOVO_OWNER_TOKEN ?? null }));\n` +
+        `fs.renameSync(${JSON.stringify(captureTempFile)}, ${JSON.stringify(captureFile)});\n`,
       { mode: 0o755 },
     )
 
@@ -798,6 +800,7 @@ describe('Chrome app window handoff (--app=...)', () => {
     const userData = makeTempDir('dovo-chrome-app-e2e-userdata-')
     const home = makeTempDir('dovo-chrome-app-e2e-home-')
     const captureFile = join(userData, 'launched-app.json')
+    const captureTempFile = `${captureFile}.tmp`
     const pwnedFile = join(userData, 'pwned-app')
 
     mkdirSync(join(fsRoot, 'opt', 'google', 'chrome'), { recursive: true })
@@ -806,7 +809,8 @@ describe('Chrome app window handoff (--app=...)', () => {
       fixtureChrome,
       `#!${process.execPath}\n` +
         `const fs = require('node:fs');\n` +
-        `fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), token: process.env.DOVO_OWNER_TOKEN ?? null }));\n`,
+        `fs.writeFileSync(${JSON.stringify(captureTempFile)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), token: process.env.DOVO_OWNER_TOKEN ?? null }));\n` +
+        `fs.renameSync(${JSON.stringify(captureTempFile)}, ${JSON.stringify(captureFile)});\n`,
       { mode: 0o755 },
     )
 
