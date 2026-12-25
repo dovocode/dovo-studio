@@ -154,3 +154,49 @@ it('enforces single-use browser approvals, single-use authorization codes, and a
     accounts.db.close()
   }
 })
+
+it('settles current calls on shutdown and refuses calls that arrive after it', async () => {
+  const accounts = new AccountStore(':memory:')
+  try {
+    const store = new RemoteMcpStore(
+      accounts,
+      new InternetStore(accounts, 'https://connect.example'),
+    )
+    const mailbox = new RemoteMcpMailbox(store)
+    const host = {
+      user: 'owner',
+      id: 'runtime-a',
+      identity: 'identity',
+      publicKey: 'public-key',
+      session: 'session',
+      installation: 'installation-a',
+      seen: Date.now(),
+    }
+    const grant: RemoteMcpGrant = {
+      id: 'link',
+      user: host.user,
+      runtimeId: host.id,
+      installation: host.installation,
+      parent: 'session',
+      clientId: 'client',
+      access: 'run',
+      expires: Date.now() + 60000,
+    }
+    vi.spyOn(store, 'grant').mockReturnValue(grant)
+    const call = () =>
+      mailbox.call(
+        grant,
+        { part: 'threads', command: { action: 'list' } },
+        new AbortController().signal,
+      )
+    mailbox.offer(host)
+    const current = expect(call()).rejects.toThrow('Connect is restarting')
+    mailbox.close()
+    await current
+    // A computer polls again on a connection that is still open.
+    expect(mailbox.offer(host)).toBeUndefined()
+    await expect(call()).rejects.toThrow('This computer is offline')
+  } finally {
+    accounts.db.close()
+  }
+})

@@ -83,7 +83,9 @@ export class AccountStore {
     readonly now = Date.now,
   ) {
     this.db = new DatabaseSync(path)
-    this.db.exec(`PRAGMA journal_mode=WAL;
+    // A backup or maintenance tool can hold the write lock for a moment.
+    this.db.exec(`PRAGMA busy_timeout=5000;
+      PRAGMA journal_mode=WAL;
       PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS logins(id TEXT PRIMARY KEY,value TEXT NOT NULL,expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY,name TEXT NOT NULL);
@@ -235,7 +237,8 @@ export class AccountStore {
     const now = this.now()
     this.deleteExpiredBatch('logins', 'expires', now, HOT_PATH_MAINTENANCE_LIMIT)
     const count = this.db.prepare('SELECT count(*) AS n FROM logins WHERE expires>?').get(now)
-    if (Number(count?.n) >= 1000) throw new Error('Too many pending sign-ins')
+    if (Number(count?.n) >= 1000)
+      throw new RequestError(429, 'Too many pending sign-ins. Try again in a few minutes.')
     const token = secret()
     const login: Login = {
       id: secret(),
@@ -311,7 +314,8 @@ export class AccountStore {
       const removed = this.db
         .prepare('DELETE FROM logins WHERE id=? AND expires>?')
         .run(login.id, this.now())
-      if (!removed.changes) throw new Error('Sign-in expired or already completed')
+      if (!removed.changes)
+        throw new RequestError(410, 'Sign-in expired or already completed. Start again.')
       this.db.prepare('INSERT OR REPLACE INTO users VALUES(?,?)').run(user.id, user.name)
       this.db
         .prepare('INSERT INTO sessions VALUES(?,?,?)')
@@ -488,7 +492,10 @@ export class AccountStore {
         Number(count?.n) >= 100 &&
         !this.db.prepare('SELECT id FROM servers WHERE user=? AND id=?').get(user, server.id)
       )
-        throw new Error('Account server limit reached')
+        throw new RequestError(
+          429,
+          'This account already has 100 computers. Remove one before adding another.',
+        )
       this.db
         .prepare('INSERT OR REPLACE INTO servers VALUES(?,?,?,?)')
         .run(user, server.id, server.name, server.address)

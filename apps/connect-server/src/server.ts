@@ -74,22 +74,8 @@ export function createConnectServer(
   const address = clientAddress(options.trustedProxies ?? [])
   let active = 0
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
-    res.setHeader('Cache-Control', 'no-store')
-    res.setHeader('Referrer-Policy', 'same-origin')
-    res.setHeader('X-Content-Type-Options', 'nosniff')
-    res.setHeader(
-      'Content-Security-Policy',
-      `default-src 'none'; style-src 'sha256-${hostedStylesHash}'; form-action 'self' ${[identityOrigin, ...(options.organizations ?? []).flatMap((organization) => [organization.provider.authorizationOrigin, ...organization.endpointOrigins])].join(' ')}; frame-ancestors 'none'; base-uri 'none'`,
-    )
     const url = new URL(req.url ?? '/', origin)
-    if (url.pathname.startsWith('/v1/')) {
-      res.setHeader('Access-Control-Allow-Origin', '*')
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
-    }
     if (req.method === 'OPTIONS') return json(res, 204, {})
-    if (req.method === 'GET' && url.pathname === '/health')
-      return json(res, 200, { ok: true, service: 'dovo-connect', accountRequired: false })
     const token = bearerToken(req)
     const user = options.store.sessionUser(token, true)
     const grant =
@@ -136,6 +122,24 @@ export function createConnectServer(
     return account(req, res, url)
   }
   const server = createServer((req, res) => {
+    // Set these before any refusal, so clients can read why Connect refused a request.
+    if (req.url?.startsWith('/v1/')) {
+      res.setHeader('Access-Control-Allow-Origin', '*')
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS')
+    }
+    res.setHeader('Cache-Control', 'no-store')
+    res.setHeader('Referrer-Policy', 'same-origin')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader(
+      'Content-Security-Policy',
+      `default-src 'none'; style-src 'sha256-${hostedStylesHash}'; form-action 'self' ${[identityOrigin, ...(options.organizations ?? []).flatMap((organization) => [organization.provider.authorizationOrigin, ...organization.endpointOrigins])].join(' ')}; frame-ancestors 'none'; base-uri 'none'`,
+    )
+    // A busy service is still alive. Its health check must not restart it and drop every socket.
+    if (req.method === 'GET' && req.url?.split('?', 1)[0] === '/health') {
+      json(res, 200, { ok: true, service: 'dovo-connect', accountRequired: false })
+      return
+    }
     if (active >= 64) {
       json(res, 503, { error: 'Service is busy' })
       return
@@ -161,6 +165,8 @@ export function createConnectServer(
             },
           )
         else res.destroy()
+        // Discard the rest of a refused upload so the client can finish and read the response.
+        req.resume()
       })
       .finally(() => active--)
   })

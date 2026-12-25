@@ -293,3 +293,19 @@ it('rotates and expires activity grants and retires delivered end events or inva
     (await f.request('/v1/push/activities/send', rotated, 'POST', activityMessage())).status,
   ).toBe(401)
 })
+
+it('reports the subscription limit while renewing an existing computer still works', async () => {
+  const f = await fixture()
+  const token = f.session()
+  for (let index = 0; index < 100; index++) await f.subscribe(token, `server-${index}`)
+  const body = { platform: 'ios', token: 'a'.repeat(64), environment: 'sandbox' }
+  const refused = await f.request('/v1/push/subscriptions', token, 'PUT', {
+    ...body,
+    runtimeId: 'server-100',
+  })
+  expect(refused.status).toBe(429)
+  expect(await refused.json()).toEqual({
+    error: 'This session already has 100 push subscriptions',
+  })
+  await f.subscribe(token, 'server-0')
+})

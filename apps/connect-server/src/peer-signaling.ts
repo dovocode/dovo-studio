@@ -53,6 +53,9 @@ const equal = (a: string, b: string) => timingSafeEqual(Buffer.from(a), Buffer.f
 const RETIRED_EXCHANGE_LIMIT = 16
 const RETIRED_EXCHANGE_TTL = 60000
 type RetiredExchange = { answerSequence: number; answerEnded: boolean; expiresAt: number }
+/** A computer that changes networks reconnects before its old socket times out. Matches how long
+ * a runtime waits for its own signaling pong. */
+const HOST_PROBE_MS = 10000
 const retiredKey = (session: string, offer: string) => `${session}:${offer}`
 
 /** Only bounded, short-lived ICE/SDP metadata crosses Connect. No HTTP proxy, TURN,
@@ -136,6 +139,19 @@ export function attachPeerSignaling(
     !room.accountGrant ||
     (!!room.relayIdentity && !!accountAdmission?.(room.accountGrant, room.relayIdentity))
   const alive = new WeakSet<WebSocket>()
+  const probes = new Map<WebSocket, ReturnType<typeof setTimeout>>()
+  const endProbe = (host: WebSocket) => {
+    clearTimeout(probes.get(host))
+    probes.delete(host)
+  }
+  /** A second registration never displaces a live host, but a dead one must not keep the room. */
+  const probeHost = (host: WebSocket) => {
+    if (probes.has(host) || host.readyState !== WebSocket.OPEN) return
+    const timer = setTimeout(() => host.terminate(), HOST_PROBE_MS)
+    timer.unref()
+    probes.set(host, timer)
+    host.ping()
+  }
   let closed = false
   const upgrade = (
     request: import('node:http').IncomingMessage,
@@ -160,7 +176,10 @@ export function attachPeerSignaling(
     ws.handleUpgrade(request, socket, head, (client) => {
       perAddress.set(ip, (perAddress.get(ip) ?? 0) + 1)
       alive.add(client)
-      client.on('pong', () => alive.add(client))
+      client.on('pong', () => {
+        alive.add(client)
+        endProbe(client)
+      })
       let hello: typeof helloSchema.Type | undefined
       let messages = 0
       let window = Date.now()
@@ -192,6 +211,7 @@ export function attachPeerSignaling(
       client.on('error', () => client.terminate())
       client.on('close', () => {
         clearTimeout(deadline)
+        endProbe(client)
         finishAdmission?.()
         const count = (perAddress.get(ip) ?? 1) - 1
         if (count) perAddress.set(ip, count)
@@ -232,7 +252,11 @@ export function attachPeerSignaling(
             if (input.type === 'host') {
               if (!authorized(input)) throw new Error('Internet access revoked')
               // A live host cannot be displaced, including by another account/device.
-              if (existing || rooms.size >= 2048) throw new Error('Computer already connected')
+              if (existing) {
+                probeHost(existing.host)
+                throw new Error('Computer already connected')
+              }
+              if (rooms.size >= 2048) throw new Error('Signaling is at capacity')
               const admitted = new Promise<void>((resolve) => {
                 finishAdmission = resolve
               })

@@ -24,7 +24,8 @@ export const html = (r: ServerResponse, status: number, content: string) => {
 export const readBody = async (req: IncomingMessage, limit = 16_384) => {
   const chunks: Buffer[] = []
   let size = 0
-  for await (const chunk of req) {
+  // Destroying an oversized request also resets the socket before the client reads the 413.
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
     size += chunk.length
     if (size > limit) throw new RequestError(413, 'Request is too large')
     chunks.push(Buffer.from(chunk))

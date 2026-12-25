@@ -7,6 +7,11 @@ import {
   sharingRecoverySchema,
 } from '@dovo/protocol'
 import { once } from 'node:events'
+import { Agent, request as httpRequest, type IncomingMessage } from 'node:http'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Worker } from 'node:worker_threads'
 import { AccountStore, hash } from './store.js'
 import { createConnectServer } from './server.js'
 import { hostedStylesHash } from './http.js'
@@ -80,7 +85,7 @@ async function fixture(trustedProxies: string[] = []) {
     expect(result.status).toBe(200)
     return cookie
   }
-  return { store, login, approve, request, advance: (ms: number) => (clock += ms) }
+  return { base, store, login, approve, request, advance: (ms: number) => (clock += ms) }
 }
 describe('optional account discovery', () => {
   it('permits only the configured identity origin in the browser form policy', async () => {
@@ -623,4 +628,80 @@ it('reuses active hosted grants by account session, destination and service unti
   expect(grant()).toBeDefined()
   f.store.revoke(login.token)
   expect(grant()).toBeUndefined()
+})
+
+it('delivers the 413 for an oversized upload and keeps the connection usable', async () => {
+  const f = await fixture()
+  const { headers } = await f.login()
+  const agent = new Agent({ keepAlive: true, maxSockets: 1 })
+  resources.push(() => agent.destroy())
+  const upload = () =>
+    httpRequest(f.base + '/v1/internet/connections', { agent, method: 'POST', headers })
+  const oversized = upload()
+  oversized.write('x'.repeat(20_000))
+  const [refused]: IncomingMessage[] = await once(oversized, 'response')
+  const connection = refused?.socket
+  // The client is still sending when Connect refuses the upload.
+  oversized.write('x'.repeat(200_000))
+  oversized.end('x'.repeat(200_000))
+  refused?.resume()
+  expect(refused?.statusCode).toBe(413)
+  const next = upload()
+  next.end('{')
+  const [invalid]: IncomingMessage[] = await once(next, 'response')
+  invalid?.resume()
+  expect(invalid?.statusCode).toBe(400)
+  expect(invalid?.socket).toBe(connection)
+})
+
+it('stays healthy at the request limit and lets browsers read the busy response', async () => {
+  const f = await fixture()
+  const agent = new Agent()
+  resources.push(() => agent.destroy())
+  for (let slot = 0; slot < 64; slot++) {
+    const upload = httpRequest(f.base + '/v1/internet/connections', { agent, method: 'POST' })
+    upload.on('error', () => {})
+    upload.write('{')
+  }
+  await expect.poll(async () => (await f.request('/v1/servers')).status).toBe(503)
+  const busy = await f.request('/v1/servers')
+  expect(busy.status).toBe(503)
+  expect(busy.headers.get('Access-Control-Allow-Origin')).toBe('*')
+  const health = await f.request('/health')
+  expect(health.status).toBe(200)
+  expect(health.headers.get('X-Content-Type-Options')).toBe('nosniff')
+})
+
+it('reports a full sign-in queue as a limit instead of an outage', async () => {
+  const f = await fixture()
+  for (let index = 0; index < 1000; index++) f.store.createLogin()
+  const refused = await f.request('/v1/login', { method: 'POST' })
+  expect(refused.status).toBe(429)
+  expect(await refused.json()).toEqual({
+    error: 'Too many pending sign-ins. Try again in a few minutes.',
+  })
+  f.advance(300_001)
+  expect((await f.request('/v1/login', { method: 'POST' })).status).toBe(200)
+})
+
+it('waits for a maintenance tool that briefly holds the account database', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-connect-'))
+  resources.push(() => rmSync(directory, { recursive: true, force: true }))
+  const path = join(directory, 'accounts.sqlite')
+  const store = new AccountStore(path)
+  resources.push(() => store.db.close())
+  const tool = new Worker(
+    `const { DatabaseSync } = require('node:sqlite')
+    const { parentPort, workerData } = require('node:worker_threads')
+    const db = new DatabaseSync(workerData)
+    db.exec('BEGIN IMMEDIATE')
+    parentPort.postMessage('locked')
+    setTimeout(() => { db.exec('COMMIT'); db.close() }, 200)`,
+    { eval: true, workerData: path },
+  )
+  resources.push(async () => {
+    await tool.terminate()
+  })
+  await once(tool, 'message')
+  expect(store.login(store.createLogin().login.id)).toBeDefined()
 })

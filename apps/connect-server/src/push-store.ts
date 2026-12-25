@@ -7,6 +7,7 @@ import {
   maintenanceLimit,
   secret,
 } from './store.js'
+import { RequestError } from './http.js'
 
 /** Grants are bound to the phone's account session and a single paired runtime profile. */
 export class PushStore {
@@ -29,7 +30,8 @@ export class PushStore {
     const exists = this.accounts.db
       .prepare('SELECT runtime FROM push_subscriptions WHERE session=? AND runtime=?')
       .get(hash(session), value.runtimeId)
-    if (Number(count?.n) >= 100 && !exists) throw new Error('Push subscription limit reached')
+    if (Number(count?.n) >= 100 && !exists)
+      throw new RequestError(429, 'This session already has 100 push subscriptions')
     this.accounts.db
       .prepare('INSERT OR REPLACE INTO push_subscriptions VALUES(?,?,?,?)')
       .run(hash(session), value.runtimeId, hash(token), JSON.stringify(value))
@@ -63,7 +65,8 @@ export class PushStore {
     const count = this.accounts.db
       .prepare('SELECT count(*) AS n FROM live_activity_grants WHERE session=? AND expires>?')
       .get(sessionId, now)
-    if (Number(count?.n) >= 8 && !existing) throw new Error('Live Activity limit reached')
+    if (Number(count?.n) >= 8 && !existing)
+      throw new RequestError(429, 'This session already has 8 Live Activities')
     const token = secret()
     this.accounts.db
       .prepare('INSERT OR REPLACE INTO live_activity_grants VALUES(?,?,?,?,?,?)')

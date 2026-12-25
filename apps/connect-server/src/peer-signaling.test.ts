@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { WebSocket } from 'ws'
+import { WebSocket, type ClientOptions } from 'ws'
 import { generateKeyPairSync, sign } from 'node:crypto'
 import {
   peerRoom,
@@ -44,8 +44,8 @@ async function fixture(
       ? (grant, key) => account.active && account.grant === grant && key === publicKey
       : undefined,
   )
-  const open = async (hello: object, prove = true) => {
-    const socket = new WebSocket(`ws://127.0.0.1:${port.port}/v1/peer`)
+  const open = async (hello: object, prove = true, options?: ClientOptions) => {
+    const socket = new WebSocket(`ws://127.0.0.1:${port.port}/v1/peer`, options)
     cleanup.push(() => {
       socket.terminate()
     })
@@ -773,4 +773,48 @@ it('bounds retired exchanges per room by count and age', async () => {
   const expired = once(replacement.socket, 'close')
   replacement.socket.send(JSON.stringify(hostIce(aged, offer, 0, true)))
   expect((await expired)[0]).toBe(1008)
+})
+
+it('releases the room of a dead computer soon after it reconnects from another network', async () => {
+  const f = await fixture()
+  // This socket stays open but never answers, like a connection from a network the computer left.
+  const dead = await f.open(f.hostHello, true, { autoPong: false })
+  await dead.reply
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const retry = async () => {
+    const attempt = await f.open(f.hostHello)
+    void attempt.reply.catch(() => {})
+    expect((await once(attempt.socket, 'close'))[0]).toBe(1008)
+  }
+  const probed = once(dead.socket, 'ping')
+  await retry()
+  await probed
+  // Repeated attempts must not extend the deadline.
+  vi.advanceTimersByTime(6000)
+  await retry()
+  const released = once(dead.socket, 'close')
+  vi.advanceTimersByTime(4000)
+  await released
+  const replacement = await f.open(f.hostHello)
+  expect(JSON.parse(String((await replacement.reply)[0]))).toMatchObject({ type: 'ready' })
+})
+
+it('keeps a live computer connected when another client claims its room', async () => {
+  const f = await fixture()
+  const host = await f.open(f.hostHello)
+  await host.reply
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const answered = once(host.socket, 'ping')
+  const duplicate = await f.open(f.hostHello)
+  void duplicate.reply.catch(() => {})
+  expect((await once(duplicate.socket, 'close'))[0]).toBe(1008)
+  await answered
+  // The host's pong precedes this round trip on the same socket.
+  const echoed = once(host.socket, 'pong')
+  host.socket.ping()
+  await echoed
+  vi.advanceTimersByTime(20_000)
+  const client = await f.open(f.clientHello)
+  expect(JSON.parse(String((await client.reply)[0]))).toMatchObject({ type: 'ready' })
+  expect(host.socket.readyState).toBe(WebSocket.OPEN)
 })

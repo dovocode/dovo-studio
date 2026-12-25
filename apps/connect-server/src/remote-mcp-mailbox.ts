@@ -30,6 +30,7 @@ export class RemoteMcpMailbox {
     { expires: number; events: boolean; requiredSkills: boolean; automationEvents: boolean }
   >()
   private jobs = new Map<string, Job>()
+  private closed = false
 
   constructor(
     private store: RemoteMcpStore,
@@ -37,7 +38,7 @@ export class RemoteMcpMailbox {
   ) {}
 
   enabled(installation: string) {
-    return (this.seen.get(installation)?.expires ?? 0) > this.now()
+    return !this.closed && (this.seen.get(installation)?.expires ?? 0) > this.now()
   }
 
   eventsEnabled(installation: string) {
@@ -110,7 +111,9 @@ export class RemoteMcpMailbox {
     job.complete(reply)
   }
 
+  /** Settles current calls. Later calls are refused, so a request cannot delay the shutdown. */
   close() {
+    this.closed = true
     for (const job of this.jobs.values())
       job.complete({
         id: job.input.id,
