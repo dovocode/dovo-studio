@@ -935,10 +935,6 @@ export const snapshotSchema = mutableStruct({
   sharedOrganizationsSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/state/exchange` resolves identities of versions which it already holds. */
   stateReferencesSupported: Schema.optional(Schema.Literal(true)),
-  /** Concurrent edits to different items of one shared settings category are merged. */
-  sharedSettingItemsSupported: Schema.optional(Schema.Literal(true)),
-  /** `/ws/sync` can send deflated binary frames to clients without permessage-deflate. */
-  syncFrameDeflateSupported: Schema.optional(Schema.Literal(true)),
   sharedPinnedTabsSupported: Schema.optional(Schema.Literal(true)),
   sharedBrowserProfilesSupported: Schema.optional(Schema.Literal(true)),
   /** Terminal BROWSER shim intercepts URL opens and routes them to the thread browser workspace. */

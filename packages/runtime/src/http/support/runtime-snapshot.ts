@@ -1007,8 +1007,6 @@ export function runtimeSnapshot(
       organizationSettingsSupported: true,
       sharedOrganizationsSupported: true,
       stateReferencesSupported: true,
-      sharedSettingItemsSupported: true,
-      syncFrameDeflateSupported: true,
       sharedPinnedTabsSupported: true,
       sharedBrowserProfilesSupported: true,
       terminalBrowserOpenSupported: true,

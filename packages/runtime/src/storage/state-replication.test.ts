@@ -614,12 +614,10 @@ function appClient(edit: (snapshot: object) => object = (snapshot) => snapshot) 
   }
   return { controller, connect, bodies, errors, shared: () => shared }
 }
-/** An app or runtime from before these capabilities reports none of them. */
+/** An app or runtime from before state references reports none of them. */
 const withoutNewCapabilities = (snapshot: object) => ({
   ...snapshot,
   stateReferencesSupported: undefined,
-  sharedSettingItemsSupported: undefined,
-  syncFrameDeflateSupported: undefined,
 })
 
 it.each([
