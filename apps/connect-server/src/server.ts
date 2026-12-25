@@ -2,6 +2,7 @@ import type { DeleteIdentity } from './delete-identity.js'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { hash, type AccountStore } from './store.js'
 import type { IdentityProvider } from './oidc.js'
+import { drainUpload } from './drain-upload.js'
 import { bearerToken, hostedStylesHash, json, RequestError } from './http.js'
 import { browserAuth } from './browser-auth.js'
 import { InternetStore } from './internet-store.js'
@@ -165,9 +166,8 @@ export function createConnectServer(
             },
           )
         else res.destroy()
-        // Discard the rest of a refused upload so the client can finish and read the response.
-        req.resume()
       })
+      .then(() => (res.statusCode === 413 ? drainUpload(req) : undefined))
       .finally(() => active--)
   })
   server.requestTimeout = 15_000

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import {
   internetPublicKey,
@@ -7,6 +7,8 @@ import {
   sharingRecoverySchema,
 } from '@dovo/protocol'
 import { once } from 'node:events'
+import { DatabaseSync } from 'node:sqlite'
+import { connect } from 'node:net'
 import { Agent, request as httpRequest, type IncomingMessage } from 'node:http'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -17,6 +19,7 @@ import { createConnectServer } from './server.js'
 import { hostedStylesHash } from './http.js'
 const resources: Array<() => Promise<void> | void> = []
 afterEach(async () => {
+  vi.useRealTimers()
   for (const dispose of resources.splice(0).reverse()) await dispose()
 })
 async function fixture(trustedProxies: string[] = []) {
@@ -642,8 +645,8 @@ it('delivers the 413 for an oversized upload and keeps the connection usable', a
   const [refused]: IncomingMessage[] = await once(oversized, 'response')
   const connection = refused?.socket
   // The client is still sending when Connect refuses the upload.
-  oversized.write('x'.repeat(200_000))
-  oversized.end('x'.repeat(200_000))
+  oversized.write('x'.repeat(50_000))
+  oversized.end('x'.repeat(50_000))
   refused?.resume()
   expect(refused?.statusCode).toBe(413)
   const next = upload()
@@ -696,7 +699,7 @@ it('waits for a maintenance tool that briefly holds the account database', async
     const db = new DatabaseSync(workerData)
     db.exec('BEGIN IMMEDIATE')
     parentPort.postMessage('locked')
-    setTimeout(() => { db.exec('COMMIT'); db.close() }, 200)`,
+    setTimeout(() => { db.exec('COMMIT'); db.close() }, 100)`,
     { eval: true, workerData: path },
   )
   resources.push(async () => {
@@ -704,4 +707,53 @@ it('waits for a maintenance tool that briefly holds the account database', async
   })
   await once(tool, 'message')
   expect(store.login(store.createLogin().login.id)).toBeDefined()
+})
+
+it('disconnects clients that keep sending after a 413', async () => {
+  const f = await fixture()
+  const { headers } = await f.login()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const refused = async () => {
+    const socket = connect(Number(new URL(f.base).port), '127.0.0.1')
+    resources.push(() => void socket.destroy())
+    // A disconnect can reach the client as a reset, so wait for the close event alone.
+    socket.on('error', () => {})
+    const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()))
+    socket.write(
+      `POST /v1/internet/connections HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: ${headers.Authorization}\r\nContent-Length: 50000000\r\n\r\n${'x'.repeat(20_000)}`,
+    )
+    const [reply] = await once(socket, 'data')
+    expect(String(reply)).toMatch(/^HTTP\/1\.1 413 /)
+    return { socket, closed }
+  }
+  const slow = await refused()
+  slow.socket.write('x')
+  vi.advanceTimersByTime(1999)
+  slow.socket.write('x')
+  expect(slow.socket.destroyed).toBe(false)
+  vi.advanceTimersByTime(1)
+  await slow.closed
+
+  // The clock does not move here, so only the byte limit can end this connection.
+  const large = await refused()
+  large.socket.write(Buffer.alloc(5_000_000))
+  await large.closed
+})
+
+it('gives up on a held database lock before it delays health checks and signaling', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-connect-'))
+  resources.push(() => rmSync(directory, { recursive: true, force: true }))
+  const path = join(directory, 'accounts.sqlite')
+  const store = new AccountStore(path)
+  const tool = new DatabaseSync(path)
+  resources.push(() => {
+    tool.close()
+    store.db.close()
+  })
+  tool.exec('BEGIN IMMEDIATE')
+  const started = performance.now()
+  expect(() => store.createLogin()).toThrow('locked')
+  expect(performance.now() - started).toBeLessThan(1000)
+  tool.exec('ROLLBACK')
+  expect(store.createLogin().token).toBeTruthy()
 })

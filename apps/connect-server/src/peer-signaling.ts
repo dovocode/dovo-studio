@@ -82,6 +82,7 @@ export function attachPeerSignaling(
     {
       host: WebSocket
       clients: Map<string, WebSocket>
+      hostKey: string
       clientKey: string
       relayApproved: boolean
       relayAllowed: boolean
@@ -138,6 +139,12 @@ export function attachPeerSignaling(
   const authorized = (room: { accountGrant?: string; relayIdentity?: string }) =>
     !room.accountGrant ||
     (!!room.relayIdentity && !!accountAdmission?.(room.accountGrant, room.relayIdentity))
+  /** Room IDs are not secret. Only the computer that opened the room may test its connection. */
+  const sameHost = (room: Room, input: Extract<typeof helloSchema.Type, { type: 'host' }>) =>
+    equal(room.hostKey, input.key) &&
+    equal(room.clientKey, input.clientKey) &&
+    (!room.relayIdentity || room.relayIdentity === input.relayIdentity) &&
+    (!room.accountGrant || (!!input.accountGrant && authorized(input)))
   const alive = new WeakSet<WebSocket>()
   const probes = new Map<WebSocket, ReturnType<typeof setTimeout>>()
   const endProbe = (host: WebSocket) => {
@@ -253,7 +260,7 @@ export function attachPeerSignaling(
               if (!authorized(input)) throw new Error('Internet access revoked')
               // A live host cannot be displaced, including by another account/device.
               if (existing) {
-                probeHost(existing.host)
+                if (sameHost(existing, input)) probeHost(existing.host)
                 throw new Error('Computer already connected')
               }
               if (rooms.size >= 2048) throw new Error('Signaling is at capacity')
@@ -264,6 +271,7 @@ export function attachPeerSignaling(
                 admitted,
                 host: client,
                 clients: new Map(),
+                hostKey: input.key,
                 clientKey: input.clientKey,
                 relayApproved: false,
                 relayAllowed: input.relayAllowed === true,

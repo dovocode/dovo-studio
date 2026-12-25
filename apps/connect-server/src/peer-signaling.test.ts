@@ -818,3 +818,57 @@ it('keeps a live computer connected when another client claims its room', async 
   expect(JSON.parse(String((await client.reply)[0]))).toMatchObject({ type: 'ready' })
   expect(host.socket.readyState).toBe(WebSocket.OPEN)
 })
+
+it('does not test the connection of a computer for a caller that cannot prove it is that computer', async () => {
+  const f = await fixture(undefined, true, { grant: 'g'.repeat(43), active: true })
+  // Only a probe could close this silent host, because the test never reaches its idle timeout.
+  const host = await f.open(f.hostHello, true, { autoPong: false })
+  await host.reply
+  const pinged = vi.fn<() => void>()
+  host.socket.on('ping', pinged)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const { accountGrant: _grant, ...withoutGrant } = f.hostHello
+  const { relayIdentity: _identity, ...withoutIdentity } = withoutGrant
+  for (const hello of [
+    { ...f.hostHello, key: 'c'.repeat(64) },
+    { ...f.hostHello, clientKey: 'c'.repeat(64) },
+    { ...f.hostHello, accountGrant: 'z'.repeat(43) },
+    withoutGrant,
+    withoutIdentity,
+  ]) {
+    const attempt = await f.open(hello)
+    void attempt.reply.catch(() => {})
+    expect((await once(attempt.socket, 'close'))[0]).toBe(1008)
+  }
+  vi.advanceTimersByTime(20_000)
+  const client = await f.open(f.clientHello)
+  expect(JSON.parse(String((await client.reply)[0]))).toMatchObject({ type: 'ready' })
+  expect(pinged).not.toHaveBeenCalled()
+  expect(host.socket.readyState).toBe(WebSocket.OPEN)
+
+  const probed = once(host.socket, 'ping')
+  const reconnect = await f.open(f.hostHello)
+  void reconnect.reply.catch(() => {})
+  await probed
+  const released = once(host.socket, 'close')
+  vi.advanceTimersByTime(10_000)
+  await released
+  const replacement = await f.open(f.hostHello)
+  expect(JSON.parse(String((await replacement.reply)[0]))).toMatchObject({ type: 'ready' })
+})
+
+it('does not test the connection of a relay computer for a caller without its relay identity', async () => {
+  const f = await fixture()
+  const host = await f.open(f.hostHello, true, { autoPong: false })
+  await host.reply
+  const pinged = vi.fn<() => void>()
+  host.socket.on('ping', pinged)
+  const { relayIdentity: _identity, ...withoutIdentity } = f.hostHello
+  const attempt = await f.open(withoutIdentity)
+  void attempt.reply.catch(() => {})
+  expect((await once(attempt.socket, 'close'))[0]).toBe(1008)
+  // A probe sent before this exchange would arrive before the client is ready.
+  const client = await f.open(f.clientHello)
+  await client.reply
+  expect(pinged).not.toHaveBeenCalled()
+})

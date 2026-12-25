@@ -83,8 +83,9 @@ export class AccountStore {
     readonly now = Date.now,
   ) {
     this.db = new DatabaseSync(path)
-    // A backup or maintenance tool can hold the write lock for a moment.
-    this.db.exec(`PRAGMA busy_timeout=5000;
+    // A backup or maintenance tool can hold the write lock for a moment. SQLite waits on the event
+    // loop, so a longer wait would also hold up health checks and signaling.
+    this.db.exec(`PRAGMA busy_timeout=250;
       PRAGMA journal_mode=WAL;
       PRAGMA foreign_keys=ON;
       CREATE TABLE IF NOT EXISTS logins(id TEXT PRIMARY KEY,value TEXT NOT NULL,expires INTEGER NOT NULL);
