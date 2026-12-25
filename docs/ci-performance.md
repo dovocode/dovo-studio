@@ -21,18 +21,33 @@ The desktop package runs browser-viewer generation and `vp build` directly. Its 
 host under both Node 24 and 26. Complete workspace caching remains at the explicit CI boundary
 above; standalone desktop builds execute their steps without another task-cache wrapper.
 
-Browser shards use the workspace build and reuse its mobile, browser viewer and MCP app assets. They
+Jobs build only what they use. The `check`, `native-checks` and `browser` jobs run the complete
+`pnpm build`. Unit shards run `pnpm build:unit`, which leaves out the site, web, desktop and
+Storybook bundles because no unit test reads them. Design-system shards run `pnpm design:build`. Add
+an output to the narrower build before a test in that job starts to read it.
+
+These jobs do not use the task cache. The `ci-build` fingerprint contains the source commit, so a
+new commit always misses. Each run still added about 90 MB to every shard's archive. On 25 December
+2026 four browser archives held 988 MB each, and the repository exceeded GitHub's 10 GB cache limit.
+GitHub then evicted dependency, Gradle and dictation caches that later jobs needed. The `check` job
+keeps the cache for `ci-typecheck`, which has no commit in its fingerprint. The macOS, Windows and
+release jobs keep it for their per-package builds.
+
+Browser shards reuse the mobile, browser viewer and MCP app assets from the workspace build. They
 still run every registered check, including generator validation such as
 `build-image-editor.mjs --check`. Full local verification reuses the outputs built by `pnpm verify`.
-Task cache archives have separate writer keys for matrix shards and can reuse compatible entries
-from other Linux jobs. Source fingerprints, rather than a GitHub cache hit alone, decide whether a
-task can be reused.
 
 ## Browser scheduling
 
 Local `pnpm test:browser` builds once before starting up to four shards. Override the shard count
 with `--jobs 1` through `--jobs 4`. With multiple local shards, `DOVO_BROWSER_TIMINGS` gets a
 zero-based shard suffix before the filename extension, for example `timings-0.json`.
+
+In CI each shard runs three suites side by side with `--lanes 3`. Most browser checks wait on pages
+more than they compute, so one suite leaves a four-core runner partly idle. A suite's own checks
+stay in order. Output from each check prints as one block when the check ends. The suites in
+`exclusiveBrowserSuites` assert latency or frame rate, so they run alone after the lanes finish. Add
+a suite there if it gains a similar assertion. `--lanes` defaults to 1.
 
 The browser registry is assigned longest-first using `scripts/ci/browser-durations.json`. Newly
 registered suites use the median measured duration and are included automatically. Each shard emits
@@ -55,8 +70,20 @@ executes the production iOS Metro module fixture to catch failures during module
 `pnpm test:browser --jobs 4` for the full browser matrix locally.
 
 The design-system matrix has four shards covering every story and hosted page in both themes and
-viewports, including accessibility checks. The browser registry runs catalog interactions once. See
-[design-system.md](design-system.md) for the local selection commands.
+viewports, including accessibility checks. In CI `run-design-system-lanes.mjs` splits each shard
+into three finer shards and runs them side by side. Together they own exactly the original shard's
+cases. The browser registry runs catalog interactions once. See [design-system.md](design-system.md)
+for the local selection commands.
+
+## Mobile integration
+
+Expo's Android template gives Gradle a 2 GB heap. In run
+[51671869302](https://github.com/dovocode/dovo-studio/actions/runs/51671869302) R8 collected garbage
+for 26 minutes and then ran out of memory. The `setup-android-build` action raises the heap to 6 GB
+for the integration and beta release jobs through Gradle's user-level properties.
+
+The iOS job uses the runner image's own Java 17, so an Adoptium outage cannot fail it. The simulator
+boots while the app builds. The job waits for it only before installation.
 
 ## Native packaging and system dependencies
 

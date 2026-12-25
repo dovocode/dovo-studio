@@ -81,7 +81,7 @@ jobs:
       - uses: ./.github/actions/task-cache
         with:
           node: ${{ steps.setup.outputs.node }}
-      - run: node scripts/ci/workspace-task.mjs build
+      - run: pnpm build
       - name: Validate translated interface catalogs
         run: pnpm check:interface-catalogs
       - run: pnpm test:ci:scripts
@@ -111,11 +111,7 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
-      - uses: ./.github/actions/task-cache
-        with:
-          node: ${{ steps.setup.outputs.node }}
-          scope: unit-${{ matrix.shard }}
-      - run: node scripts/ci/workspace-task.mjs build
+      - run: pnpm build:unit
       - uses: ./.github/actions/setup-browser
       - name: Run unit test shard ${{ matrix.shard }}/4
         run: pnpm exec vp test --maxWorkers=4 --shard=${{ matrix.shard }}/4
@@ -132,10 +128,7 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
-      - uses: ./.github/actions/task-cache
-        with:
-          node: ${{ steps.setup.outputs.node }}
-      - run: node scripts/ci/workspace-task.mjs build
+      - run: pnpm build
       - uses: ./.github/actions/setup-browser
       - name: Prepare verified Electron for native checks
         env:
@@ -205,16 +198,13 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
-      - uses: ./.github/actions/task-cache
-        with:
-          node: ${{ steps.setup.outputs.node }}
-          scope: browser-${{ matrix.shard }}
       - uses: ./.github/actions/setup-browser
-      # All registered suites run; four jobs keep each shard bounded.
+      - run: pnpm build
+      # All registered suites run. Three lanes share each four-core runner.
       - name: Run browser shard
         env:
           DOVO_BROWSER_TIMINGS: ${{ runner.temp }}/browser-timings-${{ matrix.shard }}.json
-        run: node scripts/run-browser-suites.mjs ${{ matrix.shard }} 4
+        run: node scripts/run-browser-suites.mjs ${{ matrix.shard }} 4 --lanes 3 --prepared
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -239,13 +229,9 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
-      - uses: ./.github/actions/task-cache
-        with:
-          node: ${{ steps.setup.outputs.node }}
-          scope: design-system-${{ matrix.shard }}
       - uses: ./.github/actions/setup-browser
-      - run: node scripts/ci/workspace-task.mjs build
-      - run: node scripts/check-design-system-browser.mjs ${{ matrix.shard }} 4
+      - run: pnpm design:build
+      - run: node scripts/ci/run-design-system-lanes.mjs ${{ matrix.shard }} 4 3
   # The full suite above covers Linux. Keep real macOS native/process behavior exercised too.
   runtime-mac:
     runs-on: macos-15

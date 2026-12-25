@@ -31,6 +31,7 @@
     "dev:mobile": "pnpm --filter @dovo/mobile start",
     "dev:web": "pnpm --filter @dovo/design --filter @dovo/protocol... --filter @dovo/client-runtime -r build && vp -C apps/web dev",
     "build": "pnpm --filter @dovo/design build && node scripts/build-mcp-apps.mjs && vp run --no-cache --filter './packages/*' --filter './apps/*' --filter '!@dovo/design' build",
+    "build:unit": "pnpm --filter './packages/*' --filter './apps/*' --filter '!@dovo/site' --filter '!@dovo/design-system' --filter '!@dovo/web' --filter '!@dovo/desktop' -r build",
     "build:mobile-smoke": "pnpm --filter @dovo/runtime^... --filter @dovo/mobile... -r build && pnpm --filter @dovo/runtime exec tsc -p tsconfig.build.json",
     "check": "pnpm --filter @dovo/mobile prepare:assets && pnpm --filter @dovo/design-system prepare:catalog && pnpm --filter @dovo/mobile exec sb-rn-get-stories --config-path .rnstorybook && vp check",
     "check:fix": "vp check --fix",
