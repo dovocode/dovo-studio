@@ -142,7 +142,7 @@ review and distribution are distinct statuses.
 The separate **Mobile integration** workflow builds a Release iOS simulator app, signs it ad hoc
 with its normal entitlements, and installs it on a fresh disposable simulator. The Maestro release
 smoke pairs with an isolated HTTP runtime, sends into an existing thread and a new thread, checks
-draft retention through navigation, and opens App & updates. It runs on main pushes, pull requests
+draft retention through navigation, and opens Updates & about. It runs on main pushes, pull requests
 and manual dispatch. This integration gate is required for manual mobile releases; desktop nightlies
 do not wait for it. Shared TypeScript, unit and browser checks remain in **Check**. The Android job
 in **Mobile integration** installs a release APK on an API 36 emulator and checks draft recovery and

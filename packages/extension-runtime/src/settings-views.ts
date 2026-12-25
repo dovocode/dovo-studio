@@ -232,7 +232,7 @@ export const runtimeSettings: readonly StudioView[] = [
     title: 'Activity & message history',
     icon: 'runtime',
     order: 8.5,
-    settingsSection: 'archived',
+    settingsSection: 'support',
     keywords: 'log history requests audit messages retention delete disk storage keep days',
     load: () => import('./activity-view'),
   },

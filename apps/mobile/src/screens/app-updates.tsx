@@ -63,7 +63,7 @@ export default function AppUpdates() {
   }
   return (
     <SettingsPage>
-      <ScreenHeader title={uiText('App & updates')} scrollUnder />
+      <ScreenHeader title={uiText('Updates & about')} scrollUnder />
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[styles.content, { gap: 24 }]}

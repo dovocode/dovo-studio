@@ -7,7 +7,12 @@ import {
   type StudioView,
 } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { projectDisplayName, settingsScopeLabels } from '@dovo/protocol'
+import {
+  desktopSettingsRank,
+  projectDisplayName,
+  settingsGroups,
+  settingsScopeLabels,
+} from '@dovo/protocol'
 import {
   useLeftSidebar,
   SidebarHeader,
@@ -29,6 +34,7 @@ import {
   Brain,
   Shapes,
   Bell,
+  Blocks,
   Bot,
   ChartNoAxesCombined,
   ChevronDown,
@@ -49,11 +55,13 @@ import {
   MousePointer2,
   MonitorSmartphone,
   Palette,
+  Rocket,
   Search,
   Settings2,
   Smartphone,
   Terminal,
   Puzzle,
+  WandSparkles,
   Wrench,
   X,
 } from 'lucide-react'
@@ -64,9 +72,9 @@ const icons: Record<string, typeof Search> = {
   'browser-settings': Globe,
   'conversation-settings': MessagesSquare,
   'speech-settings': Mic,
-  'launcher-settings': Search,
+  'launcher-settings': Rocket,
   'updates-settings': Download,
-  'text-generation': Mic,
+  'text-generation': WandSparkles,
   notifications: Bell,
   appearance: Palette,
   diffs: FileDiff,
@@ -75,7 +83,6 @@ const icons: Record<string, typeof Search> = {
   agents: Bot,
   resources: Wrench,
   'source-control': GitBranch,
-  'pull-request-settings': GitPullRequest,
   'pull-request-monitoring-settings': GitPullRequest,
   'task-defaults': ListStart,
   'task-behavior': Timer,
@@ -87,6 +94,7 @@ const icons: Record<string, typeof Search> = {
   'remote-desktop': Monitor,
   'device-previews': Smartphone,
   'studio-tools-settings': Puzzle,
+  'studio-extensions': Blocks,
   runtime: MonitorSmartphone,
   'running-tasks': Activity,
   activity: FileClock,
@@ -94,14 +102,10 @@ const icons: Record<string, typeof Search> = {
 }
 
 type NavigationSection = SettingsSection | 'more'
-const headings: readonly [NavigationSection, string][] = [
-  ['app', 'App'],
-  ['tasks', 'Threads'],
-  ['agents', 'Agents & tools'],
-  ['coding', 'Git & reviews'],
-  ['computers', 'Computers'],
-  ['archived', 'History'],
-  ['more', 'More'],
+/** Shared groups first. Pages without a group stay reachable under More. */
+const headings: readonly { id: NavigationSection; title: string }[] = [
+  ...settingsGroups,
+  { id: 'more', title: 'More' },
 ]
 
 /** Where a page saves. Mixed pages explain each group in their content. */
@@ -262,8 +266,10 @@ export function SettingsNav({
   const sectionFor = (view: StudioView): NavigationSection => {
     return view.settingsSection ?? (view.settingsScope === 'device' ? 'app' : 'more')
   }
-  const ordered = headings.flatMap(([section]) =>
-    views.filter((view) => sectionFor(view) === section).sort((a, b) => a.order - b.order),
+  const ordered = headings.flatMap(({ id }) =>
+    views
+      .filter((view) => sectionFor(view) === id)
+      .sort((a, b) => desktopSettingsRank(a.id) - desktopSettingsRank(b.id) || a.order - b.order),
   )
   const fieldMatches = new Map(
     ordered.map((view) => [
@@ -282,7 +288,7 @@ export function SettingsNav({
   )
   const matches = ordered.filter((view) => {
     if (!needle || fieldMatches.get(view.id)?.length) return true
-    const category = headings.find(([section]) => section === sectionFor(view))?.[1] ?? ''
+    const category = headings.find(({ id }) => id === sectionFor(view))?.title ?? ''
     const words = `${uiText(view.title)} ${view.keywords ?? ''} ${category} ${uiText(category)}`
       .toLowerCase()
       .split(/\s+/)
@@ -319,22 +325,26 @@ export function SettingsNav({
   )
   const computer = target.environmentId ? (source?.name ?? 'Unavailable computer') : 'All computers'
   const activeView = views.find((view) => view.id === activeId)
-  const activeSection = activeView ? sectionFor(activeView) : undefined
-  const jumpToSection = (section: NavigationSection) => {
-    links.current
-      ?.querySelector<HTMLElement>(`[data-settings-section="${section}"]`)
-      ?.scrollIntoView({ block: 'start', behavior: 'smooth' })
-  }
-  const visibleHeadings = headings.filter(([section]) =>
-    matches.some((view) => sectionFor(view) === section),
-  )
   const scopeLabel = pageStorage(activeView)?.label ?? 'History on paired computers'
   const [sidebarVisible] = useLeftSidebar()
   useEffect(() => {
-    if (sidebarVisible)
-      navigation.current
-        ?.querySelector('[aria-current="page"]')
-        ?.scrollIntoView({ block: 'nearest' })
+    const nav = navigation.current
+    const region = links.current
+    if (!sidebarVisible || !nav || !region) return
+    // Fonts, label wrapping and More sections change the list height after it opens.
+    // Keep the selected page in view until the person takes over.
+    const observer = new ResizeObserver(() =>
+      region.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest' }),
+    )
+    for (const element of [region, ...region.children]) observer.observe(element)
+    const takeOver = new AbortController()
+    const release = () => {
+      observer.disconnect()
+      takeOver.abort()
+    }
+    for (const type of ['wheel', 'pointerdown', 'keydown'])
+      nav.addEventListener(type, release, { passive: true, signal: takeOver.signal })
+    return release
   }, [activeId, sidebarVisible])
   useEffect(() => {
     const region = links.current
@@ -411,12 +421,14 @@ export function SettingsNav({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {headings.map(([section, label]) => {
+              {headings.map(({ id: section, title }) => {
                 const items = ordered.filter((view) => sectionFor(view) === section)
                 if (!items.length) return null
                 return (
                   <SelectGroup key={section}>
-                    <SelectLabel className="text-xs text-muted-foreground">{label}</SelectLabel>
+                    <SelectLabel className="text-xs text-muted-foreground">
+                      {uiText(title)}
+                    </SelectLabel>
                     {items.map((view) => (
                       <SelectItem key={view.id} value={view.id}>
                         {uiText(view.title)}
@@ -489,33 +501,6 @@ export function SettingsNav({
           <p role="status" className="px-2 text-xs text-muted-foreground">
             {resultCount} {resultCount === 1 ? 'result' : 'results'}
           </p>
-        ) : visibleHeadings.length > 2 ? (
-          <div
-            aria-label="Settings quick jump"
-            style={{
-              maskImage: 'linear-gradient(to right, currentColor calc(100% - 18px), transparent)',
-            }}
-            className="hidden shrink-0 items-center gap-1 overflow-x-auto px-1.5 pr-5 pb-0.5 [scrollbar-width:none] md:flex"
-          >
-            {visibleHeadings.map(([section, label]) => {
-              const isCurrent = activeSection === section
-              return (
-                <button
-                  key={section}
-                  type="button"
-                  aria-label={`Jump to ${uiText(label)}`}
-                  onClick={() => jumpToSection(section)}
-                  className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                    isCurrent
-                      ? 'bg-surface-selection text-foreground'
-                      : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
-                  }`}
-                >
-                  {uiText(label)}
-                </button>
-              )
-            })}
-          </div>
         ) : null}
         <div
           ref={links}
@@ -531,19 +516,13 @@ export function SettingsNav({
           tabIndex={0}
           className={`${needle ? 'flex max-h-64 md:max-h-none' : 'hidden'} min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring md:flex`}
         >
-          {headings.map(([section, label]) => {
+          {headings.map(({ id: section, title }) => {
             const items = matches.filter((view) => sectionFor(view) === section)
             if (!items.length) return null
             return (
-              <div key={section} data-settings-section={section} className="text-sm">
-                <h2 className="flex items-center px-2 pt-3 pb-1 text-[0.6875rem] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                  {label}
-                  <span
-                    aria-hidden="true"
-                    className="ml-auto text-[10px] font-normal tabular-nums opacity-60"
-                  >
-                    {items.length}
-                  </span>
+              <div key={section} className="group/section text-sm">
+                <h2 className="px-3 pt-4 pb-1 text-xs font-semibold text-foreground group-first/section:pt-1">
+                  {uiText(title)}
                 </h2>
                 <div className="space-y-0.5">
                   {items.map((view) => {
@@ -567,7 +546,7 @@ export function SettingsNav({
                             aria-current={active ? 'page' : undefined}
                             aria-label={uiText(view.title)}
                             onClick={() => select(view.id)}
-                            className="flex min-h-8 min-w-0 flex-1 scroll-my-6 items-center gap-2 rounded-xl py-1 pl-3 text-left"
+                            className="flex min-h-8 min-w-0 flex-1 scroll-my-6 items-center gap-2 rounded-xl py-1 pl-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <Icon
                               size={16}

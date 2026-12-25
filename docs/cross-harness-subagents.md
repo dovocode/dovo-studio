@@ -23,7 +23,7 @@ to four per parent thread across attempts. Users can also launch a subagent dire
 read-only and isolated worktree modes) via `POST /api/tasks/subagent-spawn`, gated by
 `manualSubagentSpawnSupported`. Active subagents also appear in a live status strip above the
 desktop composer with one-click Inspect and Stop controls. Configure the active-child limit per
-computer in **Settings → Computers → Running tasks → Maximum concurrent child agents** (or the
+computer in **Settings → Threads → Running threads → Maximum concurrent child agents** (or the
 computer's settings on mobile). Lowering it prevents new launches without stopping existing
 children. Each active direct child counts once even when its descendants are working. The nesting
 limit remains three levels. Warm tool connections are bound to their provider session. Child

@@ -493,7 +493,8 @@ try {
   await settingsSidebar.getByRole('button', { name: 'Agents', exact: true }).waitFor()
   await page.evaluate(() => window.changeView('general'))
   for (const [category, titles] of [
-    ['App', ['General', 'Conversation', 'Browser']],
+    ['App', ['General', 'Appearance', 'Notifications', 'Browser']],
+    ['Conversation & input', ['Conversation', 'Speech & dictation', 'Keyboard shortcuts']],
     [
       'Threads',
       [
@@ -502,6 +503,7 @@ try {
         'Thread lifecycle',
         'Thread list & projects',
         'Artifacts',
+        'Archived threads',
       ],
     ],
     ['Agents & tools', ['Agents', 'Studio Tools', 'Memory']],
@@ -510,7 +512,7 @@ try {
       ['Source control', 'Pull requests & pipelines', 'Review & diffs', 'Worktrees'],
     ],
     ['Computers', ['Devices & runtime', 'CLI commands & shell', 'Device previews']],
-    ['History', ['Activity & message history', 'Archived threads']],
+    ['Updates & diagnostics', ['Updates & about', 'Activity & message history']],
   ]) {
     const group = settingsSidebar
       .getByRole('heading', { name: category, exact: true })
@@ -1408,6 +1410,12 @@ try {
       [],
       `${title}: navigation labels fit the 208px sidebar`,
     )
+    await page.waitForFunction(() => {
+      const region = document.querySelector('[aria-label="Settings navigation"]')
+      const selected = region?.querySelector('[aria-current="page"]')
+      if (!region || !selected) return false
+      return selected.getBoundingClientRect().bottom <= region.getBoundingClientRect().bottom
+    })
     assert.ok(
       (await navigation.getByRole('button', { name: title, exact: true }).boundingBox()).height <=
         90,
@@ -1432,7 +1440,9 @@ try {
     ['Agents & tools', 'Agents'],
     ['Git & reviews', 'Source control'],
     ['Computers', 'Devices & runtime'],
-    ['History', 'Archived threads'],
+    ['Threads', 'Archived threads'],
+    ['Conversation & input', 'Conversation'],
+    ['Updates & diagnostics', 'Updates & about'],
   ]) {
     assert.equal(
       await sectionChoices

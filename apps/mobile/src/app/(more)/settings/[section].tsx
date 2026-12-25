@@ -40,6 +40,7 @@ import { useTheme } from '../../../ui/theme'
 
 const screens: Readonly<Partial<Record<string, ComponentType>>> = {
   'app-preferences': () => <SettingsScreen categorySlug="app-preferences" />,
+  'conversation-settings': () => <SettingsScreen categorySlug="conversation-settings" />,
   'thread-settings': () => <SettingsScreen categorySlug="thread-settings" />,
   'new-task-defaults': () => <SettingsScreen categorySlug="new-task-defaults" />,
   'running-task-settings': () => <SettingsScreen categorySlug="running-task-settings" />,
@@ -47,6 +48,7 @@ const screens: Readonly<Partial<Record<string, ComponentType>>> = {
   'git-settings': () => <SettingsScreen categorySlug="git-settings" />,
   'task-settings': () => <SettingsScreen categorySlug="task-settings" />,
   'computer-settings': () => <SettingsScreen categorySlug="computer-settings" />,
+  'support-settings': () => <SettingsScreen categorySlug="support-settings" />,
   'history-settings': () => <SettingsScreen categorySlug="history-settings" />,
   'help-settings': () => <SettingsScreen categorySlug="help-settings" />,
   'report-problem': ReportProblemScreen,

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vite-plus/test'
 import {
   desktopSettingsViewId,
   mobileSettingsPath,
+  mobileSettingsPathsInGroup,
+  settingsGroups,
   sharedSettingsCatalog,
 } from './settings-catalog'
 
@@ -13,6 +15,24 @@ describe('sharedSettingsCatalog', () => {
       .map((entry) => entry.desktopViewId)
       .filter((id): id is string => Boolean(id))
     expect(new Set(desktopIds).size).toBe(desktopIds.length)
+  })
+
+  it('lists pages group by group so array order is display order', () => {
+    const groupOrder = sharedSettingsCatalog
+      .map((page) => page.group)
+      .filter((group, index, groups) => group !== groups[index - 1])
+    expect(groupOrder).toEqual(settingsGroups.map((group) => group.id))
+  })
+
+  it('places every mobile page under exactly one heading', () => {
+    const placed = settingsGroups.flatMap((group) => mobileSettingsPathsInGroup(group.id))
+    expect(new Set(placed).size).toBe(placed.length)
+    expect(new Set(placed)).toEqual(
+      new Set(sharedSettingsCatalog.flatMap((page) => page.mobilePath ?? [])),
+    )
+    // Studio Tools and Remote desktop share this route; the page belongs with the agent tools.
+    expect(mobileSettingsPathsInGroup('agents')).toContain('/settings/runtime-tools')
+    expect(mobileSettingsPathsInGroup('computers')).not.toContain('/settings/runtime-tools')
   })
 
   it('disambiguates the historical desktop/mobile task-behavior route collision', () => {

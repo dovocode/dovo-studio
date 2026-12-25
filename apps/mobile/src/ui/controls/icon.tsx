@@ -92,6 +92,9 @@ import {
   Bell,
   Bug,
   ChartColumn,
+  Puzzle,
+  Blocks,
+  Smartphone,
   Palette,
   Undo2,
   ExternalLink,
@@ -205,6 +208,9 @@ const icons = {
   appearance: Palette,
   report: Bug,
   usage: ChartColumn,
+  studioTools: Puzzle,
+  extensions: Blocks,
+  devicePreviews: Smartphone,
 } satisfies Record<string, LucideIcon>
 export type IconName = keyof typeof icons
 export function Icon({

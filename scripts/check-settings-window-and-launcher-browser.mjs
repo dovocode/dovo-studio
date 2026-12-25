@@ -377,10 +377,10 @@ try {
     .filter({ hasText: 'global shortcut conflict' })
     .waitFor({ state: 'detached' })
 
-  // 6. Standalone Speech & dictation page via Conversation jump row.
+  // 6. Speech & dictation sits beside Conversation in the sidebar.
   await page.getByRole('button', { name: 'Conversation', exact: true }).click()
   await page.getByRole('heading', { name: 'Conversation', exact: true, level: 1 }).waitFor()
-  await page.getByRole('button', { name: 'Open Speech & dictation', exact: true }).click()
+  await page.getByRole('button', { name: 'Speech & dictation', exact: true }).click()
   await page.getByRole('heading', { name: 'Speech & dictation', exact: true, level: 1 }).waitFor()
   assert.equal(await page.title(), 'Settings · Speech & dictation')
 

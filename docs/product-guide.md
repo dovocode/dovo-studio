@@ -737,8 +737,8 @@ checks the first open-PR page of every registered repository every minute, even 
 client. Visible clients check the cache every ten seconds. Failed refreshes retain cached data with
 an error and wait a minute before retrying; Refresh PRs/details requests a fresh read immediately.
 
-**Settings → Computers → Activity & message history** provides searchable, paginated history. Task
-messages survive task removal; streamed responses update their existing record. Task
+**Settings → Updates & diagnostics → Activity & message history** provides searchable, paginated
+history. Task messages survive task removal; streamed responses update their existing record. Task
 status/activity, agent turns and approval decisions, automation progress, Git/gh command outcomes,
 authenticated integration requests/results and terminal connections/input metadata are recorded.
 Common credential fields and bearer tokens are redacted; raw terminal keystrokes are not retained.

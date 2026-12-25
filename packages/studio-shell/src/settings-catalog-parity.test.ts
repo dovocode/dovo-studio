@@ -10,7 +10,31 @@ function readRepoFile(relativePath: string) {
   return readFileSync(`${repoRoot}${relativePath}`, 'utf8')
 }
 
+const extensionSources = [
+  readRepoFile('packages/studio-shell/src/app-extension.ts'),
+  readRepoFile('packages/extension-agents/src/index.ts'),
+  readRepoFile('packages/extension-runtime/src/index.ts'),
+  readRepoFile('packages/extension-runtime/src/settings-views.ts'),
+  readRepoFile('packages/extension-scm/src/index.ts'),
+  readRepoFile('packages/extension-tasks/src/index.ts'),
+].join('\n')
+
 describe('cross-platform settings catalog parity', () => {
+  it('registers every extension settings page under its catalog group', () => {
+    const registered = extensionSources
+      .split(/^\s*id: /m)
+      .slice(1)
+      .flatMap((view) => {
+        const id = /^'([^']+)'/.exec(view)?.[1]
+        const group = /settingsSection: '([^']+)'/.exec(view)?.[1]
+        return id && group ? [[id, group]] : []
+      })
+    const catalogued = sharedSettingsCatalog.flatMap((page) =>
+      page.desktopViewId ? [[page.desktopViewId, page.group]] : [],
+    )
+    expect(Object.fromEntries(registered)).toEqual(Object.fromEntries(catalogued))
+  })
+
   it('registers every appSettingsExtension settings page in sharedSettingsCatalog with matching group', () => {
     const appSettingsViews = appSettingsExtension.views.filter(
       (view) => view.navigationGroup === 'settings',
@@ -29,15 +53,6 @@ describe('cross-platform settings catalog parity', () => {
   })
 
   it('wires every desktopViewId in sharedSettingsCatalog to a shipped extension view', () => {
-    const extensionSources = [
-      readRepoFile('packages/studio-shell/src/app-extension.ts'),
-      readRepoFile('packages/extension-agents/src/index.ts'),
-      readRepoFile('packages/extension-runtime/src/index.ts'),
-      readRepoFile('packages/extension-runtime/src/settings-views.ts'),
-      readRepoFile('packages/extension-scm/src/index.ts'),
-      readRepoFile('packages/extension-tasks/src/index.ts'),
-    ].join('\n')
-
     for (const page of sharedSettingsCatalog) {
       if (!page.desktopViewId) continue
       expect(

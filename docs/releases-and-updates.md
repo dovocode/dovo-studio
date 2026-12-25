@@ -248,7 +248,7 @@ manual builds without store uploads, increasing build numbers and initial store 
 ## Local iPhone updates
 
 Local device installs remain supported alongside
-[TestFlight and Play beta builds](mobile-beta-testing.md). Settings → App & updates shows the
+[TestFlight and Play beta builds](mobile-beta-testing.md). Settings → Updates & about shows the
 installed version, build number, channel and source commit. It offers matching Stable/Nightly
 desktop release notes, platform-specific beta-store links and the local iPhone install flow. No EAS
 Update service is required.
@@ -292,7 +292,7 @@ settings are the same flows as desktop.
 
 Activity IDs survive app restarts. A dismissed activity is not recreated for the same turn.
 Finishing work ends its activity; removing a saved computer or disabling Live Activities ends its
-local cards. Use Settings → App & updates to disable them. Thread titles and short current-action
+local cards. Use Settings → Updates & about to disable them. Thread titles and short current-action
 summaries are visible on the Lock Screen. Full messages, tool output and approval details are not
 included.
 

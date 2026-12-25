@@ -104,7 +104,7 @@ export function PullSettingsScreen() {
 export function RuntimeToolsSettingsScreen() {
   const uiText = useInterfaceText()
 
-  return <ComputerSettingsPage title={uiText('Runtime tools')} section="tools" />
+  return <ComputerSettingsPage title={uiText('Studio Tools')} section="tools" />
 }
 export function ArtifactSettingsScreen() {
   const uiText = useInterfaceText()
@@ -124,5 +124,5 @@ export function WorktreeSettingsScreen() {
 export function ActivitySettingsScreen() {
   const uiText = useInterfaceText()
 
-  return <ComputerSettingsPage title={uiText('Activity retention')} section="activity" />
+  return <ComputerSettingsPage title={uiText('Activity & message history')} section="activity" />
 }

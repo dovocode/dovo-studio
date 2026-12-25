@@ -105,4 +105,7 @@ export const iconAssets = {
   appearance: require('../../../assets/icons/appearance.png'),
   report: require('../../../assets/icons/report.png'),
   usage: require('../../../assets/icons/usage.png'),
+  studioTools: require('../../../assets/icons/studioTools.png'),
+  extensions: require('../../../assets/icons/extensions.png'),
+  devicePreviews: require('../../../assets/icons/devicePreviews.png'),
 } satisfies Record<IconName, ImageSourcePropType>

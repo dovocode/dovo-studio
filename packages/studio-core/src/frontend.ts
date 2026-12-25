@@ -79,7 +79,7 @@ export interface StudioViewProps {
   navigationKey?: number
 }
 /** Settings sidebar headings shared across desktop, web and mobile. */
-export type SettingsSection = 'app' | 'tasks' | 'agents' | 'coding' | 'computers' | 'archived'
+export type SettingsSection = import('@dovo/protocol').SettingsGroupId
 export type SettingsStorage = 'device' | 'computer' | 'inherited'
 export interface StudioView {
   navigationGroup?: 'settings' | 'hidden'

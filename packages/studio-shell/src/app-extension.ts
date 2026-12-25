@@ -81,7 +81,7 @@ export const appSettingsExtension = defineStudioExtension(
       title: 'Conversation',
       icon: 'runtime',
       order: 0.3,
-      settingsSection: 'app',
+      settingsSection: 'conversation',
       keywords:
         'send enter composer minimal full compact conversation chat follow up queue steer streaming paragraphs markdown preview collapse context usage percentage tools skills slash menu',
       load: () => import('./app-settings/conversation'),
@@ -102,7 +102,7 @@ export const appSettingsExtension = defineStudioExtension(
       title: 'Speech & dictation',
       icon: 'runtime',
       order: 0.35,
-      settingsSection: 'app',
+      settingsSection: 'conversation',
       keywords:
         'speech microphone dictation cohere whisper nemotron apple voice call audio wav transcribe default computer model language download',
       load: () => import('./app-settings/speech-page'),
@@ -144,7 +144,7 @@ export const appSettingsExtension = defineStudioExtension(
       title: 'Updates & about',
       icon: 'runtime',
       order: 0.7,
-      settingsSection: 'app',
+      settingsSection: 'support',
       keywords:
         'updates version release channel stable nightly licenses notices about help report problem bug issue feedback triage diagnostics',
       load: () => import('./app-settings/about'),
@@ -277,7 +277,7 @@ export const appSettingsExtension = defineStudioExtension(
       title: 'Keyboard shortcuts',
       icon: 'runtime',
       order: 0.5,
-      settingsSection: 'app',
+      settingsSection: 'conversation',
       keywords:
         'keyboard shortcuts hotkeys keys bindings command palette launcher global dictation',
       load: () => import('./app-settings/shortcuts'),

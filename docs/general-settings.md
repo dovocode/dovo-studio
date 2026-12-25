@@ -19,22 +19,23 @@ Conversation and the composer. Mobile keeps its existing native keyboard control
 On desktop and web, Settings opens in a floating panel over the current view. Close it to return to
 the same thread, workspace item, or overview.
 
-The desktop settings navigation groups **This app**, **Agents & tools**, **Tasks & projects**,
-**Computers** and **History**. Categories expand and collapse to keep the sidebar compact; the
-active page’s category opens automatically after navigation. Search reveals matching pages in every
-category without changing which categories were open. The selected page has a readable storage
-label: this device, per computer, or computer & project. Other pages keep storage details in their
-tooltips to reduce visual clutter. Usage & limits spans paired computers. Browser and Pull requests
-& pipelines combine device and computer preferences. Inherited pages follow the shared
-project/computer target; the navigation explains the active page's storage and only shows this
-target for inherited pages. Search matches categories, page names and control keywords. The narrow
-section chooser retains the same categories. The scope summary is informational; scope controls stay
-at the top of inherited settings pages. CLI commands, Studio Tools and Memory are under Agents &
-tools; Running tasks is under Tasks & projects; Activity & message history is under History.
-Existing route IDs are retained. Conversation contains composer, follow-up, response and desktop
-speech preferences; Notifications contains alerts; Review & diffs contains review behavior; Updates
-& about contains application and provider update preferences and notices. Titles & dictation has its
-own computer-specific page.
+Desktop, web and mobile use the same Settings groups in the same order: **App**, **Conversation &
+input**, **Threads**, **Agents & tools**, **Git & reviews**, **Computers** and **Updates &
+diagnostics**. The shared catalog in `packages/protocol/src/settings-catalog.ts` owns the group
+names, the pages in each group and their order. A page that exists on one platform only is left out
+on the other. Until a computer is paired, mobile shows Computers first. The selected page has a
+readable storage label: this device, per computer, or computer & project. Other pages keep storage
+details in their tooltips to reduce visual clutter. Usage & limits spans paired computers. Browser
+and Pull requests & pipelines combine device and computer preferences. Inherited pages follow the
+shared project/computer target; the navigation explains the active page's storage and only shows
+this target for inherited pages. Search matches categories, page names and control keywords. The
+narrow section chooser retains the same categories. The scope summary is informational; scope
+controls stay at the top of inherited settings pages. Studio Tools and Memory are under Agents &
+tools. Running threads and Archived threads are under Threads. Activity & message history is under
+Updates & diagnostics. Existing route IDs are retained. Conversation contains composer, follow-up
+and response preferences; Speech & dictation contains voice preferences; Notifications contains
+alerts; Review & diffs contains review behavior; Updates & about contains application and provider
+update preferences and notices. Titles & dictation has its own computer-specific page.
 
 ## System command palette
 
@@ -336,10 +337,10 @@ Conversation, Speech & driving, Notifications, and Battery & background have dir
 on the phone. Task & PR preferences controls the phone's task list, confirmations and merge
 defaults; Task defaults uses the shared computer/project scope.
 
-Task behavior, Pull requests & pipelines, Artifacts, Memory, Worktrees, Runtime tools, and Activity
-retention open focused pages with a computer selector. Changes save on the named computer and are
-shared with its other paired devices. Manage computers still provides the existing connection and
-runtime controls. Settings search includes the controls on the focused pages.
+Task behavior, Pull requests & pipelines, Artifacts, Memory, Worktrees, Studio Tools, and Activity &
+message history open focused pages with a computer selector. Changes save on the named computer and
+are shared with its other paired devices. Manage computers still provides the existing connection
+and runtime controls. Settings search includes the controls on the focused pages.
 
 The mobile model picker has a full-width provider chooser. Opening or filtering providers does not
 change the selected model; choosing a model commits the change. The chooser and model list share the

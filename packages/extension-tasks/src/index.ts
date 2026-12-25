@@ -79,7 +79,7 @@ export const tasksExtension = defineStudioExtension(
       icon: 'tasks',
       order: 9,
       navigationGroup: 'settings',
-      settingsSection: 'archived',
+      settingsSection: 'tasks',
       keywords: 'archive restore threads history deleted old',
       load: () => import('./list/archived-view'),
     },

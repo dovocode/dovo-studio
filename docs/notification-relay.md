@@ -7,7 +7,7 @@ LAN/VPN HTTP support remain unchanged.
 
 ## Managed delivery through Connect
 
-Sign in on the phone under **Computers**, then enable **Settings → App & updates → Task
+Sign in on the phone under **Computers**, then enable **Settings → Updates & about → Task
 notifications**. A switch for each paired computer lets you choose which servers notify this phone.
 Servers need the updated runtime, but no account login, account directory link, or per-server relay
 environment. Pairing is still required before the phone can register notifications on a computer.
@@ -186,7 +186,7 @@ pnpm --filter @dovo/mobile android
 ```
 
 Both platforms use native device push tokens, not Expo's hosted push relay. In the mobile app, open
-**Settings → App & updates → Push notifications** and enable Task notifications. The app requests
+**Settings → Updates & about → Push notifications** and enable Task notifications. The app requests
 system permission and registers with its connected computers. It sends completion, failure, and
 input-request notifications with a task title and short preview. Shortening a title, project name,
 or preview keeps each Unicode code point intact. Tapping a notification opens the originating thread

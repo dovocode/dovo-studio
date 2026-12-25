@@ -1113,7 +1113,7 @@ networking and actual agent runs still require verification on a Windows machine
 
 ### Worktree location, readiness and recovery
 
-Set **Settings → Computers → Worktrees → Worktree folder location** on the computer that runs
+Set **Settings → Git & reviews → Worktrees → Worktree folder location** on the computer that runs
 agents. It accepts an absolute host path or `~/…`. That setting takes precedence over
 `DOVO_DATA_ROOT/worktrees`; an empty setting uses the environment default, or `~/.dovo/worktrees`.
 Desktop and background launchers preserve `DOVO_DATA_ROOT`. New checkouts use the selected folder.

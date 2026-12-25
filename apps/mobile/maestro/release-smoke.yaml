@@ -152,14 +152,14 @@ appId: com.dovo.studio
     timeout: 10000
 - tapOn:
     id: Search settings
-- inputText: App & updates
+- inputText: Updates & about
 - pressKey: Enter
 - extendedWaitUntil:
     visible:
-      id: App & updates
+      id: Updates & about
     timeout: 10000
 - tapOn:
-    id: App & updates
+    id: Updates & about
 - assertVisible: Open TestFlight
 - assertVisible: Release notes channel
 - takeScreenshot: dovo-installed-native-release-smoke

@@ -1,4 +1,15 @@
-export type SettingsGroupId = 'app' | 'tasks' | 'agents' | 'coding' | 'computers' | 'archived'
+/** Settings groups in display order. Desktop, web and mobile all read their headings from here. */
+export const settingsGroups = [
+  { id: 'app', title: 'App' },
+  { id: 'conversation', title: 'Conversation & input' },
+  { id: 'tasks', title: 'Threads' },
+  { id: 'agents', title: 'Agents & tools' },
+  { id: 'coding', title: 'Git & reviews' },
+  { id: 'computers', title: 'Computers' },
+  { id: 'support', title: 'Updates & diagnostics' },
+] as const
+
+export type SettingsGroupId = (typeof settingsGroups)[number]['id']
 export type SettingsStorageKind = 'device' | 'computer' | 'inherited' | 'mixed' | 'aggregate'
 
 export interface SharedSettingsPage {
@@ -11,6 +22,7 @@ export interface SharedSettingsPage {
 
 /**
  * Canonical cross-platform identity map linking Desktop/Web view IDs and Mobile routes.
+ * Pages appear in Settings in this order within their group.
  * Note: Desktop `task-behavior` is Thread lifecycle while Mobile `/settings/task-behavior`
  * is Running threads — semantic IDs prevent cross-platform deep-link ambiguity.
  */
@@ -30,27 +42,6 @@ export const sharedSettingsCatalog: readonly SharedSettingsPage[] = [
     storage: 'device',
   },
   {
-    semanticId: 'app.conversation',
-    group: 'app',
-    desktopViewId: 'conversation-settings',
-    mobilePath: '/settings/conversation',
-    storage: 'device',
-  },
-  {
-    semanticId: 'app.speech',
-    group: 'app',
-    desktopViewId: 'speech-settings',
-    mobilePath: '/settings/speech',
-    storage: 'device',
-  },
-  {
-    semanticId: 'app.launcher',
-    group: 'app',
-    desktopViewId: 'launcher-settings',
-    storage: 'device',
-  },
-  { semanticId: 'app.shortcuts', group: 'app', desktopViewId: 'shortcuts', storage: 'device' },
-  {
     semanticId: 'app.notifications',
     group: 'app',
     desktopViewId: 'notifications',
@@ -64,18 +55,38 @@ export const sharedSettingsCatalog: readonly SharedSettingsPage[] = [
     mobilePath: '/settings/general',
     storage: 'mixed',
   },
-  { semanticId: 'app.battery', group: 'app', mobilePath: '/settings/battery', storage: 'device' },
   {
-    semanticId: 'app.updates',
+    semanticId: 'app.launcher',
     group: 'app',
-    desktopViewId: 'updates-settings',
-    mobilePath: '/settings/updates',
+    desktopViewId: 'launcher-settings',
+    storage: 'device',
+  },
+  { semanticId: 'app.battery', group: 'app', mobilePath: '/settings/battery', storage: 'device' },
+
+  {
+    semanticId: 'app.conversation',
+    group: 'conversation',
+    desktopViewId: 'conversation-settings',
+    mobilePath: '/settings/conversation',
     storage: 'device',
   },
   {
-    semanticId: 'app.reportProblem',
-    group: 'app',
-    mobilePath: '/settings/report-problem',
+    semanticId: 'app.speech',
+    group: 'conversation',
+    desktopViewId: 'speech-settings',
+    mobilePath: '/settings/speech',
+    storage: 'device',
+  },
+  {
+    semanticId: 'app.shortcuts',
+    group: 'conversation',
+    desktopViewId: 'shortcuts',
+    storage: 'device',
+  },
+  {
+    semanticId: 'app.keyboard',
+    group: 'conversation',
+    mobilePath: '/settings/keyboard',
     storage: 'device',
   },
 
@@ -120,6 +131,13 @@ export const sharedSettingsCatalog: readonly SharedSettingsPage[] = [
     mobilePath: '/settings/automations',
     storage: 'computer',
   },
+  {
+    semanticId: 'history.archived',
+    group: 'tasks',
+    desktopViewId: 'archived-tasks',
+    mobilePath: '/settings/archived',
+    storage: 'aggregate',
+  },
 
   {
     semanticId: 'agents.models',
@@ -129,17 +147,17 @@ export const sharedSettingsCatalog: readonly SharedSettingsPage[] = [
     storage: 'inherited',
   },
   {
-    semanticId: 'agents.titlesCleanup',
-    group: 'agents',
-    desktopViewId: 'text-generation',
-    storage: 'computer',
-  },
-  {
     semanticId: 'agents.resources',
     group: 'agents',
     desktopViewId: 'resources',
     mobilePath: '/settings/resources',
     storage: 'inherited',
+  },
+  {
+    semanticId: 'agents.titlesCleanup',
+    group: 'agents',
+    desktopViewId: 'text-generation',
+    storage: 'computer',
   },
   {
     semanticId: 'agents.memory',
@@ -228,18 +246,24 @@ export const sharedSettingsCatalog: readonly SharedSettingsPage[] = [
   },
 
   {
+    semanticId: 'app.updates',
+    group: 'support',
+    desktopViewId: 'updates-settings',
+    mobilePath: '/settings/updates',
+    storage: 'device',
+  },
+  {
     semanticId: 'history.activity',
-    group: 'archived',
+    group: 'support',
     desktopViewId: 'activity',
     mobilePath: '/settings/activity-retention',
     storage: 'computer',
   },
   {
-    semanticId: 'history.archived',
-    group: 'archived',
-    desktopViewId: 'archived-tasks',
-    mobilePath: '/settings/archived',
-    storage: 'aggregate',
+    semanticId: 'app.reportProblem',
+    group: 'support',
+    mobilePath: '/settings/report-problem',
+    storage: 'device',
   },
 ] as const
 
@@ -253,4 +277,21 @@ export function desktopSettingsViewId(semanticId: string) {
 
 export function mobileSettingsPath(semanticId: string) {
   return settingsPageBySemanticId(semanticId)?.mobilePath
+}
+
+/** Position in the shared order. Pages outside the catalog sort after it. */
+export function desktopSettingsRank(viewId: string) {
+  const index = sharedSettingsCatalog.findIndex((page) => page.desktopViewId === viewId)
+  return index < 0 ? sharedSettingsCatalog.length : index
+}
+
+/** Mobile pages under one heading, in the shared order. */
+export function mobileSettingsPathsInGroup(group: SettingsGroupId): readonly string[] {
+  const firstPlacement = sharedSettingsCatalog.filter(
+    (page, index, pages) =>
+      page.mobilePath && pages.findIndex((other) => other.mobilePath === page.mobilePath) === index,
+  )
+  return firstPlacement.flatMap((page) =>
+    page.group === group && page.mobilePath ? [page.mobilePath] : [],
+  )
 }

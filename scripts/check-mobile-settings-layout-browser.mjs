@@ -631,11 +631,12 @@ try {
     await page.evaluate(() => window.showNavigation())
     for (const category of [
       'App',
+      'Conversation & input',
       'Threads',
       'Agents & tools',
       'Git & reviews',
       'Computers',
-      'History',
+      'Updates & diagnostics',
     ]) {
       await page.locator('[role="header"]').filter({ hasText: category }).first().waitFor()
       await page.getByRole('tab', { name: category, exact: true }).waitFor()
@@ -652,12 +653,15 @@ try {
     const row = (name) => page.getByRole('button', { name, exact: true })
     const categories = [
       ['App', 'app-preferences'],
+      ['Conversation & input', 'conversation-settings'],
       ['Threads', 'thread-settings'],
       ['Threads', 'task-settings'],
       ['Agents & tools', 'agent-settings'],
       ['Git & reviews', 'git-settings'],
       ['Computers', 'computer-settings'],
-      ['History', 'history-settings'],
+      ['Updates & diagnostics', 'support-settings'],
+      ['Updates & diagnostics', 'help-settings'],
+      ['Threads', 'history-settings'],
     ]
     for (const name of [
       'General',
@@ -823,11 +827,12 @@ try {
       ['artifact versions', 'Artifacts', 'artifacts'],
       ['artifact forever', 'Artifacts', 'artifacts'],
       ['general memory', 'Memory', 'memory'],
-      ['studio tools', 'Runtime tools', 'runtime-tools'],
-      ['linked projects tool', 'Runtime tools', 'runtime-tools'],
-      ['preferred retrieval computer', 'Runtime tools', 'runtime-tools'],
-      ['remote desktop', 'Runtime tools', 'runtime-tools'],
-      ['keep history forever', 'Activity retention', 'activity-retention'],
+      ['studio tools', 'Studio Tools', 'runtime-tools'],
+      ['linked projects tool', 'Studio Tools', 'runtime-tools'],
+      ['preferred retrieval computer', 'Studio Tools', 'runtime-tools'],
+      ['runtime tools', 'Studio Tools', 'runtime-tools'],
+      ['remote desktop', 'Studio Tools', 'runtime-tools'],
+      ['keep history forever', 'Activity & message history', 'activity-retention'],
     ]) {
       await search.fill(query)
       await page.getByRole('button', { name: destination, exact: true }).click()
@@ -835,6 +840,9 @@ try {
       await page.getByRole('heading', { name: destination, exact: true }).first().waitFor()
       await page.getByRole('button', { name: 'Back', exact: true }).click()
     }
+    await search.fill('studio tools')
+    await row('Shared retrieval').waitFor()
+    assert.equal(await row('Studio Tools').count(), 1, 'Search lists a page name once')
     await search.fill('no-such-setting')
     await page.getByText('No settings match “no-such-setting”.', { exact: true }).waitFor()
     await page.getByRole('button', { name: 'Clear search', exact: true }).click()
@@ -886,8 +894,8 @@ try {
     await page.waitForFunction(() => window.savedPreferences?.speechVoice === 'siri')
     await page.getByRole('button', { name: 'Back', exact: true }).click()
     await search.fill('app updates')
-    await page.getByRole('button', { name: 'App & updates', exact: true }).click()
-    await page.getByRole('heading', { name: 'App & updates', exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Updates & about', exact: true }).click()
+    await page.getByRole('heading', { name: 'Updates & about', exact: true }).waitFor()
     await page
       .getByRole('button', {
         name: platform === 'ios' ? 'Open TestFlight' : 'Open Google Play',
@@ -1101,6 +1109,8 @@ try {
     for (const section of [
       '',
       'app-preferences',
+      'conversation-settings',
+      'support-settings',
       'agent-settings',
       'task-settings',
       'computer-settings',
@@ -1259,7 +1269,7 @@ try {
       'General',
       'Appearance',
       'Notifications',
-      'App & updates',
+      'Updates & about',
       'Battery & background',
       'Conversation',
       'Speech & driving',

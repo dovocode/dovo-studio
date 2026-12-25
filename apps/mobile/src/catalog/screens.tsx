@@ -79,6 +79,7 @@ export const mobileCatalogScreens = {
   'git-settings': () => <SettingsScreen categorySlug="git-settings" />,
   'task-settings': () => <SettingsScreen categorySlug="task-settings" />,
   'computer-settings': () => <SettingsScreen categorySlug="computer-settings" />,
+  'support-settings': () => <SettingsScreen categorySlug="support-settings" />,
   'history-settings': () => <SettingsScreen categorySlug="history-settings" />,
   appearance: AppearanceScreen,
   updates: AppUpdates,
