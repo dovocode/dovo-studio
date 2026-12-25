@@ -1803,3 +1803,152 @@ it('delivers a disconnected middle-page repair to a peer without repair generati
     await Promise.all([a.close(), b.close()])
   }
 })
+
+/** Counts the complete versions which cross the wire. References carry no value. */
+function countingSession(
+  app: DurableState<string>,
+  host: DurableState<string>,
+  options: { references?: boolean; oldHost?: boolean } = {},
+) {
+  const sent: number[] = []
+  const returned: number[] = []
+  const errors = vi.fn<(error: Error) => void>()
+  const values = (changes: readonly object[]) =>
+    changes.filter((change) => 'version' in change).length
+  const session = startReplication({
+    state: app,
+    peerId: 'host',
+    intervalMs: null,
+    references: options.references,
+    exchange: async (request) => {
+      sent.push(values(request.batch.changes))
+      // An older host ignores the field which announces reference support.
+      const response = await host.exchange(
+        options.oldHost ? { batch: request.batch, pull: request.pull } : request,
+      )
+      returned.push(values(response.batch.changes))
+      return response
+    },
+    onError: errors,
+  })
+  const total = (counts: number[]) => counts.reduce((sum, count) => sum + count, 0)
+  return {
+    session,
+    errors,
+    sent: () => total(sent),
+    returned: () => total(returned),
+    clear: () => {
+      sent.length = 0
+      returned.length = 0
+    },
+  }
+}
+async function filled(replicaId: string, count: number, storage = memory()) {
+  const state = await DurableState.open({ channel: 'test', replicaId, storage, decode })
+  for (let index = 0; index < count; index++)
+    await state.set(`key-${index}`, `${replicaId} ${index}`)
+  return state
+}
+
+it('does not send acknowledged history again after a reconnect or a process restart', async () => {
+  vi.useFakeTimers()
+  const storage = memory()
+  const app = await filled('app', 20, storage)
+  const host = await filled('host', 0)
+  const first = countingSession(app, host)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(host.revision).toBe(20)
+  expect(first.sent()).toBe(20)
+  first.clear()
+  first.session.restart()
+  await vi.advanceTimersByTimeAsync(0)
+  expect([first.sent(), first.returned()]).toEqual([0, 0])
+  await app.set('new', 'edit')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(host.get('new')).toBe('edit')
+  expect(first.sent()).toBe(1)
+  await first.session.stop()
+  await app.close()
+  // A new process has no receipt in memory and asks the host for it.
+  const reopened = await DurableState.open({ channel: 'test', replicaId: 'app', storage, decode })
+  const second = countingSession(reopened, host)
+  await vi.advanceTimersByTimeAsync(0)
+  expect([second.sent(), second.returned()]).toEqual([0, 0])
+  expect(first.errors).not.toHaveBeenCalled()
+  expect(second.errors).not.toHaveBeenCalled()
+  await second.session.stop()
+  await Promise.all([reopened.close(), host.close()])
+})
+
+it('does not echo received values, and still converges when both sides hold edits', async () => {
+  vi.useFakeTimers()
+  const app = await filled('app', 3)
+  const host = await filled('host', 12)
+  const run = countingSession(app, host)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(app.latest()).toEqual(host.latest())
+  expect([app.revision, host.revision]).toEqual([15, 15])
+  // The host returns its own 12 values. The app sends its own 3, and no value travels back.
+  expect([run.sent(), run.returned()]).toEqual([3, 12])
+  expect(run.errors).not.toHaveBeenCalled()
+  await run.session.stop()
+  await Promise.all([app.close(), host.close()])
+})
+
+it.each([{ oldHost: true }, { references: false }])(
+  'sends complete versions to a peer without reference support (%o)',
+  async (options) => {
+    vi.useFakeTimers()
+    const app = await filled('app', 3)
+    const host = await filled('host', 4)
+    const exchange = vi.spyOn(host, 'exchange')
+    const run = countingSession(app, host, options)
+    await vi.advanceTimersByTimeAsync(0)
+    await app.set('later', 'edit')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(app.latest()).toEqual(host.latest())
+    for (const [request] of exchange.mock.calls)
+      expect(JSON.stringify(request)).not.toContain('"known"')
+    expect(run.errors).not.toHaveBeenCalled()
+    await run.session.stop()
+    await Promise.all([app.close(), host.close()])
+  },
+)
+
+it('sends complete versions again to a restored peer which lost the acknowledged history', async () => {
+  vi.useFakeTimers()
+  const app = await filled('app', 5)
+  const host = await filled('host', 0)
+  const run = countingSession(app, host)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(host.revision).toBe(5)
+  await run.session.stop()
+  // A restored host continues with a new actor identity.
+  const replacement = await filled('host:restored', 0)
+  const next = countingSession(app, replacement)
+  // The stored receipt is wrong. The first request fails and the retry asks for the receipt.
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(replacement.latest()).toEqual(app.latest())
+  await next.session.stop()
+  await Promise.all([app.close(), host.close(), replacement.close()])
+})
+
+it('rejects an unknown reference without changing stored data', async () => {
+  const host = await filled('host', 1)
+  await expect(
+    host.exchange({
+      batch: {
+        protocol: 1,
+        channel: 'test',
+        source: 'app',
+        after: 0,
+        through: 1,
+        changes: [{ sequence: 1, known: ['key-9', 1, 'missing'] }],
+        more: false,
+      },
+      pull: { after: 0 },
+    }),
+  ).rejects.toThrow('A referenced state version is missing')
+  expect([host.revision, host.checkpoint('app')]).toEqual([1, 0])
+  await host.close()
+})

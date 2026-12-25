@@ -10,6 +10,11 @@ export interface StateChange<T> {
   sequence: number
   version: StateVersion<T>
 }
+/** Names a version which the receiver already holds. It carries the identity, not the value. */
+export interface StateReference {
+  sequence: number
+  known: [key: string, updatedAt: number, changeId: string]
+}
 export interface StateVersionRepair<T> {
   previous: StateVersion<T>
   version: StateVersion<T>
@@ -28,14 +33,22 @@ export interface StateBatch<T> {
    * from sequence zero. The receiver stores it, so a later repair is replayed in full. */
   replayed?: number
 }
+/** A batch in transit. The receiver resolves references from the versions which it holds. */
+export type StateWireBatch<T> = Omit<StateBatch<T>, 'changes'> & {
+  changes: Array<StateChange<T> | StateReference>
+}
 export interface StateRequest<T> {
-  batch: StateBatch<T>
+  batch: StateWireBatch<T>
   pull: { source?: string; after: number }
+  /** The sender resolves references in the response. Older receivers ignore this field. */
+  references?: true
 }
 export interface StateResponse<T> {
-  batch: StateBatch<T>
+  batch: StateWireBatch<T>
   /** repairs is the repair generation of the request source which the receiver holds. */
   accepted: { source: string; through: number; repairs?: number }
+  /** Present when the receiver resolves references in later requests. */
+  references?: true
 }
 export interface StateSnapshot<T> {
   protocol: 1
@@ -119,6 +132,13 @@ export class StateGapError extends StateProtocolError {
     super(`State batch has a gap; resume after ${expected}`)
   }
 }
+/** The receiver does not hold a referenced version. Send the complete versions instead. */
+export class StateReferenceError extends StateProtocolError {
+  override name = 'StateReferenceError'
+  constructor() {
+    super('A referenced state version is missing')
+  }
+}
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 const fail = (message: string): never => {
@@ -184,6 +204,8 @@ export class DurableState<T> {
   private storedKey: unknown
   private known = new Map<string, StateVersion<T>>()
   private winners = new Map<string, StateVersion<T>>()
+  /** Version identities which each source sent to this open state. */
+  private readonly received = new Map<string, Set<string>>()
   private clock = 0
   private contentRevision = 0
 
@@ -797,6 +819,34 @@ export class DurableState<T> {
     }
   }
 
+  private resolveReference(value: unknown): StateVersion<T> {
+    if (!Array.isArray(value) || value.length !== 3) return fail('Invalid state reference')
+    const version = this.known.get(
+      identity({ key: text(value[0]), updatedAt: counter(value[1]), changeId: text(value[2]) }),
+    )
+    if (!version) throw new StateReferenceError()
+    return version
+  }
+  /** Replace versions which the peer acknowledged or sent with their identities. */
+  withReferences(
+    batch: StateBatch<T>,
+    peer: string | undefined,
+    acknowledged = 0,
+  ): StateWireBatch<T> {
+    const received = peer === undefined ? undefined : this.received.get(peer)
+    return {
+      ...batch,
+      changes: batch.changes.map((change) =>
+        change.sequence <= acknowledged || received?.has(identity(change.version))
+          ? {
+              sequence: change.sequence,
+              known: [change.version.key, change.version.updatedAt, change.version.changeId],
+            }
+          : change,
+      ),
+    }
+  }
+
   private decodeBatch(value: unknown): StateBatch<T> {
     if (
       !object(value) ||
@@ -820,7 +870,13 @@ export class DurableState<T> {
     const changes = value.changes.map((change, index) => {
       if (!object(change) || change.sequence !== after + index + 1)
         return fail('State batch is not contiguous')
-      return { sequence: change.sequence, version: this.decodeVersion(change.version) }
+      return {
+        sequence: change.sequence,
+        version:
+          change.known === undefined
+            ? this.decodeVersion(change.version)
+            : this.resolveReference(change.known),
+      }
     })
     return {
       protocol: 1,
@@ -885,6 +941,9 @@ export class DurableState<T> {
         },
         peer,
       )
+      const received = this.received.get(batch.source) ?? new Set<string>()
+      for (const { version } of batch.changes) received.add(identity(version))
+      this.received.set(batch.source, received)
       return {
         source: batch.source,
         through: this.checkpoint(batch.source),
@@ -895,7 +954,11 @@ export class DurableState<T> {
     })
   }
 
-  request(peer?: string, sentThrough = 0, replayed?: number): StateRequest<T> {
+  request(
+    peer?: string,
+    sentThrough = 0,
+    replayed?: number,
+  ): StateRequest<T> & { batch: StateBatch<T> } {
     const source = peer === undefined ? undefined : this.sourceFor(peer)
     return {
       batch: this.batch(sentThrough, replayed),
@@ -924,7 +987,10 @@ export class DurableState<T> {
         )
       })
     const accepted = await this.receive(batch)
-    return { accepted, batch: this.batch(!replay && source === this.replicaId ? after : 0) }
+    const response = this.batch(!replay && source === this.replicaId ? after : 0)
+    return input.references === true && !this.supportsVersionRecovery
+      ? { accepted, batch: this.withReferences(response, batch.source), references: true }
+      : { accepted, batch: response }
   }
   /** run identifies an unbroken pull from sequence zero: the cursor of the expected page,
    * and the repair generation of the first page. The final page records that generation. */
@@ -945,6 +1011,7 @@ export class DurableState<T> {
     const received = await this.take(batch, peer, replayed)
     return {
       peer: batch.source,
+      references: input.references === true,
       sentThrough: through,
       /** Repair generation of this replica which the peer holds; undefined for an older peer. */
       sentRepairs,

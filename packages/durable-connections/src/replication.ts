@@ -1,6 +1,6 @@
 import { startReconnecting } from './reconnecting.js'
 import type { DurableState, StateRequest } from './state.js'
-import { StateProtocolError, StateRollbackError } from './state.js'
+import { StateProtocolError, StateReferenceError, StateRollbackError } from './state.js'
 
 export interface ReplicationOptions<T> {
   state: DurableState<T>
@@ -11,6 +11,9 @@ export interface ReplicationOptions<T> {
   beforeExchange?: () => void | Promise<void>
   afterExchange?: (progress: { caughtUp: boolean }) => void | Promise<void>
   onError(error: Error): void
+  /** Send identities instead of versions which the peer holds. The peer must also announce
+   * support in its response. Set false when the peer is known not to support references. */
+  references?: boolean
   /** null keeps a caught-up connection idle until a local change or explicit wake. */
   intervalMs?: number | null
 }
@@ -39,13 +42,23 @@ interface Conflict {
   repairs: number
   after: number
 }
-// Recovery budgets belong to the open state, not to one replication handle: an application
+/** The last journal position which a peer accepted. A new handle resumes from it. */
+interface Receipt {
+  actor: string
+  through: number
+  references: boolean
+}
+// Recovery budgets and receipts belong to the open state, not to one replication handle: an application
 // can stop a handle and start a new one for the same peer each time a connection drops.
 // They are not durable. A new process permits one new attempt.
-const budgets = new WeakMap<object, { forked: boolean; conflicts: Map<string, Conflict> }>()
+const budgets = new WeakMap<
+  object,
+  { forked: boolean; conflicts: Map<string, Conflict>; receipts: Map<string, Receipt> }
+>()
 function budgetOf(state: object) {
   let budget = budgets.get(state)
-  if (!budget) budgets.set(state, (budget = { forked: false, conflicts: new Map() }))
+  if (!budget)
+    budgets.set(state, (budget = { forked: false, conflicts: new Map(), receipts: new Map() }))
   return budget
 }
 
@@ -70,6 +83,7 @@ export function startReplication<T>(options: ReplicationOptions<T>) {
   // successful push of that page or an explicit restart. A handle without a peerId has no
   // stable peer identity and keeps its own record.
   const conflicts = options.peerId === undefined ? new Map<string, Conflict>() : budget.conflicts
+  const receipts = options.peerId === undefined ? new Map<string, Receipt>() : budget.receipts
   const conflictKey = options.peerId ?? ''
   const connection = startReconnecting(
     async (signal, connected) => {
@@ -90,6 +104,12 @@ export function startReplication<T>(options: ReplicationOptions<T>) {
       let recovered = false
       // Each connection sends the last acknowledged sequence once more. See the push cursor.
       let verified = false
+      let opened = false
+      // Ask for the peer's receipt before sending history which it can already hold.
+      let introducing = false
+      let acknowledged = 0
+      let peerReferences = false
+      let allowReferences = options.references !== false && !state.supportsVersionRecovery
       const reset = () => {
         actor = state.replicaId
         repairs = state.repairRevision
@@ -102,6 +122,11 @@ export function startReplication<T>(options: ReplicationOptions<T>) {
         held = undefined
         recovered = false
         verified = false
+        opened = false
+        introducing = false
+        acknowledged = 0
+        peerReferences = false
+        receipts.delete(conflictKey)
       }
       // One automatic actor fork for each open state bounds identity churn. A fork which
       // another storage owner made is adopted without a new identity.
@@ -126,25 +151,50 @@ export function startReplication<T>(options: ReplicationOptions<T>) {
           replay = repairs
           pushedRepairs = repairs
         }
+        // A channel with version recovery needs its replay from sequence zero.
+        if (!opened && !state.supportsVersionRecovery) {
+          const receipt = receipts.get(conflictKey)
+          if (
+            receipt?.actor === actor &&
+            receipt.through > 0 &&
+            receipt.through <= state.revision
+          ) {
+            acknowledged = receipt.through
+            peerReferences = receipt.references
+            sentThrough = receipt.through - 1
+            verified = true
+          } else introducing = state.revision > 1
+        }
+        opened = true
         const outgoing = state.request(peer, sentThrough, replay)
         const withheld = hold
+        const introduction = introducing
+        introducing = false
         const request: StateRequest<T> = {
           // An older receiver can reject our damaged copy before returning its complete one.
           // Pull its retained versions without writing a batch, then retry the push once.
-          batch: withheld
-            ? {
-                protocol: 1,
-                channel: state.channel,
-                source: outgoing.batch.source,
-                after: 0,
-                through: 0,
-                changes: [],
-                more: false,
-              }
-            : outgoing.batch,
+          batch:
+            withheld || introduction
+              ? {
+                  protocol: 1,
+                  channel: state.channel,
+                  source: outgoing.batch.source,
+                  after: 0,
+                  through: 0,
+                  changes: [],
+                  more: false,
+                }
+              : allowReferences && peerReferences
+                ? state.withReferences(
+                    outgoing.batch,
+                    peer === undefined ? undefined : state.sourceFor(peer),
+                    acknowledged,
+                  )
+                : outgoing.batch,
           // Replay retained history even when our durable receipt is already ahead of a
           // version which the remote repaired since that receipt.
           pull: pull ? { source: pull.source, after: pull.after } : outgoing.pull,
+          ...(allowReferences ? { references: true as const } : {}),
         }
         const { batch } = request
         // Another session or window can replace the actor identity during an exchange.
@@ -153,7 +203,14 @@ export function startReplication<T>(options: ReplicationOptions<T>) {
         try {
           response = await options.exchange(request, signal)
         } catch (error) {
-          if (signal.aborted || !(error instanceof Error)) throw error
+          if (signal.aborted) throw error
+          // The next connection asks for the receipt again.
+          receipts.delete(conflictKey)
+          if (!(error instanceof Error)) throw error
+          if (allowReferences && error.message.includes('A referenced state version is missing')) {
+            allowReferences = false
+            continue
+          }
           if (stale()) {
             reset()
             continue
@@ -199,6 +256,11 @@ export function startReplication<T>(options: ReplicationOptions<T>) {
             pull?.repairs === undefined ? undefined : { after: pull.after, repairs: pull.repairs },
           )
         } catch (error) {
+          receipts.delete(conflictKey)
+          if (allowReferences && error instanceof StateReferenceError) {
+            allowReferences = false
+            continue
+          }
           if (stale() || (error instanceof StateRollbackError && (await fork(batch.source)))) {
             reset()
             continue
@@ -208,6 +270,13 @@ export function startReplication<T>(options: ReplicationOptions<T>) {
         if (accepted.sentThrough < batch.through)
           throw new StateProtocolError('Peer did not acknowledge the submitted state batch')
         peer = accepted.peer
+        peerReferences = accepted.references
+        acknowledged = accepted.sentThrough
+        receipts.set(conflictKey, {
+          actor: batch.source,
+          through: acknowledged,
+          references: peerReferences,
+        })
         const resolved = conflicts.get(conflictKey)
         // The peer accepted the page which conflicted before.
         if (!withheld && resolved?.actor === batch.source && resolved.after === batch.after)
@@ -215,6 +284,12 @@ export function startReplication<T>(options: ReplicationOptions<T>) {
         let probe = false
         if (withheld) {
           // The withheld push keeps its cursor.
+        } else if (introduction) {
+          // Send the last acknowledged sequence once more, or the complete journal when the
+          // peer has none of it.
+          probe = true
+          verified = accepted.sentThrough > 0
+          sentThrough = Math.max(0, accepted.sentThrough - 1)
         } else if (replay !== undefined) {
           verified = true
           sentThrough = batch.through

@@ -10,6 +10,7 @@ export {
   StateProtocolError,
   StateGapError,
   StateRollbackError,
+  StateReferenceError,
   STATE_MAX_BATCH_BYTES,
   STATE_MAX_EXCHANGE_BYTES,
 } from './state.js'
@@ -17,6 +18,8 @@ export type {
   StateVersion,
   StateVersionRepair,
   StateChange,
+  StateReference,
+  StateWireBatch,
   StateBatch,
   StateRequest,
   StateResponse,

@@ -106,12 +106,24 @@ retry arbitrary commands or external side effects: it replicates state only. Sch
 validation run before persistence; applications can also supply `validateVersion` for key-specific
 rules. Subscriber errors are reported separately from committed writes.
 
-Each connection sends its first page from sequence zero. When the peer acknowledged more than that
-page, the connection also sends the last acknowledged sequence one more time. A journal which went
-back to an earlier point and then grew past the receipt of the peer holds another version at that
-sequence, and the peer rejects it. Thus a diverged journal gives an error or a fork, not silent
-loss. This check adds one exchange with one change to a connection whose journal is longer than one
-page.
+A new connection does not send its journal again. The open state remembers the last sequence which
+each peer acknowledged. Without that receipt, for example in a new process, the connection first
+sends an empty batch and reads the receipt from the response. It then sends the last acknowledged
+sequence one more time and continues with new entries. A journal which went back to an earlier point
+and then grew past the receipt of the peer holds another version at that sequence, and the peer
+rejects it. Thus a diverged journal gives an error or a fork, not silent loss. A failed request
+discards the receipt.
+
+A sender can name a version instead of repeating its value. It does this for versions which the peer
+acknowledged or sent. `references: true` in a request or response announces that its sender resolves
+these names. Older peers ignore the field and receive complete versions. A receiver which does not
+hold a named version rejects the batch without a write, and the sender repeats it with complete
+versions. Set `references: false` when the application knows that the peer has no support.
+
+A channel with `recoverVersion` does not use receipts or references, because it must compare
+complete versions. Each of its connections sends its first page from sequence zero. When the peer
+acknowledged more than that page, the connection also sends the last acknowledged sequence one more
+time.
 
 ## Historical repairs
 
@@ -207,6 +219,16 @@ Mobile manual-refresh mode avoids idle exchange requests. Runtimes advertise
 `stateReplicationVersion: 1`; older versions continue through the shared-settings endpoint rather
 than receiving simulated durable receipts. Existing mutation queues and private caches stay in
 place.
+
+A category is one key, so the newest version of a category wins. Runtimes also merge the items in a
+category: presets, prompts, MCP servers, skills, hooks, plugins, task defaults and task behavior. A
+save records the changed items in its change ID. When two computers edited different items while
+they were apart, each runtime combines both edits into one new version. That version depends only on
+the journal, so both runtimes create the same one. The newest edit of one item wins, also when it
+removes the item. Permission, approval policy and sandbox mode count as one item. A version without
+item names comes from an older app or runtime, a restore, or an edit of more than 15 items. It
+replaces the complete category, as before. Older apps and runtimes store and forward these change
+IDs unchanged, so a downgrade needs no migration.
 
 Locally registered Studio pairings authorize direct runtime-to-runtime sessions. One registered
 connection suffices for two-way exchange, even while Studio is closed. Retrieval-only pairings do
