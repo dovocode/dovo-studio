@@ -2,7 +2,37 @@ name: Mobile integration
 on:
   push:
     branches: [main]
+    paths: &mobile-paths
+      - apps/mobile/**
+      - packages/client-runtime/**
+      - packages/design/**
+      - packages/durable-connections/**
+      - packages/protocol/**
+      - packages/studio-core/**
+      - packages/terminal/**
+      - packages/runtime/**
+      - apps/api/**
+      - scripts/build-mobile-*.mjs
+      - scripts/prepare-mobile-markdown.mjs
+      - scripts/build-mcp-apps.mjs
+      - scripts/build-browser-viewer.mjs
+      - scripts/verify-mobile.mjs
+      - scripts/ci/mobile-*.mjs
+      - scripts/ci/android-*.mjs
+      - scripts/ci/android-*.gradle
+      - scripts/ci/build-android-release.*
+      - scripts/ci/check-ios-widgets.mjs
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      - .node-version
+      - patches/**
+      - .github/workflows/check-mobile.yml
+      - .github/actions/setup-build/**
+      - .github/actions/setup-android-build/**
+      - .github/actions/save-dependencies/**
   pull_request:
+    paths: *mobile-paths
   workflow_dispatch:
 permissions:
   contents: read
@@ -34,11 +64,27 @@ jobs:
           echo "JAVA_HOME=$java_home" >> "$GITHUB_ENV"
           echo "$java_home/bin" >> "$GITHUB_PATH"
           "$java_home/bin/java" -version
+      - name: Cache Maestro CLI
+        id: maestro-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/dovo-maestro/cli-2.11.0
+          key: maestro-cli-2.11.0
       - name: Install Maestro CLI
         run: |
-          curl --fail --location --retry 2 https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.11.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP/maestro-cli"
-          echo "$RUNNER_TEMP/maestro-cli/maestro/bin" >> "$GITHUB_PATH"
+          MAESTRO_DIR="$HOME/.cache/dovo-maestro/cli-2.11.0"
+          if [ ! -x "$MAESTRO_DIR/maestro/bin/maestro" ]; then
+            mkdir -p "$MAESTRO_DIR"
+            curl --fail --location --retry 2 https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.11.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+            unzip -q "$RUNNER_TEMP/maestro.zip" -d "$MAESTRO_DIR"
+          fi
+          echo "$MAESTRO_DIR/maestro/bin" >> "$GITHUB_PATH"
+      - name: Cache CocoaPods downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/Library/Caches/CocoaPods
+          key: ios-cocoapods-v1-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.*', 'apps/mobile/package.json') }}
+          restore-keys: ios-cocoapods-v1-${{ runner.arch }}-
       - name: Build and verify installed native app on disposable iPhone simulator
         run: node scripts/ci/mobile-native-smoke.mjs
       - uses: actions/upload-artifact@v7
@@ -68,20 +114,39 @@ jobs:
         with:
           path: |
             ~/.gradle/caches/modules-2/files-2.1
-            ~/.gradle/caches/modules-2/metadata-*
-          key: android-modules-v1-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.*') }}
-          restore-keys: android-modules-v1-${{ runner.arch }}-
+            ~/.gradle/caches/metadata-*
+            ~/.gradle/wrapper
+          key: android-modules-v2-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.*', 'apps/mobile/package.json') }}
+          restore-keys: android-modules-v2-${{ runner.arch }}-
+      - name: Cache Gradle build outputs
+        uses: actions/cache@v6
+        with:
+          path: ~/.gradle/caches/build-cache-1
+          key: android-gradle-build-cache-v1-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.*', 'apps/mobile/package.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            android-gradle-build-cache-v1-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/mobile/app.config.*', 'apps/mobile/package.json') }}-
+            android-gradle-build-cache-v1-${{ runner.arch }}-
       - name: Build an installable Android release
         run: |
           pnpm run build:mobile-smoke
           pnpm --filter @dovo/mobile exec expo prebuild --platform android --no-install
           cd apps/mobile/android
           bash "$GITHUB_WORKSPACE/scripts/ci/build-android-release.sh"
+      - name: Cache Maestro CLI
+        id: maestro-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/dovo-maestro/cli-2.11.0
+          key: maestro-cli-2.11.0
       - name: Install Maestro CLI
         run: |
-          curl --fail --location --retry 2 https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.11.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
-          unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP/maestro-cli"
-          echo "$RUNNER_TEMP/maestro-cli/maestro/bin" >> "$GITHUB_PATH"
+          MAESTRO_DIR="$HOME/.cache/dovo-maestro/cli-2.11.0"
+          if [ ! -x "$MAESTRO_DIR/maestro/bin/maestro" ]; then
+            mkdir -p "$MAESTRO_DIR"
+            curl --fail --location --retry 2 https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.11.0/maestro.zip -o "$RUNNER_TEMP/maestro.zip"
+            unzip -q "$RUNNER_TEMP/maestro.zip" -d "$MAESTRO_DIR"
+          fi
+          echo "$MAESTRO_DIR/maestro/bin" >> "$GITHUB_PATH"
       - name: Enable KVM on the hosted runner
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

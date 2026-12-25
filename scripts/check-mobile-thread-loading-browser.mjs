@@ -24,6 +24,7 @@ const mocks = {
     const transition={duration:()=>transition,easing:()=>transition,reduceMotion:()=>transition};
     export const Easing={bezier:()=>undefined},LinearTransition=transition,ReduceMotion={System:'system'};
     export default {View:({children})=><div>{children}</div>};`,
+  'react-native-svg': `export default function Svg({children,width,height,viewBox,fill}){return <svg width={width} height={height} viewBox={viewBox} fill={fill}>{children}</svg>};export const Defs=props=><defs {...props}/>;export const LinearGradient=props=><linearGradient {...props}/>;export const Path=props=><path {...props}/>;export const Rect=props=><rect {...props}/>;export const Stop=props=><stop {...props}/>;`,
   '@react-native-async-storage/async-storage': `export default {getItem:async key=>localStorage.getItem(key),setItem:async(key,value)=>localStorage.setItem(key,value),removeItem:async key=>localStorage.removeItem(key)};`,
   'expo-crypto': `export const randomUUID=()=>crypto.randomUUID();`,
   'expo-router': `export const router={push(){}};`,
