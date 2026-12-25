@@ -62,7 +62,8 @@ function App(){const[,render]=useState(0);window.refreshLayout=scale=>{window.fo
     {
       path: '../runtime/state/app-active',
       importer: screen,
-      contents: 'export const useAppActive=()=>true;export const useForegroundInterval=()=>{};',
+      contents:
+        'export const useAppActive=()=>true;export const useScreenActive=()=>true;export const useForegroundInterval=()=>{};',
     },
     {
       path: '../runtime/connection/provider',
