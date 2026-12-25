@@ -1,14 +1,17 @@
 // Proves that tests catch a bug: they must fail on the base commit and pass on this checkout.
-// The base runs in a temporary git worktree. The user's working tree, index and stash stay as
-// they are; only the given files are copied into the temporary worktree.
+// The base runs in its own git worktree. The user's working tree, index and stash stay as they
+// are; only the given files are copied into the base worktree. The installed and built base is
+// kept for the next proof on the same commit.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { stripVTControlCharacters } from 'node:util'
+import { claimBase, pruneBases } from './prove-bases.mjs'
 
-const USAGE = `Usage: pnpm prove -- [--base <ref>] [--build] [--build-package <name>] <files...>
+const USAGE = `Usage: pnpm prove -- [--base <ref>] [--build] [--build-package <name>] [--fresh] <files...>
 
 Runs the given test files on the merge-base of HEAD and <ref> (default: main), then on
 this checkout. The proof holds when the tests fail on the base and pass here.
@@ -18,6 +21,7 @@ this checkout. The proof holds when the tests fail on the base and pass here.
                 first, for tests that import compiled package output.
   --build-package <name>  Build the named workspace package and its dependencies in the
                          base worktree. Repeat for more packages.
+  --fresh       Prepare the base again instead of reusing the kept one.
 
 Pass test helpers or fixtures too if the tests need them. The script copies every
 given file but runs only *.test.* files.
@@ -26,7 +30,9 @@ Exit codes: 0 proven, 1 not proven, 2 setup error, 3 a test file could not load 
 base (a missing module or export, or a syntax error), so its failure proves nothing.
 
 The base worktree goes in $DOVO_PROVE_DIR, or ~/.cache/dovo-prove by default. Keep it on the
-same disk as the pnpm store so the install can hard-link packages.`
+same disk as the pnpm store so the install can hard-link packages. The last two bases of a
+repository stay there with their dependencies and builds, so the next proof on the same commit
+starts right away. Each proof first resets tracked files and removes untracked ones.`
 
 const EXIT = { proven: 0, notProven: 1, setup: 2, notLoaded: 3, interrupted: 130 }
 const shell = process.platform === 'win32'
@@ -35,13 +41,14 @@ class SetupError extends Error {}
 class Interrupted extends Error {}
 
 function parseArguments(argv) {
-  /** @type {{ base: string, buildPackages: Set<string>, files: string[] }} */
-  const options = { base: 'main', buildPackages: new Set(), files: [] }
+  /** @type {{ base: string, buildPackages: Set<string>, files: string[], fresh: boolean }} */
+  const options = { base: 'main', buildPackages: new Set(), files: [], fresh: false }
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index]
     if (argument === '--') continue
     if (argument === '--help' || argument === '-h') return undefined
     if (argument === '--build') options.buildPackages.add('@dovo/api')
+    else if (argument === '--fresh') options.fresh = true
     else if (argument === '--build-package') {
       const name = argv[++index]
       if (!name || !/^(?:@[a-z0-9][a-z0-9-]*\/)?[a-z0-9][a-z0-9-]*$/.test(name))
@@ -114,6 +121,8 @@ export async function prove(argv, { cwd = callerDirectory(), log = console.log }
 
   let worktree
   let adminDirectory
+  /** @type {ReturnType<typeof claimBase>} */
+  let kept
   let child
   let interrupted = false
 
@@ -130,18 +139,25 @@ export async function prove(argv, { cwd = callerDirectory(), log = console.log }
       rmSync(adminDirectory, { recursive: true, force: true })
     rmSync(directory, { recursive: true, force: true })
   }
+  // A kept base that finished its preparation stays for the next proof.
+  const releaseBase = () => {
+    if (kept?.prepared()) worktree = undefined
+    removeWorktree()
+    kept?.release()
+    kept = undefined
+  }
   const onSignal = (signal) => {
     if (interrupted) {
-      removeWorktree()
+      releaseBase()
       process.exit(EXIT.interrupted)
     }
     interrupted = true
-    log(`\nprove: ${signal} received, stopping and removing the base worktree...`)
+    log(`\nprove: ${signal} received, stopping and cleaning up...`)
     child?.kill('SIGTERM')
   }
   const signals = ['SIGINT', 'SIGTERM', 'SIGHUP']
   for (const signal of signals) process.on(signal, onSignal)
-  process.on('exit', removeWorktree)
+  process.on('exit', releaseBase)
 
   // Streams output and keeps the end of it, so a base run without tests is not taken as proof.
   const run = (command, args, directory, { quiet = false } = {}) =>
@@ -214,13 +230,32 @@ export async function prove(argv, { cwd = callerDirectory(), log = console.log }
 
     const parent = proveDirectory()
     mkdirSync(parent, { recursive: true })
-    worktree = mkdtempSync(join(parent, `${basename(root)}-`))
-    log(`prove: creating a base worktree at ${short} in ${worktree}`)
-    execFileSync('git', ['worktree', 'add', '--detach', '--quiet', worktree, mergeBase], {
-      cwd: root,
-      stdio: ['ignore', 'ignore', 'inherit'],
-    })
-    adminDirectory = git(worktree, 'rev-parse', '--path-format=absolute', '--git-dir')
+    const repository = createHash('sha256')
+      .update(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir'))
+      .digest('hex')
+      .slice(0, 8)
+    kept = claimBase(parent, repository, mergeBase)
+    const addWorktree = (directory) => {
+      worktree = directory
+      log(`prove: creating a base worktree at ${short} in ${worktree}`)
+      // Force replaces the registration of a kept base whose folder was deleted by hand.
+      execFileSync(
+        'git',
+        ['worktree', 'add', '--force', '--detach', '--quiet', worktree, mergeBase],
+        { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] },
+      )
+      adminDirectory = git(worktree, 'rev-parse', '--path-format=absolute', '--git-dir')
+    }
+    if (!kept) {
+      log('prove: another proof is using this base, so this one prepares its own copy.')
+      addWorktree(mkdtempSync(join(parent, `${basename(root)}-`)))
+    } else if (!options.fresh && kept.reset()) {
+      worktree = kept.directory
+      log(`prove: reusing the prepared base at ${short} in ${worktree}`)
+    } else {
+      kept.discard(root)
+      addWorktree(kept.directory)
+    }
     for (const file of files) {
       mkdirSync(dirname(join(worktree, file)), { recursive: true })
       copyFileSync(join(root, file), join(worktree, file))
@@ -229,19 +264,26 @@ export async function prove(argv, { cwd = callerDirectory(), log = console.log }
     // Workspace links in node_modules are relative. A symlink to this checkout's node_modules
     // would resolve @dovo/* packages to this checkout's sources, so install the base's own
     // dependency tree. pnpm hard-links from the shared store, which is fast when it is warm.
-    log('prove: installing base dependencies from the pnpm store...')
-    const install = await run(
-      'pnpm',
-      ['install', '--frozen-lockfile', '--prefer-offline'],
-      worktree,
-      { quiet: true },
-    )
-    if (install.code !== 0) {
-      process.stderr.write(install.tail.slice(-4000))
-      throw new SetupError('pnpm install failed in the base worktree')
+    if (!kept?.prepared()) {
+      log('prove: installing base dependencies from the pnpm store...')
+      const install = await run(
+        'pnpm',
+        ['install', '--frozen-lockfile', '--prefer-offline'],
+        worktree,
+        { quiet: true },
+      )
+      if (install.code !== 0) {
+        process.stderr.write(install.tail.slice(-4000))
+        throw new SetupError('pnpm install failed in the base worktree')
+      }
+      kept?.markPrepared([])
     }
-    if (options.buildPackages.size) {
-      const packages = [...options.buildPackages]
+    const packages = [...options.buildPackages].filter((name) => !kept?.built().includes(name))
+    if (packages.length) {
+      const built = kept?.built() ?? []
+      // A build that stops halfway leaves mixed output, so the base counts as unprepared until
+      // the build succeeds.
+      kept?.markUnprepared()
       log(`prove: building ${packages.join(', ')} and their dependencies in the base worktree...`)
       const build = await run(
         'pnpm',
@@ -258,12 +300,14 @@ export async function prove(argv, { cwd = callerDirectory(), log = console.log }
         process.stderr.write(build.tail.slice(-4000))
         throw new SetupError('The base build failed')
       }
+      kept?.markPrepared([...built, ...packages])
     }
+    if (kept) pruneBases(parent, repository, kept.directory, root)
 
     log(`\nprove: running tests on the base (${short}), expecting failure\n`)
     const base = await runTests(worktree, groups)
     if (interrupted) throw new Interrupted()
-    removeWorktree()
+    releaseBase()
     if (!base.ranTests)
       throw new SetupError(
         'The base run found no tests. Check that the base test config includes these files.',
@@ -308,8 +352,8 @@ export async function prove(argv, { cwd = callerDirectory(), log = console.log }
     }
     throw error
   } finally {
-    removeWorktree()
-    process.off('exit', removeWorktree)
+    releaseBase()
+    process.off('exit', releaseBase)
     for (const signal of signals) process.off(signal, onSignal)
   }
 }
