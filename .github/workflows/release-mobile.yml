@@ -98,11 +98,8 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
-      - uses: actions/setup-java@v6
+      - uses: ./.github/actions/setup-android-build
         if: matrix.platform == 'android'
-        with:
-          distribution: temurin
-          java-version: '17'
       - name: Install private signing configuration
         env:
           MOBILE_IOS_CERTIFICATE: ${{ secrets.MOBILE_IOS_CERTIFICATE }}

@@ -29,8 +29,8 @@ const device = xcrun(
   runtime.identifier,
 )
 try {
+  // The simulator finishes booting during the build. Only the installation needs it ready.
   run('xcrun', ['simctl', 'boot', device])
-  run('xcrun', ['simctl', 'bootstatus', device, '-b'])
   run('pnpm', ['run', 'build:mobile-smoke'])
   run('pnpm', ['exec', 'expo', 'prebuild', '--platform', 'ios', '--no-install'], mobile)
   run('pod', ['install'], resolve(mobile, 'ios'))
@@ -57,6 +57,7 @@ try {
   )
   const app = resolve(derived, 'Build/Products/Release-iphonesimulator/DovoStudio.app')
   run(process.execPath, ['scripts/ci/check-ios-widgets.mjs', app])
+  run('xcrun', ['simctl', 'bootstatus', device, '-b'])
   run('xcrun', ['simctl', 'install', device, app])
   run('xcrun', ['simctl', 'launch', device, 'com.dovo.studio'])
   run(process.execPath, ['scripts/verify-mobile.mjs', device, '--release-smoke'])

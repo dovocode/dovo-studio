@@ -1,0 +1,18 @@
+name: Set up Android release builds
+description: Select Java 17 and give Gradle enough heap to shrink the release app with R8.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v6
+      with:
+        distribution: temurin
+        java-version: '17'
+    # Expo's template limits Gradle to 2 GB. R8 then spends minutes in garbage collection or
+    # runs out of memory. User-level properties override the generated project's own file.
+    - name: Configure Gradle memory
+      shell: bash
+      run: |
+        mkdir -p ~/.gradle
+        printf '%s\n' \
+          'org.gradle.jvmargs=-Xmx6g -XX:MaxMetaspaceSize=1g' \
+          'kotlin.daemon.jvmargs=-Xmx2g' >> ~/.gradle/gradle.properties

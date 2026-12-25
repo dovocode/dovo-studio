@@ -62,10 +62,7 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
-      - uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '17'
+      - uses: ./.github/actions/setup-android-build
       - name: Cache Gradle dependency downloads
         uses: actions/cache@v6
         with:
