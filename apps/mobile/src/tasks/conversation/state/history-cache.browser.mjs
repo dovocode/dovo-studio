@@ -12,7 +12,8 @@ const built = await bundleBrowser(
 import {createRoot} from 'react-dom/client';
 import {useConversationHistory} from '${root}apps/mobile/src/tasks/conversation/state/use-conversation-history.ts';
 const live={id:'thread',messages:[{id:'new'}],turns:[],historyBefore:'new',historyRevision:1};
-function App(){const history=useConversationHistory(live);window.historyState=history;return <div>{history.task.messages.map(message=>message.id).join(',')}</div>}
+const summary={...live,messages:[],turns:undefined,historyBefore:undefined};
+function App(){const loading=!!window.loadingThread;const history=useConversationHistory(loading?summary:live,true,!loading);window.historyState=history;return <div>{history.task.messages.map(message=>message.id).join(',')}</div>}
 const root=createRoot(document.getElementById('app'));root.render(<App/>);window.unmount=()=>root.unmount();
 `,
     },
@@ -68,6 +69,19 @@ try {
   assert.equal(await page.evaluate(() => window.historyState.error), '')
   await page.evaluate(() => window.unmount())
   assert.equal(await page.evaluate(() => window.writes), 0)
+  await page.setContent('<div id="app"></div>')
+  await page.evaluate(() => {
+    window.loadingThread = true
+    window.historyState = undefined
+  })
+  await page.addScriptTag({ content: built.outputFiles[0].text })
+  await page.waitForFunction(() => window.historyState)
+  await page.evaluate(() => window.unmount())
+  assert.equal(
+    await page.evaluate(() => window.writes),
+    0,
+    'A thread that still loads never replaces its cached conversation',
+  )
   console.log(
     'Mobile history: failed cache hydration preserves storage and permits live pagination.',
   )

@@ -114,7 +114,7 @@ const selectConversationActionRuntime = (runtime: Runtime) => {
   }
 }
 
-export function useConversationActions(task: Task, visible = true) {
+export function useConversationActions(task: Task, visible = true, historyLoaded = true) {
   const composerInput = useRef<ComposerInputHandle>(null)
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
   const runtimeSlice = useSelectedRuntime(runtimeProvider, selectConversationActionRuntime)
@@ -552,11 +552,14 @@ export function useConversationActions(task: Task, visible = true) {
     : !planSupported
       ? 'Update the task computer to use plan mode.'
       : planModeIssue(agent)
-  const firstMessage = !task.messages.length && !task.queue?.length && !task.turns?.length
-  const checkoutEditable = !task.bot && canChangeTaskCheckout(task)
+  // Without its history, a thread cannot be told apart from a new one.
+  const firstMessage =
+    historyLoaded && !task.messages.length && !task.queue?.length && !task.turns?.length
+  const checkoutEditable = historyLoaded && !task.bot && canChangeTaskCheckout(task)
   const hasInput =
     !!draft.text.trim() || !!(editing ? editing.draft.files.length : submissionFiles.length)
   const canSend =
+    historyLoaded &&
     !policyIssue &&
     !planIssue &&
     (connected ||

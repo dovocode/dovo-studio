@@ -134,17 +134,6 @@ function sameThreadInputSummary(a: ThreadInputSummaryValue, b: ThreadInputSummar
   return sameRuntimeFields(a, b)
 }
 
-function sameTaskDetailRuntime<T extends { harness: HeaderHarness }>(a: T, b: T) {
-  if (!sameHeaderHarness(a.harness, b.harness)) return false
-  const keys = Object.keys(a) as (keyof T)[]
-  if (keys.length !== Object.keys(b).length) return false
-  for (const key of keys) {
-    if (key === 'harness') continue
-    if (!Object.is(a[key], b[key])) return false
-  }
-  return true
-}
-
 function sameTaskDetailContentRuntime<
   T extends { harness: HeaderHarness; inputSummary: ThreadInputSummaryValue },
 >(a: T, b: T) {
@@ -300,27 +289,70 @@ function ThreadHeaderTitle({
   )
 }
 
+const placeholderMessages = [
+  { user: true, width: '58%', height: 40 },
+  { user: false, width: '88%', height: 88 },
+  { user: true, width: '42%', height: 40 },
+  { user: false, width: '76%', height: 64 },
+] as const
+function MessagePlaceholders() {
+  const { colors } = useTheme()
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={{ gap: 18, flexShrink: 1, justifyContent: 'flex-end', overflow: 'hidden' }}
+    >
+      {placeholderMessages.map(({ user, width, height }, index) => (
+        <View
+          key={index}
+          style={{
+            alignSelf: user ? 'flex-end' : 'flex-start',
+            width,
+            height,
+            borderRadius: 16,
+            backgroundColor: colors.surface,
+          }}
+        />
+      ))}
+    </View>
+  )
+}
+
 /** A new computer, thread or connection state starts a fresh recovery action. */
 function PendingConversation({
   connected,
   unauthorized,
   historyError,
   runtimeHost,
+  bottomInset,
   onRetry,
 }: {
   connected: boolean
   unauthorized: boolean
   historyError: string
   runtimeHost: string
+  bottomInset: number
   onRetry: () => Promise<void>
 }) {
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
+  const chrome = useChromeInsets()
   const recovery = useAction()
+  const loading = connected && !historyError && !recovery.error && !unauthorized
   return (
-    <View style={{ flex: 1, justifyContent: 'center', gap: 12, padding: 20 }}>
-      {connected && !historyError && !recovery.error && !unauthorized && <ActivityIndicator />}
+    <View
+      style={{
+        flex: 1,
+        justifyContent: loading ? 'flex-end' : 'center',
+        gap: 12,
+        paddingTop: chrome.top + 20,
+        paddingBottom: bottomInset + 20,
+        paddingHorizontal: 20,
+      }}
+    >
+      {loading && <MessagePlaceholders />}
       <Text accessibilityRole={historyError ? 'alert' : undefined} style={styles.muted}>
         {unauthorized
           ? uiText('This computer rejected this device’s pairing. Open Computers to pair it again.')
@@ -381,19 +413,12 @@ export function TaskDetail({
   onOpenForkSource?: () => void
   inspector?: DetailInspector
 }) {
-  const uiText = useInterfaceText()
-
-  const { width } = useWindowDimensions()
-
   const {
     profile,
     unauthorized,
     connection,
     liveDetail,
     runtimeHost: snapshotRuntimeHost,
-    runtimeIcon,
-    repositories,
-    harness,
     connected,
     refresh,
     readCache,
@@ -410,22 +435,14 @@ export function TaskDetail({
           connection: runtime.connection,
           liveDetail: !s?.detailTaskIds || s.detailTaskIds.includes(task.id),
           runtimeHost: s?.runtimeHost,
-          runtimeIcon: s?.runtimeIcon,
-          repositories: s?.workspace.repositories,
-          harness: threadHeaderHarness(task, s),
           connected: runtime.connected,
           refresh: runtime.refresh,
           readCache: runtime.readCache,
         }
       },
-      [task],
+      [task.id],
     ),
-    sameTaskDetailRuntime,
   )
-  const panes = useTaskPanes()
-  const detailWidth = inspector?.width ?? (panes.detailWidth || width)
-  const compactToolbar = Platform.OS === 'ios' && detailWidth < compactThreadToolbarWidth
-  const car = useCarMode()
   const recoveryScope = JSON.stringify([
     profile?.id,
     connection?.address,
@@ -528,103 +545,32 @@ export function TaskDetail({
   }, [active, focused, historyLoaded, startup?.temporary])
   const historyError =
     cacheError?.cache === readCache && cacheError.id === task.id ? cacheError.error : ''
-  const displayProject = taskDisplayProject(task, repositories ?? [])
   const runtimeHost = runtimeComputerName({
     profile,
     snapshot: { runtimeHost: snapshotRuntimeHost ?? task.turns?.at(-1)?.runtimeHost },
   })
-  const subtitle = task.bot?.role ?? projectDisplayName(displayProject, '')
-  const hasProject = !task.bot && !!displayProject && displayProject.kind !== 'scratch'
-  const pendingFileEdit =
-    !historyLoaded && threadDrafts.read(computerDraftKey(profile, 'thread', task.id))?.file
-  const hasDiff =
-    !!pendingFileEdit ||
-    threadHasChanges(
-      task,
-      !!repositories?.some((repo) => repo.id === task.repositoryId && !repo.kind),
-    )
-  if (!historyLoaded)
-    return (
-      <View style={{ flex: 1 }}>
-        <ScreenHeader
-          title={task.title}
-          leading={<Action secondary label={uiText('Back')} onPress={onBack} />}
-          titleMenu
-          titleMenuDisabled
-          titleMenuContext={[harness?.name, runtimeHost].filter(Boolean).join(' · ')}
-          buttons={[
-            {
-              label: uiText('Chat'),
-              icon: 'chat',
-              overflow: true,
-              disabled: true,
-              onPress: () => {},
-            },
-            ...(hasDiff
-              ? [
-                  {
-                    label: uiText('Changes ({value0})', { value0: task.files.length }),
-                    icon: 'changes' as const,
-                    overflow: compactToolbar || !!task.bot || car,
-                    disabled: true,
-                    onPress: () => {},
-                  },
-                ]
-              : []),
-            {
-              label: uiText('Thread info'),
-              icon: 'info',
-              overflow: compactToolbar || car || !hasProject,
-              disabled: true,
-              onPress: () => {},
-            },
-            ...(task.forkedFrom && onOpenForkSource
-              ? [
-                  {
-                    label: uiText('Forked from {value0}', { value0: task.forkedFrom.title }),
-                    group: 'Thread',
-                    icon: 'changes' as const,
-                    overflow: true,
-                    onPress: onOpenForkSource,
-                  },
-                ]
-              : []),
-          ]}
-          titleContent={
-            <ThreadHeaderTitle
-              bot={task.bot}
-              title={task.title}
-              subtitle={subtitle}
-              harness={harness}
-              computer={runtimeHost}
-              computerIcon={runtimeIcon}
-              status={connected ? 'Loading conversation…' : 'Offline'}
-              width={headerTitleWidth(
-                detailWidth,
-                Number(!compactToolbar && !car && hasProject) +
-                  Number(!compactToolbar && !car && !task.bot && hasDiff),
-              )}
-            />
-          }
-        />
-        {parentNavigation}
-        <PendingConversation
-          key={recoveryScope}
-          connected={connected}
-          unauthorized={unauthorized}
-          historyError={historyError}
-          runtimeHost={runtimeHost}
-          onRetry={() => {
-            setCacheError(null)
-            setCacheRetry((value) => value + 1)
-            return refresh()
-          }}
-        />
-      </View>
-    )
   return (
     <TaskDetailContent
       task={displayTask}
+      renderLoading={
+        historyLoaded
+          ? undefined
+          : (bottomInset) => (
+              <PendingConversation
+                key={recoveryScope}
+                connected={connected}
+                unauthorized={unauthorized}
+                historyError={historyError}
+                runtimeHost={runtimeHost}
+                bottomInset={bottomInset}
+                onRetry={() => {
+                  setCacheError(null)
+                  setCacheRetry((value) => value + 1)
+                  return refresh()
+                }}
+              />
+            )
+      }
       onBack={onBack}
       questionId={questionId}
       nativeAgentKey={nativeAgentKey}
@@ -757,6 +703,7 @@ const threadDrafts = createDetailDrafts<{
 })
 function TaskDetailContent({
   task,
+  renderLoading,
   onBack,
   questionId,
   nativeAgentKey,
@@ -766,6 +713,8 @@ function TaskDetailContent({
   inspector,
 }: {
   task: Task
+  /** Shown above the composer until the messages arrive. `task` has no history before that. */
+  renderLoading?: (bottomInset: number) => ReactNode
   onBack: () => void
   questionId?: string
   nativeAgentKey?: string
@@ -1180,6 +1129,21 @@ function TaskDetailContent({
           },
         ]
       : []
+  const forkSourceActions: HeaderAction[] =
+    task.forkedFrom && onOpenForkSource
+      ? [
+          {
+            label: uiText('Forked from {value0}', { value0: task.forkedFrom.title }),
+            group: 'Thread',
+            icon: 'changes',
+            overflow: true,
+            onPress: () => {
+              dismissComposerKeyboard()
+              onOpenForkSource()
+            },
+          },
+        ]
+      : []
   const inputLabel = connected ? threadInputLabel(inputSummary, uiText) : ''
   const latestTurn = task.turns?.at(-1)
   const runtimeHost = runtimeComputerName({
@@ -1187,7 +1151,10 @@ function TaskDetailContent({
     snapshot: { runtimeHost: snapshotRuntimeHost ?? latestTurn?.runtimeHost },
   })
   const subtitle = task.bot?.role ?? projectDisplayName(displayProject, '')
+  const loadingStatus =
+    renderLoading && (connected ? uiText('Loading conversation…') : uiText('Offline'))
   const status =
+    loadingStatus ||
     (!task.archived && !task.archivedAt && inputLabel) ||
     taskRowStatus(task, false, connected, Date.now())
   const [checkpoint, setCheckpoint] = useApplicationState('')
@@ -1321,7 +1288,10 @@ function TaskDetailContent({
     const error = lifecycle.error || newSession.error
     if (error) Alert.alert(uiText('Could not update thread'), error)
   }, [lifecycle.error, newSession.error])
-  const viewed = useTaskViewed(task, !native && pane === 'chat' && !linkingProjects && !renaming)
+  const viewed = useTaskViewed(
+    task,
+    !renderLoading && !native && pane === 'chat' && !linkingProjects && !renaming,
+  )
   const nativeView = native && nativeAgent && (
     <NativeAgentThread
       key={`${native.parentKey}:${native.taskId}:${nativeAgent.provider}:${nativeAgent.sessionId}:${nativeAgent.id}`}
@@ -1354,6 +1324,7 @@ function TaskDetailContent({
         title={task.title}
         scrollUnder={scrollUnder}
         titleMenu={!startup?.temporary}
+        titleMenuDisabled={!!renderLoading}
         titleMenuContext={[harness?.name, runtimeHost].filter(Boolean).join(' · ')}
         titleContent={
           startup?.temporary ? undefined : (
@@ -1531,22 +1502,7 @@ function TaskDetailContent({
                         setLinkingProjects(true)
                       },
                     },
-                    ...(task.forkedFrom && onOpenForkSource
-                      ? [
-                          {
-                            label: uiText('Forked from {value0}', {
-                              value0: task.forkedFrom.title,
-                            }),
-                            group: 'Thread',
-                            icon: 'changes' as const,
-                            overflow: true,
-                            onPress: () => {
-                              dismissComposerKeyboard()
-                              onOpenForkSource()
-                            },
-                          },
-                        ]
-                      : []),
+                    ...forkSourceActions,
                     {
                       label: task.bot ? uiText('Rename Bot') : uiText('Rename thread'),
                       group: 'Thread',
@@ -1744,6 +1700,11 @@ function TaskDetailContent({
                   const order = ['Tools', 'Navigate', 'Thread', 'Project', 'Advanced', 'Delete']
                   return order.indexOf(a.group ?? '') - order.indexOf(b.group ?? '')
                 })
+                .map((action) =>
+                  renderLoading && !forkSourceActions.includes(action)
+                    ? { ...action, disabled: true }
+                    : action,
+                )
         }
       />
       {!fullChild && !native && !expandedPreview && task.bot?.state === 'paused' && (
@@ -1882,6 +1843,7 @@ function TaskDetailContent({
             key={task.id}
             task={task}
             temporary={startup?.temporary}
+            historyLoaded={!renderLoading}
             visible={
               focused &&
               !fullNative &&
@@ -1938,172 +1900,227 @@ function TaskDetailContent({
                 questionId={questionId}
                 secureInputActive={focused && pane === 'chat'}
                 floatOverContent
-                renderAbove={(setup, startModes, bottomInset) => (
-                  <>
-                    <Conversation
-                      setup={setup}
-                      startModes={startModes}
-                      bottomInset={bottomInset}
-                      showFailure={!preparation?.failed}
-                    >
-                      {task.watchCounts?.pipelines ? (
-                        <View style={{ paddingHorizontal: 16 }}>
-                          <TaskPipelineProgress
-                            key={task.id}
-                            taskId={task.id}
-                            active={pane === 'chat' && focused}
-                          />
-                        </View>
-                      ) : null}
-                      {preparation ? (
-                        <PreparationProgress
-                          preparation={preparation}
-                          onRetry={
-                            connected
-                              ? () =>
-                                  retry.act(() =>
-                                    callEffect('/api/tasks/run', { id: task.id }, responses.ok),
-                                  )
-                              : undefined
-                          }
-                          retrying={retry.busy || !!task.activeRunId}
-                          retryError={retry.error}
-                        />
-                      ) : null}
-                      {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
-                        <QuotaResumeNotice task={task} />
-                      )}
-                      <SpendPauseNotice task={task} />
-                      {chatVisible && focused && !task.replica && (
-                        <DelegationRelationBar
-                          task={task}
-                          onOpenParent={(parentId) =>
-                            navigate('tasks', parentId, activeId ?? undefined)
-                          }
-                        />
-                      )}
-                      {chatVisible &&
-                        focused &&
-                        !task.replica &&
-                        task.raceId &&
-                        modelRaceComparisonSupported && <RaceComparison raceId={task.raceId} />}
-                      {chatVisible &&
-                        focused &&
-                        !task.replica &&
-                        !task.bot &&
-                        !task.linkedCheckouts?.length &&
-                        checkpointReviewSupported &&
-                        connection &&
-                        task.turns?.some((t) => t.checkpoint?.after) && (
-                          <Suspense fallback={null}>
-                            <CheckpointReview
-                              ref={setCheckpointReview}
-                              appSupported={checkpointAppSupported}
-                              teamSupported={engineeringTeamSupported}
-                              pythonSupported={checkpointPythonSupported}
-                              diagnosisSupported={checkpointDiagnosisSupported}
-                              auditSupported={checkpointAuditSupported}
-                              computers={runtimeRef.current.overviews}
-                              key={JSON.stringify([activeId, task.id])}
+                renderAbove={(setup, startModes, bottomInset) =>
+                  renderLoading?.(bottomInset ?? 0) ?? (
+                    <>
+                      <Conversation
+                        setup={setup}
+                        startModes={startModes}
+                        bottomInset={bottomInset}
+                        showFailure={!preparation?.failed}
+                      >
+                        {task.watchCounts?.pipelines ? (
+                          <View style={{ paddingHorizontal: 16 }}>
+                            <TaskPipelineProgress
+                              key={task.id}
                               taskId={task.id}
-                              connection={connection}
-                              artifacts={artifactsEnabled}
-                              onSelect={(id) => navigate('tasks', id, activeId ?? undefined)}
-                            />
-                          </Suspense>
-                        )}
-                      {chatVisible && focused && !task.replica && taskEvidenceSupported && (
-                        <TaskEvidence
-                          ref={setEvidenceAction}
-                          key={task.id}
-                          taskId={task.id}
-                          version={JSON.stringify([task.status, latestTurn?.id, task.proofSummary])}
-                        />
-                      )}
-                      {!task.sideThread &&
-                        task.delegation?.role !== 'agent-thread' &&
-                        taskHasParentLink(task) &&
-                        (subthreadPromotionSupported ||
-                          (threadParentLinkingSupported && Boolean(task.groupedParent))) && (
-                          <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
-                            <MobileSubthreadLinkBanner
-                              parentTitle={
-                                groupedParentTitle ??
-                                removableThreadParent(task)?.parentTaskId ??
-                                task.groupedParent?.threadId
-                              }
-                              label={task.groupedParent?.label}
-                              actionLabel={uiText('Promote to thread')}
-                              disabled={
-                                !connected ||
-                                (task.status === 'running' && Boolean(task.delegation)) ||
-                                (!subthreadPromotionSupported && !task.groupedParent)
-                              }
-                              borderColor={colors.border}
-                              textColor={colors.muted}
-                              accentColor={colors.accent}
-                              onUnlink={() => {
-                                if (!connected) return
-                                if (subthreadPromotionSupported) {
-                                  void Effect.runPromise(
-                                    callEffect(
-                                      '/api/tasks/promote-subthread',
-                                      { taskIds: [task.id] },
-                                      promoteSubthreadResultSchema,
-                                    ),
-                                  ).catch(() => {})
-                                } else if (task.groupedParent) {
-                                  void Effect.runPromise(
-                                    callEffect(
-                                      '/api/tasks/group-parent/unlink',
-                                      { taskIds: [task.id] },
-                                      Schema.Unknown,
-                                    ),
-                                  ).catch(() => {})
-                                }
-                              }}
+                              active={pane === 'chat' && focused}
                             />
                           </View>
-                        )}
-                      {(budget.tokenExceeded || budget.timeExceeded) && (
-                        <Text
-                          accessibilityRole="alert"
-                          style={[styles.muted, { color: colors.warning, paddingHorizontal: 16 }]}
-                        >
-                          <InterfaceText
-                            values={{
-                              value0: budget.tokens ?? uiText('unknown'),
-                              value1: Math.round(budget.minutes),
-                            }}
-                          >
-                            {
-                              'Task budget reached · {value0} tokens · {value1} agent minutes. The agent can continue.'
+                        ) : null}
+                        {preparation ? (
+                          <PreparationProgress
+                            preparation={preparation}
+                            onRetry={
+                              connected
+                                ? () =>
+                                    retry.act(() =>
+                                      callEffect('/api/tasks/run', { id: task.id }, responses.ok),
+                                    )
+                                : undefined
                             }
-                          </InterfaceText>
-                        </Text>
-                      )}
-                      {task.restartRecovery &&
-                        task.status !== 'running' &&
-                        !task.archived &&
-                        !hasActiveRun && (
-                          <View style={{ paddingHorizontal: 16, gap: 8 }}>
-                            <Action
-                              label={
-                                task.runPhase === 'finalizing'
-                                  ? uiText('Retry saving changes')
-                                  : uiText('Resume task')
+                            retrying={retry.busy || !!task.activeRunId}
+                            retryError={retry.error}
+                          />
+                        ) : null}
+                        {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
+                          <QuotaResumeNotice task={task} />
+                        )}
+                        <SpendPauseNotice task={task} />
+                        {chatVisible && focused && !task.replica && (
+                          <DelegationRelationBar
+                            task={task}
+                            onOpenParent={(parentId) =>
+                              navigate('tasks', parentId, activeId ?? undefined)
+                            }
+                          />
+                        )}
+                        {chatVisible &&
+                          focused &&
+                          !task.replica &&
+                          task.raceId &&
+                          modelRaceComparisonSupported && <RaceComparison raceId={task.raceId} />}
+                        {chatVisible &&
+                          focused &&
+                          !task.replica &&
+                          !task.bot &&
+                          !task.linkedCheckouts?.length &&
+                          checkpointReviewSupported &&
+                          connection &&
+                          task.turns?.some((t) => t.checkpoint?.after) && (
+                            <Suspense fallback={null}>
+                              <CheckpointReview
+                                ref={setCheckpointReview}
+                                appSupported={checkpointAppSupported}
+                                teamSupported={engineeringTeamSupported}
+                                pythonSupported={checkpointPythonSupported}
+                                diagnosisSupported={checkpointDiagnosisSupported}
+                                auditSupported={checkpointAuditSupported}
+                                computers={runtimeRef.current.overviews}
+                                key={JSON.stringify([activeId, task.id])}
+                                taskId={task.id}
+                                connection={connection}
+                                artifacts={artifactsEnabled}
+                                onSelect={(id) => navigate('tasks', id, activeId ?? undefined)}
+                              />
+                            </Suspense>
+                          )}
+                        {chatVisible && focused && !task.replica && taskEvidenceSupported && (
+                          <TaskEvidence
+                            ref={setEvidenceAction}
+                            key={task.id}
+                            taskId={task.id}
+                            version={JSON.stringify([
+                              task.status,
+                              latestTurn?.id,
+                              task.proofSummary,
+                            ])}
+                          />
+                        )}
+                        {!task.sideThread &&
+                          task.delegation?.role !== 'agent-thread' &&
+                          taskHasParentLink(task) &&
+                          (subthreadPromotionSupported ||
+                            (threadParentLinkingSupported && Boolean(task.groupedParent))) && (
+                            <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
+                              <MobileSubthreadLinkBanner
+                                parentTitle={
+                                  groupedParentTitle ??
+                                  removableThreadParent(task)?.parentTaskId ??
+                                  task.groupedParent?.threadId
+                                }
+                                label={task.groupedParent?.label}
+                                actionLabel={uiText('Promote to thread')}
+                                disabled={
+                                  !connected ||
+                                  (task.status === 'running' && Boolean(task.delegation)) ||
+                                  (!subthreadPromotionSupported && !task.groupedParent)
+                                }
+                                borderColor={colors.border}
+                                textColor={colors.muted}
+                                accentColor={colors.accent}
+                                onUnlink={() => {
+                                  if (!connected) return
+                                  if (subthreadPromotionSupported) {
+                                    void Effect.runPromise(
+                                      callEffect(
+                                        '/api/tasks/promote-subthread',
+                                        { taskIds: [task.id] },
+                                        promoteSubthreadResultSchema,
+                                      ),
+                                    ).catch(() => {})
+                                  } else if (task.groupedParent) {
+                                    void Effect.runPromise(
+                                      callEffect(
+                                        '/api/tasks/group-parent/unlink',
+                                        { taskIds: [task.id] },
+                                        Schema.Unknown,
+                                      ),
+                                    ).catch(() => {})
+                                  }
+                                }}
+                              />
+                            </View>
+                          )}
+                        {(budget.tokenExceeded || budget.timeExceeded) && (
+                          <Text
+                            accessibilityRole="alert"
+                            style={[styles.muted, { color: colors.warning, paddingHorizontal: 16 }]}
+                          >
+                            <InterfaceText
+                              values={{
+                                value0: budget.tokens ?? uiText('unknown'),
+                                value1: Math.round(budget.minutes),
+                              }}
+                            >
+                              {
+                                'Task budget reached · {value0} tokens · {value1} agent minutes. The agent can continue.'
                               }
+                            </InterfaceText>
+                          </Text>
+                        )}
+                        {task.restartRecovery &&
+                          task.status !== 'running' &&
+                          !task.archived &&
+                          !hasActiveRun && (
+                            <View style={{ paddingHorizontal: 16, gap: 8 }}>
+                              <Action
+                                label={
+                                  task.runPhase === 'finalizing'
+                                    ? uiText('Retry saving changes')
+                                    : uiText('Resume task')
+                                }
+                                disabled={!connected || resume.busy}
+                                onPress={() =>
+                                  resume.act(() =>
+                                    callEffect(
+                                      '/api/tasks/run',
+                                      {
+                                        id: task.id,
+                                        ...(task.runPhase === 'finalizing'
+                                          ? { saveOnly: true }
+                                          : {}),
+                                      },
+                                      responses.ok,
+                                    ),
+                                  )
+                                }
+                              />
+                              {!!resume.error && (
+                                <Text accessibilityRole="alert" style={styles.error}>
+                                  {resume.error}
+                                </Text>
+                              )}
+                            </View>
+                          )}
+                        {task.status === 'cancelled' && !task.archived && !task.restartRecovery && (
+                          <View style={{ paddingHorizontal: 16, gap: 8 }}>
+                            <Text style={styles.muted}>
+                              <InterfaceText
+                                values={{
+                                  value0: task.queue?.length
+                                    ? uiText('{value0} queued messages ready', {
+                                        value0: task.queue.length,
+                                      })
+                                    : uiText('continue with a follow-up'),
+                                }}
+                              >
+                                {'Stopped · {value0}'}
+                              </InterfaceText>
+                            </Text>
+                            <Action
+                              label={uiText('Continue')}
                               disabled={!connected || resume.busy}
                               onPress={() =>
                                 resume.act(() =>
-                                  callEffect(
-                                    '/api/tasks/run',
-                                    {
-                                      id: task.id,
-                                      ...(task.runPhase === 'finalizing' ? { saveOnly: true } : {}),
-                                    },
-                                    responses.ok,
-                                  ),
+                                  Effect.gen(function* () {
+                                    if (!task.queue?.length)
+                                      yield* callEffect(
+                                        '/api/tasks/message',
+                                        {
+                                          id: task.id,
+                                          messageId: randomUUID(),
+                                          text: 'Continue from where you stopped.',
+                                          attachmentIds: [],
+                                        },
+                                        responses.ok,
+                                      )
+                                    yield* callEffect(
+                                      '/api/tasks/queue',
+                                      { id: task.id, action: 'resume' },
+                                      responses.ok,
+                                    )
+                                  }),
                                 )
                               }
                             />
@@ -2114,70 +2131,23 @@ function TaskDetailContent({
                             )}
                           </View>
                         )}
-                      {task.status === 'cancelled' && !task.archived && !task.restartRecovery && (
-                        <View style={{ paddingHorizontal: 16, gap: 8 }}>
-                          <Text style={styles.muted}>
-                            <InterfaceText
-                              values={{
-                                value0: task.queue?.length
-                                  ? uiText('{value0} queued messages ready', {
-                                      value0: task.queue.length,
-                                    })
-                                  : uiText('continue with a follow-up'),
-                              }}
-                            >
-                              {'Stopped · {value0}'}
-                            </InterfaceText>
-                          </Text>
-                          <Action
-                            label={uiText('Continue')}
-                            disabled={!connected || resume.busy}
-                            onPress={() =>
-                              resume.act(() =>
-                                Effect.gen(function* () {
-                                  if (!task.queue?.length)
-                                    yield* callEffect(
-                                      '/api/tasks/message',
-                                      {
-                                        id: task.id,
-                                        messageId: randomUUID(),
-                                        text: 'Continue from where you stopped.',
-                                        attachmentIds: [],
-                                      },
-                                      responses.ok,
-                                    )
-                                  yield* callEffect(
-                                    '/api/tasks/queue',
-                                    { id: task.id, action: 'resume' },
-                                    responses.ok,
-                                  )
-                                }),
-                              )
-                            }
-                          />
-                          {!!resume.error && (
-                            <Text accessibilityRole="alert" style={styles.error}>
-                              {resume.error}
-                            </Text>
-                          )}
-                        </View>
-                      )}
-                      <CodeReviewCard
-                        task={task}
-                        onOpen={(finding) => {
-                          setCheckpoint('')
-                          setCheckpointPath(finding?.path ?? '')
-                          setReviewLine(finding?.line)
-                          setReviewTab(finding ? 'diff' : 'findings')
-                          setPane('diff')
-                        }}
-                      />
-                      <ReviewFindings task={task} onOpen={() => setPane('diff')} />
-                      <ReviewComments task={task} />
-                      {!startup?.temporary && <InlineThreadSuggestions />}
-                    </Conversation>
-                  </>
-                )}
+                        <CodeReviewCard
+                          task={task}
+                          onOpen={(finding) => {
+                            setCheckpoint('')
+                            setCheckpointPath(finding?.path ?? '')
+                            setReviewLine(finding?.line)
+                            setReviewTab(finding ? 'diff' : 'findings')
+                            setPane('diff')
+                          }}
+                        />
+                        <ReviewFindings task={task} onOpen={() => setPane('diff')} />
+                        <ReviewComments task={task} />
+                        {!startup?.temporary && <InlineThreadSuggestions />}
+                      </Conversation>
+                    </>
+                  )
+                }
                 key={task.id}
                 task={task}
                 onSelectRemote={startup?.temporary ? startup.onSelectRemote : undefined}

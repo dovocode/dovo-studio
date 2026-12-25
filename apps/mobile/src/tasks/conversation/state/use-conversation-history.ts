@@ -33,7 +33,7 @@ export function useConversationHistory<
     Task,
     'id' | 'messages' | 'turns' | 'historyBefore' | 'historyRevision' | 'historyTotals'
   >,
->(live: T, prefetchRecent = true) {
+>(live: T, prefetchRecent = true, liveLoaded = true) {
   const {
     profile,
     read: request,
@@ -168,6 +168,8 @@ export function useConversationHistory<
         : live.historyBefore
   const complete = connected && !live.historyBefore
   useEffect(() => {
+    // Until it is hydrated, nothing is saved over the cached conversation.
+    if (!liveLoaded) return
     // A complete live window has no earlier messages to recover from storage.
     if (complete) {
       setHydrated(scope)
@@ -245,7 +247,7 @@ export function useConversationHistory<
     return () => {
       stopped = true
     }
-  }, [scope, readCache, live.id, connected, revision, complete])
+  }, [scope, readCache, live.id, connected, revision, complete, liveLoaded])
   const currentHistory = useRef(new Map([[scope, { task, cursor, hydrated }]]))
   useEffect(() => {
     currentHistory.current.set(scope, { task, cursor, hydrated })

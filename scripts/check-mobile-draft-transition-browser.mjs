@@ -847,8 +847,8 @@ try {
     'Loading keeps navigation at the top',
   )
   assert.equal(await page.getByText('Decoded reply', { exact: true }).count(), 0)
-  assert.equal(await input.count(), 0)
-  assert.equal(await page.getByText('Loading', { exact: true }).count(), 1)
+  assert.equal(await input.inputValue(), 'Fresh draft', 'Loading keeps the draft editable')
+  assert.equal(await page.getByText('Loading conversation…', { exact: true }).count(), 1)
   assert.equal(await page.getByRole('button', { name: 'Back', exact: true }).count(), 1)
   assert.ok(await page.getByLabel(loadedSubtitle, { exact: true }).isVisible())
   assert.ok(await page.getByRole('button', { name: 'Thread info', exact: true }).isDisabled())
@@ -862,7 +862,7 @@ try {
   })
   await page.getByText('Cache read failed', { exact: true }).waitFor()
   assert.equal(await page.evaluate(() => window.cacheReads), 1)
-  assert.equal(await page.getByText('Loading', { exact: true }).count(), 0)
+  assert.equal(await page.getByText('Loading conversation…', { exact: true }).count(), 0)
   await page.evaluate(() => {
     window.failCacheRead = false
     window.holdRefresh = true
@@ -879,9 +879,9 @@ try {
   await page
     .getByText('This conversation is not cached. Connect b to load it.', { exact: true })
     .waitFor()
-  assert.equal(await page.getByText('Loading', { exact: true }).count(), 0)
+  assert.equal(await page.getByText('Loading conversation…', { exact: true }).count(), 0)
   await page.evaluate(() => window.online(true))
-  await page.getByText('Loading', { exact: true }).waitFor()
+  await page.getByText('Loading conversation…', { exact: true }).waitFor()
   assert.equal(await page.getByText('Computer unavailable', { exact: true }).count(), 0)
   await page.evaluate(() => window.online(false))
   await page.evaluate(() => {
@@ -902,7 +902,7 @@ try {
   await page.evaluate(() =>
     window.publish('b', { ...window.cacheSummary, historyRevision: 1 }, true),
   )
-  await input.waitFor()
+  await page.getByText('Loading conversation…', { exact: true }).waitFor({ state: 'detached' })
   assert.equal(await page.evaluate(() => window.task.messages.length), 0)
 
   // A cold cache still hydrates from storage, and a late read cannot replace another computer.

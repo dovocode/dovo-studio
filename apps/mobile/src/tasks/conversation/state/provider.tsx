@@ -141,6 +141,7 @@ export function usePendingConversationMessage(messageId: string) {
 export function ConversationProvider({
   task: liveTask,
   temporary = false,
+  historyLoaded = true,
   visible,
   openCheckpoint,
   openTerminal,
@@ -148,6 +149,8 @@ export function ConversationProvider({
 }: {
   task: Task
   temporary?: boolean
+  /** False while `task` still waits for its messages and turns. */
+  historyLoaded?: boolean
   visible: boolean
   openCheckpoint: (turnId: string, path?: string, checkoutId?: string) => void
   openTerminal: (terminalId: string) => void
@@ -155,7 +158,7 @@ export function ConversationProvider({
 }) {
   const [recentReady, setRecentReady] = useState(false)
   const onRecentLayout = useCallback(() => setRecentReady(true), [])
-  const history = useConversationHistory(liveTask, visible && recentReady)
+  const history = useConversationHistory(liveTask, visible && recentReady, historyLoaded)
   const task = history.task
   const projectTimeline = useMemo(createConversationTimeline, [task.id])
   const timeline = projectTimeline(task)
@@ -234,8 +237,10 @@ export function ConversationProvider({
     (Platform.OS === 'ios' || Platform.OS === 'android') &&
     !!requireOptionalNativeModule('ExpoSpeech')
   const latestTurn = task.turns?.at(-1)
-  const spokenTurn = useRef(latestTurn?.status === 'completed' ? latestTurn.id : '')
+  const spokenTurn = useRef<string>(undefined)
   useEffect(() => {
+    if (!historyLoaded) return
+    spokenTurn.current ??= latestTurn?.status === 'completed' ? latestTurn.id : ''
     if (!latestTurn || latestTurn.status === 'running' || spokenTurn.current === latestTurn.id)
       return
     spokenTurn.current = latestTurn.id
@@ -276,6 +281,7 @@ export function ConversationProvider({
       void import('expo-speech').then((speech) => speech.stop())
     }
   }, [
+    historyLoaded,
     latestTurn?.id,
     latestTurn?.status,
     visible,
@@ -286,7 +292,7 @@ export function ConversationProvider({
     speechVoice,
     speechRate,
   ])
-  const actions = useConversationActions(task, visible && !temporary)
+  const actions = useConversationActions(task, visible && !temporary, historyLoaded)
   const [collapsedTurns, setCollapsedTurns] = useApplicationState<Record<string, boolean>>({})
   const [followRequest, setFollowRequest] = useApplicationState(0)
   const { active: dictating, stop: finishDictation } = actions.dictation
@@ -303,7 +309,7 @@ export function ConversationProvider({
   }, [visible, answeringQuestion, task.archivedAt, dictating, finishDictation])
   const activity = useToolActivity(
     task.id,
-    visible && !temporary,
+    visible && !temporary && historyLoaded,
     task.status === 'running',
     task.bot?.conversationArchivedAt,
   )
