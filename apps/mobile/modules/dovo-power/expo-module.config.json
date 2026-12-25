@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["DovoPowerModule"] },
+  "android": { "modules": ["expo.modules.dovopower.DovoPowerModule"] }
+}

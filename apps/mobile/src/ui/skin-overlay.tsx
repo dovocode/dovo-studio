@@ -3,6 +3,7 @@ import { Animated, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { compiledCharacterSkins, type CharacterSkinId } from '@dovo/design'
 import { useTheme } from './theme'
 import { useAppActive } from '../runtime/state/app-active'
+import { useLowPowerMode } from '../runtime/state/power'
 
 const skinOverlayMotion: Record<
   CharacterSkinId,
@@ -207,6 +208,7 @@ function AmbientParticle({
 export function MobileSkinOverlay() {
   const { skin, customSkin, skinEffects, mode, highContrast, reduceMotion } = useTheme()
   const appActive = useAppActive()
+  const lowPowerMode = useLowPowerMode()
   const { height } = useWindowDimensions()
 
   if (skin === 'none' || highContrast) return null
@@ -356,7 +358,7 @@ export function MobileSkinOverlay() {
           color={palette.particleColor}
           direction={palette.direction}
           square={palette.square}
-          reduceMotion={reduceMotion || !appActive}
+          reduceMotion={reduceMotion || lowPowerMode || !appActive}
         />
       ))}
     </View>
