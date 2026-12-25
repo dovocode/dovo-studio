@@ -40,18 +40,21 @@ void test('runtime image CI builds and smokes both architectures on native runne
 
 void test('verified historical tags without a Dockerfile only backfill package metadata', async () => {
   const { jobs } = await workflow('distribution')
-  const source = jobs.container.steps.find(({ id }) => id === 'source')
+  const source = jobs['container-prepare'].steps.find(({ id }) => id === 'source')
   assert.ok(source)
-  const checkout = jobs.container.steps.find(({ with: inputs }) =>
-    inputs?.ref?.includes('source.outputs.revision'),
+  assert.equal(jobs['container-build'].if, "needs.container-prepare.outputs.container == 'true'")
+  assert.equal(jobs.container.if, "needs.container-prepare.outputs.container == 'true'")
+  const checkout = jobs['container-build'].steps.find(({ with: inputs }) =>
+    inputs?.ref?.includes('container-prepare.outputs.revision'),
   )
-  for (const step of [
-    checkout,
-    ...jobs.container.steps.filter(
-      (step) => step.uses?.startsWith('docker/') || step.name?.startsWith('Check health'),
-    ),
-  ])
-    assert.equal(step.if, "steps.source.outputs.container == 'true'")
+  assert.ok(checkout)
+  assert.deepEqual(
+    jobs['container-build'].strategy.matrix.include.map(({ arch, runner }) => ({ arch, runner })),
+    [
+      { arch: 'amd64', runner: 'ubuntu-24.04' },
+      { arch: 'arm64', runner: 'ubuntu-24.04-arm' },
+    ],
+  )
 
   const directory = await mkdtemp(join(tmpdir(), 'dovo-container-eligibility-'))
   try {
@@ -89,7 +92,7 @@ void test('verified historical tags without a Dockerfile only backfill package m
     }
     const legacy = await sourceStep(old, 'v0.0.8')
     assert.match(legacy.stdout, /predates the runtime container/)
-    assert.equal(legacy.output.trim(), `revision=${old}`)
+    assert.equal(legacy.output.trim(), `revision=${old}\ncontainer=false`)
     const currentRelease = await sourceStep(current, 'v0.0.9')
     assert.equal(currentRelease.output.trim(), `revision=${current}\ncontainer=true`)
   } finally {
