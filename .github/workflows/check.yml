@@ -9,7 +9,31 @@ concurrency:
   group: check-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      verification: ${{ steps.detect.outputs.verification }}
+      code: ${{ steps.detect.outputs.code }}
+      unit: ${{ steps.detect.outputs.unit }}
+      browser: ${{ steps.detect.outputs.browser }}
+      design_system: ${{ steps.detect.outputs.design_system }}
+      runtime_platform: ${{ steps.detect.outputs.runtime_platform }}
+      native_checks: ${{ steps.detect.outputs.native_checks }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Classify changed workspaces
+        id: detect
+        env:
+          CI_CHANGES_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          CI_CHANGES_HEAD: ${{ github.sha }}
+        run: node scripts/ci/ci-changes.mjs >> "$GITHUB_OUTPUT"
   tla:
+    needs: changes
+    if: needs.changes.outputs.verification == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -26,6 +50,8 @@ jobs:
       - name: Check models and counterexamples
         run: bash verification/tla/check.sh "$RUNNER_TEMP/tla2tools.jar"
   lean:
+    needs: changes
+    if: needs.changes.outputs.verification == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -43,6 +69,8 @@ jobs:
       - name: Check Lean proofs and runtime test cases
         run: bash verification/check.sh
   bend:
+    needs: changes
+    if: needs.changes.outputs.verification == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -63,6 +91,7 @@ jobs:
       - name: Verify automation admission
         run: BEND_NO_TELEMETRY=1 bend verification/automation/PROOF.bend --verdict
   check:
+    needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -73,29 +102,42 @@ jobs:
       - name: Validate changelog fragments
         run: pnpm changelog:check
       - name: Validate mobile interface copy
+        if: needs.changes.outputs.code == 'true'
         run: pnpm check:mobile-copy
       - uses: ./.github/actions/save-dependencies
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
       - uses: ./.github/actions/task-cache
+        if: needs.changes.outputs.code == 'true'
         with:
           node: ${{ steps.setup.outputs.node }}
-      - run: pnpm build
+      - if: needs.changes.outputs.code == 'true'
+        run: pnpm build
       - name: Validate translated interface catalogs
+        if: needs.changes.outputs.code == 'true'
         run: pnpm check:interface-catalogs
-      - run: pnpm test:ci:scripts
-      - run: pnpm check
-      - run: node scripts/ci/workspace-task.mjs typecheck
-      - run: node scripts/check-runtime-sync.mjs
+      - if: needs.changes.outputs.code == 'true'
+        run: pnpm test:ci:scripts
+      - if: needs.changes.outputs.code == 'true'
+        run: pnpm check
+      - if: needs.changes.outputs.code == 'true'
+        run: node scripts/ci/workspace-task.mjs typecheck
+      - if: needs.changes.outputs.code == 'true'
+        run: node scripts/check-runtime-sync.mjs
       # Native config errors (plugins, bundle identifiers, entitlements) fail here, not at build.
-      - run: pnpm --filter @dovo/mobile exec expo config --type public > /dev/null
+      - if: needs.changes.outputs.code == 'true'
+        run: pnpm --filter @dovo/mobile exec expo config --type public > /dev/null
       # Exercise ordered native TCP half-closes against actual Android socket client code.
-      - run: pnpm test:peer-half-close:native -- --android-only
+      - if: needs.changes.outputs.code == 'true'
+        run: pnpm test:peer-half-close:native -- --android-only
       # Execute bundled dependencies: a successful export alone misses startup require failures.
-      - run: node scripts/check-mobile-metro-modules.mjs
+      - if: needs.changes.outputs.code == 'true'
+        run: node scripts/check-mobile-metro-modules.mjs
   # Shard the full Vitest suite across four parallel runners to avoid 30-minute serial runs.
   unit:
+    needs: changes
+    if: needs.changes.outputs.unit == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -117,6 +159,8 @@ jobs:
         run: pnpm exec vp test --maxWorkers=4 --shard=${{ matrix.shard }}/4
   # Native Electron, bundled model, and TURN network checks run in parallel with static & unit jobs.
   native-checks:
+    needs: changes
+    if: needs.changes.outputs.native_checks == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -180,6 +224,8 @@ jobs:
         run: node scripts/check-peer-connection-browser.mjs
   # Bounded browser gate for shared hooks that render in both desktop and mobile bundles.
   browser:
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -214,6 +260,8 @@ jobs:
   # Partition every story and hosted-service theme/viewport/accessibility case.
   # The browser registry runs the interactions-only pass exactly once.
   design-system:
+    needs: changes
+    if: needs.changes.outputs.design_system == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -234,6 +282,8 @@ jobs:
       - run: node scripts/ci/run-design-system-lanes.mjs ${{ matrix.shard }} 4 3
   # The full suite above covers Linux. Keep real macOS native/process behavior exercised too.
   runtime-mac:
+    needs: changes
+    if: needs.changes.outputs.runtime_platform == 'true'
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -278,6 +328,8 @@ jobs:
           apps/desktop/electron
   # Windows x64 shell selection, launcher and server lifecycle suites.
   windows:
+    needs: changes
+    if: needs.changes.outputs.runtime_platform == 'true'
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
