@@ -286,6 +286,12 @@ jobs:
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
         run: node -e "if(process.arch!==process.env.EXPECTED_ARCH) throw Error('Native architecture mismatch')"
+      - name: Cache Linux fpm gem
+        id: fpm-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/dovo-fpm-gems
+          key: linux-fpm-gem-v1-${{ runner.os }}-${{ matrix.arch }}
       # The hosted runners' Azure apt mirror sometimes stalls mid-index without failing, which
       # held this step until the job timeout. Bound every fetch, retry, and fall back to the
       # primary Ubuntu archive before giving up.
@@ -293,20 +299,30 @@ jobs:
         timeout-minutes: 12
         run: |
           set -euo pipefail
+          GEM_HOME="$HOME/.cache/dovo-fpm-gems"
+          mkdir -p "$GEM_HOME/bin"
+          echo "GEM_HOME=$GEM_HOME" >> "$GITHUB_ENV"
+          echo "$GEM_HOME/bin" >> "$GITHUB_PATH"
           apt='sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o Dpkg::Lock::Timeout=120'
-          install() { $apt update && $apt install -y --no-install-recommends rpm ruby-dev build-essential libarchive-tools; }
-          if ! timeout --kill-after=10s 240 bash -c "$(declare -f install); apt='$apt'; install"; then
+          pkgs=(rpm libarchive-tools)
+          if [ ! -x "$GEM_HOME/bin/fpm" ]; then
+            pkgs+=(ruby-dev build-essential)
+          fi
+          install() { $apt update && $apt install -y --no-install-recommends "${pkgs[@]}"; }
+          if ! timeout --kill-after=10s 240 bash -c "$(declare -f install); apt='$apt'; pkgs=(${pkgs[*]}); install"; then
             echo '::warning::apt mirror stalled; retrying against archive.ubuntu.com'
             timeout --kill-after=10s 120 sudo dpkg --configure -a
             sudo node scripts/ci/linux-apt.mjs fallback
-            timeout --kill-after=10s 300 bash -c "$(declare -f install); apt='$apt'; install"
+            timeout --kill-after=10s 300 bash -c "$(declare -f install); apt='$apt'; pkgs=(${pkgs[*]}); install"
           fi
-          for attempt in 1 2 3; do
-            timeout 180 sudo gem install --no-document fpm && break
-            [ "$attempt" = 3 ] && exit 1
-            echo "::warning::gem install failed (attempt $attempt); retrying"
-            sleep 10
-          done
+          if [ ! -x "$GEM_HOME/bin/fpm" ]; then
+            for attempt in 1 2 3; do
+              timeout 180 gem install --no-document --install-dir "$GEM_HOME" fpm && break
+              [ "$attempt" = 3 ] && exit 1
+              echo "::warning::gem install failed (attempt $attempt); retrying"
+              sleep 10
+            done
+          fi
       # After the toolchain install, so the fingerprint sees the compiler CMake will use.
       - uses: ./.github/actions/cache-dictation
       - run: pnpm install --frozen-lockfile
@@ -684,7 +700,7 @@ jobs:
           if test "$INCLUDE_WINDOWS" != true; then MANIFEST_ARGS+=(--no-windows); fi
           node scripts/packaging/desktop-release-manifest.mjs source "$TAG" "$SOURCE_SHA" "${MANIFEST_ARGS[@]}"
           node scripts/packaging/desktop-release-manifest.mjs build "$TAG" "$SOURCE_SHA" release "${MANIFEST_ARGS[@]}"
-          gh release upload "$TAG" release/* --clobber
+          node scripts/packaging/upload-release-assets.mjs "$TAG" release 4
           node scripts/packaging/desktop-release-manifest.mjs verify "$TAG" "$SOURCE_SHA" release
   verify:
     if: ${{ always() && (inputs.verify_only || needs.upload.result == 'success') }}

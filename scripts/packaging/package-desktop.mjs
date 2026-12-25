@@ -314,6 +314,14 @@ try {
         maintainer: 'Dovocode <noreply@github.com>',
         artifactName: `${variant.artifactPrefix}-\${version}-linux-\${arch}.\${ext}`,
       },
+      // Default fpm compression uses slow xz/xzmt (~9 minutes across .deb and .rpm on 4-core CI).
+      // Standard gzip compression is supported by every dpkg and rpm release and cuts packaging by ~80%.
+      deb: {
+        compression: 'gz',
+      },
+      rpm: {
+        compression: 'gz',
+      },
       artifactName: `${variant.artifactPrefix}-\${version}-\${arch}.\${ext}`,
     },
   })
