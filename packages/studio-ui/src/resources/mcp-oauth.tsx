@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import {
   mcpOAuthDisconnectSchema,
@@ -26,6 +27,8 @@ export function McpOAuthPanel(
     | { thread: { taskId: string; warning: ThreadMcpOAuthWarning }; onConnected: () => void }
   ),
 ) {
+  const uiText = useInterfaceText()
+
   const editor = 'draft' in props ? props : undefined
   const draft = editor?.draft
   const thread = 'thread' in props ? props : undefined
@@ -206,18 +209,18 @@ export function McpOAuthPanel(
               })
             }
           />
-          Sign in with OAuth
+          {uiText('Sign in with OAuth')}
         </label>
       )}
       {!supported && (
         <p className="text-muted-foreground">
-          Update the runtime on this computer to sign in to MCP servers with OAuth.
+          {uiText('Update the runtime on this computer to sign in to MCP servers with OAuth.')}
         </p>
       )}
       {(draft?.oauth || thread) && (
         <>
           {editor && (
-            <FormField label="Scopes (optional)">
+            <FormField label={uiText('Scopes (optional)')}>
               <Input
                 placeholder="Use the server's advertised scopes"
                 value={editor.draft.oauth?.scope ?? ''}
@@ -261,19 +264,19 @@ export function McpOAuthPanel(
                   target="_blank"
                   rel="noreferrer noopener"
                 >
-                  Open the sign-in page again
+                  {uiText('Open the sign-in page again')}
                 </a>
                 . When you use a browser on another device, the last page does not load. Copy its
                 address, which starts with {flow.redirectUri}, and paste it here.
               </p>
               <Input
-                aria-label="Browser address after sign-in"
+                aria-label={uiText('Browser address after sign-in')}
                 value={callback}
                 disabled={busy}
                 onChange={(event) => setCallback(event.target.value)}
               />
               {pollStalled && (
-                <p role="status" className="text-amber-700 dark:text-amber-300">
+                <p role="status" className="text-status-warning">
                   {pollFailures >= 3
                     ? 'Could not reach the computer to check sign-in progress.'
                     : 'Still waiting for browser sign-in. Paste the callback address below, check status, or restart sign-in.'}
@@ -287,7 +290,7 @@ export function McpOAuthPanel(
                   disabled={busy || !callback.trim()}
                   onClick={() => void complete()}
                 >
-                  Finish sign-in
+                  {uiText('Finish sign-in')}
                 </Button>
                 <Button
                   type="button"
@@ -308,7 +311,7 @@ export function McpOAuthPanel(
                   Restart sign-in
                 </Button>
                 <Button type="button" size="sm" variant="ghost" onClick={() => void cancel()}>
-                  Cancel sign-in
+                  {uiText('Cancel sign-in')}
                 </Button>
               </div>
             </div>
@@ -323,10 +326,10 @@ export function McpOAuthPanel(
                   onClick={() => void connect()}
                 >
                   {thread
-                    ? 'Sign in'
+                    ? uiText('Sign in')
                     : status?.state === 'disconnected' || !status
-                      ? 'Connect'
-                      : 'Reconnect'}
+                      ? uiText('Connect')
+                      : uiText('Reconnect')}
                 </Button>
                 {status && status.state !== 'disconnected' && (
                   <Button
@@ -336,7 +339,7 @@ export function McpOAuthPanel(
                     disabled={busy || disabled}
                     onClick={() => void disconnect()}
                   >
-                    Disconnect
+                    {uiText('Disconnect')}
                   </Button>
                 )}
               </div>

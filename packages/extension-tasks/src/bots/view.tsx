@@ -124,7 +124,7 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
     <section aria-label={uiText('Bots')} className="flex min-h-0 min-w-0 flex-1">
       {!sidebar?.collapsed && (
         <ResizableSidebar
-          preference="threadSidebarWidth"
+          preference="threadListWidth"
           side="left"
           label="Bots sidebar"
           maxFraction={0.4}
@@ -175,7 +175,7 @@ export default function BotsView({ entityId, messageId, navigationKey }: StudioV
                     }
                   />
                   {entry.task.bot?.state === 'paused' && (
-                    <p className="px-3 py-1 text-xs text-muted-foreground">Paused</p>
+                    <p className="px-3 py-1 text-xs text-muted-foreground">{uiText('Paused')}</p>
                   )}
                 </div>
               ))}

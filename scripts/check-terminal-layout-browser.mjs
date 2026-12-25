@@ -100,7 +100,7 @@ export const startReconnecting=(connect,onError)=>{const controller=new AbortCon
       path: '@dovo/studio-ui',
       contents: `
 export * from '${root}/packages/studio-ui/src/components/ui/dialog';
-export * as ContextMenu from '@radix-ui/react-context-menu';
+export * as ContextMenu from '${root}/packages/studio-ui/src/components/ui/context-menu';
 export const cn=(...parts)=>parts.filter(Boolean).join(' ');
 export const Input=props=><input {...props}/>;
 export const Button=({children,variant,size,...props})=><button {...props}>{children}</button>;

@@ -82,6 +82,9 @@ vi.mock('@dovo/studio-ui', () => ({
 }))
 vi.mock('@dovo/studio-ui/runtime-icon', () => ({ RuntimeIcon: () => null }))
 vi.mock('./task-launcher-controls', () => ({ TaskLauncherControls: () => null }))
+vi.mock('@dovo/studio-core/interface-language', () => ({
+  useInterfaceText: () => (text: string) => text,
+}))
 vi.mock('@dovo/studio-core', () => ({
   useWorkspace: () => workspace,
   useStudioHost: () => undefined,

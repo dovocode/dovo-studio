@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button, Input } from '@dovo/studio-ui'
@@ -5,6 +6,8 @@ import type { LauncherStudio, LayoutRequest, LayoutResult } from '@dovo/protocol
 import { LAUNCHER_HEADER_BAR, LAUNCHER_MODULE_CARD } from './launcher-thread-style'
 
 export function LauncherLayouts({ studio, back }: { studio: LauncherStudio; back: () => void }) {
+  const uiText = useInterfaceText()
+
   const [name, edit] = useState('')
   const [data, set] = useState<LayoutResult>()
   const [error, fail] = useState('')
@@ -46,10 +49,10 @@ export function LauncherLayouts({ studio, back }: { studio: LauncherStudio; back
       }}
     >
       <header className={LAUNCHER_HEADER_BAR}>
-        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+        <Button size="icon-sm" variant="ghost" aria-label={uiText('Back')} onClick={back}>
           <ArrowLeft size={15} />
         </Button>
-        <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink-primary">
+        <h2 className="text-control font-semibold tracking-[-0.01em] text-ink-primary">
           Thread layouts
         </h2>
       </header>
@@ -106,7 +109,7 @@ export function LauncherLayouts({ studio, back }: { studio: LauncherStudio; back
                 size="sm"
                 onClick={() => void perform({ action: 'restore', id: item.id })}
               >
-                Restore
+                {uiText('Restore')}
               </Button>
               <Button
                 disabled={busy}
@@ -118,7 +121,7 @@ export function LauncherLayouts({ studio, back }: { studio: LauncherStudio; back
                     : review(item.id)
                 }
               >
-                {confirm === item.id ? 'Confirm remove' : 'Remove'}
+                {confirm === item.id ? 'Confirm remove' : uiText('Remove')}
               </Button>
             </div>
           ))}

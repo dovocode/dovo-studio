@@ -35,7 +35,7 @@ export function ReviewBadge({ comment }: { comment: PullComment }) {
           : 'border-border-hairline bg-surface-l2 text-ink-secondary'
   return (
     <span
-      className={`inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[0.6875rem] font-medium leading-snug ${color}`}
+      className={`inline-flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-micro font-medium leading-snug ${color}`}
     >
       <Icon aria-hidden className="size-3 shrink-0" />
       {signal.label}

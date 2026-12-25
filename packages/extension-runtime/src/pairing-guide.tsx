@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect } from 'react'
 import { Effect } from 'effect'
 import QRCode from 'qrcode'
@@ -20,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 const CUSTOM_ADDRESS = '__custom__'
 
 function friendlyNetworkLabel(name: string, address: string): string {
@@ -52,6 +54,8 @@ export function PairingGuide({
   onEnableNetwork?: () => void
   enablingNetwork?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const available = [...(code.addresses?.map((item) => item.address) ?? []), fallbackAddress]
   const initialAddress =
     available.find((address) => {
@@ -111,7 +115,7 @@ export function PairingGuide({
   }, [address, code.code, code.expiresAt])
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(
+      await copyTextToClipboard(
         code.peer
           ? pairingInvitationUrl({
               address,
@@ -208,7 +212,7 @@ export function PairingGuide({
             </p>
             <p className="select-all font-mono text-2xl tracking-widest">{code.code}</p>
             <Button size="sm" variant="outline" disabled={!qr} onClick={() => void copy()}>
-              {copied ? 'Copied' : code.peer ? 'Copy pairing link' : 'Copy address'}
+              {copied ? uiText('Copied') : code.peer ? 'Copy pairing link' : 'Copy address'}
             </Button>
             <p role="status" className="text-xs text-muted-foreground">
               Single use · {remaining}s remaining

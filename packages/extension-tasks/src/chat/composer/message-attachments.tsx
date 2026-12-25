@@ -184,16 +184,18 @@ export function MessageAttachments({
                 {remove && (
                   <button
                     type="button"
-                    className="absolute right-1 top-1 flex size-5 items-center justify-center rounded-full bg-background/85 text-foreground/85 shadow-xs ring-1 ring-border/70 backdrop-blur-xs transition-colors hover:bg-background hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
+                    className="group/remove absolute right-0 top-0 flex size-6 items-center justify-center rounded-full text-foreground/85 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
                     aria-label={`Remove ${file.name}`}
                     title={`Remove ${file.name}`}
                     disabled={!connected || busy || disabled}
                     onClick={() => void remove(file.id)}
                   >
-                    <X className="size-3" />
+                    <span className="flex size-4.5 items-center justify-center rounded-full bg-background/85 shadow-xs ring-1 ring-border/70 backdrop-blur-xs transition-colors group-hover/remove:bg-background group-hover/remove:text-destructive">
+                      <X className="size-3" />
+                    </span>
                   </button>
                 )}
-                <div className="absolute inset-x-1 bottom-1 flex items-center justify-center gap-0.5 rounded-lg bg-background/85 p-0.5 opacity-0 shadow-xs ring-1 ring-border/60 backdrop-blur-xs transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+                <div className="absolute inset-x-1 bottom-1 flex items-center justify-center gap-0.5 rounded-lg bg-background/85 px-0.5 opacity-0 shadow-xs ring-1 ring-border/60 backdrop-blur-xs transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
                   <ImageOcr
                     compact
                     taskId={taskId}
@@ -206,7 +208,7 @@ export function MessageAttachments({
                       type="button"
                       size="icon"
                       variant="ghost"
-                      className="size-5 shrink-0 rounded-md p-0 text-foreground/85 hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:size-7"
+                      className="size-6 shrink-0 rounded-md p-0 text-foreground/85 hover:bg-accent hover:text-foreground [@media(pointer:coarse)]:size-7"
                       aria-label={`Edit ${file.name}`}
                       title={`Edit ${file.name}`}
                       disabled={!connected || busy || disabled}
@@ -240,7 +242,7 @@ export function MessageAttachments({
                     <span className="truncate text-xs font-medium text-foreground">
                       {file.name}
                     </span>
-                    <span className="truncate text-[11px] text-muted-foreground">
+                    <span className="truncate text-micro text-muted-foreground">
                       {fileSizeLabel(file.size)}
                     </span>
                   </span>
@@ -248,7 +250,7 @@ export function MessageAttachments({
                 {remove && (
                   <button
                     type="button"
-                    className="absolute right-1.5 top-1.5 flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
+                    className="absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-40 [@media(pointer:coarse)]:size-7"
                     aria-label={`Remove ${file.name}`}
                     title={`Remove ${file.name}`}
                     disabled={!connected || busy || disabled}
@@ -289,7 +291,7 @@ export function MessageAttachments({
                   </span>
                 )}
                 <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-[0.8125rem] font-medium">
+                  <span className="min-w-0 flex-1 truncate text-control font-medium">
                     {file.name}
                   </span>
                   <span className="shrink-0 text-xs text-muted-foreground">

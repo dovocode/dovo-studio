@@ -25,6 +25,7 @@ import { SafeModal } from '../layout/safe-modal'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Linking, View } from 'react-native'
 import { Action } from '../controls/action'
+import { IconButton } from '../controls/icon-button'
 import WebView from 'react-native-webview'
 import { Text } from './text'
 import { useTheme } from '../theme'
@@ -271,19 +272,25 @@ export function LinkBrowser() {
         <View style={{ flex: 1, backgroundColor: colors.background }}>
           <View
             style={{
-              minHeight: 48,
               flexDirection: 'row',
               alignItems: 'center',
+              gap: 12,
               paddingHorizontal: 16,
+              paddingVertical: 8,
             }}
           >
-            <Action label={uiText('Close')} secondary onPress={() => setUrl(null)} />
             <Text
               numberOfLines={1}
-              style={{ flex: 1, marginLeft: 16, color: colors.text, fontSize: 14, lineHeight: 20 }}
+              style={{ flex: 1, minWidth: 0, color: colors.text, fontSize: 14, lineHeight: 20 }}
             >
               {url}
             </Text>
+            <IconButton
+              label={uiText('Close')}
+              icon="close"
+              variant="bordered"
+              onPress={() => setUrl(null)}
+            />
           </View>
           {url && (
             <WebView

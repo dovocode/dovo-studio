@@ -103,7 +103,7 @@ export function PipelineGraph({
           {columns.map((column, index) => (
             <div key={index} className="w-56 shrink-0 space-y-2.5">
               {columns.length > 1 && (
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
+                <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
                   Stage {index + 1}
                 </p>
               )}
@@ -137,11 +137,11 @@ export function PipelineGraph({
                       }`}
                     >
                       <span className="flex w-full min-w-0 items-center justify-between gap-2">
-                        <span className="min-w-0 truncate text-[13px] font-medium text-ink-primary">
+                        <span className="min-w-0 truncate text-control font-medium text-ink-primary">
                           {node.name}
                         </span>
                         {duration && (
-                          <span className="shrink-0 text-[11px] tabular-nums text-ink-tertiary">
+                          <span className="shrink-0 text-micro tabular-nums text-ink-tertiary">
                             {duration}
                           </span>
                         )}
@@ -149,15 +149,15 @@ export function PipelineGraph({
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                         <PipelineState status={singleJob.status} plain />
                         {isFailed ? (
-                          <span className="text-[11px] text-status-danger">Failed stage</span>
+                          <span className="text-micro text-status-danger">Failed stage</span>
                         ) : isAffected ? (
-                          <span className="text-[11px] text-status-warning">
+                          <span className="text-micro text-status-warning">
                             Depends on failed stage
                           </span>
                         ) : null}
                       </span>
                       {!!node.needs.length && (
-                        <span className="block text-[11px] text-ink-tertiary">
+                        <span className="block text-micro text-ink-tertiary">
                           After {node.needs.join(', ')}
                         </span>
                       )}
@@ -178,16 +178,16 @@ export function PipelineGraph({
                     }`}
                   >
                     <div className="space-y-1 px-3 py-2.5">
-                      <p className="break-words text-[13px] font-medium text-ink-primary">
+                      <p className="break-words text-control font-medium text-ink-primary">
                         {node.name}
                       </p>
                       {isFailed ? (
-                        <p className="text-[11px] text-status-danger">Failed stage</p>
+                        <p className="text-micro text-status-danger">Failed stage</p>
                       ) : isAffected ? (
-                        <p className="text-[11px] text-status-warning">Depends on failed stage</p>
+                        <p className="text-micro text-status-warning">Depends on failed stage</p>
                       ) : null}
                       {!!node.needs.length && (
-                        <p className="text-[11px] text-ink-tertiary">
+                        <p className="text-micro text-ink-tertiary">
                           After {node.needs.join(', ')}
                         </p>
                       )}
@@ -218,7 +218,7 @@ export function PipelineGraph({
                                 )}
                                 <PipelineState status={job.status} plain />
                               </span>
-                              <span className="shrink-0 text-[11px] tabular-nums text-ink-tertiary">
+                              <span className="shrink-0 text-micro tabular-nums text-ink-tertiary">
                                 {pipelineDuration(job, now)}
                               </span>
                             </span>
@@ -227,7 +227,7 @@ export function PipelineGraph({
                         ))}
                       </div>
                     ) : (
-                      <p className="border-t border-border-hairline px-3 py-2 text-[11px] text-ink-tertiary">
+                      <p className="border-t border-border-hairline px-3 py-2 text-micro text-ink-tertiary">
                         Not reported
                       </p>
                     )}

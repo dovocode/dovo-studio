@@ -330,7 +330,11 @@ export function TaskProjectSheet({
       <>
         {show('usage') && (
           <>
-            <ThreadInfoUsage task={task} detailed={details} />
+            <ThreadInfoUsage
+              task={task}
+              planLimits={snapshot?.workspace.planLimits}
+              detailed={details}
+            />
             <ThreadSandboxBadge task={task} />
             {snapshot?.chatTerminalHandoffSupported && (
               <MobileTerminalHandoffBanner

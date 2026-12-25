@@ -333,65 +333,63 @@ export function PaneAddMenu({
           {icon ?? <Plus size={15} />}
         </IconButton>
       </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          align="start"
-          sideOffset={5}
-          className="studio-menu-surface z-50 min-w-32 rounded-xl border bg-popover p-1 text-xs text-popover-foreground"
-        >
-          {onNewThread && (
-            <DropdownMenu.Item
-              className="cursor-default rounded-md px-2 py-1.5 outline-none focus:bg-accent"
-              onSelect={onNewThread}
-            >
-              {uiText('New thread')}
-            </DropdownMenu.Item>
-          )}
-          {addable.map((tab) => (
-            <DropdownMenu.Item
-              key={tab}
-              // Keep the tool name stable for assistive technology and announce the tab state.
-              aria-label={uiText(tabLabels?.[tab] ?? labels[tab])}
-              aria-description={open.includes(tab) ? uiText('Open') : undefined}
-              className="flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 outline-none focus:bg-accent"
-              onSelect={() => onAdd?.(tab)}
-            >
-              <span className="text-muted-foreground">
-                <RightPaneTabIcon tab={tab} size={14} />
+      <DropdownMenu.Content
+        align="start"
+        sideOffset={5}
+        className="studio-menu-surface z-50 min-w-32 rounded-xl border bg-popover p-1 text-xs text-popover-foreground"
+      >
+        {onNewThread && (
+          <DropdownMenu.Item
+            className="cursor-default rounded-md px-2 py-1.5 outline-none focus:bg-accent"
+            onSelect={onNewThread}
+          >
+            {uiText('New thread')}
+          </DropdownMenu.Item>
+        )}
+        {addable.map((tab) => (
+          <DropdownMenu.Item
+            key={tab}
+            // Keep the tool name stable for assistive technology and announce the tab state.
+            aria-label={uiText(tabLabels?.[tab] ?? labels[tab])}
+            aria-description={open.includes(tab) ? uiText('Open') : undefined}
+            className="flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 outline-none focus:bg-accent"
+            onSelect={() => onAdd?.(tab)}
+          >
+            <span className="text-muted-foreground">
+              <RightPaneTabIcon tab={tab} size={14} />
+            </span>
+            <span className="min-w-0 flex-1 truncate">
+              {uiText(tabLabels?.[tab] ?? labels[tab])}
+            </span>
+            {open.includes(tab) && (
+              <span
+                aria-hidden="true"
+                className="flex shrink-0 items-center gap-1 text-micro text-muted-foreground"
+              >
+                <Check size={12} aria-hidden="true" />
+                {uiText('Open')}
               </span>
-              <span className="min-w-0 flex-1 truncate">
-                {uiText(tabLabels?.[tab] ?? labels[tab])}
-              </span>
-              {open.includes(tab) && (
-                <span
-                  aria-hidden="true"
-                  className="flex shrink-0 items-center gap-1 text-[0.6875rem] text-muted-foreground"
-                >
-                  <Check size={12} aria-hidden="true" />
-                  {uiText('Open')}
-                </span>
-              )}
-            </DropdownMenu.Item>
-          ))}
-          {actions.map(({ label, onSelect }) => (
-            <DropdownMenu.Item
-              key={label}
-              className="cursor-default rounded-md px-2 py-1.5 outline-none focus:bg-accent"
-              onSelect={onSelect}
-            >
-              {uiText(label)}
-            </DropdownMenu.Item>
-          ))}
-          {onDevTools && (
-            <DropdownMenu.Item
-              className="cursor-default rounded-md px-2 py-1.5 outline-none focus:bg-accent"
-              onSelect={onDevTools}
-            >
-              {uiText('DevTools')}
-            </DropdownMenu.Item>
-          )}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
+            )}
+          </DropdownMenu.Item>
+        ))}
+        {actions.map(({ label, onSelect }) => (
+          <DropdownMenu.Item
+            key={label}
+            className="cursor-default rounded-md px-2 py-1.5 outline-none focus:bg-accent"
+            onSelect={onSelect}
+          >
+            {uiText(label)}
+          </DropdownMenu.Item>
+        ))}
+        {onDevTools && (
+          <DropdownMenu.Item
+            className="cursor-default rounded-md px-2 py-1.5 outline-none focus:bg-accent"
+            onSelect={onDevTools}
+          >
+            {uiText('DevTools')}
+          </DropdownMenu.Item>
+        )}
+      </DropdownMenu.Content>
     </DropdownMenu.Root>
   )
 }

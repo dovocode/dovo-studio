@@ -260,6 +260,22 @@ export function modelReasoningLevels(catalog: ModelCatalog | null | undefined, m
   )
 }
 
+const effortOff = new Set(['off', 'none', 'disabled'])
+const unrankedEffort = new Set(['', 'auto', 'adaptive', 'default', 'ultra'])
+
+/** How far along its model's own scale each effort sits, as filled bars out of a total.
+ * Efforts outside that scale, and scales too short or long to draw, have no rank. */
+export function reasoningEffortRanks(
+  efforts: ReadonlyArray<{ id: string }>,
+): ReadonlyMap<string, { filled: number; total: number }> {
+  const ranked = efforts.filter(({ id }) => !unrankedEffort.has(id))
+  const order = effortOff.has(ranked.at(-1)?.id ?? '') ? [...ranked].reverse() : ranked
+  const hasOff = effortOff.has(order[0]?.id ?? '')
+  const total = order.length - Number(hasOff)
+  if (order.length < 2 || total > 7) return new Map()
+  return new Map(order.map(({ id }, index) => [id, { filled: index + Number(!hasOff), total }]))
+}
+
 export function isFastServiceTier(tier: string | undefined) {
   return tier === 'fast' || tier === 'priority'
 }

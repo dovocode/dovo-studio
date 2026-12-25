@@ -2,7 +2,6 @@
  * Strictly layered in @layer patterns — zero :root:root, zero !important, zero #hex. */
 
 @layer patterns {
-  .studio-navigation-heading,
   .studio-navigation-label {
     display: none;
   }
@@ -419,7 +418,7 @@
     flex-wrap: wrap;
   }
   .studio-thread-search {
-    min-width: min(100%, 8.5rem);
+    min-width: min(100%, 7.5rem);
   }
   .studio-thread-search input:not([aria-invalid='true']) {
     border: 1px solid var(--border-hairline);
@@ -447,9 +446,9 @@
     box-shadow: 0 0 0 2px color-mix(in oklch, var(--border-focus) 14%, transparent);
   }
   .studio-thread-sidebar-controls .studio-thread-new:hover,
-  .studio-browser-library-button:is(:hover, [data-state='open']),
+  .studio-browser-library-button:is(:hover, [data-open]),
   .studio-thread-computer:hover,
-  .studio-thread-toolbar > button:is(:hover, [data-state='open'], [aria-expanded='true']) {
+  .studio-thread-toolbar > button:is(:hover, [data-open], [aria-expanded='true']) {
     border-color: transparent;
     background-color: var(--control-bg-hover);
   }
@@ -685,9 +684,9 @@
   .studio-workspace-row[data-highlighted] {
     --studio-row-action-bg: var(--surface-selection);
   }
-  .studio-thread-row[data-row-actions]:is(:hover, :has(:focus-visible), :has([data-state='open']))
+  .studio-thread-row[data-row-actions]:is(:hover, :has(:focus-visible), :has([data-open]))
     :is(.studio-thread-status, [data-row-field='status']),
-  .studio-workspace-row:is(:hover, :has(:focus-visible), :has([data-state='open']))
+  .studio-workspace-row:is(:hover, :has(:focus-visible), :has([data-open]))
     :is([data-terminal-status], [data-row-field='status']) {
     opacity: 0;
   }
@@ -1027,9 +1026,9 @@
   @media (hover: hover) {
     [data-queue-actions] {
       position: absolute;
-      right: 76px;
+      right: 70px;
       top: 50%;
-      max-width: calc(100% - 88px);
+      max-width: calc(100% - 82px);
       transform: translateY(-50%);
     }
   }
@@ -1343,7 +1342,7 @@
     contain-intrinsic-size: auto 56px;
   }
   [data-task-row-key]:focus-within,
-  [data-task-row-key]:has([data-state='open']) {
+  [data-task-row-key]:has([data-open]) {
     content-visibility: visible;
   }
 }

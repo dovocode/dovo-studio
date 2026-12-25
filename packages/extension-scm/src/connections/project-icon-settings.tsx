@@ -158,42 +158,40 @@ export function ProjectIconSettings({ repository }: { repository: Repository }) 
               Icon or emoji
             </Button>
           </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              align="end"
-              sideOffset={8}
-              aria-label="Choose project icon"
-              className="z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3 shadow-lg"
-            >
-              {(['icon', 'emoji'] as const).map((kind) => (
-                <div key={kind} className="mb-3 last:mb-0">
-                  <p className="mb-2 text-xs font-medium">{kind === 'icon' ? 'Icons' : 'Emoji'}</p>
-                  <div className="grid grid-cols-8 gap-1">
-                    {projectIconChoices
-                      .filter((choice) => choice.kind === kind)
-                      .map((choice) => (
-                        <Button
-                          key={choice.id}
-                          size="icon"
-                          variant="ghost"
-                          className="size-8"
-                          aria-label={`${kind === 'icon' ? 'Icon' : 'Emoji'}: ${choice.label}`}
-                          disabled={busy || !connected}
-                          onClick={() => void save(choice.data)}
-                        >
-                          <img src={choice.data} alt="" className="size-7" />
-                        </Button>
-                      ))}
-                  </div>
+          <Popover.Content
+            align="end"
+            sideOffset={8}
+            aria-label="Choose project icon"
+            className="z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3 shadow-lg"
+          >
+            {(['icon', 'emoji'] as const).map((kind) => (
+              <div key={kind} className="mb-3 last:mb-0">
+                <p className="mb-2 text-xs font-medium">{kind === 'icon' ? 'Icons' : 'Emoji'}</p>
+                <div className="grid grid-cols-8 gap-1">
+                  {projectIconChoices
+                    .filter((choice) => choice.kind === kind)
+                    .map((choice) => (
+                      <Button
+                        key={choice.id}
+                        size="icon"
+                        variant="ghost"
+                        className="size-8"
+                        aria-label={`${kind === 'icon' ? 'Icon' : 'Emoji'}: ${choice.label}`}
+                        disabled={busy || !connected}
+                        onClick={() => void save(choice.data)}
+                      >
+                        <img src={choice.data} alt="" className="size-7" />
+                      </Button>
+                    ))}
                 </div>
-              ))}
-              {error && (
-                <p role="alert" className="mt-2 text-xs text-destructive">
-                  {error}
-                </p>
-              )}
-            </Popover.Content>
-          </Popover.Portal>
+              </div>
+            ))}
+            {error && (
+              <p role="alert" className="mt-2 text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </Popover.Content>
         </Popover.Root>
         <label className="cursor-pointer rounded-md border px-2 py-1.5 text-xs hover:bg-accent">
           Choose image

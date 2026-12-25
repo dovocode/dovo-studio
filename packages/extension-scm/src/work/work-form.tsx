@@ -483,7 +483,7 @@ export function WorkForm({
                   label={
                     kind === 'edit' && issue?.bodyFormat === 'html'
                       ? 'Description (original HTML)'
-                      : 'Description'
+                      : uiText('Description')
                   }
                 >
                   <Textarea
@@ -506,7 +506,7 @@ export function WorkForm({
                     </FormField>
                   )}
                 {kind === 'create' && options.issueTypes.length > 1 && (
-                  <FormField label="Type">
+                  <FormField label={uiText('Type')}>
                     <ChoicePicker aria-label="Issue type" value={type} onValueChange={setType}>
                       {options.issueTypes.map((t) => (
                         <option key={t}>{t}</option>
@@ -558,7 +558,7 @@ export function WorkForm({
                 disabled={!connected || (kind === 'run' && (!definitions || definitionsLoading))}
               >
                 {busy
-                  ? 'Saving…'
+                  ? uiText('Saving…')
                   : kind === 'create'
                     ? 'Create issue'
                     : kind === 'comment'
@@ -567,7 +567,7 @@ export function WorkForm({
                         ? 'Change status'
                         : kind === 'run'
                           ? 'Run pipeline'
-                          : 'Save changes'}
+                          : uiText('Save changes')}
               </Button>
             </div>
           </fieldset>

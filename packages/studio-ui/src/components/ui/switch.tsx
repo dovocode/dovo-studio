@@ -25,7 +25,7 @@ const Switch = React.forwardRef<
       render={(props, state) => (
         <span {...props} data-state={state.checked ? 'checked' : 'unchecked'} />
       )}
-      className="pointer-events-none block size-4 rounded-full transition-transform duration-[var(--motion-instant)] ease-[var(--ease-tactile)] data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0"
+      className="pointer-events-none block size-4 rounded-full transition-transform duration-[var(--motion-instant)] ease-[var(--ease-tactile)] data-[state=checked]:translate-x-4 rtl:data-[state=checked]:-translate-x-4 data-[state=unchecked]:translate-x-0"
     />
   </UiSwitch>
 ))

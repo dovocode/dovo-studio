@@ -103,7 +103,7 @@ try {
     } else {
       assert.equal(await scopes.textContent(), 'Project on computer')
       await scopes.click()
-      assert.equal(await page.getByRole('option').count(), 4)
+      assert.equal(await page.getByRole('listbox').getByRole('option').count(), 4)
       await page.keyboard.press('Escape')
     }
     const origin = page.getByRole(mobile ? 'checkbox' : 'switch', {

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
 import { Button, IconButton, MessageResponse, Textarea } from '@dovo/studio-ui'
 import { Heading, Bold, Italic, Quote, Code, Link, List, ListTodo } from 'lucide-react'
@@ -15,6 +16,8 @@ export function PullMarkdownEditor({
   baseURL: string
   placeholder?: string
 }) {
+  const uiText = useInterfaceText()
+
   const [preview, setPreview] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
   const insert = (before: string, after: string, placeholder: string) => {
@@ -55,7 +58,7 @@ export function PullMarkdownEditor({
             aria-pressed={preview}
             onClick={() => setPreview(true)}
           >
-            Preview
+            {uiText('Preview')}
           </Button>
         </div>
         {!preview && (

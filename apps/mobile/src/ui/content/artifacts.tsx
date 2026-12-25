@@ -473,6 +473,12 @@ export function ArtifactBrowser({
                 onPress={() => setSharingArtifact(artifact)}
               />
             )}
+            <IconButton
+              label={uiText('Close artifact preview')}
+              icon="close"
+              variant="bordered"
+              onPress={onClose}
+            />
           </View>
           <View
             style={{
@@ -528,12 +534,6 @@ export function ArtifactBrowser({
               label={uiText('Refresh artifact')}
               onPress={() => setReload((value) => value + 1)}
               disabled={!connected}
-            />
-            <ArtifactAction
-              icon="close"
-              caption="Close"
-              label={uiText('Close artifact preview')}
-              onPress={onClose}
             />
           </View>
           {artifact?.files && (

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 import { useEffect, useState } from 'react'
 import { useStudioHost } from '@dovo/studio-core'
@@ -6,6 +7,8 @@ import { SettingRow, SettingsGroup } from './layout'
 import { SettingsSelect } from './settings-select'
 import { UpdateProgress } from '../update-progress'
 export function UpdateSettings() {
+  const uiText = useInterfaceText()
+
   const { updates, appInfo } = useStudioHost()
   const [state, setState] = useState<DesktopUpdateState | null>(null)
   const [busy, setBusy] = useState(false)
@@ -49,8 +52,11 @@ export function UpdateSettings() {
           : 'Loading update status…'
         : `${state.version ? `Version ${state.version} · ` : ''}${statusLabels[state.status]}`
   return (
-    <SettingsGroup title="Application updates">
-      <SettingRow label="Update status" description={<span role="status">{description}</span>}>
+    <SettingsGroup title={uiText('Application updates')}>
+      <SettingRow
+        label={uiText('Update status')}
+        description={<span role="status">{description}</span>}
+      >
         <Button
           variant="outline"
           disabled={
@@ -73,10 +79,10 @@ export function UpdateSettings() {
             : state?.status === 'downloading'
               ? 'Downloading…'
               : busy
-                ? 'Checking…'
+                ? uiText('Checking…')
                 : state?.status === 'downloaded'
                   ? 'Restart to update'
-                  : 'Check for updates'}
+                  : uiText('Check for updates')}
         </Button>
       </SettingRow>
       {state && ['downloading', 'downloaded', 'restarting'].includes(state.status) && (
@@ -85,11 +91,11 @@ export function UpdateSettings() {
         </div>
       )}
       <SettingRow
-        label="Release channel"
+        label={uiText('Release channel')}
         description="Stable is recommended. Nightly includes newer changes and may be less stable. Uses this build’s channel until you choose another."
       >
         <SettingsSelect
-          label="Release channel"
+          label={uiText('Release channel')}
           value={state?.channel ?? (appInfo?.channel === 'nightly' ? 'nightly' : 'stable')}
           options={[
             ['stable', 'Stable'],

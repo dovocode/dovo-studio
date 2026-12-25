@@ -191,6 +191,14 @@ function emitDensityVars(d: DensityMetrics): string {
   ].join('')
 }
 
+/** A light line on the top edge of a solid button and a hairline shadow below it. The shadow is one
+ * pixel smaller because the button clips its fill inside a transparent border. */
+function buttonShadow(p: MaterialSkinPhysics['dark'], base: PolarityBase): string {
+  if (p.shadowElevation1 === 'none') return 'none'
+  const [edge, drop] = base === 'dark' ? [0.34, 0.5] : [0.28, 0.24]
+  return `inset 0 1px 0 0 oklch(1 0 0 / ${edge}), 0 1px 0 oklch(0.02 0.01 var(--theme-hue) / ${drop}), 0 2px 3px -1px oklch(0.02 0.01 var(--theme-hue) / ${drop / 2})`
+}
+
 function emitMaterialPhysicsVars(skin: MaterialSkinPhysics, base: PolarityBase): string {
   const p = base === 'dark' ? skin.dark : skin.light
   const pct = Math.round(skin.surfaceAlpha * 100)
@@ -238,6 +246,7 @@ function emitMaterialPhysicsVars(skin: MaterialSkinPhysics, base: PolarityBase):
     `--skin-shadow-well:${p.shadowWell};`,
     `--skin-shadow-composer:${p.shadowComposer};`,
     `--skin-shadow-kbd:${p.shadowKbd};`,
+    `--skin-button-shadow:${buttonShadow(p, base)};`,
     `--skin-grain-opacity:${skin.grainOpacity};`,
     `--skin-press-scale:${skin.pressScale};`,
     `--surface-shell-effective:${shellSurfaceBg};`,
@@ -555,6 +564,7 @@ export function compileSkinsCss(): string {
     `--skin-shadow-well:none;`,
     `--skin-shadow-composer:none;`,
     `--skin-shadow-kbd:none;`,
+    `--skin-button-shadow:none;`,
     `--surface-shell-effective:var(--surface-l1-shell);`,
     `--surface-module-effective:var(--surface-l2-module);`,
     `--surface-raised-effective:var(--surface-l3-raised);`,

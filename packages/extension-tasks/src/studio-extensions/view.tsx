@@ -393,10 +393,10 @@ function ExtensionList({ focus }: { focus?: string }) {
               <Button
                 variant="outline"
                 disabled={state.busy}
-                data-dialog-cancel
+                data-autofocus
                 onClick={() => setReview(undefined)}
               >
-                Cancel
+                {uiText('Cancel')}
               </Button>
               <Button
                 disabled={!connected || state.busy || reviewChanged}

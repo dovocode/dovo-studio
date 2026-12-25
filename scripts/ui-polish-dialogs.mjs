@@ -10,7 +10,10 @@ export async function captureFollowUpDialogs(page, origin, output) {
   const info = async () => {
     const show = button('Show thread info')
     if (await show.count()) await show.click()
-    await page.getByRole('dialog', { name: 'Thread info', exact: true }).waitFor()
+    await page.getByLabel('Thread info', { exact: true }).first().waitFor()
+    const details = page.getByRole('button', { name: /^(More|Hide) details$/ })
+    await details.waitFor()
+    if ((await details.getAttribute('aria-expanded')) === 'false') await details.click()
   }
   const projectAction = (name) => async () => {
     await info()
@@ -177,7 +180,8 @@ export async function captureFollowUpDialogs(page, origin, output) {
       async () => {
         await info()
         await page
-          .getByRole('dialog', { name: 'Thread info', exact: true })
+          .getByLabel('Thread info', { exact: true })
+          .last()
           .getByRole('button', { name: /main/ })
           .click()
         await menu('Move to its own worktree…').click()
@@ -189,7 +193,8 @@ export async function captureFollowUpDialogs(page, origin, output) {
       async () => {
         await info()
         await page
-          .getByRole('dialog', { name: 'Thread info', exact: true })
+          .getByLabel('Thread info', { exact: true })
+          .last()
           .getByRole('button', { name: /main/ })
           .click()
       },
@@ -305,7 +310,7 @@ export async function captureFollowUpDialogs(page, origin, output) {
         await button('Create pull request').click()
       },
     ],
-    ['pr-review', 'pull-overview', prAction('Submit review')],
+    ['pr-review', 'pull-overview', () => button('Review').click()],
     ['pr-merge', 'pull-overview', prAction('Merge pull request')],
     ['pr-edit', 'pull-overview', prAction('Edit pull request')],
     ['pr-close', 'pull-overview', prAction('Close pull request')],

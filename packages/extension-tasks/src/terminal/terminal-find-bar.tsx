@@ -120,7 +120,7 @@ export function TerminalFindBar({
           aria-label="Find in terminal"
           className="h-6 min-w-44 flex-1 rounded bg-background px-2 text-xs text-foreground outline-none ring-1 ring-border focus:ring-primary"
         />
-        <span className="min-w-12 text-center tabular-nums text-[11px] text-muted-foreground">
+        <span className="min-w-12 text-center tabular-nums text-micro text-muted-foreground">
           {!query.trim()
             ? ''
             : loading
@@ -160,7 +160,7 @@ export function TerminalFindBar({
         </button>
       </div>
       {currentMatch && (
-        <div className="truncate rounded bg-muted/60 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+        <div className="truncate rounded bg-muted/60 px-2 py-0.5 font-mono text-micro text-muted-foreground">
           <span className="mr-1.5 text-foreground/70">L{currentMatch.lineNumber}:</span>
           {currentMatch.line.trim()}
         </div>

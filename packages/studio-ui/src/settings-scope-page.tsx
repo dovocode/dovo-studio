@@ -1,6 +1,7 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { ReactNode } from 'react'
 import { Layers, RotateCcw } from 'lucide-react'
-import * as Popover from '@radix-ui/react-popover'
+import * as Popover from './components/ui/popover'
 import {
   settingsProjectChoices,
   settingsScopeSummary,
@@ -34,6 +35,8 @@ export function SettingsScopePage({
   description: string
   children: (selection: { scope: SettingsScope; repository?: Repository }) => ReactNode
 }) {
+  const uiText = useInterfaceText()
+
   const host = useStudioHost()
   const { target, setTarget, sources, source, scope, repository } = useSettingsTarget()
   const editable = source?.connected === true && (supportsEditing?.(source.snapshot) ?? true)
@@ -49,11 +52,11 @@ export function SettingsScopePage({
       settingsProjectChoices(sources, '').find((project) => project.id === target.projectId)
         ?.name ??
       'unavailable project')
-    : 'all projects'
+    : uiText('all projects')
   const computerName = target.environmentId
     ? (sources.find((entry) => entry.profile.id === target.environmentId)?.name ??
       'unavailable computer')
-    : 'all computers'
+    : uiText('all computers')
   const scopeLabel = target.projectId
     ? target.environmentId
       ? 'Project overrides'
@@ -70,12 +73,15 @@ export function SettingsScopePage({
         <div
           className="studio-settings-target"
           data-override={scope !== 'global' || undefined}
-          aria-label="Settings target"
+          aria-label={uiText('Settings target')}
         >
           <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1">
             <SettingsStorageInfo>
               <span className="studio-settings-target-context">
-                {editable ? 'Editing' : 'Viewing'} {projectName} on {computerName}
+                {uiText(
+                  editable ? 'Editing {value0} on {value1}' : 'Viewing {value0} on {value1}',
+                  { value0: projectName, value1: computerName },
+                )}
               </span>
               {saveHint && (
                 <>
@@ -85,7 +91,7 @@ export function SettingsScopePage({
               )}
             </SettingsStorageInfo>
             {source && !source.connected && (
-              <span role="status" className="text-[0.8125rem] leading-normal text-foreground/80">
+              <span role="status" className="text-control leading-normal text-foreground/80">
                 {source.snapshot
                   ? `${source.name} offline · Viewing saved settings`
                   : `Reconnect to load settings from ${source.name}`}
@@ -103,7 +109,7 @@ export function SettingsScopePage({
           </div>
           <div className="studio-settings-target-inner flex flex-wrap items-end gap-x-3 gap-y-2 text-xs">
             <div className="studio-settings-target-field min-w-0 max-w-full">
-              <span className="studio-settings-target-label">Scope</span>
+              <span className="studio-settings-target-label">{uiText('Scope')}</span>
               <div className="studio-settings-target-summary flex items-center gap-1">
                 <span
                   className={`inline-flex items-center rounded-full px-2.5 py-0.5 font-medium ${
@@ -112,7 +118,7 @@ export function SettingsScopePage({
                       : 'bg-control-bg text-foreground'
                   }`}
                 >
-                  {scopeLabel}
+                  {uiText(scopeLabel)}
                 </span>
                 <Popover.Root>
                   <Popover.Trigger asChild>
@@ -120,37 +126,35 @@ export function SettingsScopePage({
                       variant="ghost"
                       size="sm"
                       className="size-7 shrink-0 p-0 text-muted-foreground hover:text-foreground"
-                      aria-label="Settings inheritance details"
+                      aria-label={uiText('Settings inheritance details')}
                       title={summary.title}
                     >
                       <Layers className="size-3.5" aria-hidden="true" />
                     </Button>
                   </Popover.Trigger>
-                  <Popover.Portal>
-                    <Popover.Content
-                      align="start"
-                      sideOffset={8}
-                      className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-2xl border bg-[var(--studio-floating-fill)] p-3 text-xs text-popover-foreground"
-                    >
-                      <p className="font-semibold">
-                        {editable ? 'Editing' : 'Viewing'} {summary.title}
-                      </p>
-                      <p>{summary.description}</p>
-                      <p className="text-muted-foreground">{summary.storage}</p>
-                    </Popover.Content>
-                  </Popover.Portal>
+                  <Popover.Content
+                    align="start"
+                    sideOffset={8}
+                    className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-2xl border bg-[var(--studio-floating-fill)] p-3 text-xs text-popover-foreground"
+                  >
+                    <p className="font-semibold">
+                      {editable ? 'Editing' : 'Viewing'} {summary.title}
+                    </p>
+                    <p>{summary.description}</p>
+                    <p className="text-muted-foreground">{summary.storage}</p>
+                  </Popover.Content>
                 </Popover.Root>
               </div>
             </div>
             <label className="studio-settings-target-field min-w-0 max-w-full">
-              <span className="studio-settings-target-label">Project</span>
+              <span className="studio-settings-target-label">{uiText('Project')}</span>
               <ChoicePicker
                 aria-label="Settings project"
                 className="w-auto min-w-40 max-w-full"
                 value={target.projectId}
                 onValueChange={(projectId) => setTarget({ ...target, projectId })}
               >
-                <option value="">All projects</option>
+                <option value="">{uiText('All projects')}</option>
                 {target.projectId &&
                   !projects.some((project) => project.id === target.projectId) && (
                     <option value={target.projectId}>Project unavailable on this computer</option>
@@ -165,22 +169,22 @@ export function SettingsScopePage({
             </label>
             {sources.length > 0 && (
               <label className="studio-settings-target-field min-w-0 max-w-full">
-                <span className="studio-settings-target-label">Computer</span>
+                <span className="studio-settings-target-label">{uiText('Computer')}</span>
                 <ChoicePicker
                   aria-label="Settings computer"
                   className="w-auto min-w-40 max-w-full"
                   value={target.environmentId}
                   onValueChange={(environmentId) => setTarget({ ...target, environmentId })}
                 >
-                  <option value="">All computers</option>
+                  <option value="">{uiText('All computers')}</option>
                   {target.environmentId &&
                     !sources.some((entry) => entry.profile.id === target.environmentId) && (
-                      <option value={target.environmentId}>Computer unavailable</option>
+                      <option value={target.environmentId}>{uiText('Computer unavailable')}</option>
                     )}
                   {sources.map((entry) => (
                     <option key={entry.profile.id} value={entry.profile.id}>
                       {entry.name}
-                      {entry.connected ? '' : ' · Offline'}
+                      {entry.connected ? '' : uiText(' · Offline')}
                     </option>
                   ))}
                 </ChoicePicker>
@@ -207,8 +211,10 @@ export function SettingsScopePage({
       {!source ? (
         <p role="status" className="text-sm text-muted-foreground">
           {sources.length
-            ? 'This project is not available on the selected computer. Choose another target.'
-            : 'Connect a computer to configure defaults and project tools.'}
+            ? uiText(
+                'This project is not available on the selected computer. Choose another target.',
+              )
+            : uiText('Connect a computer to configure defaults and project tools.')}
         </p>
       ) : (
         <WorkspaceScope

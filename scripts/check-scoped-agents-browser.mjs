@@ -198,7 +198,7 @@ try {
         await page.getByRole('option', { name: label, exact: true }).click()
       }
     }
-    const selectProfile = async (name, query = name) => {
+    const selectProfile = async (name) => {
       const navigation = page.getByRole('navigation', { name: 'Provider configurations' })
       if (await navigation.isVisible()) {
         await navigation.getByRole('button', { name: new RegExp(name) }).click()
@@ -206,11 +206,7 @@ try {
       }
       await page.getByRole('button', { name: 'Agent profile', exact: true }).click()
       const picker = page.getByRole('dialog', { name: 'Agent profile', exact: true })
-      const search = picker.getByRole('combobox', { name: 'Search agent profile', exact: true })
-      await search.fill(query)
-      await picker.getByRole('option', { name: new RegExp(name) }).waitFor()
-      await search.press('Home')
-      await search.press('Enter')
+      await picker.getByRole('option', { name: new RegExp(name) }).click()
       await picker.waitFor({ state: 'hidden' })
     }
     const assertProfileComposition = async () => {
@@ -292,7 +288,7 @@ try {
     if (!mobile) {
       await page.getByText('Profile edits apply after saving.', { exact: true }).waitFor()
       await assertProfileComposition()
-      if (initialWidth === 1100) await selectProfile('Writer', 'gpt-6.1')
+      if (initialWidth === 1100) await selectProfile('Writer')
       else {
         const search = page.getByRole('textbox', { name: 'Search agent profiles', exact: true })
         await search.fill('no-matching-provider')
@@ -471,7 +467,7 @@ try {
       const access = editor.getByRole('combobox', { name: 'Access mode', exact: true })
       assert.match(await access.textContent(), /Supervised/)
       await access.click()
-      assert.deepEqual(await page.getByRole('option').allTextContents(), [
+      assert.deepEqual(await page.getByRole('listbox').getByRole('option').allTextContents(), [
         'Supervised',
         'Auto-accept edits',
         'Auto-review',

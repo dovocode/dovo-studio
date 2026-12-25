@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState, type ReactNode, type Ref } from 'react'
 import {
   AlignLeft,
@@ -114,7 +115,7 @@ export function ClipboardSyncToggle({
       aria-label={active ? 'Encrypted clipboard sync is on' : 'Sync copies across paired devices'}
       title={active ? 'Automatic encrypted sync · On' : 'Sync copies across paired devices'}
       className={
-        'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border px-2 text-[11px] font-medium transition-colors duration-[var(--motion-instant)] ' +
+        'inline-flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border px-2 text-micro font-medium transition-colors duration-[var(--motion-instant)] ' +
         (open
           ? 'border-border-default bg-surface-l3 text-ink-primary'
           : active
@@ -142,6 +143,8 @@ export function ClipboardSyncPanel({
   submit: (request: PaletteRequest) => void
   onClose: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [selection, choose] = useState('')
   const selected = state.machines.find((m) => m.id === selection) ?? state.machines[0]
   const machine = selected?.id ?? ''
@@ -163,7 +166,7 @@ export function ClipboardSyncPanel({
                 ? 'Share selected copies across computers'
                 : 'Sync copies across paired devices'}
           </p>
-          <p className="text-[11px] leading-snug text-ink-tertiary">
+          <p className="text-micro leading-snug text-ink-tertiary">
             {supportsAuto
               ? 'Paired devices share an encrypted sync key automatically through your computer.'
               : 'Use the same paired runtime and separate passphrase on each desktop.'}{' '}
@@ -188,7 +191,7 @@ export function ClipboardSyncPanel({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 px-2.5 text-[11px]"
+            className="h-7 px-2.5 text-micro"
             onClick={() => submit({ action: 'sync', machine: '', passphrase: '' })}
           >
             Stop sync
@@ -197,7 +200,11 @@ export function ClipboardSyncPanel({
           <div className="flex flex-wrap items-center gap-2">
             {state.machines.length > 1 && (
               <div className="min-w-36 shrink-0">
-                <ChoicePicker value={machine} aria-label="Sync computer" onValueChange={choose}>
+                <ChoicePicker
+                  value={machine}
+                  aria-label={uiText('Sync computer')}
+                  onValueChange={choose}
+                >
                   {state.machines.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.name}
@@ -210,7 +217,7 @@ export function ClipboardSyncPanel({
               <>
                 <Button
                   size="sm"
-                  className="h-7 px-2.5 text-[11px]"
+                  className="h-7 px-2.5 text-micro"
                   onClick={() => submit({ action: 'sync', machine, passphrase: '' })}
                 >
                   Turn on automatic sync
@@ -218,7 +225,7 @@ export function ClipboardSyncPanel({
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-7 px-2 text-[11px] text-ink-tertiary"
+                  className="h-7 px-2 text-micro text-ink-tertiary"
                   onClick={() => setManual(true)}
                 >
                   Use custom passphrase
@@ -237,7 +244,7 @@ export function ClipboardSyncPanel({
                 />
                 <Button
                   size="sm"
-                  className="h-7 px-2.5 text-[11px]"
+                  className="h-7 px-2.5 text-micro"
                   disabled={phrase.trim().length < 16}
                   onClick={() => {
                     submit({ action: 'sync', machine, passphrase: phrase })
@@ -250,7 +257,7 @@ export function ClipboardSyncPanel({
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-7 px-2 text-[11px] text-ink-tertiary"
+                    className="h-7 px-2 text-micro text-ink-tertiary"
                     onClick={() => setManual(false)}
                   >
                     Use automatic sync
@@ -260,7 +267,7 @@ export function ClipboardSyncPanel({
             )}
           </div>
         ) : (
-          <p className="text-[11px] text-ink-tertiary">
+          <p className="text-micro text-ink-tertiary">
             Connect an updated Dovo computer to enable sync.
           </p>
         )}
@@ -284,6 +291,8 @@ export function ClipboardFilterBar({
   onFilterChange: (next: ClipboardHistoryFilter) => void
   onToggleSelectMode: () => void
 }) {
+  const uiText = useInterfaceText()
+
   return (
     <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l1/60 px-3 py-1.5">
       <div className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -295,7 +304,7 @@ export function ClipboardFilterBar({
               type="button"
               aria-pressed={active}
               className={
-                'inline-flex h-6 shrink-0 items-center gap-1 rounded-[var(--radius-pill)] border px-2 text-[11px] tabular-nums transition-colors duration-[var(--motion-instant)] ' +
+                'inline-flex h-6 shrink-0 items-center gap-1 rounded-[var(--radius-pill)] border px-2 text-micro tabular-nums transition-colors duration-[var(--motion-instant)] ' +
                 (active
                   ? 'border-ink-accent/35 bg-surface-selection font-medium text-ink-primary'
                   : 'border-transparent text-ink-secondary hover:bg-control-hover hover:text-ink-primary')
@@ -305,7 +314,7 @@ export function ClipboardFilterBar({
               <span>{item}</span>
               <span
                 className={
-                  'font-mono text-[10px] ' + (active ? 'text-ink-primary/80' : 'text-ink-tertiary')
+                  'font-mono text-micro ' + (active ? 'text-ink-primary/80' : 'text-ink-tertiary')
                 }
               >
                 {counts[item]}
@@ -318,7 +327,7 @@ export function ClipboardFilterBar({
         type="button"
         aria-pressed={selectMode}
         className={
-          'inline-flex h-6 shrink-0 items-center gap-1 rounded-[var(--radius-control)] border px-2 text-[11px] font-medium transition-colors duration-[var(--motion-instant)] ' +
+          'inline-flex h-6 shrink-0 items-center gap-1 rounded-[var(--radius-control)] border px-2 text-micro font-medium transition-colors duration-[var(--motion-instant)] ' +
           (selectMode
             ? 'border-ink-accent/35 bg-surface-selection text-ink-primary'
             : 'border-border-hairline bg-surface-l2/50 text-ink-secondary hover:border-border-default hover:bg-control-hover hover:text-ink-primary')
@@ -327,7 +336,11 @@ export function ClipboardFilterBar({
       >
         <CheckSquare size={11.5} aria-hidden="true" />
         <span>
-          {selectMode ? (selectedCount > 0 ? `Done (${selectedCount})` : 'Done') : 'Select'}
+          {selectMode
+            ? selectedCount > 0
+              ? `Done (${selectedCount})`
+              : uiText('Done')
+            : uiText('Select')}
         </span>
       </button>
     </div>
@@ -355,16 +368,18 @@ export function ClipboardBatchBar({
   onShare: () => void
   onClear: () => void
 }) {
+  const uiText = useInterfaceText()
+
   if (selectedCount === 0) {
     return (
-      <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/35 px-3.5 py-1.5 text-[11px] text-ink-secondary">
+      <div className="flex items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/35 px-3.5 py-1.5 text-micro text-ink-secondary">
         <span>Choose copies to combine, diff, transform, or share.</span>
         <button
           type="button"
           className="text-ink-tertiary transition-colors hover:text-ink-primary"
           onClick={onClear}
         >
-          Cancel
+          {uiText('Cancel')}
         </button>
       </div>
     )
@@ -372,32 +387,32 @@ export function ClipboardBatchBar({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 border-b border-border-hairline bg-surface-l2/45 px-3 py-1.5">
-      <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={onCopyCombined}>
+      <Button size="sm" variant="outline" className="h-6 px-2 text-micro" onClick={onCopyCombined}>
         <Copy size={11.5} /> Copy {selectedCount} combined
       </Button>
       {selectedCount === 2 && (
-        <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={onDiffTwo}>
+        <Button size="sm" variant="outline" className="h-6 px-2 text-micro" onClick={onDiffTwo}>
           Diff 2 copies
         </Button>
       )}
-      <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={onSendToNotes}>
+      <Button size="sm" variant="outline" className="h-6 px-2 text-micro" onClick={onSendToNotes}>
         Send to Notes
       </Button>
-      <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={onTransform}>
+      <Button size="sm" variant="outline" className="h-6 px-2 text-micro" onClick={onTransform}>
         Transform {selectedCount}
       </Button>
       {canShare && (
-        <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" onClick={onShare}>
+        <Button size="sm" variant="outline" className="h-6 px-2 text-micro" onClick={onShare}>
           {confirmingShare ? 'Confirm share' : 'Share selected'}
         </Button>
       )}
       <Button
         size="sm"
         variant="ghost"
-        className="ml-auto h-6 px-2 text-[11px] text-ink-tertiary"
+        className="ml-auto h-6 px-2 text-micro text-ink-tertiary"
         onClick={onClear}
       >
-        Clear
+        {uiText('Clear')}
       </Button>
     </div>
   )
@@ -463,13 +478,13 @@ export function ClipboardHistoryRow({
             className={
               'block truncate leading-[17px] text-ink-primary ' +
               (isMonoTitle
-                ? 'font-mono text-[11.5px] font-medium'
-                : 'text-[12.5px] font-medium tracking-[-0.01em]')
+                ? 'font-mono text-xs font-medium'
+                : 'text-control font-medium tracking-[-0.01em]')
             }
           >
             {titleNode}
           </span>
-          <span className="block truncate text-[10.5px] leading-[14px] text-ink-tertiary">
+          <span className="block truncate text-micro leading-[14px] text-ink-tertiary">
             {detail}
           </span>
         </span>
@@ -529,6 +544,8 @@ export function ClipboardInspectorPane({
   onSaveSnippet: () => void
   onForget: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const { analysis } = meta
   const isEditing = editingText !== undefined
   const displayCode = prettyJson && analysis.prettyJson ? analysis.prettyJson : rawText
@@ -540,18 +557,18 @@ export function ClipboardInspectorPane({
         <div className="flex min-w-0 items-center gap-1.5">
           <Badge
             variant="secondary"
-            className="inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium"
+            className="inline-flex shrink-0 items-center gap-1 px-1.5 py-0.5 text-micro font-medium"
           >
             <ClipKindBadgeIcon kind={analysis.kind} color={analysis.color} />
             <span>{formatClipLabel(analysis.kind)}</span>
           </Badge>
           {pinned && (
-            <span className="inline-flex items-center gap-0.5 text-[10px] font-medium text-ink-accent">
-              <Pin size={10} aria-hidden="true" /> Pinned
+            <span className="inline-flex items-center gap-0.5 text-micro font-medium text-ink-accent">
+              <Pin size={10} aria-hidden="true" /> {uiText('Pinned')}
             </span>
           )}
           {meta.shared && (
-            <span className="inline-flex items-center gap-0.5 text-[10px] text-ink-tertiary">
+            <span className="inline-flex items-center gap-0.5 text-micro text-ink-tertiary">
               <Cloud size={10} aria-hidden="true" /> Shared
             </span>
           )}
@@ -562,7 +579,7 @@ export function ClipboardInspectorPane({
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+                className="h-6 px-2 text-micro text-ink-secondary hover:text-ink-primary"
                 onClick={onTogglePrettyJson}
               >
                 {prettyJson ? 'Raw' : 'Pretty'}
@@ -570,7 +587,7 @@ export function ClipboardInspectorPane({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-6 gap-1 px-2 text-[11px]"
+                className="h-6 gap-1 px-2 text-micro"
                 onClick={() => onCopyText(analysis.prettyJson!)}
               >
                 <Copy size={11} /> Copy pretty
@@ -581,7 +598,7 @@ export function ClipboardInspectorPane({
             <Button
               size="sm"
               variant="outline"
-              className="h-6 gap-1 px-2 text-[11px]"
+              className="h-6 gap-1 px-2 text-micro"
               onClick={() => onCopyText(rawText)}
             >
               <Copy size={11} /> Copy URL
@@ -596,21 +613,21 @@ export function ClipboardInspectorPane({
             <textarea
               autoFocus
               aria-label="Edit copy before copying"
-              className="min-h-40 flex-1 w-full resize-none rounded-[var(--radius-card)] border border-border-focus bg-surface-l0 p-2.5 font-mono text-[11.5px] leading-relaxed text-ink-primary focus-visible:outline-none"
+              className="min-h-40 flex-1 w-full resize-none rounded-[var(--radius-card)] border border-border-focus bg-surface-l0 p-2.5 font-mono text-xs leading-relaxed text-ink-primary focus-visible:outline-none"
               value={editingText}
               onChange={(e) => onChangeEdit(e.target.value)}
             />
             <div className="flex items-center gap-1.5">
-              <Button size="sm" className="h-6 gap-1 px-2.5 text-[11px]" onClick={onSaveEdit}>
+              <Button size="sm" className="h-6 gap-1 px-2.5 text-micro" onClick={onSaveEdit}>
                 <Copy size={11.5} /> Copy edited
               </Button>
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 onClick={onCancelEdit}
               >
-                Cancel
+                {uiText('Cancel')}
               </Button>
             </div>
           </div>
@@ -633,16 +650,16 @@ export function ClipboardInspectorPane({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-6 gap-1 px-2 text-[11px]"
+                      className="h-6 gap-1 px-2 text-micro"
                       onClick={() => onCopyText(analysis.color!)}
                     >
-                      <Copy size={11} /> Copy
+                      <Copy size={11} /> {uiText('Copy')}
                     </Button>
                   </div>
                 </div>
                 {formatItems.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-tertiary">
+                    <p className="text-micro font-semibold uppercase tracking-[0.06em] text-ink-tertiary">
                       Formats
                     </p>
                     <div className="grid grid-cols-1 gap-1">
@@ -653,7 +670,7 @@ export function ClipboardInspectorPane({
                           className="flex items-center justify-between gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l0/70 px-2.5 py-1.5 text-left transition-colors hover:border-border-default hover:bg-control-hover"
                           onClick={() => onCopyText(fmt.value)}
                         >
-                          <span className="truncate font-mono text-[11px] text-ink-primary">
+                          <span className="truncate font-mono text-micro text-ink-primary">
                             {fmt.value}
                           </span>
                           <Copy
@@ -667,7 +684,7 @@ export function ClipboardInspectorPane({
                   </div>
                 )}
                 {contrastItem && (
-                  <p className="text-[11px] leading-snug text-ink-tertiary">
+                  <p className="text-micro leading-snug text-ink-tertiary">
                     <span className="font-medium text-ink-secondary">Contrast:</span>{' '}
                     {contrastItem.value}
                   </p>
@@ -677,17 +694,17 @@ export function ClipboardInspectorPane({
           })()
         ) : isCodeLike ? (
           <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l0/85 p-3">
-            <pre className="whitespace-pre-wrap break-words font-mono text-[11.5px] leading-[1.6] text-ink-primary">
+            <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-[1.6] text-ink-primary">
               {displayCode}
             </pre>
           </div>
         ) : analysis.kind === 'url' ? (
           <div className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l0/75 p-3">
-            <p className="break-all font-mono text-[11.5px] leading-relaxed text-ink-primary">
+            <p className="break-all font-mono text-xs leading-relaxed text-ink-primary">
               {rawText}
             </p>
             {analysis.hostname && (
-              <p className="flex items-center gap-1.5 text-[11px] text-ink-tertiary">
+              <p className="flex items-center gap-1.5 text-micro text-ink-tertiary">
                 <Globe size={11} aria-hidden="true" />
                 <span className="truncate">{analysis.hostname}</span>
               </p>
@@ -695,7 +712,7 @@ export function ClipboardInspectorPane({
           </div>
         ) : (
           <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l0/65 p-3">
-            <p className="whitespace-pre-wrap break-words text-[12.5px] leading-relaxed text-ink-primary">
+            <p className="whitespace-pre-wrap break-words text-control leading-relaxed text-ink-primary">
               {rawText}
             </p>
           </div>
@@ -708,11 +725,11 @@ export function ClipboardInspectorPane({
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 gap-1 px-1.5 text-[11px] text-ink-secondary hover:text-ink-primary"
+              className="h-6 gap-1 px-1.5 text-micro text-ink-secondary hover:text-ink-primary"
               onClick={onStartEdit}
             >
               <Pencil size={11.5} />
-              <span>Edit</span>
+              <span>{uiText('Edit')}</span>
             </Button>
           )}
           <Button
@@ -720,7 +737,7 @@ export function ClipboardInspectorPane({
             variant="ghost"
             aria-label="Ask about this copy"
             title={`Ask Quick AI (${mac ? '⌘↵' : 'Ctrl+↵'})`}
-            className="h-6 gap-1 px-1.5 text-[11px] text-ink-secondary hover:text-ink-primary"
+            className="h-6 gap-1 px-1.5 text-micro text-ink-secondary hover:text-ink-primary"
             onClick={onAskAi}
           >
             <Sparkles size={11.5} />
@@ -729,11 +746,11 @@ export function ClipboardInspectorPane({
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 gap-1 px-1.5 text-[11px] text-ink-secondary hover:text-ink-primary"
+            className="h-6 gap-1 px-1.5 text-micro text-ink-secondary hover:text-ink-primary"
             onClick={onStartThread}
           >
             <MessageSquarePlus size={11.5} />
-            <span>Thread</span>
+            <span>{uiText('Thread')}</span>
           </Button>
         </div>
         <div className="flex shrink-0 items-center gap-0.5 border-l border-border-hairline pl-1">
@@ -792,10 +809,10 @@ export function ClipboardInspectorPane({
         </div>
       </div>
 
-      <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-border-hairline bg-surface-l2/35 px-3.5 py-2 text-[11px]">
-        <span className="text-ink-tertiary">Source</span>
+      <div className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 border-t border-border-hairline bg-surface-l2/35 px-3.5 py-2 text-micro">
+        <span className="text-ink-tertiary">{uiText('Source')}</span>
         <span className="truncate text-right font-medium text-ink-primary">{meta.source}</span>
-        <span className="text-ink-tertiary">Type</span>
+        <span className="text-ink-tertiary">{uiText('Type')}</span>
         <span className="truncate text-right font-medium text-ink-primary">
           {analysis.hostname ? `URL · ${analysis.hostname}` : formatClipLabel(analysis.kind)}
         </span>
@@ -803,7 +820,7 @@ export function ClipboardInspectorPane({
         <span className="truncate text-right font-medium tabular-nums text-ink-primary">
           {formatClipSize(analysis)}
         </span>
-        <span className="text-ink-tertiary">Copied</span>
+        <span className="text-ink-tertiary">{uiText('Copied')}</span>
         <span
           className="truncate text-right font-medium text-ink-primary"
           title={new Date(meta.created).toLocaleString()}

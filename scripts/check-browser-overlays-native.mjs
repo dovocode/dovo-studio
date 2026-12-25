@@ -31,7 +31,7 @@ try {
       resolveDir: join(root, 'packages/studio-ui'),
       contents: `
 import React from 'react';import {createRoot} from 'react-dom/client';
-import * as Menu from '@radix-ui/react-dropdown-menu';
+import * as Menu from '../studio-ui/src/components/ui/dropdown-menu';
 import {configureNativeTooltips} from './src/native-tooltip';
 import {TooltipProvider,Tooltip,TooltipTrigger,TooltipContent} from './src/components/ui/tooltip';
 import {Dialog,DialogContent,DialogTitle,DialogTrigger} from '../web-ui/src/dialog';
@@ -40,7 +40,7 @@ const hole=nativeBrowserHole();
 configureNativeTooltips(window.dovo.nativeTooltip,window.dovo.onNativeTooltipDismiss);
 function Fixture(){const [tip,setTip]=React.useState(false);window.setTooltip=setTip;const [open,setOpen]=React.useState(false);const [count,setCount]=React.useState(0);
 React.useLayoutEffect(()=>{hole.update(open?new DOMRect(100,80,500,350):undefined);window.fixture.overlay(open)},[open]);
-return <><TooltipProvider><Tooltip open={tip} onOpenChange={setTip} disableHoverableContent><TooltipTrigger>Tip</TooltipTrigger><TooltipContent>Passive page tooltip</TooltipContent></Tooltip></TooltipProvider><Menu.Root open={open} onOpenChange={setOpen}><Menu.Trigger id="menu">Options</Menu.Trigger><Menu.Portal><Menu.Content style={{background:'white',color:'black',padding:20}}><Menu.Item onSelect={()=>setCount(n=>n+1)}>Count</Menu.Item><Menu.Item>Second</Menu.Item></Menu.Content></Menu.Portal></Menu.Root><output>{count}</output><Dialog><DialogTrigger>Dialog</DialogTrigger><DialogContent><DialogTitle>Native dialog</DialogTitle><input aria-label="Dialog input"/><button>Last</button></DialogContent></Dialog><div id="slot" style={{position:'fixed',left:100,top:80,width:500,height:350}}/></>}
+return <><TooltipProvider><Tooltip open={tip} onOpenChange={setTip} disableHoverableContent><TooltipTrigger>Tip</TooltipTrigger><TooltipContent>Passive page tooltip</TooltipContent></Tooltip></TooltipProvider><Menu.Root open={open} onOpenChange={setOpen}><Menu.Trigger id="menu">Options</Menu.Trigger><Menu.Content style={{background:'white',color:'black',padding:20}}><Menu.Item onSelect={()=>setCount(n=>n+1)}>Count</Menu.Item><Menu.Item>Second</Menu.Item></Menu.Content></Menu.Root><output>{count}</output><Dialog><DialogTrigger>Dialog</DialogTrigger><DialogContent><DialogTitle>Native dialog</DialogTitle><input aria-label="Dialog input"/><button>Last</button></DialogContent></Dialog><div id="slot" style={{position:'fixed',left:100,top:80,width:500,height:350}}/></>}
 createRoot(document.getElementById('root')).render(<Fixture/>);`,
     },
     outfile: join(directory, 'ui.js'),

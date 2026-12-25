@@ -16,7 +16,7 @@ export function DensitySegmented({ label }: { label: string }) {
   const density = preferences.threadDensity ?? 'compact'
   return (
     <div className="px-1.5 pb-1.5 pt-1">
-      <div className="mb-1.5 flex items-center gap-1.5 px-1 text-[11px] font-medium text-ink-secondary">
+      <div className="mb-1.5 flex items-center gap-1.5 px-1 text-micro font-medium text-ink-secondary">
         <Rows3 size={12} className="shrink-0" aria-hidden="true" />
         <span>{label}</span>
       </div>

@@ -7,15 +7,11 @@ import {
   acpHarnessChoiceId,
   acpHarnessName,
   continueHarnessSchema,
-  agentSchema,
   decode,
   defaultTaskHarness,
-  permissionPolicyLabel,
   resolveScopedAgents,
   resolveTaskAgent,
   responses,
-  selectableAccessModes,
-  selectPermissionPreset,
   supportsAccess,
   taskHarnessSchema,
   type Agent,
@@ -29,7 +25,7 @@ import * as runtimeProvider from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
-import { Choice } from '../../ui/controls/choice'
+import { AccessModeChoice } from '../../agents/access-mode-list'
 import { Switch } from '../../ui/controls/switch'
 import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
@@ -238,25 +234,7 @@ export function ContinueElsewhere({
             agent={agent}
             disabled={busy || !connected}
             options={
-              <Choice
-                row
-                label={uiText('Access mode')}
-                value={permissionPolicyLabel(agent) === 'Custom' ? 'custom' : agent.permission}
-                selectedLabel={uiText(permissionPolicyLabel(agent))}
-                disabled={busy || !connected}
-                items={selectableAccessModes(
-                  agent.permission,
-                  agent.provider,
-                  agent.acpInstallationId,
-                )
-                  .filter((mode) => supportsAccess(agent.provider, mode.id))
-                  .map((mode) => ({ id: mode.id, name: uiText(mode.name) }))}
-                onChange={(value) =>
-                  setAgent(
-                    selectPermissionPreset(agent, decode(agentSchema.fields.permission, value)),
-                  )
-                }
-              />
+              <AccessModeChoice agent={agent} disabled={busy || !connected} onChange={setAgent} />
             }
             onChange={(_selection, next) => setAgent(next)}
           />

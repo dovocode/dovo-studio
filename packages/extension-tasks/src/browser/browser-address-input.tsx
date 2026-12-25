@@ -337,7 +337,7 @@ export function BrowserAddressInput({
       {isScoped && scopeMeta ? (
         <span
           data-address-scope={parsed.scope}
-          className={`ml-1.5 mr-1 inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+          className={`ml-1.5 mr-1 inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-micro font-medium ${
             parsed.unavailableInPrivate
               ? 'border-destructive/30 bg-destructive/10 text-destructive'
               : 'border-primary/25 bg-primary/10 text-primary'
@@ -599,7 +599,7 @@ export function BrowserAddressInput({
           }
         }}
         placeholder={placeholder}
-        className="h-full min-w-0 border-0 bg-transparent bg-none text-left text-[13px] shadow-none focus-visible:outline-none focus-visible:ring-0 [@media(pointer:coarse)]:text-base"
+        className="h-full min-w-0 border-0 bg-transparent bg-none text-left text-control shadow-none focus-visible:outline-none focus-visible:ring-0 [@media(pointer:coarse)]:text-base"
       />
       {shown && (
         <div
@@ -610,7 +610,7 @@ export function BrowserAddressInput({
         >
           {isScopePicker && scopeOptions.length > 0 && (
             <>
-              <p className="px-3 pb-1 pt-1.5 text-[10px] font-medium text-muted-foreground">
+              <p className="px-3 pb-1 pt-1.5 text-micro font-medium text-muted-foreground">
                 Search scopes
               </p>
               {scopeOptions.map((option, index) => (
@@ -630,13 +630,13 @@ export function BrowserAddressInput({
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-medium">
                       {option.actionLabel}{' '}
-                      <span className="font-mono text-[11px] font-normal text-muted-foreground">
+                      <span className="font-mono text-micro font-normal text-muted-foreground">
                         {option.keyword}
                       </span>
                     </p>
                     <p className="truncate text-muted-foreground">{option.description}</p>
                   </div>
-                  <span className="shrink-0 rounded border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  <span className="shrink-0 rounded border px-1.5 py-0.5 text-micro text-muted-foreground">
                     Tab
                   </span>
                 </div>
@@ -676,7 +676,7 @@ export function BrowserAddressInput({
                         : 'Go to website'}
                 </p>
               </div>
-              <span className="shrink-0 text-[10px] text-muted-foreground" aria-hidden="true">
+              <span className="shrink-0 text-micro text-muted-foreground" aria-hidden="true">
                 ↵
               </span>
             </div>
@@ -692,14 +692,14 @@ export function BrowserAddressInput({
                 {scopedNotice}
               </p>
               {isScoped && (
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                <p className="mt-0.5 text-micro text-muted-foreground">
                   Press Backspace to exit {scopeMeta?.label.toLowerCase()} search.
                 </p>
               )}
             </div>
           )}
           {suggestions.length > 0 && (
-            <p className="px-3 pb-1 pt-2 text-[10px] font-medium text-muted-foreground">
+            <p className="px-3 pb-1 pt-2 text-micro font-medium text-muted-foreground">
               {isScoped && scopeMeta ? scopeMeta.label : 'Tabs, bookmarks & history'}
             </p>
           )}
@@ -728,7 +728,7 @@ export function BrowserAddressInput({
                   <p className="truncate font-medium">{tab.title || tab.url}</p>
                   <p className="truncate text-muted-foreground">{tab.url}</p>
                 </div>
-                <span className="shrink-0 text-[10px] text-muted-foreground">{source}</span>
+                <span className="shrink-0 text-micro text-muted-foreground">{source}</span>
               </div>
             )
           })}

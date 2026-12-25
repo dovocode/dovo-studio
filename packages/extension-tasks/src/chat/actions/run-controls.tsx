@@ -358,7 +358,7 @@ export function RunControls({
                         >
                           {approval.title}
                           {riskClass && riskClass !== 'ordinary' && (
-                            <span className="ml-2 inline-flex rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium uppercase text-amber-700 dark:text-amber-300">
+                            <span className="ml-2 inline-flex rounded border border-status-warning/40 bg-status-warning/10 px-1.5 py-0.5 text-micro font-medium uppercase text-status-warning">
                               {riskClass}
                             </span>
                           )}
@@ -391,7 +391,7 @@ export function RunControls({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-6 shrink-0 px-2 text-[11px]"
+                        className="h-6 shrink-0 px-2 text-micro"
                         onClick={() => setEditingApprovalId(editingThis ? null : approval.id)}
                       >
                         {editingThis ? 'Hide edits' : 'Edit args'}
@@ -455,9 +455,9 @@ export function RunControls({
                 disabled={!connected || busy || !!task.activeRunId || hasRunForTask}
                 onClick={() => act('/api/tasks/retry-failed', { id: task.id }, setRetryError)}
               >
-                {busy ? 'Retrying…' : 'Retry'}
+                {busy ? uiText('Retrying…') : uiText('Retry')}
               </Button>
-              <span className="text-[0.6875rem] text-muted-foreground">
+              <span className="text-micro text-muted-foreground">
                 Current files are kept. Queued messages stay paused.
               </span>
             </div>

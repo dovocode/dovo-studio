@@ -159,6 +159,19 @@ describe('4-Tier OKLCH Token Kernel & Psychophysical Invariants', () => {
     }
   })
 
+  it('gives solid buttons a light edge in materials with depth and none elsewhere', () => {
+    const rules = compileFullKernelCss().split('}')
+    const shadows = (selector: string) =>
+      rules
+        .filter((rule) => rule.includes(selector))
+        .flatMap((rule) => rule.match(/--skin-button-shadow:([^;]*);/)?.[1] ?? [])
+    const raised = shadows("[data-material='solid']")
+    expect(raised.length).toBeGreaterThan(1)
+    for (const shadow of raised) expect(shadow).toMatch(/^inset 0 1px 0 0 oklch/)
+    expect(new Set(shadows("[data-material='swiss-editorial']"))).toEqual(new Set(['none']))
+    expect(new Set(shadows('--skin-shadow-kbd:none;--skin-button'))).toEqual(new Set(['none']))
+  })
+
   it('emits clean layered kernel CSS with zero !important, zero :root:root hacks, and all 4 axes', () => {
     const css = compileFullKernelCss()
     expect(css).toContain(

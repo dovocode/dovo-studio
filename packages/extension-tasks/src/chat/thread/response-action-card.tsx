@@ -272,7 +272,7 @@ function ResponseActionBody({
               })
             }
           >
-            Dismiss
+            {uiText('Dismiss')}
           </Button>
         </div>
       )}
@@ -320,10 +320,12 @@ function ResponseActionBody({
                           }
                         >
                           <SelectTrigger aria-label={field.label}>
-                            <SelectValue placeholder="Choose…" />
+                            <SelectValue placeholder={uiText('Choose…')} />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value={EMPTY_RESPONSE_CHOICE}>Choose…</SelectItem>
+                            <SelectItem value={EMPTY_RESPONSE_CHOICE}>
+                              {uiText('Choose…')}
+                            </SelectItem>
                             {field.options?.map((option) => (
                               <SelectItem key={option.value} value={option.value}>
                                 {option.label}
@@ -432,7 +434,13 @@ function ResponseActionBody({
                   }
                   onClick={() => void send()}
                 >
-                  {busy ? 'Sending…' : frozen ? 'Retry' : prompt ? 'Send to thread' : 'Run action'}
+                  {busy
+                    ? uiText('Sending…')
+                    : frozen
+                      ? uiText('Retry')
+                      : prompt
+                        ? 'Send to thread'
+                        : 'Run action'}
                 </Button>
               </div>
             </div>

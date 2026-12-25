@@ -49,7 +49,7 @@ export function ComposerSandbox({ task, disabled }: { task: Task; disabled: bool
     if (!enabled) return null
     return (
       <span
-        className={`inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-[0.6875rem] ${thread?.state === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
+        className={`inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-micro ${thread?.state === 'failed' ? 'text-destructive' : 'text-muted-foreground'}`}
         title={detail || uiText('This thread runs in a Mise container sandbox.')}
         data-sandbox-state={thread?.state ?? 'stopped'}
       >
@@ -80,7 +80,7 @@ export function ComposerSandbox({ task, disabled }: { task: Task; disabled: bool
         <Button
           type="button"
           variant="ghost"
-          className="h-6 gap-1.5 px-2 text-[0.6875rem] font-normal"
+          className="h-6 gap-1.5 px-2 text-micro font-normal"
           aria-label={uiText('Container sandbox')}
           data-value={enabled ? 'mise' : 'off'}
           disabled={disabled}
@@ -91,54 +91,50 @@ export function ComposerSandbox({ task, disabled }: { task: Task; disabled: bool
           <ChevronDown className="size-3" />
         </Button>
       </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          side="top"
-          align="start"
-          sideOffset={8}
-          className="z-50 w-80 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
+      <DropdownMenu.Content
+        side="top"
+        align="start"
+        sideOffset={8}
+        className="z-50 w-80 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
+      >
+        <DropdownMenu.RadioGroup
+          value={enabled ? 'mise' : 'off'}
+          onValueChange={(value) => choose(value === 'mise' ? 'mise' : 'off')}
         >
-          <DropdownMenu.RadioGroup
-            value={enabled ? 'mise' : 'off'}
-            onValueChange={(value) => choose(value === 'mise' ? 'mise' : 'off')}
-          >
-            {(
+          {(
+            [
+              ['off', 'Host', 'The agent runs on this computer with your user account.'],
               [
-                ['off', 'Host', 'The agent runs on this computer with your user account.'],
-                [
-                  'mise',
-                  'Mise sandbox',
-                  'The agent, its commands and its terminals run in a container. Only this checkout and the harness login are mounted.',
-                ],
-              ] as const
-            ).map(([value, label, description]) => (
-              <DropdownMenu.RadioItem
-                key={value}
-                value={value}
-                data-value={value}
-                className="flex cursor-default items-start gap-3 rounded-md px-3 py-2 text-xs outline-none focus:bg-accent data-[state=checked]:bg-accent"
-              >
-                {value === 'mise' ? (
-                  <Box className="mt-0.5 size-4 shrink-0" />
-                ) : (
-                  <Monitor className="mt-0.5 size-4 shrink-0" />
-                )}
-                <span className="space-y-1">
-                  <span className="block font-medium">{uiText(label)}</span>
-                  <span className="block text-[0.6875rem] leading-relaxed text-muted-foreground">
-                    {uiText(description)}
-                  </span>
+                'mise',
+                'Mise sandbox',
+                'The agent, its commands and its terminals run in a container. Only this checkout and the harness login are mounted.',
+              ],
+            ] as const
+          ).map(([value, label, description]) => (
+            <DropdownMenu.RadioItem
+              key={value}
+              value={value}
+              data-value={value}
+              className="flex cursor-default items-start gap-3 rounded-md px-3 py-2 text-xs outline-none focus:bg-accent data-[checked]:bg-accent"
+            >
+              {value === 'mise' ? (
+                <Box className="mt-0.5 size-4 shrink-0" />
+              ) : (
+                <Monitor className="mt-0.5 size-4 shrink-0" />
+              )}
+              <span className="space-y-1">
+                <span className="block font-medium">{uiText(label)}</span>
+                <span className="block text-micro leading-relaxed text-muted-foreground">
+                  {uiText(description)}
                 </span>
-              </DropdownMenu.RadioItem>
-            ))}
-          </DropdownMenu.RadioGroup>
-          {enabled && detail && (
-            <p className="whitespace-pre-line px-3 py-2 text-[0.6875rem] text-muted-foreground">
-              {detail}
-            </p>
-          )}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
+              </span>
+            </DropdownMenu.RadioItem>
+          ))}
+        </DropdownMenu.RadioGroup>
+        {enabled && detail && (
+          <p className="whitespace-pre-line px-3 py-2 text-micro text-muted-foreground">{detail}</p>
+        )}
+      </DropdownMenu.Content>
     </DropdownMenu.Root>
   )
 }

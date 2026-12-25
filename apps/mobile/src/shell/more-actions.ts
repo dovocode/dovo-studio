@@ -1,6 +1,7 @@
 import { orderNavItems } from '@dovo/protocol'
 import { companionCopy } from './companion-copy'
 import { openExtensionPage } from './extension-page-route'
+import type { NavDestinationId } from './nav-destinations'
 import { openQuickOpen } from './quick-open'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -32,7 +33,7 @@ export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAc
   const orderedDestinations = orderNavItems(
     [
       {
-        id: 'tasks',
+        id: 'tasks' satisfies NavDestinationId,
         label: uiText('Threads'),
         icon: 'tasks' as const,
         onPress: () => navigate('tasks'),
@@ -40,7 +41,7 @@ export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAc
       ...(!car && botsOverviewEnabled && botsSupported && !hidden.has('bots')
         ? [
             {
-              id: 'bots',
+              id: 'bots' satisfies NavDestinationId,
               label: uiText('Bots'),
               icon: 'bot' as const,
               onPress: () => navigate('bots'),
@@ -50,7 +51,7 @@ export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAc
       ...(!car && !hidden.has('issues')
         ? [
             {
-              id: 'issues',
+              id: 'issues' satisfies NavDestinationId,
               label: uiText('Issues'),
               icon: 'issues' as const,
               onPress: () => navigate('issues'),
@@ -60,7 +61,7 @@ export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAc
       ...(!car && artifactsEnabled && !hidden.has('artifacts')
         ? [
             {
-              id: 'artifacts',
+              id: 'artifacts' satisfies NavDestinationId,
               label: uiText('Artifacts'),
               icon: 'artifact' as const,
               onPress: () => navigate('artifacts'),
@@ -70,7 +71,7 @@ export function useMoreActions(navigate: StudioNavigation['navigate']): HeaderAc
       ...(!car && dashboardsSupported && !hidden.has('dashboards')
         ? [
             {
-              id: 'dashboards',
+              id: 'dashboards' satisfies NavDestinationId,
               label: uiText('Dashboards'),
               icon: 'artifact' as const,
               onPress: () => navigate('dashboards'),

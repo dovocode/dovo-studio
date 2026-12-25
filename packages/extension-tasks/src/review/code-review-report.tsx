@@ -95,7 +95,7 @@ export function CodeReviewReport({
           </Tabs>
           <div className="flex flex-wrap items-center gap-1.5">
             <ChoicePicker
-              className="h-7 w-auto max-w-44 border-border-hairline bg-surface-l2 text-[11.5px] text-ink-secondary"
+              className="h-7 w-auto max-w-44 border-border-hairline bg-surface-l2 text-xs text-ink-secondary"
               aria-label="Reviewer configuration"
               value={agentId}
               disabled={disabled}
@@ -312,7 +312,7 @@ export function CodeReviewReport({
                 >
                   <div className="flex flex-wrap items-center gap-2">
                     <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold tracking-wide ${
+                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-micro font-semibold tracking-wide ${
                         finding.severity === 'high'
                           ? 'bg-status-danger-soft text-status-danger'
                           : finding.severity === 'medium'
@@ -322,7 +322,7 @@ export function CodeReviewReport({
                     >
                       {finding.severity.toUpperCase()}
                     </span>
-                    <span className="text-[11px] text-ink-tertiary">
+                    <span className="text-micro text-ink-tertiary">
                       {finding.status === 'addressed'
                         ? 'Fix requested · needs re-review'
                         : finding.status === 'resolved'
@@ -412,7 +412,7 @@ export function CodeReviewReport({
                         })
                       }
                     >
-                      {finding.status === 'dismissed' ? 'Restore' : 'Dismiss'}
+                      {finding.status === 'dismissed' ? uiText('Restore') : uiText('Dismiss')}
                     </Button>
                   </div>
                 </article>
@@ -503,7 +503,7 @@ export function CodeReviewReport({
                       {command.status === 'unknown' ? 'Exit status unknown' : command.status}
                     </span>{' '}
                     · <code className="font-mono text-ink-primary">{command.command}</code>
-                    <span className="mt-1 block text-[11px] text-ink-tertiary">
+                    <span className="mt-1 block text-micro text-ink-tertiary">
                       {command.source} · {new Date(command.time).toLocaleString()} ·{' '}
                       {command.revision && command.revision === selected?.baseline
                         ? command.source === 'reviewer'
@@ -517,7 +517,7 @@ export function CodeReviewReport({
                       {command.exitCode !== undefined ? ` · exit ${command.exitCode}` : ''}
                     </span>
                   </summary>
-                  <pre className="mt-2 whitespace-pre-wrap break-all rounded-[var(--radius-sm)] bg-surface-inset/70 p-2.5 text-[0.6875rem] text-ink-secondary">
+                  <pre className="mt-2 whitespace-pre-wrap break-all rounded-[var(--radius-sm)] bg-surface-inset/70 p-2.5 text-micro text-ink-secondary">
                     {command.output || 'No output recorded.'}
                   </pre>
                 </details>

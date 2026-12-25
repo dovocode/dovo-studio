@@ -116,10 +116,7 @@ export function ProjectDeletion({
       >
         <DialogContent
           className="max-h-[90dvh] max-w-md overflow-y-auto"
-          onOpenAutoFocus={(event) => {
-            event.preventDefault()
-            cancel.current?.focus()
-          }}
+          initialFocus={() => cancel.current}
         >
           <DialogHeader>
             <DialogTitle>Delete “{repository.name}”?</DialogTitle>

@@ -758,6 +758,30 @@ it('preserves runtime error messages and rejects invalid response schemas', asyn
     ),
   ).rejects.toThrow(ValidationError)
 })
+it('explains an unreadable reply and what to do, without schema wording', async () => {
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json('unexpected')))
+  const failure = await runtimeRequest(
+    null,
+    'http://localhost',
+    '/api/usage',
+    undefined,
+    Schema.Struct({ limits: Schema.Array(Schema.String) }),
+  ).catch((error: unknown) => error)
+  expect(failure).toBeInstanceOf(ValidationError)
+  expect(String((failure as Error).message)).toBe(
+    'This computer sent a reply that this version of Dovo cannot read. Update Dovo on both devices, then try again.',
+  )
+  vi.stubGlobal('fetch', vi.fn<typeof fetch>().mockResolvedValue(Response.json({ limits: 3 })))
+  await expect(
+    runtimeRequest(
+      null,
+      'http://localhost',
+      '/api/usage',
+      undefined,
+      Schema.Struct({ limits: Schema.Array(Schema.String) }),
+    ),
+  ).rejects.toThrow('Update Dovo on both devices, then try again. (limits)')
+})
 it('aborts stalled requests without requiring AbortSignal.timeout on mobile', async () => {
   vi.useFakeTimers()
   vi.stubGlobal(

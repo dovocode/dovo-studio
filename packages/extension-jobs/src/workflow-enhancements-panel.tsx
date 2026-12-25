@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import {
   planWorkflowResume,
@@ -42,16 +43,16 @@ export function GateScriptEditor({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h4 className="font-medium text-foreground">Zero-token pre-flight gate script</h4>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-micro text-muted-foreground">
             Exit 0 to run the agent, or non-zero to skip without spending tokens. Persist cursor
             state in{' '}
-            <code className="rounded bg-muted px-1 py-0.5 font-mono text-[10px]">
+            <code className="rounded bg-muted px-1 py-0.5 font-mono text-micro">
               $DOVO_GATE_STATE_FILE
             </code>
             .
           </p>
         </div>
-        <label className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <label className="flex items-center gap-1.5 text-micro text-muted-foreground">
           Timeout (s)
           <input
             aria-label="Gate script timeout seconds"
@@ -80,7 +81,7 @@ export function GateScriptEditor({
             gateScript: event.target.value,
           })
         }
-        className="w-full rounded-md border border-input bg-background p-2 font-mono text-[11px] text-foreground placeholder:text-muted-foreground"
+        className="w-full rounded-md border border-input bg-background p-2 font-mono text-micro text-foreground placeholder:text-muted-foreground"
       />
     </section>
   )
@@ -123,12 +124,12 @@ export function WorkflowWaitAndResumeBar({
     >
       <div className="flex flex-wrap items-center gap-2">
         {waitLabel && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-300">
-            <span className="size-1.5 rounded-full bg-amber-500" />
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-status-warning/40 bg-status-warning/10 px-2 py-0.5 text-micro font-medium text-status-warning">
+            <span className="size-1.5 rounded-full bg-status-warning" />
             {waitLabel}
           </span>
         )}
-        {plan.canResume && <span className="text-[11px] text-muted-foreground">{plan.reason}</span>}
+        {plan.canResume && <span className="text-micro text-muted-foreground">{plan.reason}</span>}
       </div>
       {plan.canResume && onResume && (
         <Button size="sm" variant="outline" onClick={() => onResume(plan)}>
@@ -160,6 +161,8 @@ export function CustomEventSourcesManager({
   onToggle: (id: string, enabled: boolean) => void
   onDelete: (id: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [name, setName] = useState('')
   const [kind, setKind] = useState<CustomEventSource['kind']>('webhook')
   const [targetUrl, setTargetUrl] = useState('')
@@ -194,12 +197,12 @@ export function CustomEventSourcesManager({
       <div className="flex items-center justify-between">
         <div>
           <h4 className="font-medium text-foreground">Custom event sources</h4>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-micro text-muted-foreground">
             Trigger automations from webhooks, cron scripts, file watches, or HTTP polls without
             recreating the routine.
           </p>
         </div>
-        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+        <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
           {sources.length} configured
         </span>
       </div>
@@ -214,12 +217,12 @@ export function CustomEventSourcesManager({
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="font-medium text-foreground">{source.name}</span>
-                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                  <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground">
                     {source.kind}
                   </span>
                 </div>
                 {source.targetUrl && (
-                  <p className="truncate font-mono text-[10px] text-muted-foreground">
+                  <p className="truncate font-mono text-micro text-muted-foreground">
                     {source.targetUrl}
                   </p>
                 )}
@@ -230,10 +233,10 @@ export function CustomEventSourcesManager({
                   variant="ghost"
                   onClick={() => onToggle(source.id, !source.enabled)}
                 >
-                  {source.enabled ? 'Disable' : 'Enable'}
+                  {source.enabled ? uiText('Disable') : uiText('Enable')}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => onDelete(source.id)}>
-                  Delete
+                  {uiText('Delete')}
                 </Button>
               </div>
             </li>

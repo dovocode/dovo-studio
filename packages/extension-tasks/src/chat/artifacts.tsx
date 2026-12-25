@@ -435,7 +435,7 @@ export function ArtifactBrowser({
             >
               <SelectTrigger
                 aria-label="Artifact"
-                className="h-7 w-full min-w-0 rounded-[var(--radius-sm)] border-transparent bg-transparent px-2 text-[13.5px] font-semibold text-ink-primary shadow-none hover:bg-control-hover dark:bg-transparent dark:hover:bg-control-hover"
+                className="h-7 w-full min-w-0 rounded-[var(--radius-sm)] border-transparent bg-transparent px-2 text-control font-semibold text-ink-primary shadow-none hover:bg-control-hover dark:bg-transparent dark:hover:bg-control-hover"
               >
                 <SelectValue placeholder="Thread artifacts" />
               </SelectTrigger>
@@ -452,7 +452,7 @@ export function ArtifactBrowser({
                 ))}
               </SelectContent>
             </Select>
-            <p className="mt-0.5 truncate px-1.5 text-[11px] text-ink-tertiary">
+            <p className="mt-0.5 truncate px-1.5 text-micro text-ink-tertiary">
               {link
                 ? artifactLinkLabel(link.provider)
                 : metadata
@@ -526,7 +526,8 @@ export function ArtifactBrowser({
                 <SelectItem value={LATEST_ARTIFACT_VERSION}>Latest version</SelectItem>
                 {versions.map((item) => (
                   <SelectItem key={item.revision} value={String(item.revision)}>
-                    Version {item.revision} · {new Date(item.updatedAt).toLocaleString()}
+                    {uiText('Version')} {item.revision} ·{' '}
+                    {new Date(item.updatedAt).toLocaleString()}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -635,7 +636,7 @@ export function ArtifactBrowser({
         </div>
       )}
       {compareRevision !== null && artifact && (
-        <div className="max-h-72 shrink-0 overflow-auto border-b border-border-hairline bg-surface-l1 p-3 font-mono text-[11px]">
+        <div className="max-h-72 shrink-0 overflow-auto border-b border-border-hairline bg-surface-l1 p-3 font-mono text-micro">
           {compareLoading ? (
             <p className="text-muted-foreground">Loading v{compareRevision} for comparison…</p>
           ) : compareSource === null ? (
@@ -659,8 +660,7 @@ export function ArtifactBrowser({
                       key={idx}
                       className={cn(
                         'whitespace-pre-wrap break-all px-1.5',
-                        entry.kind === 'add' &&
-                          'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300',
+                        entry.kind === 'add' && 'bg-status-success/10 text-status-success',
                         entry.kind === 'remove' && 'bg-destructive/10 text-destructive',
                       )}
                     >
@@ -676,7 +676,7 @@ export function ArtifactBrowser({
       )}
       {artifact?.files && (
         <div className="flex shrink-0 items-center gap-2 border-b border-border-hairline bg-surface-l2/30 px-3.5 py-1.5 text-xs">
-          <span className="shrink-0 text-[11px] font-medium text-ink-tertiary">
+          <span className="shrink-0 text-micro font-medium text-ink-tertiary">
             {uiText('Files')}
           </span>
           <Select
@@ -701,8 +701,8 @@ export function ArtifactBrowser({
               ))}
             </SelectContent>
           </Select>
-          <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2 py-0.5 text-[11px] tabular-nums text-ink-tertiary">
-            {artifact.files.length} files
+          <span className="shrink-0 rounded-full border border-border-hairline bg-surface-l3 px-2 py-0.5 text-micro tabular-nums text-ink-tertiary">
+            {artifact.files.length} {artifact.files.length === 1 ? 'file' : 'files'}
           </span>
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
@@ -726,39 +726,37 @@ export function ArtifactBrowser({
                 )}
               </Button>
             </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                align="end"
-                sideOffset={6}
-                className="z-50 min-w-60 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-lg"
+            <DropdownMenu.Content
+              align="end"
+              sideOffset={6}
+              className="z-50 min-w-60 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-lg"
+            >
+              <DropdownMenu.Item
+                className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs outline-none focus:bg-control-hover"
+                onSelect={() => void exportFile('html')}
               >
-                <DropdownMenu.Item
-                  className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs outline-none focus:bg-control-hover"
-                  onSelect={() => void exportFile('html')}
-                >
-                  <span className="block font-medium text-ink-primary">Interactive HTML</span>
-                  <span className="mt-0.5 block text-[11px] text-ink-tertiary">
-                    One file with working controls
-                  </span>
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs font-medium text-ink-primary outline-none focus:bg-control-hover"
-                  disabled={preparingEditor}
-                  onSelect={() => void editExport()}
-                >
-                  Edit before export…
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs outline-none focus:bg-control-hover"
-                  onSelect={() => void exportFile('mhtml')}
-                >
-                  <span className="block font-medium text-ink-primary">MHTML snapshot</span>
-                  <span className="mt-0.5 block text-[11px] text-ink-tertiary">
-                    Offline page archive without interaction
-                  </span>
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
+                <span className="block font-medium text-ink-primary">Interactive HTML</span>
+                <span className="mt-0.5 block text-micro text-ink-tertiary">
+                  One file with working controls
+                </span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs font-medium text-ink-primary outline-none focus:bg-control-hover"
+                disabled={preparingEditor}
+                onSelect={() => void editExport()}
+              >
+                Edit before export…
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs outline-none focus:bg-control-hover"
+                onSelect={() => void exportFile('mhtml')}
+              >
+                <span className="block font-medium text-ink-primary">MHTML snapshot</span>
+                <span className="mt-0.5 block text-micro text-ink-tertiary">
+                  Offline page archive without interaction
+                </span>
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
           </DropdownMenu.Root>
         </div>
       )}
@@ -777,7 +775,7 @@ export function ArtifactBrowser({
             className={cn(
               'text-xs',
               draftHtml !== undefined
-                ? 'rounded-full border border-status-warning/25 bg-status-warning/10 px-2 py-0.5 text-[11px] font-medium text-status-warning'
+                ? 'rounded-full border border-status-warning/25 bg-status-warning/10 px-2 py-0.5 text-micro font-medium text-status-warning'
                 : 'text-ink-tertiary',
             )}
           >
@@ -886,12 +884,12 @@ export function ArtifactBrowser({
                   {artifactLinkLabel(link.provider)}
                 </p>
               </div>
-              <p className="w-full break-all rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-3 py-2 font-mono text-[11px] text-ink-secondary">
+              <p className="w-full break-all rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2 px-3 py-2 font-mono text-micro text-ink-secondary">
                 {link.url}
               </p>
               <Button asChild size="sm" className="gap-1.5">
                 <a href={link.url} target="_blank" rel="noreferrer">
-                  Open {artifactLinkLabel(link.provider)}
+                  {uiText('Open')} {artifactLinkLabel(link.provider)}
                   <ArrowUpRight className="size-3.5" />
                 </a>
               </Button>
@@ -955,7 +953,7 @@ export function ArtifactBrowser({
         onCancel={signalBridge.cancelPendingAction}
       />
       {artifact && (
-        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border-hairline bg-surface-l2/60 px-4 py-1.5 text-[11px] text-ink-tertiary">
+        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border-hairline bg-surface-l2/60 px-4 py-1.5 text-micro text-ink-tertiary">
           <span className="flex min-w-0 items-center gap-1.5">
             {artifact.format && (
               <ArtifactIcon format={artifact.format} className="size-3.5 shrink-0" />
@@ -966,11 +964,13 @@ export function ArtifactBrowser({
             {artifact.revision !== undefined && (
               <>
                 <span aria-hidden="true">·</span>
-                <span className="shrink-0 tabular-nums">Version {artifact.revision}</span>
+                <span className="shrink-0 tabular-nums">
+                  {uiText('Version')} {artifact.revision}
+                </span>
               </>
             )}
             {revision === undefined && (
-              <span className="shrink-0 rounded-full border border-border-focus/30 bg-surface-selection px-1.5 py-px text-[10px] font-medium leading-none text-ink-primary">
+              <span className="shrink-0 rounded-full border border-border-focus/30 bg-surface-selection px-1.5 py-px text-micro font-medium leading-none text-ink-primary">
                 Latest
               </span>
             )}

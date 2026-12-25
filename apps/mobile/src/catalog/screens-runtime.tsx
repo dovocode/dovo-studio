@@ -3,13 +3,15 @@ import { useState } from 'react'
 import { View } from 'react-native'
 import { Effect, Schema } from 'effect'
 import { CryptoDigestAlgorithm, digestStringAsync } from 'expo-crypto'
-import { screenResponses, screenJiraIssue } from './screens-data'
+import { screenModelCatalog, screenResponses, screenJiraIssue } from './screens-data'
 import {
   AccountClient,
   createRuntimeReadCache,
   decode,
+  defaultTaskHarness,
   snapshotSchema,
   type RuntimeOverview,
+  type Task,
 } from '@dovo/protocol'
 import { type Runtime } from '../runtime/connection/context'
 import { RuntimeValueProvider } from '../runtime/connection/provider'
@@ -31,6 +33,11 @@ const profile = {
 const snapshot = decode(snapshotSchema, {
   revision: 1,
   owner: false,
+  smartModelSelectionEnabled: true,
+  permissionPolicySupported: true,
+  defaults: {
+    modelPreferences: { 'claude:claude-opus-5-6': { favorite: true, disabled: false } },
+  },
   artifactsEnabled: true,
   studioExtensionPinnedPages: [],
   studioDataSourcesSupported: true,
@@ -187,6 +194,40 @@ const snapshot = decode(snapshotSchema, {
   pendingDevices: [],
 })
 export const catalogScreenTask = snapshot.workspace.tasks[2]
+/** A draft on a built-in harness, so its settings sheet offers every harness and mode. */
+export const catalogAgentTask: Task = {
+  ...snapshot.workspace.tasks[3],
+  agentId: '',
+  harness: { ...defaultTaskHarness('codex'), model: 'gpt-5.6-sol', reasoning: 'high' },
+  messages: [],
+}
+export const catalogRestingTask: Task = {
+  ...catalogScreenTask,
+  id: 'catalog-task-resting',
+  agentId: '',
+  harness: { ...defaultTaskHarness('claude'), model: 'claude-opus-5-6', reasoning: 'xhigh' },
+  draft: '',
+  draftAttachments: undefined,
+  queue: undefined,
+}
+/** A running turn with messages waiting behind it, above an unused composer. */
+export const catalogQueueTask: Task = {
+  ...catalogRestingTask,
+  id: 'catalog-task-queue',
+  status: 'running',
+  nativeTodos: [
+    { id: 'columns', text: 'Line up the queue with the composer', status: 'completed' },
+    { id: 'check', text: 'Check the same card in both themes', status: 'in-progress' },
+  ],
+  queue: ['Also make the queue aligned with the composer', 'Then run the checks'].map(
+    (text, index) => ({
+      id: `catalog-queued-${index}`,
+      role: 'user' as const,
+      text,
+      createdAt: '2026-10-21T12:10:00.000Z',
+    }),
+  ),
+}
 const overview: RuntimeOverview = {
   profile,
   snapshot,
@@ -245,6 +286,7 @@ function readFixture<T extends Schema.Codec<unknown, unknown>>(
         pipelineActions: [],
       })
   }
+  if (path === '/api/agents/models') return decode(schema, screenModelCatalog(input))
   if (!Object.hasOwn(screenResponses, path))
     throw new Error(`No synthetic catalog response for ${path}`)
   return decode(schema, screenResponses[path])

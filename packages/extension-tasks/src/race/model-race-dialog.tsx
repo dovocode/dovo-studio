@@ -10,6 +10,7 @@ import {
   summarizeModelRace,
   type Agent,
   type TaskHarness,
+  randomUUID,
 } from '@dovo/protocol'
 import { sameWorkspaceFields, useWorkspaceSelector } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
@@ -105,7 +106,7 @@ function RaceSlotRow({
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border/70 bg-muted/20 p-2">
-      <span className="w-5 shrink-0 text-center font-mono text-[11px] text-muted-foreground">
+      <span className="w-5 shrink-0 text-center font-mono text-micro text-muted-foreground">
         #{index + 1}
       </span>
       <Select
@@ -336,7 +337,7 @@ export function ModelRaceDialog({
       const result = await request(
         '/api/tasks/race',
         {
-          requestId: crypto.randomUUID(),
+          requestId: randomUUID(),
           repositoryId: effectiveRepoId,
           ...(title.trim() ? { title: title.trim() } : {}),
           prompt: prompt.trim(),
@@ -425,7 +426,8 @@ export function ModelRaceDialog({
                 <div className="min-w-0">
                   <div className="truncate font-medium">{row.title}</div>
                   <div className="text-muted-foreground">
-                    {row.status} · {row.filesChanged} files{raceLineChanges(row)}
+                    {row.status} · {row.filesChanged} {row.filesChanged === 1 ? 'file' : 'files'}
+                    {raceLineChanges(row)}
                     <RaceEvidence row={row} />
                   </div>
                 </div>
@@ -461,7 +463,7 @@ export function ModelRaceDialog({
                 <span>{uiText('Delete losing worktrees and uncommitted edits')}</span>
               </label>
             )}
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-micro text-muted-foreground">
               {uiText(
                 'Tip: Click Inspect to view any thread—the Model Race comparison bar stays pinned above the conversation.',
               )}
@@ -495,7 +497,7 @@ export function ModelRaceDialog({
                   {uiText('Competitors (2–4 — pick specific models or race the same harness)')}
                 </label>
                 {availability.loading && (
-                  <span className="text-[11px] text-muted-foreground">
+                  <span className="text-micro text-muted-foreground">
                     {uiText('Checking installed…')}
                   </span>
                 )}

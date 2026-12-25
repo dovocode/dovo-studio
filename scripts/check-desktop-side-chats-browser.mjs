@@ -45,8 +45,8 @@ export {Card} from '@dovo/web-ui/card';
 export {ConversationHistory,useConversationHistory} from '../studio-ui/src/components/ai-elements/conversation';
 export {SearchField} from './src/search-field';
 export {permissionPolicyUIIssue} from './src/permission-policy-fields';
-export * as Popover from '@radix-ui/react-popover';
-export * as DropdownMenu from '@radix-ui/react-dropdown-menu';
+export * as Popover from '../studio-ui/src/components/ui/popover';
+export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';
 export const SidebarHeader=()=>null;
 export {PullRequestIcon,pullRequestIconTone} from '${new URL('../packages/studio-ui/src/pull-request-icon.tsx', import.meta.url).pathname}';
 import {useState as useSidebarState} from 'react';export const useLeftSidebar=initial=>useSidebarState(initial);export const useNavigationSidebar=()=>null;export const HeaderContent=({children})=>children;
@@ -517,8 +517,8 @@ try {
   await page.evaluate(() =>
     window.setRequests({
       approvals: [
-        { id: 'approval', taskId: 'child' },
-        { id: 'another', taskId: 'child' },
+        { id: 'approval', taskId: 'child', title: 'Approve build', detail: 'pnpm build' },
+        { id: 'another', taskId: 'child', title: 'Approve build', detail: 'pnpm build' },
       ],
       questions: [],
     }),
@@ -548,7 +548,16 @@ try {
         },
       ],
     }))
-    window.setRequests({ approvals: [], questions: [{ id: 'question', taskId: 'helper' }] })
+    window.setRequests({
+      approvals: [],
+      questions: [
+        {
+          id: 'question',
+          taskId: 'helper',
+          prompt: { title: 'Choose a build', questions: [{ question: 'Which build?' }] },
+        },
+      ],
+    })
   })
   await childRow.locator('[data-side-chat-attention="input"]').waitFor()
   await besideChild.locator('[data-side-chat-attention="input"]').waitFor()
@@ -637,7 +646,12 @@ try {
           runtimeId: 'runtime-linux',
           questions: [],
           approvals: [
-            { id: 'remote-approval', taskId: 'remote-copy', title: 'Approve remote build' },
+            {
+              id: 'remote-approval',
+              taskId: 'remote-copy',
+              title: 'Approve remote build',
+              detail: '',
+            },
           ],
           defaults: {},
           workspace: {
@@ -704,7 +718,12 @@ try {
     window.setRequests({
       questions: [],
       approvals: [
-        { id: 'incoming-approval', taskId: 'incoming-call', title: 'Review incoming work' },
+        {
+          id: 'incoming-approval',
+          taskId: 'incoming-call',
+          title: 'Review incoming work',
+          detail: '',
+        },
       ],
     })
   })
@@ -718,7 +737,9 @@ try {
   await page.evaluate(() => {
     window.setRequests({
       questions: [],
-      approvals: [{ id: 'remote-approval', taskId: 'remote-copy', title: 'Approve remote build' }],
+      approvals: [
+        { id: 'remote-approval', taskId: 'remote-copy', title: 'Approve remote build', detail: '' },
+      ],
     })
     window.setWorkspace((current) => ({
       ...current,

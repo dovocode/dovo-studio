@@ -1,4 +1,4 @@
-import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native'
+import { Alert, Linking, Pressable, View } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Schema } from 'effect'
 import {
@@ -8,7 +8,12 @@ import {
   type AgentWidget,
   type AgentWidgetInteraction,
 } from '@dovo/protocol'
+import { designTokens } from '@dovo/design'
 import { Text } from '../ui/content/text'
+import { Action } from '../ui/controls/action'
+import { Icon } from '../ui/controls/icon'
+import { IconButton } from '../ui/controls/icon-button'
+import { useTheme } from '../ui/theme'
 
 const widgetInteractResponseSchema = mutableStruct({
   outcome: mutableStruct({
@@ -36,6 +41,7 @@ export function AgentWidgetsPanel({
   onOpenThread,
 }: AgentWidgetsPanelProps) {
   const uiText = useInterfaceText()
+  const { colors, styles } = useTheme()
   if (!supported || !widgets.length) return null
 
   const trigger = async (interaction: AgentWidgetInteraction, openUrl?: string) => {
@@ -56,25 +62,32 @@ export function AgentWidgetsPanel({
     }
   }
 
+  const step = (widget: AgentWidget, elementId: string, delta: 1 | -1) =>
+    void trigger({ kind: 'step-counter', widgetId: widget.id, elementId, delta })
+
   return (
-    <View style={styles.container} accessibilityLabel={uiText('Agent widgets')}>
+    <View style={{ gap: 10 }} accessibilityLabel={uiText('Agent widgets')}>
       {widgets.map((widget) => (
         <View key={widget.id} style={styles.card}>
-          <View style={styles.header}>
-            <Text style={styles.title}>{widget.title}</Text>
+          <View style={[styles.row, { flexWrap: 'nowrap', justifyContent: 'space-between' }]}>
+            <Text style={[styles.text, { flex: 1, minWidth: 0, fontWeight: '600' }]}>
+              {widget.title}
+            </Text>
             {widget.taskId && onOpenThread && (
-              <Pressable onPress={() => onOpenThread(widget.taskId!)}>
-                <Text style={styles.link}>{uiText('Open thread')}</Text>
-              </Pressable>
+              <Action
+                variant="ghost"
+                label={uiText('Open thread')}
+                onPress={() => onOpenThread(widget.taskId!)}
+              />
             )}
           </View>
-          {!!widget.subtitle && <Text style={styles.subtitle}>{widget.subtitle}</Text>}
+          {!!widget.subtitle && <Text style={styles.muted}>{widget.subtitle}</Text>}
           {widget.elements.map((element) => {
             if (element.kind === 'text') {
               return (
                 <Text
                   key={element.id}
-                  style={element.emphasis === 'strong' ? styles.strong : styles.body}
+                  style={[styles.text, element.emphasis === 'strong' && { fontWeight: '600' }]}
                 >
                   {element.text}
                 </Text>
@@ -83,27 +96,38 @@ export function AgentWidgetsPanel({
             if (element.kind === 'button') {
               const url = element.action.kind === 'open-url' ? element.action.url : undefined
               return (
-                <Pressable
+                <Action
                   key={element.id}
-                  style={styles.button}
+                  variant="outline"
+                  compact
+                  label={element.label}
                   onPress={() =>
                     void trigger(
                       { kind: 'button', widgetId: widget.id, elementId: element.id },
                       url,
                     )
                   }
-                >
-                  <Text style={styles.buttonLabel}>{element.label}</Text>
-                </Pressable>
+                />
               )
             }
             if (element.kind === 'checklist') {
               return (
-                <View key={element.id} style={styles.checklist}>
+                <View key={element.id}>
                   {element.items.map((item) => (
                     <Pressable
                       key={item.id}
-                      style={styles.checkRow}
+                      accessibilityRole="checkbox"
+                      accessibilityLabel={item.label}
+                      accessibilityState={{ checked: item.checked }}
+                      style={({ pressed }) => [
+                        styles.row,
+                        {
+                          minHeight: designTokens.touchTarget,
+                          flexWrap: 'nowrap',
+                          gap: 10,
+                          opacity: pressed ? 0.6 : 1,
+                        },
+                      ]}
                       onPress={() =>
                         void trigger({
                           kind: 'toggle-checklist',
@@ -113,46 +137,32 @@ export function AgentWidgetsPanel({
                         })
                       }
                     >
-                      <Text style={styles.checkMark}>{item.checked ? '[x]' : '[ ]'}</Text>
-                      <Text style={styles.body}>{item.label}</Text>
+                      <Icon
+                        name={item.checked ? 'checkCircle' : 'circle'}
+                        color={item.checked ? colors.accent : colors.muted}
+                      />
+                      <Text style={[styles.text, { flex: 1, minWidth: 0 }]}>{item.label}</Text>
                     </Pressable>
                   ))}
                 </View>
               )
             }
             return (
-              <View key={element.id} style={styles.counterRow}>
-                <Text style={styles.body}>
-                  {element.label}: {element.value}
+              <View key={element.id} style={[styles.row, { flexWrap: 'nowrap' }]}>
+                <Text style={[styles.text, { flex: 1, minWidth: 0 }]}>{element.label}</Text>
+                <IconButton
+                  icon="remove"
+                  label={uiText('Decrease {value0}', { value0: element.label })}
+                  onPress={() => step(widget, element.id, -1)}
+                />
+                <Text style={[styles.text, { fontVariant: ['tabular-nums'] }]}>
+                  {element.value}
                 </Text>
-                <View style={styles.counterButtons}>
-                  <Pressable
-                    style={styles.stepButton}
-                    onPress={() =>
-                      void trigger({
-                        kind: 'step-counter',
-                        widgetId: widget.id,
-                        elementId: element.id,
-                        delta: -1,
-                      })
-                    }
-                  >
-                    <Text style={styles.buttonLabel}>-</Text>
-                  </Pressable>
-                  <Pressable
-                    style={styles.stepButton}
-                    onPress={() =>
-                      void trigger({
-                        kind: 'step-counter',
-                        widgetId: widget.id,
-                        elementId: element.id,
-                        delta: 1,
-                      })
-                    }
-                  >
-                    <Text style={styles.buttonLabel}>+</Text>
-                  </Pressable>
-                </View>
+                <IconButton
+                  icon="add"
+                  label={uiText('Increase {value0}', { value0: element.label })}
+                  onPress={() => step(widget, element.id, 1)}
+                />
               </View>
             )
           })}
@@ -161,41 +171,3 @@ export function AgentWidgetsPanel({
     </View>
   )
 }
-
-const styles = StyleSheet.create({
-  container: { gap: 10 },
-  card: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: 'rgba(128,128,128,0.25)',
-    padding: 12,
-    gap: 8,
-  },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 15, fontWeight: '600' },
-  subtitle: { fontSize: 12, opacity: 0.7 },
-  link: { fontSize: 12, fontWeight: '500' },
-  strong: { fontSize: 14, fontWeight: '600' },
-  body: { fontSize: 13 },
-  button: {
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: 'rgba(128,128,128,0.35)',
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    alignSelf: 'flex-start',
-  },
-  buttonLabel: { fontSize: 13, fontWeight: '500' },
-  checklist: { gap: 4 },
-  checkRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
-  checkMark: { fontSize: 13, fontVariant: ['tabular-nums'] },
-  counterRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  counterButtons: { flexDirection: 'row', gap: 6 },
-  stepButton: {
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: 'rgba(128,128,128,0.35)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-})

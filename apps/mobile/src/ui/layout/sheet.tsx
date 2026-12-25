@@ -72,6 +72,7 @@ export function Sheet({
   footer,
   headerAction,
   presentation = 'sheet',
+  size = 'full',
   validationAttempt,
   scrollViewProps,
 }: {
@@ -82,6 +83,8 @@ export function Sheet({
   busy?: boolean
   scrollable?: boolean
   presentation?: 'sheet' | 'dialog' | 'inline'
+  /** iOS opens a half sheet at medium height, and a drag expands it. Use it for filters and menus. */
+  size?: 'full' | 'half'
   validationAttempt?: number
   scrollViewProps?: Pick<
     React.ComponentPropsWithRef<typeof ScrollView>,
@@ -195,7 +198,7 @@ export function Sheet({
               <IconButton
                 label={uiText('Close')}
                 icon="close"
-                variant="plain"
+                variant="bordered"
                 disabled={busy}
                 onPress={close}
               />
@@ -236,7 +239,7 @@ export function Sheet({
         >
           <Group
             modifiers={[
-              presentationDetents(['large']),
+              presentationDetents(size === 'half' ? ['medium', 'large'] : ['large']),
               presentationDragIndicator('visible'),
               interactiveDismissDisabled(busy),
             ]}

@@ -35,7 +35,7 @@ try {
       '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
       '@dovo/studio-ui':
         controls +
-        `export * as Popover from '@radix-ui/react-popover';export {PermissionPolicyFields,permissionPolicyUIIssue} from '${root}/packages/studio-ui/src/permission-policy-fields.tsx';export {LinkedCheckoutEditor} from '${root}/packages/studio-ui/src/linked-checkouts.tsx';export {useHarnessAvailability} from '${root}/packages/studio-ui/src/use-harness-availability.ts';`,
+        `export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';export {PermissionPolicyFields,permissionPolicyUIIssue} from '${root}/packages/studio-ui/src/permission-policy-fields.tsx';export {LinkedCheckoutEditor} from '${root}/packages/studio-ui/src/linked-checkouts.tsx';export {useHarnessAvailability} from '${root}/packages/studio-ui/src/use-harness-availability.ts';`,
       'react-native': controls,
       'expo-crypto': `export const randomUUID=()=>crypto.randomUUID();`,
       '../../runtime/connection/provider': `export const useRuntime=()=>({connected:window.store.connected,snapshot:{workspace:window.store.workspace},call:window.store.request});export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,

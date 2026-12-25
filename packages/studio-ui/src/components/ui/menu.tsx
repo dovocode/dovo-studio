@@ -1,5 +1,5 @@
 import type { ComponentPropsWithoutRef } from 'react'
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import * as DropdownMenu from './dropdown-menu'
 import { Check, ChevronRight } from 'lucide-react'
 import { cn } from '../../lib/utils'
 
@@ -7,7 +7,7 @@ export const menuContentClassName =
   'studio-menu-surface z-[var(--z-popover)] min-w-44 overflow-hidden rounded-[var(--radius-overlay)] [--radius-outer:var(--radius-overlay)] [--pad-container:var(--space-1)] border border-border-default bg-[var(--surface-overlay-effective)] p-1 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]'
 
 export const menuItemClassName =
-  'relative flex cursor-default select-none items-center gap-2 rounded-[var(--radius-inner)] px-2.5 py-1.5 text-xs text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] focus:bg-control-hover focus:text-ink-primary data-[disabled]:pointer-events-none data-[disabled]:text-ink-disabled [&_svg]:size-3.5 [&_svg]:shrink-0'
+  'relative flex cursor-default select-none items-center gap-2 rounded-[var(--radius-inner)] px-2.5 py-1.5 text-xs text-ink-primary outline-none transition-colors duration-[var(--motion-instant)] focus:bg-control-hover focus:text-ink-primary data-[highlighted]:bg-control-hover data-[highlighted]:text-ink-primary data-[disabled]:pointer-events-none data-[disabled]:text-ink-disabled [&_svg]:size-3.5 [&_svg]:shrink-0'
 
 export const menuSeparatorClassName = 'my-1 h-px bg-border-hairline'
 
@@ -21,16 +21,13 @@ export function MenuContent({
   ...props
 }: ComponentPropsWithoutRef<typeof DropdownMenu.Content>) {
   return (
-    <DropdownMenu.Portal>
-      <DropdownMenu.Content
-        data-slot="menu-content"
-        data-surface="solid"
-        sideOffset={sideOffset}
-        collisionPadding={collisionPadding}
-        className={cn(menuContentClassName, className)}
-        {...props}
-      />
-    </DropdownMenu.Portal>
+    <DropdownMenu.Content
+      data-surface="solid"
+      sideOffset={sideOffset}
+      collisionPadding={collisionPadding}
+      className={cn(menuContentClassName, className)}
+      {...props}
+    />
   )
 }
 
@@ -43,11 +40,10 @@ export function MenuItem({
 }) {
   return (
     <DropdownMenu.Item
-      data-slot="menu-item"
       className={cn(
         menuItemClassName,
         tone === 'destructive' &&
-          'text-status-danger focus:bg-status-danger-soft focus:text-status-danger',
+          'text-status-danger focus:bg-status-danger-soft focus:text-status-danger data-[highlighted]:bg-status-danger-soft data-[highlighted]:text-status-danger',
         className,
       )}
       {...props}
@@ -63,7 +59,6 @@ export function MenuCheckboxItem({
 }: ComponentPropsWithoutRef<typeof DropdownMenu.CheckboxItem>) {
   return (
     <DropdownMenu.CheckboxItem
-      data-slot="menu-checkbox-item"
       checked={checked}
       className={cn(menuItemClassName, 'pl-7', className)}
       {...props}
@@ -111,14 +106,11 @@ export function MenuSubContent({
   ...props
 }: ComponentPropsWithoutRef<typeof DropdownMenu.SubContent>) {
   return (
-    <DropdownMenu.Portal>
-      <DropdownMenu.SubContent
-        data-slot="menu-sub-content"
-        data-surface="solid"
-        collisionPadding={collisionPadding}
-        className={cn(menuContentClassName, className)}
-        {...props}
-      />
-    </DropdownMenu.Portal>
+    <DropdownMenu.SubContent
+      data-surface="solid"
+      collisionPadding={collisionPadding}
+      className={cn(menuContentClassName, className)}
+      {...props}
+    />
   )
 }

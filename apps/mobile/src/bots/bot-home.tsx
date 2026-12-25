@@ -4,6 +4,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Pressable, ScrollView, TextInput, View } from 'react-native'
 import {
   groupBotItemsForHome,
+  mutableStruct,
   projectBotHomeAttention,
   providerAccountProfileSchema,
   usageRosterEntrySchema,
@@ -12,14 +13,32 @@ import {
   type BotItemStatus,
   type Task,
   type UsageRosterEntry,
+  approvalRequestText,
+  questionRequestText,
 } from '@dovo/protocol'
 import { MobileBotAsksLedger } from '../tasks/competitive-mobile-ui'
 import { useRuntime } from '../runtime/connection/provider'
+import { detailDraftStorage } from '../runtime/state/detail-draft-storage'
+import {
+  computerDraftKey,
+  createDetailDrafts,
+  useDetailDraft,
+} from '../runtime/state/detail-drafts'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
 import { useTheme } from '../ui/theme'
+import { MobileBotItemDecision } from './bot-item-decision'
 import { MobileBotRoomsPanel } from './bot-rooms-and-trust'
 import { MobileUsageRoster } from '../workspace/usage-roster-and-handoff'
+
+// An item that was not added yet stays on the device after Bot Home closes.
+const newItemDrafts = createDetailDrafts({
+  persist: {
+    name: 'bot-item-new',
+    schema: mutableStruct({ title: Schema.String, doneMeans: Schema.String }),
+    storage: detailDraftStorage,
+  },
+})
 
 export function MobileBotHome({
   task,
@@ -31,8 +50,12 @@ export function MobileBotHome({
   const uiText = useInterfaceText()
   const { profile, snapshot, connected, call } = useRuntime()
   const { colors, styles } = useTheme()
-  const [title, setTitle] = useState('')
-  const [doneMeans, setDoneMeans] = useState('')
+  const newItem = useDetailDraft(
+    newItemDrafts,
+    computerDraftKey(profile, 'bot-item-new', task.id),
+    () => ({ title: '', doneMeans: '' }),
+  )
+  const { title, doneMeans } = newItem.draft
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showClosed, setShowClosed] = useState(false)
@@ -53,8 +76,6 @@ export function MobileBotHome({
       active = false
     }
   }, [connected, snapshot?.botAsksLedgerSupported, task.id, call])
-  const [notes, setNotes] = useState<Record<string, string>>({})
-  const [choices, setChoices] = useState<Record<string, string[]>>({})
 
   useEffect(() => {
     if (tab !== 'usage' || !connected || !snapshot?.usageRosterSupported) return
@@ -121,15 +142,18 @@ export function MobileBotHome({
               id: a.id,
               taskId: a.taskId,
               title: a.title,
-              subtitle: a.detail,
+              subtitle: approvalRequestText(a),
               createdAt: task.updatedAt ?? task.createdAt,
             })),
-            pendingQuestions: (snapshot?.questions ?? []).map((q) => ({
-              id: q.id,
-              taskId: q.taskId,
-              title: q.prompt.title || uiText('Needs you'),
-              createdAt: q.createdAt ?? task.updatedAt ?? task.createdAt,
-            })),
+            pendingQuestions: (snapshot?.questions ?? [])
+              .filter((q) => q.routing !== 'parent')
+              .map((q) => ({
+                id: q.id,
+                taskId: q.taskId,
+                title: q.prompt.title || uiText('Needs you'),
+                subtitle: questionRequestText(q),
+                createdAt: q.createdAt ?? task.updatedAt ?? task.createdAt,
+              })),
           },
         ],
       }),
@@ -151,8 +175,10 @@ export function MobileBotHome({
     setError('')
     try {
       await fn()
+      return true
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
+      return false
     } finally {
       setBusy(false)
     }
@@ -171,8 +197,7 @@ export function MobileBotHome({
         },
         Schema.Unknown,
       )
-      setTitle('')
-      setDoneMeans('')
+      newItem.clear()
     })
 
   const setStatus = (item: BotItem, status: BotItemStatus) =>
@@ -188,22 +213,20 @@ export function MobileBotHome({
       ),
     )
 
-  const resolveItem = (item: BotItem) =>
-    runAction(async () => {
-      await call(
+  const resolveItem = (item: BotItem, selectedValues: string[], comment: string) =>
+    runAction(() =>
+      call(
         '/api/bot-items/resolve',
         {
           id: item.id,
           expectedRevision: item.revision,
-          selectedValues: choices[item.id] ?? [],
-          comment: notes[item.id] ?? '',
+          selectedValues,
+          comment,
           nextStatus: 'in-progress',
         },
         Schema.Unknown,
-      )
-      setNotes((prev) => ({ ...prev, [item.id]: '' }))
-      setChoices((prev) => ({ ...prev, [item.id]: [] }))
-    })
+      ),
+    )
 
   const renderItem = (item: BotItem) => {
     const isClosed = item.status === 'done' || item.status === 'canceled'
@@ -232,65 +255,12 @@ export function MobileBotHome({
             {item.waitState.label}
           </Text>
         )}
-        {item.status === 'needs-you' && item.needsYou && (
-          <View style={{ gap: 8 }}>
-            {!!item.needsYou.comment && <Text>{item.needsYou.comment}</Text>}
-            {!!item.needsYou.prompt && (
-              <View style={{ gap: 6 }}>
-                <Text style={{ fontWeight: '600' }}>{item.needsYou.prompt.ask}</Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                  {item.needsYou.prompt.options.map((opt) => {
-                    const selected = (choices[item.id] ?? []).includes(opt.value)
-                    return (
-                      <Pressable
-                        key={opt.value}
-                        disabled={!connected || busy}
-                        onPress={() =>
-                          setChoices((prev) => ({
-                            ...prev,
-                            [item.id]: item.needsYou?.prompt?.multi
-                              ? selected
-                                ? (prev[item.id] ?? []).filter((v) => v !== opt.value)
-                                : [...(prev[item.id] ?? []), opt.value]
-                              : [opt.value],
-                          }))
-                        }
-                        style={{
-                          paddingHorizontal: 10,
-                          paddingVertical: 6,
-                          borderRadius: 16,
-                          borderWidth: 1,
-                          borderColor: selected ? colors.accent : colors.border,
-                          backgroundColor: selected ? colors.elevated : colors.surface,
-                        }}
-                      >
-                        <Text style={{ fontSize: 13.5, lineHeight: 18 }}>{opt.label}</Text>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-              </View>
-            )}
-            <TextInput
-              value={notes[item.id] ?? ''}
-              onChangeText={(value) => setNotes((prev) => ({ ...prev, [item.id]: value }))}
-              placeholder={uiText('Add a note or decision…')}
-              placeholderTextColor={colors.muted}
-              style={{
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 8,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-                color: colors.text,
-              }}
-            />
-            <Action
-              label={uiText('Send decision')}
-              disabled={!connected || busy}
-              onPress={() => void resolveItem(item)}
-            />
-          </View>
+        {item.status === 'needs-you' && (
+          <MobileBotItemDecision
+            item={item}
+            disabled={!connected || busy}
+            onSend={(selectedValues, comment) => resolveItem(item, selectedValues, comment)}
+          />
         )}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {item.status === 'planned' && (
@@ -364,7 +334,7 @@ export function MobileBotHome({
           <View style={{ gap: 8 }}>
             <TextInput
               value={title}
-              onChangeText={setTitle}
+              onChangeText={(value) => newItem.setField('title', value)}
               placeholder={uiText('Add a work item for this Bot…')}
               placeholderTextColor={colors.muted}
               style={{
@@ -378,7 +348,7 @@ export function MobileBotHome({
             />
             <TextInput
               value={doneMeans}
-              onChangeText={setDoneMeans}
+              onChangeText={(value) => newItem.setField('doneMeans', value)}
               placeholder={uiText('Done means (optional completion bar)…')}
               placeholderTextColor={colors.muted}
               style={{

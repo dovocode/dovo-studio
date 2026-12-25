@@ -147,7 +147,9 @@ function TaskImage({
       </button>
     </ChatImageFrame>
   ) : (
-    <span role="status">Loading {alt}…</span>
+    <span role="status">
+      {uiText('Loading')} {alt}…
+    </span>
   )
 }
 export const TaskMessageResponse = memo(function TaskMessageResponse({
@@ -434,30 +436,28 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
               Open in…
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content className="z-50 min-w-48 rounded-md border bg-popover p-1 text-xs shadow-md">
-              <DropdownMenu.Item
-                className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent"
-                onSelect={() => {
-                  window.dispatchEvent(
-                    new CustomEvent('dovo:open-thread-diff', { detail: { taskId, path } }),
-                  )
-                }}
-              >
-                Open in thread diff
-              </DropdownMenu.Item>
-              <DropdownMenu.Separator className="my-1 h-px bg-border" />
-              <p className="px-2 py-1 text-muted-foreground">On your computer</p>
-              <RepositoryOpenItems
-                itemClass="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent"
-                onSelect={(target) => {
-                  void openRepository({ taskId, path }, target).catch((cause: unknown) =>
-                    setError(cause instanceof Error ? cause.message : String(cause)),
-                  )
-                }}
-              />
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
+          <DropdownMenu.Content className="z-50 min-w-48 rounded-md border bg-popover p-1 text-xs shadow-md">
+            <DropdownMenu.Item
+              className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent"
+              onSelect={() => {
+                window.dispatchEvent(
+                  new CustomEvent('dovo:open-thread-diff', { detail: { taskId, path } }),
+                )
+              }}
+            >
+              Open in thread diff
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            <p className="px-2 py-1 text-muted-foreground">On your computer</p>
+            <RepositoryOpenItems
+              itemClass="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent"
+              onSelect={(target) => {
+                void openRepository({ taskId, path }, target).catch((cause: unknown) =>
+                  setError(cause instanceof Error ? cause.message : String(cause)),
+                )
+              }}
+            />
+          </DropdownMenu.Content>
         </DropdownMenu.Root>
       </div>
     </NativeFileDrag>
@@ -673,6 +673,8 @@ function TaskFileDialog({
   }
   onClose: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connection, connected } = useWorkspaceSelector(
     selectConversationConnection,
     sameWorkspaceFields,
@@ -825,7 +827,7 @@ function TaskFileDialog({
               <div className="flex items-center gap-2">
                 <DialogTitle className="truncate text-sm font-semibold">{fileName}</DialogTitle>
                 {line !== undefined && (
-                  <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-muted-foreground">
+                  <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 font-mono text-micro font-medium tabular-nums text-muted-foreground">
                     L{line}
                   </span>
                 )}
@@ -833,7 +835,7 @@ function TaskFileDialog({
               {fileLocation && fileLocation !== fileName && (
                 <p
                   title={rawLocation}
-                  className="truncate font-mono text-[11px] text-muted-foreground"
+                  className="truncate font-mono text-micro text-muted-foreground"
                 >
                   {fileLocation}
                 </p>
@@ -862,7 +864,7 @@ function TaskFileDialog({
                 ) : (
                   <Copy className="size-3.5 text-muted-foreground" aria-hidden="true" />
                 )}
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? uiText('Copied') : uiText('Copy')}
               </Button>
             )}
             {hasRenderedMarkdown && (

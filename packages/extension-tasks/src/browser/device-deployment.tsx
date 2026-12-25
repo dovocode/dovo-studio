@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { previewResultSchema, type PreviewDevice } from '@dovo/studio-core'
@@ -27,6 +28,8 @@ export function DeviceDeployment({
   device: PreviewDevice
   inline?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected } = useSelectedWorkspace((store) => ({
     request: store.request,
     connected: store.connected,
@@ -175,7 +178,7 @@ export function DeviceDeployment({
             }
           />
         </FormField>
-        <FormField label="App identifier (optional)">
+        <FormField label={uiText('App identifier (optional)')}>
           <Input
             disabled={busy}
             value={bundleId}
@@ -189,7 +192,11 @@ export function DeviceDeployment({
           size="sm"
           disabled={busy || !connected || !deviceCanAttemptInstall(device) || !artifactPath.trim()}
         >
-          {busy ? 'Working…' : bundleId.trim() ? 'Install and launch' : 'Install app'}
+          {busy
+            ? uiText('Working…')
+            : bundleId.trim()
+              ? 'Install and launch'
+              : uiText('Install app')}
         </Button>
         <Button
           type="button"
@@ -209,7 +216,7 @@ export function DeviceDeployment({
             })
           }
         >
-          Launch installed app
+          {uiText('Launch installed app')}
         </Button>
       </form>
       {device.hostId && (
@@ -256,11 +263,11 @@ export function DeviceDeployment({
           </p>
           {device.kind === 'physical' && (
             <SettingRow
-              label="Allow phones on the destination network"
+              label={uiText('Allow phones on the destination network')}
               description="Expose this forwarded port on the destination’s LAN/VPN. Its SSH server must use GatewayPorts clientspecified."
             >
               <Toggle
-                label="Allow phones on the destination network"
+                label={uiText('Allow phones on the destination network')}
                 checked={exposeToNetwork}
                 disabled={busy || !connected || forwardLoading || !!forwardLoadError || !!forwardId}
                 onChange={setExposeToNetwork}
@@ -383,15 +390,13 @@ export function DeviceDeployment({
           Run app
         </Button>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={8}
-          className="z-[70] max-h-[75vh] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-lg border bg-popover p-4 text-popover-foreground shadow-xl"
-        >
-          {content}
-        </Popover.Content>
-      </Popover.Portal>
+      <Popover.Content
+        align="end"
+        sideOffset={8}
+        className="z-[70] max-h-[75vh] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-lg border bg-popover p-4 text-popover-foreground shadow-xl"
+      >
+        {content}
+      </Popover.Content>
     </Popover.Root>
   )
 }

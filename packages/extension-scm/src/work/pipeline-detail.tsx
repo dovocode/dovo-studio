@@ -114,7 +114,7 @@ export function PipelineDetail({
           )}
           {run.sha && (
             <span
-              className="rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-[11px] text-ink-secondary"
+              className="rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-micro text-ink-secondary"
               title={run.sha}
             >
               {run.sha.slice(0, 8)}
@@ -204,14 +204,14 @@ export function PipelineDetail({
           {metadata.map(([label, value]) =>
             value ? (
               <div key={label} className="min-w-0 space-y-0.5">
-                <dt className="text-[11px] text-ink-tertiary">{label}</dt>
+                <dt className="text-micro text-ink-tertiary">{label}</dt>
                 <dd className="break-words text-xs text-ink-primary">{value}</dd>
               </div>
             ) : null,
           )}
           {run.sha && (
             <div className="col-span-full min-w-0 space-y-0.5">
-              <dt className="text-[11px] text-ink-tertiary">Commit</dt>
+              <dt className="text-micro text-ink-tertiary">Commit</dt>
               <dd className="break-all font-mono text-xs text-ink-secondary select-text">
                 {run.sha}
               </dd>
@@ -231,6 +231,8 @@ function PipelineJob({
   now: number
   selected: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const failed = pipelineSignal(job.status).tone === 'danger' || !!job.errors?.length
   const [expanded, setExpanded] = useApplicationState(failed)
   useEffect(() => {
@@ -260,7 +262,7 @@ function PipelineJob({
           <ChevronDown
             className={`size-3.5 shrink-0 text-ink-tertiary transition-transform ${expanded ? '' : '-rotate-90'}`}
           />
-          <span className="min-w-20 flex-1 break-words text-[13px] font-medium text-ink-primary">
+          <span className="min-w-20 flex-1 break-words text-control font-medium text-ink-primary">
             {job.name}
           </span>
           <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">
@@ -277,7 +279,11 @@ function PipelineJob({
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-ink-tertiary">
             {job.runner && <span className="min-w-0 break-words">Runner · {job.runner}</span>}
             {job.startedAt && <span>Started {formatPipelineDate(job.startedAt)}</span>}
-            {job.completedAt && <span>Finished {formatPipelineDate(job.completedAt)}</span>}
+            {job.completedAt && (
+              <span>
+                {uiText('Finished')} {formatPipelineDate(job.completedAt)}
+              </span>
+            )}
             <a
               data-dovo-external
               href={job.url}
@@ -299,7 +305,7 @@ function PipelineJob({
                         {step.number}
                       </span>
                     )}
-                    <span className="min-w-20 flex-1 break-words text-[13px] text-ink-primary">
+                    <span className="min-w-20 flex-1 break-words text-control text-ink-primary">
                       {step.name}
                     </span>
                     <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1">

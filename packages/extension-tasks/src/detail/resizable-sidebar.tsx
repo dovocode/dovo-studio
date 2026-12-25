@@ -4,7 +4,7 @@ import { useApplicationState } from '@dovo/studio-core/state'
 import { cn } from '@dovo/studio-ui'
 type WidthPreference =
   | 'browserSidebarWidth'
-  | 'threadSidebarWidth'
+  | 'threadListWidth'
   | 'toolsSidebarWidth'
   | 'viewerSidebarWidth'
   | 'diffFilesSidebarWidth'

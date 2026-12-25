@@ -17,7 +17,7 @@ import { useRuntime } from '../runtime/connection/provider'
 import { useNavigation } from '../shell/navigation'
 import { SettingsAction as Action } from '../screens/settings-controls'
 import { SettingsField as Field } from '../screens/settings-controls'
-import { openAppLink } from '../ui/content/open-link'
+import { useOpenAppLink } from '../ui/content/open-link'
 import { Icon } from '../ui/controls/icon'
 import { useTheme } from '../ui/theme'
 import { useAction } from '../ui/controls/use-action'
@@ -35,6 +35,7 @@ export function RunProgress({
 }) {
   const uiText = useInterfaceText()
   const subject = run.subject
+  const openLink = useOpenAppLink()
 
   const { colors, styles } = useTheme()
 
@@ -151,7 +152,7 @@ export function RunProgress({
           label={uiText(subject.kind === 'thread' ? 'Open subject thread' : 'Open subject link')}
           onPress={() => {
             if (subject.kind === 'thread') navigate('tasks', subject.threadId, profile?.id)
-            else act(() => openAppLink(subject.url, true))
+            else act(() => openLink(subject.url))
           }}
         />
       )}
@@ -253,7 +254,7 @@ export function RunProgress({
             <Action
               secondary
               label={uiText('Open review link')}
-              onPress={() => act(() => openAppLink(link, true))}
+              onPress={() => act(() => openLink(link))}
             />
           )}
           {prompt && (

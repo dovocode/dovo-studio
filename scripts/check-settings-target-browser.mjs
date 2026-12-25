@@ -572,7 +572,9 @@ try {
         await computer.press('Enter')
         await layoutPage.getByRole('option', { name: 'Mac', exact: true }).waitFor()
         await layoutPage.keyboard.press('Escape')
-        assert.equal(await computer.evaluate((node) => node === document.activeElement), true)
+        await layoutPage.waitForFunction(
+          () => document.activeElement?.getAttribute('aria-label') === 'Settings computer',
+        )
         await layoutPage.close()
       }
     }

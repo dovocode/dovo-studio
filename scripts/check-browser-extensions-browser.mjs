@@ -68,7 +68,7 @@ const built = await bundleBrowser(
       export {Checkbox} from '${root}packages/studio-ui/src/components/ui/checkbox.tsx';
       export {IconButton} from '${root}packages/studio-ui/src/components/icon-button.tsx';
       export {TooltipProvider} from '${root}packages/studio-ui/src/components/ui/tooltip.tsx';
-      export * as DropdownMenu from '${root}packages/studio-ui/node_modules/@radix-ui/react-dropdown-menu/dist/index.mjs';
+      export * as DropdownMenu from '${root}packages/studio-ui/src/components/ui/dropdown-menu.tsx';
       export {Dialog,DialogContent,DialogTitle,DialogDescription} from '${root}packages/studio-ui/src/components/ui/dialog.tsx';
     `,
     },
@@ -333,13 +333,16 @@ try {
   await page.waitForFunction(() => window.commands.at(-1)?.action === 'installStore')
   assert.deepEqual((await calls()).at(-1), { action: 'installStore', profileId: 'work', url })
   await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
   await render(
     'work',
     'current-work-tab',
     true,
     'https://chromewebstore.google.com.evil.test/detail/test/' + 'a'.repeat(32),
   )
-  assert.equal(await page.getByRole('button', { name: 'Add to Dovo', exact: true }).count(), 0)
+  await page
+    .getByRole('button', { name: 'Add to Dovo', exact: true })
+    .waitFor({ state: 'detached' })
   await page.evaluate(() => {
     window.failAction = 'list'
   })

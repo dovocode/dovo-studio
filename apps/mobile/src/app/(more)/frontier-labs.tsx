@@ -13,6 +13,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRuntime } from '../../runtime/connection/provider'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
+import { IconButton } from '../../ui/controls/icon-button'
 import { useTheme } from '../../ui/theme'
 
 export default function FrontierLabsScreen() {
@@ -76,188 +77,205 @@ export default function FrontierLabsScreen() {
   )
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Text style={[styles.title, { fontSize: 20 }]}>{uiText('Frontier Labs')}</Text>
-        <Pressable accessibilityRole="button" onPress={() => router.back()}>
-          <Text style={[styles.muted, { color: colors.accent, fontWeight: '600' }]}>
-            {uiText('Done')}
-          </Text>
-        </Pressable>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          paddingHorizontal: 16,
+          paddingTop: 16,
+          gap: 12,
+        }}
+      >
+        <Text
+          accessibilityRole="header"
+          style={[styles.title, { fontSize: 20, flex: 1, minWidth: 0 }]}
+        >
+          {uiText('Frontier Labs')}
+        </Text>
+        <IconButton
+          label={uiText('Close')}
+          icon="close"
+          variant="bordered"
+          onPress={() => router.back()}
+        />
       </View>
 
-      {!connected ? (
-        <View style={[styles.card, { gap: 8 }]}>
-          <Text style={styles.muted}>
-            {uiText('Connect a computer to see recorded usage and account limits.')}
-          </Text>
-        </View>
-      ) : (
-        <View style={[styles.card, { gap: 10 }]}>
-          <View
-            style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}
-          >
-            <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('Model scorecard')}</Text>
-            <Action
-              label={busy ? uiText('Loading…') : uiText('Refresh')}
-              secondary
-              disabled={busy}
-              onPress={() => void loadScorecard()}
-            />
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
+        {!connected ? (
+          <View style={[styles.card, { gap: 8 }]}>
+            <Text style={styles.muted}>
+              {uiText('Connect a computer to see recorded usage and account limits.')}
+            </Text>
           </View>
-
-          {repositories.length > 0 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: 8 }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: !selectedRepositoryId }}
-                onPress={() => setSelectedRepositoryId(undefined)}
-                style={{
-                  paddingHorizontal: 10,
-                  paddingVertical: 6,
-                  borderRadius: 999,
-                  borderWidth: 1,
-                  borderColor: !selectedRepositoryId ? colors.accent : colors.border,
-                }}
-              >
-                <Text
-                  style={{
-                    fontSize: 12,
-                    fontWeight: !selectedRepositoryId ? '600' : '400',
-                    color: !selectedRepositoryId ? colors.accent : colors.muted,
-                  }}
-                >
-                  {uiText('All projects')}
-                </Text>
-              </Pressable>
-              {repositories.map((repo) => {
-                const selected = selectedRepositoryId === repo.id
-                return (
-                  <Pressable
-                    key={repo.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => setSelectedRepositoryId(repo.id)}
-                    style={{
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                      borderRadius: 999,
-                      borderWidth: 1,
-                      borderColor: selected ? colors.accent : colors.border,
-                    }}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 12,
-                        fontWeight: selected ? '600' : '400',
-                        color: selected ? colors.accent : colors.muted,
-                      }}
-                    >
-                      {repo.name}
-                    </Text>
-                  </Pressable>
-                )
-              })}
-            </ScrollView>
-          )}
-
-          {recommendation && (
+        ) : (
+          <View style={[styles.card, { gap: 10 }]}>
             <View
               style={{
-                borderWidth: 0.5,
-                borderColor: colors.border,
-                borderRadius: 10,
-                padding: 10,
-                gap: 4,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
               }}
             >
-              {recommendation.kind === 'recommended' ? (
-                <>
-                  <Text style={[styles.text, { fontSize: 13, fontWeight: '600' }]}>
-                    {uiText('Advisory routing recommendation')}: {recommendation.modelLabel}
-                  </Text>
-                  <Text style={[styles.text, { fontSize: 13 }]}>{recommendation.detail}</Text>
-                  <Text style={[styles.muted, { fontSize: 12 }]}>
-                    {recommendation.advisoryNote}
-                  </Text>
-                </>
-              ) : recommendation.kind === 'none' ? (
-                <>
-                  <Text style={[styles.text, { fontSize: 13 }]}>{recommendation.detail}</Text>
-                  <Text style={[styles.muted, { fontSize: 12 }]}>
-                    {recommendation.advisoryNote}
-                  </Text>
-                </>
-              ) : (
-                <Text style={[styles.muted, { fontSize: 12 }]}>{recommendation.detail}</Text>
-              )}
+              <Text style={[styles.text, { fontWeight: '600' }]}>{uiText('Model scorecard')}</Text>
+              <Action
+                label={busy ? uiText('Loading…') : uiText('Refresh')}
+                secondary
+                disabled={busy}
+                onPress={() => void loadScorecard()}
+              />
             </View>
-          )}
 
-          {error ? (
-            <Text style={{ color: colors.error, fontSize: 13 }}>{error}</Text>
-          ) : rows.length === 0 && !busy ? (
-            <Text style={styles.muted}>{uiText('No runs yet.')}</Text>
-          ) : (
-            rows.map((row) => {
-              const tokensText =
-                evidenceSupported && row.tokenRuns === 0
-                  ? '—'
-                  : `${Math.round(row.avgTokens ?? 0).toLocaleString()} ${uiText('Tokens')}`
-              const cost = formatScorecardCost(row, evidenceSupported, uiText)
-              const costText = [cost.primary, cost.secondary].filter(Boolean).join(' · ')
-              const verification = formatScorecardVerification(row, uiText)
-              return (
-                <View
-                  key={`${row.provider}:${row.model}:${row.mixedModels ? 'mixed' : 'single'}`}
+            {repositories.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: !selectedRepositoryId }}
+                  onPress={() => setSelectedRepositoryId(undefined)}
                   style={{
-                    borderTopWidth: 0.5,
-                    borderColor: colors.border,
-                    paddingTop: 8,
-                    gap: 3,
+                    paddingHorizontal: 10,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    borderWidth: 1,
+                    borderColor: !selectedRepositoryId ? colors.accent : colors.border,
                   }}
                 >
-                  <View
+                  <Text
                     style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
+                      fontSize: 12,
+                      fontWeight: !selectedRepositoryId ? '600' : '400',
+                      color: !selectedRepositoryId ? colors.accent : colors.muted,
                     }}
                   >
-                    <Text style={[styles.text, { fontWeight: '600', flexShrink: 1 }]}>
-                      {row.provider} / {row.model}
+                    {uiText('All projects')}
+                  </Text>
+                </Pressable>
+                {repositories.map((repo) => {
+                  const selected = selectedRepositoryId === repo.id
+                  return (
+                    <Pressable
+                      key={repo.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => setSelectedRepositoryId(repo.id)}
+                      style={{
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: selected ? colors.accent : colors.border,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: selected ? '600' : '400',
+                          color: selected ? colors.accent : colors.muted,
+                        }}
+                      >
+                        {repo.name}
+                      </Text>
+                    </Pressable>
+                  )
+                })}
+              </ScrollView>
+            )}
+
+            {recommendation && (
+              <View
+                style={{
+                  borderWidth: 0.5,
+                  borderColor: colors.border,
+                  borderRadius: 10,
+                  padding: 10,
+                  gap: 4,
+                }}
+              >
+                {recommendation.kind === 'recommended' ? (
+                  <>
+                    <Text style={[styles.text, { fontSize: 13, fontWeight: '600' }]}>
+                      {uiText('Advisory routing recommendation')}: {recommendation.modelLabel}
                     </Text>
-                    {evidenceSupported && row.routing?.status === 'recommended' && (
-                      <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '600' }}>
-                        {uiText('Recommended')}
+                    <Text style={[styles.text, { fontSize: 13 }]}>{recommendation.detail}</Text>
+                    <Text style={[styles.muted, { fontSize: 12 }]}>
+                      {recommendation.advisoryNote}
+                    </Text>
+                  </>
+                ) : recommendation.kind === 'none' ? (
+                  <>
+                    <Text style={[styles.text, { fontSize: 13 }]}>{recommendation.detail}</Text>
+                    <Text style={[styles.muted, { fontSize: 12 }]}>
+                      {recommendation.advisoryNote}
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={[styles.muted, { fontSize: 12 }]}>{recommendation.detail}</Text>
+                )}
+              </View>
+            )}
+
+            {error ? (
+              <Text style={{ color: colors.error, fontSize: 13 }}>{error}</Text>
+            ) : rows.length === 0 && !busy ? (
+              <Text style={styles.muted}>{uiText('No runs yet.')}</Text>
+            ) : (
+              rows.map((row) => {
+                const tokensText =
+                  evidenceSupported && row.tokenRuns === 0
+                    ? '—'
+                    : `${Math.round(row.avgTokens ?? 0).toLocaleString()} ${uiText('Tokens')}`
+                const cost = formatScorecardCost(row, evidenceSupported, uiText)
+                const costText = [cost.primary, cost.secondary].filter(Boolean).join(' · ')
+                const verification = formatScorecardVerification(row, uiText)
+                return (
+                  <View
+                    key={`${row.provider}:${row.model}:${row.mixedModels ? 'mixed' : 'single'}`}
+                    style={{
+                      borderTopWidth: 0.5,
+                      borderColor: colors.border,
+                      paddingTop: 8,
+                      gap: 3,
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
+                    >
+                      <Text style={[styles.text, { fontWeight: '600', flexShrink: 1 }]}>
+                        {row.provider} / {row.model}
+                      </Text>
+                      {evidenceSupported && row.routing?.status === 'recommended' && (
+                        <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '600' }}>
+                          {uiText('Recommended')}
+                        </Text>
+                      )}
+                      {evidenceSupported && row.mixedModels && (
+                        <Text style={[styles.muted, { fontSize: 12 }]}>{uiText('Mixed')}</Text>
+                      )}
+                    </View>
+                    {evidenceSupported && (
+                      <Text style={[styles.text, { fontSize: 12 }]}>
+                        {`${uiText('Verified')}: ${[verification.primary, verification.secondary].filter(Boolean).join(' · ')}`}
                       </Text>
                     )}
-                    {evidenceSupported && row.mixedModels && (
-                      <Text style={[styles.muted, { fontSize: 12 }]}>{uiText('Mixed')}</Text>
-                    )}
-                  </View>
-                  {evidenceSupported && (
-                    <Text style={[styles.text, { fontSize: 12 }]}>
-                      {`${uiText('Verified')}: ${[verification.primary, verification.secondary].filter(Boolean).join(' · ')}`}
+                    <Text style={styles.muted}>
+                      {`${row.runs} ${uiText('Runs')} · ${tokensText} · ${costText}`}
                     </Text>
-                  )}
-                  <Text style={styles.muted}>
-                    {`${row.runs} ${uiText('Runs')} · ${tokensText} · ${costText}`}
-                  </Text>
-                </View>
-              )
-            })
-          )}
-        </View>
-      )}
-    </ScrollView>
+                  </View>
+                )
+              })
+            )}
+          </View>
+        )}
+      </ScrollView>
+    </View>
   )
 }

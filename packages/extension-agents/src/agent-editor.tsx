@@ -142,7 +142,7 @@ export function AgentEditor({
               className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs ${step === index ? 'border-primary/30 bg-[var(--studio-selected-fill)] text-foreground [background-image:var(--studio-selected-gradient)] [box-shadow:var(--studio-glow)]' : 'border-transparent text-muted-foreground'}`}
             >
               <span
-                className={`flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] ${step >= index ? 'border-primary text-primary' : ''}`}
+                className={`flex size-5 shrink-0 items-center justify-center rounded-full border text-micro ${step >= index ? 'border-primary text-primary' : ''}`}
               >
                 {step > index ? <Check className="size-3" /> : index + 1}
               </span>
@@ -230,7 +230,7 @@ export function AgentEditor({
               {creating && step === 0 && (
                 <section className="space-y-4">
                   <div>
-                    <h3 className="text-sm font-semibold">Choose a provider</h3>
+                    <h3 className="text-sm font-semibold">{uiText('Choose a provider')}</h3>
                     <p className="mt-1 text-xs text-muted-foreground">
                       Start with your provider’s normal installation and login.
                     </p>
@@ -264,7 +264,7 @@ export function AgentEditor({
                 <section className={inline ? 'divide-y divide-border/50' : 'space-y-4'}>
                   {inline && (
                     <div className="bg-muted/20 px-5 py-2">
-                      <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      <h4 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
                         Profile
                       </h4>
                     </div>
@@ -283,7 +283,7 @@ export function AgentEditor({
                   </div>
                   {!creating && !fixedProvider && (
                     <div className={inline ? 'px-5 py-3' : undefined}>
-                      <FormField layout="settings" label="Provider">
+                      <FormField layout="settings" label={uiText('Provider')}>
                         <Select
                           value={agent.provider}
                           onValueChange={(value) =>
@@ -295,7 +295,7 @@ export function AgentEditor({
                             )
                           }
                         >
-                          <SelectTrigger aria-label="Provider">
+                          <SelectTrigger aria-label={uiText('Provider')}>
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -352,7 +352,7 @@ export function AgentEditor({
                   >
                     {inline && (
                       <div className="bg-muted/20 px-5 py-2">
-                        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        <h4 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
                           Model & behavior
                         </h4>
                       </div>
@@ -368,7 +368,7 @@ export function AgentEditor({
                       defaultScope={shared ? 'global' : 'server'}
                     />
                     <div className={inline ? 'space-y-2 px-5 py-3' : 'space-y-2'}>
-                      <FormField layout="settings" label="Access mode">
+                      <FormField layout="settings" label={uiText('Access mode')}>
                         <Select
                           value={
                             permissionPolicyLabel(agent) === 'Custom' ? 'custom' : agent.permission
@@ -384,13 +384,16 @@ export function AgentEditor({
                             )
                           }}
                         >
-                          <SelectTrigger aria-label="Access mode" aria-describedby={accessHelpId}>
+                          <SelectTrigger
+                            aria-label={uiText('Access mode')}
+                            aria-describedby={accessHelpId}
+                          >
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
                             {permissionPolicyLabel(agent) === 'Custom' && (
                               <SelectItem value="custom" disabled>
-                                Custom
+                                {uiText('Custom')}
                               </SelectItem>
                             )}
                             {accessModes.map((mode) => (
@@ -415,7 +418,7 @@ export function AgentEditor({
                     </div>
                     {(agent.provider === 'claude' || agent.provider === 'codex') && (
                       <div className={inline ? 'space-y-2 px-5 py-3' : 'space-y-2'}>
-                        <FormField layout="settings" label="Cloud integrations">
+                        <FormField layout="settings" label={uiText('Cloud integrations')}>
                           <Select
                             value={
                               agent.cloudIntegrations === undefined
@@ -432,13 +435,13 @@ export function AgentEditor({
                             }}
                           >
                             <SelectTrigger
-                              aria-label="Cloud integrations"
+                              aria-label={uiText('Cloud integrations')}
                               aria-describedby={cloudHelpId}
                             >
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              <SelectItem value="default">Provider default</SelectItem>
+                              <SelectItem value="default">{uiText('Provider default')}</SelectItem>
                               <SelectItem value="true">{uiText('Enabled')}</SelectItem>
                               <SelectItem value="false">{uiText('Disabled')}</SelectItem>
                             </SelectContent>
@@ -470,9 +473,9 @@ export function AgentEditor({
                       )}
                     </div>
                     <div className={`studio-agent-instructions ${inline ? 'px-5 py-3.5' : ''}`}>
-                      <FormField layout="settings" label="Instructions">
+                      <FormField layout="settings" label={uiText('Instructions')}>
                         <Textarea
-                          aria-label="Instructions"
+                          aria-label={uiText('Instructions')}
                           rows={6}
                           className="min-h-36 font-normal leading-relaxed text-foreground max-md:text-base!"
                           value={agent.instructions}
@@ -485,13 +488,13 @@ export function AgentEditor({
                     </div>
                   </section>
                   <section className={inline ? 'px-5 py-3.5' : undefined}>
-                    <Disclosure title={<> Connection & account </>}>
+                    <Disclosure title={<> {uiText('Connection & account')} </>}>
                       <div className="mt-4 space-y-4">
                         {shared && (
                           <p className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                            Shared profiles use each computer’s installation and login. Use
-                            environment-variable names for credentials. Save local paths and literal
-                            values at Computer or Project on computer.
+                            {uiText(
+                              'Shared profiles use each computer’s installation and login. Use environment-variable names for credentials. Save local paths and literal values at Computer or Project on computer.',
+                            )}
                           </p>
                         )}
                         <p className="text-xs leading-relaxed text-muted-foreground">
@@ -515,14 +518,14 @@ export function AgentEditor({
                             layout="settings"
                             label={
                               agent.provider === 'opencode'
-                                ? 'Server URL'
+                                ? uiText('Server URL')
                                 : 'Connection / executable'
                             }
                           >
                             <Input
                               aria-label={
                                 agent.provider === 'opencode'
-                                  ? 'Server URL'
+                                  ? uiText('Server URL')
                                   : 'Connection / executable'
                               }
                               value={agentConnectionValue(agent)}
@@ -567,7 +570,7 @@ export function AgentEditor({
                           >
                             <Input
                               value={agent.configDirectory ?? ''}
-                              placeholder="Provider default"
+                              placeholder={uiText('Provider default')}
                               onChange={(event) =>
                                 setAgent({ ...agent, configDirectory: event.target.value })
                               }
@@ -693,7 +696,7 @@ export function AgentEditor({
                           !supportsAccess(agent.provider, agent.permission)))
                     }
                   >
-                    {busy ? 'Saving…' : step < 2 ? 'Next' : 'Add agent profile'}
+                    {busy ? uiText('Saving…') : step < 2 ? uiText('Next') : 'Add agent profile'}
                   </Button>
                 </div>
               </div>

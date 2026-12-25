@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Disclosure } from '@dovo/studio-ui'
 import { pullChecksPending } from '@dovo/protocol'
 import type { ReactNode } from 'react'
@@ -62,6 +63,8 @@ export function PullStatus({
   checksReady?: boolean
   children?: ReactNode
 }) {
+  const uiText = useInterfaceText()
+
   const reviews = latestPullReviews(detail.comments)
   const checks = [...detail.checks].sort((a, b) => {
     const priority = (status: string) =>
@@ -139,7 +142,7 @@ export function PullStatus({
                             key={`${annotation.path}:${annotation.startLine}:${index}`}
                             className="space-y-1 border-l-2 border-border-default pl-3"
                           >
-                            <p className="break-all font-mono text-[0.6875rem] text-ink-secondary">
+                            <p className="break-all font-mono text-micro text-ink-secondary">
                               {annotation.path}:{annotation.startLine}
                               {annotation.endLine !== annotation.startLine
                                 ? `–${annotation.endLine}`
@@ -164,7 +167,7 @@ export function PullStatus({
       </div>
       <aside className="min-w-0 divide-y divide-border-hairline border-t border-border-hairline pt-4 text-xs [overflow-wrap:anywhere] @4xl/pr-detail:border-l @4xl/pr-detail:border-t-0 @4xl/pr-detail:pl-5 @4xl/pr-detail:pt-0">
         <div className="pb-4">
-          <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+          <h3 className="mb-2 text-micro font-medium uppercase tracking-wider text-ink-tertiary">
             Review decisions
           </h3>
           {!reviewsReady ? (
@@ -185,10 +188,10 @@ export function PullStatus({
           )}
         </div>
         <div className="py-3.5">
-          <h3 className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+          <h3 className="mb-1.5 text-micro font-medium uppercase tracking-wider text-ink-tertiary">
             Requested reviewers
           </h3>
-          <p className="text-ink-secondary">{detail.pull.reviewers.join(', ') || 'None'}</p>
+          <p className="text-ink-secondary">{detail.pull.reviewers.join(', ') || uiText('None')}</p>
         </div>
         {detail.pull.autoMergeEnabled && (
           <div className="pt-3.5">

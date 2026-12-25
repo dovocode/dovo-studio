@@ -8,9 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { encodeTerminalStreamFrame } from '../packages/protocol/dist/index.js'
 
-const contextMenu = realpathSync(
-  'packages/studio-ui/node_modules/@radix-ui/react-context-menu/dist/index.mjs',
-)
+const contextMenu = realpathSync('packages/studio-ui/src/components/ui/context-menu.tsx')
 const sockets = new WebSocketServer({ port: 0, host: '127.0.0.1' })
 await once(sockets, 'listening')
 const port = sockets.address().port

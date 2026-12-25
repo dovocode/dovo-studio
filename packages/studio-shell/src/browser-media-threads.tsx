@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   Archive,
   AlarmClock,
@@ -120,7 +121,7 @@ export const defaultShareableThreadPreferences: ShareableThreadPreferences = {
   workingSection: false,
   projectGrouping: true,
   threadSectionOrder: undefined,
-  collapsedThreadSections: ['working', 'waiting', 'snoozed', 'settled'],
+  collapsedThreadSections: ['waiting', 'snoozed', 'settled'],
   threadDensity: 'compact',
 }
 
@@ -563,7 +564,7 @@ function ShareableThreadStatus({
   const description = format ? [label, age].filter(Boolean).join(' · ') : label
   return (
     <span
-      className={`studio-thread-status inline-flex items-center gap-1 text-[0.6875rem] font-normal ${format ? 'min-w-0 max-w-full' : 'shrink-0'}`}
+      className={`studio-thread-status inline-flex items-center gap-1 text-micro font-normal ${format ? 'min-w-0 max-w-full' : 'shrink-0'}`}
       data-thread-copy=""
       data-tone={tone}
       data-thread-state={state}
@@ -599,6 +600,8 @@ function ShareableThreadRow({
   showComputer: boolean
   onSelect: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const { task, displayProject, projectName, general, branch, branchDisplay, agent, provider } =
     thread
   const compact = Boolean(task.archived || task.archivedAt)
@@ -615,7 +618,7 @@ function ShareableThreadRow({
           ? 'text-status-success'
           : compact
             ? 'text-status-done/60'
-            : 'text-muted-foreground/65'
+            : 'text-muted-foreground'
 
   const projectIcon = task.bot ? (
     <Bot className={cn(singleLine ? 'size-4' : 'size-5', 'shrink-0')} aria-hidden="true" />
@@ -640,7 +643,7 @@ function ShareableThreadRow({
       repository={displayProject}
       className={cn(
         singleLine
-          ? 'size-4 rounded-[5px] text-[9px]'
+          ? 'size-4 rounded-[5px] text-glyph'
           : comfortable
             ? 'size-7 rounded-[8px] text-xs'
             : 'size-6 rounded-[7px] text-xs',
@@ -659,7 +662,7 @@ function ShareableThreadRow({
   const pullIndicators = !!thread.linkedPulls.length && (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-0.5 rounded-[5px] bg-secondary/55 px-1 py-px font-mono text-[10.5px] font-medium leading-none tabular-nums',
+        'inline-flex shrink-0 items-center gap-0.5 rounded-[5px] bg-secondary/55 px-1 py-px font-mono text-micro font-medium leading-none tabular-nums',
         failedChecks
           ? 'text-destructive'
           : pullRequestIconTone(badgeStatus?.state, badgeStatus?.draft),
@@ -699,7 +702,7 @@ function ShareableThreadRow({
   const statusBadge = (
     <ShareableThreadStatus
       state={thread.presentation.state || (layout ? 'Ready' : '')}
-      label={layout ? thread.presentation.state || 'Ready' : thread.presentation.label}
+      label={layout ? thread.presentation.state || uiText('Ready') : thread.presentation.label}
       age={thread.presentation.age}
       tone={thread.presentation.tone}
       format={layout ? (layout.statusFormat ?? 'icon-label-time') : undefined}
@@ -733,7 +736,9 @@ function ShareableThreadRow({
     icon: { content: projectIcon },
     title: {
       text: thread.title,
-      icon: task.pinned ? <Pin aria-label="Pinned" className="size-3 shrink-0" /> : undefined,
+      icon: task.pinned ? (
+        <Pin aria-label={uiText('Pinned')} className="size-3 shrink-0" />
+      ) : undefined,
     },
     status: { content: statusBadge },
     project: { text: task.bot ? task.bot.role : projectName },
@@ -824,9 +829,9 @@ function ShareableThreadRow({
             >
               <span
                 className={cn(
-                  'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-foreground',
+                  'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-control font-medium leading-[18px] tracking-[-0.01em] text-foreground',
                   singleLine ? 'flex-1' : 'w-full',
-                  comfortable && 'items-start text-[13.5px] leading-[19px]',
+                  comfortable && 'items-start text-control leading-[19px]',
                 )}
               >
                 <span
@@ -866,13 +871,13 @@ function ShareableThreadRow({
                         className="min-w-0 flex-1 truncate text-left"
                         data-thread-branch
                         data-thread-copy=""
-                        title={branch || 'Local checkout'}
+                        title={branch || uiText('Local checkout')}
                       >
                         {branchDisplay}
                       </span>
                     </>
                   )}
-                  {task.pinned && <Pin aria-label="Pinned" className="size-3 shrink-0" />}
+                  {task.pinned && <Pin aria-label={uiText('Pinned')} className="size-3 shrink-0" />}
                   <span className="ml-auto inline-flex shrink-0 items-center gap-1">
                     {pullIndicators && (
                       <span className="inline-flex shrink-0">{pullIndicators}</span>

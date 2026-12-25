@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { Eye, EyeOff, KeyRound, Lock, Trash2, Type } from 'lucide-react'
 import { Button, Input, cn } from '@dovo/studio-ui'
@@ -22,6 +23,8 @@ export function PastedSecretsBar({
   onPasteAsText: (secret: PastedSecret) => void
   onSecureAll: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [activeId, setActiveId] = useState<string | null>(null)
   const [revealedIds, setRevealedIds] = useState<ReadonlySet<string>>(new Set())
 
@@ -38,11 +41,11 @@ export function PastedSecretsBar({
     <div
       role="region"
       aria-label="Pasted secrets review"
-      className="rounded-xl border border-amber-500/35 bg-amber-500/8 px-3 py-2 text-xs"
+      className="rounded-xl border border-status-warning/35 bg-status-warning/8 px-3 py-2 text-xs"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-          <KeyRound size={13} className="text-amber-500" aria-hidden="true" />
+          <KeyRound size={13} className="text-status-warning" aria-hidden="true" />
           {secrets.length === 1
             ? '1 pasted secret held out of chat'
             : `${secrets.length} pasted secrets held out of chat`}
@@ -58,7 +61,7 @@ export function PastedSecretsBar({
                 aria-expanded={selected}
                 onClick={() => setActiveId(selected ? null : secret.id)}
                 className={cn(
-                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] transition-colors',
+                  'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-micro transition-colors',
                   isDup
                     ? 'border-destructive/60 bg-destructive/10 text-destructive'
                     : selected
@@ -67,7 +70,7 @@ export function PastedSecretsBar({
                 )}
               >
                 <span>{secret.name || 'Unnamed'}</span>
-                <span className="text-[10px] text-muted-foreground">{secret.provider}</span>
+                <span className="text-micro text-muted-foreground">{secret.provider}</span>
               </button>
             )
           })}
@@ -76,7 +79,7 @@ export function PastedSecretsBar({
           type="button"
           size="sm"
           variant="default"
-          className="h-6 px-2.5 text-[11px]"
+          className="h-6 px-2.5 text-micro"
           disabled={!canSecure}
           title={
             !supported
@@ -94,19 +97,19 @@ export function PastedSecretsBar({
         </Button>
       </div>
       {duplicates.size > 0 && (
-        <p role="alert" className="mt-1.5 text-[11px] text-destructive">
+        <p role="alert" className="mt-1.5 text-micro text-destructive">
           Duplicate secret names detected. Click a chip to rename or remove duplicates before
           securing.
         </p>
       )}
       {!supported && (
-        <p className="mt-1.5 text-[11px] text-muted-foreground">
+        <p className="mt-1.5 text-micro text-muted-foreground">
           This runtime does not support private secret files yet. Click a chip to paste as plain
           text or remove.
         </p>
       )}
       {error && (
-        <p role="alert" className="mt-1.5 text-[11px] text-destructive">
+        <p role="alert" className="mt-1.5 text-micro text-destructive">
           {error}
         </p>
       )}
@@ -119,14 +122,14 @@ export function PastedSecretsBar({
             className="h-7 w-48 font-mono text-xs"
             placeholder="SECRET_NAME"
           />
-          <code className="max-w-56 truncate rounded bg-muted/60 px-2 py-1 font-mono text-[11px] text-foreground">
+          <code className="max-w-56 truncate rounded bg-muted/60 px-2 py-1 font-mono text-micro text-foreground">
             {revealedIds.has(active.id) ? active.value : maskSecretValue(active.value)}
           </code>
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 px-2 text-[11px]"
+            className="h-7 px-2 text-micro"
             onClick={() =>
               setRevealedIds((current) => {
                 const next = new Set(current)
@@ -139,7 +142,7 @@ export function PastedSecretsBar({
             {revealedIds.has(active.id) ? (
               <>
                 <EyeOff size={12} className="mr-1" aria-hidden="true" />
-                Hide
+                {uiText('Hide')}
               </>
             ) : (
               <>
@@ -152,7 +155,7 @@ export function PastedSecretsBar({
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 px-2 text-[11px]"
+            className="h-7 px-2 text-micro"
             onClick={() => {
               onPasteAsText(active)
               setActiveId(null)
@@ -165,14 +168,14 @@ export function PastedSecretsBar({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 px-2 text-[11px] text-destructive hover:text-destructive"
+            className="h-7 px-2 text-micro text-destructive hover:text-destructive"
             onClick={() => {
               onRemove(active.id)
               setActiveId(null)
             }}
           >
             <Trash2 size={12} className="mr-1" aria-hidden="true" />
-            Remove
+            {uiText('Remove')}
           </Button>
         </div>
       )}

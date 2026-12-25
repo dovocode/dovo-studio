@@ -7,6 +7,7 @@ import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
+import { taskHref } from '../../shell/task-route'
 import { responses, type Task } from '@dovo/protocol'
 import { router } from 'expo-router'
 
@@ -40,15 +41,17 @@ function sameRaceTasks(
 }
 
 export function RaceComparison({ raceId }: { raceId: string }) {
-  const { connected, snapshot, connection, call } = useSelectedRuntime(
+  const { activeId, connected, snapshot, connection, call } = useSelectedRuntime(
     runtimeProvider,
     (runtime) => ({
+      activeId: runtime.activeId,
       connected: runtime.connected,
       snapshot: runtime.snapshot,
       connection: runtime.connection,
       call: runtime.call,
     }),
     (left, right) =>
+      left.activeId === right.activeId &&
       left.connected === right.connected &&
       left.connection === right.connection &&
       left.call === right.call &&
@@ -76,7 +79,7 @@ export function RaceComparison({ raceId }: { raceId: string }) {
           setPickError('')
           void call('/api/tasks/race/pick-winner', { raceId, winnerTaskId: winnerId }, responses.ok)
             .then(() => {
-              router.replace({ pathname: '/task/[id]', params: { id: winnerId } })
+              if (activeId) router.replace(taskHref(activeId, winnerId))
             })
             .catch((cause: unknown) =>
               setPickError(cause instanceof Error ? cause.message : String(cause)),

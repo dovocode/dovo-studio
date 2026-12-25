@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   createContext,
   useCallback,
@@ -46,6 +47,8 @@ export function BackgroundRefreshNotice() {
 }
 
 function Notice({ issues }: { issues: Issue[] }) {
+  const uiText = useInterfaceText()
+
   const [busy, setBusy] = useState(false)
   if (!issues.length) return null
   return (
@@ -75,7 +78,7 @@ function Notice({ issues }: { issues: Issue[] }) {
           }
         }}
       >
-        {busy ? 'Retrying…' : 'Retry'}
+        {busy ? uiText('Retrying…') : uiText('Retry')}
       </button>
     </div>
   )

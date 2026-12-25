@@ -1,7 +1,16 @@
 import TaskLifecycleScreen from '../screens/task-lifecycle'
 import type { ComponentType } from 'react'
 import { MobileScreenParamsContext, mobileScreenRouteParams } from './screens-params'
-import { MobileComposerScreen, MobileThreadScreen, MobileNewThreadScreen } from './screens-composer'
+import {
+  MobileAgentModelScreen,
+  MobileAutomaticModelScreen,
+  MobileComposerScreen,
+  MobileQueueComposerScreen,
+  MobileRestingComposerScreen,
+  MobileNewThreadScreen,
+  MobilePermissionsScreen,
+  MobileThreadScreen,
+} from './screens-composer'
 import { PullRouteScreen } from '../scm/pulls/list/pull-route-screen'
 import { WorkItemRoute } from '../scm/work/work-item-route'
 import { WorkScreen } from '../scm/work/work'
@@ -48,6 +57,11 @@ export const mobileCatalogScreens = {
   tasks: TasksScreen,
   thread: MobileThreadScreen,
   composer: MobileComposerScreen,
+  'composer-resting': MobileRestingComposerScreen,
+  'composer-queue': MobileQueueComposerScreen,
+  'agent-model': MobileAgentModelScreen,
+  'agent-model-automatic': MobileAutomaticModelScreen,
+  permissions: MobilePermissionsScreen,
   new: MobileNewThreadScreen,
   'new-offline': NewTaskScreen,
   launcher: TaskLauncherScreen,
@@ -117,7 +131,7 @@ export function MobileScreen({
   state?: MobileScreenState
 }) {
   const Screen = mobileCatalogScreens[screen]
-  const localOnlyConversation = screen === 'thread' || screen === 'composer'
+  const localOnlyConversation = screen === 'thread' || screen.startsWith('composer')
   return (
     <MobileScreenParamsContext.Provider
       value={{

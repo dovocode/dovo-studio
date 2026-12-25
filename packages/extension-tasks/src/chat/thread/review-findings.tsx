@@ -64,7 +64,7 @@ export function ReviewFindings({
                 className="min-w-0 flex-1 text-left"
                 onClick={() => onOpen?.(finding)}
               >
-                <span className="font-mono text-[0.6875rem] text-muted-foreground">
+                <span className="font-mono text-micro text-muted-foreground">
                   {finding.path}:{finding.line}
                 </span>
                 <span className="block">{finding.text}</span>
@@ -72,7 +72,7 @@ export function ReviewFindings({
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-6 shrink-0 px-2 text-[0.625rem]"
+                className="h-6 shrink-0 px-2 text-micro"
                 disabled={!connected || busy}
                 onClick={() => fix([finding])}
               >

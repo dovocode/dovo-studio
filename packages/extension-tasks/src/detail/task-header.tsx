@@ -1,17 +1,16 @@
-import { threadInputLabel, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotCall } from '../bots/bot-call'
 import { useThreadChildren } from './use-thread-children'
 import * as sideThreadsPanel from '../chat/thread/side-threads-panel'
 import { SideThreadAttentionBadge } from '../chat/thread/side-threads-panel'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   runtimeComputerName,
   sideThreadAttentionTarget,
   taskDisplayProject,
   projectDisplayName,
   taskParentReference,
-  taskThreadInputSummary,
   taskPullStatusFor,
   providerDisplayName,
   countRunningSubagents,
@@ -63,7 +62,6 @@ import {
   PullRequestIcon,
   cn,
 } from '@dovo/studio-ui'
-import { taskPresentation } from '../list/task-presentation'
 import { retainTaskOwner } from '../list/task-collection'
 import { TaskContextMenu } from './task-context-menu'
 import { TaskBranchMenu } from './task-branch-menu'
@@ -179,9 +177,6 @@ export function TaskHeader({
     runningSubagents,
     terminals,
     parentKey,
-    inputSummaryApprovals,
-    inputSummaryQuestions,
-    inputSummaryOtherInputs,
   } = useSelectedWorkspace((store: WorkspaceContextValue) => {
     const snap = store.snapshot
     const resolvedParent = !parentThread
@@ -197,10 +192,6 @@ export function TaskHeader({
           })),
         )
       : undefined
-    const inputSummary =
-      store.connected && !task.archived && !task.archivedAt
-        ? taskThreadInputSummary(snap, task.id)
-        : undefined
     return {
       connected: store.connected,
       connection: store.connection,
@@ -234,9 +225,6 @@ export function TaskHeader({
             resolvedParent.title,
           ])
         : '',
-      inputSummaryApprovals: inputSummary?.approvals ?? 0,
-      inputSummaryQuestions: inputSummary?.questions ?? 0,
-      inputSummaryOtherInputs: inputSummary?.otherInputs ?? 0,
     }
   })
   const workspaceRef = useWorkspaceLiveRef()
@@ -303,12 +291,8 @@ export function TaskHeader({
   const repo = repositories.find((r) => r.id === task.repositoryId)
   const displayProject = taskDisplayProject(task, repositories)
   const projectName = projectDisplayName(displayProject, 'Project')
+  const hasProject = !task.bot && !!displayProject && displayProject.kind !== 'scratch'
   const [menuError, setMenuError] = useApplicationState('')
-  const [now, setNow] = useApplicationState(Date.now)
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), task.status === 'running' ? 1000 : 60000)
-    return () => clearInterval(timer)
-  }, [task.status])
   const linkedPulls = taskPullLinks(task)
   const agent = resolveTaskAgent(
     task,
@@ -351,10 +335,7 @@ export function TaskHeader({
     <Button
       variant="ghost"
       size="sm"
-      className={cn(
-        'h-6 shrink-0 gap-1 px-1.5 text-[0.6875rem]',
-        failedChecks && 'text-destructive',
-      )}
+      className={cn('h-6 shrink-0 gap-1 px-1.5 text-micro', failedChecks && 'text-destructive')}
       aria-label={
         linkedPulls.length > 1 ? uiText('Linked pull requests') : `PR #${primaryPull.number}`
       }
@@ -380,22 +361,6 @@ export function TaskHeader({
       {failedChecks && <span>{uiText('Checks failed')}</span>}
     </Button>
   )
-  const inputLabel =
-    connected &&
-    !task.archived &&
-    !task.archivedAt &&
-    (inputSummaryApprovals || inputSummaryQuestions || inputSummaryOtherInputs)
-      ? threadInputLabel(
-          {
-            approvals: inputSummaryApprovals,
-            questions: inputSummaryQuestions,
-            otherInputs: inputSummaryOtherInputs,
-          },
-          uiText,
-        )
-      : ''
-  const presentation = taskPresentation(task, !!inputLabel, now)
-  const status = inputLabel || presentation.label
   const sideAttention = useSideThreadAttentionKind(task.id)
   const surfaces = [
     ['chat', 'Chat', MessageSquare, 0],
@@ -451,7 +416,7 @@ export function TaskHeader({
       toolsMenu={
         compact && (
           <>
-            <DropdownMenu.Label className="px-2.5 py-1.5 text-[0.625rem] font-medium text-muted-foreground">
+            <DropdownMenu.Label className="px-2.5 py-1.5 text-micro font-medium text-muted-foreground">
               Tools
             </DropdownMenu.Label>
             {surfaces.map(([id, label, Icon]) => (
@@ -476,7 +441,7 @@ export function TaskHeader({
       <button
         type="button"
         aria-label="Thread actions"
-        className="inline-flex max-w-full min-w-0 items-center gap-1 text-left"
+        className="inline-flex min-h-6 max-w-full min-w-0 items-center gap-1 text-left"
       >
         <span className="truncate">{task.title}</span>
         <ChevronDown size={14} className="shrink-0 text-muted-foreground" />
@@ -516,31 +481,21 @@ export function TaskHeader({
           variant="ghost"
           size="sm"
           aria-label={projectPanelOpen ? 'Hide thread info' : 'Show thread info'}
-          aria-description={`${branch} · ${status}`}
+          aria-description={branch}
           aria-pressed={projectPanelOpen}
           aria-expanded={projectPanelOpen}
           aria-controls={threadInfo?.panelId}
           onClick={onProjectPanel}
-          title={`${branch} · ${status} · Thread info`}
+          title={`${branch} · Thread info`}
           data-thread-info-trigger
           className={cn(
-            'h-7 min-w-0 shrink-0 gap-2 rounded-full border border-border-hairline bg-control-bg/70 px-3 text-xs font-normal text-muted-foreground hover:bg-control-bg-hover',
+            'h-7 min-w-0 shrink-0 gap-2 rounded-full border border-border-hairline bg-control-bg/70 px-3 text-xs font-normal text-muted-foreground hover:bg-control-hover',
             projectPanelOpen && 'bg-accent text-accent-foreground',
           )}
         >
           <GitBranch size={13} className="shrink-0" aria-hidden="true" />
           <span data-thread-info-branch className="max-w-36 truncate">
             {branch}
-          </span>
-          <span className="text-border" aria-hidden="true">
-            ·
-          </span>
-          <span
-            data-thread-info-state
-            data-tone={presentation.tone}
-            className="studio-thread-status max-w-36 truncate text-xs"
-          >
-            {inputLabel || presentation.state || presentation.time}
           </span>
           <ChevronDown size={12} className="shrink-0" aria-hidden="true" />
         </Button>
@@ -589,7 +544,7 @@ export function TaskHeader({
             <span className="studio-pane-shoulder" aria-hidden="true" />
             {botWorkControl}
             {!task.bot && (
-              <div className="studio-thread-header-context items-center gap-2 text-[0.6875rem] text-muted-foreground">
+              <div className="studio-thread-header-context items-center gap-2 text-micro text-muted-foreground">
                 {pullContext}
                 {harnessContext}
                 {machineContext}
@@ -597,7 +552,7 @@ export function TaskHeader({
                   <Button
                     variant="ghost"
                     size="sm"
-                    className="h-6 shrink-0 gap-1 px-1.5 text-[0.6875rem]"
+                    className="h-6 shrink-0 gap-1 px-1.5 text-micro"
                     aria-label={uiText('Review {value0} changed files', {
                       value0: task.files.length,
                     })}
@@ -626,27 +581,22 @@ export function TaskHeader({
       >
         <div className="min-w-0 flex-1 basis-full @min-[30rem]:basis-0">
           <nav className="studio-titlebar-heading text-xs" aria-label="Thread breadcrumb">
+            {hasProject && <ProjectIcon repository={displayProject} className="size-4" />}
             {parentCrumb}
             <span className="studio-titlebar-task min-w-0" aria-current="page">
               {titleMenu(palette)}
             </span>
           </nav>
-          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[0.625rem] text-muted-foreground">
-            {!task.bot && displayProject && displayProject.kind !== 'scratch' && (
-              <span className="inline-flex min-w-0 max-w-36 items-center gap-1" title={projectName}>
-                <ProjectIcon repository={displayProject} className="size-3 shrink-0" />
-                <span className="truncate">{projectName}</span>
-              </span>
-            )}
-            {status && (
-              <span className="studio-thread-status truncate" data-tone={presentation.tone}>
-                {status}
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-micro text-muted-foreground">
+            {hasProject && (
+              <span className="max-w-36 truncate" title={projectName}>
+                {projectName}
               </span>
             )}
             {runningSubagents > 0 && (
               <button
                 type="button"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/70 px-1.5 py-0.5 text-[0.625rem] font-medium text-foreground transition-colors hover:bg-accent"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/70 px-1.5 py-0.5 text-micro font-medium text-foreground transition-colors hover:bg-accent"
                 title={`${runningSubagents} running ${runningSubagents === 1 ? 'worker' : 'workers'}`}
                 onClick={() => onSurface('agents')}
               >
@@ -671,12 +621,12 @@ export function TaskHeader({
                   />
                 )}
                 {machineContext}
-                {!connected && <span className="shrink-0">Offline</span>}
+                {!connected && <span className="shrink-0">{uiText('Offline')}</span>}
                 {task.workItem && (
                   <Button
                     size="sm"
                     variant="link"
-                    className="h-auto p-0 text-[0.6875rem]"
+                    className="h-auto p-0 text-micro"
                     title={task.workItem.title}
                     onClick={() => {
                       if (!task.workItem) return
@@ -708,7 +658,7 @@ export function TaskHeader({
                 <Button
                   variant="ghost"
                   size="sm"
-                  className="h-5 shrink-0 gap-1 px-1 text-[0.625rem] text-muted-foreground"
+                  className="h-5 shrink-0 gap-1 px-1 text-micro text-muted-foreground"
                   aria-label="Manage linked pull requests"
                   onClick={onProjectPanel}
                 >
@@ -740,7 +690,7 @@ export function TaskHeader({
                     aria-pressed={surface === id}
                     onClick={() => onSurface(id)}
                     className={cn(
-                      'gap-1 rounded-sm text-[0.625rem]',
+                      'gap-1 rounded-sm text-micro',
                       compact ? 'size-7 px-1.5' : 'size-7 sm:h-7 sm:w-auto sm:px-2',
                       surface === id && 'bg-background text-foreground shadow-sm',
                     )}
@@ -748,7 +698,7 @@ export function TaskHeader({
                     <Icon className="size-3.5" />
                     {!compact && <span className="hidden sm:inline">{label}</span>}
                     {count > 0 && (
-                      <span className="hidden text-[0.5625rem] tabular-nums text-muted-foreground md:inline">
+                      <span className="hidden text-micro tabular-nums text-muted-foreground md:inline">
                         {count}
                       </span>
                     )}

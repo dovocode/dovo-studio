@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   artifactPreviewHtml,
@@ -99,7 +100,7 @@ function CommitBadge({ commitOid, headSha }: { commitOid?: string; headSha?: str
   const status = pullArtifactCommitStatus({ commitOid }, headSha)
   if (status === 'unassociated') {
     return (
-      <Badge variant="outline" className="px-1.5 py-0 text-[0.65rem] font-normal text-ink-tertiary">
+      <Badge variant="outline" className="px-1.5 py-0 text-micro font-normal text-ink-tertiary">
         No commit
       </Badge>
     )
@@ -108,7 +109,7 @@ function CommitBadge({ commitOid, headSha }: { commitOid?: string; headSha?: str
     return (
       <Badge
         variant="secondary"
-        className="border border-status-warning/35 bg-status-warning/10 px-1.5 py-0 font-mono text-[0.65rem] font-normal text-status-warning"
+        className="border border-status-warning/35 bg-status-warning/10 px-1.5 py-0 font-mono text-micro font-normal text-status-warning"
         title={`Associated with older commit ${commitOid}`}
       >
         Outdated · {commitOid?.slice(0, 7)}
@@ -118,7 +119,7 @@ function CommitBadge({ commitOid, headSha }: { commitOid?: string; headSha?: str
   return (
     <Badge
       variant="secondary"
-      className="border border-status-success/30 bg-status-success/10 px-1.5 py-0 font-mono text-[0.65rem] font-normal text-status-success"
+      className="border border-status-success/30 bg-status-success/10 px-1.5 py-0 font-mono text-micro font-normal text-status-success"
       title={commitOid ? `Matches head commit ${commitOid}` : undefined}
     >
       Current{commitOid ? ` · ${commitOid.slice(0, 7)}` : ''}
@@ -141,6 +142,8 @@ export function PullArtifactsPanel({
   initialArtifactNumber?: number
   onCountChange?: (count: number | undefined) => void
 }) {
+  const uiText = useInterfaceText()
+
   const previewTheme = usePullArtifactPreviewTheme()
   const [commitScope, setCommitScope] = useState<PullArtifactCommitScope>('current')
   const [items, setItems] = useState<PullArtifact[]>([])
@@ -414,7 +417,7 @@ export function PullArtifactsPanel({
             onClick={() => void loadList(commitScope)}
           >
             <RefreshCw className={`size-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            {uiText('Refresh')}
           </Button>
         </div>
         <Button
@@ -442,7 +445,7 @@ export function PullArtifactsPanel({
               className="h-6 text-xs"
               onClick={() => void loadList(commitScope)}
             >
-              Retry
+              {uiText('Retry')}
             </Button>
           )}
         </div>
@@ -485,14 +488,14 @@ export function PullArtifactsPanel({
                 className="h-7 text-xs"
                 onClick={() => setComposer(null)}
               >
-                Cancel
+                {uiText('Cancel')}
               </Button>
             </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_180px]">
             <label className="space-y-1 text-xs text-ink-secondary">
-              <span>Name</span>
+              <span>{uiText('Name')}</span>
               <Input
                 aria-label="Artifact name"
                 value={composer.name}
@@ -542,7 +545,7 @@ export function PullArtifactsPanel({
             />
             <span>
               Associate with head commit{' '}
-              <code className="rounded bg-surface-l2 px-1 py-0.5 font-mono text-[0.7rem]">
+              <code className="rounded bg-surface-l2 px-1 py-0.5 font-mono text-micro">
                 {detail.pull.headSha.slice(0, 7)}
               </code>
             </span>
@@ -576,7 +579,7 @@ export function PullArtifactsPanel({
           )}
 
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-ink-tertiary">
+            <span className="text-micro text-ink-tertiary">
               {composer.mode === 'create'
                 ? 'Publishing with an existing name updates your artifact with a new version.'
                 : 'Updating adds a new retained version on GitHub (artifact type stays immutable).'}
@@ -653,11 +656,11 @@ export function PullArtifactsPanel({
                       <Icon className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
                       <span className="truncate">{item.name}</span>
                     </span>
-                    <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[0.625rem]">
+                    <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-micro">
                       {pullArtifactFormatLabel(item.type)}
                     </Badge>
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-tertiary">
+                  <div className="flex flex-wrap items-center gap-1.5 text-micro text-ink-tertiary">
                     <CommitBadge commitOid={item.commitOid} headSha={detail.pull.headSha} />
                     {item.creator?.login && <span className="truncate">{item.creator.login}</span>}
                   </div>
@@ -674,12 +677,12 @@ export function PullArtifactsPanel({
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="truncate text-sm font-medium text-ink-primary">{selected.name}</h3>
-                  <Badge variant="secondary" className="px-1.5 py-0 text-[0.65rem]">
+                  <Badge variant="secondary" className="px-1.5 py-0 text-micro">
                     {pullArtifactFormatLabel(selected.type)}
                   </Badge>
                   <CommitBadge commitOid={displayCommitOid} headSha={detail.pull.headSha} />
                 </div>
-                <p className="text-[11px] text-ink-tertiary">
+                <p className="text-micro text-ink-tertiary">
                   {displayActor ? `Updated by ${displayActor}` : 'Artifact'}
                   {displayUpdatedAt
                     ? ` · ${formatDateTime(displayUpdatedAt, { dateStyle: 'medium', timeStyle: 'short' })}`
@@ -717,7 +720,7 @@ export function PullArtifactsPanel({
                   onClick={() => setShowSource((current) => !current)}
                 >
                   {showSource ? <Eye className="size-3.5" /> : <Code2 className="size-3.5" />}
-                  {showSource ? 'Preview' : 'Source'}
+                  {showSource ? uiText('Preview') : 'Source'}
                 </Button>
                 <Button
                   size="sm"
@@ -727,7 +730,7 @@ export function PullArtifactsPanel({
                   onClick={() => openEdit(selected)}
                 >
                   <Pencil className="size-3.5" />
-                  Edit
+                  {uiText('Edit')}
                 </Button>
                 <Button
                   size="sm"
@@ -737,7 +740,7 @@ export function PullArtifactsPanel({
                   onClick={() => void handleDelete(selected)}
                 >
                   <Trash2 className="size-3.5" />
-                  {deleting ? 'Deleting…' : confirmDelete ? 'Confirm delete' : 'Delete'}
+                  {deleting ? 'Deleting…' : confirmDelete ? 'Confirm delete' : uiText('Delete')}
                 </Button>
                 <Button asChild size="sm" variant="ghost" className="h-7 px-2 text-xs">
                   <a

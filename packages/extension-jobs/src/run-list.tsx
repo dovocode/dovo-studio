@@ -1,0 +1,62 @@
+import { formatDateTime, type JobRun } from '@dovo/studio-core'
+import { cn } from '@dovo/studio-ui'
+import { elapsed, liveRun, runLabel } from './run-progress'
+
+/** Every run of one automation, newest first, beside the details of the selected one. */
+export function RunList({
+  runs,
+  selectedId,
+  now,
+  onSelect,
+}: {
+  runs: JobRun[]
+  selectedId: string
+  now: number
+  onSelect: (id: string) => void
+}) {
+  return (
+    <nav
+      aria-label="Automation runs"
+      className="max-h-40 shrink-0 overflow-y-auto border-b p-2 @2xl/automation-runs:max-h-none @2xl/automation-runs:w-60 @2xl/automation-runs:border-b-0 @2xl/automation-runs:border-r"
+    >
+      <ul className="space-y-0.5">
+        {runs.map((run) => {
+          const selected = run.id === selectedId
+          const duration = elapsed(
+            run.createdAt,
+            run.finishedAt ?? (liveRun(run) ? undefined : run.updatedAt),
+            now,
+          )
+          return (
+            <li key={run.id}>
+              <button
+                type="button"
+                aria-current={selected || undefined}
+                onClick={() => onSelect(run.id)}
+                className={cn(
+                  'grid w-full gap-0.5 rounded-lg px-3 py-2 text-left text-xs hover:bg-accent focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
+                  selected && 'bg-accent',
+                )}
+              >
+                <span
+                  className={cn(
+                    'font-medium',
+                    run.status === 'failed' && 'text-destructive',
+                    run.status === 'waiting' && 'text-status-warning',
+                    run.status === 'running' && 'text-primary',
+                  )}
+                >
+                  {runLabel(run)}
+                </span>
+                <span className="text-muted-foreground">
+                  {formatDateTime(run.createdAt)}
+                  {duration && ` · ${duration}`}
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </nav>
+  )
+}

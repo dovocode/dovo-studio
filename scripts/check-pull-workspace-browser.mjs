@@ -9,7 +9,7 @@ const controls =
   ['button', 'input', 'textarea', 'checkbox', 'badge', 'dialog', 'select', 'tooltip']
     .map((name) => `export * from '${uiDir}/components/ui/${name}.tsx';`)
     .join('') +
-  `export {Disclosure} from '${uiDir}/disclosure.tsx';export {IconButton} from '${uiDir}/components/icon-button.tsx';export {ProjectIcon} from '${uiDir}/project-icon.tsx';export * from '${uiDir}/sidebar-header.tsx';export const OrganizeReview=()=>null;export {ChangeSummary} from '${uiDir}/review/change-summary.tsx';export {ChangeTypeFilters} from '${uiDir}/review/change-types.tsx';export {FileReviewControls,ReviewFiles} from '${uiDir}/review/file-review.tsx';export {ChoicePicker} from '${uiDir}/choice-picker.tsx';export {PageHeader} from '${uiDir}/page-header.tsx';export * as ContextMenu from '@radix-ui/react-context-menu';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export * as Popover from '@radix-ui/react-popover';export const FormField=({label,children})=><label>{label}{children}</label>;export const MessageResponse=({children})=><div>{children}</div>;`
+  `export {Disclosure} from '${uiDir}/disclosure.tsx';export {IconButton} from '${uiDir}/components/icon-button.tsx';export {ProjectIcon} from '${uiDir}/project-icon.tsx';export * from '${uiDir}/sidebar-header.tsx';export const OrganizeReview=()=>null;export {ChangeSummary} from '${uiDir}/review/change-summary.tsx';export {ChangeTypeFilters} from '${uiDir}/review/change-types.tsx';export {FileReviewControls,ReviewFiles} from '${uiDir}/review/file-review.tsx';export {ChoicePicker} from '${uiDir}/choice-picker.tsx';export {PageHeader} from '${uiDir}/page-header.tsx';export * as ContextMenu from '../studio-ui/src/components/ui/context-menu';export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';export * as Popover from '../studio-ui/src/components/ui/popover';export const FormField=({label,children})=><label>{label}{children}</label>;export const MessageResponse=({children})=><div>{children}</div>;`
 const mocks = {
   '@dovo/studio-ui': controls + 'export const ModelSettings=()=>null;',
   '@dovo/studio-core': `export * from '${root}/packages/studio-core/src/skins.ts';export {applicationShortcutLabel,shortcutBinding} from '${root}/packages/studio-core/src/shortcuts.ts';export {providers} from '${root}/packages/studio-core/src/providers.ts';export {startPolling} from '${root}/packages/client-runtime/src/effects/polling.ts';export const updateAppPreferences=()=>{};export const WorkspaceRuntimeScope=({children})=>children;export const useRuntimeSources=()=>[];export * from '@dovo/protocol';export const useWorkspace=()=>window.store;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const useStudioHost=()=>({appInfo:{channel:'nightly'},navigate:target=>{(window.prNavigations??=[]).push(target);window.onNavigate?.(target)}});export {useFileReview} from '${root}/packages/studio-core/src/review/use-file-review.ts';export const useAppPreferences=()=>({pullProjectVisibility:{},hideWhitespaceChanges:false,savedFilterViews:[],shortcutOverrides:{}});export const useResolvedTheme=()=>'dark';export const whitespaceOnlyPatch=()=>false;export const readAppPreferences=()=>({diffLayout:'unified',mergeMethod:'auto',importedCodeThemes:[],theme:'dark',themePalette:'dovo',codeTheme:'app'});export const formatDateTime=value=>value;export const repositorySourceKey=(r,p)=>r+':'+p;`,
@@ -476,13 +476,14 @@ try {
     /Pipeline runs: 1 failed/,
     'Failure badge explains which check source failed',
   )
+  await detail.getByRole('button', { name: 'Review', exact: true }).waitFor()
   assert.equal(
-    await detail.getByRole('button', { name: 'Merge', exact: true }).getAttribute('data-variant'),
-    'outline',
-    'Failed pipelines and a missing review must not promote Merge as the primary action',
+    await detail.getByRole('button', { name: 'Merge', exact: true }).count(),
+    0,
+    'Failed pipelines and a missing review keep Merge in the menu, not as the main action',
   )
-  assert.equal(await detail.getByRole('button', { name: 'Merge', exact: true }).isEnabled(), true)
-  await detail.getByRole('button', { name: 'Merge', exact: true }).click()
+  await detail.getByRole('button', { name: 'PR actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Merge pull request', exact: true }).click()
   const mergeDialog = page.getByRole('dialog')
   const mergeReadiness = mergeDialog.getByRole('region', { name: 'Merge readiness' })
   await mergeReadiness
@@ -574,7 +575,7 @@ try {
     assert.equal(await content.evaluate((element) => element.clientHeight > 100), true)
   }
   await detail.getByRole('button', { name: 'PR actions', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Submit review', exact: true }).waitFor()
+  await page.getByRole('menuitem', { name: 'Merge pull request', exact: true }).waitFor()
   await page.keyboard.press('Escape')
   await detail.getByRole('tab', { name: 'Changes (2)', exact: true }).click()
   await summaryToggle.click()
@@ -798,8 +799,8 @@ try {
   assert.equal(await checksTab.locator('svg.lucide-circle-alert').count(), 1)
   await headerStatus.getByText('Ready to merge', { exact: true }).waitFor()
   assert.equal(
-    await detail.getByRole('button', { name: 'Merge', exact: true }).getAttribute('data-variant'),
-    'outline',
+    await detail.getByRole('button', { name: 'Merge', exact: true }).count(),
+    0,
     'An independent pipeline failure still prevents primary-action promotion',
   )
   await checksTab.click()
@@ -1025,7 +1026,8 @@ try {
     )
     assert.ok(writes.every((write) => write.input.headSha === 'a'.repeat(40)))
   }
-  await page.getByRole('button', { name: 'Merge', exact: true }).click()
+  await page.getByRole('button', { name: 'PR actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Merge pull request', exact: true }).click()
   const bitbucketMerge = page.getByRole('dialog')
   await bitbucketMerge
     .getByRole('checkbox', {
@@ -1060,8 +1062,7 @@ try {
     }
     window.showDestination('overview', 'draft-lifecycle')
   })
-  await page.getByRole('button', { name: 'PR actions', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Mark ready for review', exact: true }).click()
+  await page.getByRole('button', { name: 'Mark ready for review', exact: true }).click()
   const readyDialog = page.getByRole('dialog')
   await page.evaluate(() => {
     window.detail = { ...window.detail, pull: { ...window.detail.pull, draft: false } }
@@ -1081,7 +1082,8 @@ try {
     window.pipelineRuns = [{ status: 'failure' }]
     window.showDestination('overview', 'enable-auto-merge')
   })
-  await headerStatus.getByRole('button', { name: 'Enable auto-merge', exact: true }).click()
+  await page.getByRole('button', { name: 'PR actions', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Enable auto-merge', exact: true }).click()
   const autoDialog = page.getByRole('dialog')
   assert.equal(await autoDialog.locator('details').getAttribute('open'), null)
   const autoFailures = autoDialog.getByRole('list', { name: 'Current merge failures' })

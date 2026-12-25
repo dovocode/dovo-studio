@@ -192,7 +192,7 @@ export function CommitBar({ task }: { task: Task }) {
         {hasMergeConflicts && (
           <div
             role="alert"
-            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive"
+            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-micro text-destructive"
           >
             <span>
               Merge conflicts detected in {conflictedFiles.length}{' '}
@@ -204,16 +204,16 @@ export function CommitBar({ task }: { task: Task }) {
               type="button"
               size="sm"
               variant="outline"
-              className="h-6 px-2 text-[11px]"
+              className="h-6 px-2 text-micro"
               disabled={!connected || resolvingConflicts || task.status === 'running'}
               onClick={resolveConflicts}
             >
-              {resolvingConflicts ? 'Sending…' : 'Ask agent to resolve'}
+              {resolvingConflicts ? uiText('Sending…') : 'Ask agent to resolve'}
             </Button>
           </div>
         )}
         {canStageOnly && (
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-micro text-muted-foreground">
             <Checkbox
               aria-label="Commit staged hunks only"
               checked={stagedOnly}
@@ -263,7 +263,7 @@ export function CommitBar({ task }: { task: Task }) {
           </Button>
         )}
         {sandboxed && (
-          <span className="w-full text-[0.6875rem] text-muted-foreground">
+          <span className="w-full text-micro text-muted-foreground">
             {uiText(
               'Git hooks do not run for commits in a sandboxed thread. The agent can change files that hooks run.',
             )}
@@ -272,7 +272,7 @@ export function CommitBar({ task }: { task: Task }) {
         {status && (
           <span
             role="status"
-            className="w-full whitespace-pre-wrap break-words text-[0.6875rem] text-muted-foreground"
+            className="w-full whitespace-pre-wrap break-words text-micro text-muted-foreground"
             title={status}
           >
             {status}

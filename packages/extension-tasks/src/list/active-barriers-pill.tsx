@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { Schema } from 'effect'
 import type { ThreadWaitBarrier } from '@dovo/protocol'
@@ -16,6 +17,8 @@ export function ActiveBarriersPill({
   connected: boolean
   request: (path: string, body: unknown, schema: typeof Schema.Unknown) => Promise<unknown>
 }) {
+  const uiText = useInterfaceText()
+
   const [barriers, setBarriers] = useState<ThreadWaitBarrier[]>([])
   const [expanded, setExpanded] = useState(false)
   const requestRef = useRef(request)
@@ -54,14 +57,16 @@ export function ActiveBarriersPill({
   if (!supported || barriers.length === 0) return null
 
   return (
-    <div className="mx-2 my-1 rounded-md border border-border bg-muted/25 px-2 py-1.5 text-[11px]">
+    <div className="mx-2 my-1 rounded-md border border-border bg-muted/25 px-2 py-1.5 text-micro">
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
         className="flex w-full items-center justify-between gap-2 text-left font-medium text-foreground"
       >
         <span>Waiting barriers ({barriers.length})</span>
-        <span className="text-[10px] text-muted-foreground">{expanded ? 'Hide' : 'Show'}</span>
+        <span className="text-micro text-muted-foreground">
+          {expanded ? uiText('Hide') : uiText('Show')}
+        </span>
       </button>
       {expanded && (
         <div className="mt-1.5 space-y-1.5 border-t border-border/60 pt-1.5">
@@ -72,7 +77,7 @@ export function ActiveBarriersPill({
                   ? barrier.action.title || 'Follow-up thread'
                   : 'Follow-up prompt'}
               </div>
-              <div className="text-[10px] text-muted-foreground">
+              <div className="text-micro text-muted-foreground">
                 {barrier.mode.toUpperCase()} · {barrier.targets.length} thread(s)
               </div>
               <div className="flex items-center gap-1">
@@ -80,7 +85,7 @@ export function ActiveBarriersPill({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-5 px-1.5 text-[10px]"
+                  className="h-5 px-1.5 text-micro"
                   onClick={() => {
                     void request(
                       '/api/tasks/barriers/trigger-now',
@@ -97,7 +102,7 @@ export function ActiveBarriersPill({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-5 px-1.5 text-[10px]"
+                  className="h-5 px-1.5 text-micro"
                   onClick={() => {
                     void request(
                       '/api/tasks/barriers/cancel',
@@ -108,7 +113,7 @@ export function ActiveBarriersPill({
                       .catch(() => undefined)
                   }}
                 >
-                  Cancel
+                  {uiText('Cancel')}
                 </Button>
               </div>
             </div>

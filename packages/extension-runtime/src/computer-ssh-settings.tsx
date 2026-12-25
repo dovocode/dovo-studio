@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useId, useState } from 'react'
 import {
   decode,
@@ -11,6 +12,8 @@ import { Button, Input } from '@dovo/studio-ui'
 import { useSelectedWorkspace } from './workspace-selector'
 
 export function ComputerSshSettings({ source }: { source: RuntimeOverview }) {
+  const uiText = useInterfaceText()
+
   const { readRuntime, refreshRuntime } = useSelectedWorkspace((store) => ({
     readRuntime: store.readRuntime,
     refreshRuntime: store.refreshRuntime,
@@ -89,7 +92,7 @@ export function ComputerSshSettings({ source }: { source: RuntimeOverview }) {
         ))}
       </div>
       <Button type="submit" size="sm" disabled={busy || !source.connected || !supported || !dirty}>
-        {busy ? 'Saving…' : 'Save SSH address'}
+        {busy ? uiText('Saving…') : 'Save SSH address'}
       </Button>
       {!supported && (
         <p className="text-xs text-muted-foreground">

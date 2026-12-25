@@ -7,6 +7,7 @@ import {
   type ThreadWatchEntry,
 } from './thread-watches.js'
 import type { TaskMetadata } from './task-summary.js'
+import { approvalRequestText, questionRequestText } from './input-request-text.js'
 import { taskFailureVersion, threadFailureKey, threadNativeAgents } from './subagent-failures.js'
 import type { RuntimeSnapshot } from '../runtime/connection/runtime.js'
 import {
@@ -55,6 +56,8 @@ export type NestedThread = {
   approvals?: number
   questions?: number
   otherInputs?: number
+  /** What this thread itself waits for: the command, file or question of its first request. */
+  inputText?: string
   partial?: boolean
   failureKey?: string
   activity?: string
@@ -76,18 +79,26 @@ export type NestedThread = {
   children: NestedThread[]
 }
 
-type ThreadInputs = Pick<NestedThread, 'approvals' | 'questions' | 'otherInputs'>
+type ThreadInputs = Pick<NestedThread, 'approvals' | 'questions' | 'otherInputs' | 'inputText'>
 
 function indexThreadInputs(snapshot: ThreadTreeEntry['source']['snapshot']) {
   const inputs = new Map<string, ThreadInputs>()
-  const add = (taskId: string, kind: keyof ThreadInputs) => {
-    const current = inputs.get(taskId) ?? {}
-    current[kind] = (current[kind] ?? 0) + 1
-    inputs.set(taskId, current)
+  const add = (
+    taskId: string,
+    kind: Exclude<keyof ThreadInputs, 'inputText'>,
+    inputText?: string,
+  ) => {
+    const current = inputs.get(taskId)
+    inputs.set(taskId, {
+      ...current,
+      [kind]: (current?.[kind] ?? 0) + 1,
+      inputText: current?.inputText ?? inputText,
+    })
   }
-  for (const request of snapshot?.approvals ?? []) add(request.taskId, 'approvals')
+  for (const request of snapshot?.approvals ?? [])
+    add(request.taskId, 'approvals', approvalRequestText(request))
   for (const request of snapshot?.questions ?? [])
-    if (request.routing !== 'parent') add(request.taskId, 'questions')
+    if (request.routing !== 'parent') add(request.taskId, 'questions', questionRequestText(request))
   for (const request of snapshot?.secureInputs ?? []) add(request.taskId, 'otherInputs')
   return inputs
 }
@@ -106,8 +117,10 @@ function watchedThreadInputs(
 ): ThreadInputs {
   const approvals = new Set<string>()
   const otherInputs = new Set<string>()
+  let inputText: string | undefined
   for (const request of snapshot?.humanInputs ?? []) {
     if (request.runtimeId !== runtimeId || request.taskId !== taskId) continue
+    inputText ??= request.title
     const ids = request.kind === 'approval' ? approvals : otherInputs
     ids.add(request.id)
   }
@@ -116,6 +129,7 @@ function watchedThreadInputs(
     approvals: approvals.size || undefined,
     questions: undefined,
     otherInputs: otherInputs.size || undefined,
+    inputText,
   }
 }
 
@@ -624,6 +638,13 @@ function watchedNode(
 
 export function threadDescendants(children: readonly NestedThread[]): NestedThread[] {
   return children.flatMap((child) => [child, ...threadDescendants(child.children)])
+}
+
+/** The first request in a thread or its spawned work, for the row that represents them all. */
+export function threadInputText(root: NestedThread): string | undefined {
+  return [root, ...threadDescendants(root.children)].find(
+    (node) => node.online && !node.paused && !node.nativeAgentKey && node.inputText,
+  )?.inputText
 }
 
 /** Report only individual requests that the snapshot can attribute to an owning thread. */

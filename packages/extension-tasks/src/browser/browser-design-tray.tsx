@@ -84,7 +84,7 @@ export function BrowserDesignAnnotationTray({
               key={item.id}
               className="flex items-start gap-2 rounded-md border border-border bg-muted/30 p-2"
             >
-              <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-primary-foreground">
+              <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-micro font-bold text-primary-foreground">
                 {idx + 1}
               </span>
               <div className="min-w-0 flex-1 space-y-1">
@@ -121,9 +121,9 @@ export function BrowserDesignAnnotationTray({
 function ElementSummary({ element }: { element: DesignModeElement }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{element.selector}</code>
+      <code className="rounded bg-muted px-1 py-0.5 text-micro">{element.selector}</code>
       {element.sourceLocation && (
-        <span className="text-[11px] text-primary">
+        <span className="text-micro text-primary">
           {element.sourceLocation.componentName ? `<${element.sourceLocation.componentName}> ` : ''}
           {element.sourceLocation.file}:{element.sourceLocation.line}
         </span>

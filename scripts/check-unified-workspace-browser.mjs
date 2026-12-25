@@ -116,7 +116,7 @@ return <Host.Provider value={fixtureHost}><Store.Provider value={store}>{childre
       contents: `import React from 'react';
 import {Button} from '${root}/packages/studio-ui/src/components/ui/button';
 export {Button};
-export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export * as ContextMenu from '@radix-ui/react-context-menu';
+export * as DropdownMenu from '${root}/packages/studio-ui/src/components/ui/dropdown-menu';export * as ContextMenu from '${root}/packages/studio-ui/src/components/ui/context-menu';
 export {Input} from '${root}/packages/studio-ui/src/components/ui/input';
 export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox';
 export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '${root}/packages/studio-ui/src/components/ui/select';
@@ -1297,7 +1297,12 @@ try {
         status: 'running',
       }),
     )
-    window.computers[1].snapshot.questions = [{ taskId: 'group-grandchild' }]
+    window.computers[1].snapshot.questions = [
+      {
+        taskId: 'group-grandchild',
+        prompt: { title: 'Build', questions: [{ question: 'Which build?' }] },
+      },
+    ]
     window.computers = window.computers.map((computer) => ({
       ...computer,
       snapshot: { ...computer.snapshot },
@@ -1437,11 +1442,22 @@ try {
       snoozedUntil: new Date(Date.now() + 3600000).toISOString(),
     })
     snapshot.questions = [
-      { taskId: 'unified-section-fixture-input' },
-      { taskId: 'unified-section-fixture-settled' },
-      { taskId: 'pinned-thread' },
+      {
+        taskId: 'unified-section-fixture-input',
+        prompt: { title: 'Build', questions: [{ question: 'Which build?' }] },
+      },
+      {
+        taskId: 'unified-section-fixture-settled',
+        prompt: { title: 'Build', questions: [{ question: 'Which build?' }] },
+      },
+      {
+        taskId: 'pinned-thread',
+        prompt: { title: 'Build', questions: [{ question: 'Which build?' }] },
+      },
     ]
-    snapshot.approvals = [{ taskId: 'unified-section-fixture-approval' }]
+    snapshot.approvals = [
+      { taskId: 'unified-section-fixture-approval', title: 'Approve build', detail: 'pnpm build' },
+    ]
     window.computers[0].snapshot = { ...snapshot }
     window.refresh()
   })

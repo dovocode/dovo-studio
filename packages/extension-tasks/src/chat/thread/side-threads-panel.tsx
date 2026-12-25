@@ -170,7 +170,7 @@ export function BringBackButton({
       <Button
         size="sm"
         variant="outline"
-        className="h-6 px-2 text-[0.6875rem] aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+        className="h-6 px-2 text-micro aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
         aria-disabled={unavailable || undefined}
         aria-describedby={issue ? reason : undefined}
         title={
@@ -194,7 +194,7 @@ export function BringBackButton({
         </span>
       )}
       {error?.id === child.id && (
-        <span role="alert" className="min-w-0 truncate text-[0.6875rem] text-destructive">
+        <span role="alert" className="min-w-0 truncate text-micro text-destructive">
           {error.message}
         </span>
       )}
@@ -219,7 +219,7 @@ export function SideThreadProvenance({
     <details
       data-side-chat-source={link.source}
       className={cn(
-        'min-w-0 text-[0.6875rem] leading-relaxed',
+        'min-w-0 text-micro leading-relaxed',
         partial ? 'text-status-warning' : 'text-muted-foreground',
         className,
       )}
@@ -304,7 +304,7 @@ export function SideThreadAttentionBadge({ kind }: { kind: SideThreadAttention }
   return (
     <span
       data-side-chat-attention={kind}
-      className="shrink-0 rounded bg-status-warning/15 px-1.5 py-0.5 text-[0.625rem] font-medium text-status-warning"
+      className="shrink-0 rounded bg-status-warning/15 px-1.5 py-0.5 text-micro font-medium text-status-warning"
     >
       {attentionLabels[kind]}
     </span>
@@ -349,7 +349,7 @@ export function SideThreadAttentionBanner({
       <Button
         size="sm"
         variant="outline"
-        className="h-6 px-2 text-[0.6875rem]"
+        className="h-6 px-2 text-micro"
         onClick={() => onAttend(routed)}
       >
         {attentionActions[target.kind]}
@@ -369,6 +369,8 @@ export function DiscardSideDraft({
   child: Task
   onDiscarded?: (childId: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, activeRuntimeId } = useWorkspaceSelector(
     selectSideThreadTransport,
     sameWorkspaceFields,
@@ -396,20 +398,20 @@ export function DiscardSideDraft({
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1">
       {confirming ? (
         <>
-          <span className="text-[0.6875rem] text-muted-foreground">Discard this unused draft?</span>
+          <span className="text-micro text-muted-foreground">Discard this unused draft?</span>
           <Button
             size="sm"
             variant="outline"
-            className="h-6 px-2 text-[0.6875rem] text-destructive"
+            className="h-6 px-2 text-micro text-destructive"
             disabled={!connected || busy}
             onClick={() => void discard()}
           >
-            {busy ? 'Discarding…' : 'Discard'}
+            {busy ? 'Discarding…' : uiText('Discard')}
           </Button>
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[0.6875rem]"
+            className="h-6 px-2 text-micro"
             disabled={busy}
             onClick={() => setConfirming(false)}
           >
@@ -427,7 +429,7 @@ export function DiscardSideDraft({
         </IconButton>
       )}
       {error && (
-        <span role="alert" className="min-w-0 truncate text-[0.6875rem] text-destructive">
+        <span role="alert" className="min-w-0 truncate text-micro text-destructive">
           {error}
         </span>
       )}
@@ -485,7 +487,7 @@ export function SideThreadBar({
       <Button
         size="sm"
         variant="ghost"
-        className="h-6 px-2 text-[0.6875rem]"
+        className="h-6 px-2 text-micro"
         disabled={promoteDisabled}
         title={
           !subthreadPromotionSupported
@@ -514,14 +516,14 @@ export function SideThreadBar({
       <Button
         size="sm"
         variant="ghost"
-        className="h-6 px-2 text-[0.6875rem]"
+        className="h-6 px-2 text-micro"
         disabled={!parent}
         onClick={() => onReturn(link.parentTaskId)}
       >
         Return to parent
       </Button>
       {promoteError && (
-        <span role="alert" className="w-full text-[0.6875rem] text-destructive">
+        <span role="alert" className="w-full text-micro text-destructive">
           {promoteError}
         </span>
       )}
@@ -612,7 +614,7 @@ export function SideThreadsPanel({
       }
     >
       <GitBranchPlus className="size-3.5" />
-      {busy ? 'Creating…' : 'New side chat'}
+      {busy ? uiText('Creating…') : 'New side chat'}
     </Button>
   )
   return (
@@ -705,7 +707,7 @@ export function SideThreadsPanel({
                   }
                 >
                   <GitBranchPlus className="size-3.5" />
-                  {busy ? 'Creating…' : 'New side chat'}
+                  {busy ? uiText('Creating…') : 'New side chat'}
                 </Button>
               )}
             </div>
@@ -745,7 +747,7 @@ export function SideThreadsPanel({
                       {child.title}
                     </button>
                     {kind && <SideThreadAttentionBadge kind={kind} />}
-                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[0.625rem] text-muted-foreground">
+                    <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
                       {child.archivedAt
                         ? 'Archived'
                         : unusedSideDraft(child)
@@ -773,14 +775,14 @@ export function SideThreadsPanel({
                     </p>
                   )}
                   <div className="flex flex-wrap items-center gap-1">
-                    <span className="mr-auto text-[0.6875rem] text-muted-foreground">
+                    <span className="mr-auto text-micro text-muted-foreground">
                       {formatDateTime(child.createdAt, { dateStyle: 'medium', timeStyle: 'short' })}
                     </span>
                     {target && kind && (
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-6 px-2 text-[0.6875rem]"
+                        className="h-6 px-2 text-micro"
                         aria-label={`${attentionActions[kind]} in ${child.title}`}
                         onClick={() => onAttend(target)}
                       >

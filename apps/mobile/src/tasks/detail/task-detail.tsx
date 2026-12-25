@@ -6,13 +6,14 @@ import { useAppActive } from '../../runtime/state/app-active'
 import { markMobileResume } from '../../runtime/state/resume-timing'
 import { TaskEvidence } from './task-evidence'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
-import { threadInputLabel, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotCall } from '../../bots/bot-call'
 import { BotWorkSummary } from '../../bots/bot-work-summary'
 import { useOptionalMobileAccount } from '../../runtime/connection/account-context'
 import { BotAvatar } from '../../bots/bot-avatar'
 import { HarnessIcon } from '../../agents/harness-icon'
 import { RuntimeIcon } from '../../ui/content/runtime-icon'
+import { ProjectIcon } from '../../scm/connections/project-icon'
 import { threadHeaderHarness } from './thread-header-harness'
 import { TaskPipelineProgress } from './task-pipeline-progress'
 import { ThreadSharing, InlineThreadSuggestions } from './thread-sharing'
@@ -29,7 +30,6 @@ import {
   checkpointFileCount,
   projectDisplayName,
   taskDisplayProject,
-  taskThreadInputSummary,
   runtimeComputerName,
   resolveThreadRuntime,
   runtimeSyncOnline,
@@ -54,6 +54,7 @@ import {
   removableThreadParent,
   promoteSubthreadResultSchema,
   mutableStruct,
+  type Repository,
   type Task,
   type RuntimeIcon as RuntimeIconName,
   type Subagent,
@@ -111,11 +112,10 @@ import {
 } from 'react'
 import { Text } from '../../ui/content/text'
 import * as runtimeProvider from '../../runtime/connection/provider'
-import { RuntimeScope, sameRuntimeFields, type Runtime } from '../../runtime/connection/provider'
+import { RuntimeScope, type Runtime } from '../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../runtime/connection/selector'
 
 type HeaderHarness = ReturnType<typeof threadHeaderHarness>
-type ThreadInputSummaryValue = ReturnType<typeof taskThreadInputSummary>
 
 function sameHeaderHarness(a: HeaderHarness, b: HeaderHarness) {
   return (
@@ -128,21 +128,12 @@ function sameHeaderHarness(a: HeaderHarness, b: HeaderHarness) {
   )
 }
 
-function sameThreadInputSummary(a: ThreadInputSummaryValue, b: ThreadInputSummaryValue) {
-  if (a === b) return true
-  if (!a || !b) return false
-  return sameRuntimeFields(a, b)
-}
-
-function sameTaskDetailContentRuntime<
-  T extends { harness: HeaderHarness; inputSummary: ThreadInputSummaryValue },
->(a: T, b: T) {
+function sameTaskDetailContentRuntime<T extends { harness: HeaderHarness }>(a: T, b: T) {
   if (!sameHeaderHarness(a.harness, b.harness)) return false
-  if (!sameThreadInputSummary(a.inputSummary, b.inputSummary)) return false
   const keys = Object.keys(a) as (keyof T)[]
   if (keys.length !== Object.keys(b).length) return false
   for (const key of keys) {
-    if (key === 'harness' || key === 'inputSummary') continue
+    if (key === 'harness') continue
     if (!Object.is(a[key], b[key])) return false
   }
   return true
@@ -168,7 +159,6 @@ import { TaskFiles, type ThreadFileDraft } from '../files/task-files'
 import { TaskReview, type FileEditDraft } from './task-review'
 import { TerminalPane } from '../../terminal/terminal-pane'
 import { useTaskViewed } from './use-task-viewed'
-import { taskRowStatus } from '../list/task-row-status'
 import { copyText } from '../../ui/content/clipboard'
 import { useCopyThreadStudioId } from './copy-thread-studio-id'
 import { PreparationProgress } from '../conversation/components/preparation-progress'
@@ -217,16 +207,19 @@ const compactThreadToolbarWidth = 480
 function ThreadHeaderTitle({
   title,
   subtitle,
-  status,
+  loadingStatus,
   bot,
+  project,
   harness,
   computer,
   computerIcon,
 }: {
   bot?: Task['bot']
+  project?: Repository
   title: string
   subtitle: string
-  status: string
+  /** Run state and elapsed time belong to the activity pill above the composer. */
+  loadingStatus: string
   harness?: ReturnType<typeof threadHeaderHarness>
   computer: string
   computerIcon?: RuntimeIconName
@@ -234,7 +227,7 @@ function ThreadHeaderTitle({
   const { colors } = useTheme()
   return (
     <View
-      accessibilityLabel={[title, subtitle, status, harness?.name, computer]
+      accessibilityLabel={[title, subtitle, loadingStatus, harness?.name, computer]
         .filter(Boolean)
         .join('. ')}
       style={{
@@ -246,7 +239,11 @@ function ThreadHeaderTitle({
         minWidth: 0,
       }}
     >
-      {bot && <BotAvatar avatar={bot.avatar} name={title} size={32} />}
+      {bot ? (
+        <BotAvatar avatar={bot.avatar} name={title} size={32} />
+      ) : (
+        project && <ProjectIcon repository={project} size={32} />
+      )}
       <View style={{ flex: 1, minWidth: 0, justifyContent: 'center', gap: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 }}>
           <Text
@@ -281,7 +278,7 @@ function ThreadHeaderTitle({
               flexShrink: 1,
             }}
           >
-            {[subtitle, status].filter(Boolean).join(' · ')}
+            {[subtitle, loadingStatus].filter(Boolean).join(' · ')}
           </Text>
         </View>
       </View>
@@ -745,7 +742,6 @@ function TaskDetailContent({
     runtimeIcon,
     repositories,
     harness,
-    inputSummary,
     hasActiveRun,
     groupedParentTitle,
     nativeAgentFromSnapshot,
@@ -784,7 +780,6 @@ function TaskDetailContent({
           runtimeIcon: s?.runtimeIcon,
           repositories: s?.workspace.repositories,
           harness: threadHeaderHarness(task, s),
-          inputSummary: runtime.connected ? taskThreadInputSummary(s, task.id) : undefined,
           hasActiveRun: !!s?.runs.some((run) => run.taskIds.includes(task.id)),
           groupedParentTitle: groupedParentId
             ? s?.workspace.tasks.find((candidate) => candidate.id === groupedParentId)?.title
@@ -1141,19 +1136,17 @@ function TaskDetailContent({
           },
         ]
       : []
-  const inputLabel = connected ? threadInputLabel(inputSummary, uiText) : ''
   const latestTurn = task.turns?.at(-1)
   const runtimeHost = runtimeComputerName({
     profile,
     snapshot: { runtimeHost: snapshotRuntimeHost ?? latestTurn?.runtimeHost },
   })
   const subtitle = task.bot?.role ?? projectDisplayName(displayProject, '')
-  const loadingStatus =
-    renderLoading && (connected ? uiText('Loading conversation…') : uiText('Offline'))
-  const status =
-    loadingStatus ||
-    (!task.archived && !task.archivedAt && inputLabel) ||
-    taskRowStatus(task, false, connected, Date.now())
+  const loadingStatus = !renderLoading
+    ? ''
+    : connected
+      ? uiText('Loading conversation…')
+      : uiText('Offline')
   const [checkpoint, setCheckpoint] = useApplicationState('')
   const [checkpointPath, setCheckpointPath] = useApplicationState('')
   const [checkpointCheckoutId, setCheckpointCheckoutId] = useApplicationState('')
@@ -1338,7 +1331,8 @@ function TaskDetailContent({
               harness={harness}
               computer={runtimeHost}
               computerIcon={runtimeIcon}
-              status={status}
+              loadingStatus={loadingStatus}
+              project={hasProject ? displayProject : undefined}
             />
           )
         }

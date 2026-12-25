@@ -440,7 +440,7 @@ export function TaskAgents({
     <section className="flex min-h-full flex-col" aria-label="Subagents">
       <TaskWorkflows task={task} onOpenThread={onOpenThread} />
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 text-muted-foreground">
-        <span className="text-[0.625rem] uppercase tracking-wider">Spawned agents</span>
+        <span className="text-micro uppercase tracking-wider">Spawned agents</span>
         <div className="flex items-center gap-2 text-xs">
           {canManualSpawn && (
             <Button
@@ -470,7 +470,7 @@ export function TaskAgents({
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 onClick={() => {
                   setSpawnName(preset.name)
                   setSpawnReadOnly(preset.permission === 'read-only')
@@ -577,7 +577,7 @@ export function TaskAgents({
                 disabled={spawning}
                 onClick={() => setSpawnOpen(false)}
               >
-                Cancel
+                {uiText('Cancel')}
               </Button>
               <Button
                 type="button"
@@ -674,7 +674,7 @@ export function TaskAgents({
                     >
                       {child?.title ?? agent.name}
                     </span>
-                    <span className="ml-auto shrink-0 text-[0.625rem] tabular-nums text-muted-foreground">
+                    <span className="ml-auto shrink-0 text-micro tabular-nums text-muted-foreground">
                       {subagentElapsed(
                         active
                           ? agent
@@ -686,10 +686,10 @@ export function TaskAgents({
                       )}
                     </span>
                   </div>
-                  <p className="mt-1 truncate text-[0.6875rem] text-muted-foreground">
+                  <p className="mt-1 truncate text-micro text-muted-foreground">
                     {agent.queued ? 'Queued' : active ? agent.activity || 'Working' : state}
                   </p>
-                  <p className="mt-0.5 truncate font-mono text-[0.625rem] text-muted-foreground/70">
+                  <p className="mt-0.5 truncate font-mono text-micro text-muted-foreground">
                     {subagentMetadata(agent) || agent.provider}
                   </p>
                 </div>
@@ -719,7 +719,7 @@ export function TaskAgents({
                   />
                 )}
                 {child?.delegation?.isolatedWorktree && child.checkoutBranch && (
-                  <p className="font-mono text-[11px] text-muted-foreground">
+                  <p className="font-mono text-micro text-muted-foreground">
                     Worktree branch: {child.checkoutBranch}
                     {child.files.length > 0 ? ` · ${child.files.length} changed files` : ''}
                   </p>
@@ -829,7 +829,7 @@ export function TaskAgents({
                     Stop child
                   </Button>
                 )}
-                <p className="text-[0.625rem]">
+                <p className="text-micro">
                   {agent.source === 'dovo' ? 'Dovo child agent' : agent.id}
                 </p>
               </div>
@@ -931,7 +931,7 @@ export function TaskAgents({
                       ).catch(() => {})
                     }}
                   >
-                    Resume
+                    {uiText('Resume')}
                   </Button>
                 </div>
               ))}
@@ -939,7 +939,7 @@ export function TaskAgents({
           )}
         </div>
       )}
-      <footer className="sticky bottom-0 mt-4 flex gap-3 border-t bg-background px-4 py-3 text-[0.6875rem] text-muted-foreground">
+      <footer className="sticky bottom-0 mt-4 flex gap-3 border-t bg-background px-4 py-3 text-micro text-muted-foreground">
         <span className={working ? 'text-status-info' : ''}>{working} working</span>
         <span>{agents.length + remote.length} total</span>
         {hidden > 0 && <span>{hidden} hidden</span>}

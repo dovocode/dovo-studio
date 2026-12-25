@@ -11,7 +11,8 @@ const mocks = {
   '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
   '../ui/controls/field': `export const SearchField=({label,value,onChangeText})=><input aria-label={label} value={value} onChange={event=>onChangeText(event.target.value)}/>;`,
   '../ui/controls/action': `export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
-  '../ui/controls/chip': `export const chipRow={};export const Chip=({label,accessibilityLabel=label,selected=false,disabled,onPress})=><button aria-label={accessibilityLabel} aria-pressed={selected} disabled={disabled} onClick={onPress}>{label}</button>;`,
+  '../../ui/controls/chip': `export const chipRow={};export const Chip=({label,accessibilityLabel=label,selected=false,disabled,onPress})=><button aria-label={accessibilityLabel} aria-pressed={selected} disabled={disabled} onClick={onPress}>{label}</button>;`,
+  '../ui/controls/icon-button': `export const IconButton=({label,disabled,onPress})=><button aria-label={label} disabled={disabled} onClick={onPress}/>;`,
   '@react-native-async-storage/async-storage': `export default {getItem:async()=>null,setItem:async()=>{}};`,
   'expo-crypto': `export const CryptoDigestAlgorithm={SHA256:'SHA-256'};export const digestStringAsync=async(_,text)=>text;`,
   './agent-avatar': `export const AgentAvatar=()=>null;`,
@@ -19,7 +20,7 @@ const mocks = {
   '../../ui/layout/sheet': `export const Sheet=({children,onClose,title})=><section aria-label={title}>{children}<button onClick={onClose}>Close picker</button></section>;`,
   './harness-icon': `export const HarnessIcon=()=>null;`,
   '../ui/controls/icon': `export const Icon=()=>null;`,
-  'react-native': `export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" role="switch" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={event=>onValueChange(event.target.checked)}/>;export const ScrollView=({children})=><div>{children}</div>;export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole,accessibilityState})=><button aria-label={accessibilityLabel} role={accessibilityRole} aria-expanded={accessibilityState?.expanded} onClick={onPress} disabled={disabled}>{children}</button>;export const View=({children})=><div>{children}</div>;export const AppState={currentState:'active',addEventListener:()=>({remove:()=>{}})};`,
+  'react-native': `export const useWindowDimensions=()=>({fontScale:1,width:innerWidth,height:innerHeight});export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" role="switch" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={event=>onValueChange(event.target.checked)}/>;export const ScrollView=({children})=><div>{children}</div>;export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityRole,accessibilityState})=><button aria-label={accessibilityLabel} role={accessibilityRole} aria-expanded={accessibilityState?.expanded} onClick={onPress} disabled={disabled}>{children}</button>;export const View=({children})=><div>{children}</div>;export const AppState={currentState:'active',addEventListener:()=>({remove:()=>{}})};`,
   '../runtime/connection/provider': `import {createContext,useContext} from 'react';export const MobileContext=createContext(null);export const useRuntime=()=>useContext(MobileContext);export const useRuntimeSelector=select=>select(useContext(MobileContext));`,
   '../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
   '../../ui/controls/action': `export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
@@ -52,7 +53,7 @@ const repository={id:'repo',name:'Repo',path:'/repo',branch:'main'};
 const snapshot={workspace:{agents,repositories:[repository],tasks:[]},defaults:{},acpInstallations:installations};
 window.deferModels=false;window.pendingModels=[];window.modelRequests=[];window.pending=[];window.changes=[];window.mode='desktop';
 function App(){const[host,setHost]=useState('one');const[mode,setMode]=useState('desktop');const[locked,setLocked]=useState(undefined);const[value,setValue]=useState(defaultTaskHarness('codex'));window.host=setHost;window.mode=setMode;window.lock=setLocked;window.value=value;window.selectWork=()=>setValue(work);
-const request=useCallback(async(path,input)=>{if(path==='/api/agents/models/cached')return null;if(path==='/api/agents/models'){window.modelRequests.push({host,input});if(window.deferModels)return new Promise((resolve,reject)=>window.pendingModels.push({resolve,reject}));if(input.env?.DOVO_ACCOUNT)return {models:[{id:'shared-model',name:input.env.DOVO_ACCOUNT+' model'}],reasoning:[]};return {models:[{id:'',name:'Provider default'},{id:'default',name:'Default (recommended)',isDefault:true},{id:'model',name:input.provider+' model'},...(input.provider==='codex'?[{id:'gpt-6.1-sol',name:'GPT-6.1 Sol'}]:[]),...(window.terraAvailable?[{id:'gpt-6.1-terra',name:'GPT-6.1 Terra'}]:[])],reasoning:[]}}if(path!='/api/agents/availability')throw new Error('Unexpected request '+path);return new Promise((resolve,reject)=>window.pending.push({host,input,resolve,reject}));},[host]);
+const request=useCallback(async(path,input)=>{if(path==='/api/agents/models/cached')return null;if(path==='/api/agents/models'){window.modelRequests.push({host,input});if(window.deferModels)return new Promise((resolve,reject)=>window.pendingModels.push({resolve,reject}));if(input.provider==='pi')return {models:[{id:'',name:'Provider default'}],reasoning:[]};if(input.env?.DOVO_ACCOUNT)return {models:[{id:'shared-model',name:input.env.DOVO_ACCOUNT+' model'}],reasoning:[]};return {models:[{id:'',name:'Provider default'},{id:'default',name:'Default (recommended)',isDefault:true},{id:'model',name:input.provider+' model'},...(input.provider==='codex'?[{id:'gpt-6.1-sol',name:'GPT-6.1 Sol'}]:[]),...(window.terraAvailable?[{id:'gpt-6.1-terra',name:'GPT-6.1 Terra'}]:[])],reasoning:[]}}if(path!='/api/agents/availability')throw new Error('Unexpected request '+path);return new Promise((resolve,reject)=>window.pending.push({host,input,resolve,reject}));},[host]);
 const profile={id:host,connection:{address:'http://'+host,token:'token-'+host}};
 const change=async next=>{window.changes.push(next);setValue(next);return true};
 return mode==='desktop'?<Context.Provider value={{request,connected:true,connection:profile.connection,snapshot}}><ComposerModelPicker repositoryId="repo" value={value} agents={agents} selectedAgent={value===work?work:undefined} disabled={false} lockedProvider={locked} onChange={change} onConfigure={()=>{}} onSelectAgent={async id=>{window.changes.push(id);return true}} onUseHarness={async next=>{window.standalone=next;return change(next)}}/></Context.Provider>:<MobileContext.Provider value={{profile,connected:true,snapshot,readRuntime:(_profile,path,input)=>request(path,input)}}><TaskLauncherControls snapshot={snapshot} repository={repository} selection={{key:'harness:codex',name:'Codex',provider:'codex',model:'',harness:value}} disabled={false} onChange={next=>window.changes.push(next)}/></MobileContext.Provider>};
@@ -123,7 +124,7 @@ try {
     'acp:installed',
   ])
   await page.getByRole('button', { name: 'Codex models', exact: true }).waitFor()
-  const modelFilter = page.getByRole('button', { name: 'All models', exact: true })
+  const modelFilter = page.getByRole('button', { name: 'Codex models', exact: true })
   const favoriteFilter = page.getByRole('button', { name: 'Favorite models', exact: true })
   const agentFilter = page.getByRole('button', { name: 'Custom configurations', exact: true })
   if ((await modelFilter.getAttribute('aria-pressed')) !== 'true')
@@ -133,6 +134,8 @@ try {
   await absent(page.getByRole('button', { name: 'Cursor models', exact: true }))
   await absent(page.getByRole('button', { name: 'ACP models', exact: true }))
   await page.getByRole('option', { name: '6.1 Sol', exact: true }).waitFor()
+  if ((await modelFilter.getAttribute('aria-current')) !== 'true')
+    throw new Error('The harness in use was not marked in the rail')
   if (
     (await page
       .getByRole('option', { name: '6.1 Sol', exact: true })
@@ -187,7 +190,7 @@ try {
   await page.getByRole('button', { name: 'Choose agent and model' }).click()
   await page.getByRole('button', { name: 'Choose agent and model' }).click()
   await waitRequests(6)
-  await finish(5, ['harness:claude', 'harness:codex'])
+  await finish(5, ['harness:claude', 'harness:codex', 'harness:pi'])
   await page.getByRole('button', { name: 'Codex models', exact: true }).waitFor()
   await page.locator('[role=option][data-value=model]').waitFor()
   await absent(page.getByRole('option', { name: 'Provider default' }))
@@ -196,6 +199,11 @@ try {
     throw new Error('Model row still contains a repeated harness icon')
   if ((await page.locator('[role=option][data-value=model]').innerText()).trim() !== 'codex model')
     throw new Error('Model row still repeats the harness name')
+  await page.getByRole('button', { name: 'Pi models', exact: true }).click()
+  await page.getByRole('option', { name: 'Provider default' }).waitFor()
+  await absent(page.getByRole('button', { name: 'Favorite Provider default' }))
+  await page.getByRole('button', { name: 'Codex models', exact: true }).click()
+  await page.locator('[role=option][data-value=model]').waitFor()
   const modelRequests = await page.evaluate(() => window.modelRequests.length)
   await page.getByRole('button', { name: 'Choose agent and model' }).click()
   await page.getByRole('button', { name: 'Choose agent and model' }).click()
@@ -225,11 +233,11 @@ try {
     throw new Error('New-thread settings were appended below the picker')
   await page.getByRole('button', { name: 'Back to models', exact: true }).click()
   const harness = (name) => page.getByRole('button', { name, exact: true })
-  await harness('Claude models').waitFor()
+  await harness('Claude').waitFor()
   await harness('6.1 Sol').waitFor()
   if ((await harness('6.1 Sol').innerText()).trim() !== '6.1 Sol')
     throw new Error('Mobile Codex row repeats the GPT-prefixed ID')
-  await absent(harness('Cursor models'))
+  await absent(harness('Cursor'))
   await page
     .getByRole('textbox', { name: 'Search harnesses and models', exact: true })
     .fill('vibe model')
@@ -240,9 +248,7 @@ try {
   await harness('vibe model').click()
   if (await page.evaluate(() => window.changes.at(-1)?.provider !== 'vibe'))
     throw new Error('Available mobile Vibe provider was not selectable')
-  await page
-    .getByRole('combobox', { name: 'Filter models', exact: true })
-    .selectOption('harness:claude')
+  await harness('Claude').click()
   await absent(harness('Provider default'))
   await absent(harness('Default (recommended)'))
   await harness('claude model').click()
@@ -250,7 +256,7 @@ try {
     throw new Error('Available mobile provider was not selectable')
   await page.evaluate(() => window.host('four'))
   await waitRequests(8)
-  await absent(harness('Claude models'))
+  await absent(harness('Claude'))
   await page.evaluate(() => window.pending[7].reject(new Error('Offline')))
   await page.getByText('Could not check available providers: Error: Offline').waitFor()
   await page.evaluate(() => {

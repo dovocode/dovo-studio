@@ -26,7 +26,7 @@ export function TaskProjectPanelRoot({
       // Nested menus and dialogs own their first Escape.
       if (
         document.querySelector(
-          '[role="menu"][data-state="open"], [role="dialog"][data-state="open"], [role="listbox"][data-state="open"]',
+          '[role="menu"][data-open], [role="dialog"][data-open], [role="listbox"][data-open]',
         )
       )
         return

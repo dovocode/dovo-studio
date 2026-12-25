@@ -145,13 +145,9 @@ export function useNativeTooltipContainer(open: boolean, close: () => void) {
     users++
     const report = () => {
       const regions = [...(popup?.document.querySelectorAll<HTMLElement>('.studio-tooltip') ?? [])]
-        .filter((element) => element.dataset.state !== 'closed')
+        .filter((element) => element.hasAttribute('data-open'))
         .map((element) => {
-          // The content animates with scale(). Its Popper wrapper has the final bounds.
-          const wrapper = element.parentElement
-          const rect = wrapper?.hasAttribute('data-radix-popper-content-wrapper')
-            ? wrapper.getBoundingClientRect()
-            : element.getBoundingClientRect()
+          const rect = element.getBoundingClientRect()
           return {
             x: rect.x,
             y: rect.y,
@@ -184,7 +180,7 @@ export function useNativeTooltipContainer(open: boolean, close: () => void) {
           childList: true,
           subtree: true,
           attributes: true,
-          attributeFilter: ['style', 'class', 'data-state'],
+          attributeFilter: ['style', 'class', 'data-open'],
         })
         frame = requestAnimationFrame(report)
       })

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import type { AgentFeedbackPreview } from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
@@ -20,6 +21,8 @@ export function WelcomeCliSetupChecklist({
   onInstall: (provider: string) => void
   onSignIn: (provider: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   return (
     <section
       aria-label="Agent CLI setup"
@@ -34,7 +37,7 @@ export function WelcomeCliSetupChecklist({
           >
             <div>
               <div className="font-medium text-foreground">{item.label}</div>
-              <div className="text-[11px] text-muted-foreground">
+              <div className="text-micro text-muted-foreground">
                 {item.installed
                   ? item.signedIn
                     ? 'Installed & ready'
@@ -45,7 +48,7 @@ export function WelcomeCliSetupChecklist({
             <div className="flex items-center gap-1.5">
               {!item.installed && (
                 <Button type="button" size="sm" onClick={() => onInstall(item.provider)}>
-                  Install
+                  {uiText('Install')}
                 </Button>
               )}
               {item.installed && !item.signedIn && (
@@ -55,7 +58,7 @@ export function WelcomeCliSetupChecklist({
                   variant="outline"
                   onClick={() => onSignIn(item.provider)}
                 >
-                  Sign in
+                  {uiText('Sign in')}
                 </Button>
               )}
             </div>
@@ -86,7 +89,7 @@ export function PdfPasswordPrompt({
       className="space-y-2 rounded-lg border border-border p-3 text-xs"
     >
       <div className="font-medium text-foreground">Unlock {fileName}</div>
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-micro text-muted-foreground">
         This PDF is password-protected. Enter the password to view it locally.
       </p>
       <div className="flex items-center gap-2">
@@ -101,7 +104,7 @@ export function PdfPasswordPrompt({
           Unlock
         </Button>
       </div>
-      {error && <p className="text-[11px] text-destructive">{error}</p>}
+      {error && <p className="text-micro text-destructive">{error}</p>}
     </form>
   )
 }
@@ -121,12 +124,12 @@ export function AgentFeedbackApprovalCard({
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-foreground">{card.title}</span>
-        <span className="rounded border border-border px-1.5 py-0.5 text-[10px] uppercase text-muted-foreground">
+        <span className="rounded border border-border px-1.5 py-0.5 text-micro uppercase text-muted-foreground">
           {card.kind.replace('_', ' ')}
         </span>
       </div>
       <p className="text-foreground">{card.description}</p>
-      <div className="text-[11px] text-muted-foreground">
+      <div className="text-micro text-muted-foreground">
         Scrubbed trace: {card.scrubbedTrace.length} entries · {card.redactionsApplied} redactions
         applied
       </div>
@@ -145,7 +148,7 @@ export function AgentFeedbackApprovalCard({
           </Button>
         </div>
       ) : (
-        <div className="text-[11px] font-medium text-muted-foreground">Status: {card.status}</div>
+        <div className="text-micro font-medium text-muted-foreground">Status: {card.status}</div>
       )}
     </section>
   )

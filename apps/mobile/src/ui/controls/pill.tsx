@@ -18,7 +18,7 @@ const pillStyle = (pressed: boolean, colors: MobileColors): ViewStyle => ({
   backgroundColor: pressed ? colors.selection : 'transparent',
 })
 
-/** Floating status capsule with a solid palette fill. */
+/** Floating status capsule. */
 export function Pill({
   label,
   icon,
@@ -44,7 +44,7 @@ export function Pill({
 
   const { colors } = useTheme()
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', maxWidth: '100%' }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, maxWidth: '100%' }}>
       <Surface
         glass
         interactive
@@ -82,6 +82,7 @@ export function Pill({
       {onDismiss && (
         <IconButton
           icon="close"
+          variant="bordered"
           label={uiText('Dismiss {value0}', { value0: label })}
           onPress={onDismiss}
         />

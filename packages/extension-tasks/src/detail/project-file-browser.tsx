@@ -191,7 +191,7 @@ export function ProjectFileBrowser({
             className="text-xs"
           />
           {mode === 'content' && (
-            <p className="text-[0.625rem] text-muted-foreground">
+            <p className="text-micro text-muted-foreground">
               Case-sensitive literal search · up to 200 matching lines.
             </p>
           )}
@@ -232,7 +232,7 @@ export function ProjectFileBrowser({
           </p>
         ) : !current ? (
           <p role="status" className="p-2 text-xs text-muted-foreground">
-            {query ? 'Searching…' : 'Loading folder…'}
+            {query ? uiText('Searching…') : 'Loading folder…'}
           </p>
         ) : (
           <>

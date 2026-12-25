@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { MdxUiDynamicNode, MdxUiNode, MdxUiTone } from '@dovo/protocol'
 import { cn } from '../../lib/utils'
@@ -149,9 +150,7 @@ function PollView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'poll' }> 
     <Shell
       title={node.question}
       right={
-        <span className="font-mono text-[11px] text-ink-tertiary">
-          {status ?? `${total} votes`}
-        </span>
+        <span className="font-mono text-micro text-ink-tertiary">{status ?? `${total} votes`}</span>
       }
     >
       <div className="space-y-1.5 p-3 text-xs">
@@ -175,11 +174,11 @@ function PollView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'poll' }> 
                   {picked ? '● ' : '○ '}
                   {opt.label}
                 </span>
-                <span className="font-mono text-[11px] tabular-nums text-ink-secondary">
+                <span className="font-mono text-micro tabular-nums text-ink-secondary">
                   {counts[idx]} ({pct}%)
                 </span>
               </div>
-              {opt.note && <div className="mt-0.5 text-[11px] text-ink-tertiary">{opt.note}</div>}
+              {opt.note && <div className="mt-0.5 text-micro text-ink-tertiary">{opt.note}</div>}
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-surface-l2">
                 <div
                   className={cn(
@@ -198,6 +197,8 @@ function PollView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'poll' }> 
 }
 
 function RankerView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ranker' }> }) {
+  const uiText = useInterfaceText()
+
   const [items, setItems] = useState<string[]>(() => [...node.items])
   const { emit, status } = useSignalEmit(node.signal, node.event)
   const move = (idx: number, delta: -1 | 1) => {
@@ -212,14 +213,14 @@ function RankerView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ranker'
   }
   return (
     <Shell
-      title={node.title ?? 'Rank order'}
-      right={status ? <span className="text-[11px] text-status-success">{status}</span> : undefined}
+      title={node.title ?? uiText('Rank order')}
+      right={status ? <span className="text-micro text-status-success">{status}</span> : undefined}
     >
       <div className="divide-y divide-border-hairline text-xs">
         {items.map((item, idx) => (
           <div key={item} className="flex items-center justify-between gap-2 px-3.5 py-2">
             <div className="flex items-center gap-2">
-              <span className="inline-flex size-5 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 font-mono text-[10.5px] font-semibold text-ink-secondary">
+              <span className="inline-flex size-5 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 font-mono text-micro font-semibold text-ink-secondary">
                 {idx + 1}
               </span>
               <span className="font-medium text-ink-primary">{item}</span>
@@ -229,7 +230,7 @@ function RankerView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ranker'
                 type="button"
                 disabled={idx === 0}
                 onClick={() => move(idx, -1)}
-                className="rounded border border-border-hairline px-1.5 py-0.5 text-[11px] text-ink-secondary hover:bg-control-hover disabled:opacity-35"
+                className="rounded border border-border-hairline px-1.5 py-0.5 text-micro text-ink-secondary hover:bg-control-hover disabled:opacity-35"
               >
                 ↑
               </button>
@@ -237,7 +238,7 @@ function RankerView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ranker'
                 type="button"
                 disabled={idx === items.length - 1}
                 onClick={() => move(idx, 1)}
-                className="rounded border border-border-hairline px-1.5 py-0.5 text-[11px] text-ink-secondary hover:bg-control-hover disabled:opacity-35"
+                className="rounded border border-border-hairline px-1.5 py-0.5 text-micro text-ink-secondary hover:bg-control-hover disabled:opacity-35"
               >
                 ↓
               </button>
@@ -254,6 +255,8 @@ function OptionPickerView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'option-picker' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [picked, setPicked] = useState<string[]>(() => (node.selected ? [node.selected] : []))
   const { emit, status } = useSignalEmit(node.signal, node.event)
   const toggle = (opt: string) => {
@@ -267,9 +270,9 @@ function OptionPickerView({
   }
   return (
     <Shell
-      title={node.title ?? 'Choose option'}
+      title={node.title ?? uiText('Choose option')}
       right={
-        <span className="text-[11px] text-ink-tertiary">
+        <span className="text-micro text-ink-tertiary">
           {status ?? (picked.length > 0 ? picked.join(', ') : 'None selected')}
         </span>
       }
@@ -294,9 +297,7 @@ function OptionPickerView({
                 {opt}
               </div>
               {node.descriptions[idx] && (
-                <div className="mt-0.5 text-[11px] text-ink-secondary">
-                  {node.descriptions[idx]}
-                </div>
+                <div className="mt-0.5 text-micro text-ink-secondary">{node.descriptions[idx]}</div>
               )}
             </button>
           )
@@ -311,6 +312,8 @@ function ProsConsVoterView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'pros-cons-voter' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [proW, setProW] = useState<number[]>(() => node.pros.map(() => 1))
   const [conW, setConW] = useState<number[]>(() => node.cons.map(() => 1))
   const cycle = (setter: React.Dispatch<React.SetStateAction<number[]>>, idx: number) =>
@@ -321,9 +324,9 @@ function ProsConsVoterView({
   const proPct = Math.round((proTotal / sum) * 100)
   return (
     <Shell
-      title={node.title ?? 'Weighted pros & cons'}
+      title={node.title ?? uiText('Weighted pros & cons')}
       right={
-        <span className="font-mono text-[11px] text-ink-secondary">
+        <span className="font-mono text-micro text-ink-secondary">
           +{proTotal} / -{conTotal}
         </span>
       }
@@ -343,7 +346,7 @@ function ProsConsVoterView({
                 className="flex w-full items-center justify-between gap-2 rounded-md border border-border-hairline bg-surface-l2/40 px-2.5 py-1.5 text-left hover:bg-surface-l2"
               >
                 <span className="text-ink-primary">{text}</span>
-                <span className="font-mono text-[10.5px] font-semibold text-status-success">
+                <span className="font-mono text-micro font-semibold text-status-success">
                   ×{proW[idx]}
                 </span>
               </button>
@@ -359,7 +362,7 @@ function ProsConsVoterView({
                 className="flex w-full items-center justify-between gap-2 rounded-md border border-border-hairline bg-surface-l2/40 px-2.5 py-1.5 text-left hover:bg-surface-l2"
               >
                 <span className="text-ink-primary">{text}</span>
-                <span className="font-mono text-[10.5px] font-semibold text-status-danger">
+                <span className="font-mono text-micro font-semibold text-status-danger">
                   ×{conW[idx]}
                 </span>
               </button>
@@ -386,7 +389,7 @@ function ConfidenceSliderView({
       right={
         <span
           className={cn(
-            'rounded-full border px-2 py-px font-mono text-[11px] font-semibold',
+            'rounded-full border px-2 py-px font-mono text-micro font-semibold',
             toneBadgeClass[tone],
           )}
         >
@@ -407,9 +410,9 @@ function ConfidenceSliderView({
             setVal(next)
             emit({ value: next })
           }}
-          className="w-full accent-accent-primary"
+          className="w-full accent-primary"
         />
-        <div className="flex justify-between text-[10.5px] text-ink-tertiary">
+        <div className="flex justify-between text-micro text-ink-tertiary">
           <span>{node.lowLabel}</span>
           <span>{node.midLabel}</span>
           <span>{node.highLabel}</span>
@@ -424,6 +427,8 @@ function ImpactEstimatorView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'impact-estimator' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [reach, setReach] = useState(node.reach)
   const [impact, setImpact] = useState(node.impact)
   const [confidence, setConfidence] = useState(node.confidence)
@@ -431,11 +436,11 @@ function ImpactEstimatorView({
   const score = Math.round((reach * impact * (confidence / 100)) / Math.max(0.5, effort))
   return (
     <Shell
-      title={node.title ?? 'RICE impact estimator'}
+      title={node.title ?? uiText('RICE impact estimator')}
       right={
         <span
           className={cn(
-            'rounded-full border px-2 py-px font-mono text-[11px] font-semibold',
+            'rounded-full border px-2 py-px font-mono text-micro font-semibold',
             toneBadgeClass.info,
           )}
         >
@@ -445,7 +450,7 @@ function ImpactEstimatorView({
     >
       <div className="grid grid-cols-2 gap-3 p-3.5 text-xs sm:grid-cols-4">
         <label className="space-y-1">
-          <div className="text-[10.5px] text-ink-tertiary">Reach: {reach}</div>
+          <div className="text-micro text-ink-tertiary">Reach: {reach}</div>
           <input
             type="range"
             min={50}
@@ -457,7 +462,7 @@ function ImpactEstimatorView({
           />
         </label>
         <label className="space-y-1">
-          <div className="text-[10.5px] text-ink-tertiary">Impact: {impact}×</div>
+          <div className="text-micro text-ink-tertiary">Impact: {impact}×</div>
           <input
             type="range"
             min={0.25}
@@ -469,7 +474,7 @@ function ImpactEstimatorView({
           />
         </label>
         <label className="space-y-1">
-          <div className="text-[10.5px] text-ink-tertiary">Confidence: {confidence}%</div>
+          <div className="text-micro text-ink-tertiary">Confidence: {confidence}%</div>
           <input
             type="range"
             min={10}
@@ -481,7 +486,7 @@ function ImpactEstimatorView({
           />
         </label>
         <label className="space-y-1">
-          <div className="text-[10.5px] text-ink-tertiary">Effort: {effort}w</div>
+          <div className="text-micro text-ink-tertiary">Effort: {effort}w</div>
           <input
             type="range"
             min={0.5}
@@ -498,6 +503,8 @@ function ImpactEstimatorView({
 }
 
 function ScopeToggleView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'scope-toggle' }> }) {
+  const uiText = useInterfaceText()
+
   const [included, setIncluded] = useState<string[]>(() => [...node.defaultIncluded])
   const { emit, status } = useSignalEmit(node.signal, node.event)
   const toggle = (item: string) => {
@@ -507,9 +514,9 @@ function ScopeToggleView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'sc
   }
   return (
     <Shell
-      title={node.title ?? 'Interactive scope'}
+      title={node.title ?? uiText('Interactive scope')}
       right={
-        <span className="font-mono text-[11px] text-ink-secondary">
+        <span className="font-mono text-micro text-ink-secondary">
           {included.length}/{node.items.length} in v1{status ? ` · ${status}` : ''}
         </span>
       }
@@ -523,7 +530,7 @@ function ScopeToggleView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'sc
               type="button"
               onClick={() => toggle(item)}
               className={cn(
-                'rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors',
+                'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
                 on
                   ? toneBadgeClass.success
                   : 'border-border-hairline bg-surface-l2/30 text-ink-tertiary line-through',
@@ -540,15 +547,17 @@ function ScopeToggleView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'sc
 }
 
 function EffortSizerView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'effort-sizer' }> }) {
+  const uiText = useInterfaceText()
+
   const [sizes, setSizes] = useState<string[]>(() =>
     node.tasks.map((_, i) => (node.defaultSizes[i] ?? 'm').toLowerCase()),
   )
   const totalPoints = sizes.reduce((sum, s) => sum + (SIZE_POINTS[s] ?? 4), 0)
   return (
     <Shell
-      title={node.title ?? 'Effort sizer'}
+      title={node.title ?? uiText('Effort sizer')}
       right={
-        <span className="font-mono text-[11px] font-semibold text-ink-primary">
+        <span className="font-mono text-micro font-semibold text-ink-primary">
           {totalPoints} pts
         </span>
       }
@@ -564,7 +573,7 @@ function EffortSizerView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ef
                   type="button"
                   onClick={() => setSizes((prev) => prev.map((v, i) => (i === idx ? sz : v)))}
                   className={cn(
-                    'rounded border px-1.5 py-0.5 font-mono text-[10.5px] uppercase',
+                    'rounded border px-1.5 py-0.5 font-mono text-micro uppercase',
                     sizes[idx] === sz
                       ? toneBadgeClass.info
                       : 'border-border-hairline bg-surface-l2/40 text-ink-tertiary',
@@ -592,7 +601,7 @@ function RiskSliderView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ris
       right={
         <span
           className={cn(
-            'rounded-full border px-2 py-px font-mono text-[11px] font-semibold',
+            'rounded-full border px-2 py-px font-mono text-micro font-semibold',
             toneBadgeClass[tone],
           )}
         >
@@ -612,7 +621,7 @@ function RiskSliderView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ris
           onChange={(e) => setVal(Number(e.target.value))}
           className="w-full"
         />
-        <div className="flex justify-between font-mono text-[10.5px] text-ink-tertiary">
+        <div className="flex justify-between font-mono text-micro text-ink-tertiary">
           <span>
             {node.min}
             {node.unit ?? ''}
@@ -637,16 +646,18 @@ function BudgetAllocatorView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'budget-allocator' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [vals, setVals] = useState<number[]>(() => [...node.values])
   const allocated = vals.reduce((a, b) => a + b, 0)
   const remaining = node.total - allocated
   return (
     <Shell
-      title={node.title ?? 'Budget allocator'}
+      title={node.title ?? uiText('Budget allocator')}
       right={
         <span
           className={cn(
-            'rounded-full border px-2 py-px font-mono text-[11px] font-semibold',
+            'rounded-full border px-2 py-px font-mono text-micro font-semibold',
             remaining < 0
               ? toneBadgeClass.danger
               : remaining === 0
@@ -688,15 +699,17 @@ function BudgetAllocatorView({
 }
 
 function WhatIfView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'what-if' }> }) {
+  const uiText = useInterfaceText()
+
   const [val, setVal] = useState(node.baseValue)
   const baseOut = Number((node.baseValue * node.multiplier).toFixed(2))
   const curOut = Number((val * node.multiplier).toFixed(2))
   const delta = Number((curOut - baseOut).toFixed(2))
   return (
     <Shell
-      title={node.title ?? 'What-if simulator'}
+      title={node.title ?? uiText('What-if simulator')}
       right={
-        <span className="font-mono text-[11px] text-ink-secondary">
+        <span className="font-mono text-micro text-ink-secondary">
           {node.resultLabel}: <strong className="text-ink-primary">{curOut}</strong>
           {node.resultUnit ? ` ${node.resultUnit}` : ''} ({delta >= 0 ? `+${delta}` : delta})
         </span>
@@ -731,14 +744,16 @@ function CostCalculatorView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'cost-calculator' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [qty, setQty] = useState(node.quantity)
   const periodCost = node.fixedCost + qty * node.unitPrice
   const annual = node.period === 'mo' ? periodCost * 12 : periodCost
   return (
     <Shell
-      title={node.title ?? 'Cost estimator'}
+      title={node.title ?? uiText('Cost estimator')}
       right={
-        <span className="font-mono text-[11px] font-semibold text-status-success">
+        <span className="font-mono text-micro font-semibold text-status-success">
           {node.currency}
           {periodCost.toFixed(2)}/{node.period}
         </span>
@@ -751,7 +766,7 @@ function CostCalculatorView({
             {node.unitPrice}
             {node.fixedCost > 0 ? ` + ${node.currency}${node.fixedCost} fixed` : ''}
           </span>
-          <span className="font-mono text-[11px] text-ink-tertiary">
+          <span className="font-mono text-micro text-ink-tertiary">
             ~{node.currency}
             {annual.toFixed(0)}/yr
           </span>
@@ -776,6 +791,8 @@ function LatencyBudgetView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'latency-budget' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [msOverrides, setMsOverrides] = useState<Record<number, number>>({})
   const msList = node.stages.map((s, idx) => {
     const val = msOverrides[idx] ?? s.ms
@@ -785,11 +802,11 @@ function LatencyBudgetView({
   const over = total > node.budgetMs
   return (
     <Shell
-      title={node.title ?? 'Latency budget'}
+      title={node.title ?? uiText('Latency budget')}
       right={
         <span
           className={cn(
-            'rounded-full border px-2 py-px font-mono text-[11px] font-semibold',
+            'rounded-full border px-2 py-px font-mono text-micro font-semibold',
             over ? toneBadgeClass.danger : toneBadgeClass.success,
           )}
         >
@@ -822,7 +839,7 @@ function LatencyBudgetView({
                       [idx]: Math.max(0, (p[idx] ?? st.ms) - 5),
                     }))
                   }
-                  className="rounded border border-border-hairline px-1.5 py-0.5 font-mono text-[11px]"
+                  className="rounded border border-border-hairline px-1.5 py-0.5 font-mono text-micro"
                 >
                   -5
                 </button>
@@ -835,7 +852,7 @@ function LatencyBudgetView({
                       [idx]: (p[idx] ?? st.ms) + 5,
                     }))
                   }
-                  className="rounded border border-border-hairline px-1.5 py-0.5 font-mono text-[11px]"
+                  className="rounded border border-border-hairline px-1.5 py-0.5 font-mono text-micro"
                 >
                   +5
                 </button>
@@ -853,6 +870,8 @@ function CapacityPlannerView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'capacity-planner' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [rps, setRps] = useState(node.rps)
   const [nodes, setNodes] = useState(node.nodes)
   const capacity = nodes * node.perNodeRps
@@ -861,11 +880,11 @@ function CapacityPlannerView({
   const tone: MdxUiTone = util > 90 ? 'danger' : util > 75 ? 'warning' : 'success'
   return (
     <Shell
-      title={node.title ?? 'Capacity planner'}
+      title={node.title ?? uiText('Capacity planner')}
       right={
         <span
           className={cn(
-            'rounded-full border px-2 py-px font-mono text-[11px] font-semibold',
+            'rounded-full border px-2 py-px font-mono text-micro font-semibold',
             toneBadgeClass[tone],
           )}
         >
@@ -907,22 +926,24 @@ function CapacityPlannerView({
 }
 
 function RolloutDialView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'rollout-dial' }> }) {
+  const uiText = useInterfaceText()
+
   const [pct, setPct] = useState(node.percent)
   const { emit, status } = useSignalEmit(node.signal, node.event)
   const presets = [0, 1, 5, 10, 25, 50, 100]
   const users = Math.round((node.totalUsers * pct) / 100)
   return (
     <Shell
-      title={node.title ?? 'Rollout dial'}
+      title={node.title ?? uiText('Rollout dial')}
       right={
-        <span className="font-mono text-[11px] text-ink-secondary">
+        <span className="font-mono text-micro text-ink-secondary">
           {pct}% ({users.toLocaleString()} users){status ? ` · ${status}` : ''}
         </span>
       }
     >
       <div className="space-y-2.5 p-3.5 text-xs">
         {node.flag && (
-          <div className="font-mono text-[11px] text-ink-tertiary">flag: {node.flag}</div>
+          <div className="font-mono text-micro text-ink-tertiary">flag: {node.flag}</div>
         )}
         <div className="flex flex-wrap gap-1.5">
           {presets.map((p) => (
@@ -934,7 +955,7 @@ function RolloutDialView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ro
                 emit({ percent: p })
               }}
               className={cn(
-                'rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold',
+                'rounded-full border px-2.5 py-0.5 font-mono text-micro font-semibold',
                 pct === p
                   ? toneBadgeClass.info
                   : 'border-border-hairline bg-surface-l2/40 text-ink-secondary',
@@ -965,7 +986,7 @@ function ABTestCalcView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ab-
       right={
         <span
           className={cn(
-            'rounded-full border px-2 py-px font-mono text-[11px] font-semibold',
+            'rounded-full border px-2 py-px font-mono text-micro font-semibold',
             significant ? toneBadgeClass.success : toneBadgeClass.warning,
           )}
         >
@@ -1021,15 +1042,15 @@ function SLACalculatorView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'sla-calculator' }>
 }) {
+  const uiText = useInterfaceText()
+
   const presets = [99, 99.5, 99.9, 99.95, 99.99]
   const [target, setTarget] = useState(node.target)
   const errFrac = Math.max(0, (100 - target) / 100)
   return (
     <Shell
-      title={node.title ?? 'SLA downtime budget'}
-      right={
-        <span className="font-mono text-[11px] font-semibold text-ink-primary">{target}%</span>
-      }
+      title={node.title ?? uiText('SLA downtime budget')}
+      right={<span className="font-mono text-micro font-semibold text-ink-primary">{target}%</span>}
     >
       <div className="space-y-3 p-3.5 text-xs">
         <div className="flex flex-wrap gap-1.5">
@@ -1039,7 +1060,7 @@ function SLACalculatorView({
               type="button"
               onClick={() => setTarget(p)}
               className={cn(
-                'rounded-full border px-2.5 py-0.5 font-mono text-[11px]',
+                'rounded-full border px-2.5 py-0.5 font-mono text-micro',
                 target === p
                   ? toneBadgeClass.info
                   : 'border-border-hairline bg-surface-l2/40 text-ink-secondary',
@@ -1051,17 +1072,17 @@ function SLACalculatorView({
         </div>
         <div className="grid grid-cols-3 gap-2 text-center font-mono">
           <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2">
-            <div className="text-[10px] text-ink-tertiary">Daily</div>
+            <div className="text-micro text-ink-tertiary">{uiText('Daily')}</div>
             <div className="font-semibold text-ink-primary">{formatDowntime(86400 * errFrac)}</div>
           </div>
           <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2">
-            <div className="text-[10px] text-ink-tertiary">Monthly</div>
+            <div className="text-micro text-ink-tertiary">Monthly</div>
             <div className="font-semibold text-ink-primary">
               {formatDowntime(2592000 * errFrac)}
             </div>
           </div>
           <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2">
-            <div className="text-[10px] text-ink-tertiary">Yearly</div>
+            <div className="text-micro text-ink-tertiary">Yearly</div>
             <div className="font-semibold text-ink-primary">
               {formatDowntime(31536000 * errFrac)}
             </div>
@@ -1077,10 +1098,12 @@ function UnitConverterView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'unit-converter' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [val, setVal] = useState(node.value)
   return (
     <Shell
-      title={node.title ?? 'Unit converter'}
+      title={node.title ?? uiText('Unit converter')}
       right={
         <div className="flex items-center gap-1">
           <input
@@ -1088,9 +1111,9 @@ function UnitConverterView({
             value={val}
             aria-label={node.fromUnit}
             onChange={(e) => setVal(Number(e.target.value) || 0)}
-            className="w-20 rounded border border-border-hairline bg-surface-l1 px-1.5 py-0.5 font-mono text-[11px] text-ink-primary"
+            className="w-20 rounded border border-border-hairline bg-surface-l1 px-1.5 py-0.5 font-mono text-micro text-ink-primary"
           />
-          <span className="font-mono text-[11px] text-ink-tertiary">{node.fromUnit}</span>
+          <span className="font-mono text-micro text-ink-tertiary">{node.fromUnit}</span>
         </div>
       }
     >
@@ -1116,6 +1139,8 @@ function FilterableListView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'filterable-list' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [query, setQuery] = useState('')
   const [tag, setTag] = useState<string | null>(null)
   const tags = useMemo(
@@ -1134,9 +1159,9 @@ function FilterableListView({
   })
   return (
     <Shell
-      title={node.title ?? 'Filterable list'}
+      title={node.title ?? uiText('Filterable list')}
       right={
-        <span className="font-mono text-[11px] text-ink-tertiary">
+        <span className="font-mono text-micro text-ink-tertiary">
           {filtered.length}/{node.items.length}
         </span>
       }
@@ -1146,7 +1171,7 @@ function FilterableListView({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={node.placeholder ?? 'Filter items…'}
+          placeholder={node.placeholder ?? uiText('Filter items…')}
           className="w-full rounded-lg border border-border-hairline bg-surface-l2/50 px-2.5 py-1.5 text-xs text-ink-primary"
         />
         {tags.length > 0 && (
@@ -1155,11 +1180,11 @@ function FilterableListView({
               type="button"
               onClick={() => setTag(null)}
               className={cn(
-                'rounded-full border px-2 py-px text-[10.5px]',
+                'rounded-full border px-2 py-px text-micro',
                 tag === null ? toneBadgeClass.info : 'border-border-hairline text-ink-secondary',
               )}
             >
-              All
+              {uiText('All')}
             </button>
             {tags.map((t) => (
               <button
@@ -1167,7 +1192,7 @@ function FilterableListView({
                 type="button"
                 onClick={() => setTag(tag === t ? null : t)}
                 className={cn(
-                  'rounded-full border px-2 py-px text-[10.5px]',
+                  'rounded-full border px-2 py-px text-micro',
                   tag === t ? toneBadgeClass.info : 'border-border-hairline text-ink-secondary',
                 )}
               >
@@ -1182,12 +1207,12 @@ function FilterableListView({
           <div key={idx} className="flex items-start justify-between gap-2 px-3.5 py-2">
             <div>
               <div className="font-medium text-ink-primary">{item.label}</div>
-              {item.detail && <div className="text-[11px] text-ink-secondary">{item.detail}</div>}
+              {item.detail && <div className="text-micro text-ink-secondary">{item.detail}</div>}
             </div>
             {item.tag && (
               <span
                 className={cn(
-                  'rounded-full border px-2 py-px text-[10px] font-medium',
+                  'rounded-full border px-2 py-px text-micro font-medium',
                   toneBadgeClass[item.tone],
                 )}
               >
@@ -1244,7 +1269,7 @@ function SortableTableView({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter…"
-            className="w-32 rounded border border-border-hairline bg-surface-l1 px-2 py-0.5 text-[11px] text-ink-primary"
+            className="w-32 rounded border border-border-hairline bg-surface-l1 px-2 py-0.5 text-micro text-ink-primary"
           />
         ) : undefined
       }
@@ -1261,7 +1286,7 @@ function SortableTableView({
                     className="inline-flex items-center gap-1 hover:text-ink-primary"
                   >
                     <span>{h}</span>
-                    <span className="text-[10px] opacity-70">
+                    <span className="text-micro opacity-70">
                       {sortCol === idx ? (asc ? '▲' : '▼') : '⇅'}
                     </span>
                   </button>
@@ -1291,6 +1316,8 @@ function SearchableGlossaryView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'searchable-glossary' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [q, setQ] = useState('')
   const list = node.entries.filter((e) => {
     const s = q.trim().toLowerCase()
@@ -1303,14 +1330,14 @@ function SearchableGlossaryView({
   })
   return (
     <Shell
-      title={node.title ?? 'Glossary'}
+      title={node.title ?? uiText('Glossary')}
       right={
         <input
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder="Search terms…"
-          className="w-36 rounded border border-border-hairline bg-surface-l1 px-2 py-0.5 text-[11px] text-ink-primary"
+          placeholder={uiText('Search terms…')}
+          className="w-36 rounded border border-border-hairline bg-surface-l1 px-2 py-0.5 text-micro text-ink-primary"
         />
       }
     >
@@ -1320,7 +1347,7 @@ function SearchableGlossaryView({
             <div className="flex items-center gap-2">
               <strong className="text-ink-primary">{entry.term}</strong>
               {entry.tag && (
-                <span className="rounded bg-surface-l2 px-1.5 py-px text-[10px] text-ink-tertiary">
+                <span className="rounded bg-surface-l2 px-1.5 py-px text-micro text-ink-tertiary">
                   {entry.tag}
                 </span>
               )}
@@ -1338,6 +1365,8 @@ function ExpandableJsonView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'expandable-json' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [expanded, setExpanded] = useState(!node.collapsed)
   const formatted = useMemo(() => {
     try {
@@ -1348,18 +1377,18 @@ function ExpandableJsonView({
   }, [node.raw])
   return (
     <Shell
-      title={node.title ?? 'JSON'}
+      title={node.title ?? uiText('JSON')}
       right={
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="rounded border border-border-hairline bg-surface-l1 px-2 py-0.5 text-[11px] text-ink-secondary hover:text-ink-primary"
+          className="rounded border border-border-hairline bg-surface-l1 px-2 py-0.5 text-micro text-ink-secondary hover:text-ink-primary"
         >
-          {expanded ? 'Collapse' : 'Expand'}
+          {expanded ? uiText('Collapse') : uiText('Expand')}
         </button>
       }
     >
-      <pre className="m-0 overflow-x-auto bg-surface-l2/40 p-3 font-mono text-[11.5px] text-ink-primary">
+      <pre className="m-0 overflow-x-auto bg-surface-l2/40 p-3 font-mono text-xs text-ink-primary">
         <code>{expanded ? formatted : formatted.split('\n')[0] + ' …'}</code>
       </pre>
     </Shell>
@@ -1367,10 +1396,12 @@ function ExpandableJsonView({
 }
 
 function DiffToggleView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'diff-toggle' }> }) {
+  const uiText = useInterfaceText()
+
   const [mode, setMode] = useState<'split' | 'before' | 'after'>('split')
   return (
     <Shell
-      title={node.title ?? 'Comparison'}
+      title={node.title ?? uiText('Comparison')}
       right={
         <div className="flex items-center gap-1">
           {(['split', 'before', 'after'] as const).map((m) => (
@@ -1379,7 +1410,7 @@ function DiffToggleView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'dif
               type="button"
               onClick={() => setMode(m)}
               className={cn(
-                'rounded border px-2 py-0.5 text-[10.5px] capitalize',
+                'rounded border px-2 py-0.5 text-micro capitalize',
                 mode === m ? toneBadgeClass.info : 'border-border-hairline text-ink-secondary',
               )}
             >
@@ -1396,12 +1427,12 @@ function DiffToggleView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'dif
         )}
       >
         {(mode === 'split' || mode === 'before') && (
-          <pre className="m-0 overflow-x-auto rounded-lg border border-status-warning/30 bg-status-warning/5 p-2.5 font-mono text-[11.5px] text-ink-primary">
+          <pre className="m-0 overflow-x-auto rounded-lg border border-status-warning/30 bg-status-warning/5 p-2.5 font-mono text-xs text-ink-primary">
             {node.before}
           </pre>
         )}
         {(mode === 'split' || mode === 'after') && (
-          <pre className="m-0 overflow-x-auto rounded-lg border border-status-success/30 bg-status-success/5 p-2.5 font-mono text-[11.5px] text-ink-primary">
+          <pre className="m-0 overflow-x-auto rounded-lg border border-status-success/30 bg-status-success/5 p-2.5 font-mono text-xs text-ink-primary">
             {node.after}
           </pre>
         )}
@@ -1430,7 +1461,7 @@ function VariantSwitchView({
               type="button"
               onClick={() => setIdx(i)}
               className={cn(
-                'rounded-full border px-2.5 py-0.5 text-[11px] font-medium',
+                'rounded-full border px-2.5 py-0.5 text-micro font-medium',
                 i === idx ? toneBadgeClass.info : 'border-border-hairline text-ink-secondary',
               )}
             >
@@ -1455,9 +1486,11 @@ function InspectDrawerView({
   node: Extract<MdxUiDynamicNode, { kind: 'inspect-drawer' }>
   renderChildren: MdxChildrenRenderer
 }) {
+  const uiText = useInterfaceText()
+
   const [active, setActive] = useState<number | null>(0)
   return (
-    <Shell title={node.title ?? 'Inspector'}>
+    <Shell title={node.title ?? uiText('Inspector')}>
       <div className="space-y-2.5 p-3 text-xs">
         <div className="flex flex-wrap gap-1.5">
           {node.items.map((item, idx) => (
@@ -1492,12 +1525,14 @@ function ComparisonSliderView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'comparison-slider' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [pct, setPct] = useState(node.initial)
   return (
     <Shell
-      title={node.title ?? 'Comparison'}
+      title={node.title ?? uiText('Comparison')}
       right={
-        <span className="font-mono text-[11px] text-ink-secondary">
+        <span className="font-mono text-micro text-ink-secondary">
           {100 - pct}% / {pct}%
         </span>
       }
@@ -1538,6 +1573,8 @@ function InteractiveChecklistView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'interactive-checklist' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [checked, setChecked] = useState<boolean[]>(() => node.items.map((i) => i.checked))
   const { emit, status } = useSignalEmit(node.signal, node.event)
   const doneCount = checked.filter(Boolean).length
@@ -1549,9 +1586,9 @@ function InteractiveChecklistView({
   }
   return (
     <Shell
-      title={node.title ?? 'Interactive checklist'}
+      title={node.title ?? uiText('Interactive checklist')}
       right={
-        <span className="font-mono text-[11px] text-ink-secondary">
+        <span className="font-mono text-micro text-ink-secondary">
           {doneCount}/{checked.length} ({pct}%){status ? ` · ${status}` : ''}
         </span>
       }
@@ -1572,9 +1609,7 @@ function InteractiveChecklistView({
               className={cn(checked[idx] ? 'line-through text-ink-tertiary' : 'text-ink-primary')}
             >
               {item.label}
-              {item.note && (
-                <span className="block text-[11px] text-ink-tertiary">{item.note}</span>
-              )}
+              {item.note && <span className="block text-micro text-ink-tertiary">{item.note}</span>}
             </span>
           </button>
         ))}
@@ -1590,13 +1625,15 @@ function GuidedTourView({
   node: Extract<MdxUiDynamicNode, { kind: 'guided-tour' }>
   renderChildren: MdxChildrenRenderer
 }) {
+  const uiText = useInterfaceText()
+
   const [step, setStep] = useState(0)
   const stop = node.stops[step] ?? node.stops[0]!
   return (
     <Shell
-      title={node.title ?? 'Guided tour'}
+      title={node.title ?? uiText('Guided tour')}
       right={
-        <span className="font-mono text-[11px] text-ink-tertiary">
+        <span className="font-mono text-micro text-ink-tertiary">
           {step + 1} / {node.stops.length}
         </span>
       }
@@ -1605,7 +1642,7 @@ function GuidedTourView({
         <div className="flex items-center justify-between gap-2">
           <strong className="text-sm text-ink-primary">{stop.title}</strong>
           {stop.badge && (
-            <span className={cn('rounded-full border px-2 py-px text-[10px]', toneBadgeClass.info)}>
+            <span className={cn('rounded-full border px-2 py-px text-micro', toneBadgeClass.info)}>
               {stop.badge}
             </span>
           )}
@@ -1616,7 +1653,7 @@ function GuidedTourView({
             type="button"
             disabled={step === 0}
             onClick={() => setStep((s) => Math.max(0, s - 1))}
-            className="rounded border border-border-hairline px-2.5 py-1 text-[11px] text-ink-secondary disabled:opacity-40"
+            className="rounded border border-border-hairline px-2.5 py-1 text-micro text-ink-secondary disabled:opacity-40"
           >
             Prev
           </button>
@@ -1624,9 +1661,9 @@ function GuidedTourView({
             type="button"
             disabled={step >= node.stops.length - 1}
             onClick={() => setStep((s) => Math.min(node.stops.length - 1, s + 1))}
-            className="rounded border border-border-hairline px-2.5 py-1 text-[11px] text-ink-primary disabled:opacity-40"
+            className="rounded border border-border-hairline px-2.5 py-1 text-micro text-ink-primary disabled:opacity-40"
           >
-            Next
+            {uiText('Next')}
           </button>
         </div>
       </div>
@@ -1639,6 +1676,8 @@ function DecisionWizardView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'decision-wizard' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [idx, setIdx] = useState(0)
   const [result, setResult] = useState<string | null>(null)
   const cur = node.steps[idx] ?? node.steps[0]!
@@ -1650,7 +1689,7 @@ function DecisionWizardView({
   }
   return (
     <Shell
-      title={node.title ?? 'Decision wizard'}
+      title={node.title ?? uiText('Decision wizard')}
       right={
         result ? (
           <button
@@ -1659,9 +1698,9 @@ function DecisionWizardView({
               setIdx(0)
               setResult(null)
             }}
-            className="rounded border border-border-hairline px-2 py-0.5 text-[10.5px] text-ink-secondary"
+            className="rounded border border-border-hairline px-2 py-0.5 text-micro text-ink-secondary"
           >
-            Reset
+            {uiText('Reset')}
           </button>
         ) : undefined
       }
@@ -1752,7 +1791,7 @@ function SpoilerView({
         <button
           type="button"
           onClick={() => setOpen((v) => !v)}
-          className="rounded border border-border-hairline bg-surface-l1 px-2 py-0.5 text-[11px] font-medium text-ink-primary"
+          className="rounded border border-border-hairline bg-surface-l1 px-2 py-0.5 text-micro font-medium text-ink-primary"
         >
           {open ? node.hideLabel : node.revealLabel}
         </button>
@@ -1772,6 +1811,8 @@ function SpoilerView({
 }
 
 function FlashcardView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'flashcard' }> }) {
+  const uiText = useInterfaceText()
+
   const [flipped, setFlipped] = useState(false)
   return (
     <button
@@ -1782,13 +1823,13 @@ function FlashcardView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'flas
       <div className="flex items-center justify-between border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
         <span
           className={cn(
-            'rounded-full border px-2 py-px text-[10.5px] font-semibold',
+            'rounded-full border px-2 py-px text-micro font-semibold',
             toneBadgeClass[node.tone],
           )}
         >
-          {flipped ? 'Back' : (node.badge ?? 'Front')}
+          {flipped ? uiText('Back') : (node.badge ?? uiText('Front'))}
         </span>
-        <span className="text-[11px] text-ink-tertiary">Click to flip</span>
+        <span className="text-micro text-ink-tertiary">Click to flip</span>
       </div>
       <div className="p-4 text-sm font-medium text-ink-primary">
         {flipped ? node.back : node.front}
@@ -1802,6 +1843,8 @@ function StateSimulatorView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'state-simulator' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [current, setCurrent] = useState(node.initial)
   const [history, setHistory] = useState<string[]>([node.initial])
   const st = node.states.find((s) => s.state === current) ?? node.states[0]!
@@ -1811,7 +1854,7 @@ function StateSimulatorView({
   }
   return (
     <Shell
-      title={node.title ?? 'State simulator'}
+      title={node.title ?? uiText('State simulator')}
       right={
         <button
           type="button"
@@ -1819,9 +1862,9 @@ function StateSimulatorView({
             setCurrent(node.initial)
             setHistory([node.initial])
           }}
-          className="rounded border border-border-hairline px-2 py-0.5 text-[10.5px] text-ink-secondary"
+          className="rounded border border-border-hairline px-2 py-0.5 text-micro text-ink-secondary"
         >
-          Reset
+          {uiText('Reset')}
         </button>
       }
     >
@@ -1846,14 +1889,14 @@ function StateSimulatorView({
                 key={next}
                 type="button"
                 onClick={() => go(next)}
-                className="rounded-lg border border-border-hairline bg-surface-l2/60 px-2.5 py-1 font-mono text-[11px] text-ink-primary hover:bg-control-hover"
+                className="rounded-lg border border-border-hairline bg-surface-l2/60 px-2.5 py-1 font-mono text-micro text-ink-primary hover:bg-control-hover"
               >
                 → {next}
               </button>
             ))
           )}
         </div>
-        <div className="font-mono text-[10.5px] text-ink-tertiary">Path: {history.join(' → ')}</div>
+        <div className="font-mono text-micro text-ink-tertiary">Path: {history.join(' → ')}</div>
       </div>
     </Shell>
   )
@@ -1864,15 +1907,17 @@ function PlaybookRunnerView({
 }: {
   node: Extract<MdxUiDynamicNode, { kind: 'playbook-runner' }>
 }) {
+  const uiText = useInterfaceText()
+
   const [states, setStates] = useState<Array<'todo' | 'done' | 'skip'>>(() =>
     node.steps.map(() => 'todo'),
   )
   const doneCount = states.filter((s) => s === 'done').length
   return (
     <Shell
-      title={node.title ?? 'Playbook'}
+      title={node.title ?? uiText('Playbook')}
       right={
-        <span className="font-mono text-[11px] text-ink-secondary">
+        <span className="font-mono text-micro text-ink-secondary">
           {doneCount}/{node.steps.length} done
         </span>
       }
@@ -1891,7 +1936,7 @@ function PlaybookRunnerView({
                     type="button"
                     onClick={() => setStates((p) => p.map((v, i) => (i === idx ? s : v)))}
                     className={cn(
-                      'rounded border px-2 py-0.5 text-[10px] uppercase',
+                      'rounded border px-2 py-0.5 text-micro uppercase',
                       states[idx] === s
                         ? s === 'done'
                           ? toneBadgeClass.success
@@ -1907,12 +1952,12 @@ function PlaybookRunnerView({
               </div>
             </div>
             {step.command && (
-              <pre className="m-0 overflow-x-auto rounded bg-surface-l2/60 px-2.5 py-1 font-mono text-[11px] text-ink-primary">
+              <pre className="m-0 overflow-x-auto rounded bg-surface-l2/60 px-2.5 py-1 font-mono text-micro text-ink-primary">
                 {step.command}
               </pre>
             )}
             {(step.check || step.note) && (
-              <div className="text-[11px] text-ink-secondary">
+              <div className="text-micro text-ink-secondary">
                 {[step.check ? `Check: ${step.check}` : null, step.note]
                   .filter(Boolean)
                   .join(' · ')}
@@ -1962,12 +2007,14 @@ function LiveCounterView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'li
       >
         +
       </button>
-      {status && <span className="text-[10.5px] text-status-success">{status}</span>}
+      {status && <span className="text-micro text-status-success">{status}</span>}
     </div>
   )
 }
 
 function StopwatchView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'stopwatch' }> }) {
+  const uiText = useInterfaceText()
+
   const [running, setRunning] = useState(node.autoStart)
   const [sec, setSec] = useState(0)
   useEffect(() => {
@@ -1989,7 +2036,7 @@ function StopwatchView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'stop
           running ? toneBadgeClass.warning : toneBadgeClass.success,
         )}
       >
-        {running ? 'Pause' : 'Start'}
+        {running ? uiText('Pause') : uiText('Start')}
       </button>
       <button
         type="button"
@@ -1999,13 +2046,15 @@ function StopwatchView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'stop
         }}
         className="rounded border border-border-hairline px-2 py-0.5 text-ink-secondary"
       >
-        Reset
+        {uiText('Reset')}
       </button>
     </div>
   )
 }
 
 function CountdownView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'countdown' }> }) {
+  const uiText = useInterfaceText()
+
   const [running, setRunning] = useState(node.autoStart)
   const [left, setLeft] = useState(node.seconds)
   useEffect(() => {
@@ -2022,7 +2071,7 @@ function CountdownView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'coun
           toneBadgeClass[left === 0 ? 'success' : node.tone],
         )}
       >
-        {left === 0 ? 'Done' : formatDuration(left)}
+        {left === 0 ? uiText('Done') : formatDuration(left)}
       </span>
       <button
         type="button"
@@ -2030,7 +2079,7 @@ function CountdownView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'coun
         disabled={left === 0}
         className="rounded border border-border-hairline px-2 py-0.5 text-ink-primary disabled:opacity-40"
       >
-        {running ? 'Pause' : 'Start'}
+        {running ? uiText('Pause') : uiText('Start')}
       </button>
       <button
         type="button"
@@ -2040,7 +2089,7 @@ function CountdownView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'coun
         }}
         className="rounded border border-border-hairline px-2 py-0.5 text-ink-secondary"
       >
-        Reset
+        {uiText('Reset')}
       </button>
     </div>
   )
@@ -2054,7 +2103,7 @@ function LiveToggleView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'liv
       <div>
         <div className="font-semibold text-ink-primary">{node.label}</div>
         {node.description && (
-          <div className="text-[11px] text-ink-secondary">{node.description}</div>
+          <div className="text-micro text-ink-secondary">{node.description}</div>
         )}
       </div>
       <button
@@ -2101,7 +2150,7 @@ function LiveSelectView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'liv
             {opt}
           </button>
         ))}
-        {status && <span className="text-[10.5px] text-status-success">{status}</span>}
+        {status && <span className="text-micro text-status-success">{status}</span>}
       </div>
     </div>
   )
@@ -2116,7 +2165,7 @@ function LiveRangeView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live
       right={
         <span
           className={cn(
-            'rounded-full border px-2 py-px font-mono text-[11px] font-semibold',
+            'rounded-full border px-2 py-px font-mono text-micro font-semibold',
             toneBadgeClass[node.tone],
           )}
         >
@@ -2147,6 +2196,8 @@ function LiveRangeView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live
 }
 
 function LiveFeedView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-feed' }> }) {
+  const uiText = useInterfaceText()
+
   const [paused, setPaused] = useState(false)
   const [frozenEntries, setFrozenEntries] = useState<typeof node.entries | null>(null)
   const [toneFilter, setToneFilter] = useState<MdxUiTone | 'all'>('all')
@@ -2156,7 +2207,7 @@ function LiveFeedView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-
     .slice(0, node.maxItems)
   return (
     <Shell
-      title={node.title ?? 'Live feed'}
+      title={node.title ?? uiText('Live feed')}
       right={
         <>
           <button
@@ -2164,7 +2215,7 @@ function LiveFeedView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-
             onClick={() =>
               setToneFilter((t) => (t === 'all' ? 'danger' : t === 'danger' ? 'warning' : 'all'))
             }
-            className="rounded border border-border-hairline px-2 py-0.5 text-[10.5px] text-ink-secondary"
+            className="rounded border border-border-hairline px-2 py-0.5 text-micro text-ink-secondary"
           >
             Filter: {toneFilter}
           </button>
@@ -2179,9 +2230,9 @@ function LiveFeedView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-
                 setPaused(false)
               }
             }}
-            className="rounded border border-border-hairline px-2 py-0.5 text-[10.5px] text-ink-secondary"
+            className="rounded border border-border-hairline px-2 py-0.5 text-micro text-ink-secondary"
           >
-            {paused ? 'Resume' : 'Pause'}
+            {paused ? uiText('Resume') : uiText('Pause')}
           </button>
         </>
       }
@@ -2194,9 +2245,7 @@ function LiveFeedView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live-
               {e.detail && <span className="ml-1.5 text-ink-secondary">· {e.detail}</span>}
             </div>
             <div className="flex items-center gap-1.5">
-              {e.time && (
-                <span className="font-mono text-[10.5px] text-ink-tertiary">{e.time}</span>
-              )}
+              {e.time && <span className="font-mono text-micro text-ink-tertiary">{e.time}</span>}
               <span className={cn('size-2 rounded-full', toneBarClass[e.tone])} />
             </div>
           </div>
@@ -2213,6 +2262,8 @@ function ApprovalGateView({
   node: Extract<MdxUiDynamicNode, { kind: 'approval-gate' }>
   renderChildren: MdxChildrenRenderer
 }) {
+  const uiText = useInterfaceText()
+
   const [decision, setDecision] = useState(node.status)
   const { emit, status, pendingConfirm, confirmPending, cancelPending, signalBound } =
     useSignalEmit(node.signal, node.approveEvent)
@@ -2237,7 +2288,7 @@ function ApprovalGateView({
       right={
         <span
           className={cn(
-            'rounded-full border px-2 py-px text-[10.5px] font-semibold uppercase',
+            'rounded-full border px-2 py-px text-micro font-semibold uppercase',
             toneBadgeClass[tone],
           )}
         >
@@ -2261,14 +2312,14 @@ function ApprovalGateView({
                 onClick={confirmPending}
                 className={cn('rounded border px-2 py-0.5 font-medium', toneBadgeClass.success)}
               >
-                Confirm
+                {uiText('Confirm')}
               </button>
               <button
                 type="button"
                 onClick={cancelPending}
                 className="rounded border border-border-hairline px-2 py-0.5 text-ink-secondary"
               >
-                Cancel
+                {uiText('Cancel')}
               </button>
             </div>
           </div>
@@ -2279,21 +2330,21 @@ function ApprovalGateView({
             onClick={() => applyDecision('approved', node.approveEvent)}
             className={cn('rounded-lg border px-2.5 py-1 font-medium', toneBadgeClass.success)}
           >
-            Approve
+            {uiText('Approve')}
           </button>
           <button
             type="button"
             onClick={() => applyDecision('changes-requested', node.rejectEvent)}
             className={cn('rounded-lg border px-2.5 py-1 font-medium', toneBadgeClass.danger)}
           >
-            Request changes
+            {uiText('Request changes')}
           </button>
           <button
             type="button"
             onClick={() => applyDecision('on-hold', 'hold')}
             className={cn('rounded-lg border px-2.5 py-1 font-medium', toneBadgeClass.warning)}
           >
-            Hold
+            {uiText('Hold')}
           </button>
         </div>
       </div>
@@ -2302,6 +2353,8 @@ function ApprovalGateView({
 }
 
 function QuickFormView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'quick-form' }> }) {
+  const uiText = useInterfaceText()
+
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries(
       node.fields.map((f) => [
@@ -2320,11 +2373,11 @@ function QuickFormView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'quic
   }
   return (
     <Shell
-      title={node.title ?? 'Quick form'}
+      title={node.title ?? uiText('Quick form')}
       right={
         submitted ? (
-          <span className="text-[11px] font-medium text-status-success">
-            {status ?? 'Submitted'}
+          <span className="text-micro font-medium text-status-success">
+            {status ?? uiText('Submitted')}
           </span>
         ) : undefined
       }
@@ -2372,7 +2425,7 @@ function QuickFormView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'quic
                         : toneBadgeClass.neutral,
                     )}
                   >
-                    {values[field.name] === 'true' ? 'Enabled' : 'Disabled'}
+                    {values[field.name] === 'true' ? uiText('Enabled') : uiText('Disabled')}
                   </button>
                 </div>
               ) : (

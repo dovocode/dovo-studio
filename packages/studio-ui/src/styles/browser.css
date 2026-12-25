@@ -471,7 +471,7 @@
     width: 16px;
     height: 16px;
   }
-  .studio-browser-toolbar > button:is([aria-pressed='true'], [data-state='open']) {
+  .studio-browser-toolbar > button:is([aria-pressed='true'], [data-open]) {
     color: var(--ink-accent);
     border-color: color-mix(in oklch, var(--ink-accent) 36%, transparent);
     background-color: var(--surface-selection);

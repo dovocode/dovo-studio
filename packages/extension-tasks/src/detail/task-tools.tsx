@@ -224,11 +224,6 @@ export function TaskTools({
       className={picker ? 'flex flex-col gap-1' : 'studio-navigation studio-tools-navigation'}
       aria-label="Thread tools"
     >
-      {!picker && (
-        <span className="studio-navigation-heading" aria-hidden="true">
-          {task.bot ? 'Bot' : 'Thread'}
-        </span>
-      )}
       <div data-tools-pane-control className={picker ? 'border-b pb-1' : 'mb-3 shrink-0'}>
         <OptionalTooltip
           label={toolsExpanded ? 'Hide tools pane' : 'Show tools pane'}
@@ -353,7 +348,7 @@ export function TaskTools({
                       }
                       aria-hidden="true"
                       className={cn(
-                        'pointer-events-none absolute right-0.5 top-0.5 min-w-3 rounded px-0.5 text-center text-[0.5625rem] leading-3 tabular-nums',
+                        'pointer-events-none absolute right-0.5 top-0.5 min-w-3 rounded px-0.5 text-center text-glyph leading-3 tabular-nums',
                         id === 'side-chats' && sideAttention
                           ? 'bg-status-warning/15 text-status-warning'
                           : 'bg-background text-muted-foreground',
@@ -377,15 +372,13 @@ export function TaskTools({
           <Wrench size={15} aria-hidden="true" />
         </IconButton>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={6}
-          className="studio-menu-surface z-50 w-48 max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-xl border bg-popover p-1"
-        >
-          {navigation}
-        </Popover.Content>
-      </Popover.Portal>
+      <Popover.Content
+        align="end"
+        sideOffset={6}
+        className="studio-menu-surface z-50 w-48 max-h-[var(--available-height)] overflow-auto rounded-xl border bg-popover p-1"
+      >
+        {navigation}
+      </Popover.Content>
     </Popover.Root>
   )
 }

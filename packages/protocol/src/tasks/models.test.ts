@@ -11,6 +11,7 @@ import {
   modelDiscoveryInput,
   modelCatalogSchema,
   modelReasoningLevels,
+  reasoningEffortRanks,
   modelServiceTiers,
   selectedCatalogModel,
   serviceTierValue,
@@ -385,4 +386,21 @@ it('formats Opus 5.6, Sonnet 5.6, and Gemini Helium IDs and resolves effort leve
     'high',
     'xhigh',
   ])
+})
+
+it('ranks reasoning levels on their model own scale', () => {
+  const ranks = (...ids: string[]) =>
+    Object.fromEntries(
+      Array.from(reasoningEffortRanks(ids.map((id) => ({ id }))), ([id, { filled, total }]) => [
+        id,
+        `${filled}/${total}`,
+      ]),
+    )
+  expect(ranks('low', 'medium', 'high')).toEqual({ low: '1/3', medium: '2/3', high: '3/3' })
+  // Off is a real step below the first bar, wherever the provider lists it.
+  expect(ranks('none', 'low', 'high')).toEqual({ none: '0/2', low: '1/2', high: '2/2' })
+  expect(ranks('high', 'low', 'off')).toEqual({ off: '0/2', low: '1/2', high: '2/2' })
+  // Automatic and Ultra sit outside the scale, and one level alone is not a scale.
+  expect(ranks('auto', 'low', 'high', 'ultra')).toEqual({ low: '1/2', high: '2/2' })
+  expect(ranks('high')).toEqual({})
 })

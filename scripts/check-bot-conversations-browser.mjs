@@ -6,7 +6,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const mocks = {
   '@dovo/studio-core': `export const useStudioHost=()=>({});export const useWorkspace=()=>window.store;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
   '@dovo/studio-ui': `export const Button=({children,variant,size,...props})=><button {...props}>{children}</button>;export const Input=props=><input {...props}/>;export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;export const Select=({children})=><div>{children}</div>;export const SelectTrigger=({children,...props})=><button {...props}>{children}</button>;export const SelectValue=()=>null;export const SelectContent=({children})=><div>{children}</div>;export const SelectItem=({children})=><div>{children}</div>;export const Dialog=({open,children})=>open?<section role="dialog">{children}</section>:null;export const DialogContent=({children})=><div>{children}</div>;export const DialogTitle=({children})=><h2>{children}</h2>;export const DialogDescription=({children})=><p>{children}</p>;`,
-  'react-native': `const flat=s=>Object.assign({},...(Array.isArray(s)?s.flat(Infinity):[s]));export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={{display:'flex',flexDirection:'column',...flat(style)}}>{children}</div>;export const ScrollView=View;export const TextInput=({value,onChangeText,placeholder,style})=><input value={value??''} placeholder={placeholder} onChange={e=>onChangeText?.(e.target.value)} style={flat(style)}/>;export const Pressable=({children,onPress,disabled,accessibilityLabel,style})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress} style={{display:'flex',font:'inherit',...flat(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;`,
+  'react-native': `export const Alert={alert:()=>{}};const flat=s=>Object.assign({},...(Array.isArray(s)?s.flat(Infinity):[s]));export const View=({children,style,accessibilityLabel})=><div aria-label={accessibilityLabel} style={{display:'flex',flexDirection:'column',...flat(style)}}>{children}</div>;export const ScrollView=View;export const TextInput=({value,onChangeText,placeholder,style})=><input value={value??''} placeholder={placeholder} onChange={e=>onChangeText?.(e.target.value)} style={flat(style)}/>;export const Pressable=({children,onPress,disabled,accessibilityLabel,style})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress} style={{display:'flex',font:'inherit',...flat(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;`,
 }
 const shell = (path) => {
   if (path.endsWith('/runtime/connection/provider'))
@@ -25,8 +25,11 @@ const shell = (path) => {
     return `export const Sheet=({children,title,onClose})=><section role="dialog" aria-label={title}><h2>{title}</h2>{children}<button onClick={onClose}>Close</button></section>;`
   if (path.endsWith('/ui/layout/surface'))
     return `import {View} from 'react-native';export const Surface=({glass,borderRadius,style,...props})=><View {...props} style={[{borderRadius},style]}/>;`
-  if (path.endsWith('/ui/layout/floating-chrome'))
-    return `export const useLiquidGlassBar=()=>false;`
+  if (path.endsWith('/runtime/state/detail-draft-storage'))
+    return `const drafts=new Map();export const detailDraftStorage={getAllKeys:async()=>[...drafts.keys()],getItem:async key=>drafts.get(key)??null,setItem:async(key,value)=>void drafts.set(key,value),removeItem:async key=>void drafts.delete(key)};`
+  if (path.endsWith('/ui/content/draft-storage-notice'))
+    return `export const DraftStorageNotice=()=>null;`
+  if (path.endsWith('/ui/layout/floating-chrome')) return `export const useLiquidGlass=()=>false;`
   if (path.endsWith('/ui/controls/use-action'))
     return `import {useState,useRef} from 'react';export const useAction=()=>{const[busy,setBusy]=useState(false),[error,setError]=useState(''),pending=useRef(false);return{busy,error,act:work=>{if(pending.current)return;pending.current=true;setBusy(true);setError('');Promise.resolve().then(work).catch(error=>setError(error.message)).finally(()=>{pending.current=false;setBusy(false)})}}};`
 }

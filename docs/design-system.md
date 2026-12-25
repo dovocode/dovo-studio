@@ -47,6 +47,32 @@ narrow viewports before shipping component changes.
   service retaining its own content, layout, consent and security policy. Never apply service styles
   to publisher-controlled sandbox contents.
 
+## Text size, color and spacing rules
+
+`scripts/ci/ui-consistency.test.mjs` checks these rules for desktop and web.
+
+- **Text size:** use `text-micro` (11px), `text-xs` (12px), `text-control` (13px) or `text-sm`
+  (14px). They follow the text size setting. Use `text-glyph` (9px) only for a number inside an
+  icon-sized badge. Fixed sizes such as `text-[11px]` fail the check. The miniature app window in
+  Appearance is the only exception.
+- **Color:** use the `status-*`, `chart-*`, surface and ink tokens so themes, skins and higher
+  contrast apply. Raw palette classes such as `text-amber-600` fail the check. Browser group colors
+  are the only exception, because people pick them by name.
+- **Spacing variables:** `var(--space-…)` must name a step in `SPACING_STEPS`. A browser drops the
+  whole declaration when the step does not exist.
+- **Interface language:** pass navigation, settings labels and shared controls through
+  `useInterfaceText`. `packages/studio-core/src/desktop-copy.test.ts` fails when a covered label
+  already has a translation but skips it. Keep examples that people type, such as `main`, literal.
+
+## Choosing from a list
+
+`ChoicePicker` opens next to its field. It shows a search field only when the list has more than
+eight options. In a shorter list, type the first letter to jump to an option. Escape closes the list
+and leaves a surrounding dialog open.
+
+On iOS, pass `size="half"` to a sheet for filters, menus and short choices. The sheet opens at half
+height and can be dragged to full height. Keep full height for forms and sheets with a text field.
+
 ## Visual language
 
 Studio takes its surface styling from [Opaline](https://opaline.buildlab.in/installation/): soft
@@ -127,10 +153,13 @@ On desktop and web, `packages/web-ui/src/theme.css` owns the dialog and menu sty
 for the composer, navigation, and overlays. Keep the Gradients and Glow preferences for the
 appearance effects they still control. See [Surface materials](liquid-glass.md) for checks.
 
-UI SDK supplies the shared desktop and web checkbox, switch, collection filter and review tab
-behavior. Use the Dovo components so typography, focus styles and form contracts stay consistent.
-Use native controls on mobile. Keep menus and sheets small enough to reach every action with a
-keyboard or larger text.
+The shared desktop and web controls in `packages/web-ui` and `packages/studio-ui` use UI SDK for
+buttons, form fields, selection controls, tabs, dialogs, drawers, menus, popovers and tooltips. Use
+the Dovo components so typography, focus styles and form contracts stay consistent. Give buttons
+inside a form an explicit type. A button without a type retains HTML submit behavior. Use
+`initialFocus` and `finalFocus` to move focus between overlays. When one popup opens another, wait
+for the first to finish opening before handing off focus. Use native controls on mobile. Keep menus
+and sheets small enough to reach every action with a keyboard or larger text.
 
 Use solid native surfaces for the composer, browser controls, reading panes, change summaries, and
 settings actions. Keep the native navigation gestures. Use the same grouping and control sizes on
@@ -182,11 +211,13 @@ state and selection. User-selected Studio themes remain supported.
 
 Keyboard focus must remain visible: use a crisp two-pixel indicator on individual controls. The
 composer uses a single focused border, not nested rings around both the container and text area.
-Place checklist and queue above the input box. Attach their lower edge to its top border. Inset both
-sides by 24px on desktop and 20px on mobile. Keep the input's rounded top corners. Do not put
-activity inside the input box. Toolbar controls retain their own focus indicator. Never fix a glow
-by removing all focus feedback. Respect reduced motion, light mode, high contrast and native dynamic
-type.
+Place checklist and queue in one activity card above the input box, with a small gap between them.
+On mobile the open card is as wide as the composer; on desktop it is a narrower card in the center.
+Its headings, rows and status line share one icon column and one button column. On mobile these are
+the columns of the composer's own buttons (`composer-columns.tsx`). Keep the input's rounded top
+corners. Do not put activity inside the input box. Toolbar controls retain their own focus
+indicator. Never fix a glow by removing all focus feedback. Respect reduced motion, light mode, high
+contrast and native dynamic type.
 
 Threads, Unified workspace, Browser and Terminal use the Threads starter layout: one shared heading,
 composer width, focus border and compact control rows. Keep each starter's launch logic with its
@@ -239,6 +270,14 @@ secondary form actions, `secondary` for a quiet filled action, `ghost` for toolb
 inline navigation and `destructive` for confirmed deletion. Keep hover feedback restrained, keyboard
 focus crisp, and loading or disabled labels readable. Hosted controls follow the same
 filled/outlined hierarchy; native actions retain platform touch feedback and confirmation sheets.
+
+Filled and outlined buttons follow the shadcn/ui recipe: a plain fill inside a hairline border, a
+hairline shadow, and a press that moves the button down one pixel. Solid buttons add one light line
+on the top edge with `--skin-button-shadow`. High contrast and flat materials set it to `none`. Do
+not add another shadow or gradient to a button.
+
+State each fact once. A badge that says **Run failed** needs a reason next to it, not the same
+words. An empty state must be true: use loading, error or offline text until the list has been read.
 
 ## Catalog depth
 

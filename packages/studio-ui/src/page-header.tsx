@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { ReactNode } from 'react'
 import { HeaderContent } from './sidebar-header'
 
@@ -17,6 +18,8 @@ export function PageHeader({
   embedded?: boolean
   heading?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   return (
     <HeaderContent enabled={!embedded}>
       <header
@@ -31,7 +34,12 @@ export function PageHeader({
           {description && <p className="studio-page-description">{description}</p>}
         </div>
         {children && (
-          <div className="studio-page-actions" role="group" aria-label="Page actions" tabIndex={0}>
+          <div
+            className="studio-page-actions"
+            role="group"
+            aria-label={uiText('Page actions')}
+            tabIndex={0}
+          >
             {children}
           </div>
         )}

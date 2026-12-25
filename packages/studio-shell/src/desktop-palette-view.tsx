@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { LauncherDictation } from './launcher-dictation'
 import { LauncherWorkflow } from './launcher-workflow'
 import type { AiWorkflow } from '@dovo/protocol'
@@ -230,6 +231,8 @@ function Settings({
   initial: DesktopPaletteSettings
   save: (settings: DesktopPaletteSettings) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [settings, set] = useState(initial)
   const [excluded, setExcluded] = useState(initial.excluded.join(', '))
   const [editor, setEditor] = useState<Command>()
@@ -239,8 +242,8 @@ function Settings({
       <div className="flex-1 space-y-4 overflow-auto bg-surface-l0/35 px-4 py-4 text-xs">
         <div className={`space-y-3 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
           <div>
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
-              Global shortcuts
+            <h3 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+              {uiText('Global shortcuts')}
             </h3>
             <p className="mt-1 text-xs text-ink-tertiary">
               Press a function key, or {mac ? '⌘, ⌃ or ⌥' : 'Ctrl or Alt'} with a letter, number,
@@ -282,7 +285,7 @@ function Settings({
               checked={settings.dictationAutoPaste !== false}
               onCheckedChange={(v) => update({ dictationAutoPaste: v === true })}
             />
-            Paste dictated text automatically into the active app
+            {uiText('Paste dictated text automatically into the active app')}
           </label>
           <p className="pl-6 text-xs text-ink-tertiary">
             Press your system-wide dictation shortcut from any app to start speaking, and press it
@@ -290,15 +293,15 @@ function Settings({
           </p>
         </div>
         <div className={`space-y-2.5 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
-            Ranking & suggestions
+          <h3 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+            {uiText('Ranking & suggestions')}
           </h3>
           <label className="flex items-center gap-2 text-ink-primary">
             <Checkbox
               checked={settings.aiTab ?? false}
               onCheckedChange={(v) => update({ aiTab: v === true })}
             />
-            Send search text immediately with Tab
+            {uiText('Send search text immediately with Tab')}
           </label>
           <p className="pl-6 text-xs text-ink-tertiary">
             By default Tab opens Quick AI for review. Enable this to send to the active computer’s
@@ -309,14 +312,14 @@ function Settings({
               checked={settings.suggestions !== false}
               onCheckedChange={(v) => update({ suggestions: v === true })}
             />
-            Suggest threads, terminals and automations that need attention
+            {uiText('Suggest threads, terminals and automations that need attention')}
           </label>
           <label className="flex items-center gap-2 text-ink-primary">
             <Checkbox
               checked={settings.learn === true}
               onCheckedChange={(v) => update({ learn: v === true })}
             />
-            Learn my frequent commands on this desktop
+            {uiText('Learn my frequent commands on this desktop')}
           </label>
           <p className="pl-6 text-xs text-ink-tertiary">
             Uses the last 128 choices for up to 30 days. Turn off and save to forget them.
@@ -326,7 +329,7 @@ function Settings({
               checked={settings.appContext === true}
               onCheckedChange={(v) => update({ appContext: v === true })}
             />
-            Use context from the previous window
+            {uiText('Use context from the previous window')}
           </label>
           <p className="pl-6 text-xs text-ink-tertiary">
             Read the app and available title, file or URL when the launcher opens. Review before
@@ -342,12 +345,12 @@ function Settings({
               checked={settings.skipSensitive !== false}
               onCheckedChange={(v) => update({ skipSensitive: v === true })}
             />
-            Skip likely tokens, keys and passwords in new copies
+            {uiText('Skip likely tokens, keys and passwords in new copies')}
           </label>
         </div>
         <div className={`space-y-2.5 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
-            Links, prompts, AI commands and snippets
+          <h3 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+            {uiText('Links, prompts, AI commands and snippets')}
           </h3>
           {settings.commands.map((item) => (
             <div key={item.id} className="flex items-center gap-2">
@@ -360,7 +363,7 @@ function Settings({
                 {item.name}
               </Button>
               {item.alias && (
-                <Badge variant="secondary" className="shrink-0 px-1.5 py-0 font-mono text-[10px]">
+                <Badge variant="secondary" className="shrink-0 px-1.5 py-0 font-mono text-micro">
                   {item.alias}
                 </Badge>
               )}
@@ -384,7 +387,7 @@ function Settings({
             <div className="space-y-2 rounded-[var(--radius-inner)] border border-border-default bg-surface-l1 p-3">
               <Input
                 aria-label="Command name"
-                placeholder="Name"
+                placeholder={uiText('Name')}
                 value={editor.name}
                 onChange={(e) => setEditor({ ...editor, name: e.target.value })}
               />
@@ -446,7 +449,7 @@ function Settings({
                   change={(shortcut) => setEditor({ ...editor, shortcut })}
                 />
                 <Button size="sm" variant="ghost" onClick={() => setEditor(undefined)}>
-                  Cancel
+                  {uiText('Cancel')}
                 </Button>
                 <Button
                   size="sm"
@@ -462,7 +465,7 @@ function Settings({
                     setEditor(undefined)
                   }}
                 >
-                  Done
+                  {uiText('Done')}
                 </Button>
               </div>
             </div>
@@ -483,7 +486,7 @@ function Settings({
                 ))}
               </div>
               <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                <span className="text-[11px] text-ink-tertiary">Starter quicklinks:</span>
+                <span className="text-micro text-ink-tertiary">Starter quicklinks:</span>
                 {(
                   [
                     ['gh', 'GitHub Search', 'https://github.com/search?q={query}'],
@@ -502,7 +505,7 @@ function Settings({
                       key={alias}
                       size="sm"
                       variant="ghost"
-                      className="h-6 gap-1 border border-border-hairline px-2 text-[11px]"
+                      className="h-6 gap-1 border border-border-hairline px-2 text-micro"
                       onClick={() =>
                         update({
                           commands: [
@@ -521,15 +524,15 @@ function Settings({
           )}
         </div>
         <div className={`space-y-2.5 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
-            Clipboard history
+          <h3 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+            {uiText('Clipboard history')}
           </h3>
           <label className="flex items-center gap-2 text-ink-primary">
             <Checkbox
               checked={settings.capture}
               onCheckedChange={(v) => update({ capture: v === true })}
             />
-            Remember copied text
+            {uiText('Remember copied text')}
           </label>
           <p className="pl-6 text-xs text-ink-tertiary">
             Up to 100 items per history, 8,000 characters each. Text may include secrets. Unknown
@@ -540,26 +543,26 @@ function Settings({
               checked={settings.selectiveSync === true}
               onCheckedChange={(v) => update({ selectiveSync: v === true })}
             />
-            Share only selected copies
+            {uiText('Share only selected copies')}
           </label>
           <p className="pl-6 text-xs text-ink-tertiary">
             Keep new copies local until you select them in Clipboard history. Previously shared
             copies and pending transfers stay shared.
           </p>
           <label className="flex items-center justify-between gap-3 text-ink-primary">
-            Keep for
+            {uiText('Keep for')}
             <ChoicePicker
-              aria-label="Keep for"
+              aria-label={uiText('Keep for')}
               value={String(settings.days)}
               onValueChange={(v) => update({ days: v === '1' ? 1 : v === '7' ? 7 : 30 })}
             >
               <option value="1">24 hours</option>
-              <option value="7">7 days</option>
-              <option value="30">30 days</option>
+              <option value="7">{uiText('7 days')}</option>
+              <option value="30">{uiText('30 days')}</option>
             </ChoicePicker>
           </label>
           <label className="block space-y-1.5 text-ink-primary">
-            Skip copies from these apps
+            {uiText('Skip copies from these apps')}
             <Input
               aria-label="Clipboard exclusions"
               value={excluded}
@@ -690,6 +693,8 @@ export function DesktopPaletteView({
   clear: () => void
   prompt: (value: string, runtimeId?: string, delegate?: boolean) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [page, show] = useState<
     | PaletteTarget
     | 'apps'
@@ -1293,7 +1298,13 @@ export function DesktopPaletteView({
         }}
       >
         <header className={LAUNCHER_HEADER_BAR}>
-          <Button type="button" size="icon-sm" aria-label="Back" variant="ghost" onClick={cancel}>
+          <Button
+            type="button"
+            size="icon-sm"
+            aria-label={uiText('Back')}
+            variant="ghost"
+            onClick={cancel}
+          >
             <ArrowLeft size={15} />
           </Button>
           <h2 className="truncate text-xs font-semibold tracking-tight text-ink-primary">
@@ -1317,7 +1328,7 @@ export function DesktopPaletteView({
           )}
           <Button type="submit" size="sm" disabled={!argument.trim()}>
             <ExternalLink size={14} />
-            Open link
+            {uiText('Open link')}
           </Button>
         </div>
       </form>
@@ -2632,7 +2643,12 @@ export function DesktopPaletteView({
     >
       <header className={LAUNCHER_HEADER_BAR}>
         {page !== 'search' && (
-          <Button size="icon-sm" aria-label="Back" variant="ghost" onClick={returnToSearch}>
+          <Button
+            size="icon-sm"
+            aria-label={uiText('Back')}
+            variant="ghost"
+            onClick={returnToSearch}
+          >
             <ArrowLeft size={15} />
           </Button>
         )}
@@ -2644,7 +2660,7 @@ export function DesktopPaletteView({
           <>
             <Search size={15} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
             {pageLabels[page] && (
-              <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-[10px]">
+              <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-micro">
                 {pageLabels[page]}
               </Badge>
             )}
@@ -2838,7 +2854,7 @@ export function DesktopPaletteView({
             {page === 'search' && timerMs !== undefined && timerMs > 0 && (
               <button
                 type="button"
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border-default bg-surface-l3 px-2 py-0.5 font-mono text-[10px] font-medium text-ink-accent transition-colors hover:bg-control-hover"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border-default bg-surface-l3 px-2 py-0.5 font-mono text-micro font-medium text-ink-accent transition-colors hover:bg-control-hover"
                 onClick={() => navigate('timer')}
               >
                 <Timer size={11} />
@@ -2856,7 +2872,7 @@ export function DesktopPaletteView({
               <Button
                 size="sm"
                 variant="outline"
-                className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+                className="h-7 shrink-0 gap-1 px-2 text-micro"
                 onClick={() => setNewSnippet({ name: '', alias: '', value: '' })}
               >
                 <Plus size={12} /> New
@@ -2892,7 +2908,7 @@ export function DesktopPaletteView({
             {page === 'search' && q && (
               <span
                 aria-label={`${matches.length} results`}
-                className="shrink-0 px-1 font-mono text-[11px] tabular-nums text-ink-tertiary"
+                className="shrink-0 px-1 font-mono text-micro tabular-nums text-ink-tertiary"
               >
                 {matches.length}
               </span>
@@ -2965,7 +2981,7 @@ export function DesktopPaletteView({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-6 px-2 text-[11px]"
+                  className="h-6 px-2 text-micro"
                   onClick={() => {
                     dictationSession.clear()
                     navigate('dictation')
@@ -2976,10 +2992,10 @@ export function DesktopPaletteView({
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="h-6 px-2 text-[11px]"
+                  className="h-6 px-2 text-micro"
                   onClick={() => dictationSession.clear()}
                 >
-                  Dismiss
+                  {uiText('Dismiss')}
                 </Button>
               </div>
             </>
@@ -2994,16 +3010,16 @@ export function DesktopPaletteView({
                 <span className="truncate">
                   {dictationState?.preview ||
                     (dictationState?.phase === 'transcribing'
-                      ? 'Transcribing…'
+                      ? uiText('Transcribing…')
                       : 'Listening… speak to fill launcher input')}
                 </span>
               </span>
-              <span className="flex shrink-0 items-center gap-2 text-[11px] text-ink-tertiary">
+              <span className="flex shrink-0 items-center gap-2 text-micro text-ink-tertiary">
                 <span>
-                  Done <Kbd>↵</Kbd>
+                  {uiText('Done')} <Kbd>↵</Kbd>
                 </span>
                 <span>
-                  Cancel <Kbd>Esc</Kbd>
+                  {uiText('Cancel')} <Kbd>Esc</Kbd>
                 </span>
               </span>
             </>
@@ -3077,7 +3093,7 @@ export function DesktopPaletteView({
             onChange={(e) => setAliasEditor({ ...aliasEditor, value: e.target.value })}
           />
           <Button size="sm" type="submit" className="h-7 px-2.5 text-xs">
-            Save
+            {uiText('Save')}
           </Button>
           <Button
             size="sm"
@@ -3089,7 +3105,7 @@ export function DesktopPaletteView({
               input.current?.focus()
             }}
           >
-            Cancel
+            {uiText('Cancel')}
           </Button>
         </form>
       )}
@@ -3155,7 +3171,7 @@ export function DesktopPaletteView({
               className="h-7 px-2.5 text-xs"
               onClick={() => setNewSnippet(undefined)}
             >
-              Cancel
+              {uiText('Cancel')}
             </Button>
             <Button
               size="sm"
@@ -3286,7 +3302,7 @@ export function DesktopPaletteView({
                 key={`${chip.kind}:${chip.raw}`}
                 type="button"
                 aria-label={`Remove filter ${label}`}
-                className="inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-ink-accent/30 bg-surface-selection px-2 py-0.5 text-[11px] font-medium text-ink-primary transition-colors hover:border-ink-accent"
+                className="inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-ink-accent/30 bg-surface-selection px-2 py-0.5 text-micro font-medium text-ink-primary transition-colors hover:border-ink-accent"
                 onClick={() => {
                   search(removeLauncherQueryChip(query, chip.raw))
                   select(undefined)
@@ -3314,7 +3330,7 @@ export function DesktopPaletteView({
             <button
               key={label}
               type="button"
-              className="shrink-0 rounded-[var(--radius-pill)] border border-border-hairline bg-[var(--surface-module-effective)] px-2.5 py-1 text-[11px] font-medium text-ink-secondary transition-colors duration-[var(--motion-instant)] hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
+              className="shrink-0 rounded-[var(--radius-pill)] border border-border-hairline bg-[var(--surface-module-effective)] px-2.5 py-1 text-micro font-medium text-ink-secondary transition-colors duration-[var(--motion-instant)] hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
               onClick={go}
             >
               {label}
@@ -3347,7 +3363,7 @@ export function DesktopPaletteView({
                 className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-control-hover/40"
               >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[11px] font-medium text-ink-tertiary">
+                  <p className="truncate text-micro font-medium text-ink-tertiary">
                     {heroRow.detail.replace(/ · Copy result$/, '')}
                   </p>
                   <p className="truncate font-mono text-xs text-ink-secondary">{query.trim()}</p>
@@ -3365,7 +3381,7 @@ export function DesktopPaletteView({
                     <p className="truncate text-lg font-semibold tabular-nums tracking-tight text-ink-primary">
                       {heroRow.title}
                     </p>
-                    <p className="text-[10px] text-ink-tertiary">Press ↵ to copy</p>
+                    <p className="text-micro text-ink-tertiary">Press ↵ to copy</p>
                   </div>
                 </div>
               </button>
@@ -3378,13 +3394,13 @@ export function DesktopPaletteView({
                       <button
                         key={alt.id}
                         type="button"
-                        className="inline-flex max-w-full items-center gap-1.5 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/80 px-2 py-0.5 text-[11px] text-ink-secondary transition-colors hover:border-border-default hover:text-ink-primary"
+                        className="inline-flex max-w-full items-center gap-1.5 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/80 px-2 py-0.5 text-micro text-ink-secondary transition-colors hover:border-border-default hover:text-ink-primary"
                         onClick={() => activate(alt)}
                       >
                         <span className="truncate font-mono font-medium text-ink-primary">
                           {alt.title}
                         </span>
-                        <span className="shrink-0 text-[10px] text-ink-tertiary">
+                        <span className="shrink-0 text-micro text-ink-tertiary">
                           {alt.detail.replace(/ · Copy result$/, '')}
                         </span>
                       </button>
@@ -3411,10 +3427,10 @@ export function DesktopPaletteView({
               {!matches.length && (
                 <p className="p-8 text-center text-xs text-ink-tertiary">
                   {!state || loadingMessages
-                    ? 'Loading…'
+                    ? uiText('Loading…')
                     : page === 'history' && !settings?.capture
                       ? 'Clipboard history is off. Enable it in Palette settings.'
-                      : 'No matching items'}
+                      : uiText('No matching items')}
                 </p>
               )}
               {matches.map((row, i) => {
@@ -3471,7 +3487,7 @@ export function DesktopPaletteView({
                       (page === 'history' ? (
                         <div
                           className={
-                            'flex items-center gap-1.5 px-2 pb-1 text-[10px] font-semibold uppercase tracking-[0.06em] text-ink-tertiary ' +
+                            'flex items-center gap-1.5 px-2 pb-1 text-micro font-semibold uppercase tracking-[0.06em] text-ink-tertiary ' +
                             (i > 0 ? 'mt-2.5 pt-1' : 'pt-0.5')
                           }
                         >
@@ -3480,7 +3496,7 @@ export function DesktopPaletteView({
                       ) : (
                         <div
                           className={
-                            'flex items-center gap-1.5 px-2.5 pb-1 text-[11px] font-medium text-ink-secondary ' +
+                            'flex items-center gap-1.5 px-2.5 pb-1 text-micro font-medium text-ink-secondary ' +
                             (i > 0 ? 'mt-2 border-t border-border-hairline pt-2' : 'pt-1')
                           }
                         >
@@ -3548,7 +3564,7 @@ export function DesktopPaletteView({
                               />
                             }
                           />
-                          <span className="flex-1 truncate py-2.5 text-[13px] font-medium text-ink-primary">
+                          <span className="flex-1 truncate py-2.5 text-control font-medium text-ink-primary">
                             {row.title}
                           </span>
                           {!hidden && (
@@ -3577,7 +3593,7 @@ export function DesktopPaletteView({
                               })
                             }
                           >
-                            {hidden ? 'Show' : 'Hide'}
+                            {hidden ? uiText('Show') : uiText('Hide')}
                           </Button>
                         </>
                       ) : (
@@ -3639,7 +3655,7 @@ export function DesktopPaletteView({
                                 }
                               />
                               <span className="min-w-0 flex-1">
-                                <span className="block truncate text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-ink-primary">
+                                <span className="block truncate text-control font-medium leading-[18px] tracking-[-0.01em] text-ink-primary">
                                   <HighlightedText text={row.title} ranges={row.titleHighlights} />
                                 </span>
                                 {isThreadRow && row.entry ? (
@@ -3648,7 +3664,7 @@ export function DesktopPaletteView({
                                     fallback={suggestionReason ?? row.detail}
                                   />
                                 ) : (
-                                  <span className="block truncate text-[11px] leading-[15px] text-ink-secondary">
+                                  <span className="block truncate text-micro leading-[15px] text-ink-secondary">
                                     {suggestionReason ?? row.detail}
                                   </span>
                                 )}
@@ -3670,7 +3686,7 @@ export function DesktopPaletteView({
                                 {row.alias && (
                                   <Badge
                                     variant="secondary"
-                                    className="shrink-0 px-1.5 py-0 font-mono text-[10px]"
+                                    className="shrink-0 px-1.5 py-0 font-mono text-micro"
                                   >
                                     {row.alias}
                                   </Badge>
@@ -3682,7 +3698,7 @@ export function DesktopPaletteView({
                                     {row.entry?.reason && (
                                       <Badge
                                         variant={entryToneStyle?.badgeVariant ?? 'secondary'}
-                                        className="shrink-0 px-1.5 py-0 text-[10px]"
+                                        className="shrink-0 px-1.5 py-0 text-micro"
                                       >
                                         {row.entry.reason}
                                       </Badge>
@@ -3690,7 +3706,7 @@ export function DesktopPaletteView({
                                     {row.entry ? (
                                       <span
                                         data-launcher-kind=""
-                                        className="shrink-0 text-[11px] font-normal text-ink-tertiary"
+                                        className="shrink-0 text-micro font-normal text-ink-tertiary"
                                       >
                                         {row.entry.category}
                                       </span>
@@ -3699,7 +3715,7 @@ export function DesktopPaletteView({
                                     ) : (
                                       <span
                                         data-launcher-kind=""
-                                        className="shrink-0 text-[11px] font-normal text-ink-tertiary"
+                                        className="shrink-0 text-micro font-normal text-ink-tertiary"
                                       >
                                         {row.kind}
                                       </span>
@@ -3885,15 +3901,15 @@ export function DesktopPaletteView({
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           onClick={() => activate(activeRow)}
                         >
-                          <Copy size={12} /> {activeRow.primaryLabel ?? 'Copy'}
+                          <Copy size={12} /> {activeRow.primaryLabel ?? uiText('Copy')}
                         </Button>
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           onClick={() => openAi('', activeRow.preview ?? activeRow.title)}
                         >
                           <Sparkles size={12} /> Quick AI
@@ -3901,13 +3917,13 @@ export function DesktopPaletteView({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           onClick={() => prompt(activeRow.preview ?? activeRow.title)}
                         >
-                          <MessageSquarePlus size={12} /> Thread
+                          <MessageSquarePlus size={12} /> {uiText('Thread')}
                         </Button>
                       </div>
-                      <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-border-hairline bg-surface-l2/50 px-3.5 py-2.5 text-[11px]">
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-border-hairline bg-surface-l2/50 px-3.5 py-2.5 text-micro">
                         <span className="text-ink-tertiary">
                           {activeRow.entry ? activeRow.entry.category : activeRow.kind}
                         </span>
@@ -3956,7 +3972,7 @@ export function DesktopPaletteView({
                     </span>
                   </span>
                   {scope !== 'All' && (
-                    <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+                    <Badge variant="secondary" className="px-1.5 py-0 text-micro">
                       {scope}
                     </Badge>
                   )}
@@ -3964,7 +3980,7 @@ export function DesktopPaletteView({
               ) : (
                 <>
                   <span className="inline-flex shrink-0 items-center gap-1">
-                    <Kbd>Esc</Kbd> Back
+                    <Kbd>Esc</Kbd> {uiText('Back')}
                   </span>
                   {page === 'history' && state?.canClear && (
                     <>
@@ -3972,7 +3988,7 @@ export function DesktopPaletteView({
                       <button
                         type="button"
                         className={
-                          'inline-flex h-5 shrink-0 items-center rounded-[var(--radius-inner)] px-1.5 text-[11px] font-medium transition-colors ' +
+                          'inline-flex h-5 shrink-0 items-center rounded-[var(--radius-inner)] px-1.5 text-micro font-medium transition-colors ' +
                           (clearing
                             ? 'bg-status-danger-soft text-status-danger hover:bg-status-danger-soft/80'
                             : 'text-ink-tertiary hover:bg-control-hover hover:text-ink-primary')
@@ -3983,15 +3999,15 @@ export function DesktopPaletteView({
                             : confirm(true)
                         }
                       >
-                        {clearing ? 'Confirm clear' : 'Clear history'}
+                        {clearing ? 'Confirm clear' : uiText('Clear history')}
                       </button>
                       {clearing && (
                         <button
                           type="button"
-                          className="inline-flex h-5 shrink-0 items-center rounded-[var(--radius-inner)] px-1 text-[11px] text-ink-tertiary transition-colors hover:text-ink-primary"
+                          className="inline-flex h-5 shrink-0 items-center rounded-[var(--radius-inner)] px-1 text-micro text-ink-tertiary transition-colors hover:text-ink-primary"
                           onClick={() => confirm(false)}
                         >
-                          Cancel
+                          {uiText('Cancel')}
                         </button>
                       )}
                     </>
@@ -4004,7 +4020,7 @@ export function DesktopPaletteView({
                 <>
                   <button
                     type="button"
-                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-[11px] font-medium text-ink-primary transition-colors hover:bg-control-hover"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-micro font-medium text-ink-primary transition-colors hover:bg-control-hover"
                     onClick={() => activate(activeRow)}
                   >
                     <span>
@@ -4015,7 +4031,7 @@ export function DesktopPaletteView({
                             : 'Paste'
                           : activeRow.id.startsWith('utility:')
                             ? 'Copy Result'
-                            : 'Open')}
+                            : uiText('Open'))}
                     </span>
                     <Kbd>↵</Kbd>
                   </button>
@@ -4024,7 +4040,7 @@ export function DesktopPaletteView({
                       <span className="h-3.5 w-px bg-border-hairline" aria-hidden="true" />
                       <button
                         type="button"
-                        className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary"
+                        className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-micro font-medium text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary"
                         onClick={() =>
                           void request({
                             action: 'copy',
@@ -4034,7 +4050,7 @@ export function DesktopPaletteView({
                           })
                         }
                       >
-                        <span>Copy</span>
+                        <span>{uiText('Copy')}</span>
                         <Kbd>{mac ? '⌥↵' : 'Alt+↵'}</Kbd>
                       </button>
                     </>
@@ -4043,14 +4059,14 @@ export function DesktopPaletteView({
                   <button
                     type="button"
                     aria-label="Open actions panel"
-                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-[11px] font-medium text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary"
+                    className="inline-flex items-center gap-1.5 rounded-[var(--radius-inner)] px-1.5 py-0.5 text-micro font-medium text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary"
                     onClick={() =>
                       setFrozenActionTarget((current) =>
                         current ? null : { id: activeRow.id, title: activeRow.title },
                       )
                     }
                   >
-                    <span>Actions</span>
+                    <span>{uiText('Actions')}</span>
                     <Kbd>{mac ? '⌘K' : 'Ctrl+K'}</Kbd>
                   </button>
                 </>

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@dovo/studio-ui'
@@ -24,6 +25,8 @@ export function LauncherTemplate({
   cancel: () => void
   submit: (value: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const names = launcherVariables(command.value)
   const [fields, setFields] = useState<Record<string, string>>({ input: source })
   const resolved: Record<string, string | undefined> = { ...context, ...fields }
@@ -54,7 +57,7 @@ export function LauncherTemplate({
       }}
     >
       <header className="input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l1/90 px-3.5 py-2.5">
-        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={cancel}>
+        <Button size="icon-sm" variant="ghost" aria-label={uiText('Back')} onClick={cancel}>
           <ArrowLeft size={15} />
         </Button>
         <h2 className="truncate text-xs font-semibold tracking-tight text-ink-primary">
@@ -82,14 +85,14 @@ export function LauncherTemplate({
                 variant="outline"
                 onClick={() => void fill(name)}
               >
-                Read {name}
+                {uiText('Read')} {name}
               </Button>
             )}
           </div>
         ))}
         <div className="space-y-1.5">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
-            Preview
+          <h3 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+            {uiText('Preview')}
           </h3>
           <p className="whitespace-pre-wrap break-words rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/60 p-3 text-xs text-ink-primary">
             {preview}
@@ -103,7 +106,7 @@ export function LauncherTemplate({
       )}
       <div className="flex justify-end gap-2 border-t border-border-hairline bg-surface-l2/60 px-4 py-2.5">
         <Button variant="outline" onClick={cancel}>
-          Cancel
+          {uiText('Cancel')}
         </Button>
         <Button
           disabled={!!loading || names.some((name) => !resolved[name]?.trim())}
@@ -113,7 +116,7 @@ export function LauncherTemplate({
             ? 'Copy snippet'
             : command.kind === 'ai'
               ? 'Review in Quick AI'
-              : 'Review draft'}
+              : uiText('Review draft')}
         </Button>
       </div>
     </div>

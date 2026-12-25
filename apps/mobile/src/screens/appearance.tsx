@@ -52,6 +52,7 @@ import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
 import { SettingsGroup, SettingsSwitchRow, settingsInset } from './settings-group'
 import { CodeThemeSettings } from './code-theme'
 import { WorkspaceRowLayoutSettings } from '../workspace/row-layout-settings'
+import { navDestinations } from '../shell/nav-destinations'
 
 export default function AppearanceScreen() {
   const uiText = useInterfaceText()
@@ -288,12 +289,13 @@ export default function AppearanceScreen() {
         >
           {(() => {
             const entries = orderNavItems(
-              [
-                { id: 'tasks', label: 'Threads', alwaysVisible: true },
-                { id: 'issues', label: 'Issues', alwaysVisible: false },
-                { id: 'artifacts', label: 'Artifacts', alwaysVisible: false },
-                { id: 'dashboards', label: 'Dashboards', alwaysVisible: false },
-              ],
+              navDestinations
+                .filter(({ id }) => id !== 'bots' || botsOverviewEnabled)
+                .map(({ id, label }) => ({
+                  id,
+                  label: uiText(label),
+                  alwaysVisible: id === 'tasks',
+                })),
               navSectionOrder,
             )
             const currentIds = entries.map((entry) => entry.id)

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   collectGlobalShortcutBindings,
@@ -66,6 +67,8 @@ const STARTER_QUICKLINKS = [
 ] as const
 
 export default function LauncherSettings({ entityId, navigationKey }: StudioViewProps) {
+  const uiText = useInterfaceText()
+
   const { taskLauncher, navigate } = useStudioHost()
   const { taskLauncherShortcut } = useAppPreferences()
   const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
@@ -155,7 +158,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
         title="Launcher"
         description="System-wide command palette, clipboard history, custom snippets, and quicklinks are available in the Dovo Studio desktop app."
       >
-        <SettingsGroup title="Desktop only">
+        <SettingsGroup title={uiText('Desktop only')}>
           <p className="px-4 py-3 text-xs text-muted-foreground">
             Open Dovo Studio on macOS, Windows, or Linux to configure global shortcuts, clipboard
             history, snippets, and app shortcuts.
@@ -235,7 +238,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
               : `${globalConflicts.length} global shortcut conflicts detected`}
           </p>
           {globalConflicts.map((conflict) => (
-            <p key={conflict.canonical} className="text-[0.7rem] text-destructive/90">
+            <p key={conflict.canonical} className="text-micro text-destructive/90">
               {formatGlobalShortcut(conflict.bindings[0]?.raw ?? conflict.canonical)} is assigned to{' '}
               {conflict.bindings.map((entry) => entry.label).join(' and ')}.
             </p>
@@ -251,7 +254,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
             {tab === 'overview' && (
               <>
                 <SettingsGroup
-                  title="Global shortcuts"
+                  title={uiText('Global shortcuts')}
                   description="Press a function key, or Command/Ctrl/Alt with a letter, number, or Space. Backspace clears a shortcut."
                 >
                   {(
@@ -284,7 +287,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                     )
                   })}
                   <SettingRow
-                    label="All keyboard shortcuts"
+                    label={uiText('All keyboard shortcuts')}
                     description="Manage system-wide hotkeys, in-app shortcuts, custom commands, and app shortcuts together."
                   >
                     <Button
@@ -297,20 +300,20 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                   </SettingRow>
                 </SettingsGroup>
 
-                <SettingsGroup title="System-wide dictation">
+                <SettingsGroup title={uiText('System-wide dictation')}>
                   <SettingRow
-                    label="Paste dictated text automatically into the active app"
+                    label={uiText('Paste dictated text automatically into the active app')}
                     description="Press your system-wide dictation shortcut from any app to speak, and press it again (or Enter) to paste at the cursor."
                   >
                     <Toggle
-                      label="Paste dictated text automatically into the active app"
+                      label={uiText('Paste dictated text automatically into the active app')}
                       checked={settings.dictationAutoPaste !== false}
                       disabled={saving}
                       onChange={(dictationAutoPaste) => void commit({ dictationAutoPaste })}
                     />
                   </SettingRow>
                   <SettingRow
-                    label="Speech model & default device"
+                    label={uiText('Speech model & default device')}
                     description="Configure your default dictation device, SOTA speech model, and recognition language."
                   >
                     <Button
@@ -324,7 +327,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                 </SettingsGroup>
 
                 {state.status && (
-                  <SettingsGroup title="Storage & privacy">
+                  <SettingsGroup title={uiText('Storage & privacy')}>
                     <p className="px-4 py-3 text-xs text-muted-foreground">{state.status}</p>
                   </SettingsGroup>
                 )}
@@ -333,48 +336,48 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
 
             {tab === 'clipboard' && (
               <SettingsGroup
-                title="Clipboard history & privacy"
+                title={uiText('Clipboard history & privacy')}
                 description="All clipboard capture, retention, sensitive-copy filtering, and exclusions on this computer."
               >
                 <SettingRow
-                  label="Remember copied text"
+                  label={uiText('Remember copied text')}
                   description="Up to 100 items per history, 8,000 characters each. Unknown apps are skipped when exclusions are set."
                 >
                   <Toggle
-                    label="Remember copied text"
+                    label={uiText('Remember copied text')}
                     checked={settings.capture}
                     disabled={saving}
                     onChange={(capture) => void commit({ capture })}
                   />
                 </SettingRow>
                 <SettingRow
-                  label="Skip likely tokens, keys and passwords in new copies"
+                  label={uiText('Skip likely tokens, keys and passwords in new copies')}
                   description="Avoid storing strings that look like API keys, secrets, or credentials."
                 >
                   <Toggle
-                    label="Skip likely tokens, keys and passwords in new copies"
+                    label={uiText('Skip likely tokens, keys and passwords in new copies')}
                     checked={settings.skipSensitive !== false}
                     disabled={saving}
                     onChange={(skipSensitive) => void commit({ skipSensitive })}
                   />
                 </SettingRow>
                 <SettingRow
-                  label="Share only selected copies"
+                  label={uiText('Share only selected copies')}
                   description="Keep new copies local until you explicitly share them from Clipboard history."
                 >
                   <Toggle
-                    label="Share only selected copies"
+                    label={uiText('Share only selected copies')}
                     checked={settings.selectiveSync === true}
                     disabled={saving}
                     onChange={(selectiveSync) => void commit({ selectiveSync })}
                   />
                 </SettingRow>
                 <SettingRow
-                  label="Keep for"
+                  label={uiText('Keep for')}
                   description="Automatically expire older clipboard items."
                 >
                   <SettingsSelect
-                    label="Keep for"
+                    label={uiText('Keep for')}
                     value={String(settings.days)}
                     disabled={saving}
                     options={[
@@ -388,12 +391,12 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                   />
                 </SettingRow>
                 <SettingRow
-                  label="Skip copies from these apps"
+                  label={uiText('Skip copies from these apps')}
                   description="Comma-separated app or process names (e.g. 1Password, Bitwarden)."
                 >
                   <div className="flex flex-wrap items-center justify-end gap-2">
                     <Input
-                      aria-label="Skip copies from these apps"
+                      aria-label={uiText('Skip copies from these apps')}
                       className="h-8 w-56 text-xs"
                       value={excludedDraft}
                       onChange={(event) => setExcludedDraft(event.target.value)}
@@ -411,13 +414,13 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                         })
                       }
                     >
-                      Save
+                      {uiText('Save')}
                     </Button>
                   </div>
                 </SettingRow>
                 {state.canClear && (
                   <SettingRow
-                    label="Clear clipboard history"
+                    label={uiText('Clear clipboard history')}
                     description="Remove all saved clipboard entries on this computer."
                   >
                     <Button
@@ -438,7 +441,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                         }
                       }}
                     >
-                      Clear history
+                      {uiText('Clear history')}
                     </Button>
                   </SettingRow>
                 )}
@@ -447,7 +450,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
 
             {tab === 'commands' && (
               <SettingsGroup
-                title="Links, prompts, AI commands and snippets"
+                title={uiText('Links, prompts, AI commands and snippets')}
                 description="Reusable commands accessible from the system command palette via search, alias, or global shortcut."
               >
                 <div className="space-y-3 p-4">
@@ -474,7 +477,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                         onClick={() => setCommandFilter(kind)}
                       >
                         {kind === 'all'
-                          ? 'All'
+                          ? uiText('All')
                           : kind === 'ai'
                             ? 'AI'
                             : kind === 'link'
@@ -503,7 +506,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                       </div>
                       <Input
                         aria-label="Command name"
-                        placeholder="Name"
+                        placeholder={uiText('Name')}
                         value={editor.name}
                         onChange={(event) => setEditor({ ...editor, name: event.target.value })}
                       />
@@ -539,7 +542,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                         />
                         <div className="ml-auto flex items-center gap-2">
                           <Button size="sm" variant="ghost" onClick={() => setEditor(null)}>
-                            Cancel
+                            {uiText('Cancel')}
                           </Button>
                           <Button
                             size="sm"
@@ -600,7 +603,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                             <span className="ml-2 text-muted-foreground">({item.kind})</span>
                           </button>
                           {item.alias && (
-                            <Badge variant="secondary" className="font-mono text-[10px]">
+                            <Badge variant="secondary" className="font-mono text-micro">
                               {item.alias}
                             </Badge>
                           )}
@@ -625,7 +628,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                   )}
 
                   <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                    <span className="text-[11px] text-muted-foreground">Starter quicklinks:</span>
+                    <span className="text-micro text-muted-foreground">Starter quicklinks:</span>
                     {STARTER_QUICKLINKS.filter(
                       ([alias]) =>
                         !settings.commands.some((c) => c.alias?.trim().toLowerCase() === alias),
@@ -634,7 +637,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                         key={alias}
                         size="sm"
                         variant="ghost"
-                        className="h-6 gap-1 border border-border px-2 text-[11px]"
+                        className="h-6 gap-1 border border-border px-2 text-micro"
                         disabled={saving}
                         onClick={() =>
                           void commit({
@@ -656,7 +659,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
 
             {tab === 'apps' && (
               <SettingsGroup
-                title="Applications"
+                title={uiText('Applications')}
                 description="Hide apps from launcher search or bind a global shortcut to open or focus an app."
               >
                 <div className="space-y-3 p-4">
@@ -714,7 +717,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                                 })
                               }
                             >
-                              {hidden ? 'Show' : 'Hide'}
+                              {hidden ? uiText('Show') : uiText('Hide')}
                             </Button>
                           </div>
                         )
@@ -727,48 +730,48 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
 
             {tab === 'intelligence' && (
               <SettingsGroup
-                title="Ranking & suggestions"
+                title={uiText('Ranking & suggestions')}
                 description="Control Quick AI Tab behavior, proactive suggestions, local command learning, and window context."
               >
                 <SettingRow
-                  label="Send search text immediately with Tab"
+                  label={uiText('Send search text immediately with Tab')}
                   description="By default Tab opens Quick AI for review. Enable this to send to the active computer’s first available model."
                 >
                   <Toggle
-                    label="Send search text immediately with Tab"
+                    label={uiText('Send search text immediately with Tab')}
                     checked={settings.aiTab ?? false}
                     disabled={saving}
                     onChange={(aiTab) => void commit({ aiTab })}
                   />
                 </SettingRow>
                 <SettingRow
-                  label="Suggest threads, terminals and automations that need attention"
+                  label={uiText('Suggest threads, terminals and automations that need attention')}
                   description="Surface items waiting on your input at the top of the launcher."
                 >
                   <Toggle
-                    label="Suggest threads, terminals and automations that need attention"
+                    label={uiText('Suggest threads, terminals and automations that need attention')}
                     checked={settings.suggestions !== false}
                     disabled={saving}
                     onChange={(suggestions) => void commit({ suggestions })}
                   />
                 </SettingRow>
                 <SettingRow
-                  label="Learn my frequent commands on this desktop"
+                  label={uiText('Learn my frequent commands on this desktop')}
                   description="Uses the last 128 choices for up to 30 days. Turning off forgets previous usage."
                 >
                   <Toggle
-                    label="Learn my frequent commands on this desktop"
+                    label={uiText('Learn my frequent commands on this desktop')}
                     checked={settings.learn === true}
                     disabled={saving}
                     onChange={(learn) => void commit({ learn })}
                   />
                 </SettingRow>
                 <SettingRow
-                  label="Use context from the previous window"
+                  label={uiText('Use context from the previous window')}
                   description="Read the app and available title, file, or URL when the launcher opens. Review before sharing."
                 >
                   <Toggle
-                    label="Use context from the previous window"
+                    label={uiText('Use context from the previous window')}
                     checked={settings.appContext === true}
                     disabled={saving}
                     onChange={(appContext) => void commit({ appContext })}
@@ -776,7 +779,7 @@ export default function LauncherSettings({ entityId, navigationKey }: StudioView
                 </SettingRow>
                 {!!settings.dismissed?.length && (
                   <SettingRow
-                    label="Dismissed suggestions"
+                    label={uiText('Dismissed suggestions')}
                     description={`${settings.dismissed.length} suggestion(s) currently hidden.`}
                   >
                     <Button

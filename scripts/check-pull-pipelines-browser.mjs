@@ -120,7 +120,7 @@ const app=createRoot(document.getElementById('app'));window.active=true;window.m
         ['button', 'input', 'dialog']
           .map((name) => `export * from '${ui}/components/ui/${name}.tsx';`)
           .join('') +
-        `export {ErrorBoundary} from '${ui}/components/error-boundary.tsx';export {PageHeader} from '${ui}/page-header.tsx';export {ChoicePicker} from '${ui}/choice-picker.tsx';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';`,
+        `export {ErrorBoundary} from '${ui}/components/error-boundary.tsx';export {PageHeader} from '${ui}/page-header.tsx';export {ChoicePicker} from '${ui}/choice-picker.tsx';export * as DropdownMenu from '${ui}/components/ui/dropdown-menu';`,
     },
     {
       path: './work-form',

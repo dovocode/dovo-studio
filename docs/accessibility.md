@@ -19,6 +19,9 @@ Find **Screen reader turn updates** and **Interface language** in **Settings →
 web, and mobile. Settings search accepts the interface language and English. Turn updates can
 announce status, messages, or steps in the open thread.
 
+**Interface language** covers navigation, settings labels and common controls. Other text, including
+Git and thread actions on desktop and web, stays in English.
+
 Desktop text size and fonts are in Appearance. Mobile follows the phone’s system text size; settings
 stack controls vertically for larger text. Keyboard focus has a visible outline, including in
 Windows contrast themes.

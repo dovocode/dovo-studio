@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import * as Popover from '@radix-ui/react-popover'
+import * as Popover from './components/ui/popover'
 import { Check, ChevronDown } from 'lucide-react'
 import type { SettingsChange } from '@dovo/protocol'
 import { Card } from '@dovo/web-ui/card'
@@ -22,7 +22,7 @@ export const SettingsSaveScope = createContext<{ label: string; online: boolean 
 
 export function SettingsStorageInfo({ children }: { children: ReactNode }) {
   return (
-    <span className="studio-settings-storage-line inline-flex items-start gap-1.5 text-[0.8125rem] leading-normal text-foreground/80">
+    <span className="studio-settings-storage-line inline-flex items-start gap-1.5 text-control leading-normal text-foreground/80">
       <Check className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
       <span>{children}</span>
     </span>
@@ -213,14 +213,16 @@ export function SettingsPage({
           <div className="studio-settings-intro space-y-1.5">
             <h1 className="text-xl leading-7 font-semibold tracking-tight">{title}</h1>
             {description && (
-              <p className="max-w-[68ch] text-[0.8125rem] leading-relaxed text-muted-foreground">
+              <p className="max-w-[68ch] text-control leading-relaxed text-muted-foreground">
                 {description}
               </p>
             )}
             {(local || storageInfo) && (
-              <div className="studio-settings-storage flex flex-wrap items-center gap-2 text-[0.8125rem] leading-normal text-foreground/80">
+              <div className="studio-settings-storage flex flex-wrap items-center gap-2 text-control leading-normal text-foreground/80">
                 {local && (
-                  <SettingsStorageInfo>This device · saved automatically</SettingsStorageInfo>
+                  <SettingsStorageInfo>
+                    {uiText('This device · saved automatically')}
+                  </SettingsStorageInfo>
                 )}
                 {storageInfo && <SettingsStorageInfo>{storageInfo}</SettingsStorageInfo>}
               </div>
@@ -280,6 +282,8 @@ export function SettingsGroup({
   advanced?: boolean
   saveRequired?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const id = useId()
   const content = (
     <Card asChild className="studio-settings-card divide-y divide-border/50 overflow-hidden p-0">
@@ -295,8 +299,8 @@ export function SettingsGroup({
           <span>
             {title}
             {saveRequired && (
-              <span className="ml-2 text-[11px] font-normal text-muted-foreground">
-                Save to apply
+              <span className="ml-2 text-micro font-normal text-muted-foreground">
+                {uiText('Save to apply')}
               </span>
             )}
             {description && (
@@ -328,14 +332,14 @@ export function SettingsGroup({
           {saveRequired && (
             <span
               id={`${id}-save`}
-              className="shrink-0 text-[11px] font-normal tracking-normal text-muted-foreground"
+              className="shrink-0 text-micro font-normal tracking-normal text-muted-foreground"
             >
-              Save to apply
+              {uiText('Save to apply')}
             </span>
           )}
         </h2>
         {description && (
-          <p className="mt-1 break-words text-[0.8125rem] leading-relaxed text-muted-foreground">
+          <p className="mt-1 break-words text-control leading-relaxed text-muted-foreground">
             {description}
           </p>
         )}
@@ -364,7 +368,7 @@ export function SettingRow({
     >
       <div className="studio-setting-copy min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-1.5">
-          <p id={`${id}-label`} className="text-[0.8125rem] font-medium">
+          <p id={`${id}-label`} className="text-control font-medium">
             {label}
           </p>
           {source}
@@ -372,7 +376,7 @@ export function SettingRow({
         {description && (
           <p
             id={`${id}-description`}
-            className="mt-1 break-words text-[0.8125rem] leading-relaxed text-muted-foreground"
+            className="mt-1 break-words text-control leading-relaxed text-muted-foreground"
           >
             {description}
           </p>
@@ -480,7 +484,7 @@ export function SettingsSaveBar({
       className={`studio-settings-savebar ${surface === 'embedded' ? 'studio-settings-savebar-embedded' : 'sticky'} z-10 flex flex-wrap items-center justify-between gap-3`}
       data-settings-sticky-actions={surface === 'page' ? '' : undefined}
       role="group"
-      aria-label="Settings save actions"
+      aria-label={uiText('Settings save actions')}
       aria-busy={saving}
     >
       <div role="status" className="w-full min-w-0 text-xs sm:w-auto sm:flex-1">
@@ -502,7 +506,7 @@ export function SettingsSaveBar({
             status
           )}
         </div>
-        <div className="mt-0.5 flex flex-wrap gap-x-3 text-[0.8125rem] leading-relaxed wrap-anywhere text-foreground/80">
+        <div className="mt-0.5 flex flex-wrap gap-x-3 text-control leading-relaxed wrap-anywhere text-foreground/80">
           {scope && <p>{uiText('Applies to {value0}', { value0: scope.label })}</p>}
           <p>{description}</p>
         </div>
@@ -512,19 +516,17 @@ export function SettingsSaveBar({
           <Popover.Root>
             <Popover.Trigger asChild>
               <Button type="button" variant="ghost" size="sm" aria-label="More settings actions">
-                More <ChevronDown className="size-3" aria-hidden="true" />
+                {uiText('More')} <ChevronDown className="size-3" aria-hidden="true" />
               </Button>
             </Popover.Trigger>
-            <Popover.Portal>
-              <Popover.Content
-                side="top"
-                align="end"
-                sideOffset={8}
-                className="studio-menu-surface z-50 w-64 rounded-2xl border bg-[var(--studio-floating-fill)] p-2 text-popover-foreground"
-              >
-                {children}
-              </Popover.Content>
-            </Popover.Portal>
+            <Popover.Content
+              side="top"
+              align="end"
+              sideOffset={8}
+              className="studio-menu-surface z-50 w-64 rounded-2xl border bg-[var(--studio-floating-fill)] p-2 text-popover-foreground"
+            >
+              {children}
+            </Popover.Content>
           </Popover.Root>
         )}
         <Button
@@ -534,7 +536,7 @@ export function SettingsSaveBar({
           disabled={!dirty || saving}
           onClick={onDiscard}
         >
-          Discard
+          {uiText('Discard')}
         </Button>
         <Button
           type={saveType}
@@ -547,9 +549,9 @@ export function SettingsSaveBar({
       {dirty && review && (
         <div
           className="max-h-64 w-full space-y-3 overflow-auto text-xs"
-          aria-label="Settings change review"
+          aria-label={uiText('Settings change review')}
         >
-          <p className="font-medium">Your changes</p>
+          <p className="font-medium">{uiText('Your changes')}</p>
           {changes.map((change) => (
             <div key={change.key} className="break-words [overflow-wrap:anywhere]">
               <p className="font-medium">{change.label}</p>
@@ -560,7 +562,7 @@ export function SettingsSaveBar({
           ))}
           {latest && (
             <>
-              <p className="font-medium">Latest saved changes · your draft is kept</p>
+              <p className="font-medium">{uiText('Latest saved changes · your draft is kept')}</p>
               {latest.length ? (
                 latest.map((change) => (
                   <div key={change.key} className="break-words [overflow-wrap:anywhere]">
@@ -571,9 +573,9 @@ export function SettingsSaveBar({
                   </div>
                 ))
               ) : (
-                <p>No remotely changed fields found.</p>
+                <p>{uiText('No remotely changed fields found.')}</p>
               )}
-              <p>Discard and reload to use the latest saved settings.</p>
+              <p>{uiText('Discard and reload to use the latest saved settings.')}</p>
             </>
           )}
         </div>

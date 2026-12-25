@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { SecretReferenceCheck } from './secret-reference-check'
 import {
   defaultSecretReference,
@@ -24,9 +25,11 @@ export function SecretReferenceFields({
   onChange: (value: AgentSecretReference) => void
   disabled?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   return (
     <>
-      <FormField label="Secret manager">
+      <FormField label={uiText('Secret manager')}>
         <Select
           value={value.provider}
           disabled={disabled}
@@ -35,7 +38,7 @@ export function SecretReferenceFields({
             if (option) onChange(defaultSecretReference(option.id))
           }}
         >
-          <SelectTrigger aria-label="Secret manager" className="w-full">
+          <SelectTrigger aria-label={uiText('Secret manager')} className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -50,12 +53,12 @@ export function SecretReferenceFields({
       <FormField
         label={
           value.provider === 'onepassword'
-            ? 'Secret reference'
+            ? uiText('Secret reference')
             : value.provider === 'bitwarden'
-              ? 'Item ID'
+              ? uiText('Item ID')
               : value.provider === 'infisical'
-                ? 'Secret name'
-                : 'Host environment variable'
+                ? uiText('Secret name')
+                : uiText('Host environment variable')
         }
       >
         <Input
@@ -68,14 +71,14 @@ export function SecretReferenceFields({
             value.provider === 'onepassword'
               ? 'op://vault/item/field'
               : value.provider === 'bitwarden'
-                ? 'Item ID'
+                ? uiText('Item ID')
                 : 'HOST_VARIABLE'
           }
           onChange={(event) => onChange({ ...value, reference: event.target.value })}
         />
       </FormField>
       {value.provider === 'onepassword' && (
-        <FormField label="1Password account (optional)">
+        <FormField label={uiText('1Password account (optional)')}>
           <Input
             value={value.account ?? ''}
             disabled={disabled}
@@ -85,7 +88,7 @@ export function SecretReferenceFields({
         </FormField>
       )}
       {value.provider === 'bitwarden' && (
-        <FormField label="Bitwarden field">
+        <FormField label={uiText('Bitwarden field')}>
           <Select
             value={value.field ?? 'password'}
             disabled={disabled}
@@ -94,19 +97,19 @@ export function SecretReferenceFields({
                 onChange({ ...value, field: field === 'password' ? undefined : field })
             }}
           >
-            <SelectTrigger aria-label="Bitwarden field" className="w-full">
+            <SelectTrigger aria-label={uiText('Bitwarden field')} className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="password">Password</SelectItem>
-              <SelectItem value="username">Username</SelectItem>
+              <SelectItem value="password">{uiText('Password')}</SelectItem>
+              <SelectItem value="username">{uiText('Username')}</SelectItem>
             </SelectContent>
           </Select>
         </FormField>
       )}
       {value.provider === 'infisical' && (
         <>
-          <FormField label="Infisical project ID">
+          <FormField label={uiText('Infisical project ID')}>
             <Input
               required
               value={value.projectId}
@@ -115,7 +118,7 @@ export function SecretReferenceFields({
               onChange={(event) => onChange({ ...value, projectId: event.target.value })}
             />
           </FormField>
-          <FormField label="Infisical environment">
+          <FormField label={uiText('Infisical environment')}>
             <Input
               required
               value={value.environment}
@@ -125,7 +128,7 @@ export function SecretReferenceFields({
               onChange={(event) => onChange({ ...value, environment: event.target.value })}
             />
           </FormField>
-          <FormField label="Infisical secret folder">
+          <FormField label={uiText('Infisical secret folder')}>
             <Input
               required
               value={value.path}
@@ -135,13 +138,13 @@ export function SecretReferenceFields({
               onChange={(event) => onChange({ ...value, path: event.target.value })}
             />
           </FormField>
-          <FormField label="Infisical domain (optional)">
+          <FormField label={uiText('Infisical domain (optional)')}>
             <Input
               type="url"
               value={value.domain ?? ''}
               disabled={disabled}
               spellCheck={false}
-              placeholder="CLI default"
+              placeholder={uiText('CLI default')}
               onChange={(event) => onChange({ ...value, domain: event.target.value || undefined })}
             />
           </FormField>

@@ -1,6 +1,12 @@
 import { expect, it } from 'vite-plus/test'
 import { decodeResult } from '../shared/schema.js'
-import { dashboardReadRequestSchema, dashboardSchema, dashboardTileSchema } from './dashboards.js'
+import type { Task } from '../workspace.js'
+import {
+  dashboardReadRequestSchema,
+  dashboardSchema,
+  dashboardThreads,
+  dashboardTileSchema,
+} from './dashboards.js'
 
 const tile = {
   id: '280d90f5-7152-4631-9874-a6f40d88f709',
@@ -54,4 +60,18 @@ it('accepts timed API and CLI sources while keeping refresh optional', () => {
       refreshSeconds: 30,
     }).success,
   ).toBe(true)
+})
+
+it('lists eight current threads and never archived, copied or background ones', () => {
+  const task = (id: string, fields: Partial<Task> = {}) => ({ id, title: id, ...fields }) as Task
+  const hidden = [
+    task('archived', { archivedAt: '2026-11-03T10:00:00.000Z' }),
+    task('copy', { replica: {} as Task['replica'] }),
+    task('subagent', { delegation: {} as Task['delegation'] }),
+  ]
+  const current = Array.from({ length: 9 }, (_, index) => task(`thread-${index}`))
+  expect(dashboardThreads([...hidden, ...current]).map((entry) => entry.id)).toEqual(
+    current.slice(0, 8).map((entry) => entry.id),
+  )
+  expect(dashboardThreads(hidden)).toEqual([])
 })

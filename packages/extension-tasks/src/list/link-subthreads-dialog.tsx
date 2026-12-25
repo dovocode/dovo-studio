@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMemo, useState } from 'react'
 import {
   Button,
@@ -35,6 +36,8 @@ export function LinkSubthreadsDialog({
   error?: string
   onConfirm: (input: { parentTaskId: string; parentRuntimeId?: string; label?: string }) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [search, setSearch] = useState('')
   const [selectedParentId, setSelectedParentId] = useState('')
   const [label, setLabel] = useState('')
@@ -92,7 +95,7 @@ export function LinkSubthreadsDialog({
                   }`}
                 >
                   <span className="min-w-0 flex-1 truncate">{candidate.title}</span>
-                  <span className="shrink-0 text-[10px] text-muted-foreground">
+                  <span className="shrink-0 text-micro text-muted-foreground">
                     {candidate.project ? `${candidate.project} · ` : ''}
                     {candidate.status}
                   </span>
@@ -125,7 +128,7 @@ export function LinkSubthreadsDialog({
             disabled={busy}
             onClick={() => onOpenChange(false)}
           >
-            Cancel
+            {uiText('Cancel')}
           </Button>
           <Button
             type="button"

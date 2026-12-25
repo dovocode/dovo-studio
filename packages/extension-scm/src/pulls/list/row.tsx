@@ -1,16 +1,10 @@
-import { pullStackLabel } from '@dovo/protocol'
+import { pullRowSignals, pullStackLabel } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import type { PullSummary } from '@dovo/studio-core'
 import { Button, ContextMenu, DropdownMenu } from '@dovo/studio-ui'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import {
-  pullChecks,
-  pullReview,
-  pullState,
-  pullNextStep,
-  pullNeedsAttention,
-  formatDateTime,
-} from '@dovo/studio-core'
+import { pullState, pullNextStep, formatDateTime } from '@dovo/studio-core'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import {
   GitPullRequest,
   GitPullRequestDraft,
@@ -54,15 +48,11 @@ export function PullRow({
 }) {
   const uiText = useInterfaceText()
   const [error, setError] = useApplicationState('')
-  const ci = pullChecks(pull)
-  const hasStatus =
-    pull.checksState !== undefined || pull.reviewDecision !== undefined || !!pull.statusError
-  const nextStep = pullNextStep(pull)
-  const needsAttention = pullNeedsAttention(pull)
+  const signals = pullRowSignals(pull)
   const copy = async (text: string) => {
     setError('')
     try {
-      await navigator.clipboard.writeText(text)
+      await copyTextToClipboard(text)
     } catch {
       setError('Could not copy to clipboard. Try again or open the PR in your browser.')
     }
@@ -71,7 +61,7 @@ export function PullRow({
     'cursor-default rounded-sm px-2 py-1.5 text-xs outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground'
   const menu = (Menu: typeof ContextMenu | typeof DropdownMenu) => (
     <>
-      <Menu.Label className="px-2 py-1.5 text-[0.625rem] text-muted-foreground">
+      <Menu.Label className="px-2 py-1.5 text-micro text-muted-foreground">
         {repository} · #{pull.number}
       </Menu.Label>
       <Menu.Item className={menuItem} onSelect={onSelect}>
@@ -220,7 +210,7 @@ export function PullRow({
                     </span>
                     {pull.stack && (
                       <span
-                        className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[0.6875rem] text-ink-tertiary [overflow-wrap:anywhere]"
+                        className="inline-flex min-w-0 flex-wrap items-center gap-1 text-micro text-ink-tertiary [overflow-wrap:anywhere]"
                         title={
                           pull.stack.nativeId
                             ? 'Native GitHub stack'
@@ -263,8 +253,8 @@ export function PullRow({
                       {pull.commentCount != null && (
                         <span
                           className="inline-flex items-center gap-1 text-muted-foreground"
-                          title={`${pull.commentCount} comments`}
-                          aria-label={`${pull.commentCount} comments`}
+                          title={`${pull.commentCount} ${pull.commentCount === 1 ? 'comment' : 'comments'}`}
+                          aria-label={`${pull.commentCount} ${pull.commentCount === 1 ? 'comment' : 'comments'}`}
                         >
                           <MessageSquare className="size-3" aria-hidden />
                           {pull.commentCount.toLocaleString()}
@@ -273,7 +263,7 @@ export function PullRow({
                     </span>
                     {!compact && !!pull.labels.length && (
                       <span
-                        className="inline-flex min-w-0 items-center gap-1.5 text-[0.6875rem] text-ink-tertiary"
+                        className="inline-flex min-w-0 items-center gap-1.5 text-micro text-ink-tertiary"
                         aria-label="Labels"
                       >
                         {pull.labels.slice(0, 2).map((label) => (
@@ -287,7 +277,7 @@ export function PullRow({
                         ))}
                         {pull.labels.length > 2 && (
                           <span
-                            className="text-[0.625rem] text-muted-foreground"
+                            className="text-micro text-muted-foreground"
                             title={pull.labels.slice(2).join(', ')}
                           >
                             +{pull.labels.length - 2}
@@ -297,30 +287,23 @@ export function PullRow({
                     )}
                   </div>
                 </div>
-                {(hasStatus || needsAttention) && (
+                {signals.length > 0 && (
                   <div
                     className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs @[54rem]/pr-row:flex-col @[54rem]/pr-row:items-start @[54rem]/pr-row:gap-y-0.5"
                     role="group"
                     aria-label="PR readiness"
-                    title={nextStep.label}
+                    title={pull.statusError || pullNextStep(pull).label}
                   >
-                    {(pull.checksState !== undefined || pull.statusError) && (
+                    {signals.map((signal) => (
                       <Signal
-                        signal={{ ...ci, label: ci.label.replace(/^CI status:/, 'Repository CI:') }}
-                        subtle
+                        key={signal.label}
+                        signal={{
+                          ...signal,
+                          label: signal.label.replace(/^CI status:/, 'Repository CI:'),
+                        }}
+                        subtle={signal.tone !== 'accent'}
                       />
-                    )}
-                    {(pull.reviewDecision !== undefined || pull.statusError) && (
-                      <Signal signal={pullReview(pull)} subtle />
-                    )}
-                    {needsAttention && <Signal signal={nextStep} />}
-                    {!needsAttention &&
-                      pull.statusError &&
-                      pull.state === 'open' &&
-                      !pull.draft &&
-                      pull.viewerReviewRequested && (
-                        <Signal signal={{ label: 'Your review requested', tone: 'accent' }} />
-                      )}
+                    ))}
                   </div>
                 )}
               </div>
@@ -331,27 +314,17 @@ export function PullRow({
               >
                 {formatDateTime(pull.updatedAt, { dateStyle: 'medium' })}
               </time>
-              {!!pull.statusError && (
-                <p
-                  className="col-span-full mt-1 text-[0.625rem] text-status-warning"
-                  title={pull.statusError}
-                >
-                  Status unavailable · refresh to retry
-                </p>
-              )}
             </button>
           </ContextMenu.Trigger>
-          <ContextMenu.Portal>
-            <ContextMenu.Content
-              className="studio-menu-surface studio-row-menu z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
-              collisionPadding={8}
-            >
-              {menu(ContextMenu)}
-            </ContextMenu.Content>
-          </ContextMenu.Portal>
+          <ContextMenu.Content
+            className="studio-menu-surface studio-row-menu z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+            collisionPadding={8}
+          >
+            {menu(ContextMenu)}
+          </ContextMenu.Content>
         </ContextMenu.Root>
         {showReviewActionColumn && !compact && (
-          <div className="mr-1.5 hidden w-32 shrink-0 justify-end @2xl/pr-row:flex">
+          <div className="mr-1.5 hidden w-36 shrink-0 justify-end @2xl/pr-row:flex">
             {(onReviewChanges || onFailedChecks) && selectionCount === 1 && (
               <Button
                 size="sm"
@@ -376,16 +349,14 @@ export function PullRow({
               <MoreHorizontal aria-hidden className="size-3.5" />
             </button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              align="end"
-              sideOffset={4}
-              collisionPadding={8}
-              className="studio-menu-surface studio-row-menu z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
-            >
-              {menu(DropdownMenu)}
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
+          <DropdownMenu.Content
+            align="end"
+            sideOffset={4}
+            collisionPadding={8}
+            className="studio-menu-surface studio-row-menu z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+          >
+            {menu(DropdownMenu)}
+          </DropdownMenu.Content>
         </DropdownMenu.Root>
       </div>
       {error && (

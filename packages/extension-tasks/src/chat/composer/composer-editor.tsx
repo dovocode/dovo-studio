@@ -509,7 +509,7 @@ export const ComposerEditor = memo(function ComposerEditor({
         </div>
       )}
       {richTextComposer && !rich && !wantsRich && !hidden && (
-        <p role="status" className="px-4 pb-1 text-[0.6875rem] text-muted-foreground">
+        <p role="status" className="px-4 pb-1 text-micro text-muted-foreground">
           Editing Markdown source.{' '}
           {richCheck && !richCheck.supported
             ? richCheck.reason

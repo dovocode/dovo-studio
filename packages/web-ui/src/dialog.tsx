@@ -1,53 +1,37 @@
 'use client'
 
 import * as React from 'react'
-import * as DialogPrimitive from '@radix-ui/react-dialog'
+import * as Primitive from '@ui-sdk/react/dialog'
 import { X } from 'lucide-react'
 
+import { popupContainer, renderAsChild, type AsChildProps } from './as-child.js'
 import { cn } from './utils.js'
 
-const Dialog = DialogPrimitive.Root
+type PartProps<Part extends (props: never) => unknown> = Omit<
+  Parameters<Part>[0],
+  'className' | 'render' | 'children'
+> & { className?: string; children?: React.ReactNode }
 
-const DialogTrigger = DialogPrimitive.Trigger
+const Dialog = ({ container = popupContainer(), ...props }: Primitive.DialogProps) => (
+  <Primitive.Dialog container={container} {...props} />
+)
 
-const DialogPortal = DialogPrimitive.Portal
+const DialogTrigger = (props: PartProps<typeof Primitive.DialogTrigger> & AsChildProps) => (
+  <Primitive.DialogTrigger {...renderAsChild(props)} />
+)
 
-const DialogClose = DialogPrimitive.Close
+const DialogClose = (props: PartProps<typeof Primitive.DialogClose> & AsChildProps) => (
+  <Primitive.DialogClose {...renderAsChild(props)} />
+)
 
-const DialogOverlay = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Overlay>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Overlay>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Overlay
-    ref={ref}
-    className={cn(
-      'dovo-dialog-overlay dovo-dialog-fade fixed inset-0 z-[var(--z-modal-backdrop)]',
-      className,
-    )}
-    {...props}
-  />
-))
-DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
-
-const DialogContent = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, onOpenAutoFocus, ...props }, ref) => (
-  <DialogPortal>
-    <DialogOverlay />
-    <DialogPrimitive.Content
-      ref={ref}
-      onOpenAutoFocus={(event) => {
-        onOpenAutoFocus?.(event)
-        if (event.defaultPrevented || !(event.target instanceof HTMLElement)) return
-        const cancel = event.target.querySelector<HTMLButtonElement>(
-          '[data-dialog-cancel]:not(:disabled)',
-        )
-        if (cancel) {
-          cancel.focus({ preventScroll: true })
-          if (cancel.ownerDocument.activeElement === cancel) event.preventDefault()
-        }
-      }}
+const DialogContent = ({
+  className,
+  children,
+  ...props
+}: PartProps<typeof Primitive.DialogContent>) => (
+  <>
+    <Primitive.DialogBackdrop className="dovo-dialog-overlay dovo-dialog-fade fixed inset-0 z-[var(--z-modal-backdrop)]" />
+    <Primitive.DialogContent
       className={cn(
         'dovo-dialog-content dovo-dialog-fade fixed left-[50%] top-[calc((100dvh+var(--studio-window-top-inset,0px))/2)] grid w-[calc(100%-2rem)] max-w-lg max-h-[calc(100dvh-var(--studio-window-top-inset,0px)-2rem)] grid-cols-1 overflow-y-auto translate-x-[-50%] translate-y-[-50%] gap-4 p-6 transition-none',
         className,
@@ -56,18 +40,17 @@ const DialogContent = React.forwardRef<
     >
       {children}
       <div className="dovo-dialog-close-anchor pointer-events-none z-10 h-0">
-        <DialogPrimitive.Close
+        <Primitive.DialogClose
           data-dialog-close
           className="pointer-events-auto absolute right-0 -top-1 flex size-[var(--control-h-md)] items-center justify-center rounded-[var(--radius-control)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:pointer-events-none max-sm:size-11"
         >
           <X className="h-4 w-4" />
           <span className="sr-only">Close</span>
-        </DialogPrimitive.Close>
+        </Primitive.DialogClose>
       </div>
-    </DialogPrimitive.Content>
-  </DialogPortal>
-))
-DialogContent.displayName = DialogPrimitive.Content.displayName
+    </Primitive.DialogContent>
+  </>
+)
 
 const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
@@ -76,7 +59,6 @@ const DialogHeader = ({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
     {...props}
   />
 )
-DialogHeader.displayName = 'DialogHeader'
 
 const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
@@ -84,41 +66,29 @@ const DialogFooter = ({ className, ...props }: React.HTMLAttributes<HTMLDivEleme
     {...props}
   />
 )
-DialogFooter.displayName = 'DialogFooter'
 
-const DialogTitle = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Title>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Title>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Title
-    ref={ref}
-    data-slot="dialog-title"
+const DialogTitle = ({ className, ...props }: PartProps<typeof Primitive.DialogTitle>) => (
+  <Primitive.DialogTitle
     className={cn(
       'pr-12 text-base font-semibold leading-snug tracking-tight text-ink-primary max-sm:pr-12',
       className,
     )}
     {...props}
   />
-))
-DialogTitle.displayName = DialogPrimitive.Title.displayName
+)
 
-const DialogDescription = React.forwardRef<
-  React.ElementRef<typeof DialogPrimitive.Description>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Description>
->(({ className, ...props }, ref) => (
-  <DialogPrimitive.Description
-    ref={ref}
-    data-slot="dialog-description"
+const DialogDescription = ({
+  className,
+  ...props
+}: PartProps<typeof Primitive.DialogDescription> & AsChildProps) => (
+  <Primitive.DialogDescription
     className={cn('text-sm text-ink-secondary', className)}
-    {...props}
+    {...renderAsChild(props)}
   />
-))
-DialogDescription.displayName = DialogPrimitive.Description.displayName
+)
 
 export {
   Dialog,
-  DialogPortal,
-  DialogOverlay,
   DialogTrigger,
   DialogClose,
   DialogContent,

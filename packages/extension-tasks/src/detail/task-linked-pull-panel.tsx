@@ -71,7 +71,7 @@ export function TaskLinkedPullPanel({
               </a>
             )}
             <p
-              className="truncate pl-[34px] text-[11px] text-muted-foreground"
+              className="truncate pl-[34px] text-micro text-muted-foreground"
               title={pull.repositoryUrl}
             >
               {pull.repositoryUrl.replace(/^https?:\/\//, '')}

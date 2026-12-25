@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
 import {
+  attentionDetail,
   attentionPriority,
   needsInboxDecision,
   planAttentionBulkAction,
@@ -71,6 +72,38 @@ describe('AttentionInbox formal verification replay & projection', () => {
     expect(
       projectAttentionInbox({ sources: [{ ...source, tasks: [{ ...task, archived: true }] }] }),
     ).toEqual([])
+  })
+
+  it('says why a run failed and adds nothing that the kind already says', () => {
+    const turn = (error?: string) => ({
+      id: 'turn-1',
+      status: 'failed',
+      startedAt: '2026-12-07T10:00:00.000Z',
+      ...(error ? { error } : {}),
+    })
+    const rows = (task: object) =>
+      projectAttentionInbox({
+        sources: [
+          {
+            runtimeId: 'computer',
+            runtimeName: 'Computer',
+            offline: false,
+            tasks: [{ ...sampleTask(), ...task }],
+            automations: [],
+            runs: [],
+          },
+        ],
+      }).map((row) => [row.subtitle, attentionDetail(row)])
+    const error = 'Rate limit reached.\nTry again at 15:00.'
+    const reason = 'Rate limit reached. Try again at 15:00.'
+    // A client holds the turn itself. The runtime holds it in the history summary.
+    for (const failed of [{ turns: [turn(error)] }, { history: { latestTurn: turn(error) } }])
+      expect(rows({ status: 'failed', ...failed })).toEqual([[`Run failed · ${reason}`, reason]])
+    expect(rows({ status: 'failed', turns: [turn()] })).toEqual([['Run failed', '']])
+    expect(rows({ status: 'review', waitingForFeedback: true })).toEqual([
+      ['Waiting for your feedback', ''],
+    ])
+    expect(rows({ status: 'review' })).toEqual([['Ready for review', 'Ready for review']])
   })
 
   it('matches every Lean golden case in verification/attention-inbox-cases.jsonl', () => {

@@ -313,6 +313,40 @@ export function accountPlanLimits(
       a.window.localeCompare(b.window),
   )
 }
+/**
+ * What is left of the plan windows a thread spends from. Empty unless the runtime reported the
+ * account of this thread, so a reading of another account never appears here.
+ */
+export function threadPlanLimits(
+  thread: {
+    id: string
+    agentId?: string
+    turns?: readonly { usageAccount?: { id: string } }[]
+  },
+  limits: readonly PlanLimit[],
+  now = Date.now(),
+) {
+  const own = (limit: PlanLimit) =>
+    limit.sourceTaskId === thread.id || (!!thread.agentId && limit.agentId === thread.agentId)
+  const accountId = thread.turns?.at(-1)?.usageAccount?.id ?? limits.find(own)?.account?.id
+  return limits
+    .filter((limit) => (accountId ? limit.account?.id === accountId : own(limit)))
+    .filter((limit) => {
+      // Without a reset time, a reading older than its window says nothing about the current one.
+      const windowEnds = limit.resetsAt
+        ? limit.resetsAt * 1000
+        : Date.parse(limit.updatedAt) + (limit.durationMins ?? 0) * 60_000
+      // Windows for one model or bucket carry its name; the thread may use another model.
+      const wholePlan = limit.window === limitWindowLabel(limit.durationMins, limit.window)
+      return windowEnds > now && wholePlan
+    })
+    .map((limit) => {
+      const left = Math.round(Math.max(0, Math.min(100, 100 - limit.usedPercent)))
+      const level: 'low' | 'warn' | 'ok' = left <= 10 ? 'low' : left <= 25 ? 'warn' : 'ok'
+      return { ...limit, key: planLimitKey(limit), left, level }
+    })
+    .sort((a, b) => (a.durationMins ?? Infinity) - (b.durationMins ?? Infinity))
+}
 export function formatQuotaReset(resetsAt: number | undefined, now = Date.now()) {
   if (!resetsAt) return 'Reset time not reported'
   const ms = resetsAt * 1000 - now

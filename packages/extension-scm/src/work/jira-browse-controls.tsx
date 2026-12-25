@@ -26,14 +26,14 @@ export function JiraBrowseControls({
       className="space-y-2.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/65 p-3"
     >
       <div className="flex items-center justify-between gap-2">
-        <h4 className="text-[11px] font-semibold uppercase tracking-wider text-ink-tertiary">
+        <h4 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
           Board & sprint
         </h4>
         <Button
           type="button"
           size="sm"
           variant="ghost"
-          className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+          className="h-6 px-2 text-micro text-ink-secondary hover:text-ink-primary"
           disabled={!source?.connected || boards.busy || sprints.busy}
           onClick={() => {
             boards.retry()
@@ -44,7 +44,7 @@ export function JiraBrowseControls({
         </Button>
       </div>
       {!source && (
-        <p className="text-[11px] leading-relaxed text-ink-tertiary">
+        <p className="text-micro leading-relaxed text-ink-tertiary">
           Choose one source to browse its saved boards.
         </p>
       )}
@@ -107,7 +107,7 @@ export function JiraBrowseControls({
         </Button>
       )}
       {(boards.busy || sprints.busy) && (
-        <p role="status" className="text-[11px] text-ink-tertiary">
+        <p role="status" className="text-micro text-ink-tertiary">
           Loading boards & sprints…
         </p>
       )}
@@ -133,14 +133,14 @@ export function JiraBrowseControls({
         ) : null,
       )}
       {(boards.value?.stale || sprints.value?.stale) && (
-        <p className="text-[11px] text-ink-tertiary">Saved board and sprint choices.</p>
+        <p className="text-micro text-ink-tertiary">Saved board and sprint choices.</p>
       )}
       {(boards.value?.truncated || sprints.value?.truncated) && (
-        <p className="text-[11px] text-ink-tertiary">
+        <p className="text-micro text-ink-tertiary">
           Some choices are omitted. Open Jira for the full list.
         </p>
       )}
-      <p className="text-[11px] leading-relaxed text-ink-tertiary">
+      <p className="text-micro leading-relaxed text-ink-tertiary">
         Boards select available sprints. Choose a sprint to narrow issues to that board. Results
         always stay within this source’s project.
       </p>

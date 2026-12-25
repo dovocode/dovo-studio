@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from 'lucide-react'
 import { cn } from './lib/utils'
 
@@ -22,6 +23,8 @@ export function PullRequestIcon({
   size?: number
   className?: string
 }) {
+  const uiText = useInterfaceText()
+
   const Icon =
     state === 'merged'
       ? GitMerge
@@ -35,7 +38,9 @@ export function PullRequestIcon({
       size={size}
       className={cn('shrink-0', pullRequestIconTone(state, draft), className)}
       aria-label={
-        draft && state === 'open' ? 'Draft pull request' : `${state ?? 'Linked'} pull request`
+        draft && state === 'open'
+          ? uiText('Draft pull request')
+          : `${state ?? 'Linked'} pull request`
       }
     />
   )

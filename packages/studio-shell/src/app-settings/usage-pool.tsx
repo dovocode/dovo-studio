@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   pooledPlanLimits,
   formatQuotaReset,
@@ -13,15 +14,18 @@ export function UsagePool({
   now: number
   accounts?: UsageHubAccount[]
 }) {
+  const uiText = useInterfaceText()
+
   const pools = pooledPlanLimits(limits, now, accounts)
   if (!pools.length) return null
   return (
     <section aria-label="Pooled account availability" className="space-y-3">
       <div>
-        <h2 className="text-sm font-medium">Pooled availability</h2>
+        <h2 className="text-sm font-medium">{uiText('Pooled availability')}</h2>
         <p className="text-xs text-muted-foreground">
-          Each segment is one account. Plans have different capacities; percentages are not
-          combined.
+          {uiText(
+            'Each segment is one account. Plans have different capacities; percentages are not combined.',
+          )}
         </p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">

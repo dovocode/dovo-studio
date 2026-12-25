@@ -239,7 +239,7 @@ export const ChatMessage = memo(function ChatMessage({
                           ? { computerName: watch.thread!.computerName }
                           : {}),
                       }}
-                      className="group flex w-full min-w-0 items-start justify-between gap-2 text-left text-[13.5px] leading-snug font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
+                      className="group flex w-full min-w-0 items-start justify-between gap-2 text-left text-control leading-snug font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
                     >
                       {content}
                     </MessageSource>
@@ -253,17 +253,17 @@ export const ChatMessage = memo(function ChatMessage({
               <MessageContent>
                 <MessageAttachments taskId={taskId} files={message.attachments} />
                 {message.review && (
-                  <span className="mb-1 w-fit rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-medium text-muted-foreground">
+                  <span className="mb-1 w-fit rounded bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground">
                     Review
                   </span>
                 )}
                 {message.plan && (
-                  <span className="mb-1 w-fit rounded bg-primary/15 px-1.5 py-0.5 text-[0.625rem] font-medium text-primary">
+                  <span className="mb-1 w-fit rounded bg-primary/15 px-1.5 py-0.5 text-micro font-medium text-primary">
                     Plan mode
                   </span>
                 )}
                 {message.file && (
-                  <span className="mb-1 font-mono text-[0.6875rem] text-muted-foreground">
+                  <span className="mb-1 font-mono text-micro text-muted-foreground">
                     {message.file}
                   </span>
                 )}
@@ -297,10 +297,10 @@ export const ChatMessage = memo(function ChatMessage({
                 <p
                   key={`compaction-${block.event.at}`}
                   role="status"
-                  className="text-[0.6875rem] text-muted-foreground"
+                  className="text-micro text-muted-foreground"
                 >
                   Context compacted {new Date(block.event.at).toLocaleString()} ·{' '}
-                  {block.event.trigger === 'auto' ? 'Automatic' : 'Manual'}
+                  {block.event.trigger === 'auto' ? uiText('Automatic') : 'Manual'}
                 </p>
               ) : (
                 <MessageContent key={`text-${block.offset}`}>
@@ -335,22 +335,22 @@ export const ChatMessage = memo(function ChatMessage({
             <MessageContent>
               <MessageAttachments taskId={taskId} files={message.attachments} />
               {message.subagentResultId && (
-                <span className="mb-1 w-fit rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-medium text-muted-foreground">
+                <span className="mb-1 w-fit rounded bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground">
                   Dovo child result
                 </span>
               )}
               {message.review && (
-                <span className="mb-1 w-fit rounded bg-muted px-1.5 py-0.5 text-[0.625rem] font-medium text-muted-foreground">
+                <span className="mb-1 w-fit rounded bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground">
                   Review
                 </span>
               )}
               {message.plan && (
-                <span className="mb-1 w-fit rounded bg-primary/15 px-1.5 py-0.5 text-[0.625rem] font-medium text-primary">
+                <span className="mb-1 w-fit rounded bg-primary/15 px-1.5 py-0.5 text-micro font-medium text-primary">
                   Plan mode
                 </span>
               )}
               {message.file && (
-                <span className="mb-1 font-mono text-[0.6875rem] text-muted-foreground">
+                <span className="mb-1 font-mono text-micro text-muted-foreground">
                   {message.file}
                 </span>
               )}
@@ -376,7 +376,7 @@ export const ChatMessage = memo(function ChatMessage({
                           segment.kind === 'quote' ? (
                             <blockquote
                               key={`quote-${index}`}
-                              className="m-0 flex min-w-0 flex-col gap-1 rounded-lg border border-border/40 border-l-2 border-l-primary/70 bg-background/45 px-3 py-2 text-[0.8125rem] leading-relaxed text-foreground/85"
+                              className="m-0 flex min-w-0 flex-col gap-1 rounded-lg border border-border/40 border-l-2 border-l-primary/70 bg-background/45 px-3 py-2 text-control leading-relaxed text-foreground/85"
                             >
                               {segment.label &&
                                 (segment.messageId ? (
@@ -391,7 +391,7 @@ export const ChatMessage = memo(function ChatMessage({
                                         block: 'center',
                                       })
                                     }}
-                                    className="inline-flex w-fit items-center gap-1.5 text-[0.6875rem] font-medium text-muted-foreground transition-colors hover:text-foreground"
+                                    className="inline-flex w-fit items-center gap-1.5 text-micro font-medium text-muted-foreground transition-colors hover:text-foreground"
                                   >
                                     <Quote
                                       className="size-3 shrink-0 text-primary/80"
@@ -400,7 +400,7 @@ export const ChatMessage = memo(function ChatMessage({
                                     <span>{segment.label}</span>
                                   </button>
                                 ) : (
-                                  <span className="inline-flex items-center gap-1.5 text-[0.6875rem] font-medium text-muted-foreground">
+                                  <span className="inline-flex items-center gap-1.5 text-micro font-medium text-muted-foreground">
                                     <Quote
                                       className="size-3 shrink-0 text-primary/80"
                                       aria-hidden
@@ -445,14 +445,14 @@ export const ChatMessage = memo(function ChatMessage({
           )
         )}
         {pending?.message.id === message.id && (
-          <p role="status" className="text-[0.6875rem] text-muted-foreground">
+          <p role="status" className="text-micro text-muted-foreground">
             {pending.state === 'failed'
               ? 'Not confirmed · retry from the composer'
               : pending.state === 'saved'
                 ? 'Saved · waiting for connection'
                 : pending.state === 'accepted'
                   ? 'Accepted'
-                  : 'Sending…'}
+                  : uiText('Sending…')}
           </p>
         )}
         {(!!message.text || !!message.createdAt) && turn?.status !== 'running' && (
@@ -460,7 +460,7 @@ export const ChatMessage = memo(function ChatMessage({
             {message.createdAt && (
               <time
                 dateTime={message.createdAt}
-                className="mr-1 text-[0.6875rem] tabular-nums text-muted-foreground"
+                className="mr-1 text-micro tabular-nums text-muted-foreground"
               >
                 {formatDateTime(message.createdAt, {
                   hour: '2-digit',
@@ -579,7 +579,7 @@ export const ChatMessage = memo(function ChatMessage({
           />
         ))}
       {ownsFooter && turn && turn.status !== 'running' && (
-        <p className="text-[0.6875rem] text-muted-foreground" aria-label="Turn summary">
+        <p className="text-micro text-muted-foreground" aria-label="Turn summary">
           {turnSummary(turn, summaryTools, false)}
         </p>
       )}

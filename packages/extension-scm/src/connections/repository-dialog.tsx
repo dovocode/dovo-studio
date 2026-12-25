@@ -258,11 +258,11 @@ function RepositoryDialogContent({
       </div>
       {source !== 'local' &&
         (clonePreviewDestination ? (
-          <p className="truncate font-mono text-[0.6875rem] text-muted-foreground">
+          <p className="truncate font-mono text-micro text-muted-foreground">
             Clones into {clonePreviewDestination}
           </p>
         ) : (
-          <p className="text-[0.6875rem] text-muted-foreground">
+          <p className="text-micro text-muted-foreground">
             Clones into a new folder inside this directory.
           </p>
         ))}
@@ -543,7 +543,7 @@ function RepositoryDialogContent({
                             />
                           </FormField>
                           {previewDestination && (
-                            <p className="truncate font-mono text-[0.6875rem] text-muted-foreground">
+                            <p className="truncate font-mono text-micro text-muted-foreground">
                               Creates {previewDestination}
                             </p>
                           )}

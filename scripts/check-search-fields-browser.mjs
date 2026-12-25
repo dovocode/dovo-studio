@@ -17,14 +17,14 @@ export const Pressable=({children,style,onPress,disabled,accessibilityLabel,acce
 export const TextInput=({ref,value,onChangeText,accessibilityLabel,style,editable})=><input ref={ref} aria-label={accessibilityLabel} value={value} onChange={event=>onChangeText?.(event.target.value)} disabled={editable===false} style={{boxSizing:'border-box',border:0,outline:0,background:'transparent',...css(style)}}/>;
 export const Platform={OS:'android'};
 export const Icon=({name,size})=><span aria-hidden="true" data-icon={name} style={{width:size,height:size,flexShrink:0}}/>;
-export const useTheme=()=>({colors:{text:'#24292f',muted:'#57606a',surface:'#f6f8fa',border:'#d0d7de',selection:'#ddf4ff',action:'#24292f',accent:'#0969da',onAccent:'#fff'},styles:{muted:{color:'#57606a',fontSize:13,lineHeight:18},empty:{padding:24,alignItems:'center'}}});
+export const useTheme=()=>({mode:'light',colors:{text:'#24292f',muted:'#57606a',surface:'#f6f8fa',border:'#d0d7de',selection:'#ddf4ff',action:'#24292f',accent:'#0969da',onAccent:'#fff'},styles:{muted:{color:'#57606a',fontSize:13,lineHeight:18},empty:{padding:24,alignItems:'center'}}});
 `
 const desktop = await bundleBrowser(
   {
     stdin: {
       resolveDir: root,
       loader: 'tsx',
-      contents: `import {createRoot} from 'react-dom/client';import {useState} from 'react';import {TooltipProvider} from '@radix-ui/react-tooltip';import {studioThemes} from '${root}packages/studio-core/src/themes';Object.entries(studioThemes.dovo.light).forEach(([key,value])=>document.documentElement.style.setProperty('--'+key,value));import {SearchField} from '${ui}search-field';import {IconButton} from '${ui}components/icon-button';import {EmptyState} from '${ui}components/empty-state';import {Button} from '${ui}components/ui/button';
+      contents: `import {createRoot} from 'react-dom/client';import {useState} from 'react';import {TooltipProvider} from '${ui}components/ui/tooltip';import {studioThemes} from '${root}packages/studio-core/src/themes';Object.entries(studioThemes.dovo.light).forEach(([key,value])=>document.documentElement.style.setProperty('--'+key,value));import {SearchField} from '${ui}search-field';import {IconButton} from '${ui}components/icon-button';import {EmptyState} from '${ui}components/empty-state';import {Button} from '${ui}components/ui/button';
 function App(){const [value,setValue]=useState('a search'),[selected,setSelected]=useState(false);return <TooltipProvider><main className="flex flex-col gap-4 p-4"><SearchField aria-label="Find threads" value={value} onValueChange={setValue}/><SearchField aria-label="Read only" value="Read only" readOnly onValueChange={()=>{}}/><SearchField aria-label="Disabled" value="Disabled" disabled onValueChange={()=>{}}/><IconButton label="Toggle view" aria-pressed={selected} onClick={()=>setSelected(v=>!v)}>V</IconButton><EmptyState title="No matching threads" description="Try another search or clear your filters." action={<Button onClick={()=>setValue('')}>Clear filters</Button>}/></main></TooltipProvider>}createRoot(document.getElementById('app')).render(<App/>);`,
     },
     bundle: true,
@@ -74,7 +74,7 @@ function App(){const [value,setValue]=useState('a search'),[selected,setSelected
     {
       path: '@expo/ui/swift-ui/modifiers',
       contents:
-        'export const accessibilityAddTraits=()=>{},accessibilityLabel=()=>{},background=()=>{},buttonBorderShape=()=>{},buttonStyle=()=>{},contentShape=()=>{},controlSize=()=>{},disabled=()=>{},frame=()=>{},tint=()=>{},shapes={circle:()=>{}};',
+        'export const accessibilityAddTraits=()=>{},accessibilityLabel=()=>{},background=()=>{},buttonBorderShape=()=>{},buttonStyle=()=>{},contentShape=()=>{},controlSize=()=>{},disabled=()=>{},frame=()=>{},glassEffect=()=>{},tint=()=>{},shapes={circle:()=>{}};',
     },
   ],
 )

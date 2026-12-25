@@ -17,6 +17,7 @@ import * as Sharing from 'expo-sharing'
 import { memo, useEffect, useRef, useState } from 'react'
 import { Alert, View } from 'react-native'
 import { Action } from '../controls/action'
+import { IconButton } from '../controls/icon-button'
 import * as Crypto from 'expo-crypto'
 import WebView from 'react-native-webview'
 import * as runtimeProvider from '../../runtime/connection/provider'
@@ -367,7 +368,12 @@ export const McpAppView = memo(function McpAppView({
         <SafeModal onRequestClose={() => setFull(false)}>
           <View style={{ flex: 1, backgroundColor: colors.background }}>
             <View style={{ padding: 12, alignItems: 'flex-end' }}>
-              <Action label={uiText('Close')} secondary onPress={() => setFull(false)} />
+              <IconButton
+                label={uiText('Close')}
+                icon="close"
+                variant="bordered"
+                onPress={() => setFull(false)}
+              />
             </View>
             {browser}
           </View>

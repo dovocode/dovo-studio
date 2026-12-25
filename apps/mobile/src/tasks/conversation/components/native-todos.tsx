@@ -3,6 +3,11 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
 import { nativeTodoSummary, type Task } from '@dovo/protocol'
+import {
+  ActivityIconColumn,
+  COMPOSER_PADDING,
+  COMPOSER_TEXT_EDGE,
+} from '../../composer/composer-columns'
 import { Icon } from '../../../ui/controls/icon'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
@@ -29,11 +34,12 @@ export function NativeTodos({
   const summary = nativeTodoSummary(task)
   if (!summary) return null
   const todos = task.nativeTodos ?? []
+  const textColumn = embedded && { paddingLeft: COMPOSER_TEXT_EDGE, paddingRight: 14 }
   return (
     <View
       style={
         embedded
-          ? { padding: 14, gap: 8 }
+          ? { paddingVertical: 10, gap: 8 }
           : [styles.card, { marginHorizontal: 16, marginBottom: 6, gap: 8 }]
       }
     >
@@ -94,11 +100,8 @@ export function NativeTodos({
           accessibilityLabel={uiText('Checklist items')}
           nestedScrollEnabled
         >
-          {todos.map((todo, index) => (
-            <View
-              key={todo.id ?? index}
-              style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}
-            >
+          {todos.map((todo, index) => {
+            const icon = (
               <Icon
                 name={
                   todo.status === 'completed'
@@ -116,26 +119,43 @@ export function NativeTodos({
                       : colors.muted
                 }
               />
-              <Text
-                accessibilityLabel={`${todo.text}, ${todo.status !== 'completed' && summary.unfinished ? uiText('unfinished') : todo.status.replace('-', ' ')}`}
+            )
+            return (
+              <View
+                key={todo.id ?? index}
                 style={[
-                  styles.text,
-                  { flex: 1 },
-                  todo.status === 'completed'
-                    ? { color: colors.muted, textDecorationLine: 'line-through' }
-                    : todo.status === 'in-progress'
-                      ? { fontWeight: '600' }
-                      : undefined,
+                  { flexDirection: 'row', alignItems: 'flex-start' },
+                  embedded ? { paddingLeft: COMPOSER_PADDING, paddingRight: 14 } : { gap: 8 },
                 ]}
               >
-                {todo.text}
-              </Text>
-            </View>
-          ))}
+                {embedded ? (
+                  <ActivityIconColumn>
+                    <View style={{ paddingTop: 4 }}>{icon}</View>
+                  </ActivityIconColumn>
+                ) : (
+                  icon
+                )}
+                <Text
+                  accessibilityLabel={`${todo.text}, ${todo.status !== 'completed' && summary.unfinished ? uiText('unfinished') : todo.status.replace('-', ' ')}`}
+                  style={[
+                    styles.text,
+                    { flex: 1 },
+                    todo.status === 'completed'
+                      ? { color: colors.muted, textDecorationLine: 'line-through' }
+                      : todo.status === 'in-progress'
+                        ? { fontWeight: '600' }
+                        : undefined,
+                  ]}
+                >
+                  {todo.text}
+                </Text>
+              </View>
+            )
+          })}
         </ScrollView>
       )}
       {summary.unfinished && (
-        <Text style={styles.muted}>
+        <Text style={[styles.muted, textColumn]}>
           <InterfaceText
             values={{
               value0: summary.total - summary.completed,
@@ -147,7 +167,7 @@ export function NativeTodos({
         </Text>
       )}
       {onClear && (open || embedded) && (
-        <View style={{ gap: 8 }}>
+        <View style={[textColumn, { gap: 8 }]}>
           {confirmation && (
             <Text style={styles.muted}>
               <InterfaceText values={{ value0: confirmation.length }}>
@@ -163,7 +183,7 @@ export function NativeTodos({
               style={{
                 minHeight: 44,
                 justifyContent: 'center',
-                paddingHorizontal: 8,
+                paddingRight: 8,
                 opacity: clearDisabled || clearing ? 0.5 : 1,
               }}
               onPress={async () => {
@@ -195,7 +215,7 @@ export function NativeTodos({
               <Pressable
                 accessibilityRole="button"
                 disabled={clearing}
-                style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
+                style={{ minHeight: 44, justifyContent: 'center', paddingRight: 8 }}
                 onPress={() => setConfirmation(undefined)}
               >
                 <Text style={styles.text}>{uiText('Cancel')}</Text>

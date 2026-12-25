@@ -52,7 +52,7 @@ export function ComposerCommandDialog({
           <Button disabled={commandBusy || !connected || running} onClick={onConfirm}>
             {command === 'backup'
               ? commandBusy
-                ? 'Saving…'
+                ? uiText('Saving…')
                 : 'Keep current files'
               : commandBusy
                 ? 'Starting…'

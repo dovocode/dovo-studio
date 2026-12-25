@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Button, Input } from '@dovo/studio-ui'
@@ -16,6 +17,8 @@ export function LauncherLibrary({
   mode: 'files' | 'clips'
   ask: (text: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [query, edit] = useState('')
   const [clips, set] = useState<LauncherClips>()
   const [files, show] = useState<LauncherFile[]>()
@@ -61,10 +64,10 @@ export function LauncherLibrary({
       }}
     >
       <header className={LAUNCHER_HEADER_BAR}>
-        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={close}>
+        <Button size="icon-sm" variant="ghost" aria-label={uiText('Back')} onClick={close}>
           <ArrowLeft size={15} />
         </Button>
-        <h2 className="text-[13px] font-semibold tracking-[-0.01em] text-ink-primary">
+        <h2 className="text-control font-semibold tracking-[-0.01em] text-ink-primary">
           {saved ? 'Saved clips' : 'Find files on this desktop'}
         </h2>
       </header>
@@ -133,7 +136,7 @@ export function LauncherLibrary({
               />
               {!saved && (
                 <Button disabled={busy || !query.trim()} type="submit">
-                  {busy ? 'Searching…' : 'Find files'}
+                  {busy ? uiText('Searching…') : 'Find files'}
                 </Button>
               )}
             </form>
@@ -192,8 +195,8 @@ export function LauncherLibrary({
                       {item.name}
                     </strong>
                     <span className="block truncate text-xs text-ink-secondary">{item.text}</span>
-                    <span className="text-[11px] text-ink-tertiary">
-                      Expires {new Date(item.expires).toLocaleString()}
+                    <span className="text-micro text-ink-tertiary">
+                      {uiText('Expires')} {new Date(item.expires).toLocaleString()}
                     </span>
                   </button>
                   <Button
@@ -207,7 +210,7 @@ export function LauncherLibrary({
                       )
                     }}
                   >
-                    {confirm === item.id ? 'Confirm remove' : 'Remove'}
+                    {confirm === item.id ? 'Confirm remove' : uiText('Remove')}
                   </Button>
                 </div>
               ))}
@@ -230,7 +233,11 @@ export function LauncherLibrary({
                           })
                         }
                       >
-                        {action === 'preview' ? 'Preview' : action === 'reveal' ? 'Reveal' : 'Open'}
+                        {action === 'preview'
+                          ? uiText('Preview')
+                          : action === 'reveal'
+                            ? 'Reveal'
+                            : uiText('Open')}
                       </Button>
                     ))}
                   </div>

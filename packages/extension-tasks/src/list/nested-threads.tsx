@@ -173,7 +173,7 @@ function NestedThreadsView({
           <span className="min-w-0 flex-1 truncate font-medium">{child.title}</span>
           <ChildStatus child={child} label={status} />
         </span>
-        <span className="mt-0.5 flex min-w-0 items-center gap-1 text-[0.625rem] text-muted-foreground">
+        <span className="mt-0.5 flex min-w-0 items-center gap-1 text-micro text-muted-foreground">
           <Monitor className="size-3 shrink-0" aria-hidden="true" />
           <span className="truncate">
             {child.computerName}
@@ -183,7 +183,7 @@ function NestedThreadsView({
           </span>
         </span>
         {!child.online && child.lastSuccessAt && (
-          <span className="block text-[0.625rem] text-muted-foreground">
+          <span className="block text-micro text-muted-foreground">
             Updated {new Date(child.lastSuccessAt).toLocaleString()}
           </span>
         )}
@@ -196,7 +196,7 @@ function NestedThreadsView({
           </span>
         )}
         {child.activity && !child.nativeAgentKey && (
-          <span className="mt-0.5 block truncate text-[0.625rem] text-muted-foreground">
+          <span className="mt-0.5 block truncate text-micro text-muted-foreground">
             {child.activity}
           </span>
         )}
@@ -207,40 +207,38 @@ function NestedThreadsView({
         {!child.nativeAgentKey ? (
           <ContextMenu.Root>
             <ContextMenu.Trigger asChild>{button}</ContextMenu.Trigger>
-            <ContextMenu.Portal>
-              <ContextMenu.Content className="studio-menu-surface z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground shadow-md">
-                <ContextMenu.Item
-                  className="flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-xs outline-none data-[highlighted]:bg-accent/65 data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                  disabled={!canPromoteChild}
-                  title={
-                    child.phase === 'running'
-                      ? 'Wait for this subthread to finish or stop it before promoting.'
-                      : !canPromoteChild
-                        ? 'Update this computer to promote subthreads to normal threads.'
-                        : 'Remove parent link and move this subthread to the top-level thread list'
-                  }
-                  onSelect={() => {
-                    if (!canPromoteChild) return
-                    const client = taskActionClient(actionStore, {
-                      runtimeId: child.runtimeId,
-                      name: child.computerName,
-                      online: child.online,
-                    })
-                    void client
-                      .request(
-                        '/api/tasks/promote-subthread',
-                        { taskIds: [child.threadId] },
-                        promoteSubthreadResultSchema,
-                      )
-                      .then(() => client.refresh())
-                      .catch(() => undefined)
-                  }}
-                >
-                  <ArrowUpRight className="size-3.5 text-muted-foreground" />
-                  Promote to normal thread
-                </ContextMenu.Item>
-              </ContextMenu.Content>
-            </ContextMenu.Portal>
+            <ContextMenu.Content className="studio-menu-surface z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground shadow-md">
+              <ContextMenu.Item
+                className="flex cursor-default items-center gap-2 rounded-lg px-2.5 py-2 text-xs outline-none data-[highlighted]:bg-accent/65 data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                disabled={!canPromoteChild}
+                title={
+                  child.phase === 'running'
+                    ? 'Wait for this subthread to finish or stop it before promoting.'
+                    : !canPromoteChild
+                      ? 'Update this computer to promote subthreads to normal threads.'
+                      : 'Remove parent link and move this subthread to the top-level thread list'
+                }
+                onSelect={() => {
+                  if (!canPromoteChild) return
+                  const client = taskActionClient(actionStore, {
+                    runtimeId: child.runtimeId,
+                    name: child.computerName,
+                    online: child.online,
+                  })
+                  void client
+                    .request(
+                      '/api/tasks/promote-subthread',
+                      { taskIds: [child.threadId] },
+                      promoteSubthreadResultSchema,
+                    )
+                    .then(() => client.refresh())
+                    .catch(() => undefined)
+                }}
+              >
+                <ArrowUpRight className="size-3.5 text-muted-foreground" />
+                Promote to normal thread
+              </ContextMenu.Item>
+            </ContextMenu.Content>
           </ContextMenu.Root>
         ) : (
           button
@@ -402,7 +400,7 @@ function NestedThreadsView({
             <li className="min-w-0 py-0.5">
               <button
                 type="button"
-                className="studio-thread-disclosure flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-[11px] text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+                className="studio-thread-disclosure flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-micro text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
                 aria-label={`Finished threads for ${parent.title}`}
                 aria-expanded={finishedOpen}
                 aria-controls={finishedOpen ? finishedId : undefined}

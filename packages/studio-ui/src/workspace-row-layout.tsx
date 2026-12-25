@@ -164,7 +164,7 @@ function WorkspaceRowLayoutEditor({
   activeTabId?: string
 }) {
   const uiText = useInterfaceText()
-  const { workspaceRowLayouts, threadSidebarWidth, browserSidebarWidth } = useAppPreferences()
+  const { workspaceRowLayouts, threadListWidth, browserSidebarWidth } = useAppPreferences()
   const [kind, setKind] = useState(initialKind)
   const [previewMode, setPreviewMode] = useState<'workspace' | 'examples'>('workspace')
   const [selected, setSelected] = useState<WorkspaceRowItem>('title')
@@ -237,7 +237,7 @@ function WorkspaceRowLayoutEditor({
           <div className="flex justify-center rounded-lg border bg-muted/25 p-3">
             <div
               className="grid max-w-full gap-1 rounded-lg border bg-sidebar p-1.5"
-              style={{ width: kind === 'website' ? browserSidebarWidth : threadSidebarWidth }}
+              style={{ width: kind === 'website' ? browserSidebarWidth : threadListWidth }}
             >
               {previewMode === 'workspace' ? (
                 <MyRows kind={kind} layout={layout} tabs={tabs} activeTabId={activeTabId} />

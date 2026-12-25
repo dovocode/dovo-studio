@@ -154,7 +154,6 @@ export function DesktopFollowUp({ name }: { name: string | null }) {
           labels={name.endsWith('multiple') ? ['Project shell', 'Dev server'] : ['Project shell']}
           onCancel={close}
           onConfirm={noWrite}
-          onRestoreFocus={noop}
         />
       )
     case 'undo-backup':

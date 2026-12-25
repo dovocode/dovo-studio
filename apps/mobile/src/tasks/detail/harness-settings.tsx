@@ -6,8 +6,7 @@ import { runClientEffect } from '@dovo/client-runtime'
 import {
   taskModelSelectionDifficultySchema,
   automaticDifficultyChoices,
-  selectPermissionPreset,
-  permissionPolicyLabel,
+  MODEL_SELECTION_DESCRIPTIONS,
   changeTaskModelSelection,
   canChangeTaskCheckout,
   applyTurnSettings,
@@ -22,17 +21,14 @@ import { resolveScopedAgents, decode, harnessDisplayName, harnessShortName } fro
 import { Effect } from 'effect'
 import { useEffect, useRef, useState } from 'react'
 import { Action } from '../../ui/controls/action'
-import { View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import { Text } from '../../ui/content/text'
 import {
-  selectableAccessModes,
-  claudeAutoRestrictionText,
   defaultTaskHarness,
   canChangeTaskProvider,
   lockedTaskProvider,
   resolveTaskAgent,
   supportsAccess,
-  agentSchema,
   type Task,
   type Agent,
 } from '@dovo/protocol'
@@ -42,9 +38,12 @@ import {
   PermissionPolicyControls,
   permissionPolicyUIIssue,
 } from '../../agents/permission-policy-controls'
+import { AccessModeChoice } from '../../agents/access-mode-list'
+import { ModelOptions } from '../../agents/model-options'
 import { ModelSettings } from '../../agents/model-settings'
 import { useHarnessAvailability } from '../../agents/use-harness-availability'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
+import { Chip, chipRow } from '../../ui/controls/chip'
 import { Choice } from '../../ui/controls/choice'
 import { Field } from '../../ui/controls/field'
 import { useTheme } from '../../ui/theme'
@@ -241,17 +240,6 @@ export function HarnessSettings({
     agent.provider === 'claude'
       ? availability.claudeAutoLimits.get(task.agentId ? `agent:${task.agentId}` : 'harness:claude')
       : undefined
-  const accessItems = selectableAccessModes(
-    agent.permission,
-    agent.provider,
-    agent.acpInstallationId,
-  )
-    .filter((mode) => supportsAccess(agent.provider, mode.id))
-    .map((mode) => ({
-      id: mode.id,
-      name: uiText(mode.name),
-      disabled: mode.id === 'auto' && !!autoLimit,
-    }))
   const choices = taskHarnessChoices(
     pickerTask,
     agents,
@@ -346,6 +334,62 @@ export function HarnessSettings({
       changes,
     )
   }
+  const selectMode = (mode: 'fixed' | NonNullable<Task['modelSelection']>) => {
+    if (mode === (task.modelSelection ?? 'fixed')) return
+    if (mode === 'fixed') {
+      queuePatch(
+        { modelSelection: undefined, harnessCustomized: true },
+        {
+          modelSelection: { before: task.modelSelection ?? null, after: null },
+          harnessCustomized: { before: task.harnessCustomized ?? null, after: true },
+        },
+      )
+      return
+    }
+    try {
+      const next = changeTaskModelSelection(
+        task,
+        mode,
+        task.bot
+          ? undefined
+          : snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId),
+        snapshot?.defaults,
+      )
+      queuePatch(
+        {
+          modelSelection: mode,
+          harness: next.harness,
+          agentId: '',
+          agentOverrides: undefined,
+          harnessCustomized: next.harnessCustomized,
+        },
+        {
+          modelSelection: { before: task.modelSelection ?? null, after: mode },
+          harness: { before: task.harness ?? null, after: next.harness },
+          agentId: { before: task.agentId, after: '' },
+          agentOverrides: { before: task.agentOverrides ?? null, after: null },
+          harnessCustomized: {
+            before: task.harnessCustomized ?? null,
+            after: next.harnessCustomized ?? null,
+          },
+        },
+      )
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+  const selectDifficulty = (value: string) => {
+    const difficulty = decode(taskModelSelectionDifficultySchema, value)
+    queuePatch(
+      { modelSelectionDifficulty: difficulty },
+      {
+        modelSelectionDifficulty: {
+          before: task.modelSelectionDifficulty ?? null,
+          after: difficulty,
+        },
+      },
+    )
+  }
   const content = (
     <>
       {task.pendingHarness && (
@@ -368,96 +412,57 @@ export function HarnessSettings({
           />
         </View>
       )}
-      {/* The selection mode decides whether the picker below applies, so it leads. */}
+      {/* Who picks the model decides whether the picker below applies, so it leads. */}
       {!turn && canChangeTaskCheckout(task) && !task.delegation && (
-        <Choice
-          row
-          label={uiText('Model selection')}
-          value={task.modelSelection ?? 'fixed'}
-          disabled={controlsDisabled}
-          items={[
-            { id: 'fixed', name: uiText('Specific harness/model') },
-            { id: 'inherit', name: uiText('Inherit') },
-            ...(snapshot?.smartModelSelectionEnabled === true
-              ? [
-                  { id: 'auto', name: 'Tune', icon: 'tune' as const },
-                  { id: 'smart', name: 'Maestro', icon: 'maestro' as const },
-                ]
-              : []),
-          ]}
-          onChange={(value) => {
-            if (value === 'fixed') {
-              queuePatch(
-                { modelSelection: undefined, harnessCustomized: true },
-                {
-                  modelSelection: { before: task.modelSelection ?? null, after: null },
-                  harnessCustomized: {
-                    before: task.harnessCustomized ?? null,
-                    after: true,
-                  },
-                },
-              )
-              return
-            }
-            if (value !== 'inherit' && value !== 'auto' && value !== 'smart') return
-            try {
-              const next = changeTaskModelSelection(
-                task,
-                value,
-                task.bot
-                  ? undefined
-                  : snapshot?.workspace.repositories.find((repo) => repo.id === task.repositoryId),
-                snapshot?.defaults,
-              )
-              queuePatch(
-                {
-                  modelSelection: value,
-                  harness: next.harness,
-                  agentId: '',
-                  agentOverrides: undefined,
-                  harnessCustomized: next.harnessCustomized,
-                },
-                {
-                  modelSelection: { before: task.modelSelection ?? null, after: value },
-                  harness: { before: task.harness ?? null, after: next.harness },
-                  agentId: { before: task.agentId, after: '' },
-                  agentOverrides: { before: task.agentOverrides ?? null, after: null },
-                  harnessCustomized: {
-                    before: task.harnessCustomized ?? null,
-                    after: next.harnessCustomized ?? null,
-                  },
-                },
-              )
-            } catch (cause) {
-              setSaveError(cause instanceof Error ? cause.message : String(cause))
-            }
-          }}
-        />
+        <View style={{ gap: 4 }}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            accessibilityLabel={uiText('Model selection')}
+            style={[chipRow, { flexGrow: 0 }]}
+            contentContainerStyle={{ flexDirection: 'row', gap: 6 }}
+          >
+            {(
+              [
+                { id: 'fixed', name: uiText('Choose a model') },
+                { id: 'inherit', name: uiText('Inherit') },
+                ...(snapshot?.smartModelSelectionEnabled === true
+                  ? ([
+                      { id: 'auto', name: 'Tune', icon: 'tune' },
+                      { id: 'smart', name: 'Maestro', icon: 'maestro' },
+                    ] as const)
+                  : []),
+              ] as const
+            ).map((mode) => (
+              <Chip
+                key={mode.id}
+                label={mode.name}
+                icon={'icon' in mode ? mode.icon : undefined}
+                selected={(task.modelSelection ?? 'fixed') === mode.id}
+                disabled={controlsDisabled}
+                onPress={() => selectMode(mode.id)}
+              />
+            ))}
+          </ScrollView>
+          {task.modelSelection && (
+            <Text style={[styles.muted, { fontSize: 13, lineHeight: 18, paddingHorizontal: 4 }]}>
+              {uiText(MODEL_SELECTION_DESCRIPTIONS[task.modelSelection])}
+            </Text>
+          )}
+        </View>
       )}
       {!turn && (task.modelSelection === 'auto' || task.modelSelection === 'smart') && (
-        <Choice
-          row
-          label={uiText('Difficulty')}
-          value={task.modelSelectionDifficulty ?? 'auto'}
-          items={[...automaticDifficultyChoices]}
-          disabled={controlsDisabled}
-          onChange={(reasoning) => {
-            try {
-              const difficulty = decode(taskModelSelectionDifficultySchema, reasoning)
-              queuePatch(
-                { modelSelectionDifficulty: difficulty },
-                {
-                  modelSelectionDifficulty: {
-                    before: task.modelSelectionDifficulty ?? null,
-                    after: difficulty,
-                  },
-                },
-              )
-            } catch (cause) {
-              setSaveError(cause instanceof Error ? cause.message : String(cause))
-            }
-          }}
-        />
+        <ModelOptions>
+          <Choice
+            row
+            alignValue="trailing"
+            label={uiText('Difficulty')}
+            value={task.modelSelectionDifficulty ?? 'auto'}
+            items={automaticDifficultyChoices.map(({ id, name }) => ({ id, name }))}
+            disabled={controlsDisabled}
+            onChange={selectDifficulty}
+          />
+        </ModelOptions>
       )}
       {!!(error || turnError) && (
         <Text accessibilityRole="alert" style={styles.error}>
@@ -509,25 +514,15 @@ export function HarnessSettings({
                 agent={agent}
                 disabled={controlsDisabled}
                 options={
-                  <Choice
-                    row
-                    label={uiText('Access mode')}
-                    value={permissionPolicyLabel(agent) === 'Custom' ? 'custom' : agent.permission}
-                    selectedLabel={uiText(permissionPolicyLabel(agent))}
+                  <AccessModeChoice
+                    agent={agent}
+                    autoLimit={autoLimit}
                     disabled={controlsDisabled || !selectionAllowed}
-                    items={accessItems}
-                    onChange={(value) =>
-                      save(
-                        selectPermissionPreset(agent, decode(agentSchema.fields.permission, value)),
-                      )
-                    }
+                    onChange={(next) => save(next)}
                   />
                 }
                 onChange={(value, next) => save(next, value)}
               />
-              {autoLimit && (
-                <Text style={styles.muted}>{uiText(claudeAutoRestrictionText[autoLimit])}</Text>
-              )}
               {availability.sandboxNotes.map((item) => {
                 const label =
                   choices.find((choice) => choice.id === item.id)?.name ??
@@ -597,26 +592,6 @@ export function HarnessSettings({
                 onChange={save}
                 disabled={controlsDisabled || !selectionAllowed}
               />
-              <Choice
-                row
-                label={uiText('Access mode')}
-                value={permissionPolicyLabel(agent) === 'Custom' ? 'custom' : agent.permission}
-                selectedLabel={uiText(permissionPolicyLabel(agent))}
-                disabled={controlsDisabled || !selectionAllowed}
-                items={accessItems}
-                onChange={(value) =>
-                  save(selectPermissionPreset(agent, decode(agentSchema.fields.permission, value)))
-                }
-              />
-              <Text style={styles.muted}>
-                {autoLimit
-                  ? uiText(claudeAutoRestrictionText[autoLimit])
-                  : selectableAccessModes(
-                      agent.permission,
-                      agent.provider,
-                      agent.acpInstallationId,
-                    ).find((mode) => mode.id === agent.permission)?.description}
-              </Text>
               <PermissionPolicyControls
                 value={agent}
                 supported={snapshot?.permissionPolicySupported === true}

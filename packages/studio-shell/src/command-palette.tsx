@@ -182,13 +182,13 @@ const CommandOption = memo(function CommandOption({
     >
       <span className="flex min-w-0 items-center gap-2 truncate">
         {command.category && (
-          <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
+          <Badge variant="secondary" className="px-1.5 py-0 text-micro">
             {command.category}
           </Badge>
         )}
         <span className="truncate">{command.title}</span>
         {command.subtitle && (
-          <span className="hidden truncate text-[11px] font-normal text-ink-tertiary sm:inline">
+          <span className="hidden truncate text-micro font-normal text-ink-tertiary sm:inline">
             {command.subtitle}
           </span>
         )}
@@ -212,7 +212,6 @@ export function CommandPalette({
     [frecency, setFrecency] = useApplicationState<Record<string, FrecencyRecord>>(() =>
       readPaletteFrecency(),
     )
-  const origin = useRef<HTMLElement | null>(null)
   const executed = useRef(false)
   const { scope, statusFilter, terms } = parsePaletteQuery(query)
   const items = useMemo(
@@ -297,7 +296,8 @@ export function CommandPalette({
       })
   }, [active, open, query])
   useEffect(() => {
-    if (!open) {
+    if (open) executed.current = false
+    else {
       setQuery('')
       setSelected(undefined)
     }
@@ -312,31 +312,23 @@ export function CommandPalette({
     },
     [onOpenChange, setFrecency],
   )
+  const palette = useRef<HTMLDivElement>(null)
   const activeCommand = filtered[index]
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        ref={palette}
         className="gap-3 p-4"
-        onOpenAutoFocus={() => {
-          origin.current =
-            document.activeElement instanceof HTMLElement ? document.activeElement : null
-          executed.current = false
-        }}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault()
-          if (!executed.current && origin.current?.getClientRects().length) {
-            origin.current.focus({
-              preventScroll: true,
-            })
-          } else if (
-            document.activeElement === document.body ||
-            (event.currentTarget instanceof HTMLElement &&
-              event.currentTarget.contains(document.activeElement))
-          ) {
-            document.querySelector<HTMLElement>('.studio-main')?.focus({
-              preventScroll: true,
-            })
-          }
+        finalFocus={() => {
+          if (!executed.current) return null
+          const focused = document.activeElement
+          if (
+            focused instanceof HTMLElement &&
+            focused !== document.body &&
+            !palette.current?.contains(focused)
+          )
+            return focused
+          return document.querySelector<HTMLElement>('.studio-main')
         }}
       >
         <DialogHeader>
@@ -418,7 +410,7 @@ export function CommandPalette({
         </div>
         <div
           aria-hidden="true"
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border-hairline pt-2 text-[0.6875rem] text-ink-tertiary"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border-hairline pt-2 text-micro text-ink-tertiary"
         >
           <span>↑ ↓ Navigate</span>
           <span>↵ Run</span>

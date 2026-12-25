@@ -11,6 +11,7 @@ import {
 import { useAppPreferences, type Task, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../../workspace-selector'
 import { Button, cn } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { ContextBreakdownBar } from '../../detail/context-breakdown-bar'
 
 const selectContextMeterWorkspace = (store: WorkspaceContextValue) => ({
@@ -158,7 +159,7 @@ export function ContextMeter({ task }: { task: Task }) {
         title={canBreakdown ? `${meter.label} — click for breakdown` : meter.label}
         onClick={canBreakdown ? () => setExpanded((open) => !open) : undefined}
         className={cn(
-          'inline-flex items-center gap-1 text-[0.625rem] tabular-nums',
+          'inline-flex items-center gap-1 text-micro tabular-nums',
           canBreakdown && 'cursor-pointer hover:underline',
           tone,
         )}
@@ -193,7 +194,7 @@ export function ContextMeter({ task }: { task: Task }) {
         <button
           type="button"
           title="Send thread to phone or copy handoff link"
-          className="ml-1.5 rounded border border-border/60 px-1.5 py-0.5 text-[10px] text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+          className="ml-1.5 rounded border border-border/60 px-1.5 py-0.5 text-micro text-muted-foreground hover:bg-muted/50 hover:text-foreground"
           onClick={() => {
             setHandoffNotice('')
             void request(
@@ -202,7 +203,7 @@ export function ContextMeter({ task }: { task: Task }) {
               handoffResponseSchema,
             )
               .then((res) => {
-                void navigator.clipboard?.writeText(res.studioLink).catch(() => {})
+                void copyTextToClipboard(res.studioLink).catch(() => {})
                 setHandoffNotice('Sent to phone')
               })
               .catch((cause: unknown) =>
@@ -229,7 +230,7 @@ export function ContextMeter({ task }: { task: Task }) {
             </p>
           )}
           {error && breakdown && (
-            <p role="alert" className="text-[11px] text-destructive">
+            <p role="alert" className="text-micro text-destructive">
               {error}
             </p>
           )}
@@ -239,7 +240,7 @@ export function ContextMeter({ task }: { task: Task }) {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 disabled={!connected || compacting}
                 onClick={handleSelectiveCompact}
               >
@@ -251,7 +252,7 @@ export function ContextMeter({ task }: { task: Task }) {
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 disabled={!connected || compacting}
                 onClick={handleUndoCompaction}
               >

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { memo, useCallback, useEffect, useMemo, useRef, useId, type ReactNode } from 'react'
 import {
   Activity,
@@ -93,7 +94,7 @@ function RowFrame({
         <div
           data-workspace-actions
           className={cn(
-            'absolute pointer-events-none opacity-0 transition-opacity group-hover/workspace:pointer-events-auto group-hover/workspace:opacity-100 group-has-[:focus-visible]/workspace:pointer-events-auto group-has-[:focus-visible]/workspace:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
+            'absolute pointer-events-none opacity-0 transition-opacity group-hover/workspace:pointer-events-auto group-hover/workspace:opacity-100 group-has-[:focus-visible]/workspace:pointer-events-auto group-has-[:focus-visible]/workspace:opacity-100 has-[[data-open]]:pointer-events-auto has-[[data-open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
             'right-2 top-0.5 [[data-compact]_&]:top-1.5',
           )}
         >
@@ -305,6 +306,8 @@ export function WorkspaceTerminalRow({
   offline: boolean
   density?: 'minimal' | 'compact' | 'comfortable'
 }) {
+  const uiText = useInterfaceText()
+
   const layout = useWorkspaceRowLayout('terminal')
   const minimal = density === 'minimal'
   const comfortable = density === 'comfortable'
@@ -389,7 +392,7 @@ export function WorkspaceTerminalRow({
                           !offline && state === 'Idle' && 'opacity-65',
                         )}
                       >
-                        {offline ? 'Offline' : state}
+                        {offline ? uiText('Offline') : state}
                       </span>
                     </>
                   ),
@@ -434,7 +437,7 @@ export function WorkspaceTerminalRow({
                     repository={repository}
                     className={cn(
                       minimal
-                        ? 'size-4 rounded-[5px] text-[9px]'
+                        ? 'size-4 rounded-[5px] text-glyph'
                         : comfortable
                           ? 'size-7 rounded-[8px] text-xs'
                           : 'size-6 rounded-[7px] text-xs',
@@ -463,9 +466,9 @@ export function WorkspaceTerminalRow({
               >
                 <span
                   className={cn(
-                    'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-foreground',
+                    'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-control font-medium leading-[18px] tracking-[-0.01em] text-foreground',
                     minimal ? 'flex-1' : 'w-full',
-                    comfortable && 'items-start text-[13.5px] leading-[19px]',
+                    comfortable && 'items-start text-control leading-[19px]',
                   )}
                 >
                   <span
@@ -481,13 +484,13 @@ export function WorkspaceTerminalRow({
                     className={cn(
                       'min-w-0 max-w-[56%] shrink-0 truncate font-normal',
                       comfortable
-                        ? 'rounded-full bg-secondary/75 px-2 py-0.5 text-[11px] font-medium leading-tight'
-                        : 'text-[11px]',
+                        ? 'rounded-full bg-secondary/75 px-2 py-0.5 text-micro font-medium leading-tight'
+                        : 'text-micro',
                       toneClass,
                       !offline && state === 'Idle' && 'opacity-65',
                     )}
                   >
-                    {offline ? 'Offline' : state}
+                    {offline ? uiText('Offline') : state}
                   </span>
                   {minimal && (
                     <RuntimeIcon
@@ -501,7 +504,7 @@ export function WorkspaceTerminalRow({
                   <span
                     className={cn(
                       'truncate text-xs text-status-warning',
-                      comfortable && 'rounded-md bg-status-warning/10 px-2 py-0.5 text-[11px]',
+                      comfortable && 'rounded-md bg-status-warning/10 px-2 py-0.5 text-micro',
                     )}
                     title={childAttention}
                   >

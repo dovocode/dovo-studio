@@ -223,28 +223,26 @@ const SideQuestionView = memo(function SideQuestionView({
                 <MoreHorizontal className="size-4" />
               </Button>
             </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                align="end"
-                className="z-50 min-w-36 rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+            <DropdownMenu.Content
+              align="end"
+              className="z-50 min-w-36 rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+            >
+              <DropdownMenu.Item
+                className="cursor-default rounded-sm px-2 py-1.5 outline-none focus:bg-accent"
+                onSelect={() => {
+                  setTitle(chat.title)
+                  setDialog('rename')
+                }}
               >
-                <DropdownMenu.Item
-                  className="cursor-default rounded-sm px-2 py-1.5 outline-none focus:bg-accent"
-                  onSelect={() => {
-                    setTitle(chat.title)
-                    setDialog('rename')
-                  }}
-                >
-                  Rename chat
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className="cursor-default rounded-sm px-2 py-1.5 text-destructive outline-none focus:bg-accent"
-                  onSelect={() => setDialog('delete')}
-                >
-                  Delete chat
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
+                Rename chat
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className="cursor-default rounded-sm px-2 py-1.5 text-destructive outline-none focus:bg-accent"
+                onSelect={() => setDialog('delete')}
+              >
+                Delete chat
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
           </DropdownMenu.Root>
         )}
       </div>
@@ -407,7 +405,7 @@ const SideQuestionView = memo(function SideQuestionView({
               </Button>
             </div>
           </div>
-          <p role="status" className="text-center text-[11px] text-muted-foreground">
+          <p role="status" className="text-center text-micro text-muted-foreground">
             {!connected
               ? 'Reconnect this computer to ask a question.'
               : readOnly

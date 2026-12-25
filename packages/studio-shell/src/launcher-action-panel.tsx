@@ -77,7 +77,7 @@ export function LauncherActionPanel({
         className="studio-menu-surface flex max-h-80 w-72 flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-default bg-[var(--surface-overlay-effective)] text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
       >
         <div className="border-b border-border-hairline bg-surface-l1/90 px-3 py-1.5">
-          <p className="truncate text-[11px] font-medium text-ink-secondary">{title}</p>
+          <p className="truncate text-micro font-medium text-ink-secondary">{title}</p>
         </div>
         <div
           id={listboxId}

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useConfirmation } from '@dovo/studio-core'
 import { Disclosure } from './disclosure'
 import {
@@ -71,6 +72,8 @@ export function TaskDefaultSettings(props: {
   inline?: boolean
   scope?: SettingsScope
 }) {
+  const uiText = useInterfaceText()
+
   const [open, setOpen] = useApplicationState(false)
   const [editing, setEditing] = useApplicationState(false)
   const [saving, setSaving] = useApplicationState(false)
@@ -98,7 +101,7 @@ export function TaskDefaultSettings(props: {
             setOpen(!open)
         }}
       >
-        {open ? 'Hide thread defaults' : 'Thread defaults'}
+        {open ? 'Hide thread defaults' : uiText('Thread defaults')}
       </Button>
       {open && (
         <TaskDefaultSettingsForm {...props} onDirtyChange={setEditing} onSavingChange={setSaving} />
@@ -118,6 +121,8 @@ function TaskDefaultSettingsForm({
   onDirtyChange?: (dirty: boolean) => void
   onSavingChange?: (saving: boolean) => void
 }) {
+  const uiText = useInterfaceText()
+
   const { connected, request, snapshot, runtimes } = useWorkspace()
   const [localScope, setScope] = useApplicationState<SettingsScope>(
     repository ? 'environment-project' : 'environment',
@@ -278,7 +283,7 @@ function TaskDefaultSettingsForm({
     <section className="space-y-6">
       {!selectedScope && (
         <div className="space-y-2">
-          <p className="text-xs font-medium">Settings scope</p>
+          <p className="text-xs font-medium">{uiText('Settings scope')}</p>
           <Select
             value={scope}
             disabled={busy}
@@ -295,7 +300,7 @@ function TaskDefaultSettingsForm({
                 setScope(settingsScopes.find((entry) => entry === value) ?? 'environment')
             }}
           >
-            <SelectTrigger aria-label="Settings scope">
+            <SelectTrigger aria-label={uiText('Settings scope')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -315,29 +320,29 @@ function TaskDefaultSettingsForm({
       )}
       <fieldset disabled={disabled} className="min-w-0 space-y-6">
         <SettingsGroup
-          title="New threads"
+          title={uiText('New threads')}
           description="Applies when you create a thread. Existing conversations keep their agent and permissions."
         >
           {repository && scope === 'project' && runtimes.length > 1 && (
             <SettingRow
-              label="Preferred computer"
+              label={uiText('Preferred computer')}
               description="Prefer this computer for the project. If it is offline, use another online copy."
               source={source('defaultServerId')}
             >
               <ChoicePicker
-                aria-label="Preferred computer"
+                aria-label={uiText('Preferred computer')}
                 value={draft.defaultServerId ?? ''}
                 onValueChange={(value) => change({ ...draft, defaultServerId: value || undefined })}
               >
                 <option value="">Automatic · prefer current computer</option>
                 {draft.defaultServerId &&
                   !projectServers.some((entry) => entry.profile.id === draft.defaultServerId) && (
-                    <option value={draft.defaultServerId}>Unavailable computer</option>
+                    <option value={draft.defaultServerId}>{uiText('Unavailable computer')}</option>
                   )}
                 {projectServers.map((entry) => (
                   <option key={entry.profile.id} value={entry.profile.id}>
                     {runtimeComputerName(entry)}
-                    {entry.connected ? '' : ' · Offline'}
+                    {entry.connected ? '' : uiText(' · Offline')}
                   </option>
                 ))}
               </ChoicePicker>
@@ -345,7 +350,7 @@ function TaskDefaultSettingsForm({
           )}
           {(snapshot?.smartModelSelectionEnabled === true || draft.modelSelection === 'smart') && (
             <SettingRow
-              label="Model selection"
+              label={uiText('Model selection')}
               description="Maestro chooses a harness and model once from the first prompt. Inherit and Tune are thread-only choices."
               source={source('modelSelection')}
             >
@@ -361,8 +366,8 @@ function TaskDefaultSettingsForm({
                   })
                 }
               >
-                <option value="">Use inherited setting</option>
-                <option value="fixed">Configured harness and model</option>
+                <option value="">{uiText('Use inherited setting')}</option>
+                <option value="fixed">{uiText('Configured harness and model')}</option>
                 <option value="smart" disabled={snapshot?.smartModelSelectionEnabled !== true}>
                   Maestro
                 </option>
@@ -370,12 +375,12 @@ function TaskDefaultSettingsForm({
             </SettingRow>
           )}
           <SettingRow
-            label="Agent configuration"
+            label={uiText('Agent configuration')}
             description={`${harnessDisplayName(harness ?? inheritedHarness, snapshot?.acpInstallations ?? [])} · ${modelDisplayName((harness ?? inheritedHarness).model) || 'Provider default model'}`}
             source={source('harness')}
           >
             <ChoicePicker
-              aria-label="Agent configuration"
+              aria-label={uiText('Agent configuration')}
               value={harness ? 'custom' : 'inherit'}
               onValueChange={(value) => {
                 const agent = configurations.find(
@@ -415,13 +420,13 @@ function TaskDefaultSettingsForm({
               {!harness && <option value="custom">Customize inherited agent</option>}
               {configurations.map(({ agent }) => (
                 <option key={agent.id} value={`agent:${agent.id}`}>
-                  Use {agent.name}
+                  {uiText('Use')} {agent.name}
                 </option>
               ))}
             </ChoicePicker>
           </SettingRow>
           <SettingRow
-            label="Access mode"
+            label={uiText('Access mode')}
             description={`Access for new threads, whichever agent you choose. ${permissionPolicyLabel(defaultPolicy)}`}
             source={source('permission')}
           >
@@ -443,13 +448,13 @@ function TaskDefaultSettingsForm({
                 )
               }}
             >
-              <SelectTrigger aria-label="Access mode">
+              <SelectTrigger aria-label={uiText('Access mode')}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {permissionPolicyLabel(defaultPolicy) === 'Custom' && (
                   <SelectItem value="custom" disabled>
-                    Custom
+                    {uiText('Custom')}
                   </SelectItem>
                 )}
                 <SelectItem value="inherit">
@@ -497,10 +502,10 @@ function TaskDefaultSettingsForm({
         </SettingsGroup>
         {harness && (
           <SettingsGroup
-            title="Custom agent defaults"
+            title={uiText('Custom agent defaults')}
             description="Customize the inherited agent. Provider, model and instructions are saved together."
           >
-            <SettingRow label="Provider">
+            <SettingRow label={uiText('Provider')}>
               <Select
                 value={
                   harness.provider === 'acp' && harness.acpInstallationId
@@ -547,7 +552,7 @@ function TaskDefaultSettingsForm({
                   })
                 }}
               >
-                <SelectTrigger aria-label="Provider">
+                <SelectTrigger aria-label={uiText('Provider')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -587,11 +592,11 @@ function TaskDefaultSettingsForm({
             </div>
             <div className="space-y-2 px-5 py-3.5">
               <label htmlFor="default-agent-instructions" className="text-xs font-medium">
-                Instructions
+                {uiText('Instructions')}
               </label>
               <Textarea
                 id="default-agent-instructions"
-                aria-label="Instructions"
+                aria-label={uiText('Instructions')}
                 rows={4}
                 value={harness.instructions}
                 placeholder="Additional instructions for new threads…"
@@ -611,12 +616,16 @@ function TaskDefaultSettingsForm({
                       </p>
                     )}
                     <label className="text-xs font-medium" htmlFor="default-agent-connection">
-                      {harness.provider === 'opencode' ? 'Server URL' : 'Executable (optional)'}
+                      {harness.provider === 'opencode'
+                        ? uiText('Server URL')
+                        : uiText('Executable (optional)')}
                     </label>
                     <Input
                       id="default-agent-connection"
                       aria-label={
-                        harness.provider === 'opencode' ? 'Server URL' : 'Executable (optional)'
+                        harness.provider === 'opencode'
+                          ? uiText('Server URL')
+                          : uiText('Executable (optional)')
                       }
                       value={agentConnectionValue({ ...harness, id: 'defaults', name: 'Defaults' })}
                       placeholder="Use the provider’s normal installation"
@@ -644,11 +653,11 @@ function TaskDefaultSettingsForm({
         {!repository?.kind && (
           <>
             <SettingsGroup
-              title="Workspace & setup"
+              title={uiText('Workspace & setup')}
               description="How a new thread checks out your code and prepares its workspace."
             >
               <SettingRow
-                label="Working directory"
+                label={uiText('Working directory')}
                 description="Use your checkout or give each thread an isolated worktree."
                 source={source('execution')}
               >
@@ -661,25 +670,25 @@ function TaskDefaultSettingsForm({
                     })
                   }
                 >
-                  <SelectTrigger aria-label="Working directory">
+                  <SelectTrigger aria-label={uiText('Working directory')}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="inherit">
                       Inherit ({inherited.execution === 'worktree' ? 'Worktree' : 'Local checkout'})
                     </SelectItem>
-                    <SelectItem value="main">Local checkout</SelectItem>
-                    <SelectItem value="worktree">New worktree</SelectItem>
+                    <SelectItem value="main">{uiText('Local checkout')}</SelectItem>
+                    <SelectItem value="worktree">{uiText('New worktree')}</SelectItem>
                   </SelectContent>
                 </Select>
               </SettingRow>
               <SettingRow
-                label="Start from origin"
+                label={uiText('Start from origin')}
                 description="Prefer the latest matching origin branch for new worktrees, falling back to origin’s default branch. You can still select a local base branch for a thread."
                 source={source('worktreeFromOrigin')}
               >
                 <Toggle
-                  label="Start from origin"
+                  label={uiText('Start from origin')}
                   checked={
                     draft.worktreeFromOrigin ??
                     inherited.worktreeFromOrigin ??
@@ -691,11 +700,11 @@ function TaskDefaultSettingsForm({
             </SettingsGroup>
             <SettingsGroup
               advanced
-              title="Advanced workspace setup"
+              title={uiText('Advanced workspace setup')}
               description="Submodules and commands to run before starting a thread."
             >
               <SettingRow
-                label="Submodules"
+                label={uiText('Submodules')}
                 description="Choose which submodules to initialize before setup."
                 source={source('submodules')}
               >
@@ -712,7 +721,7 @@ function TaskDefaultSettingsForm({
                     })
                   }
                 >
-                  <SelectTrigger aria-label="Submodules">
+                  <SelectTrigger aria-label={uiText('Submodules')}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -725,14 +734,14 @@ function TaskDefaultSettingsForm({
                           : 'None'}
                       )
                     </SelectItem>
-                    <SelectItem value="none">None</SelectItem>
+                    <SelectItem value="none">{uiText('None')}</SelectItem>
                     <SelectItem value="direct">Top level only</SelectItem>
                     <SelectItem value="recursive">All levels</SelectItem>
                   </SelectContent>
                 </Select>
               </SettingRow>
               <SettingRow
-                label="Worktree setup"
+                label={uiText('Worktree setup')}
                 description={
                   draft.setupCommand === ''
                     ? 'Setup is disabled at this level.'
@@ -761,26 +770,27 @@ function TaskDefaultSettingsForm({
                     })
                   }}
                 >
-                  <SelectTrigger aria-label="Worktree setup">
+                  <SelectTrigger aria-label={uiText('Worktree setup')}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="inherit">
-                      Inherit{inherited.setupCommand ? ' command' : ' (no setup)'}
+                      Inherit
+                      {inherited.setupCommand ? ' command' : ' (no setup)'}
                     </SelectItem>
-                    <SelectItem value="custom">Custom command</SelectItem>
-                    <SelectItem value="disabled">Disable setup</SelectItem>
+                    <SelectItem value="custom">{uiText('Custom command')}</SelectItem>
+                    <SelectItem value="disabled">{uiText('Disable setup')}</SelectItem>
                   </SelectContent>
                 </Select>
               </SettingRow>
               {draft.setupCommand !== undefined && showSetupCommand && (
                 <div className="space-y-2 p-4">
                   <label className="text-xs font-medium" htmlFor="task-setup-command">
-                    Setup command
+                    {uiText('Setup command')}
                   </label>
                   <Textarea
                     id="task-setup-command"
-                    aria-label="Setup command"
+                    aria-label={uiText('Setup command')}
                     value={draft.setupCommand}
                     placeholder="pnpm install --frozen-lockfile"
                     onChange={(event) => change({ ...draft, setupCommand: event.target.value })}
@@ -804,7 +814,7 @@ function TaskDefaultSettingsForm({
           />
         )}
         <SettingsGroup
-          title="Saved prompts"
+          title={uiText('Saved prompts')}
           description="Type #name in the composer to reuse a prompt. A matching name overrides an earlier level."
         >
           <div className="divide-y divide-border/50">
@@ -823,7 +833,9 @@ function TaskDefaultSettingsForm({
                       <span className="font-mono text-xs font-medium text-foreground">
                         #{prompt.name}
                       </span>
-                      <span className="text-[11px] text-muted-foreground">Inherited</span>
+                      <span className="text-micro text-muted-foreground">
+                        {uiText('Inherited')}
+                      </span>
                     </div>
                     <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
                       {prompt.text}
@@ -836,7 +848,7 @@ function TaskDefaultSettingsForm({
                     disabled={prompts.length >= 40}
                     onClick={() => changePrompts([...prompts, prompt])}
                   >
-                    Override
+                    {uiText('Override')}
                   </Button>
                 </div>
               ))}
@@ -845,7 +857,7 @@ function TaskDefaultSettingsForm({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <Input
-                      aria-label="Prompt name"
+                      aria-label={uiText('Prompt name')}
                       className="max-w-56 font-mono text-xs"
                       placeholder="review"
                       value={prompt.name}
@@ -857,23 +869,23 @@ function TaskDefaultSettingsForm({
                         )
                       }
                     />
-                    <span className="truncate text-[11px] text-muted-foreground">
+                    <span className="truncate text-micro text-muted-foreground">
                       Set at {settingsScopeLabels[scope]}
                     </span>
                   </div>
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-label="Remove prompt override"
-                    title="Remove prompt override"
+                    aria-label={uiText('Remove prompt override')}
+                    title={uiText('Remove prompt override')}
                     onClick={() => changePrompts(prompts.filter((_, i) => i !== index))}
                   >
                     <Trash2 className="size-3.5" aria-hidden="true" />
-                    Remove
+                    {uiText('Remove')}
                   </Button>
                 </div>
                 <Textarea
-                  aria-label="Prompt text"
+                  aria-label={uiText('Prompt text')}
                   rows={3}
                   placeholder="What should the agent do?"
                   value={prompt.text}
@@ -893,7 +905,7 @@ function TaskDefaultSettingsForm({
               </p>
             )}
             <div className="flex items-center justify-between bg-muted/15 px-5 py-2.5">
-              <span className="text-[11px] text-muted-foreground">
+              <span className="text-micro text-muted-foreground">
                 {prompts.length}/40 prompts at this level
               </span>
               <Button
@@ -905,7 +917,7 @@ function TaskDefaultSettingsForm({
                 }
               >
                 <Plus className="size-3.5" aria-hidden="true" />
-                Add prompt
+                {uiText('Add prompt')}
               </Button>
             </div>
           </div>
@@ -984,7 +996,7 @@ function TaskDefaultSettingsForm({
               setRetry(retry + 1)
             }}
           >
-            Reload settings
+            {uiText('Reload settings')}
           </Button>
         </div>
       )}

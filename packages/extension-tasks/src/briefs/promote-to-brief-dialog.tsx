@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import {
   briefDecisionSaveResponseSchema,
@@ -72,6 +73,8 @@ export function PromoteToBriefDialog({
   mode: PromoteToBriefMode
   onPromoted?: (briefId: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected } = useWorkspaceSelector(selectTransport, sameWorkspaceFields)
   const [briefs, setBriefs] = useState<BriefSummary[]>([])
   const [selectedBriefId, setSelectedBriefId] = useState<string>(defaultBriefId ?? '__new__')
@@ -240,7 +243,7 @@ export function PromoteToBriefDialog({
           )}
 
           <label className="flex flex-col gap-1 text-xs font-medium">
-            <span>Title</span>
+            <span>{uiText('Title')}</span>
             <Input
               aria-label="Brief item title"
               value={title}
@@ -292,7 +295,7 @@ export function PromoteToBriefDialog({
 
           {mode.kind === 'work' && (
             <label className="flex flex-col gap-1 text-xs font-medium">
-              <span>Description</span>
+              <span>{uiText('Description')}</span>
               <Textarea
                 aria-label="Work item description"
                 rows={4}
@@ -310,14 +313,18 @@ export function PromoteToBriefDialog({
 
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              {uiText('Cancel')}
             </Button>
             <Button
               type="button"
               disabled={busy || !connected || !title.trim()}
               onClick={() => void submit()}
             >
-              {busy ? 'Saving…' : mode.kind === 'prototype' ? 'Save prototype' : 'Save to Brief'}
+              {busy
+                ? uiText('Saving…')
+                : mode.kind === 'prototype'
+                  ? 'Save prototype'
+                  : 'Save to Brief'}
             </Button>
           </div>
         </div>

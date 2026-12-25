@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   adapterDiagnosticsSchema,
   codexNetworkDiagnosticSchema,
@@ -19,6 +20,8 @@ import { useCallback, useEffect, useRef } from 'react'
 
 const DEFAULT_CODEX = '__default__'
 export function HarnessUpdates() {
+  const uiText = useInterfaceText()
+
   const { providerUpdateChecks } = useAppPreferences()
   const { connected, request, workspace } = useWorkspace()
   const [items, setItems] = useApplicationState<AdapterDiagnostic[]>([])
@@ -63,9 +66,9 @@ export function HarnessUpdates() {
           onClick={() => void check()}
         >
           {busy
-            ? 'Checking…'
+            ? uiText('Checking…')
             : providerUpdateChecks
-              ? 'Check for updates'
+              ? uiText('Check for updates')
               : 'Check installed versions'}
         </Button>
       </div>
@@ -87,11 +90,11 @@ export function HarnessUpdates() {
             setNetwork(undefined)
           }}
         >
-          <SelectTrigger aria-label="Codex diagnostic profile" className="w-56 text-xs">
+          <SelectTrigger aria-label={uiText('Codex diagnostic profile')} className="w-56 text-xs">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={DEFAULT_CODEX}>Default Codex executable</SelectItem>
+            <SelectItem value={DEFAULT_CODEX}>{uiText('Default Codex executable')}</SelectItem>
             {codexAgents.map((agent) => (
               <SelectItem key={agent.id} value={agent.id}>
                 {agent.name}
@@ -121,14 +124,16 @@ export function HarnessUpdates() {
             }
           }}
         >
-          {networkBusy ? 'Testing Codex network…' : 'Test Codex network'}
+          {networkBusy ? uiText('Testing Codex network…') : uiText('Test Codex network')}
         </Button>
       </div>
       {network && (
         <div role="status" className="space-y-2 text-xs">
           <p>
-            {network.ok ? 'Network diagnostic completed' : 'Network diagnostic failed'} ·{' '}
-            {(network.durationMs / 1000).toFixed(1)}s
+            {network.ok
+              ? uiText('Network diagnostic completed')
+              : uiText('Network diagnostic failed')}{' '}
+            · {(network.durationMs / 1000).toFixed(1)}s
           </p>
           <pre className="max-h-64 overflow-auto whitespace-pre-wrap">{network.output}</pre>
         </div>

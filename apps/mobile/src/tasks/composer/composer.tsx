@@ -17,7 +17,7 @@ import { draftStashScope } from '@dovo/protocol'
 import { contentColumn } from '../../ui/layout/content-column'
 import { TurnModelControls } from './turn-model-controls'
 import { StartThreadDetailsDrawer } from '../creation/start-thread-details-drawer'
-import { PermissionsSheet, accessPermissionIcon } from './permissions-sheet'
+import { PermissionsSheet } from './permissions-sheet'
 import {
   agentTurnSettings,
   applyTurnSettings,
@@ -54,7 +54,13 @@ import Animated, {
   LinearTransition,
   ReduceMotion,
 } from 'react-native-reanimated'
-import { HarnessIcon } from '../../agents/harness-icon'
+import {
+  COMPOSER_AGENT_LINE,
+  ComposerAgentLine,
+  ComposerAgentTray,
+  useComposerActive,
+  type ComposerAgentSummary,
+} from './composer-agent-controls'
 import { Surface } from '../../ui/layout/surface'
 import { MessageAttachments } from '../conversation/components/message-attachments'
 import { MobileStagedUploadsStrip } from '../competitive-mobile-ui'
@@ -113,6 +119,7 @@ import { Action } from '../../ui/controls/action'
 import { ComposerField } from './composer-field'
 import { DictationWaveform } from './dictation-waveform'
 import { dismissComposerKeyboard } from './native-composer-input'
+import { COMPOSER_PADDING } from './composer-columns'
 import { ComposerActivity } from './composer-activity'
 import { QueueTemplates } from './queue-templates'
 import { ComposerHistoryGesture } from './composer-history-gesture'
@@ -294,7 +301,7 @@ export function Composer({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, mode, styles, reduceMotion } = useTheme()
+  const { colors, styles, reduceMotion } = useTheme()
   const [floatingHeight, setFloatingHeight] = useState(132)
   const {
     showContextUsage,
@@ -388,7 +395,18 @@ export function Composer({
             )?.name ?? reasoning)
       })()
     : 'Default'
-  const fastMode = isFastServiceTier(serviceTierValue(composerAgent?.serviceTier))
+  const agentSummary: ComposerAgentSummary = {
+    agent: composerAgent,
+    automatic:
+      !(nextTurnControls && turnSettings) &&
+      (task.modelSelection === 'auto' || task.modelSelection === 'smart')
+        ? task.modelSelection
+        : undefined,
+    model: modelLabel,
+    reasoning: reasoningLabel,
+    ultra: reasoning === 'ultra',
+    fast: isFastServiceTier(serviceTierValue(composerAgent?.serviceTier)),
+  }
   const {
     call,
     commandCall,
@@ -619,6 +637,7 @@ export function Composer({
       !(task.bot && snapshot?.pendingBotHarnessSupported)) ||
     !!task.archivedAt
   const [focused, setFocused] = useApplicationState(false),
+    [trayFocused, setTrayFocused] = useState(false),
     [settings, setSettings] = useApplicationState(false),
     [permissionsOpen, setPermissionsOpen] = useApplicationState(false),
     [permissionsError, setPermissionsError] = useState(''),
@@ -697,7 +716,11 @@ export function Composer({
   const [draftFocus, setDraftFocus] = useState<string>()
   const selection = useRef<DraftSelection | undefined>(undefined)
   const [caret, setCaret] = useState(0)
-  const focus = useCallback(() => setFocused(true), [setFocused])
+  const focus = useCallback(() => {
+    setFocused(true)
+    // The request is met. Keeping it would open the keyboard again when the field remounts.
+    setDraftFocus(undefined)
+  }, [setFocused])
   const blur = useCallback(() => setFocused(false), [setFocused])
   const select = useCallback(
     (value: DraftSelection) => {
@@ -884,8 +907,23 @@ export function Composer({
   const car = useCarMode()
   // Car mode starts with speech; the regular composer is one tap away for a passenger.
   const [typing, setTyping] = useApplicationState(false)
-  const showOptions =
-    !minimalComposer || focused || hasInput || dictation.active || composerHistory.active
+  const active = useComposerActive(
+    focused || trayFocused || hasInput || !!editing || dictation.active || composerHistory.active,
+  )
+  const fieldEditable =
+    !actions.backgroundSubmitting &&
+    draft.ready &&
+    (!busy ||
+      (submitting &&
+        !editing &&
+        !machineMoving &&
+        !fork.busy &&
+        !checkoutAction.busy &&
+        !asideCreating &&
+        !linkedProjectsAction.busy)) &&
+    !dictation.active &&
+    !task.archivedAt
+  const showOptions = !minimalComposer || active
   const canBrowseHistory =
     composerHistory.available &&
     !composerHistory.loading &&
@@ -1696,14 +1734,9 @@ export function Composer({
           testID="Composer input surface"
           style={{
             borderRadius: designTokens.radius.composer,
-            padding: 4,
+            padding: COMPOSER_PADDING,
             gap: 0,
-            ...(focused
-              ? {
-                  borderColor:
-                    mode === 'dark' ? 'rgba(255, 255, 255, 0.2)' : 'rgba(15, 23, 42, 0.2)',
-                }
-              : {}),
+            ...(focused ? { borderColor: colors.muted } : {}),
           }}
         >
           <View style={{ position: 'relative' }}>
@@ -1743,15 +1776,12 @@ export function Composer({
                 >
                   <Text style={{ color: colors.muted, fontSize: 13 }}>{nextPrompt.text}</Text>
                 </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={uiText('Dismiss suggested next prompt')}
+                <IconButton
+                  label={uiText('Dismiss suggested next prompt')}
+                  icon="close"
+                  color={colors.muted}
                   onPress={nextPrompt.dismiss}
-                >
-                  <Text style={{ color: colors.muted }}>
-                    <InterfaceText>{'Dismiss'}</InterfaceText>
-                  </Text>
-                </Pressable>
+                />
               </View>
             )}
             {!task.bot && nextPrompt.error && (
@@ -1856,6 +1886,7 @@ export function Composer({
                   flexDirection: 'row',
                   alignItems: 'flex-start',
                   minHeight: 44,
+                  paddingBottom: showOptions ? 0 : COMPOSER_AGENT_LINE,
                 }}
               >
                 <View
@@ -1897,20 +1928,7 @@ export function Composer({
                     value={draft.text}
                     revision={draft.revision}
                     onChangeText={type}
-                    editable={
-                      !actions.backgroundSubmitting &&
-                      draft.ready &&
-                      (!busy ||
-                        (submitting &&
-                          !editing &&
-                          !machineMoving &&
-                          !fork.busy &&
-                          !checkoutAction.busy &&
-                          !asideCreating &&
-                          !linkedProjectsAction.busy)) &&
-                      !dictation.active &&
-                      !task.archivedAt
-                    }
+                    editable={fieldEditable}
                     showOptions={showOptions}
                     trailingControlCount={2}
                   />
@@ -1984,6 +2002,7 @@ export function Composer({
                     position: 'absolute',
                     left: 0,
                     right: 0,
+                    top: 0,
                     bottom: 0,
                   },
                 ]}
@@ -2061,11 +2080,19 @@ export function Composer({
                   style={{
                     flex: 1,
                     minWidth: 0,
+                    alignSelf: showOptions ? 'center' : 'flex-end',
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 4,
                   }}
                 >
+                  {!active && (
+                    <ComposerAgentLine
+                      summary={agentSummary}
+                      disabled={!fieldEditable}
+                      onPress={() => setDraftFocus(randomUUID())}
+                    />
+                  )}
                   {!task.bot && turnModelOpen && agent && (
                     <Sheet
                       ref={turnModelSheet}
@@ -2334,148 +2361,27 @@ export function Composer({
           )}
         </Surface>
       </Animated.View>
-      {!dictation.active && (
-        <View
-          pointerEvents={floatOverContent ? 'box-none' : undefined}
-          testID="Composer AI tray"
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 8,
-            minHeight: 40,
-            paddingHorizontal: 2,
-            paddingTop: 4,
+      {active && !dictation.active && (
+        <ComposerAgentTray
+          summary={agentSummary}
+          nextTurn={nextTurnControls}
+          modelDisabled={modelSettingsDisabled}
+          onOpenModel={() => {
+            if (dictation.active) dictation.stop()
+            dismissComposerKeyboard()
+            if (nextTurnControls) setTurnModelOpen(true)
+            else setSettings(true)
           }}
-        >
-          <Surface
-            glass
-            interactive
-            borderRadius={999}
-            style={{
-              flexShrink: 1,
-              borderRadius: 999,
-            }}
-          >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={uiText('Agent & model')}
-              accessibilityValue={{
-                text: `${nextTurnControls ? 'Next turn: ' : ''}${modelLabel}, ${reasoningLabel} ${automaticModel ? 'difficulty' : 'reasoning'}${fastMode ? ', Fast mode' : ''}`,
-              }}
-              accessibilityState={{ disabled: modelSettingsDisabled }}
-              disabled={modelSettingsDisabled}
-              hitSlop={{ top: 5, bottom: 5 }}
-              onPress={() => {
-                if (dictation.active) dictation.stop()
-                dismissComposerKeyboard()
-                if (nextTurnControls) setTurnModelOpen(true)
-                else setSettings(true)
-              }}
-              style={({ pressed }) => ({
-                minWidth: 44,
-                minHeight: 34,
-                paddingHorizontal: 12,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 5,
-                opacity: pressed || modelSettingsDisabled ? 0.5 : 1,
-              })}
-            >
-              {automaticModel ? (
-                <Icon
-                  name={task.modelSelection === 'auto' ? 'tune' : 'maestro'}
-                  size={14}
-                  color={colors.muted}
-                />
-              ) : (
-                <>
-                  {composerAgent && (
-                    <HarnessIcon
-                      provider={composerAgent.provider}
-                      harness={composerAgent}
-                      size={14}
-                    />
-                  )}
-                  <Text
-                    numberOfLines={1}
-                    style={{
-                      flexShrink: 1,
-                      fontSize: 12.5,
-                      fontWeight: '500',
-                      color: colors.text,
-                    }}
-                  >
-                    {modelLabel}
-                  </Text>
-                </>
-              )}
-              {fastMode && <Icon name="fast" size={12} color={colors.muted} filled />}
-              {!automaticModel && reasoning === 'ultra' && (
-                <Icon name="ultra" size={12} color={colors.muted} />
-              )}
-              <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5, flexShrink: 0 }]}>
-                {reasoningLabel}
-              </Text>
-              <Icon name="down" size={10} color={colors.muted} />
-            </Pressable>
-          </Surface>
-          {canDirectPermissions && composerAgent && (
-            <Surface
-              glass
-              interactive
-              borderRadius={999}
-              style={{
-                flexShrink: 0,
-                borderRadius: 999,
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={uiText('Configure thread permissions')}
-                accessibilityValue={{ text: uiText(permissionPolicyLabel(composerAgent)) }}
-                accessibilityState={{ disabled: permissionsDisabled }}
-                disabled={permissionsDisabled}
-                hitSlop={{ top: 5, bottom: 5 }}
-                onPress={() => {
-                  if (dictation.active) dictation.stop()
-                  dismissComposerKeyboard()
-                  setPermissionsError('')
-                  setPermissionsOpen(true)
-                }}
-                style={({ pressed }) => ({
-                  minHeight: 34,
-                  paddingHorizontal: 12,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 5,
-                  flexShrink: 0,
-                  opacity: pressed || permissionsDisabled ? 0.5 : 1,
-                })}
-              >
-                <Icon
-                  name={accessPermissionIcon(composerAgent.permission)}
-                  size={13}
-                  color={composerAgent.permission === 'full-access' ? colors.warning : colors.muted}
-                />
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.muted,
-                    {
-                      fontSize: 12,
-                      fontWeight: '500',
-                      color:
-                        composerAgent.permission === 'full-access' ? colors.warning : colors.muted,
-                    },
-                  ]}
-                >
-                  {uiText(permissionPolicyLabel(composerAgent))}
-                </Text>
-              </Pressable>
-            </Surface>
-          )}
-        </View>
+          accessAgent={canDirectPermissions ? composerAgent : undefined}
+          accessDisabled={permissionsDisabled}
+          onOpenAccess={() => {
+            if (dictation.active) dictation.stop()
+            dismissComposerKeyboard()
+            setPermissionsError('')
+            setPermissionsOpen(true)
+          }}
+          onFocusChange={setTrayFocused}
+        />
       )}
       {!!dictation.state?.error && (
         <Text
@@ -2540,11 +2446,6 @@ export function Composer({
                 {linkedProjectsAction.error}
               </Text>
             )}
-            <Action
-              label={uiText('Done')}
-              disabled={linkedProjectsAction.busy}
-              onPress={() => setLinkingProjects(false)}
-            />
           </Sheet>
         )}
       {checkout && checkoutEditable && hasGit && (
@@ -2662,7 +2563,6 @@ export function Composer({
               )}
             </>
           )}
-          <Action label={uiText('Done')} onPress={() => setCheckout(false)} />
         </Sheet>
       )}
       {showFork && !!turnSettings && (

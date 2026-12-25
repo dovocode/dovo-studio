@@ -6,7 +6,6 @@ const root = fileURLToPath(new URL('../packages/extension-tasks/', import.meta.u
 const mocks = {
   './bot-create-dialog': 'export const BotCreateDialog=()=>null;',
   './race/model-race-dialog': 'export const ModelRaceDialog=()=>null;',
-  './needs-you-inbox': 'export const NeedsYouInbox=()=>null;',
   './task-list-view-state': `export const readTaskListViewState=()=>({environment:JSON.stringify('removed-computer')});export const saveTaskListViewState=()=>{};`,
   './section-order-dialog': 'export const SectionOrderDialog=()=>null;',
   '@dovo/studio-core/state': `import {useState,useRef} from 'react'; export function useApplicationState(initial){const [value,setValue]=useState(initial);const ref=useRef(value);ref.current=value;return [value,setValue,ref];}`,
@@ -34,8 +33,8 @@ export const sameWorkspaceFields = () => false;`,
 export const SidebarHeader=()=>null;export const BotAvatar=()=>null;
 
 import React from 'react';
-export * as ContextMenu from '@radix-ui/react-context-menu';
-export * as Popover from '@radix-ui/react-popover';
+export * as ContextMenu from '../studio-ui/src/components/ui/context-menu';
+export * as Popover from '../studio-ui/src/components/ui/popover';
 export const Button = ({variant,size,children,...props}) => React.createElement('button',props,children);
 export const IconButton = ({label,children,...props}) => React.createElement('button',{'aria-label':label,...props},children);
 export const Input = props => React.createElement('input',props);
@@ -49,7 +48,7 @@ export const ChoicePicker = ({onValueChange,children,...props})=>React.createEle
   '@dovo/extension-scm/project-transfer': 'export const ProjectTransferDialog=()=>null;',
   '@dovo/extension-scm/projects': `export const ProjectsMenu = () => null;`,
   './task-row': `import React from 'react'; export const TaskRow = ({task,onSelect,selected,multiSelected,disabled}) => React.createElement('button',{'aria-current':selected?'true':undefined,'data-multi-selected':multiSelected?'true':'false',disabled,onClick:onSelect},task.title);`,
-  '../detail/task-context-menu': `import React from 'react';import * as Menu from '@radix-ui/react-context-menu';export const TaskContextMenu = ({children,selectionMenu})=>React.createElement(Menu.Root,null,React.createElement(Menu.Trigger,{asChild:true},React.createElement('div',null,children)),React.createElement(Menu.Portal,null,React.createElement(Menu.Content,null,selectionMenu)));`,
+  '../detail/task-context-menu': `import React from 'react';import * as Menu from '../studio-ui/src/components/ui/context-menu';export const TaskContextMenu = ({children,selectionMenu})=>React.createElement(Menu.Root,null,React.createElement(Menu.Trigger,{asChild:true},React.createElement('div',null,children)),React.createElement(Menu.Content,null,selectionMenu));`,
 }
 const built = await build({
   conditions: ['development'],

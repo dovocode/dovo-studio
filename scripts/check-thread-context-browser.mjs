@@ -12,7 +12,7 @@ export const TextInput=({accessibilityLabel,value,onChangeText})=><input aria-la
 export const SearchField=({label,value,onChangeText,placeholder})=><input aria-label={label} placeholder={placeholder} value={value} onChange={e=>onChangeText(e.target.value)}/>;
 export const Text=({children,accessibilityRole})=><p role={accessibilityRole}>{children}</p>;
 export const SafeModal=({visible,children})=>visible?<div role="dialog">{children}</div>:null;
-export const Icon=()=>null;
+export const Icon=()=>null;export const IconButton=({label,onPress})=><button aria-label={label} onClick={onPress}/>;
 export const useTheme=()=>({colors:{}});
 `
 const browser = await chromium.launch()
@@ -47,6 +47,7 @@ try {
               '../../ui/content/text',
               '../../ui/controls/field',
               '../../ui/controls/icon',
+              '../../ui/controls/icon-button',
               '../../ui/theme',
             ].map((path) => ({ path, importer: mobile, contents: native })),
             { path: 'expo-crypto', contents: `export const randomUUID=()=>crypto.randomUUID();` },
@@ -157,7 +158,7 @@ function App(){const [owner,setOwner]=useState('computer-a'),[disabled,setDisabl
     assert.equal(await page.evaluate(() => window.uploads.length), 1)
     if (platform === 'mobile') {
       assert.equal(await page.evaluate(() => window.modalAlert()), true)
-      await page.getByRole('button', { name: 'Cancel' }).click()
+      await page.getByRole('button', { name: 'Close', exact: true }).click()
       assert.equal(await page.evaluate(() => window.modalAlert()), false)
       await open()
       assert.equal(await page.evaluate(() => window.modalAlert()), true)

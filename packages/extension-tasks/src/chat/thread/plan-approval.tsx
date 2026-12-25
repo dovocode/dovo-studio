@@ -77,7 +77,7 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
               return (
                 <li key={step.index} className="group flex flex-col gap-1">
                   <div className="flex items-start gap-1.5">
-                    <span className="mt-0.5 shrink-0 font-mono text-[11px] text-muted-foreground">
+                    <span className="mt-0.5 shrink-0 font-mono text-micro text-muted-foreground">
                       {step.index}.
                     </span>
                     <span className={`min-w-0 flex-1 ${skipped ? 'line-through opacity-50' : ''}`}>
@@ -110,7 +110,7 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
                       value={edit?.note ?? ''}
                       onChange={(event) => updateNote(step.index, event.target.value)}
                       placeholder="Short note for this step…"
-                      className="ml-4 rounded border border-border bg-background px-2 py-0.5 text-[11px] outline-none focus:border-primary"
+                      className="ml-4 rounded border border-border bg-background px-2 py-0.5 text-micro outline-none focus:border-primary"
                     />
                   )}
                 </li>

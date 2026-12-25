@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useId, useState } from 'react'
 import {
   harnessPluginHarnessNames,
@@ -34,6 +35,8 @@ export function PluginActivations({
   disabled: boolean
   change: (update: (value: ResourceSettings) => ResourceSettings) => Promise<void>
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, supported } = useSelectedWorkspace((store) => ({
     request: store.request,
     connected: store.connected,
@@ -81,9 +84,9 @@ export function PluginActivations({
       <div className="bg-muted/20 px-5 py-2">
         <h3
           id={headingId}
-          className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+          className="text-micro font-semibold uppercase tracking-wider text-muted-foreground"
         >
-          Agent plugins
+          {uiText('Agent plugins')}
         </h3>
       </div>
       <p className="border-t border-border/50 px-5 py-2.5 text-xs leading-relaxed text-muted-foreground">
@@ -98,7 +101,7 @@ export function PluginActivations({
       )}
       {installed && !installed.length && !missing.length && (
         <p className="border-t border-border/50 px-5 py-3 text-xs text-muted-foreground">
-          No plugins installed on this computer.
+          {uiText('No plugins installed on this computer.')}
         </p>
       )}
       <ul className="divide-y divide-border/50 border-t border-border/50">
@@ -132,9 +135,9 @@ export function PluginActivations({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="inherit">Inherit</SelectItem>
-                    <SelectItem value="on">On</SelectItem>
-                    <SelectItem value="off">Off</SelectItem>
+                    <SelectItem value="inherit">{uiText('Inherit')}</SelectItem>
+                    <SelectItem value="on">{uiText('On')}</SelectItem>
+                    <SelectItem value="off">{uiText('Off')}</SelectItem>
                   </SelectContent>
                 </Select>
               )}

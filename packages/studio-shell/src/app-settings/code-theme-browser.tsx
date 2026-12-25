@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { ArrowLeft, ExternalLink, Search } from 'lucide-react'
 import { nativeCodeColors, type ImportedCodeTheme } from '@dovo/studio-core/code-themes'
@@ -18,6 +19,8 @@ export function CodeThemeBrowser({
   onClose: () => void
   onImport: (theme: ImportedCodeTheme) => void
 }) {
+  const uiText = useInterfaceText()
+
   const catalog = useCodeThemeCatalog()
   const [error, setError] = useState('')
   const importTheme = (theme: ImportedCodeTheme) => {
@@ -36,7 +39,7 @@ export function CodeThemeBrowser({
       }}
     >
       <DialogContent className="flex max-h-[85dvh] flex-col sm:max-w-2xl">
-        <DialogTitle>Browse VS Code themes</DialogTitle>
+        <DialogTitle>{uiText('Browse VS Code themes')}</DialogTitle>
         <DialogDescription>
           From{' '}
           <a
@@ -61,7 +64,7 @@ export function CodeThemeBrowser({
               }}
             >
               <ArrowLeft />
-              Back to themes
+              {uiText('Back to themes')}
             </Button>
             <div className="space-y-1">
               <h3 className="text-lg font-semibold break-words">
@@ -77,12 +80,12 @@ export function CodeThemeBrowser({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-sm underline"
               >
-                View on Open VSX <ExternalLink className="size-3" />
+                {uiText('View on Open VSX')} <ExternalLink className="size-3" />
               </a>
             </div>
             {!catalog.bundle && !catalog.bundleError && (
               <p role="status" className="text-sm text-muted-foreground">
-                Downloading theme previews…
+                {uiText('Downloading theme previews…')}
               </p>
             )}
             {catalog.bundleError && (
@@ -91,7 +94,7 @@ export function CodeThemeBrowser({
                   {catalog.bundleError}
                 </p>
                 <Button variant="outline" size="sm" onClick={catalog.retryBundle}>
-                  Retry download
+                  {uiText('Retry download')}
                 </Button>
               </div>
             )}
@@ -103,7 +106,7 @@ export function CodeThemeBrowser({
                     <div className="min-w-0">
                       <p className="font-medium break-words">{theme.label}</p>
                       <p className="text-xs text-muted-foreground">
-                        {theme.type === 'dark' ? 'Dark' : 'Light'}
+                        {theme.type === 'dark' ? uiText('Dark') : uiText('Light')}
                         {theme.source?.license ? ` · ${theme.source.license}` : ''}
                       </p>
                     </div>
@@ -149,8 +152,8 @@ export function CodeThemeBrowser({
               <Search className="absolute top-1/2 left-3 -translate-y-1/2 size-4 text-muted-foreground" />
               <Input
                 autoFocus
-                aria-label="Search VS Code themes"
-                placeholder="Search themes or publishers…"
+                aria-label={uiText('Search VS Code themes')}
+                placeholder={uiText('Search themes or publishers…')}
                 value={catalog.query}
                 onChange={(event) => catalog.setQuery(event.target.value)}
                 className="pl-9"
@@ -184,7 +187,7 @@ export function CodeThemeBrowser({
               ))}
               {catalog.loading && (
                 <p role="status" className="p-3 text-sm text-muted-foreground">
-                  Loading themes…
+                  {uiText('Loading themes…')}
                 </p>
               )}
               {catalog.error && (
@@ -193,13 +196,13 @@ export function CodeThemeBrowser({
                     {catalog.error}
                   </p>
                   <Button variant="outline" size="sm" onClick={catalog.retry}>
-                    Retry search
+                    {uiText('Retry search')}
                   </Button>
                 </div>
               )}
               {!catalog.loading && !catalog.error && catalog.page?.extensions.length === 0 && (
                 <p className="p-3 text-sm text-muted-foreground">
-                  No code themes found. Try another name.
+                  {uiText('No code themes found. Try another name.')}
                 </p>
               )}
               {!catalog.loading &&
@@ -207,7 +210,7 @@ export function CodeThemeBrowser({
                 catalog.page &&
                 catalog.page.offset + 20 < catalog.page.totalSize && (
                   <Button variant="outline" size="sm" onClick={catalog.more}>
-                    Load more themes
+                    {uiText('Load more themes')}
                   </Button>
                 )}
             </div>

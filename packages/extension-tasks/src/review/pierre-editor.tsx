@@ -252,7 +252,7 @@ export function PierreEditor({
     <>
       {headerActionsTarget && dirty && (
         <span
-          aria-label="Unsaved changes"
+          aria-label={uiText('Unsaved changes')}
           title="Unsaved draft"
           className="size-1.5 shrink-0 rounded-full bg-status-warning"
         />
@@ -311,7 +311,7 @@ export function PierreEditor({
           className="h-7 px-2.5 text-xs"
           onClick={() => setEditing((v) => !v)}
         >
-          {editing ? 'Save draft' : 'Edit'}
+          {editing ? 'Save draft' : uiText('Edit')}
         </Button>
       )}
     </>
@@ -446,7 +446,7 @@ export function PierreEditor({
             · {m.diffComment?.body}
           </p>
         ))}
-      <div className="border-t px-3 py-1 text-[0.625rem] text-muted-foreground">
+      <div className="border-t px-3 py-1 text-micro text-muted-foreground">
         {readOnly
           ? 'Historical diff · Select lines to reference in the composer'
           : editing

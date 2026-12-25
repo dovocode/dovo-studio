@@ -23,6 +23,8 @@ type SpendLimitHost = {
 
 /** Settings → Usage & limits → Limits: the computer-wide limit on unattended spend. */
 export function UsageSpendLimit({ computer }: { computer: string }) {
+  const uiText = useInterfaceText()
+
   const hosts = useSelectedWorkspace(
     (store) =>
       store.runtimes
@@ -52,13 +54,13 @@ export function UsageSpendLimit({ computer }: { computer: string }) {
     <section className="space-y-3 rounded-lg border bg-card p-4 text-xs">
       <div>
         <h2 className="text-sm font-medium">
-          <InterfaceText>{'Unattended spend limit'}</InterfaceText>
+          <InterfaceText>{uiText('Unattended spend limit')}</InterfaceText>
         </h2>
         <p className="mt-1 leading-5 text-muted-foreground">
           <InterfaceText>
-            {
-              'Holds new work that runs without your message once its estimated cost reaches the limit. This covers Bot follow-ups, Bot routine steps, scheduled messages and child agents. Each thread or Bot counts with its child agents. A routine without a Bot starts a new count on each run. Set its own limits in Monitoring and limits. Your next message or Continue resets the count. Turns without a price also hold work. A running turn always finishes.'
-            }
+            {uiText(
+              'Holds new work that runs without your message once its estimated cost reaches the limit. This covers Bot follow-ups, Bot routine steps, scheduled messages and child agents. Each thread or Bot counts with its child agents. A routine without a Bot starts a new count on each run. Set its own limits in Monitoring and limits. Your next message or Continue resets the count. Turns without a price also hold work. A running turn always finishes.',
+            )}
           </InterfaceText>
         </p>
       </div>

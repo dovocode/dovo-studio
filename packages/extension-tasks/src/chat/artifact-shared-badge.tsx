@@ -48,14 +48,14 @@ function BadgeContent({
         </span>
       )}
       {encrypted.shared && (
-        <span className="inline-flex w-fit items-center gap-1 rounded-full border border-border-focus/30 bg-surface-selection px-2 py-0.5 text-[11px] text-ink-primary">
+        <span className="inline-flex w-fit items-center gap-1 rounded-full border border-border-focus/30 bg-surface-selection px-2 py-0.5 text-micro text-ink-primary">
           <Share2 aria-hidden="true" className="size-3 shrink-0 text-ink-accent" />
           {uiText('Encrypted copy · v{version}', { version: artifact.revision })}
         </span>
       )}
       {latest > 0 && (
         <span
-          className="inline-flex w-fit items-center gap-1 rounded-full border border-status-warning/25 bg-status-warning/10 px-2 py-0.5 text-[11px] text-status-warning"
+          className="inline-flex w-fit items-center gap-1 rounded-full border border-status-warning/25 bg-status-warning/10 px-2 py-0.5 text-micro text-status-warning"
           title={account.publicationOrigin}
         >
           <Share2 aria-hidden="true" className="size-3 shrink-0" />

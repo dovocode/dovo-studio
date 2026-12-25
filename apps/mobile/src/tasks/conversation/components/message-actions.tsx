@@ -555,7 +555,7 @@ export function MessageActions({
         />
       )}
       {moreOpen && (
-        <Sheet title={uiText('More actions')} onClose={() => setMoreOpen(false)}>
+        <Sheet size="half" title={uiText('More actions')} onClose={() => setMoreOpen(false)}>
           <View style={{ gap: 4 }}>
             {!user && !!messageId && !!text && (
               <OverflowRow

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { Schema } from 'effect'
 import type {
@@ -49,6 +50,8 @@ const DEFAULT_ACTIONS = ['fix_ci', 'open_pr_comment', 'triage_issue', 'update_de
 
 /** Neat, tabbed Smart Bot Intelligence card inside Bot Settings. */
 export function BotIntelligencePanel({ botId }: { botId: string }) {
+  const uiText = useInterfaceText()
+
   const { snapshot, connected, request } = useWorkspace()
   const [tab, setTab] = useState<Tab>('scorecard')
   const [overview, setOverview] = useState<OverviewResponse | null>(null)
@@ -100,7 +103,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
           type="button"
           size="sm"
           variant="outline"
-          className="h-6 px-2 text-[11px]"
+          className="h-6 px-2 text-micro"
           disabled={!connected || busy}
           onClick={async () => {
             setBusy(true)
@@ -135,7 +138,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
             type="button"
             size="sm"
             variant={tab === key ? 'default' : 'ghost'}
-            className="h-6 px-2 text-[11px]"
+            className="h-6 px-2 text-micro"
             onClick={() => setTab(key)}
           >
             {label}
@@ -143,10 +146,10 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
         ))}
       </div>
 
-      {notice && <p className="text-[11px] text-muted-foreground">{notice}</p>}
+      {notice && <p className="text-micro text-muted-foreground">{notice}</p>}
 
       {sim && (
-        <div className="flex items-center justify-between gap-2 rounded border border-border bg-background px-2.5 py-1.5 text-[11px]">
+        <div className="flex items-center justify-between gap-2 rounded border border-border bg-background px-2.5 py-1.5 text-micro">
           <span>
             <strong>24h Dry Run:</strong> {sim.wouldWake} wake(s), {sim.quietPollsSkipped} quiet
             polls skipped ($0), ~{sim.estimatedSuggestions} suggestion(s), est. $
@@ -157,10 +160,10 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
             type="button"
             size="sm"
             variant="ghost"
-            className="h-5 px-1.5 text-[10px]"
+            className="h-5 px-1.5 text-micro"
             onClick={() => setSim(null)}
           >
-            Close
+            {uiText('Close')}
           </Button>
         </div>
       )}
@@ -169,25 +172,25 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
         <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div className="rounded border border-border/60 bg-background p-2">
-              <div className="text-[10px] text-muted-foreground">Quiet skips (0 tok)</div>
+              <div className="text-micro text-muted-foreground">Quiet skips (0 tok)</div>
               <div className="text-sm font-semibold text-foreground">
                 {overview.signalGate.quietSkips}
               </div>
             </div>
             <div className="rounded border border-border/60 bg-background p-2">
-              <div className="text-[10px] text-muted-foreground">Acceptance rate</div>
+              <div className="text-micro text-muted-foreground">Acceptance rate</div>
               <div className="text-sm font-semibold text-foreground">
                 {Math.round(overview.scorecard.acceptanceRate * 100)}%
               </div>
             </div>
             <div className="rounded border border-border/60 bg-background p-2">
-              <div className="text-[10px] text-muted-foreground">Cost / accepted</div>
+              <div className="text-micro text-muted-foreground">Cost / accepted</div>
               <div className="text-sm font-semibold text-foreground">
                 ${overview.scorecard.costPerAcceptedUsd.toFixed(3)}
               </div>
             </div>
             <div className="rounded border border-border/60 bg-background p-2">
-              <div className="text-[10px] text-muted-foreground">Quiet Bot runs</div>
+              <div className="text-micro text-muted-foreground">Quiet Bot runs</div>
               <div className="text-sm font-semibold text-foreground">
                 {overview.quietRollup.quietCount}
               </div>
@@ -195,7 +198,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
           </div>
 
           {overview.scorecard.autoThrottleRecommended && overview.scorecard.recommendation && (
-            <div className="rounded border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-500">
+            <div className="rounded border border-status-warning/40 bg-status-warning/10 px-2.5 py-1.5 text-micro text-status-warning">
               {overview.scorecard.recommendation}
             </div>
           )}
@@ -209,7 +212,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 disabled={!connected || busy}
                 onClick={async () => {
                   setBusy(true)
@@ -236,7 +239,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
       {overview && tab === 'tiers' && (
         <div className="grid gap-2 sm:grid-cols-2">
           <label className="space-y-1">
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-micro text-muted-foreground">
               Scout model (fast/cheap polling &amp; Look Around)
             </span>
             <Select
@@ -270,7 +273,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
             </Select>
           </label>
           <label className="space-y-1">
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-micro text-muted-foreground">
               Closer model (frontier escalation for fixes/reviews)
             </span>
             <Select
@@ -311,7 +314,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
           {overview.autonomy.promotionCandidates.map((cand) => (
             <div
               key={cand.actionKind}
-              className="flex items-center justify-between gap-2 rounded border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1.5"
+              className="flex items-center justify-between gap-2 rounded border border-status-success/40 bg-status-success/10 px-2.5 py-1.5"
             >
               <span>
                 <strong>Trust promotion ready:</strong> {cand.reason}
@@ -319,7 +322,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
               <Button
                 type="button"
                 size="sm"
-                className="h-6 px-2 text-[11px]"
+                className="h-6 px-2 text-micro"
                 disabled={!connected || busy}
                 onClick={async () => {
                   setBusy(true)
@@ -348,7 +351,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
                   key={actionKind}
                   className="flex items-center justify-between gap-2 rounded border border-border/60 bg-background px-2.5 py-1"
                 >
-                  <span className="font-mono text-[11px] text-foreground">{actionKind}</span>
+                  <span className="font-mono text-micro text-foreground">{actionKind}</span>
                   <Select
                     value={currentLevel}
                     disabled={!connected || busy}
@@ -368,7 +371,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
                   >
                     <SelectTrigger
                       aria-label={`Autonomy level for ${actionKind}`}
-                      className="h-6 w-36 text-[11px]"
+                      className="h-6 w-36 text-micro"
                     >
                       <SelectValue />
                     </SelectTrigger>
@@ -429,7 +432,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
                 }
               }}
             >
-              Save
+              {uiText('Save')}
             </Button>
           </div>
           {overview.worldState.length === 0 ? (
@@ -447,7 +450,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-5 px-1.5 text-[10px]"
+                  className="h-5 px-1.5 text-micro"
                   disabled={!connected || busy}
                   onClick={async () => {
                     setBusy(true)
@@ -463,7 +466,7 @@ export function BotIntelligencePanel({ botId }: { botId: string }) {
                     }
                   }}
                 >
-                  Remove
+                  {uiText('Remove')}
                 </Button>
               </div>
             ))

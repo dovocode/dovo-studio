@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import { Mic, Square } from 'lucide-react'
 import { desktopDictationBridge } from '@dovo/protocol'
@@ -16,6 +17,8 @@ export function LauncherVoice({
   disabled: boolean
   onDictationToggle?: (receive: () => void) => () => void
 }) {
+  const uiText = useInterfaceText()
+
   const prefs = useAppPreferences()
   const bridge = desktopDictationBridge(prefs.dictationProvider, prefs.dictationModelId)
   const state = useSyncExternalStore(dictationSession.subscribe, dictationSession.read)
@@ -72,7 +75,7 @@ export function LauncherVoice({
           ? 'border-status-danger-border bg-status-danger-soft text-status-danger'
           : undefined
       }
-      aria-label={own && state ? 'Finish dictation' : 'Dictate question'}
+      aria-label={own && state ? uiText('Finish dictation') : 'Dictate question'}
       title={own && state?.preview ? state.preview : 'Dictate a question'}
       disabled={disabled || (!!state && !(own && state.phase === 'recording'))}
       onClick={toggle}

@@ -194,11 +194,61 @@ try {
   await openPalette()
   await run('Example tools: Project insights')
   await page.getByRole('heading', { name: 'Project insights', exact: true }).waitFor()
+
+  // Ctrl+1 to 5 open the entry drawn in that place, after hiding and reordering.
+  const rail = page.getByRole('navigation', { name: 'Main navigation', exact: true })
+  const drawn = () =>
+    rail
+      .locator('.studio-navigation-group')
+      .getByRole('button')
+      .evaluateAll((items) => items.map((item) => item.getAttribute('aria-label')))
+  await page.evaluate(() =>
+    window.setPreferences({
+      hiddenNavSections: ['browser'],
+      navSectionOrder: ['terminals', 'tasks'],
+    }),
+  )
+  await section('Browser').waitFor({ state: 'detached' })
+  const names = await drawn()
+  assert.deepEqual(names.slice(0, 4), ['Terminals', 'Threads', 'Bots', 'Inbox'])
+  for (const [index, name] of names.slice(0, 4).entries()) {
+    await page.evaluate(() => document.activeElement?.blur())
+    await page.keyboard.press(`Control+${index + 1}`)
+    await rail.locator('[aria-current="page"]').and(section(name)).waitFor()
+  }
+
+  // Each settings entry opens its own page.
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  for (const [title, heading] of [
+    ['General settings', 'General'],
+    ['Appearance settings', 'Appearance'],
+    ['Notification settings', 'Notifications'],
+    ['Keyboard shortcuts', 'Keyboard shortcuts'],
+  ]) {
+    await openPalette()
+    await palette.fill(title)
+    // The option text also includes its category.
+    await page.getByRole('option').filter({ hasText: title }).first().click()
+    await settings.getByRole('heading', { name: heading, exact: true, level: 1 }).waitFor()
+    if (heading === 'Appearance') {
+      // The rail editor lists what the rail draws, plus the hidden Browser.
+      const editor = settings.getByRole('button', { name: /^Move .+ up$/, includeHidden: true })
+      const listed = await editor.evaluateAll((items) =>
+        items.map((item) => item.getAttribute('aria-label').slice(5, -3)),
+      )
+      assert.deepEqual(
+        listed.toSorted(),
+        [...names.filter((name) => name !== 'Pinned overview'), 'Browser'].toSorted(),
+      )
+    }
+    await page.keyboard.press('Escape')
+    await settings.waitFor({ state: 'hidden' })
+  }
   assert.deepEqual(errors, [])
   await page.close()
 } finally {
   await browser.close()
 }
 console.log(
-  'Command palette: one Open Browser with detached-window focus, Bots only when shown, and New thread, Go to thread and Search conversations from Terminals passed in the real Workbench. Pinned and unpinned extension pages opened from the sidebar and palette.',
+  'Command palette: one Open Browser with detached-window focus, Bots only when shown, and New thread, Go to thread and Search conversations from Terminals passed in the real Workbench. Pinned and unpinned extension pages opened from the sidebar and palette. Ctrl+1 to 4 follow the sidebar, and settings entries open their pages.',
 )

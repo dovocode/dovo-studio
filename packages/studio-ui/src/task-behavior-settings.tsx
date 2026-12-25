@@ -64,6 +64,8 @@ const fields = [
   ],
 ] as const
 
+const dayCount = (days: number) => `${days} ${days === 1 ? 'day' : 'days'}`
+
 export function TaskBehaviorSettings({
   scope,
   repository,
@@ -165,7 +167,7 @@ export function TaskBehaviorSettings({
   const archivePolicy = !legacy
     ? pendingPolicy
     : legacy.autoArchiveDays
-      ? `Computer policy · ${legacy.autoArchiveDays} days of inactivity`
+      ? `Computer policy · ${dayCount(legacy.autoArchiveDays)} of inactivity`
       : 'Computer policy · Never'
   function change(value: TaskBehavior) {
     setDraft(value)
@@ -218,7 +220,7 @@ export function TaskBehaviorSettings({
       </p>
       <fieldset disabled={!supported || !connected || !loaded || busy}>
         <SettingsGroup
-          title="Automation & limits"
+          title={uiText('Automation & limits')}
           saveRequired={supported && connected && !!loaded}
           description="Applies to existing and new threads. Inherit uses the parent scope."
         >
@@ -280,7 +282,7 @@ export function TaskBehaviorSettings({
                     <SelectItem value="inherit">
                       {(key === 'autoArchiveSettled' && inherited?.[key] === undefined) ||
                       fallback(key) === undefined
-                        ? 'Inherit'
+                        ? uiText('Inherit')
                         : `Inherit (${fallback(key) ? 'On' : 'Off'})`}
                     </SelectItem>
                     <SelectItem value="on">{uiText('On')}</SelectItem>
@@ -377,7 +379,7 @@ export function TaskBehaviorSettings({
                 change({ ...draft, backupAgentIds: next.length ? next : undefined })
               return (
                 <SettingRow
-                  label="Ordered failover chain"
+                  label={uiText('Ordered failover chain')}
                   description="Additional saved agents tried in order if the primary backup also hits a pre-acceptance quota, capacity, or outage error (up to 5 total)."
                 >
                   <div className="flex flex-col items-end gap-2">
@@ -398,7 +400,7 @@ export function TaskBehaviorSettings({
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className="h-5 px-1 text-[11px]"
+                                className="h-5 px-1 text-micro"
                                 disabled={busy || !connected || index === 0}
                                 onClick={() => {
                                   const copy = [...chain]
@@ -412,7 +414,7 @@ export function TaskBehaviorSettings({
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className="h-5 px-1 text-[11px]"
+                                className="h-5 px-1 text-micro"
                                 disabled={busy || !connected || index === chain.length - 1}
                                 onClick={() => {
                                   const copy = [...chain]
@@ -426,7 +428,7 @@ export function TaskBehaviorSettings({
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className="h-5 px-1 text-[11px] text-muted-foreground hover:text-destructive"
+                                className="h-5 px-1 text-micro text-muted-foreground hover:text-destructive"
                                 disabled={busy || !connected}
                                 onClick={() => setChain(chain.filter((id) => id !== agentId))}
                               >
@@ -445,7 +447,7 @@ export function TaskBehaviorSettings({
                           if (nextId !== '__add__') setChain([...chain, nextId])
                         }}
                       >
-                        <SelectTrigger aria-label="Add failover backup" className="w-56">
+                        <SelectTrigger aria-label={uiText('Add failover backup')} className="w-56">
                           <SelectValue placeholder="Add failover backup…" />
                         </SelectTrigger>
                         <SelectContent>
@@ -463,11 +465,11 @@ export function TaskBehaviorSettings({
               )
             })()}
           <SettingRow
-            label="Days of inactivity before settling"
-            description={`Effective: ${draft.inactiveDays ?? inherited?.inactiveDays ?? 3} days. Applies when automatic settling is on.`}
+            label={uiText('Days of inactivity before settling')}
+            description={`Effective: ${dayCount(draft.inactiveDays ?? inherited?.inactiveDays ?? 3)}. Applies when automatic settling is on.`}
             source={
               <SettingSource
-                label="Days of inactivity before settling"
+                label={uiText('Days of inactivity before settling')}
                 setting={{
                   field: { group: 'taskBehavior', key: 'inactiveDays' },
                   repository,
@@ -491,7 +493,7 @@ export function TaskBehaviorSettings({
           >
             <div className="space-y-1">
               <Input
-                aria-label="Days of inactivity before settling"
+                aria-label={uiText('Days of inactivity before settling')}
                 type="text"
                 inputMode="numeric"
                 min={1}
@@ -519,11 +521,11 @@ export function TaskBehaviorSettings({
             </div>
           </SettingRow>
           <SettingRow
-            label="Days in Settled before archiving"
-            description={`Effective: ${draft.archiveAfterSettledDays ?? inherited?.archiveAfterSettledDays ?? 7} days. Applies when auto-archive is on.`}
+            label={uiText('Days in Settled before archiving')}
+            description={`Effective: ${dayCount(draft.archiveAfterSettledDays ?? inherited?.archiveAfterSettledDays ?? 7)}. Applies when auto-archive is on.`}
             source={
               <SettingSource
-                label="Days in Settled before archiving"
+                label={uiText('Days in Settled before archiving')}
                 setting={{
                   field: { group: 'taskBehavior', key: 'archiveAfterSettledDays' },
                   repository,
@@ -548,7 +550,7 @@ export function TaskBehaviorSettings({
             <div className="space-y-1">
               <Input
                 disabled={!snapshot?.threadBehaviorSupported}
-                aria-label="Days in Settled before archiving"
+                aria-label={uiText('Days in Settled before archiving')}
                 type="text"
                 inputMode="numeric"
                 min={1}
@@ -611,7 +613,7 @@ export function TaskBehaviorSettings({
               setRetry((value) => value + 1)
             }}
           >
-            Reload
+            {uiText('Reload')}
           </Button>
         </p>
       )}

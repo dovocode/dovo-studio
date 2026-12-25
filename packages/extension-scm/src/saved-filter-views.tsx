@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import {
   randomUUID,
@@ -37,6 +38,8 @@ export function SavedFilterViews({
   onApply: (filters: SavedFilterValues) => void
   requestedId?: string
 }) {
+  const uiText = useInterfaceText()
+
   const { savedFilterViews } = useAppPreferences()
   const views = savedFilterViews.filter(
     (view) => view.kind === kind && availableSavedFilterView(view, scope, sources),
@@ -137,7 +140,7 @@ export function SavedFilterViews({
                 disabled={!name.trim()}
                 onClick={() => save({ ...selected, name })}
               >
-                Rename
+                {uiText('Rename')}
               </Button>
               <Button
                 size="sm"

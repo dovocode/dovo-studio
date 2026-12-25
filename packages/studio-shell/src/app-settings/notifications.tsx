@@ -5,6 +5,8 @@ import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 
 function NotificationSettingsRows() {
+  const uiText = useInterfaceText()
+
   const preferences = useAppPreferences()
   const [notice, setNotice] = useApplicationState('')
   const [requesting, setRequesting] = useState(false)
@@ -41,24 +43,24 @@ function NotificationSettingsRows() {
   }
   return (
     <>
-      <SettingsGroup title="Inside Dovo">
+      <SettingsGroup title={uiText('Inside Dovo')}>
         <SettingRow
-          label="In-app notifications"
+          label={uiText('In-app notifications')}
           description="Show an alert when another thread finishes, fails or needs input while Dovo has focus."
         >
           <Toggle
-            label="In-app notifications"
+            label={uiText('In-app notifications')}
             checked={preferences.inAppNotifications}
             onChange={(inAppNotifications) => updateAppPreferences({ inAppNotifications })}
           />
         </SettingRow>
       </SettingsGroup>
       <SettingsGroup
-        title="System notifications"
+        title={uiText('System notifications')}
         description="Alerts while Dovo is in the background. Enabling an alert requests permission from your device."
       >
         <SettingRow
-          label="When a thread needs your input"
+          label={uiText('When a thread needs your input')}
           description="A question or approval is waiting while Dovo is in the background."
         >
           <Toggle
@@ -69,7 +71,7 @@ function NotificationSettingsRows() {
           />
         </SettingRow>
         <SettingRow
-          label="When a thread finishes"
+          label={uiText('When a thread finishes')}
           description="Includes threads that stop with an error."
         >
           <Toggle
@@ -80,7 +82,7 @@ function NotificationSettingsRows() {
           />
         </SettingRow>
         <SettingRow
-          label="When an automation finishes"
+          label={uiText('When an automation finishes')}
           description="Also when a run fails or reaches a review step. Cancelled runs stay quiet."
         >
           <Toggle
@@ -104,9 +106,9 @@ function NotificationSettingsRows() {
           {notice}
         </p>
       )}
-      <SettingsGroup title="Preview & sound">
+      <SettingsGroup title={uiText('Preview & sound')}>
         <SettingRow
-          label="Quick input preview"
+          label={uiText('Quick input preview')}
           description="On desktop, show questions and approvals over other apps while Dovo is inactive. Includes connected computers. Input requests also open while using Browser, regardless of this setting."
         >
           <Toggle
@@ -115,7 +117,10 @@ function NotificationSettingsRows() {
             onChange={(inputPreview) => updateAppPreferences({ inputPreview })}
           />
         </SettingRow>
-        <SettingRow label="Play a sound" description="Play a sound when Dovo sends a notification.">
+        <SettingRow
+          label={uiText('Play a sound')}
+          description="Play a sound when Dovo sends a notification."
+        >
           <Toggle
             label="Play a sound with notifications"
             checked={preferences.notifySound}

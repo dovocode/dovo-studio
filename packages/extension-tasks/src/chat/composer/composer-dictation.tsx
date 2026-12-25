@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   useContext,
   useEffect,
@@ -65,6 +66,8 @@ export function ComposerDictation({
   hideTrigger?: boolean
   onAttachRawAudio?: (file: File) => void
 }) {
+  const uiText = useInterfaceText()
+
   const visible = useContext(ConversationVisibilityContext)
   const {
     request,
@@ -335,7 +338,7 @@ export function ComposerDictation({
           variant="outline"
           onClick={() => void dictationSession.cancel()}
         >
-          {transientId && state.phase === 'error' ? 'Dismiss' : 'Cancel dictation'}
+          {transientId && state.phase === 'error' ? uiText('Dismiss') : 'Cancel dictation'}
         </Button>
       </div>
     </div>
@@ -353,7 +356,7 @@ export function ComposerDictation({
             Recording raw WAV audio…
           </p>
           <Button type="button" size="sm" variant="outline" onClick={() => void stopRawAudio(true)}>
-            Cancel
+            {uiText('Cancel')}
           </Button>
         </div>
       )}

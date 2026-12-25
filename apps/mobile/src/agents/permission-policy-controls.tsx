@@ -15,6 +15,8 @@ export { permissionPolicyUIIssue } from './permission-policy'
 import { View, Pressable } from 'react-native'
 import { useState } from 'react'
 import { SettingsChoice as Choice } from '../screens/settings-controls'
+import { designTokens } from '@dovo/design'
+import { Icon } from '../ui/controls/icon'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 
@@ -38,6 +40,7 @@ export function PermissionPolicyControls({
   onReset,
   resetFields,
   onResetField,
+  initiallyExpanded = false,
 }: {
   value: PermissionPolicy
   supported: boolean
@@ -50,11 +53,12 @@ export function PermissionPolicyControls({
   onReset?: () => void
   resetFields?: readonly ('approvalPolicy' | 'sandboxMode')[]
   onResetField?: (field: 'approvalPolicy' | 'sandboxMode') => void
+  initiallyExpanded?: boolean
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
-  const [expanded, setExpanded] = useState(false)
+  const { colors, styles } = useTheme()
+  const [expanded, setExpanded] = useState(initiallyExpanded)
   const capabilities = permissionPolicyCapabilities(value.provider)
   const displayed = {
     ...value,
@@ -71,18 +75,32 @@ export function PermissionPolicyControls({
     <View style={{ gap: 12 }}>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={uiText('Advanced · {value0}', {
+          value0: permissionPolicyLabel(displayed),
+        })}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded(!expanded)}
+        style={({ pressed }) => ({
+          minHeight: designTokens.touchTarget,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingHorizontal: 4,
+          opacity: pressed ? 0.6 : 1,
+        })}
       >
-        <Text style={styles.muted}>
-          <InterfaceText values={{ value0: permissionPolicyLabel(displayed) }}>
-            {'Advanced · {value0}'}
-          </InterfaceText>
-        </Text>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text style={{ fontSize: 15, fontWeight: '500', color: colors.text }}>
+            {uiText('Advanced')}
+          </Text>
+          <Text style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}>
+            {permissionPolicySummary(displayed)}
+          </Text>
+        </View>
+        <Icon name={expanded ? 'down' : 'next'} size={14} color={colors.muted} />
       </Pressable>
       {expanded && (
         <>
-          <Text style={styles.muted}>{permissionPolicySummary(displayed)}</Text>
           {(value.approvalPolicy ||
             value.sandboxMode ||
             inherited?.approvalPolicy ||

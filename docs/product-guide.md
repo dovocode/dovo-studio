@@ -314,6 +314,10 @@ client storage; paired devices are trusted to operate this personal workspace.
 Desktop and web settings use a grouped sidebar with search (matching words inside each page, such as
 "shell", "resume" or "worktree"). Per-computer pages have a computer picker.
 
+Hide or reorder the entries in the navigation sidebar in **Settings → Appearance**. Turn on
+**Navigation labels** there to show the name beside each icon. ⌘/Ctrl+1 to 5 open the first five
+entries in the order you see them.
+
 The desktop and web command palette (⌘/Ctrl+K) lists a section only while the sidebar shows it, and
 **Open Browser** focuses a detached browser window first, as the sidebar does. Settings pages appear
 as **Open … settings**, for example **Open Browser settings**. **New thread**, **Go to thread…** and
@@ -890,9 +894,10 @@ opens one, Backspace goes to the parent, and ⌘/Ctrl+Enter chooses the current 
 to the repository form. `scripts/verify-folder-picker.cjs` checks this flow against an isolated
 runtime and temporary folders.
 
-Desktop/web selectors use a shared searchable picker with arrow-key navigation, Enter to select,
-Escape to close, selected markers, and disabled choices. Folder browsing supports live filtering and
-retry; GitHub browsing retains pagination and searches the repositories already loaded.
+Desktop/web selectors open next to their field, with arrow-key navigation, Enter to select, Escape
+to close, selected markers, and disabled choices. Lists with more than eight choices also have a
+search field. Folder browsing supports live filtering and retry; GitHub browsing retains pagination
+and searches the repositories already loaded.
 
 See [Queue, steer and agent questions](chat-interactions.md) for live guidance, follow-up ordering,
 Astra forms and interruption/retry behavior.
@@ -917,16 +922,18 @@ Desktop/web thread rows show the task title, repository, checkout branch, agent/
 runtime host and agent icons, and working/input status or relative finish time in three compact
 lines. Queue details remain in the status tooltip. Both approval requests and agent questions appear
 in a **Needs input** group that stays above the other sidebar sections, including pinned threads.
-Ordinary child questions go to the coordinating parent agent first. It can answer from known
-instructions and repository context with `subagent_answer`, or omit answers to escalate the same
-form when human input is needed or wanted. Secret questions and permission approvals always require
-a human. Local child requests appear in ancestor conversations with the child's name; requests on
-another computer appear as labeled cards linking to their owning thread for review. Notifications
-open the main local conversation. Children inherit the parent's permissions, including Full access,
-unless explicitly restricted or attached to a read-only checkout. Finished parents with active child
-threads or live native subagents move to **Waiting** until their family finishes; input requests
-take priority. Search includes branch, agent and host names. New turns record the runtime hostname
-for history; older data can lack that field.
+These rows show the question, or the command that needs approval, in place of the repository and
+branch. The **Working** section sits below **Open** and starts unfolded. Ordinary child questions go
+to the coordinating parent agent first. It can answer from known instructions and repository context
+with `subagent_answer`, or omit answers to escalate the same form when human input is needed or
+wanted. Secret questions and permission approvals always require a human. Local child requests
+appear in ancestor conversations with the child's name; requests on another computer appear as
+labeled cards linking to their owning thread for review. Notifications open the main local
+conversation. Children inherit the parent's permissions, including Full access, unless explicitly
+restricted or attached to a read-only checkout. Finished parents with active child threads or live
+native subagents move to **Waiting** until their family finishes; input requests take priority.
+Search includes branch, agent and host names. New turns record the runtime hostname for history;
+older data can lack that field.
 
 The Working indicator in the thread overview and conversation shows seconds during the first minute.
 After that, it shows whole minutes on desktop, web and mobile.
@@ -1324,10 +1331,10 @@ protection. Removed queued messages cannot return through a lost-response retry.
 
 ### Decide what to do in the inbox
 
-In **Needs you**, expand a group of similar approvals. Check the computer, requesting thread,
-command and path for each request. **Allow once** grants only that request. If the provider requires
-a longer permission, open the thread to inspect the available scopes. **Deny** applies to a single
-request. A reply goes to the question shown in that row.
+**Needs you** opens the inbox with the requests that wait for you. Every approval has its own row.
+Check the computer, requesting thread, command and path for each request. **Allow once** grants only
+that request. If the provider requires a longer permission, open the thread to inspect the available
+scopes. **Deny** applies to a single request. A reply goes to the question shown in that row.
 
 | Action                                             | What changes                                                                                                                            |
 | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1338,6 +1345,9 @@ request. A reply goes to the question shown in that row.
 | Start implementing plan or Ask agent to fix checks | Sends instructions to the thread agent on the named computer. This can incur usage charges.                                             |
 | Stop all subagents                                 | Stops the children and their descendants and clears pending subagent messages after confirmation.                                       |
 | Keep this and archive others                       | Stops and archives the other runs. Merging is a separate step. Deleting losing worktrees is optional and can discard uncommitted edits. |
+
+A failed run shows the reason from its last turn. When no computer is connected, the inbox says so
+instead of reporting that you are all caught up.
 
 **Checks passed** describes the recorded checks. A failed run can still need attention with passing
 checks. [Inspect checks and external actions](automations.md#review-a-threads-checks-and-actions)

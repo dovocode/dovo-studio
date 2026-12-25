@@ -1,15 +1,10 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useApplicationState } from '@dovo/studio-core/state'
-import { Children, isValidElement, useId, type ReactNode } from 'react'
+import { Children, isValidElement, useId, type KeyboardEvent, type ReactNode } from 'react'
+import * as Popover from './components/ui/popover'
 import { Check, ChevronDown } from 'lucide-react'
 import { Button } from './components/ui/button'
 import { SearchField } from './search-field'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-  DialogTrigger,
-} from './components/ui/dialog'
 import { cn } from './lib/utils'
 function textContent(children: ReactNode): string {
   return Children.toArray(children)
@@ -49,7 +44,10 @@ function choices(children: ReactNode): {
   })
 }
 
-// Scroll only the results, keeping the dialog and its search field anchored.
+/** Lists longer than this get a search field; shorter ones fit on screen without it. */
+const searchThreshold = 8
+
+// Scroll only the results, keeping the search field in place.
 function revealOption(node: HTMLButtonElement | null) {
   const list = node?.parentElement
   if (!node || !list) return
@@ -59,7 +57,17 @@ function revealOption(node: HTMLButtonElement | null) {
   else if (row.bottom > viewport.bottom) list.scrollTop += row.bottom - viewport.bottom
 }
 
-/** Searchable selection with the same option markup used by simple form fields. */
+/** The popover gets its final height just after it opens, so bring the active option back then. */
+function revealOnResize(list: HTMLDivElement | null) {
+  if (!list) return
+  const observer = new ResizeObserver(() =>
+    revealOption(list.querySelector<HTMLButtonElement>('[data-active]')),
+  )
+  observer.observe(list)
+  return () => observer.disconnect()
+}
+
+/** Selection anchored to its field, with the same option markup used by simple form fields. */
 export function ChoicePicker({
   value,
   onValueChange,
@@ -77,6 +85,8 @@ export function ChoicePicker({
   className?: string
   'aria-label'?: string
 }) {
+  const uiText = useInterfaceText()
+
   const [open, setOpen] = useApplicationState(false)
   const [query, setQuery] = useApplicationState('')
   const [active, setActive] = useApplicationState<string | null>(null)
@@ -85,14 +95,42 @@ export function ChoicePicker({
   const filtered = options.filter((option) =>
     `${option.label} ${option.value}`.toLowerCase().includes(query.trim().toLowerCase()),
   )
+  const searchable = options.length > searchThreshold
   const available = filtered.filter((option) => !option.disabled)
   const current = available.find((option) => option.value === active) ?? available[0]
   const choose = (next: string) => {
     onValueChange(next)
     setOpen(false)
   }
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    const index = current ? available.indexOf(current) : 0
+    if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+      event.preventDefault()
+      const next =
+        event.key === 'Home'
+          ? 0
+          : event.key === 'End'
+            ? available.length - 1
+            : (index + (event.key === 'ArrowDown' ? 1 : -1) + available.length) % available.length
+      const option = available[next]
+      if (option) setActive(option.value)
+    } else if (event.key === 'Enter' || (event.key === ' ' && !searchable)) {
+      event.preventDefault()
+      if (current) choose(current.value)
+    } else if (!searchable && event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+      const letter = event.key.toLowerCase()
+      const match = [...available.slice(index + 1), ...available.slice(0, index + 1)].find(
+        (option) => option.label.toLowerCase().startsWith(letter),
+      )
+      if (match) setActive(match.value)
+    }
+  }
+  const activeOption = current ? `${id}-${options.indexOf(current)}` : undefined
   return (
-    <Dialog
+    // Modal keeps wheel scrolling and focus working when the field itself sits in a dialog.
+    <Popover.Root
+      modal
       open={open && !disabled}
       onOpenChange={(next) => {
         setOpen(next)
@@ -100,7 +138,7 @@ export function ChoicePicker({
         setActive(value)
       }}
     >
-      <DialogTrigger asChild>
+      <Popover.Trigger asChild>
         <Button
           type="button"
           variant="outline"
@@ -117,59 +155,49 @@ export function ChoicePicker({
             </span>
           )}
           <span id={`${id}-value`} className="min-w-0 flex-1 truncate text-left">
-            {options.find((option) => option.value === value)?.label ?? (value || 'Choose…')}
+            {options.find((option) => option.value === value)?.label ??
+              (value || uiText('Choose…'))}
           </span>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
         </Button>
-      </DialogTrigger>
-      <DialogContent className="gap-3 p-4 sm:max-w-md">
-        <DialogTitle className="text-sm">{label}</DialogTitle>
-        <DialogDescription className="sr-only">
-          Search options. Use arrow keys and Enter to select.
-        </DialogDescription>
-        <SearchField
-          autoFocus
-          role="combobox"
-          aria-label={`Search ${label.toLowerCase()}`}
-          aria-expanded="true"
-          aria-controls={id}
-          aria-autocomplete="list"
-          aria-activedescendant={current ? `${id}-${options.indexOf(current)}` : undefined}
-          placeholder="Search…"
-          value={query}
-          onValueChange={(next) => {
-            setQuery(next)
-            setActive(null)
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return
-            if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-              event.preventDefault()
-              const index = current ? available.indexOf(current) : 0
-              const next =
-                event.key === 'Home'
-                  ? 0
-                  : event.key === 'End'
-                    ? available.length - 1
-                    : (index + (event.key === 'ArrowDown' ? 1 : -1) + available.length) %
-                      available.length
-              const option = available[next]
-              if (option) {
-                setActive(option.value)
-              }
-            }
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              if (current) choose(current.value)
-            }
-          }}
-        />
+      </Popover.Trigger>
+      <Popover.Content
+        aria-label={label}
+        align="start"
+        sideOffset={4}
+        collisionPadding={8}
+        className="studio-menu-surface relative flex max-h-[min(22rem,var(--available-height))] w-[max(var(--anchor-width),13rem)] max-w-[min(26rem,calc(100vw-1rem))] flex-col p-1 outline-none"
+        initialFocus={searchable ? '[role="combobox"]' : () => document.getElementById(id)}
+      >
+        {searchable && (
+          <SearchField
+            role="combobox"
+            aria-label={`Search ${label.toLowerCase()}`}
+            aria-expanded="true"
+            aria-controls={id}
+            aria-autocomplete="list"
+            aria-activedescendant={activeOption}
+            placeholder={uiText('Search…')}
+            containerClassName="mb-1 shrink-0"
+            value={query}
+            onValueChange={(next) => {
+              setQuery(next)
+              setActive(null)
+            }}
+            onKeyDown={onKeyDown}
+          />
+        )}
         <div
+          ref={revealOnResize}
           id={id}
           role="listbox"
           aria-label={label}
-          className="overflow-y-auto"
-          style={{ height: `min(${Math.max(44, Math.min(288, options.length * 44))}px, 50dvh)` }}
+          tabIndex={searchable ? -1 : 0}
+          aria-activedescendant={searchable ? undefined : activeOption}
+          onKeyDown={searchable ? undefined : onKeyDown}
+          className="min-h-0 shrink overflow-y-auto overscroll-contain outline-none"
+          // Filtering must not move the search field, so a searchable list keeps its height.
+          style={searchable ? { height: '18rem' } : undefined}
         >
           {filtered.map((option) => (
             <button
@@ -179,13 +207,14 @@ export function ChoicePicker({
               type="button"
               role="option"
               data-value={option.value}
+              data-active={current === option || undefined}
               aria-selected={value === option.value}
               disabled={option.disabled}
               tabIndex={-1}
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => choose(option.value)}
               className={cn(
-                'flex w-full items-center gap-2 rounded-md px-3 py-2.5 text-left text-sm disabled:opacity-40',
+                'flex min-h-8 w-full items-center gap-2 rounded-[var(--radius-inner)] px-2.5 py-1.5 text-left text-[length:var(--type-label-control-size)] disabled:opacity-40 pointer-coarse:min-h-[var(--touch-target)]',
                 current === option && 'bg-accent',
                 !option.disabled && 'hover:bg-accent',
               )}
@@ -200,12 +229,12 @@ export function ChoicePicker({
             </button>
           ))}
           {!filtered.length && (
-            <p role="status" className="p-6 text-center text-sm text-muted-foreground">
-              No matching options.
+            <p role="status" className="p-4 text-center text-sm text-muted-foreground">
+              {uiText('No matching options.')}
             </p>
           )}
         </div>
-      </DialogContent>
-    </Dialog>
+      </Popover.Content>
+    </Popover.Root>
   )
 }

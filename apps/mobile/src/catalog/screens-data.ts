@@ -105,7 +105,51 @@ const screenPipeline = decode(forgePipelineSchema, {
   updatedAt: at,
   workflow: 'Check',
 })
+const gptLevels = [
+  { id: 'low', name: 'Low' },
+  { id: 'medium', name: 'Medium' },
+  { id: 'high', name: 'High' },
+  { id: 'xhigh', name: 'Extra High' },
+]
+const screenModelCatalogs: Readonly<Record<string, unknown>> = {
+  codex: {
+    models: [
+      {
+        id: 'gpt-5.6-sol',
+        name: 'GPT-5.6 Sol',
+        description: 'Frontier model for complex work',
+        isDefault: true,
+        defaultReasoning: 'medium',
+        reasoning: gptLevels,
+        serviceTiers: [{ id: 'priority', name: 'Fast' }],
+      },
+      { id: 'gpt-5.6-terra', name: 'GPT-5.6 Terra', description: 'Balanced everyday model' },
+      { id: 'gpt-5.6-luna', name: 'GPT-5.6 Luna', description: 'Fast and affordable' },
+    ],
+    reasoning: gptLevels,
+  },
+  claude: {
+    models: [
+      { id: 'claude-opus-5-6', name: 'Opus 5.6', description: 'Most capable for complex work' },
+      { id: 'claude-sonnet-5-6', name: 'Sonnet 5.6', description: 'Best for everyday tasks' },
+      { id: 'claude-haiku-5-5', name: 'Haiku 5.5', description: 'Fastest for quick answers' },
+    ],
+    reasoning: gptLevels,
+  },
+}
+export function screenModelCatalog(input: unknown) {
+  const provider =
+    typeof input === 'object' && input !== null && 'provider' in input ? input.provider : undefined
+  return (
+    (typeof provider === 'string' && screenModelCatalogs[provider]) || { models: [], reasoning: [] }
+  )
+}
 export const screenResponses: Readonly<Record<string, unknown>> = {
+  '/api/agents/availability': ['codex', 'claude', 'opencode', 'pi', 'copilot'].map((provider) => ({
+    id: `harness:${provider}`,
+    available: true,
+  })),
+  '/api/agents/models/cached': null,
   '/api/scm/source/identity': {
     readerIdentity: 'catalog-reader',
     destination: 'catalog-destination',

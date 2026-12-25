@@ -550,7 +550,6 @@
     padding: 0;
   }
   .studio-settings-toolbar {
-    padding-block: var(--space-2_5);
     border-bottom: 1px solid var(--border-hairline);
     background-color: var(--surface-l0-canvas);
   }
@@ -1249,7 +1248,7 @@
     .studio-thread-pane-frame
       .studio-task-thread-header
       [data-thread-info-trigger]
-      > :is([data-thread-info-branch], [data-thread-info-state], .text-border) {
+      > [data-thread-info-branch] {
       display: none;
     }
   }

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRaceComparison } from '@dovo/studio-core/race-comparison'
 import { useEffect, useRef, useState } from 'react'
 import { Button, ChoicePicker, Checkbox } from '@dovo/studio-ui'
@@ -39,6 +40,8 @@ function Candidate({
   selection: ReviewCheckpoint
   auditSupported: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const { taskId, turnId, revision, label } = selection
   const [frame, set] = useState<CheckpointAppFrame>()
   const [error, fail] = useState('')
@@ -123,7 +126,7 @@ function Candidate({
           <p className="truncate">{frame.title}</p>
           <div className="flex flex-wrap gap-1">
             <Button size="sm" disabled={busy} variant="outline" onClick={() => void send('read')}>
-              Refresh
+              {uiText('Refresh')}
             </Button>
             {auditSupported && (
               <Button
@@ -136,7 +139,7 @@ function Candidate({
               </Button>
             )}
             <Button size="sm" disabled={busy} variant="outline" onClick={() => void send('stop')}>
-              Stop
+              {uiText('Stop')}
             </Button>
             <Button
               size="sm"
@@ -144,7 +147,7 @@ function Candidate({
               variant="ghost"
               onClick={() => void send({ kind: 'key', key: 'Tab' })}
             >
-              Tab
+              {uiText('Tab')}
             </Button>
             {(['up', 'down'] as const).map((direction) => (
               <Button
@@ -165,7 +168,7 @@ function Candidate({
           ))}
         </>
       )}
-      {busy && <p role="status">{frame ? 'Updating…' : 'Opening isolated app…'}</p>}
+      {busy && <p role="status">{frame ? uiText('Updating…') : 'Opening isolated app…'}</p>}
       {error && (
         <p role="alert" className="break-words text-destructive">
           {error}
@@ -173,7 +176,7 @@ function Candidate({
       )}
       {!busy && (!frame || error) && (
         <Button size="sm" variant="outline" onClick={() => void send('start')}>
-          {stopped ? 'Reopen' : 'Reconnect'}
+          {stopped ? uiText('Reopen') : uiText('Reconnect')}
         </Button>
       )}
     </article>
@@ -189,6 +192,8 @@ function PreviewPair({
   pair: Pair
   raceId: string
 }) {
+  const uiText = useInterfaceText()
+
   const [entries, update] = useState<ReviewCheckpoint[]>([])
   const [snapshot, set] = useState<RuntimeSnapshot>()
   const [error, fail] = useState('')
@@ -276,7 +281,7 @@ function PreviewPair({
             />
           ) : (
             <p key={task.id}>
-              {task.label} · {thread?.status ?? 'Connecting…'}
+              {task.label} · {thread?.status ?? uiText('Connecting…')}
             </p>
           )
         })}
@@ -330,7 +335,7 @@ function PreviewPair({
               recheck((n) => n + 1)
             }}
           >
-            Check again
+            {uiText('Check again')}
           </Button>
         </div>
       )}
@@ -347,6 +352,8 @@ function Setup({
   prompt: string
   edit: (text: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [snapshot, set] = useState<RuntimeSnapshot>()
   const [project, select] = useState('')
   const [agents, pick] = useState<string[]>([])
@@ -475,7 +482,7 @@ function Setup({
           {error}
         </p>
       )}
-      {!snapshot && !error && <p>Loading computer…</p>}
+      {!snapshot && !error && <p>{uiText('Loading computer…')}</p>}
       {snapshot && !ready && (
         <p>Update this computer to run two agents. You can still delegate a single task.</p>
       )}
@@ -593,7 +600,7 @@ function Setup({
                   variant="outline"
                   onClick={() => review({ raceId: id, tasks })}
                 >
-                  Reopen {tasks.map((t) => t.label).join(' vs ')} · {id.slice(0, 7)}
+                  {uiText('Reopen')} {tasks.map((t) => t.label).join(' vs ')} · {id.slice(0, 7)}
                 </Button>
               ))}
           </>
@@ -615,6 +622,8 @@ export function LauncherComparison({
   initial: string
   back: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [prompt, edit] = useState(initial)
   const [id, choose] = useState(initialId ?? registry.activeId ?? registry.profiles[0]?.id)
   const profile = registry.profiles.find((p) => p.id === id)
@@ -627,7 +636,7 @@ export function LauncherComparison({
     >
       <div className="flex items-center gap-3">
         <Button size="sm" variant="outline" onClick={back}>
-          Back
+          {uiText('Back')}
         </Button>
         <h2 className="font-semibold">Compare two agents</h2>
       </div>

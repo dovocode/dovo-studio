@@ -1,3 +1,4 @@
+import { designTokens } from '@dovo/design'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
@@ -36,6 +37,7 @@ import { TaskApprovals } from '../detail/approvals'
 import { InlineThreadInputContext } from '../detail/inline-thread-input'
 import { TaskQuestions } from '../detail/task-questions'
 import { TaskSecureInputs } from '../detail/task-secure-inputs'
+import { ActivityIconColumn, COMPOSER_PADDING } from './composer-columns'
 import { MessageQueue } from './message-queue'
 import { NativeGoal } from './native-goal'
 import { pendingQueue } from './pending-send'
@@ -111,10 +113,12 @@ function MobilePillIcon({ entry, paused }: { entry: ComposerPillEntry; paused?: 
 
 export function ComposerActivity({
   task,
+  attached = false,
   questionId: propQuestionId,
   secureInputActive = true,
 }: {
   task: Task
+  /** Sits on the composer and takes its width, instead of standing alone in the thread. */
   attached?: boolean
   questionId?: string
   secureInputActive?: boolean
@@ -334,6 +338,7 @@ export function ComposerActivity({
 
   const expandableEntries = model.entries.filter((entry) => entry.expandable)
   const hairline = highContrast ? 1 : 0.5
+  const radius = open ? designTokens.radius.composer : 18
   const maxPanelHeight = Math.min(Math.round(windowHeight * 0.46), 380)
 
   const showQuestionPanel = open && activeEntry?.kind === 'question'
@@ -344,6 +349,15 @@ export function ComposerActivity({
   const showChecklistPanel = open && activeEntry?.kind === 'checklist'
   const showQueuePanel = open && activeEntry?.kind === 'queue'
   const showGoalPanel = open && activeEntry?.kind === 'goal'
+  // These panels are lists with an icon column, which runs to the edge of the card.
+  const lined = showStatusPanel || showChecklistPanel || showQueuePanel
+
+  const faceIcon = <MobilePillIcon entry={face} paused={pausedCount > 0} />
+  const chevron = (
+    <View style={{ transform: [{ rotate: open ? '0deg' : '180deg' }], flexShrink: 0 }}>
+      <Icon name="down" size={14} color={colors.muted} />
+    </View>
+  )
 
   return (
     <View
@@ -351,18 +365,19 @@ export function ComposerActivity({
       accessibilityLabel={uiText('Composer activity')}
       style={{
         alignItems: 'center',
-        paddingHorizontal: 12,
+        paddingHorizontal: attached ? 0 : 12,
         marginBottom: 8,
       }}
     >
       <Surface
+        testID="Composer activity card"
         glass
         interactive
-        borderRadius={18}
+        borderRadius={radius}
         style={{
           width: open ? '100%' : undefined,
           maxWidth: '100%',
-          borderRadius: 18,
+          borderRadius: radius,
           borderWidth: hairline,
           borderColor: colors.border,
           overflow: 'hidden',
@@ -397,13 +412,14 @@ export function ComposerActivity({
                   key={entry.kind}
                   accessibilityRole="tab"
                   accessibilityState={{ selected }}
+                  hitSlop={{ top: 6, bottom: 6 }}
                   onPress={() => setSelectedKind(entry.kind)}
                   style={({ pressed }) => ({
                     minHeight: 32,
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 5,
-                    paddingHorizontal: 10,
+                    paddingHorizontal: 9,
                     borderRadius: 999,
                     backgroundColor: selected ? colors.selection : 'transparent',
                     opacity: pressed ? 0.7 : 1,
@@ -455,7 +471,7 @@ export function ComposerActivity({
             <ScrollView
               nestedScrollEnabled
               keyboardShouldPersistTaps="handled"
-              contentContainerStyle={{ paddingHorizontal: 10, paddingVertical: 10, gap: 8 }}
+              contentContainerStyle={lined ? undefined : { padding: 10, gap: 8 }}
             >
               {/* Keep question and plan forms mounted while collapsed so draft answers persist. */}
               {(hasQuestion || showQuestionPanel) && (
@@ -483,11 +499,14 @@ export function ComposerActivity({
                   style={{
                     flexDirection: 'row',
                     alignItems: 'flex-start',
-                    gap: 8,
-                    paddingHorizontal: 4,
+                    paddingVertical: 10,
+                    paddingLeft: COMPOSER_PADDING,
+                    paddingRight: 14,
                   }}
                 >
-                  <Icon name="checklist" size={14} color={colors.muted} />
+                  <ActivityIconColumn>
+                    <Icon name="checklist" size={14} color={colors.muted} />
+                  </ActivityIconColumn>
                   <Text style={[styles.text, { flex: 1, fontSize: 13, lineHeight: 18 }]}>
                     {activeEntry.detail}
                   </Text>
@@ -512,7 +531,7 @@ export function ComposerActivity({
               )}
               {queueCount > 0 && (
                 <View style={{ display: showQueuePanel ? 'flex' : 'none' }}>
-                  <MessageQueue task={task} embedded visible={showQueuePanel} />
+                  <MessageQueue task={task} visible={showQueuePanel} />
                 </View>
               )}
               {goal && (
@@ -544,22 +563,23 @@ export function ComposerActivity({
             minHeight: 36,
             flexDirection: 'row',
             alignItems: 'center',
-            justifyContent: open ? 'space-between' : 'center',
-            paddingHorizontal: 14,
-            gap: 8,
+            justifyContent: 'center',
+            paddingHorizontal: open ? COMPOSER_PADDING : 14,
+            gap: open ? 0 : 7,
             backgroundColor: pressed && model.expandable ? colors.selection : 'transparent',
           })}
         >
+          {open ? <ActivityIconColumn>{faceIcon}</ActivityIconColumn> : faceIcon}
           <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
               gap: 7,
+              flexGrow: open ? 1 : 0,
               flexShrink: 1,
               minWidth: 0,
             }}
           >
-            <MobilePillIcon entry={face} paused={pausedCount > 0} />
             <Text
               numberOfLines={1}
               style={{
@@ -612,11 +632,8 @@ export function ComposerActivity({
               </Text>
             ) : null}
           </View>
-          {model.expandable ? (
-            <View style={{ transform: [{ rotate: open ? '0deg' : '180deg' }], flexShrink: 0 }}>
-              <Icon name="down" size={14} color={colors.muted} />
-            </View>
-          ) : null}
+          {model.expandable &&
+            (open ? <ActivityIconColumn>{chevron}</ActivityIconColumn> : chevron)}
         </Pressable>
       </Surface>
     </View>

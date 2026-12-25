@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { ArrowUp, ArrowDown } from 'lucide-react'
 import { Button, Input } from '@dovo/studio-ui'
@@ -13,6 +14,8 @@ import { SettingRow, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
 
 export function SnoozeSchedule({ schedule }: { schedule: TaskSnoozeSchedule }) {
+  const uiText = useInterfaceText()
+
   const [draft, setDraft] = useState(schedule)
   const [error, setError] = useState('')
   useSettingsDraft(JSON.stringify(draft) !== JSON.stringify(schedule))
@@ -26,28 +29,28 @@ export function SnoozeSchedule({ schedule }: { schedule: TaskSnoozeSchedule }) {
   ]
   return (
     <>
-      <SettingRow label="Morning time" description="Local time for morning shortcuts.">
+      <SettingRow label={uiText('Morning time')} description="Local time for morning shortcuts.">
         <Input
-          aria-label="Morning time"
+          aria-label={uiText('Morning time')}
           type="time"
           value={draft.morningTime}
           onChange={(event) => setDraft({ ...draft, morningTime: event.target.value })}
         />
       </SettingRow>
       <SettingRow
-        label="Evening time"
+        label={uiText('Evening time')}
         description="Local time for Later today and evening shortcuts."
       >
         <Input
-          aria-label="Evening time"
+          aria-label={uiText('Evening time')}
           type="time"
           value={draft.eveningTime}
           onChange={(event) => setDraft({ ...draft, eveningTime: event.target.value })}
         />
       </SettingRow>
-      <SettingRow label="Next week starts on">
+      <SettingRow label={uiText('Next week starts on')}>
         <SettingsSelect
-          label="Next week starts on"
+          label={uiText('Next week starts on')}
           value={String(draft.weekStartsOn)}
           options={taskSnoozeWeekdays.map((day) => [day.id, day.name])}
           onChange={(day) => setDraft({ ...draft, weekStartsOn: Number(day) })}
@@ -99,7 +102,7 @@ export function SnoozeSchedule({ schedule }: { schedule: TaskSnoozeSchedule }) {
         )
       })}
       <SettingRow
-        label="Calendar shortcuts"
+        label={uiText('Calendar shortcuts')}
         description="Enabled shortcuts appear before durations, in this order. Later today appears until the evening time."
       >
         <div className="space-y-2">
@@ -117,7 +120,7 @@ export function SnoozeSchedule({ schedule }: { schedule: TaskSnoozeSchedule }) {
                 }
               }}
             >
-              Save calendar shortcuts
+              {uiText('Save calendar shortcuts')}
             </Button>
             <Button
               type="button"
@@ -133,7 +136,7 @@ export function SnoozeSchedule({ schedule }: { schedule: TaskSnoozeSchedule }) {
                 setError('')
               }}
             >
-              Reset calendar shortcuts
+              {uiText('Reset calendar shortcuts')}
             </Button>
           </div>
           {error && (

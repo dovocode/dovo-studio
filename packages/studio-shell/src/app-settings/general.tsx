@@ -48,7 +48,7 @@ export default function GeneralSettings() {
       title={uiText('General')}
       description="Navigation, date and time, and everyday app behavior on this device."
     >
-      <SettingsGroup title="Language & accessibility">
+      <SettingsGroup title={uiText('Language & accessibility')}>
         <SettingRow
           label={uiText('Interface language')}
           description="Language for navigation, settings labels, and common controls. Other copy falls back to English. Speech recognition keeps its own language."
@@ -83,10 +83,10 @@ export default function GeneralSettings() {
           />
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title="Navigation & shortcuts">
+      <SettingsGroup title={uiText('Navigation & shortcuts')}>
         {taskLauncher && (
           <SettingRow
-            label="System command palette"
+            label={uiText('System command palette')}
             description="Open Quick AI, apps, links and prompts. Set global shortcuts and manage clipboard history on this computer."
           >
             <Button
@@ -99,7 +99,7 @@ export default function GeneralSettings() {
         )}
         {taskLauncher && (
           <SettingRow
-            label="Global new thread shortcut"
+            label={uiText('Global new thread shortcut')}
             description={
               shortcutError ? (
                 <span role="alert" className="text-destructive">
@@ -111,7 +111,7 @@ export default function GeneralSettings() {
             }
           >
             <SettingsSelect
-              label="Global new thread shortcut"
+              label={uiText('Global new thread shortcut')}
               value={preferences.taskLauncherShortcut || 'disabled'}
               options={[
                 ['CommandOrControl+Shift+Space', `${mod} + Shift + Space`],
@@ -127,7 +127,7 @@ export default function GeneralSettings() {
             />
           </SettingRow>
         )}
-        <SettingRow label="Issues" description="Show code-host issues in the sidebar.">
+        <SettingRow label={uiText('Issues')} description="Show code-host issues in the sidebar.">
           <Toggle
             label="Show Issues"
             checked={preferences.showIssues}
@@ -142,9 +142,9 @@ export default function GeneralSettings() {
           />
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title="Experimental">
+      <SettingsGroup title={uiText('Experimental')}>
         <SettingRow
-          label="Unified workspace"
+          label={uiText('Unified workspace')}
           description="Work with browser pages, threads and terminals in mixed tabs across paired computers. Experimental and off by default."
         >
           <Toggle
@@ -156,7 +156,7 @@ export default function GeneralSettings() {
           />
         </SettingRow>
         <SettingRow
-          label="Hide normal modes"
+          label={uiText('Hide normal modes')}
           description="Hide Threads, Browser and Terminals from the sidebar while the unified workspace is on. Turning off the unified workspace shows them again."
         >
           <Toggle
@@ -169,11 +169,11 @@ export default function GeneralSettings() {
           />
         </SettingRow>
         <SettingRow
-          label="Browser workspace"
+          label={uiText('Browser workspace')}
           description="A shared browser with vertical tabs, profiles, bookmarks and page-to-thread actions. On by default; turn off to hide it while keeping thread previews available."
         >
           <Toggle
-            label="Enable experimental Browser"
+            label={uiText('Enable experimental Browser')}
             checked={preferences.browserWorkspaceEnabled}
             onChange={(browserWorkspaceEnabled) =>
               updateAppPreferences({ browserWorkspaceEnabled })
@@ -181,13 +181,13 @@ export default function GeneralSettings() {
           />
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title="Date & time">
+      <SettingsGroup title={uiText('Date & time')}>
         <SettingRow
-          label="Time format"
+          label={uiText('Time format')}
           description={`Example: ${formatDateTime(new Date(2026, 8, 25, 21, 30))}`}
         >
           <SettingsSelect
-            label="Time format"
+            label={uiText('Time format')}
             value={preferences.timeFormat}
             options={[
               ['auto', 'Automatic'],
@@ -198,13 +198,13 @@ export default function GeneralSettings() {
           />
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title="Application">
+      <SettingsGroup title={uiText('Application')}>
         <SettingRow
-          label="Background activity"
+          label={uiText('Background activity')}
           description="Balanced pauses refreshes in hidden windows. Reduced also refreshes less often in visible windows."
         >
           <SettingsSelect
-            label="Background activity"
+            label={uiText('Background activity')}
             value={preferences.backgroundActivity}
             options={[
               ['balanced', 'Balanced'],
@@ -215,11 +215,11 @@ export default function GeneralSettings() {
         </SettingRow>
         {host.appInfo && (
           <SettingRow
-            label="Quit shortcut"
+            label={uiText('Quit shortcut')}
             description="In Hold mode, hold for 600 ms or press twice quickly to quit."
           >
             <SettingsSelect
-              label="Quit shortcut"
+              label={uiText('Quit shortcut')}
               value={preferences.quitShortcut}
               options={[
                 ['immediate', 'Immediate'],

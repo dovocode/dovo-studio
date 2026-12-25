@@ -175,7 +175,7 @@ export function JiraSourcesDialog({
                             {new URL(source.site).hostname} · {source.project}
                           </span>
                         </span>
-                        <span className="shrink-0 rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-secondary">
+                        <span className="shrink-0 rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-micro font-medium text-ink-secondary">
                           {source.project}
                         </span>
                       </Button>
@@ -441,7 +441,7 @@ function JiraForm({
             {busy
               ? operation === 'remove'
                 ? 'Removing…'
-                : 'Saving…'
+                : uiText('Saving…')
               : initial
                 ? 'Save connection'
                 : 'Connect Jira'}

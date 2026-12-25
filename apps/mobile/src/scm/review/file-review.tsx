@@ -8,6 +8,7 @@ import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { SearchField } from '../../ui/controls/field'
 import { Icon } from '../../ui/controls/icon'
+import { IconButton } from '../../ui/controls/icon-button'
 import { Switch } from '../../ui/controls/switch'
 import { SafeModal } from '../../ui/layout/safe-modal'
 import { useTheme } from '../../ui/theme'
@@ -353,7 +354,12 @@ export function MobileFileReview({
           >
             <InterfaceText>{'Changed files'}</InterfaceText>
           </Text>
-          <Action secondary label={uiText('Close')} onPress={() => setOpen(false)} />
+          <IconButton
+            label={uiText('Close')}
+            icon="close"
+            variant="bordered"
+            onPress={() => setOpen(false)}
+          />
         </View>
         <Text style={styles.muted}>
           <InterfaceText

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { browserContactFields, type BrowserBridge, type BrowserContactField } from '@dovo/protocol'
 import {
@@ -41,6 +42,8 @@ export function BrowserContact({
   open: boolean
   onClose: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [values, setValues] = useState<Partial<Record<BrowserContactField, string>>>({})
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -134,7 +137,7 @@ export function BrowserContact({
               onClose()
             }}
           >
-            Done
+            {uiText('Done')}
           </Button>
         </div>
       </DialogContent>

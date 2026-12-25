@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { decode, runtimeProfile, snapshotSchema, type RuntimeOverview } from '@dovo/protocol'
+import type { StudioNavigation } from '@dovo/studio-core'
 import { catalogRows } from './launcher-catalog'
 function fixture(name: string): RuntimeOverview {
   const profile = runtimeProfile({
@@ -51,12 +52,15 @@ it('routes two same-ID threads to their own paired computers and drops revoked r
   const first = fixture('alpha'),
     second = fixture('beta')
   const query = { key: '1', text: 'checkout', mode: 'search' as const }
-  const open = vi.fn<(id: string, view: string, task?: string) => void>()
+  const open = vi.fn<(id: string, target: StudioNavigation) => void>()
   const rows = catalogRows(query, [first, second], [], open)
   expect(rows).toHaveLength(2)
   expect(rows[0]!.id).not.toEqual(rows[1]!.id)
   rows[1]!.run()
-  expect(open).toHaveBeenCalledExactlyOnceWith(second.profile.id, 'tasks', 'same')
+  expect(open).toHaveBeenCalledExactlyOnceWith(second.profile.id, {
+    viewId: 'tasks',
+    entityId: 'same',
+  })
   expect(catalogRows(query, [{ ...second, unauthorized: true }], [], open)).toEqual([])
   expect(catalogRows({ ...query, text: '' }, [first], [], open)[0]?.reason).toBe('Running')
 })
@@ -103,7 +107,7 @@ it('indexes integration work on the selected computer and opens its real thread'
       },
     })
   }
-  const open = vi.fn<(id: string, view: string, task?: string) => void>()
+  const open = vi.fn<(id: string, target: StudioNavigation) => void>()
   const rows = catalogRows(
     { mode: 'related', key: '1', text: second.profile.id },
     [first, second],
@@ -112,13 +116,22 @@ it('indexes integration work on the selected computer and opens its real thread'
   )
   expect(rows.map((r) => r.category)).toEqual(['Pipeline', 'Jira'])
   rows[0]!.run()
-  expect(open).toHaveBeenCalledExactlyOnceWith(second.profile.id, 'tasks', 'same')
+  expect(open).toHaveBeenCalledExactlyOnceWith(second.profile.id, {
+    viewId: 'tasks',
+    entityId: 'same',
+  })
   rows[1]!.run()
-  expect(open).toHaveBeenLastCalledWith(second.profile.id, 'tasks', 'ticket')
+  expect(open).toHaveBeenLastCalledWith(second.profile.id, {
+    viewId: 'tasks',
+    entityId: 'ticket',
+  })
   const project = catalogRows({ mode: 'search', key: '3', text: 'eng-99' }, [first], [], open)
   expect(project).toHaveLength(1)
   project[0]!.run()
-  expect(open).toHaveBeenLastCalledWith(first.profile.id, 'projects', 'repo')
+  expect(open).toHaveBeenLastCalledWith(first.profile.id, {
+    viewId: 'tasks',
+    projectKey: JSON.stringify([first.profile.id, 'repo']),
+  })
   expect(
     catalogRows({ mode: 'search', key: '2', text: 'eng-42' }, [first], [], open)[0]?.category,
   ).toBe('Jira')
@@ -154,7 +167,7 @@ it('suggests a failed open pull until checks pass and respects snooze', () => {
 it('suggests the latest failure and unsnoozed terminal on their computer, then clears both after recovery', () => {
   const computer = fixture('alpha')
   const s = computer.snapshot!
-  const open = vi.fn<(id: string, view: string, entityId?: string) => void>()
+  const open = vi.fn<(id: string, target: StudioNavigation) => void>()
   const rows = () => catalogRows({ mode: 'search', text: '', key: 'test' }, [computer], [], open)
   s.workspace.automations.push({ id: 'job', name: 'Release checks', nodes: [], edges: [] })
   const run = {
@@ -174,7 +187,10 @@ it('suggests the latest failure and unsnoozed terminal on their computer, then c
     'Exited with code 1',
   ])
   rows()[0]!.run()
-  expect(open).toHaveBeenCalledExactlyOnceWith(computer.profile.id, 'jobs', 'broken')
+  expect(open).toHaveBeenCalledExactlyOnceWith(computer.profile.id, {
+    viewId: 'jobs',
+    entityId: 'broken',
+  })
   s.runs.unshift({ ...run, id: 'fixed', status: 'completed', createdAt: new Date().toISOString() })
   s.terminals[0] = { ...terminal, snoozedUntil: new Date(Date.now() + 3600000).toISOString() }
   expect(rows().map((t) => t.reason)).toEqual(['Running'])

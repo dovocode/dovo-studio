@@ -32,12 +32,14 @@ import type { Schema } from 'effect'
 const short = (revision: string) => revision.slice(0, 7)
 
 export function componentSummary(components: HarnessPluginComponents) {
+  const count = (items: readonly unknown[], one: string) =>
+    items.length && `${items.length} ${items.length === 1 ? one : `${one}s`}`
   return [
-    components.skills.length && `${components.skills.length} skills`,
-    components.commands.length && `${components.commands.length} commands`,
-    components.agents.length && `${components.agents.length} agents`,
+    count(components.skills, 'skill'),
+    count(components.commands, 'command'),
+    count(components.agents, 'agent'),
     components.hooks && 'hooks',
-    components.mcpServers.length && `${components.mcpServers.length} MCP servers`,
+    count(components.mcpServers, 'MCP server'),
   ]
     .filter(Boolean)
     .join(' · ')
@@ -244,7 +246,8 @@ export function AgentPlugins({ focus }: { focus?: string }) {
               </h3>
               <p className="text-muted-foreground">
                 From {preview.repository} at revision {short(preview.revision)}. Installing uses
-                these exact files. {preview.files} files, {Math.ceil(preview.bytes / 1024)} KB.
+                these exact files. {preview.files} {preview.files === 1 ? 'file' : 'files'},{' '}
+                {Math.ceil(preview.bytes / 1024)} KB.
               </p>
               <ul className="list-disc pl-5">
                 <li>Skills: {preview.components.skills.join(', ') || 'none'}</li>
@@ -369,7 +372,7 @@ export function AgentPlugins({ focus }: { focus?: string }) {
                     disabled={busy || !connected}
                     onClick={() => void change({ action: 'remove', id: plugin.id })}
                   >
-                    Remove
+                    {uiText('Remove')}
                   </Button>
                 </li>
               ))}

@@ -34,6 +34,7 @@ import { ModelSettings } from '../../agents/model-settings'
 import { useHarnessAvailability } from '../../agents/use-harness-availability'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
+import { AccessModeChoice } from '../../agents/access-mode-list'
 import { Choice } from '../../ui/controls/choice'
 import { taskHarnessChoices, taskHarnessSelection } from './harness-choices'
 
@@ -219,32 +220,16 @@ export function TaskLauncherControls({
             )}
             disabled={disabled}
             options={
-              <Choice
-                row
-                label={uiText('Access mode')}
-                selectedLabel={uiText(permissionPolicyLabel(agent))}
-                value={permissionPolicyLabel(agent) === 'Custom' ? 'custom' : agent.permission}
+              <AccessModeChoice
+                agent={agent}
+                autoLimit={autoLimit}
                 disabled={disabled}
-                items={selectableAccessModes(
-                  agent.permission,
-                  agent.provider,
-                  agent.acpInstallationId,
-                )
-                  .filter((mode) => supportsAccess(agent.provider, mode.id))
-                  .map((mode) => ({
-                    id: mode.id,
-                    name: uiText(mode.name),
-                    disabled: mode.id === 'auto' && !!autoLimit,
-                  }))}
-                onChange={(permission) => {
-                  const mode = selectableAccessModes(
-                    agent.permission,
-                    agent.provider,
-                    agent.acpInstallationId,
-                  ).find((mode) => mode.id === permission)
-                  if (mode && !disabled && supportsAccess(agent.provider, mode.id))
-                    onChange({ ...selection, harness: selectPermissionPreset(harness, mode.id) })
-                }}
+                onChange={(next) =>
+                  onChange({
+                    ...selection,
+                    harness: selectPermissionPreset(harness, next.permission),
+                  })
+                }
               />
             }
             onChange={(id, next) => {

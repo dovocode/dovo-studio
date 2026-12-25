@@ -68,7 +68,7 @@ const stubs = [
     importer: mobile + 'ui/content/pull-request-icon.tsx',
     contents: controls,
   },
-  { path: '../theme', importer: mobile + 'ui/layout/surface.tsx', contents: controls },
+  { path: '../theme', importer: mobile + 'ui/layout/solid-surface.tsx', contents: controls },
   {
     path: './device-label',
     importer: mobile + 'tasks/list/task-list-row.tsx',

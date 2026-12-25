@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { SettingsScope } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
@@ -8,6 +9,7 @@ import {
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from './workspace-selector'
 import { Button } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { Check, CircleCheck, CircleX, Copy } from 'lucide-react'
 import { useState } from 'react'
 
@@ -68,6 +70,8 @@ export function ProviderCheck({
   settingsScope?: SettingsScope
   inline?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const { connected, request } = useSelectedWorkspace(selectProviderCheckWorkspace)
   const [result, setResult] = useApplicationState<ProviderStatus | null>(null)
   const [error, setError] = useApplicationState('')
@@ -92,8 +96,8 @@ export function ProviderCheck({
       .finally(() => setBusy(false))
   }
   const copyCommand = () => {
-    if (!setup || typeof navigator === 'undefined' || !navigator.clipboard) return
-    void navigator.clipboard.writeText(setup.command).then(() => {
+    if (!setup) return
+    void copyTextToClipboard(setup.command).then(() => {
       setCopied(true)
       setTimeout(() => setCopied(false), 1800)
     })
@@ -110,7 +114,7 @@ export function ProviderCheck({
             )}
             <span className="min-w-0 break-words">
               <span className="font-medium text-foreground">
-                {result.available ? 'Ready' : 'Not available'}
+                {result.available ? uiText('Ready') : 'Not available'}
               </span>
               {result.detail ? ` · ${result.detail}` : ''}
             </span>
@@ -119,7 +123,7 @@ export function ProviderCheck({
             <div className="rounded-lg border border-border/60 bg-muted/40 p-2.5">
               <p className="mb-1.5 font-medium text-foreground">{setup.label}</p>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <code className="break-all rounded bg-background px-2 py-1 font-mono text-[11px] text-foreground">
+                <code className="break-all rounded bg-background px-2 py-1 font-mono text-micro text-foreground">
                   {setup.command}
                 </code>
                 <div className="flex items-center gap-1.5">
@@ -127,7 +131,7 @@ export function ProviderCheck({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-7 gap-1 px-2 text-[11px]"
+                    className="h-7 gap-1 px-2 text-micro"
                     onClick={copyCommand}
                   >
                     {copied ? (
@@ -135,13 +139,13 @@ export function ProviderCheck({
                     ) : (
                       <Copy aria-hidden="true" className="size-3" />
                     )}
-                    {copied ? 'Copied' : 'Copy command'}
+                    {copied ? uiText('Copied') : 'Copy command'}
                   </Button>
                   <Button
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-7 px-2 text-[11px]"
+                    className="h-7 px-2 text-micro"
                     disabled={!connected || busy}
                     onClick={check}
                   >
@@ -165,7 +169,7 @@ export function ProviderCheck({
       <div className="space-y-2.5 px-5 py-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <p className="text-[0.8125rem] font-medium text-foreground">Installation & sign-in</p>
+            <p className="text-control font-medium text-foreground">Installation & sign-in</p>
             <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
               Verify the saved profile’s provider CLI and login on the connected computer.
             </p>
@@ -177,7 +181,7 @@ export function ProviderCheck({
             disabled={!connected || busy}
             onClick={check}
           >
-            {busy ? 'Checking…' : 'Check provider'}
+            {busy ? uiText('Checking…') : uiText('Check provider')}
           </Button>
         </div>
         {statusDetails}
@@ -191,7 +195,7 @@ export function ProviderCheck({
         signed in. Unsaved changes are not included.
       </p>
       <Button size="sm" variant="outline" disabled={!connected || busy} onClick={check}>
-        {busy ? 'Checking…' : 'Check provider'}
+        {busy ? uiText('Checking…') : uiText('Check provider')}
       </Button>
       {statusDetails}
     </div>

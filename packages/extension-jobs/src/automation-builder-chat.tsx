@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { Schema } from 'effect'
 import { Button } from '@dovo/studio-ui'
@@ -27,6 +28,8 @@ export function AutomationBuilderChat({
   request: <A, I>(path: string, body: unknown, schema: Schema.Decoder<A, I>) => Promise<A>
   onApplyDraft: (draft: BuilderDraftPreview) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [prompt, setPrompt] = useState('')
   const [draft, setDraft] = useState<BuilderDraftPreview | null>(null)
   const [busy, setBusy] = useState(false)
@@ -94,7 +97,7 @@ export function AutomationBuilderChat({
               Apply to canvas
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setDraft(null)}>
-              Discard
+              {uiText('Discard')}
             </Button>
           </div>
         </div>

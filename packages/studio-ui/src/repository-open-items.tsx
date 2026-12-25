@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { ChevronRight, FolderOpen } from 'lucide-react'
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
+import * as DropdownMenu from './components/ui/dropdown-menu'
 import {
   jetbrainsOpenTargets,
   repositoryOpenTargets,
@@ -128,15 +128,13 @@ export function RepositoryOpenItems({
             <FolderOpen className="size-3.5 shrink-0" /> JetBrains{' '}
             <ChevronRight className="ml-auto size-3.5" />
           </DropdownMenu.SubTrigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.SubContent
-              sideOffset={4}
-              collisionPadding={8}
-              className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-48 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
-            >
-              {jetbrains.map(item)}
-            </DropdownMenu.SubContent>
-          </DropdownMenu.Portal>
+          <DropdownMenu.SubContent
+            sideOffset={4}
+            collisionPadding={8}
+            className="z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+          >
+            {jetbrains.map(item)}
+          </DropdownMenu.SubContent>
         </DropdownMenu.Sub>
       )}
     </>

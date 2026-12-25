@@ -103,10 +103,10 @@ export function DeviceList({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-xs font-medium">{device.name}</span>
-                        <span className="block truncate text-[0.6875rem] text-muted-foreground">
+                        <span className="block truncate text-micro text-muted-foreground">
                           {device.hostName ?? host} ·{' '}
                           {physical
-                            ? (device.connection ?? 'Connected')
+                            ? (device.connection ?? uiText('Connected'))
                             : device.runtime
                                 .replace('com.apple.CoreSimulator.SimRuntime.', '')
                                 .replace(/^iOS-/, 'iOS ')
@@ -115,7 +115,7 @@ export function DeviceList({
                           {physical
                             ? running
                               ? 'Ready'
-                              : 'Unavailable'
+                              : uiText('Unavailable')
                             : device.state === 'booted'
                               ? 'Running'
                               : device.state === 'starting'
@@ -145,33 +145,31 @@ export function DeviceList({
                           <MoreHorizontal size={15} />
                         </IconButton>
                       </DropdownMenu.Trigger>
-                      <DropdownMenu.Portal>
-                        <DropdownMenu.Content
-                          align="end"
-                          sideOffset={4}
-                          className="z-[70] min-w-40 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl"
-                        >
-                          {onDeploy && (
-                            <DropdownMenu.Item
-                              disabled={!running}
-                              onSelect={() => onDeploy(device)}
-                              className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
-                            >
-                              Install or launch app
-                            </DropdownMenu.Item>
-                          )}
-                          {actions.map((item) => (
-                            <DropdownMenu.Item
-                              key={item.action}
-                              disabled={item.disabled}
-                              onSelect={() => onAction(device, item.action)}
-                              className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
-                            >
-                              {item.label}
-                            </DropdownMenu.Item>
-                          ))}
-                        </DropdownMenu.Content>
-                      </DropdownMenu.Portal>
+                      <DropdownMenu.Content
+                        align="end"
+                        sideOffset={4}
+                        className="z-[70] min-w-40 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl"
+                      >
+                        {onDeploy && (
+                          <DropdownMenu.Item
+                            disabled={!running}
+                            onSelect={() => onDeploy(device)}
+                            className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
+                          >
+                            Install or launch app
+                          </DropdownMenu.Item>
+                        )}
+                        {actions.map((item) => (
+                          <DropdownMenu.Item
+                            key={item.action}
+                            disabled={item.disabled}
+                            onSelect={() => onAction(device, item.action)}
+                            className="cursor-default rounded px-3 py-2 text-xs outline-none data-[highlighted]:bg-accent data-[disabled]:opacity-40"
+                          >
+                            {item.label}
+                          </DropdownMenu.Item>
+                        ))}
+                      </DropdownMenu.Content>
                     </DropdownMenu.Root>
                   </div>
                 )

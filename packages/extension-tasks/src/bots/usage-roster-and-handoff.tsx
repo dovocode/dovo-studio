@@ -30,7 +30,7 @@ export function LiveUsageRosterPanel({
                 {entry.provider} · {entry.label}
               </div>
               {entry.isActiveAccount && (
-                <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                <span className="rounded-full bg-primary/15 px-2 py-0.5 text-micro font-semibold text-primary">
                   {uiText('Active')}
                 </span>
               )}
@@ -43,7 +43,7 @@ export function LiveUsageRosterPanel({
                 />
               </div>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-micro text-muted-foreground">
               <span>
                 {entry.usedPercent !== undefined
                   ? `${Math.round(entry.usedPercent)}% used`

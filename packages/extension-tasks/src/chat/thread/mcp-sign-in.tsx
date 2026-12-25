@@ -75,7 +75,7 @@ function WarningList({
         onConnected={() => setRevision((value) => value + 1)}
       />
       {!backgroundRefreshSupported && (
-        <p className="px-1 text-[11px] text-muted-foreground">
+        <p className="px-1 text-micro text-muted-foreground">
           Update this computer to refresh MCP OAuth tokens automatically in the background.
         </p>
       )}

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useConfirmation } from '@dovo/studio-core'
 import { Disclosure } from '@dovo/studio-ui'
 import { settingsChanges, supportsUtilities } from '@dovo/protocol'
@@ -36,6 +37,8 @@ import {
   Textarea,
 } from '@dovo/studio-ui'
 export function TitleSettings({ selection = false }: { selection?: boolean }) {
+  const uiText = useInterfaceText()
+
   const settingsPath = selection ? '/api/agents/selection-settings' : '/api/agents/title-settings'
   const {
     agents,
@@ -126,7 +129,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
   }
   if (selection && !smartModelSelectionEnabled && !autoProjectSelectionEnabled) return null
   return (
-    <section className="studio-agent-editor overflow-clip rounded-[var(--radius-card)] border border-border-hairline bg-surface-raised">
+    <section className="studio-agent-editor overflow-clip rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3">
       <header className="border-b border-border/50 px-5 py-3.5">
         <h2 className="text-sm font-semibold">
           {selection
@@ -136,7 +139,9 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
           {selection
             ? 'Choose the utility model that selects projects, harnesses and coding models. By default it inherits the explicit title model.'
-            : 'Choose a coding harness or direct API model for titles, commit and PR text, and dictation cleanup.'}
+            : uiText(
+                'Choose a coding harness or direct API model for titles, commit and PR text, and dictation cleanup.',
+              )}
         </p>
       </header>
       <div>
@@ -151,12 +156,12 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
           >
             <span>Title settings could not be loaded. {loadError}</span>
             <Button size="sm" variant="outline" onClick={reloadSettings}>
-              Try again
+              {uiText('Try again')}
             </Button>
           </div>
         ) : !settings ? (
           <p role="status" className="px-5 py-4 text-xs text-muted-foreground">
-            Loading title settings…
+            {uiText('Loading title settings…')}
           </p>
         ) : (
           <form
@@ -185,14 +190,14 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
               {textGeneratorsSupported && !(selection && settings.inheritTitleModel) && (
                 <section aria-label="Utility text target" className="divide-y divide-border/50">
                   <div className="bg-muted/20 px-5 py-2">
-                    <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <h3 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
                       Utility text target
                     </h3>
                   </div>
                   <div className="px-5 py-3">
-                    <FormField layout="settings" label="Generate text with">
+                    <FormField layout="settings" label={uiText('Generate text with')}>
                       <ChoicePicker
-                        aria-label="Generate text with"
+                        aria-label={uiText('Generate text with')}
                         value={settings.generator?.kind ?? 'harness'}
                         onValueChange={(kind) => {
                           if (kind === 'harness') edit({ ...settings, generator: undefined })
@@ -215,16 +220,16 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                             })
                         }}
                       >
-                        <option value="harness">Coding harness</option>
-                        <option value="openai">OpenAI-compatible API</option>
-                        <option value="anthropic">Anthropic API</option>
+                        <option value="harness">{uiText('Coding harness')}</option>
+                        <option value="openai">{uiText('OpenAI-compatible API')}</option>
+                        <option value="anthropic">{uiText('Anthropic API')}</option>
                       </ChoicePicker>
                     </FormField>
                   </div>
                   {settings.generator && (
                     <>
                       <div className="px-5 py-3">
-                        <FormField layout="settings" label="API base URL">
+                        <FormField layout="settings" label={uiText('API base URL')}>
                           <Input
                             type="url"
                             required
@@ -239,7 +244,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                         </FormField>
                       </div>
                       <div className="px-5 py-3">
-                        <FormField layout="settings" label="API model ID">
+                        <FormField layout="settings" label={uiText('API model ID')}>
                           <Input
                             required
                             value={settings.generator.model}
@@ -291,16 +296,16 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
 
               <section className="divide-y divide-border/50">
                 <div className="bg-muted/20 px-5 py-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <h3 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
                     Harness &amp; model
                   </h3>
                 </div>
                 <div className="px-5 py-3">
-                  <FormField layout="settings" label="Provider">
+                  <FormField layout="settings" label={uiText('Provider')}>
                     <ChoicePicker
                       aria-label={
                         selection
-                          ? 'Scope, Tune & Maestro selector harness'
+                          ? uiText('Scope, Tune & Maestro selector harness')
                           : 'Titles & dictation provider'
                       }
                       value={
@@ -339,9 +344,9 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                       }}
                     >
                       <option value="" disabled>
-                        Choose a harness
+                        {uiText('Choose a harness')}
                       </option>
-                      {selection && <option value="title">Inherit title model</option>}
+                      {selection && <option value="title">{uiText('Inherit title model')}</option>}
                       {providerSchema.literals.filter(supportsUtilities).map((provider) => (
                         <option key={provider} value={`harness:${provider}`}>
                           {providers[provider].short}
@@ -394,7 +399,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                           />
                         </FormField>
                         {settings.harness.provider === 'acp' && (
-                          <FormField layout="settings" label="Arguments (one per line)">
+                          <FormField layout="settings" label={uiText('Arguments (one per line)')}>
                             <Textarea
                               value={(settings.harness.args ?? []).join('\n')}
                               onChange={(e) => {
@@ -452,17 +457,21 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                   </p>
                 )}
               </section>
-              <section aria-label="Custom instructions" className="divide-y divide-border/50">
+              <section
+                aria-label={uiText('Custom instructions')}
+                className="divide-y divide-border/50"
+              >
                 <div className="bg-muted/20 px-5 py-2">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Custom instructions
+                  <h3 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
+                    {uiText('Custom instructions')}
                   </h3>
                 </div>
                 {selection ? (
                   <div className="grid gap-4 px-5 py-3">
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      Added to the built-in selection instructions for each mode. Leave blank to use
-                      defaults.
+                      {uiText(
+                        'Added to the built-in selection instructions for each mode. Leave blank to use defaults.',
+                      )}
                     </p>
                     {(
                       [
@@ -514,13 +523,14 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                 ) : titleCustomInstructionsSupported ? (
                   <div className="grid gap-3 px-5 py-3">
                     <p className="text-xs leading-relaxed text-muted-foreground">
-                      Added to the built-in title generation instructions. Leave blank to use
-                      defaults.
+                      {uiText(
+                        'Added to the built-in title generation instructions. Leave blank to use defaults.',
+                      )}
                     </p>
-                    <FormField layout="settings" label="Title custom instructions">
+                    <FormField layout="settings" label={uiText('Title custom instructions')}>
                       <div className="grid gap-1.5">
                         <Textarea
-                          aria-label="Title custom instructions"
+                          aria-label={uiText('Title custom instructions')}
                           rows={3}
                           maxLength={12000}
                           placeholder="Example: Keep titles under 6 words, use sentence case, and avoid em-dashes."
@@ -537,7 +547,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                               variant="ghost"
                               onClick={() => edit({ ...settings, titlePrompt: undefined })}
                             >
-                              Clear Title instructions
+                              {uiText('Clear Title instructions')}
                             </Button>
                           </div>
                         )}
@@ -598,7 +608,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
               disabled={busy || !connected}
               onClick={reloadSettings}
             >
-              Reload settings
+              {uiText('Reload settings')}
             </Button>
           </div>
         )}

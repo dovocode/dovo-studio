@@ -98,10 +98,10 @@ export function ForkTurn({
           <RotateCcw size={13} />
         </MessageAction>
         {task.bot.contextResets?.some((reset) => reset.turnId === turnId) && (
-          <span className="text-[0.625rem] text-muted-foreground">Context reset here</span>
+          <span className="text-micro text-muted-foreground">Context reset here</span>
         )}
         {error && (
-          <span role="alert" className="text-[0.625rem] text-destructive">
+          <span role="alert" className="text-micro text-destructive">
             {error}
           </span>
         )}
@@ -149,7 +149,7 @@ export function ForkTurn({
         <GitBranchPlus size={13} />
       </MessageAction>
       {error && (
-        <span role="alert" className="text-[0.625rem] text-destructive">
+        <span role="alert" className="text-micro text-destructive">
           {error}
         </span>
       )}

@@ -38,15 +38,15 @@ export function InlineDiffCard({
           </Button>
         )}
       </div>
-      <pre className="max-h-80 overflow-auto p-2 font-mono text-[11px] leading-relaxed">
+      <pre className="max-h-80 overflow-auto p-2 font-mono text-micro leading-relaxed">
         {lines.map((line, index) => {
           const lineClass =
             line.startsWith('+') && !line.startsWith('+++')
-              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+              ? 'bg-status-success/15 text-status-success'
               : line.startsWith('-') && !line.startsWith('---')
                 ? 'bg-destructive/15 text-destructive'
                 : line.startsWith('@@')
-                  ? 'bg-sky-500/10 text-sky-600 dark:text-sky-300'
+                  ? 'bg-status-info/10 text-status-info'
                   : 'text-foreground'
           return (
             <div key={index} className={`px-1 ${lineClass}`}>
@@ -72,7 +72,7 @@ export function RetryCountdownBanner({
     <div
       role="status"
       aria-live="polite"
-      className="flex items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-700 dark:text-amber-300"
+      className="flex items-center justify-between gap-2 rounded-md border border-status-warning/40 bg-status-warning/10 px-2.5 py-1.5 text-xs text-status-warning"
     >
       <span>
         <strong>{view.label}</strong>
@@ -100,7 +100,7 @@ export function TableExportButtons({
   const parsed = parseMarkdownTable(markdownTable)
   if (!parsed) return null
   return (
-    <div className="inline-flex items-center gap-1.5 text-[11px]">
+    <div className="inline-flex items-center gap-1.5 text-micro">
       <Button
         type="button"
         size="sm"

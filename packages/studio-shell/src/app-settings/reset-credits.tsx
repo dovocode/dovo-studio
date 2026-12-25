@@ -139,7 +139,7 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
           )}
           {busy && (
             <p role="status" className="text-xs text-muted-foreground">
-              Contacting provider…
+              {uiText('Contacting provider…')}
             </p>
           )}
           {credits && (
@@ -148,14 +148,16 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
                 {credits.supported ? `${credits.availableCount} resets available` : credits.reason}
               </p>
               {credits.availableCount > 0 && !credits.credits.length && (
-                <p className="text-xs text-muted-foreground">Credit expiry details not reported.</p>
+                <p className="text-xs text-muted-foreground">
+                  {uiText('Credit expiry details not reported.')}
+                </p>
               )}
               {credits.credits.map((credit) => (
                 <p key={credit.id}>
                   {credit.title} ·{' '}
                   {credit.expiresAt
                     ? `Expires ${new Date(credit.expiresAt).toLocaleString()}`
-                    : 'Expiry not reported'}
+                    : uiText('Expiry not reported')}
                 </p>
               ))}
               {credits.supported && credits.availableCount > 0 && (
@@ -163,7 +165,7 @@ export function ResetCredits({ window }: { window: PlanLimit & { sourceId?: stri
                   disabled={busy}
                   onClick={() => (confirming ? void consume() : setConfirming(true))}
                 >
-                  {confirming ? 'Confirm: use one reset credit' : 'Use reset'}
+                  {confirming ? 'Confirm: use one reset credit' : uiText('Use reset')}
                 </Button>
               )}
               {confirming && (

@@ -17,7 +17,7 @@ import {
 import html from '../../assets/remote-desktop.json'
 import { useRuntime } from '../runtime/connection/provider'
 import { SafeModal } from '../ui/layout/safe-modal'
-import { Action } from '../ui/controls/action'
+import { IconButton } from '../ui/controls/icon-button'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 
@@ -121,7 +121,7 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
         <Text style={styles.text}>
           <InterfaceText>{'Remote desktop'}</InterfaceText>
         </Text>
-        <Action label={uiText('Close')} secondary onPress={onClose} />
+        <IconButton label={uiText('Close')} icon="close" variant="bordered" onPress={onClose} />
       </View>
       {error ? (
         <Text accessibilityRole="alert" style={styles.error}>

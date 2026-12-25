@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { ChevronDown, FolderLock } from 'lucide-react'
 import type { BrowserFolderSyncBridge, BrowserFolderSyncStatus } from '@dovo/protocol'
@@ -36,6 +37,8 @@ export function BrowserFolderSyncPanel({
   onMergeBookmarks: (incoming: BrowserTab[]) => void
   onApplySync?: (merged: FolderSyncMergedPayload) => void
 }) {
+  const uiText = useInterfaceText()
+
   const browserSyncV2Supported = useSelectedWorkspace(
     (store) => store.snapshot?.browserSyncV2Supported === true,
   )
@@ -186,9 +189,9 @@ export function BrowserFolderSyncPanel({
         </span>
         <span className="min-w-0 flex-1 truncate">Encrypted folder sync (v2)</span>
         {status?.enabled && (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-status-success-border bg-status-success-soft px-2 py-0.5 text-[10px] font-medium leading-none text-status-success">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-status-success-border bg-status-success-soft px-2 py-0.5 text-micro font-medium leading-none text-status-success">
             <span className="size-1.5 rounded-full bg-status-success" aria-hidden="true" />
-            On
+            {uiText('On')}
           </span>
         )}
         <ChevronDown
@@ -198,7 +201,7 @@ export function BrowserFolderSyncPanel({
         />
       </summary>
       <div className="space-y-2.5 border-t border-border-hairline/70 bg-surface-l1/40 px-3.5 py-3 text-ink-secondary">
-        <p className="text-[11px] leading-relaxed text-ink-tertiary">
+        <p className="text-micro leading-relaxed text-ink-tertiary">
           Zero-knowledge AES-256-GCM sync using any synced folder (Syncthing, iCloud Drive,
           Nextcloud, or NAS). No account or server required.
           {!browserSyncV2Supported &&
@@ -268,13 +271,13 @@ export function BrowserFolderSyncPanel({
                 disabled={busy}
                 onClick={() => void disable()}
               >
-                Pause
+                {uiText('Pause')}
               </Button>
             </>
           )}
         </div>
-        {notice && <p className="text-[11px] text-status-success">{notice}</p>}
-        {error && <p className="text-[11px] text-status-danger">{error}</p>}
+        {notice && <p className="text-micro text-status-success">{notice}</p>}
+        {error && <p className="text-micro text-status-danger">{error}</p>}
       </div>
     </details>
   )

@@ -180,6 +180,28 @@ export function pullNextStep(pull: PullSummary): PullSignal {
     return { label: 'Review merge readiness', tone: 'positive' }
   return { label: 'Open details to review', tone: 'neutral' }
 }
+/**
+ * What a list row says about a pull request. Each fact appears once, so the next step is left out
+ * when it only repeats the CI or review state next to it.
+ */
+export function pullRowSignals(pull: PullSummary): PullSignal[] {
+  const active = pull.state === 'open' && !pull.draft
+  const reviewRequested = active && pull.viewerReviewRequested
+  if (pull.statusError)
+    return [
+      { label: 'Status unavailable · refresh to retry', tone: 'warning' },
+      ...(reviewRequested ? [{ label: 'Your review requested', tone: 'accent' as const }] : []),
+    ]
+  const mergeable =
+    active &&
+    pull.checksState === 'SUCCESS' &&
+    ['APPROVED', 'APPROVED_WITH_SUGGESTIONS'].includes(pull.reviewDecision ?? '')
+  return [
+    ...(pull.checksState === undefined ? [] : [pullChecks(pull)]),
+    ...(pull.reviewDecision === undefined ? [] : [pullReview(pull)]),
+    ...(reviewRequested || mergeable ? [pullNextStep(pull)] : []),
+  ]
+}
 function pullPriority(pull: PullSummary) {
   if (pull.state !== 'open') return 7
   if (pull.draft) return 6

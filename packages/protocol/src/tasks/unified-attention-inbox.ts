@@ -1,8 +1,9 @@
 import { Schema } from 'effect'
 import { isoDateTime, maxValue, minValue, mutableArray, mutableStruct } from '../shared/schema.js'
 import { automationRunNeedsReview, type JobRun } from '../runtime/connection/runtime.js'
-import type { Automation } from '../workspace.js'
-import type { TaskMetadata } from './task-summary.js'
+import type { Automation, Task } from '../workspace.js'
+import { singleLineText } from './input-request-text.js'
+import type { TaskMetadata, TaskSummary } from './task-summary.js'
 import { invokedBotId } from './thread-parent.js'
 import { planAwaitingApproval } from '../conversation/workflow/plan-mode.js'
 import { taskIsWorking } from './task-working.js'
@@ -47,6 +48,32 @@ export const attentionPriorityRank: Record<AttentionKind, number> = {
 
 export function needsInboxDecision(kind: AttentionKind) {
   return kind !== 'finished-turn' && kind !== 'pr-ready'
+}
+
+/** What an entry says when it has nothing to add to its kind. */
+const plainText = {
+  'thread-failure': 'Run failed',
+  'waiting-feedback': 'Waiting for your feedback',
+  'finished-turn': 'Turn finished',
+  'routine-review': 'Routine step waiting for human review',
+  'routine-failure': 'Latest routine attempt failed',
+} satisfies Partial<Record<AttentionKind, string>>
+
+/** The subtitle for a row that already names the kind. Empty when it would only repeat it. */
+export function attentionDetail(entry: Pick<AttentionEntry, 'kind' | 'subtitle'>): string {
+  const plain: string | undefined = (plainText as Partial<Record<AttentionKind, string>>)[
+    entry.kind
+  ]
+  if (!plain) return entry.subtitle
+  if (entry.subtitle === plain) return ''
+  const prefix = `${plain} · `
+  return entry.subtitle.startsWith(prefix) ? entry.subtitle.slice(prefix.length) : entry.subtitle
+}
+
+function failureReason(task: AttentionTask): string {
+  const turn = task.turns?.at(-1) ?? task.history?.latestTurn
+  const error = turn?.status === 'failed' ? turn.error : undefined
+  return task.proofSummary?.label || singleLineText(error ?? '') || task.activity || ''
 }
 
 export function attentionPriority(kind: AttentionKind): number {
@@ -131,12 +158,15 @@ export interface AttentionAccessRequestInput {
   createdAt: string
 }
 
+/** Clients hold the latest turns; the runtime holds the same turn in the history summary. */
+type AttentionTask = TaskMetadata & Partial<Pick<Task, 'turns'> & Pick<TaskSummary, 'history'>>
+
 export interface AttentionRuntimeSource {
   runtimeId: string
   runtimeName: string
   runtimeIdentity?: string
   offline: boolean
-  tasks: readonly TaskMetadata[]
+  tasks: readonly AttentionTask[]
   automations: readonly Automation[]
   runs: readonly JobRun[]
   botItems?: readonly AttentionBotItemInput[]
@@ -518,10 +548,10 @@ export function projectAttentionInbox(input: AttentionProjectionInput): Attentio
       else if (!working && task.status === 'failed')
         signal(
           'thread-failure',
-          ['Run failed', task.proofSummary?.label || task.activity].filter(Boolean).join(' · '),
+          [plainText['thread-failure'], failureReason(task)].filter(Boolean).join(' · '),
         )
       else if (!working && !plan && task.waitingForFeedback)
-        signal('waiting-feedback', 'Waiting for your feedback')
+        signal('waiting-feedback', plainText['waiting-feedback'])
       if (
         !hasSignal &&
         !working &&
@@ -535,7 +565,8 @@ export function projectAttentionInbox(input: AttentionProjectionInput): Attentio
           revision: taskAt,
           title: task.title,
           subtitle:
-            task.activity || (task.status === 'review' ? 'Ready for review' : 'Turn finished'),
+            task.activity ||
+            (task.status === 'review' ? 'Ready for review' : plainText['finished-turn']),
           taskId: task.id,
           ...(botFamilyId ? { botFamilyId } : {}),
           isBot,
@@ -561,7 +592,7 @@ export function projectAttentionInbox(input: AttentionProjectionInput): Attentio
           entityId: run.id,
           revision: run.updatedAt ?? run.createdAt,
           title: flowName,
-          subtitle: 'Routine step waiting for human review',
+          subtitle: plainText['routine-review'],
           ...(botFamilyId ? { taskId: botFamilyId, botFamilyId } : {}),
           runId: run.id,
           automationId: run.automationId,
@@ -589,7 +620,7 @@ export function projectAttentionInbox(input: AttentionProjectionInput): Attentio
         entityId: run.id,
         revision: run.updatedAt ?? run.createdAt,
         title: `${flowName} failed`,
-        subtitle: run.error || 'Latest routine attempt failed',
+        subtitle: run.error || plainText['routine-failure'],
         ...(botFamilyId ? { taskId: botFamilyId, botFamilyId } : {}),
         runId: run.id,
         automationId,

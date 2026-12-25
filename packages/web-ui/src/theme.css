@@ -86,12 +86,20 @@
   --color-accent: var(--control-bg-hover);
   --color-accent-foreground: var(--ink-primary);
   --color-destructive: var(--status-danger-surface-solid);
+  /* The solid fill is too dim for text in dark themes. */
+  --text-color-destructive: var(--status-danger-ink);
   --color-destructive-foreground: var(--status-danger-on-solid);
   --color-border: var(--border-default);
   --color-input: var(--border-interactive);
   --color-ring: var(--border-focus);
   --color-sidebar: var(--surface-l1-shell);
   --color-sidebar-foreground: var(--ink-primary);
+
+  /* Type Scale: 11px micro and 13px control join Tailwind's 12px xs and 14px sm. Nothing people
+     read is smaller than micro. A glyph is one or two characters inside an icon-sized badge. */
+  --text-glyph: 0.5625rem;
+  --text-micro: var(--type-overline-micro-size);
+  --text-control: var(--type-label-control-size);
 
   /* Monotonic, Skin-Scaled Radius Scale (xs < sm < md < lg < xl < 2xl < 3xl) */
   --radius-xs: var(--dovo-radius-xs);
@@ -444,7 +452,7 @@
   }
 
   [data-slot='select-item'][data-highlighted],
-  [data-slot='select-item'][data-state='checked'],
+  [data-slot='select-item'][data-selected],
   [data-slot='menu-item']:focus,
   [data-slot='menu-item'][data-highlighted] {
     background-color: var(--control-bg-selected);
@@ -475,7 +483,7 @@
     -webkit-backdrop-filter: blur(6px);
     backdrop-filter: blur(6px);
   }
-  .dovo-dialog-overlay:has(~ .dovo-dialog-overlay[data-state='open']) {
+  .dovo-dialog-overlay:has(~ .dovo-dialog-overlay[data-open]) {
     background-color: transparent;
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -583,6 +591,7 @@
       background-color var(--motion-instant) var(--ease-tactile),
       border-color var(--motion-instant) var(--ease-tactile),
       color var(--motion-instant) var(--ease-tactile),
+      box-shadow var(--motion-instant) var(--ease-tactile),
       transform var(--motion-instant) var(--ease-tactile);
   }
 
@@ -692,10 +701,11 @@
   /* Button Variants mapped strictly to Tier 2 tokens — zero opacity hacks on disabled */
   [data-slot='button'][data-variant='default'] {
     border: var(--skin-border-width) var(--skin-border-style) transparent;
+    background-clip: padding-box;
     background-color: var(--action-solid);
     background-image: none;
     color: var(--action-on-solid);
-    box-shadow: var(--skin-shadow-elevation-1);
+    box-shadow: var(--skin-button-shadow);
   }
   [data-slot='button'][data-variant='default']:hover:not(:disabled) {
     background-color: var(--action-solid-hover);
@@ -768,10 +778,11 @@
 
   [data-slot='button'][data-variant='destructive'] {
     border: var(--skin-border-width) var(--skin-border-style) transparent;
+    background-clip: padding-box;
     background-color: var(--status-danger-surface-solid);
-    background-image: var(--skin-control-gradient);
+    background-image: none;
     color: var(--status-danger-on-solid);
-    box-shadow: var(--skin-shadow-elevation-1);
+    box-shadow: var(--skin-button-shadow);
   }
   [data-slot='button'][data-variant='destructive']:hover:not(:disabled) {
     background-color: color-mix(
@@ -779,6 +790,17 @@
       var(--status-danger-surface-solid) 88%,
       var(--ink-primary)
     );
+  }
+
+  /* A pressed button moves down onto the page */
+  [data-slot='button']:is(
+      [data-variant='default'],
+      [data-variant='outline'],
+      [data-variant='secondary'],
+      [data-variant='destructive']
+    ):active:not(:disabled) {
+    box-shadow: none;
+    transform: translateY(1px);
   }
 
   /* Icon-sized controls keep flat fills with no gradient wash */
@@ -1009,10 +1031,10 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    :root:not([data-motion='reduce']) .dovo-dialog-fade[data-state='open'] {
+    :root:not([data-motion='reduce']) .dovo-dialog-fade[data-open] {
       animation: dovo-dialog-enter var(--motion-fast) var(--ease-fast) both;
     }
-    :root:not([data-motion='reduce']) .dovo-dialog-fade[data-state='closed'] {
+    :root:not([data-motion='reduce']) .dovo-dialog-fade[data-ending-style] {
       animation: dovo-dialog-exit var(--motion-fast-exit) var(--ease-exit) both;
     }
   }
@@ -1083,8 +1105,9 @@
       color: GrayText;
     }
     [data-slot='select-item'][data-highlighted],
-    [data-slot='select-item'][data-state='checked'],
-    [data-slot='menu-item']:focus {
+    [data-slot='select-item'][data-selected],
+    [data-slot='menu-item']:focus,
+    [data-slot='menu-item'][data-highlighted] {
       forced-color-adjust: none;
       background: Highlight;
       color: HighlightText;

@@ -289,7 +289,7 @@ export function Choice({
             </ScrollView>
           </View>
         ) : (
-          <Sheet title={label} onClose={() => setOpen(false)}>
+          <Sheet size={searchField ? 'full' : 'half'} title={label} onClose={() => setOpen(false)}>
             {searchField}
             {optionRows}
           </Sheet>

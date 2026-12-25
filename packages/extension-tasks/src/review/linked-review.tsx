@@ -223,7 +223,9 @@ export function LinkedReview({ task, checkoutId }: { task: Task; checkoutId: str
         >
           Draft PR request
         </Button>
-        <span className="text-xs text-muted-foreground">{files.length} files</span>
+        <span className="text-xs text-muted-foreground">
+          {files.length} {files.length === 1 ? 'file' : 'files'}
+        </span>
       </div>
       {commit && (
         <p className="text-xs text-muted-foreground">

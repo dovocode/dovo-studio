@@ -1220,6 +1220,7 @@ function BrowserContent({
   const addressField = useRef<HTMLInputElement>(null)
   const openerAddressField = useRef<HTMLInputElement>(null)
   const siteInfoTrigger = useRef<HTMLButtonElement>(null)
+  const openSiteInfoAfterOptions = useRef(false)
   const starterAddressField = useRef<HTMLInputElement>(null)
   const newTabMenuSource = useRef('')
   useEffect(() => {
@@ -1728,8 +1729,11 @@ function BrowserContent({
   const showSiteInformation = useCommittedCallback(() => {
     if (mode === 'remote') remote.current?.certificate()
     else {
-      if (!siteInfoTrigger.current) flushSync(() => setOptionsOpen(true))
-      siteInfoTrigger.current?.click()
+      if (siteInfoTrigger.current) siteInfoTrigger.current.click()
+      else {
+        openSiteInfoAfterOptions.current = true
+        setOptionsOpen(true)
+      }
     }
   })
   const siteInfoAvailable =
@@ -3402,105 +3406,97 @@ function BrowserContent({
             type="button"
             label="New browser tab options"
             variant="ghost"
-            className="h-7 w-3.5 rounded-md px-0 text-muted-foreground hover:text-foreground data-[state=open]:bg-accent/60"
+            className="h-7 w-6 rounded-md px-0 text-muted-foreground hover:text-foreground data-[open]:bg-accent/60"
           >
             <ChevronDown size={11} />
           </IconButton>
         </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            align="end"
-            collisionPadding={8}
-            onCloseAutoFocus={(event) => {
-              if (
-                activeTabRef.current !== newTabMenuSource.current &&
-                starterAddressField.current
-              ) {
-                event.preventDefault()
-                starterAddressField.current.focus()
-              }
-            }}
-            className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 overflow-y-auto rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-sm"
-          >
-            <DropdownMenu.Label className="px-2 py-1 text-[0.6875rem] text-muted-foreground">
-              New tab
-            </DropdownMenu.Label>
-            {browser ? (
-              profiles.map((profile) => (
-                <DropdownMenu.Item
-                  key={profile.id}
-                  aria-label={`New local tab · ${profile.name}`}
-                  className="cursor-pointer rounded px-2 py-1.5 outline-none focus:bg-accent"
-                  onSelect={() => newTab('', 'web', profile.id)}
-                >
-                  {profile.name}
-                </DropdownMenu.Item>
-              ))
-            ) : (
+        <DropdownMenu.Content
+          align="end"
+          collisionPadding={8}
+          finalFocus={() =>
+            activeTabRef.current !== newTabMenuSource.current ? starterAddressField.current : null
+          }
+          className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-sm"
+        >
+          <DropdownMenu.Label className="px-2 py-1 text-micro text-muted-foreground">
+            New tab
+          </DropdownMenu.Label>
+          {browser ? (
+            profiles.map((profile) => (
               <DropdownMenu.Item
+                key={profile.id}
+                aria-label={`New local tab · ${profile.name}`}
                 className="cursor-pointer rounded px-2 py-1.5 outline-none focus:bg-accent"
-                onSelect={() => newTab()}
+                onSelect={() => newTab('', 'web', profile.id)}
               >
-                New tab
+                {profile.name}
               </DropdownMenu.Item>
-            )}
+            ))
+          ) : (
             <DropdownMenu.Item
               className="cursor-pointer rounded px-2 py-1.5 outline-none focus:bg-accent"
-              onSelect={() =>
-                newTab('', selectedTab.kind, `private-${randomUUID()}`, selectedTab.runtimeId)
-              }
+              onSelect={() => newTab()}
             >
-              New private tab
+              New tab
             </DropdownMenu.Item>
-            {(!shared || remoteRuntimes.length > 0) && (
-              <>
-                <DropdownMenu.Separator className="my-1 h-px bg-border" />
-                <DropdownMenu.Label className="px-2 py-1 text-[0.6875rem] text-muted-foreground">
-                  New remote tab
-                </DropdownMenu.Label>
-              </>
-            )}
-            {shared
-              ? remoteRuntimes.map((entry) => (
-                  <DropdownMenu.Item
-                    key={entry.profile.id}
-                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent data-[disabled]:opacity-50"
-                    disabled={!entry.connected}
-                    onSelect={() => newTab('', 'remote', 'default', entry.profile.id)}
-                  >
-                    <MonitorUp size={14} /> {runtimeComputerName(entry)}
-                    {!entry.connected ? ' · Offline' : ''}
-                  </DropdownMenu.Item>
-                ))
-              : remoteProfiles.profiles?.map((profile) => (
-                  <DropdownMenu.Item
-                    key={profile.id}
-                    aria-label={`New remote tab · ${profile.name}`}
-                    disabled={!connected}
-                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent data-[disabled]:opacity-50"
-                    onSelect={() => newTab('', 'remote', profile.id)}
-                  >
-                    <MonitorUp size={14} /> {profile.name}
-                  </DropdownMenu.Item>
-                ))}
-            {!shared && !remoteProfiles.profiles && (
-              <p className="px-2 py-1.5 text-xs text-muted-foreground">
-                {remoteProfiles.error || 'Loading remote profiles…'}
-              </p>
-            )}
-            {shared && openBrowserWindow && (
-              <>
-                <DropdownMenu.Separator className="my-1 h-px bg-border" />
+          )}
+          <DropdownMenu.Item
+            className="cursor-pointer rounded px-2 py-1.5 outline-none focus:bg-accent"
+            onSelect={() =>
+              newTab('', selectedTab.kind, `private-${randomUUID()}`, selectedTab.runtimeId)
+            }
+          >
+            New private tab
+          </DropdownMenu.Item>
+          {(!shared || remoteRuntimes.length > 0) && (
+            <>
+              <DropdownMenu.Separator className="my-1 h-px bg-border" />
+              <DropdownMenu.Label className="px-2 py-1 text-micro text-muted-foreground">
+                New remote tab
+              </DropdownMenu.Label>
+            </>
+          )}
+          {shared
+            ? remoteRuntimes.map((entry) => (
                 <DropdownMenu.Item
-                  className="cursor-pointer rounded px-2 py-1.5 outline-none focus:bg-accent"
-                  onSelect={() => void act(openBrowserWindow)}
+                  key={entry.profile.id}
+                  className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent data-[disabled]:opacity-50"
+                  disabled={!entry.connected}
+                  onSelect={() => newTab('', 'remote', 'default', entry.profile.id)}
                 >
-                  New browser window
+                  <MonitorUp size={14} /> {runtimeComputerName(entry)}
+                  {!entry.connected ? ' · Offline' : ''}
                 </DropdownMenu.Item>
-              </>
-            )}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
+              ))
+            : remoteProfiles.profiles?.map((profile) => (
+                <DropdownMenu.Item
+                  key={profile.id}
+                  aria-label={`New remote tab · ${profile.name}`}
+                  disabled={!connected}
+                  className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent data-[disabled]:opacity-50"
+                  onSelect={() => newTab('', 'remote', profile.id)}
+                >
+                  <MonitorUp size={14} /> {profile.name}
+                </DropdownMenu.Item>
+              ))}
+          {!shared && !remoteProfiles.profiles && (
+            <p className="px-2 py-1.5 text-xs text-muted-foreground">
+              {remoteProfiles.error || 'Loading remote profiles…'}
+            </p>
+          )}
+          {shared && openBrowserWindow && (
+            <>
+              <DropdownMenu.Separator className="my-1 h-px bg-border" />
+              <DropdownMenu.Item
+                className="cursor-pointer rounded px-2 py-1.5 outline-none focus:bg-accent"
+                onSelect={() => void act(openBrowserWindow)}
+              >
+                New browser window
+              </DropdownMenu.Item>
+            </>
+          )}
+        </DropdownMenu.Content>
       </DropdownMenu.Root>
     </div>
   )
@@ -3553,7 +3549,15 @@ function BrowserContent({
     (shared ? selectedRuntime?.snapshot : snapshot)?.browserFindSupported &&
     !!url
   const browserOptions = (pageActions?: ReactNode, compactActions?: ReactNode) => (
-    <Popover.Root open={optionsOpen} onOpenChange={setOptionsOpen}>
+    <Popover.Root
+      open={optionsOpen}
+      onOpenChange={setOptionsOpen}
+      onOpenChangeComplete={(open) => {
+        if (!openSiteInfoAfterOptions.current) return
+        openSiteInfoAfterOptions.current = false
+        if (open) siteInfoTrigger.current?.click()
+      }}
+    >
       <Popover.Trigger asChild>
         <IconButton
           type="button"
@@ -3563,209 +3567,181 @@ function BrowserContent({
           <Ellipsis size={18} className="rotate-90" />
         </IconButton>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={10}
-          collisionPadding={8}
-          aria-label="Browser settings"
-          onCloseAutoFocus={(event) => {
-            if (findOpen) event.preventDefault()
-            else if (starterAddressField.current) {
-              event.preventDefault()
-              starterAddressField.current.focus()
-            }
-          }}
-          className="studio-browser-settings studio-menu-surface z-50 flex max-h-[var(--radix-popover-content-available-height)] w-96 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-default bg-[var(--surface-overlay-effective)] p-0 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
-        >
-          <div className="studio-browser-settings-heading flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2.5">
-            <h2 className="text-xs font-semibold tracking-tight text-ink-primary">
-              Browser settings
-            </h2>
-            {shared && (
+      <Popover.Content
+        align="end"
+        sideOffset={10}
+        collisionPadding={8}
+        aria-label="Browser settings"
+        finalFocus={findOpen ? 'none' : () => starterAddressField.current}
+        className="studio-browser-settings studio-menu-surface z-50 flex max-h-[var(--available-height)] w-96 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-default bg-[var(--surface-overlay-effective)] p-0 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
+      >
+        <div className="studio-browser-settings-heading flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2.5">
+          <h2 className="text-xs font-semibold tracking-tight text-ink-primary">
+            Browser settings
+          </h2>
+          {shared && (
+            <Popover.Close asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 gap-1.5 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 px-2.5 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                onClick={() => setLibraryView('history')}
+              >
+                <History size={13} className="text-ink-secondary" />
+                {uiText('History')}
+              </Button>
+            </Popover.Close>
+          )}
+        </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
+          <ActivePortForwards />
+          {compactActions && (
+            <div className="flex flex-wrap items-center gap-1 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-2">
+              {compactActions}
+            </div>
+          )}
+          {(!shared || workspaceControl) && newTabMenu && (
+            <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-2">
+              {newTabMenu}
+            </div>
+          )}
+          {mode === 'remote' && (
+            <div className="space-y-1 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-2">
               <Popover.Close asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-7 gap-1.5 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 px-2.5 text-xs font-medium text-ink-primary hover:bg-control-hover"
-                  onClick={() => setLibraryView('history')}
-                >
-                  <History size={13} className="text-ink-secondary" />
-                  {uiText('History')}
-                </Button>
-              </Popover.Close>
-            )}
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3">
-            <ActivePortForwards />
-            {compactActions && (
-              <div className="flex flex-wrap items-center gap-1 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-2">
-                {compactActions}
-              </div>
-            )}
-            {(!shared || workspaceControl) && newTabMenu && (
-              <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-2">
-                {newTabMenu}
-              </div>
-            )}
-            {mode === 'remote' && (
-              <div className="space-y-1 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-2">
-                <Popover.Close asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary"
-                    disabled={!remoteOnline || !/^https?:\/\//i.test(url)}
-                    onClick={() => remote.current?.certificate()}
-                  >
-                    <Globe2 size={14} className="shrink-0 text-ink-secondary" />
-                    Site information
-                  </Button>
-                </Popover.Close>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
                   className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary"
-                  onClick={() => remote.current?.performance()}
+                  disabled={!remoteOnline || !/^https?:\/\//i.test(url)}
+                  onClick={() => remote.current?.certificate()}
                 >
-                  <Activity size={14} className="shrink-0 text-ink-secondary" />
-                  Connection details
+                  <Globe2 size={14} className="shrink-0 text-ink-secondary" />
+                  Site information
                 </Button>
-                {streamDetails && (
-                  <p role="status" className="px-2 pb-1 text-[11px] text-ink-tertiary">
-                    {streamDetails}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {(mode === 'web' || mode === 'remote') && (
-              <div className="space-y-1.5">
-                <p className="px-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
-                  Page
+              </Popover.Close>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary"
+                onClick={() => remote.current?.performance()}
+              >
+                <Activity size={14} className="shrink-0 text-ink-secondary" />
+                Connection details
+              </Button>
+              {streamDetails && (
+                <p role="status" className="px-2 pb-1 text-micro text-ink-tertiary">
+                  {streamDetails}
                 </p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  {(canFindRemote || (mode === 'web' && browser && url)) && (
-                    <Popover.Close asChild>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
-                        onClick={() => setFindOpen(true)}
-                      >
-                        <Search size={14} className="shrink-0 text-ink-secondary" />
-                        <span className="truncate">Find on page</span>
-                      </Button>
-                    </Popover.Close>
-                  )}
-                  {mode === 'web' && browser && url && (
+              )}
+            </div>
+          )}
+
+          {(mode === 'web' || mode === 'remote') && (
+            <div className="space-y-1.5">
+              <p className="px-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+                Page
+              </p>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(canFindRemote || (mode === 'web' && browser && url)) && (
+                  <Popover.Close asChild>
                     <Button
                       type="button"
                       size="sm"
                       variant="ghost"
                       className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
-                      onClick={() => {
-                        if (failedLoad) retryLoad()
-                        else void act(() => browser({ action: 'hard-reload', key: browserKey }))
-                      }}
+                      onClick={() => setFindOpen(true)}
                     >
-                      <RotateCw size={14} className="shrink-0 text-ink-secondary" />
-                      <span className="truncate">Hard reload</span>
+                      <Search size={14} className="shrink-0 text-ink-secondary" />
+                      <span className="truncate">Find on page</span>
                     </Button>
-                  )}
-                  {!!(history.url || url) && (mode === 'remote' ? remoteOnline : !!browser) && (
+                  </Popover.Close>
+                )}
+                {mode === 'web' && browser && url && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                    onClick={() => {
+                      if (failedLoad) retryLoad()
+                      else void act(() => browser({ action: 'hard-reload', key: browserKey }))
+                    }}
+                  >
+                    <RotateCw size={14} className="shrink-0 text-ink-secondary" />
+                    <span className="truncate">Hard reload</span>
+                  </Button>
+                )}
+                {!!(history.url || url) && (mode === 'remote' ? remoteOnline : !!browser) && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                    disabled={busy}
+                    onClick={copySnapshot}
+                  >
+                    <Camera size={14} className="shrink-0 text-ink-secondary" />
+                    <span className="truncate">Copy snapshot</span>
+                  </Button>
+                )}
+                {mode === 'web' && browser && url && (
+                  <Popover.Close asChild>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                      onClick={openDevTools}
+                    >
+                      <CodeXml size={14} className="shrink-0 text-ink-secondary" />
+                      <span className="truncate">Open DevTools</span>
+                    </Button>
+                  </Popover.Close>
+                )}
+                {mode === 'web' && browser && url && (
+                  <>
                     <Button
                       type="button"
                       size="sm"
                       variant="ghost"
                       className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
                       disabled={busy}
-                      onClick={copySnapshot}
+                      onClick={() => void act(() => browser({ action: 'print', key: browserKey }))}
                     >
-                      <Camera size={14} className="shrink-0 text-ink-secondary" />
-                      <span className="truncate">Copy snapshot</span>
+                      <Printer size={14} className="shrink-0 text-ink-secondary" />
+                      <span className="truncate">Print…</span>
                     </Button>
-                  )}
-                  {mode === 'web' && browser && url && (
-                    <Popover.Close asChild>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
-                        onClick={openDevTools}
-                      >
-                        <CodeXml size={14} className="shrink-0 text-ink-secondary" />
-                        <span className="truncate">Open DevTools</span>
-                      </Button>
-                    </Popover.Close>
-                  )}
-                  {mode === 'web' && browser && url && (
-                    <>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
-                        disabled={busy}
-                        onClick={() =>
-                          void act(() => browser({ action: 'print', key: browserKey }))
-                        }
-                      >
-                        <Printer size={14} className="shrink-0 text-ink-secondary" />
-                        <span className="truncate">Print…</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
-                        disabled={busy}
-                        onClick={() =>
-                          void act(() => browser({ action: 'save-page', key: browserKey }))
-                        }
-                      >
-                        <FileDown size={14} className="shrink-0 text-ink-secondary" />
-                        <span className="truncate">Save page as…</span>
-                      </Button>
-                      {/^https?:\/\//i.test(url) && (
-                        <>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
-                            disabled={busy}
-                            onClick={() =>
-                              void act(() => browser({ action: 'view-source', key: browserKey }))
-                            }
-                          >
-                            <FileCode2 size={14} className="shrink-0 text-ink-secondary" />
-                            <span className="truncate">View page source</span>
-                          </Button>
-                          <Popover.Close asChild>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
-                              disabled={busy}
-                              onClick={() => {
-                                setTranslateOpen(true)
-                                setTranslateError('')
-                              }}
-                            >
-                              <Languages size={14} className="shrink-0 text-ink-secondary" />
-                              <span className="truncate">Translate page…</span>
-                            </Button>
-                          </Popover.Close>
-                        </>
-                      )}
-                      {(/\.pdf(?:[?#]|$)/i.test(url) || url.startsWith('file://')) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                      disabled={busy}
+                      onClick={() =>
+                        void act(() => browser({ action: 'save-page', key: browserKey }))
+                      }
+                    >
+                      <FileDown size={14} className="shrink-0 text-ink-secondary" />
+                      <span className="truncate">Save page as…</span>
+                    </Button>
+                    {/^https?:\/\//i.test(url) && (
+                      <>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                          disabled={busy}
+                          onClick={() =>
+                            void act(() => browser({ action: 'view-source', key: browserKey }))
+                          }
+                        >
+                          <FileCode2 size={14} className="shrink-0 text-ink-secondary" />
+                          <span className="truncate">View page source</span>
+                        </Button>
                         <Popover.Close asChild>
                           <Button
                             type="button"
@@ -3773,689 +3749,707 @@ function BrowserContent({
                             variant="ghost"
                             className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
                             disabled={busy}
-                            onClick={() =>
-                              void act(async () => {
-                                const res = await browser({ action: 'pdf-read', key: browserKey })
-                                if (res?.pdfDocument)
-                                  setPdfAnnotator({
-                                    filename: res.pdfDocument.filename,
-                                    dataBase64: res.pdfDocument.dataBase64,
-                                  })
-                              })
-                            }
+                            onClick={() => {
+                              setTranslateOpen(true)
+                              setTranslateError('')
+                            }}
                           >
-                            <Highlighter size={14} className="shrink-0 text-ink-secondary" />
-                            <span className="truncate">Annotate PDF…</span>
+                            <Languages size={14} className="shrink-0 text-ink-secondary" />
+                            <span className="truncate">Translate page…</span>
                           </Button>
                         </Popover.Close>
-                      )}
-                    </>
-                  )}
-                  {threadPreview &&
-                    ((mode === 'remote' && true) || (mode === 'web' && browser && url)) && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
-                        disabled={
-                          mode === 'remote'
-                            ? !remoteOnline || screenshots.busy || shared
-                            : busy || screenshots.busy || !connected
-                        }
-                        onClick={takeScreenshot}
-                      >
-                        <Camera size={14} className="shrink-0 text-ink-secondary" />
-                        <span className="truncate">Take screenshot</span>
-                      </Button>
+                      </>
                     )}
-                </div>
-              </div>
-            )}
-
-            {(mode === 'web' || mode === 'remote') && (
-              <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
-                  View & Display
-                </p>
-                {mode === 'web' && browser && url && (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-medium text-ink-primary">Zoom</span>
-                    <div className="inline-flex items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l1 p-0.5">
-                      {(['out', 'reset', 'in'] as const).map((direction) => (
+                    {(/\.pdf(?:[?#]|$)/i.test(url) || url.startsWith('file://')) && (
+                      <Popover.Close asChild>
                         <Button
-                          key={direction}
                           type="button"
-                          variant="ghost"
                           size="sm"
-                          className={
-                            direction === 'reset'
-                              ? 'h-6 min-w-12 rounded-[var(--radius-inner)] px-2 font-mono text-[11px] font-medium text-ink-primary'
-                              : 'h-6 w-6 rounded-[var(--radius-inner)] px-0 text-sm text-ink-secondary hover:text-ink-primary'
-                          }
-                          aria-label={
-                            direction === 'out'
-                              ? 'Zoom out'
-                              : direction === 'in'
-                                ? 'Zoom in'
-                                : 'Reset zoom'
-                          }
-                          disabled={
-                            busy ||
-                            (direction === 'out' && zoomFactor <= 0.25) ||
-                            (direction === 'in' && zoomFactor >= 5)
-                          }
+                          variant="ghost"
+                          className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                          disabled={busy}
                           onClick={() =>
                             void act(async () => {
-                              const result = await browser({
-                                action: 'zoom',
-                                key: browserKey,
-                                direction,
-                              })
-                              if (result?.zoomFactor !== undefined) setZoomFactor(result.zoomFactor)
+                              const res = await browser({ action: 'pdf-read', key: browserKey })
+                              if (res?.pdfDocument)
+                                setPdfAnnotator({
+                                  filename: res.pdfDocument.filename,
+                                  dataBase64: res.pdfDocument.dataBase64,
+                                })
                             })
                           }
                         >
-                          {direction === 'out'
-                            ? '−'
-                            : direction === 'in'
-                              ? '+'
-                              : `${Math.round(zoomFactor * 100)}%`}
+                          <Highlighter size={14} className="shrink-0 text-ink-secondary" />
+                          <span className="truncate">Annotate PDF…</span>
                         </Button>
-                      ))}
-                    </div>
+                      </Popover.Close>
+                    )}
+                  </>
+                )}
+                {threadPreview &&
+                  ((mode === 'remote' && true) || (mode === 'web' && browser && url)) && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 justify-start gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l2/60 px-2.5 text-xs font-medium text-ink-primary hover:border-border-default hover:bg-control-hover"
+                      disabled={
+                        mode === 'remote'
+                          ? !remoteOnline || screenshots.busy || shared
+                          : busy || screenshots.busy || !connected
+                      }
+                      onClick={takeScreenshot}
+                    >
+                      <Camera size={14} className="shrink-0 text-ink-secondary" />
+                      <span className="truncate">Take screenshot</span>
+                    </Button>
+                  )}
+              </div>
+            </div>
+          )}
+
+          {(mode === 'web' || mode === 'remote') && (
+            <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
+              <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+                View & Display
+              </p>
+              {mode === 'web' && browser && url && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-ink-primary">Zoom</span>
+                  <div className="inline-flex items-center gap-0.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l1 p-0.5">
+                    {(['out', 'reset', 'in'] as const).map((direction) => (
+                      <Button
+                        key={direction}
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className={
+                          direction === 'reset'
+                            ? 'h-6 min-w-12 rounded-[var(--radius-inner)] px-2 font-mono text-micro font-medium text-ink-primary'
+                            : 'h-6 w-6 rounded-[var(--radius-inner)] px-0 text-sm text-ink-secondary hover:text-ink-primary'
+                        }
+                        aria-label={
+                          direction === 'out'
+                            ? 'Zoom out'
+                            : direction === 'in'
+                              ? 'Zoom in'
+                              : 'Reset zoom'
+                        }
+                        disabled={
+                          busy ||
+                          (direction === 'out' && zoomFactor <= 0.25) ||
+                          (direction === 'in' && zoomFactor >= 5)
+                        }
+                        onClick={() =>
+                          void act(async () => {
+                            const result = await browser({
+                              action: 'zoom',
+                              key: browserKey,
+                              direction,
+                            })
+                            if (result?.zoomFactor !== undefined) setZoomFactor(result.zoomFactor)
+                          })
+                        }
+                      >
+                        {direction === 'out'
+                          ? '−'
+                          : direction === 'in'
+                            ? '+'
+                            : `${Math.round(zoomFactor * 100)}%`}
+                      </Button>
+                    ))}
+                  </div>
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <label
+                  className="block text-micro font-medium text-ink-secondary"
+                  htmlFor={`${controlsId}-viewport`}
+                >
+                  Viewport
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <div className="studio-browser-select min-w-0 flex-1">
+                    <Select
+                      value={preset}
+                      onValueChange={(value) => {
+                        setPreset(value)
+                        setOptionsOpen(false)
+                      }}
+                    >
+                      <SelectTrigger id={`${controlsId}-viewport`} aria-label="Viewport">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="z-[80]">
+                        {previewPresets.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="h-8 shrink-0 gap-1.5 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 px-2.5 text-xs font-medium text-ink-secondary hover:text-ink-primary"
+                    disabled={preset === 'fill'}
+                    onClick={() => {
+                      setLandscape((v) => !v)
+                      setOptionsOpen(false)
+                    }}
+                  >
+                    <Rotate3D size={14} /> Rotate
+                  </Button>
+                </div>
+                {(preset === 'phone' || preset === 'tablet') && (
+                  <div className="flex items-center justify-between gap-2 pt-1 text-xs text-ink-primary">
+                    <span>Device safe area</span>
+                    <Toggle
+                      label="Simulate device safe area"
+                      checked={safeArea}
+                      onChange={setSafeArea}
+                    />
                   </div>
                 )}
-                <div className="space-y-1.5">
+              </div>
+              {!!splitCandidates.length && (
+                <details className="studio-browser-disclosure border-t border-border-hairline pt-2">
+                  <summary className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-inner)] px-1 py-1 text-xs font-medium text-ink-primary hover:bg-control-hover">
+                    <Columns2 size={14} className="shrink-0 text-ink-secondary" />
+                    <span className="flex-1">Split view</span>
+                    <ChevronDown
+                      size={13}
+                      className="studio-browser-disclosure-chevron shrink-0 text-ink-tertiary"
+                      aria-hidden="true"
+                    />
+                  </summary>
+                  <p className="px-1 pt-1 text-micro text-ink-tertiary">
+                    Keep this page on the left. Choose a tab for the right.
+                  </p>
+                  <div className="mt-1.5 max-h-40 space-y-0.5 overflow-auto">
+                    {splitCandidates.map((tab) => (
+                      <Popover.Close asChild key={tab.id}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="flex h-7 w-full justify-start rounded-[var(--radius-inner)] px-2 text-xs text-ink-secondary hover:text-ink-primary"
+                          title={tab.url}
+                          aria-label={'Split with ' + tab.url}
+                          onClick={() => splitWith(tab)}
+                        >
+                          <span className="truncate">{tab.title || tab.url}</span>
+                        </Button>
+                      </Popover.Close>
+                    ))}
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
+
+          {(shared || mode === 'remote' || browser) && (
+            <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
+              <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+                Browser & Tabs
+              </p>
+              {shared && (
+                <div
+                  className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1/70 px-2.5 py-1.5 text-xs text-ink-secondary"
+                  title="Location stays with this tab. Open another tab to use a different computer."
+                >
+                  <Monitor size={14} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
+                  <span className="truncate">
+                    {mode === 'web'
+                      ? 'Local · this computer'
+                      : `Remote · ${selectedRuntime ? runtimeComputerName(selectedRuntime) : 'Unavailable computer'}`}
+                  </span>
+                </div>
+              )}
+              {(mode === 'remote' || browser) && (
+                <div className="space-y-1.5 text-xs">
                   <label
-                    className="block text-[11px] font-medium text-ink-secondary"
-                    htmlFor={`${controlsId}-viewport`}
+                    htmlFor={`${controlsId}-profile`}
+                    className="block text-micro font-medium text-ink-secondary"
                   >
-                    Viewport
+                    Browser profile
                   </label>
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 text-ink-secondary"
+                      aria-hidden="true"
+                    >
+                      {isPrivateBrowserProfile(profileId)
+                        ? '🔒'
+                        : tabProfiles.find(({ id }) => id === profileId)?.emoji || (
+                            <UserRound size={15} />
+                          )}
+                    </span>
                     <div className="studio-browser-select min-w-0 flex-1">
                       <Select
-                        value={preset}
-                        onValueChange={(value) => {
-                          setPreset(value)
-                          setOptionsOpen(false)
-                        }}
+                        value={profileId}
+                        disabled={
+                          busy ||
+                          isPrivateBrowserProfile(profileId) ||
+                          (mode === 'remote' && (!remoteProfiles.profiles || !remoteConnected))
+                        }
+                        onValueChange={changeProfile}
                       >
-                        <SelectTrigger id={`${controlsId}-viewport`} aria-label="Viewport">
+                        <SelectTrigger
+                          id={`${controlsId}-profile`}
+                          aria-label="Profile for this tab"
+                        >
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent className="z-[80]">
-                          {previewPresets.map((p) => (
-                            <SelectItem key={p.id} value={p.id}>
-                              {p.name}
+                          {!tabProfiles.some((profile) => profile.id === profileId) &&
+                            profileId && (
+                              <SelectItem value={profileId} disabled>
+                                {isPrivateBrowserProfile(profileId)
+                                  ? 'Private · temporary'
+                                  : mode === 'remote' && !remoteProfiles.profiles
+                                    ? 'Loading remote profiles…'
+                                    : 'Unavailable profile'}
+                              </SelectItem>
+                            )}
+                          {tabProfiles.map((profile) => (
+                            <SelectItem key={profile.id} value={profile.id}>
+                              {profile.name}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
                     </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-8 shrink-0 gap-1.5 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 px-2.5 text-xs font-medium text-ink-secondary hover:text-ink-primary"
-                      disabled={preset === 'fill'}
-                      onClick={() => {
-                        setLandscape((v) => !v)
-                        setOptionsOpen(false)
-                      }}
-                    >
-                      <Rotate3D size={14} /> Rotate
-                    </Button>
                   </div>
-                  {(preset === 'phone' || preset === 'tablet') && (
-                    <div className="flex items-center justify-between gap-2 pt-1 text-xs text-ink-primary">
-                      <span>Device safe area</span>
-                      <Toggle
-                        label="Simulate device safe area"
-                        checked={safeArea}
-                        onChange={setSafeArea}
-                      />
-                    </div>
-                  )}
-                </div>
-                {!!splitCandidates.length && (
-                  <details className="studio-browser-disclosure border-t border-border-hairline pt-2">
-                    <summary className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-inner)] px-1 py-1 text-xs font-medium text-ink-primary hover:bg-control-hover">
-                      <Columns2 size={14} className="shrink-0 text-ink-secondary" />
-                      <span className="flex-1">Split view</span>
-                      <ChevronDown
-                        size={13}
-                        className="studio-browser-disclosure-chevron shrink-0 text-ink-tertiary"
-                        aria-hidden="true"
-                      />
-                    </summary>
-                    <p className="px-1 pt-1 text-[11px] text-ink-tertiary">
-                      Keep this page on the left. Choose a tab for the right.
-                    </p>
-                    <div className="mt-1.5 max-h-40 space-y-0.5 overflow-auto">
-                      {splitCandidates.map((tab) => (
-                        <Popover.Close asChild key={tab.id}>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="flex h-7 w-full justify-start rounded-[var(--radius-inner)] px-2 text-xs text-ink-secondary hover:text-ink-primary"
-                            title={tab.url}
-                            aria-label={'Split with ' + tab.url}
-                            onClick={() => splitWith(tab)}
-                          >
-                            <span className="truncate">{tab.title || tab.url}</span>
-                          </Button>
-                        </Popover.Close>
-                      ))}
-                    </div>
-                  </details>
-                )}
-              </div>
-            )}
-
-            {(shared || mode === 'remote' || browser) && (
-              <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
-                <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
-                  Browser & Tabs
-                </p>
-                {shared && (
-                  <div
-                    className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1/70 px-2.5 py-1.5 text-xs text-ink-secondary"
-                    title="Location stays with this tab. Open another tab to use a different computer."
-                  >
-                    <Monitor size={14} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
-                    <span className="truncate">
-                      {mode === 'web'
-                        ? 'Local · this computer'
-                        : `Remote · ${selectedRuntime ? runtimeComputerName(selectedRuntime) : 'Unavailable computer'}`}
-                    </span>
-                  </div>
-                )}
-                {(mode === 'remote' || browser) && (
-                  <div className="space-y-1.5 text-xs">
-                    <label
-                      htmlFor={`${controlsId}-profile`}
-                      className="block text-[11px] font-medium text-ink-secondary"
-                    >
-                      Browser profile
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1 text-ink-secondary"
-                        aria-hidden="true"
-                      >
-                        {isPrivateBrowserProfile(profileId)
-                          ? '🔒'
-                          : tabProfiles.find(({ id }) => id === profileId)?.emoji || (
-                              <UserRound size={15} />
-                            )}
-                      </span>
-                      <div className="studio-browser-select min-w-0 flex-1">
-                        <Select
-                          value={profileId}
-                          disabled={
-                            busy ||
-                            isPrivateBrowserProfile(profileId) ||
-                            (mode === 'remote' && (!remoteProfiles.profiles || !remoteConnected))
-                          }
-                          onValueChange={changeProfile}
-                        >
-                          <SelectTrigger
-                            id={`${controlsId}-profile`}
-                            aria-label="Profile for this tab"
-                          >
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent className="z-[80]">
-                            {!tabProfiles.some((profile) => profile.id === profileId) &&
-                              profileId && (
-                                <SelectItem value={profileId} disabled>
-                                  {isPrivateBrowserProfile(profileId)
-                                    ? 'Private · temporary'
-                                    : mode === 'remote' && !remoteProfiles.profiles
-                                      ? 'Loading remote profiles…'
-                                      : 'Unavailable profile'}
-                                </SelectItem>
-                              )}
-                            {tabProfiles.map((profile) => (
-                              <SelectItem key={profile.id} value={profile.id}>
-                                {profile.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                    {threadPreview && browser && mode === 'web' && (
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        <Button
-                          type="button"
-                          variant={agentAccess ? 'secondary' : 'outline'}
-                          size="sm"
-                          className="h-7 px-2 text-xs"
-                          aria-pressed={agentAccess}
-                          onClick={() =>
-                            updateAppPreferences({
-                              browserAgentAccess: {
-                                ...preferences.browserAgentAccess,
-                                [scope]: !agentAccess,
-                              },
-                            })
-                          }
-                        >
-                          Agent browser access
-                        </Button>
-                        {agentAccess && history.cdp && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2 text-xs"
-                            title={
-                              (localOverview?.snapshot?.desktopBrowserConsoleDeltaSupported ||
-                                snapshot?.desktopBrowserConsoleDeltaSupported) &&
-                              (localOverview?.snapshot?.desktopBrowserFocusOriginSupported ||
-                                snapshot?.desktopBrowserFocusOriginSupported)
-                                ? 'CDP bridge with console deltas and focused-frame origin fencing'
-                                : 'Legacy CDP bridge (update runtime for console deltas and origin fencing)'
-                            }
-                            onClick={() =>
-                              void copyTextToClipboard(history.cdp ?? '').catch((cause) =>
-                                setError(String(cause)),
-                              )
-                            }
-                          >
-                            Copy CDP
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-                {shared && (
-                  <>
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor={`${controlsId}-links`}
-                        className="block text-[11px] font-medium text-ink-secondary"
-                      >
-                        Open links in
-                      </label>
-                      <div className="studio-browser-select studio-browser-select-leading">
-                        <Link size={14} aria-hidden="true" />
-                        <Select
-                          value={preferences.browserLinkOpening ?? 'preview'}
-                          onValueChange={(value) =>
-                            updateAppPreferences({
-                              browserLinkOpening: value === 'tab' ? 'tab' : 'preview',
-                            })
-                          }
-                        >
-                          <SelectTrigger id={`${controlsId}-links`} aria-label="Open links in">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent className="z-[80]">
-                            <SelectItem value="preview">Link preview</SelectItem>
-                            <SelectItem value="tab">New tab</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                    <div className="space-y-1 border-t border-border-hairline pt-2.5">
-                      <div className="flex items-center justify-between gap-2 text-xs font-medium text-ink-primary">
-                        <span>Order tabs by activity</span>
-                        <Toggle
-                          label="Order tabs by activity"
-                          checked={sortByActivity}
-                          onChange={(checked) =>
-                            updateAppPreferences({ browserSortByActivity: checked })
-                          }
-                        />
-                      </div>
-                      <p className="text-[11px] leading-snug text-ink-tertiary">
-                        Pinned tabs always keep their manual order. Turn this off to drag other tabs
-                        into order.
-                      </p>
-                    </div>
-                    <Popover.Close asChild>
+                  {threadPreview && browser && mode === 'web' && (
+                    <div className="flex flex-wrap gap-1.5 pt-1">
                       <Button
                         type="button"
-                        className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                        variant={agentAccess ? 'secondary' : 'outline'}
                         size="sm"
-                        variant="ghost"
-                        onClick={() => setGroupsOpen(true)}
-                      >
-                        <Layers size={14} className="shrink-0 text-ink-secondary" />
-                        Organize tabs
-                      </Button>
-                    </Popover.Close>
-                  </>
-                )}
-              </div>
-            )}
-
-            {((mode === 'web' && browser && url) || (!browser && url)) && (
-              <div className="space-y-0.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-1.5">
-                <p className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
-                  Open Externally
-                </p>
-                {mode === 'web' && browser && url && (
-                  <>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
-                      onClick={() =>
-                        void act(() =>
-                          browser({ action: 'external', key: browserKey, url: history.url || url }),
-                        )
-                      }
-                    >
-                      <ExternalLink size={14} className="shrink-0 text-ink-secondary" />
-                      <span className="truncate">Open in default browser</span>
-                    </Button>
-                    {shared &&
-                      !isPrivateBrowserProfile(profileId) &&
-                      websiteOrigin &&
-                      (['browser', 'app'] as const).map((launchMode) => (
-                        <Button
-                          key={launchMode}
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
-                          onClick={() =>
-                            void act(async () => {
-                              await browser({
-                                action: 'open-chrome',
-                                key: browserKey,
-                                mode: launchMode,
-                              })
-                              setOptionsOpen(false)
-                            })
-                          }
-                        >
-                          <ExternalLink size={14} className="shrink-0 text-ink-secondary" />
-                          <span className="truncate">
-                            {launchMode === 'app'
-                              ? 'Open as Chrome app window'
-                              : 'Open in separate Chrome profile'}
-                          </span>
-                        </Button>
-                      ))}
-                  </>
-                )}
-                {!browser && url && (
-                  <a
-                    aria-label="Open preview externally"
-                    href={history.url || url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex h-8 items-center gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
-                  >
-                    <ExternalLink size={14} className="shrink-0 text-ink-secondary" />
-                    Open in default browser
-                  </a>
-                )}
-              </div>
-            )}
-
-            {(contactUrl || (shared && browser)) && (
-              <div className="space-y-0.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-1.5">
-                <p className="px-2 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-ink-tertiary">
-                  Tools & Autofill
-                </p>
-                {shared &&
-                  browser &&
-                  mode === 'web' &&
-                  websiteOrigin &&
-                  !isPrivateBrowserProfile(profileId) && (
-                    <Popover.Close asChild>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
-                        onClick={() => setAppsOpen(true)}
-                      >
-                        <AppWindow size={14} className="shrink-0 text-ink-secondary" />
-                        Web apps
-                      </Button>
-                    </Popover.Close>
-                  )}
-                {contactUrl?.startsWith('https://') && (
-                  <Popover.Close asChild>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
-                      onClick={() =>
-                        setPaymentPage({
-                          key: browserKey,
-                          url: contactUrl,
-                          revision: pageRevision,
-                        })
-                      }
-                    >
-                      <CreditCard size={14} className="shrink-0 text-ink-secondary" />
-                      Fill payment details once
-                    </Button>
-                  </Popover.Close>
-                )}
-                {contactUrl && (
-                  <Popover.Close asChild>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
-                      onClick={() =>
-                        setContactPage({
-                          key: browserKey,
-                          url: contactUrl,
-                          revision: pageRevision,
-                        })
-                      }
-                    >
-                      <UserRound size={14} className="shrink-0 text-ink-secondary" />
-                      Fill contact details
-                    </Button>
-                  </Popover.Close>
-                )}
-                {shared &&
-                  browser &&
-                  websiteOrigin &&
-                  mode === 'web' &&
-                  !isPrivateBrowserProfile(profileId) && (
-                    <div className="space-y-0.5">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
-                        disabled={busy}
+                        className="h-7 px-2 text-xs"
+                        aria-pressed={agentAccess}
                         onClick={() =>
-                          void act(async () => {
-                            const result = await browser({
-                              action:
-                                trackedErrors === undefined
-                                  ? 'start-error-tracking'
-                                  : 'clear-error-tracking',
-                              key: browserKey,
-                            })
-                            if (activeTabRef.current === activeTab)
-                              setTracking(
-                                result?.trackedErrors === undefined
-                                  ? undefined
-                                  : { key: browserKey, count: result.trackedErrors },
-                              )
+                          updateAppPreferences({
+                            browserAgentAccess: {
+                              ...preferences.browserAgentAccess,
+                              [scope]: !agentAccess,
+                            },
                           })
                         }
                       >
-                        <Activity size={14} className="shrink-0 text-ink-secondary" />
-                        {trackedErrors === undefined
-                          ? 'Track page errors'
-                          : 'Stop and clear error timeline'}
+                        Agent browser access
                       </Button>
-                      <p className="px-2 pb-1 text-[11px] leading-snug text-ink-tertiary">
-                        {trackedErrors === undefined
-                          ? 'Count errors by second until the next document loads.'
-                          : trackedErrors +
-                            ' errors tracked. Open Investigate page to review the last 20 seconds with errors.'}
-                      </p>
+                      {agentAccess && history.cdp && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs"
+                          title={
+                            (localOverview?.snapshot?.desktopBrowserConsoleDeltaSupported ||
+                              snapshot?.desktopBrowserConsoleDeltaSupported) &&
+                            (localOverview?.snapshot?.desktopBrowserFocusOriginSupported ||
+                              snapshot?.desktopBrowserFocusOriginSupported)
+                              ? 'CDP bridge with console deltas and focused-frame origin fencing'
+                              : 'Legacy CDP bridge (update runtime for console deltas and origin fencing)'
+                          }
+                          onClick={() =>
+                            void copyTextToClipboard(history.cdp ?? '').catch((cause) =>
+                              setError(String(cause)),
+                            )
+                          }
+                        >
+                          Copy CDP
+                        </Button>
+                      )}
                     </div>
                   )}
-                {shared && browser && (
+                </div>
+              )}
+              {shared && (
+                <>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor={`${controlsId}-links`}
+                      className="block text-micro font-medium text-ink-secondary"
+                    >
+                      Open links in
+                    </label>
+                    <div className="studio-browser-select studio-browser-select-leading">
+                      <Link size={14} aria-hidden="true" />
+                      <Select
+                        value={preferences.browserLinkOpening ?? 'preview'}
+                        onValueChange={(value) =>
+                          updateAppPreferences({
+                            browserLinkOpening: value === 'tab' ? 'tab' : 'preview',
+                          })
+                        }
+                      >
+                        <SelectTrigger id={`${controlsId}-links`} aria-label="Open links in">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent className="z-[80]">
+                          <SelectItem value="preview">Link preview</SelectItem>
+                          <SelectItem value="tab">New tab</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                  <div className="space-y-1 border-t border-border-hairline pt-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-ink-primary">
+                      <span>Order tabs by activity</span>
+                      <Toggle
+                        label="Order tabs by activity"
+                        checked={sortByActivity}
+                        onChange={(checked) =>
+                          updateAppPreferences({ browserSortByActivity: checked })
+                        }
+                      />
+                    </div>
+                    <p className="text-micro leading-snug text-ink-tertiary">
+                      Pinned tabs always keep their manual order. Turn this off to drag other tabs
+                      into order.
+                    </p>
+                  </div>
                   <Popover.Close asChild>
                     <Button
                       type="button"
                       className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
                       size="sm"
                       variant="ghost"
-                      onClick={() => setResourcesOpen(true)}
+                      onClick={() => setGroupsOpen(true)}
                     >
-                      <Cpu size={14} className="shrink-0 text-ink-secondary" />
-                      Browser task manager
+                      <Layers size={14} className="shrink-0 text-ink-secondary" />
+                      Organize tabs
                     </Button>
                   </Popover.Close>
-                )}
-                {shared && browser && !browserWindowId && !browserPageOnly && (
+                </>
+              )}
+            </div>
+          )}
+
+          {((mode === 'web' && browser && url) || (!browser && url)) && (
+            <div className="space-y-0.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-1.5">
+              <p className="px-2 pb-1 pt-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+                Open Externally
+              </p>
+              {mode === 'web' && browser && url && (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                    onClick={() =>
+                      void act(() =>
+                        browser({ action: 'external', key: browserKey, url: history.url || url }),
+                      )
+                    }
+                  >
+                    <ExternalLink size={14} className="shrink-0 text-ink-secondary" />
+                    <span className="truncate">Open in default browser</span>
+                  </Button>
+                  {shared &&
+                    !isPrivateBrowserProfile(profileId) &&
+                    websiteOrigin &&
+                    (['browser', 'app'] as const).map((launchMode) => (
+                      <Button
+                        key={launchMode}
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                        onClick={() =>
+                          void act(async () => {
+                            await browser({
+                              action: 'open-chrome',
+                              key: browserKey,
+                              mode: launchMode,
+                            })
+                            setOptionsOpen(false)
+                          })
+                        }
+                      >
+                        <ExternalLink size={14} className="shrink-0 text-ink-secondary" />
+                        <span className="truncate">
+                          {launchMode === 'app'
+                            ? 'Open as Chrome app window'
+                            : 'Open in separate Chrome profile'}
+                        </span>
+                      </Button>
+                    ))}
+                </>
+              )}
+              {!browser && url && (
+                <a
+                  aria-label="Open preview externally"
+                  href={history.url || url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="flex h-8 items-center gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                >
+                  <ExternalLink size={14} className="shrink-0 text-ink-secondary" />
+                  Open in default browser
+                </a>
+              )}
+            </div>
+          )}
+
+          {(contactUrl || (shared && browser)) && (
+            <div className="space-y-0.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-1.5">
+              <p className="px-2 pb-1 pt-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+                Tools & Autofill
+              </p>
+              {shared &&
+                browser &&
+                mode === 'web' &&
+                websiteOrigin &&
+                !isPrivateBrowserProfile(profileId) && (
                   <Popover.Close asChild>
                     <Button
                       size="sm"
                       variant="ghost"
                       className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
-                      onClick={() => navigateStudio({ viewId: 'updates-settings' })}
+                      onClick={() => setAppsOpen(true)}
                     >
-                      <Download size={14} className="shrink-0 text-ink-secondary" />
-                      Studio and browser engine updates
+                      <AppWindow size={14} className="shrink-0 text-ink-secondary" />
+                      Web apps
                     </Button>
                   </Popover.Close>
                 )}
-              </div>
-            )}
-            <details className="studio-browser-more-actions rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/40 px-2.5 py-2">
-              <summary>
-                <ChevronDown size={14} aria-hidden="true" />
-                Tab & page actions
-              </summary>
-              <div className="studio-browser-secondary-actions">
-                {mode === 'web' && browser && (
+              {contactUrl?.startsWith('https://') && (
+                <Popover.Close asChild>
                   <Button
-                    type="button"
                     size="sm"
                     variant="ghost"
-                    className="w-full justify-start text-xs"
-                    disabled={busy}
-                    onClick={pickLocalFiles}
+                    className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                    onClick={() =>
+                      setPaymentPage({
+                        key: browserKey,
+                        url: contactUrl,
+                        revision: pageRevision,
+                      })
+                    }
                   >
-                    <FolderOpen size={16} /> Open local file…
+                    <CreditCard size={14} className="shrink-0 text-ink-secondary" />
+                    Fill payment details once
                   </Button>
-                )}
-                {mode === 'web' && browser && url && (
+                </Popover.Close>
+              )}
+              {contactUrl && (
+                <Popover.Close asChild>
                   <Button
-                    type="button"
                     size="sm"
                     variant="ghost"
-                    className="w-full justify-start text-xs"
-                    disabled={busy}
-                    onClick={() => void act(() => browser({ action: 'save-pdf', key: browserKey }))}
+                    className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                    onClick={() =>
+                      setContactPage({
+                        key: browserKey,
+                        url: contactUrl,
+                        revision: pageRevision,
+                      })
+                    }
                   >
-                    <FileDown size={16} /> Save as PDF…
+                    <UserRound size={14} className="shrink-0 text-ink-secondary" />
+                    Fill contact details
                   </Button>
-                )}
-                {pageActions}
-                {shared && (
-                  <>
+                </Popover.Close>
+              )}
+              {shared &&
+                browser &&
+                websiteOrigin &&
+                mode === 'web' &&
+                !isPrivateBrowserProfile(profileId) && (
+                  <div className="space-y-0.5">
                     <Button
-                      size="sm"
                       variant="ghost"
-                      className="justify-start text-xs"
+                      size="sm"
+                      className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
                       disabled={busy}
-                      onClick={() => moveTab(selectedTab)}
-                    >
-                      <Archive size={16} /> Settle tab
-                    </Button>
-                    <details className="text-xs">
-                      <summary className="flex cursor-pointer items-center gap-2 rounded px-3 py-2">
-                        <Clock size={16} /> Snooze tab
-                      </summary>
-                      {(
-                        [
-                          [60, 'Snooze for 1 hour'],
-                          [240, 'Snooze for 4 hours'],
-                          [0, 'Snooze until tomorrow'],
-                        ] as const
-                      ).map(([minutes, label]) => (
-                        <Button
-                          key={label}
-                          size="sm"
-                          variant="ghost"
-                          className="w-full justify-start text-xs"
-                          disabled={busy}
-                          onClick={() =>
-                            moveTab(
-                              selectedTab,
-                              minutes ? Date.now() + minutes * 60000 : tomorrowBrowserTabWake(),
+                      onClick={() =>
+                        void act(async () => {
+                          const result = await browser({
+                            action:
+                              trackedErrors === undefined
+                                ? 'start-error-tracking'
+                                : 'clear-error-tracking',
+                            key: browserKey,
+                          })
+                          if (activeTabRef.current === activeTab)
+                            setTracking(
+                              result?.trackedErrors === undefined
+                                ? undefined
+                                : { key: browserKey, count: result.trackedErrors },
                             )
-                          }
-                        >
-                          {label}
-                        </Button>
-                      ))}
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="w-full justify-start text-xs"
-                        disabled={busy || selectedTab.pinned}
-                        onClick={() => {
-                          setOptionsOpen(false)
-                          setSnoozingTab(selectedTab)
-                        }}
-                      >
-                        Choose date and time…
-                      </Button>
-                    </details>
-                  </>
+                        })
+                      }
+                    >
+                      <Activity size={14} className="shrink-0 text-ink-secondary" />
+                      {trackedErrors === undefined
+                        ? 'Track page errors'
+                        : 'Stop and clear error timeline'}
+                    </Button>
+                    <p className="px-2 pb-1 text-micro leading-snug text-ink-tertiary">
+                      {trackedErrors === undefined
+                        ? 'Count errors by second until the next document loads.'
+                        : trackedErrors +
+                          ' errors tracked. Open Investigate page to review the last 20 seconds with errors.'}
+                    </p>
+                  </div>
                 )}
+              {shared && browser && (
+                <Popover.Close asChild>
+                  <Button
+                    type="button"
+                    className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => setResourcesOpen(true)}
+                  >
+                    <Cpu size={14} className="shrink-0 text-ink-secondary" />
+                    Browser task manager
+                  </Button>
+                </Popover.Close>
+              )}
+              {shared && browser && !browserWindowId && !browserPageOnly && (
+                <Popover.Close asChild>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-8 w-full justify-start gap-2 rounded-[var(--radius-inner)] px-2 text-xs font-medium text-ink-primary hover:bg-control-hover"
+                    onClick={() => navigateStudio({ viewId: 'updates-settings' })}
+                  >
+                    <Download size={14} className="shrink-0 text-ink-secondary" />
+                    Studio and browser engine updates
+                  </Button>
+                </Popover.Close>
+              )}
+            </div>
+          )}
+          <details className="studio-browser-more-actions rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/40 px-2.5 py-2">
+            <summary>
+              <ChevronDown size={14} aria-hidden="true" />
+              Tab & page actions
+            </summary>
+            <div className="studio-browser-secondary-actions">
+              {mode === 'web' && browser && (
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="justify-start gap-2 text-xs"
-                  onClick={() => {
-                    togglePin(selectedTab)
-                    setOptionsOpen(false)
-                  }}
+                  className="w-full justify-start text-xs"
+                  disabled={busy}
+                  onClick={pickLocalFiles}
                 >
-                  {selectedTab.pinned ? <PinOff size={14} /> : <Pin size={14} />}
-                  {selectedTab.pinned ? 'Unpin tab' : 'Pin tab'}
+                  <FolderOpen size={16} /> Open local file…
                 </Button>
+              )}
+              {mode === 'web' && browser && url && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="w-full justify-start text-xs"
+                  disabled={busy}
+                  onClick={() => void act(() => browser({ action: 'save-pdf', key: browserKey }))}
+                >
+                  <FileDown size={16} /> Save as PDF…
+                </Button>
+              )}
+              {pageActions}
+              {shared && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="justify-start text-xs"
+                    disabled={busy}
+                    onClick={() => moveTab(selectedTab)}
+                  >
+                    <Archive size={16} /> Settle tab
+                  </Button>
+                  <details className="text-xs">
+                    <summary className="flex cursor-pointer items-center gap-2 rounded px-3 py-2">
+                      <Clock size={16} /> Snooze tab
+                    </summary>
+                    {(
+                      [
+                        [60, 'Snooze for 1 hour'],
+                        [240, 'Snooze for 4 hours'],
+                        [0, 'Snooze until tomorrow'],
+                      ] as const
+                    ).map(([minutes, label]) => (
+                      <Button
+                        key={label}
+                        size="sm"
+                        variant="ghost"
+                        className="w-full justify-start text-xs"
+                        disabled={busy}
+                        onClick={() =>
+                          moveTab(
+                            selectedTab,
+                            minutes ? Date.now() + minutes * 60000 : tomorrowBrowserTabWake(),
+                          )
+                        }
+                      >
+                        {label}
+                      </Button>
+                    ))}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="w-full justify-start text-xs"
+                      disabled={busy || selectedTab.pinned}
+                      onClick={() => {
+                        setOptionsOpen(false)
+                        setSnoozingTab(selectedTab)
+                      }}
+                    >
+                      Choose date and time…
+                    </Button>
+                  </details>
+                </>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="justify-start gap-2 text-xs"
+                onClick={() => {
+                  togglePin(selectedTab)
+                  setOptionsOpen(false)
+                }}
+              >
+                {selectedTab.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+                {selectedTab.pinned ? 'Unpin tab' : 'Pin tab'}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="justify-start text-xs"
+                disabled={busy || selectedTab.pinned}
+                onClick={() => closeTab(selectedTab)}
+              >
+                <X size={16} /> Close current tab
+              </Button>
+              {onClose && (
                 <Button
                   type="button"
                   size="sm"
                   variant="ghost"
                   className="justify-start text-xs"
-                  disabled={busy || selectedTab.pinned}
-                  onClick={() => closeTab(selectedTab)}
+                  onClick={onClose}
                 >
-                  <X size={16} /> Close current tab
+                  Hide preview sidebar
                 </Button>
-                {onClose && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="justify-start text-xs"
-                    onClick={onClose}
-                  >
-                    Hide preview sidebar
-                  </Button>
-                )}
-              </div>
-            </details>
-          </div>
-        </Popover.Content>
-      </Popover.Portal>
+              )}
+            </div>
+          </details>
+        </div>
+      </Popover.Content>
     </Popover.Root>
   )
   const navigationState = {
@@ -5590,13 +5584,13 @@ function BrowserContent({
                             {pendingHost}
                           </p>
                           {pendingProtocol && (
-                            <span className="shrink-0 rounded-md border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-ink-tertiary">
+                            <span className="shrink-0 rounded-md border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-micro font-medium leading-none tracking-wide text-ink-tertiary">
                               {pendingProtocol}
                             </span>
                           )}
                         </div>
                       )}
-                      <p className="max-h-20 overflow-y-auto font-mono text-[11px] leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
+                      <p className="max-h-20 overflow-y-auto font-mono text-micro leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
                         {pendingUrl || 'New page'}
                       </p>
                     </div>
@@ -5617,12 +5611,12 @@ function BrowserContent({
                         <AppWindow size={14} />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium text-ink-primary">
+                        <span className="block truncate text-control font-medium text-ink-primary">
                           Main window
                         </span>
                         <span
                           aria-hidden="true"
-                          className="block truncate text-[11px] text-ink-tertiary"
+                          className="block truncate text-micro text-ink-tertiary"
                         >
                           Open as a tab in your primary Studio window
                         </span>
@@ -5648,12 +5642,12 @@ function BrowserContent({
                         <Plus size={14} />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[13px] font-medium text-ink-primary">
+                        <span className="block truncate text-control font-medium text-ink-primary">
                           New window
                         </span>
                         <span
                           aria-hidden="true"
-                          className="block truncate text-[11px] text-ink-tertiary"
+                          className="block truncate text-micro text-ink-tertiary"
                         >
                           Launch a separate browser window
                         </span>
@@ -5680,7 +5674,7 @@ function BrowserContent({
                         >
                           <Monitor size={14} />
                         </span>
-                        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-ink-primary">
+                        <span className="min-w-0 flex-1 truncate text-control font-medium text-ink-primary">
                           {window.title}
                         </span>
                         <ArrowUpRight
@@ -5820,7 +5814,7 @@ function BrowserContent({
       {!browserPageOnly &&
         !selectedTab.previewOf &&
         ((threadPreview && mode !== 'devices' && !!url) || remoteLoopback) && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 break-words border-b border-border-hairline bg-surface-l2/40 px-3 py-1 text-[11px] text-ink-tertiary">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 break-words border-b border-border-hairline bg-surface-l2/40 px-3 py-1 text-micro text-ink-tertiary">
             <span>
               {threadPreview
                 ? `Thread preview · ${browserLocation} · ${browserProfile}`
@@ -5886,7 +5880,7 @@ function BrowserContent({
             aria-label="Dismiss new window notice"
             onClick={() => setWindowNotice('')}
           >
-            Dismiss
+            {uiText('Dismiss')}
           </Button>
         </div>
       )}
@@ -6223,7 +6217,7 @@ function BrowserContent({
               >
                 {!tabProfiles.some((profile) => profile.id === profileId) && (
                   <option value={profileId}>
-                    {isPrivateBrowserProfile(profileId) ? 'Private · temporary' : 'Default'}
+                    {isPrivateBrowserProfile(profileId) ? 'Private · temporary' : uiText('Default')}
                   </option>
                 )}
                 {tabProfiles.map((profile) => (
@@ -6373,7 +6367,7 @@ function BrowserContent({
           )}
         </div>
       ) : mode === 'devices' ? (
-        <div className="min-h-0 flex-1 overflow-auto p-4 text-[13px]">
+        <div className="min-h-0 flex-1 overflow-auto p-4 text-control">
           {hubEnabled !== false && (
             <div className="mb-1 flex items-center justify-between">
               <p className="text-xs text-muted-foreground">Choose a device</p>
@@ -6426,7 +6420,7 @@ function BrowserContent({
             </div>
           )}
           {hubEnabled && !filteredDevices.length && !busy && !error && (
-            <p className="text-[13px] text-muted-foreground">
+            <p className="text-control text-muted-foreground">
               No devices found. Connect a phone to the host or create a simulator.
             </p>
           )}

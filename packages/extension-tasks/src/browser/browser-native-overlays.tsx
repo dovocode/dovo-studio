@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import {
   Button,
@@ -65,6 +66,8 @@ export function BrowserLoadErrorPage({
   onProceedCertBypass?: (host: string, fingerprint: string) => void
   onAskAgent?: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [showAdvanced, setShowAdvanced] = useState(false)
   const cert = loadError.certificate
 
@@ -116,7 +119,7 @@ export function BrowserLoadErrorPage({
           <div className="min-w-0 flex-1 space-y-1">
             <h2 className="text-base font-semibold">{copy.title}</h2>
             <p className="text-xs text-muted-foreground">{copy.body}</p>
-            <p className="wrap-anywhere pt-1 font-mono text-[11px] text-muted-foreground">
+            <p className="wrap-anywhere pt-1 font-mono text-micro text-muted-foreground">
               {loadError.url} · {loadError.errorDescription} ({loadError.errorCode})
             </p>
           </div>
@@ -136,7 +139,7 @@ export function BrowserLoadErrorPage({
             onClick={onRetry}
           >
             <RefreshCw size={14} />
-            Retry
+            {uiText('Retry')}
           </Button>
           {cert && onProceedCertBypass && (
             <Button
@@ -145,7 +148,7 @@ export function BrowserLoadErrorPage({
               variant="ghost"
               onClick={() => setShowAdvanced((value) => !value)}
             >
-              {showAdvanced ? 'Hide details' : 'Advanced'}
+              {showAdvanced ? uiText('Hide details') : uiText('Advanced')}
             </Button>
           )}
           {onAskAgent && (
@@ -156,7 +159,7 @@ export function BrowserLoadErrorPage({
         </div>
 
         {cert && showAdvanced && onProceedCertBypass && (
-          <div className="space-y-3 rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 text-xs">
+          <div className="space-y-3 rounded-xl border border-status-warning/30 bg-status-warning/5 p-3.5 text-xs">
             <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
               <dt className="text-muted-foreground">Host</dt>
               <dd className="font-mono">{cert.host}</dd>
@@ -172,10 +175,10 @@ export function BrowserLoadErrorPage({
                 {formatCertEpoch(cert.validStart)} – {formatCertEpoch(cert.validExpiry)}
               </dd>
               <dt className="text-muted-foreground">Fingerprint</dt>
-              <dd className="wrap-anywhere font-mono text-[11px]">{cert.fingerprint}</dd>
+              <dd className="wrap-anywhere font-mono text-micro">{cert.fingerprint}</dd>
             </dl>
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-500/20 pt-2.5">
-              <span className="text-[11px] text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-status-warning/20 pt-2.5">
+              <span className="text-micro text-muted-foreground">
                 Bypass applies only to this host, certificate fingerprint, and browser session. You
                 can revoke it anytime in Site Controls.
               </span>
@@ -202,6 +205,8 @@ export function BrowserClientCertDialog({
   request: BrowserClientCertificateRequest
   onRespond: (id: string, fingerprint?: string, remember?: boolean) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [selected, setSelected] = useState(request.certificates[0]?.fingerprint ?? '')
   const [remember, setRemember] = useState(true)
 
@@ -235,7 +240,7 @@ export function BrowserClientCertDialog({
               >
                 <div className="font-medium">{cert.subjectName}</div>
                 <div className="text-muted-foreground">Issued by {cert.issuerName}</div>
-                <div className="mt-1 font-mono text-[11px] text-muted-foreground">
+                <div className="mt-1 font-mono text-micro text-muted-foreground">
                   Serial {cert.serialNumber || '—'} · Valid {formatCertEpoch(cert.validStart)} –{' '}
                   {formatCertEpoch(cert.validExpiry)}
                 </div>
@@ -259,7 +264,7 @@ export function BrowserClientCertDialog({
             variant="ghost"
             onClick={() => onRespond(request.id, undefined, false)}
           >
-            Cancel
+            {uiText('Cancel')}
           </Button>
           <Button
             type="button"
@@ -305,6 +310,8 @@ export function BrowserActionBanners({
   onRestoreTranslation: () => void
   onCloseTranslate: () => void
 }) {
+  const uiText = useInterfaceText()
+
   if (!credentialPrompt && !protocolRequest && !translateOpen && !translation?.active) return null
 
   return (
@@ -315,7 +322,7 @@ export function BrowserActionBanners({
           <span className="min-w-0 flex-1 truncate">
             {credentialPrompt.isUpdate ? 'Update saved login' : 'Save login'} for{' '}
             <strong className="font-medium">{credentialPrompt.username}</strong> on{' '}
-            <span className="font-mono text-[11px]">{credentialPrompt.origin}</span>?
+            <span className="font-mono text-micro">{credentialPrompt.origin}</span>?
           </span>
           <Button
             type="button"
@@ -324,7 +331,7 @@ export function BrowserActionBanners({
             className="h-6 px-2.5 text-xs"
             onClick={() => onRespondCredential(credentialPrompt.id, 'save')}
           >
-            {credentialPrompt.isUpdate ? 'Update' : 'Save'}
+            {credentialPrompt.isUpdate ? 'Update' : uiText('Save')}
           </Button>
           <Button
             type="button"
@@ -333,7 +340,7 @@ export function BrowserActionBanners({
             className="h-6 px-2 text-xs"
             onClick={() => onRespondCredential(credentialPrompt.id, 'never')}
           >
-            Never
+            {uiText('Never')}
           </Button>
           <IconButton
             type="button"
@@ -354,7 +361,7 @@ export function BrowserActionBanners({
         >
           <Link2 size={14} className="shrink-0 text-primary" />
           <span className="min-w-0 flex-1 truncate">
-            Allow <span className="font-mono text-[11px]">{protocolRequest.origin}</span> to open{' '}
+            Allow <span className="font-mono text-micro">{protocolRequest.origin}</span> to open{' '}
             <strong className="font-medium">{protocolRequest.scheme}:</strong> links?
           </span>
           <Button

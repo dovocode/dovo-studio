@@ -40,7 +40,7 @@ export function ReviewFeedback({ task, file }: { task: Task; file: ChangedFile }
           size="sm"
           variant="ghost"
           disabled={!feedback.trim()}
-          className="mt-1 h-6 text-[0.625rem]"
+          className="mt-1 h-6 text-micro"
         >
           Add feedback to chat
         </Button>

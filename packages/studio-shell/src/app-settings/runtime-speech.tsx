@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useState } from 'react'
 import {
   decode,
@@ -59,6 +60,8 @@ export function RemoteDictationModelSettings({
   fallbackRequest?: WorkspaceContextValue['request']
   canUseLocalDevice: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const preferences = useAppPreferences()
   const activeModel = resolveDictationModel(preferences.dictationModelId)
   const [status, setStatus] = useState<DictationStatus>()
@@ -122,7 +125,7 @@ export function RemoteDictationModelSettings({
   if (!candidate) {
     return (
       <SettingRow
-        label="Selected computer"
+        label={uiText('Selected computer')}
         description="Your default dictation computer is no longer paired on this device."
       >
         <Button
@@ -139,7 +142,7 @@ export function RemoteDictationModelSettings({
   const downloadingModelId = status?.downloadingModelId ?? activeModel.id
   return (
     <SettingRow
-      label="Speech model"
+      label={uiText('Speech model')}
       description={
         !connected
           ? `${candidate.name} is offline. Reconnect it or pick another default dictation device.`
@@ -153,7 +156,7 @@ export function RemoteDictationModelSettings({
       <div className="flex flex-col items-end gap-2 text-xs">
         {connected && supported && modelSelectionSupported && (
           <SettingsSelect
-            label="Speech model"
+            label={uiText('Speech model')}
             value={activeModel.id}
             options={dictationModelList.map((entry) => [
               entry.id,
@@ -220,7 +223,7 @@ export function RemoteDictationModelSettings({
                 ? `Download ${activeModel.name} again`
                 : modelSelectionSupported
                   ? `Download ${activeModel.name} (${activeModel.sizeLabel})`
-                  : 'Download model on computer'}
+                  : uiText('Download model on computer')}
             </Button>
             {operation && (
               <Button
@@ -232,7 +235,7 @@ export function RemoteDictationModelSettings({
                   )
                 }
               >
-                Cancel download
+                {uiText('Cancel download')}
               </Button>
             )}
           </div>

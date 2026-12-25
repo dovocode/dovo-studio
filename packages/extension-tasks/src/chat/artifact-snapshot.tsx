@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import {
   artifactOwnerKey,
@@ -21,6 +22,8 @@ export function ArtifactSnapshot({
   connecting?: boolean
   refreshKey: number
 }) {
+  const uiText = useInterfaceText()
+
   const readRuntime = useSelectedWorkspace((store) => store.readRuntime, Object.is)
   const ref = useRef<HTMLDivElement>(null)
   const [visible, setVisible] = useState(false)
@@ -111,8 +114,8 @@ export function ArtifactSnapshot({
             <pre
               className={
                 artifact.format === 'code'
-                  ? 'h-full overflow-hidden whitespace-pre-wrap break-words font-mono text-[10.5px] leading-[1.55] text-ink-secondary'
-                  : 'h-full overflow-hidden whitespace-pre-wrap break-words font-sans text-[11px] leading-[1.55] text-ink-secondary'
+                  ? 'h-full overflow-hidden whitespace-pre-wrap break-words font-mono text-micro leading-[1.55] text-ink-secondary'
+                  : 'h-full overflow-hidden whitespace-pre-wrap break-words font-sans text-micro leading-[1.55] text-ink-secondary'
               }
             >
               {preview.excerpt}
@@ -126,9 +129,13 @@ export function ArtifactSnapshot({
       {(!connected || current?.error) && (
         <span
           title={connected ? current?.error : undefined}
-          className="absolute bottom-2 right-2 rounded-full border border-border-hairline bg-surface-l4/90 px-2 py-0.5 text-[10px] font-medium text-ink-secondary shadow-2xs backdrop-blur-sm"
+          className="absolute bottom-2 right-2 rounded-full border border-border-hairline bg-surface-l4/90 px-2 py-0.5 text-micro font-medium text-ink-secondary shadow-2xs backdrop-blur-sm"
         >
-          {!connected ? (connecting ? 'Connecting…' : 'Computer offline') : 'Snapshot unavailable'}
+          {!connected
+            ? connecting
+              ? uiText('Connecting…')
+              : 'Computer offline'
+            : 'Snapshot unavailable'}
         </span>
       )}
     </div>

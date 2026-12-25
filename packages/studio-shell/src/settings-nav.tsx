@@ -448,15 +448,15 @@ export function SettingsNav({
             </h1>
           )}
           {/* Buttons and inputs inherit their font size (see studio-ui styles). */}
-          <div className="relative text-[0.8125rem]">
+          <div className="relative text-control">
             <Search
               aria-hidden="true"
               className="absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
             />
             <Input
               ref={input}
-              aria-label="Search settings"
-              placeholder="Search settings"
+              aria-label={uiText('Search settings')}
+              placeholder={uiText('Search settings')}
               value={query}
               onChange={(event) => {
                 selectionAttempt.current++
@@ -490,7 +490,7 @@ export function SettingsNav({
             ) : (
               <kbd
                 aria-hidden="true"
-                className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border/60 bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground md:inline-block"
+                className="pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 rounded border border-border/60 bg-muted/50 px-1.5 py-0.5 font-mono text-micro text-muted-foreground md:inline-block"
               >
                 /
               </kbd>
@@ -534,7 +534,7 @@ export function SettingsNav({
                     return (
                       <div key={view.id}>
                         <div
-                          className={`group flex min-h-8 w-full items-center gap-1 rounded-xl border border-transparent pr-1 text-[0.8125rem] transition-colors ${
+                          className={`group flex min-h-8 w-full items-center gap-1 rounded-xl border border-transparent pr-1 text-control transition-colors ${
                             active
                               ? 'studio-nav-selected font-medium'
                               : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
@@ -552,7 +552,7 @@ export function SettingsNav({
                               size={16}
                               strokeWidth={1.7}
                               aria-hidden="true"
-                              className={`shrink-0 ${active ? 'text-foreground' : 'text-muted-foreground/70'}`}
+                              className={`shrink-0 ${active ? 'text-foreground' : 'text-muted-foreground'}`}
                             />
                             <span className="min-w-0 flex-1 break-words leading-snug">
                               <HighlightedText text={uiText(view.title)} query={query} />
@@ -572,29 +572,25 @@ export function SettingsNav({
                                   <Storage size={13} aria-hidden="true" />
                                 </Button>
                               </Popover.Trigger>
-                              <Popover.Portal>
-                                <Popover.Content
-                                  side="right"
-                                  align="start"
-                                  sideOffset={8}
-                                  className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-2xl border bg-[var(--studio-floating-fill)] p-3 text-xs text-popover-foreground"
-                                >
-                                  <p className="font-semibold">
-                                    {uiText(view.title)} · {label}
-                                  </p>
-                                  {view.settingsScope === 'inherited' && (
-                                    <>
-                                      <p>Current scope: {settingsScopeLabels[scope]}</p>
-                                      <p className="break-words font-medium [overflow-wrap:anywhere]">
-                                        {project} · {computer}
-                                      </p>
-                                    </>
-                                  )}
-                                  <p className="text-muted-foreground">
-                                    {storageDescription(view)}
-                                  </p>
-                                </Popover.Content>
-                              </Popover.Portal>
+                              <Popover.Content
+                                side="right"
+                                align="start"
+                                sideOffset={8}
+                                className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-24px)] space-y-2 rounded-2xl border bg-[var(--studio-floating-fill)] p-3 text-xs text-popover-foreground"
+                              >
+                                <p className="font-semibold">
+                                  {uiText(view.title)} · {label}
+                                </p>
+                                {view.settingsScope === 'inherited' && (
+                                  <>
+                                    <p>Current scope: {settingsScopeLabels[scope]}</p>
+                                    <p className="break-words font-medium [overflow-wrap:anywhere]">
+                                      {project} · {computer}
+                                    </p>
+                                  </>
+                                )}
+                                <p className="text-muted-foreground">{storageDescription(view)}</p>
+                              </Popover.Content>
                             </Popover.Root>
                           )}
                         </div>
@@ -610,7 +606,7 @@ export function SettingsNav({
                               >
                                 <HighlightedText text={uiText(label)} query={query} />
                                 {view.settingsFieldRequirements?.[label] && (
-                                  <span className="mt-0.5 block text-[11px] text-muted-foreground/80">
+                                  <span className="mt-0.5 block text-micro text-muted-foreground">
                                     {view.settingsFieldRequirements[label]}
                                   </span>
                                 )}
@@ -643,7 +639,7 @@ export function SettingsNav({
             }}
             className="hidden h-7 shrink-0 items-center justify-center gap-1.5 rounded-md text-xs text-muted-foreground hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:flex"
           >
-            More sections <ChevronDown size={13} aria-hidden="true" />
+            {uiText('More sections')} <ChevronDown size={13} aria-hidden="true" />
           </button>
         )}
         {searchStatus && (

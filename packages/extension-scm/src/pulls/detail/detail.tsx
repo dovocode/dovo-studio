@@ -401,6 +401,9 @@ function PullDetailContent({
   }, [initialFragment, detail, tab, discussionFilter, changesOpened])
   const [mergingStack, setMergingStack] = useApplicationState(false)
   const [stackMergeError, setStackMergeError] = useApplicationState('')
+  const readiness =
+    detail &&
+    pullReadiness(detail, sections, connected && pipelineRuns.fresh ? pipelineRuns.runs : [])
   const stackControls = detail && repository && (
     <>
       <PullStack
@@ -645,8 +648,8 @@ function PullDetailContent({
                     <ArrowUpRight className="size-3.5" />
                   </a>
                 </div>
-                <PullSectionStatus label="Status" section={sections.status} />
-                <div className="flex min-w-0 flex-wrap items-center gap-2 text-[0.6875rem] text-ink-secondary">
+                <PullSectionStatus label={uiText('Status')} section={sections.status} />
+                <div className="flex min-w-0 flex-wrap items-center gap-2 text-micro text-ink-secondary">
                   <span
                     className="inline-flex min-w-0 max-w-full items-center gap-1.5"
                     title={`${detail.pull.head} → ${detail.pull.base}`}
@@ -771,7 +774,7 @@ function PullDetailContent({
                         {item.count !== undefined && (
                           <span
                             aria-hidden
-                            className="rounded-full bg-surface-l2 px-1.5 py-0.5 text-[0.625rem] tabular-nums text-muted-foreground"
+                            className="rounded-full bg-surface-l2 px-1.5 py-0.5 text-micro tabular-nums text-muted-foreground"
                           >
                             {item.count}
                           </span>
@@ -787,7 +790,7 @@ function PullDetailContent({
           </>
         )}
       </div>
-      {detail && (
+      {detail && readiness && (
         <>
           <div
             ref={content}
@@ -801,11 +804,7 @@ function PullDetailContent({
             <div className={tab === 'changes' ? 'w-full' : 'mx-auto w-full max-w-6xl'}>
               <PullReadinessPanel
                 compact={tab === 'changes'}
-                summary={pullReadiness(
-                  detail,
-                  sections,
-                  connected && pipelineRuns.fresh ? pipelineRuns.runs : [],
-                )}
+                summary={readiness}
                 onOpen={openReadiness}
               >
                 <PullQuickApproveButton
@@ -819,6 +818,7 @@ function PullDetailContent({
                 <PullActions
                   repositoryId={repositoryId}
                   detail={detail}
+                  headline={readiness.headline}
                   mergeStatus={{
                     headSha: detail.pull.headSha,
                     checks: {
@@ -963,59 +963,48 @@ function PullDetailContent({
                 className="space-y-4"
                 hidden={tab !== 'overview'}
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-8 rounded-[var(--radius-control)] border-border-default bg-surface-l3 hover:bg-control-hover"
-                    onClick={() => selectTab('changes')}
-                  >
-                    <FileDiff className="size-3.5" />
-                    {uiText('Review changes')}
-                  </Button>
-                  {codeReviewsEnabled && (
-                    <div className="flex flex-wrap items-center gap-2">
+                {codeReviewsEnabled && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 rounded-[var(--radius-control)] border-border-default bg-surface-l3 hover:bg-control-hover"
+                      onClick={() => {
+                        selectTab('review')
+                        if (!reviewStatus.running && !reviewStatus.hasReport) {
+                          if (runReview.current) runReview.current()
+                          else setReviewConfigurationRequest((request) => request + 1)
+                        }
+                      }}
+                    >
+                      <ShieldCheck className="size-4" />
+                      {reviewStatus.running
+                        ? uiText('View review run')
+                        : reviewStatus.hasReport
+                          ? uiText('Open agent review')
+                          : reviewStatus.canRun
+                            ? uiText('Run agent review')
+                            : uiText('Set up agent review')}
+                    </Button>
+                    {reviewStatus.stale && (
+                      <span className="text-xs text-ink-secondary">
+                        {uiText('New changes to review')}
+                      </span>
+                    )}
+                    {!reviewStatus.running && (
                       <Button
                         size="sm"
-                        variant="outline"
-                        className="h-8 rounded-[var(--radius-control)] border-border-default bg-surface-l3 hover:bg-control-hover"
+                        variant="ghost"
                         onClick={() => {
                           selectTab('review')
-                          if (!reviewStatus.running && !reviewStatus.hasReport) {
-                            if (runReview.current) runReview.current()
-                            else setReviewConfigurationRequest((request) => request + 1)
-                          }
+                          setReviewConfigurationRequest((request) => request + 1)
                         }}
                       >
-                        <ShieldCheck className="size-4" />
-                        {reviewStatus.running
-                          ? uiText('View review run')
-                          : reviewStatus.hasReport
-                            ? uiText('Open agent review')
-                            : reviewStatus.canRun
-                              ? uiText('Run agent review')
-                              : uiText('Set up agent review')}
+                        {uiText('Configure this run')}
                       </Button>
-                      {reviewStatus.stale && (
-                        <span className="text-xs text-ink-secondary">
-                          {uiText('New changes to review')}
-                        </span>
-                      )}
-                      {!reviewStatus.running && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => {
-                            selectTab('review')
-                            setReviewConfigurationRequest((request) => request + 1)
-                          }}
-                        >
-                          {uiText('Configure this run')}
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
                 {detail.stack && stackControls}
                 <div className="grid items-start gap-6 @4xl/pr-detail:grid-cols-[minmax(0,1fr)_248px]">
                   <div className="min-w-0 space-y-6">
@@ -1116,7 +1105,7 @@ function PullDetailContent({
                     className="min-w-0 divide-y divide-border-hairline border-t border-border-hairline pt-4 text-xs @4xl/pr-detail:border-l @4xl/pr-detail:border-t-0 @4xl/pr-detail:pl-5 @4xl/pr-detail:pt-0"
                   >
                     <div className="pb-4">
-                      <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+                      <h3 className="mb-2 text-micro font-medium uppercase tracking-wider text-ink-tertiary">
                         Review decisions
                       </h3>
                       {!sections.discussion.ready ? (
@@ -1131,7 +1120,7 @@ function PullDetailContent({
                               <ReviewBadge comment={review} />
                               {review.commitId && (
                                 <span
-                                  className="font-mono text-[0.6875rem] text-ink-tertiary"
+                                  className="font-mono text-micro text-ink-tertiary"
                                   title={`Reviewed commit ${review.commitId}`}
                                 >
                                   {review.commitId.slice(0, 8)}
@@ -1146,7 +1135,7 @@ function PullDetailContent({
                     </div>
                     <dl className="divide-y divide-border-hairline">
                       <div className="py-3.5">
-                        <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+                        <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
                           Requested reviewers
                         </dt>
                         <dd className="mt-1.5 break-words text-ink-secondary">
@@ -1154,7 +1143,7 @@ function PullDetailContent({
                         </dd>
                       </div>
                       <div className="py-3.5">
-                        <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+                        <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
                           Assignees
                         </dt>
                         <dd className="mt-1.5 break-words text-ink-secondary">
@@ -1162,7 +1151,7 @@ function PullDetailContent({
                         </dd>
                       </div>
                       <div className="py-3.5">
-                        <dt className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+                        <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
                           Labels
                         </dt>
                         <dd className="mt-2 flex flex-wrap gap-1.5">
@@ -1407,6 +1396,8 @@ function PullQuickApproveButton({
   draft?: boolean
   onApproved: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, prQuickApproveSupported } = useSelectedWorkspace(
     (store: WorkspaceContextValue) => ({
       request: store.request,
@@ -1425,7 +1416,7 @@ function PullQuickApproveButton({
     const expectedHeadSha = armedSha
     if (!expectedHeadSha || expectedHeadSha !== headSha) {
       setArmedSha(null)
-      setNotice('New commits pushed — review and arm approval again.')
+      setNotice('New commits were pushed. Review them, then approve again.')
       return
     }
     setBusy(true)
@@ -1438,7 +1429,7 @@ function PullQuickApproveButton({
       .then((res) => {
         setArmedSha(null)
         if (res.staleHead) {
-          setNotice('New commits pushed — refresh before approving.')
+          setNotice('New commits were pushed. Refresh before you approve.')
         } else if (res.approved) {
           setNotice('Approved')
           onApproved()
@@ -1455,24 +1446,17 @@ function PullQuickApproveButton({
     <span className="inline-flex items-center gap-1.5">
       {armed ? (
         <>
-          <Button
-            type="button"
-            size="sm"
-            className="h-7 text-xs"
-            disabled={!connected || busy}
-            onClick={submit}
-          >
+          <Button type="button" size="sm" disabled={!connected || busy} onClick={submit}>
             {busy ? 'Approving…' : 'Confirm approve?'}
           </Button>
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            className="h-7 text-xs"
             disabled={busy}
             onClick={() => setArmedSha(null)}
           >
-            Cancel
+            {uiText('Cancel')}
           </Button>
         </>
       ) : (
@@ -1480,7 +1464,6 @@ function PullQuickApproveButton({
           type="button"
           size="sm"
           variant="outline"
-          className="h-7 text-xs"
           disabled={!connected || busy}
           title={`Approve head ${headSha.slice(0, 7)} in two clicks`}
           onClick={() => {
@@ -1492,7 +1475,7 @@ function PullQuickApproveButton({
         </Button>
       )}
       {notice && (
-        <span role="status" className="text-[11px] text-muted-foreground">
+        <span role="status" className="text-micro text-muted-foreground">
           {notice}
         </span>
       )}

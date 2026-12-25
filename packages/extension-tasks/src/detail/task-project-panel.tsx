@@ -159,6 +159,7 @@ export function TaskProjectPanel({
   const {
     repositories,
     agents,
+    planLimits,
     defaults,
     acpInstallations,
     runtimeHost,
@@ -176,6 +177,7 @@ export function TaskProjectPanel({
   } = useSelectedWorkspace((store) => ({
     repositories: store.workspace.repositories,
     agents: store.workspace.agents,
+    planLimits: store.workspace.planLimits,
     defaults: store.snapshot?.defaults,
     acpInstallations: store.snapshot?.acpInstallations,
     runtimeHost: store.snapshot?.runtimeHost,
@@ -479,7 +481,7 @@ export function TaskProjectPanel({
               disabled={cancelingPush || !connected}
               onClick={cancelPush}
             >
-              {cancelingPush ? 'Canceling…' : 'Cancel'}
+              {cancelingPush ? 'Canceling…' : uiText('Cancel')}
             </Button>
           )}
           <DropdownMenu.Root
@@ -503,49 +505,47 @@ export function TaskProjectPanel({
                 </Button>
               )}
             </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                align="end"
-                sideOffset={6}
-                className="studio-menu-surface z-50 min-w-56 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-xs text-popover-foreground"
-              >
-                {gitState?.dirty && (
-                  <>
-                    {gitState.canPush && !gitState.behind && (
-                      <DropdownMenu.Item
-                        disabled={!mutable}
-                        className="rounded px-2 py-1.5 outline-none focus:bg-[var(--studio-selected-fill)] focus:[background-image:var(--studio-selected-gradient)] data-[disabled]:opacity-50"
-                        onSelect={() => void commitAndPush()}
-                      >
-                        Commit & push
-                      </DropdownMenu.Item>
-                    )}
+            <DropdownMenu.Content
+              align="end"
+              sideOffset={6}
+              className="studio-menu-surface z-50 min-w-56 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-xs text-popover-foreground"
+            >
+              {gitState?.dirty && (
+                <>
+                  {gitState.canPush && !gitState.behind && (
                     <DropdownMenu.Item
                       disabled={!mutable}
                       className="rounded px-2 py-1.5 outline-none focus:bg-[var(--studio-selected-fill)] focus:[background-image:var(--studio-selected-gradient)] data-[disabled]:opacity-50"
-                      onSelect={() => void commitAndPush(false)}
+                      onSelect={() => void commitAndPush()}
                     >
-                      Commit only
+                      Commit & push
                     </DropdownMenu.Item>
-                  </>
-                )}
-                {pushAvailable && (
+                  )}
                   <DropdownMenu.Item
                     disabled={!mutable}
                     className="rounded px-2 py-1.5 outline-none focus:bg-[var(--studio-selected-fill)] focus:[background-image:var(--studio-selected-gradient)] data-[disabled]:opacity-50"
-                    onSelect={() => void pushBranch()}
+                    onSelect={() => void commitAndPush(false)}
                   >
-                    Push branch
+                    Commit only
                   </DropdownMenu.Item>
-                )}
+                </>
+              )}
+              {pushAvailable && (
                 <DropdownMenu.Item
-                  className="rounded px-2 py-1.5 outline-none focus:bg-[var(--studio-selected-fill)] focus:[background-image:var(--studio-selected-gradient)]"
-                  onSelect={() => setGitOpen(true)}
+                  disabled={!mutable}
+                  className="rounded px-2 py-1.5 outline-none focus:bg-[var(--studio-selected-fill)] focus:[background-image:var(--studio-selected-gradient)] data-[disabled]:opacity-50"
+                  onSelect={() => void pushBranch()}
                 >
-                  Stage, commit & push…
+                  Push branch
                 </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
+              )}
+              <DropdownMenu.Item
+                className="rounded px-2 py-1.5 outline-none focus:bg-[var(--studio-selected-fill)] focus:[background-image:var(--studio-selected-gradient)]"
+                onSelect={() => setGitOpen(true)}
+              >
+                Stage, commit & push…
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
           </DropdownMenu.Root>
         </div>
       )}
@@ -597,7 +597,7 @@ export function TaskProjectPanel({
                   {harnessLeadLabel}
                 </span>
                 <span className="flex min-w-0 flex-1 items-center justify-end gap-1.5">
-                  <span className="truncate">{modelName || 'Default'}</span>
+                  <span className="truncate">{modelName || uiText('Default')}</span>
                   {(fastMode || reasoningLabel) && (
                     <span className="flex shrink-0 items-center gap-1 font-light text-muted-foreground">
                       {fastMode && <Zap className="size-3 fill-current" aria-hidden="true" />}
@@ -637,7 +637,7 @@ export function TaskProjectPanel({
               )}
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-sm font-semibold text-foreground">
-                  {repo?.kind === 'scratch' ? 'No Project' : (repo?.name ?? 'Project')}
+                  {repo?.kind === 'scratch' ? 'No Project' : (repo?.name ?? uiText('Project'))}
                 </h2>
                 <p className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                   <span
@@ -662,7 +662,7 @@ export function TaskProjectPanel({
                 label={repo.branch || 'Local checkout'}
               />
               <p
-                className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground"
+                className="mt-1 flex items-center gap-1.5 text-micro text-muted-foreground"
                 role="status"
                 hidden={!details && !gitError && connected && !gitState?.ahead && !gitState?.behind}
               >
@@ -672,7 +672,7 @@ export function TaskProjectPanel({
                 {gitSummary}
               </p>
               <p
-                className="studio-project-path mt-1 truncate text-[11px] text-muted-foreground"
+                className="studio-project-path mt-1 truncate text-micro text-muted-foreground"
                 title={task.existingWorktreePath || repo.path}
                 hidden={!details}
               >
@@ -728,19 +728,17 @@ export function TaskProjectPanel({
                       <ChevronDown className="ml-auto size-3" />
                     </Button>
                   </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content
-                      align="end"
-                      sideOffset={6}
-                      className="studio-menu-surface z-50 min-w-40 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-xs text-popover-foreground"
-                    >
-                      <RepositoryOpenItems
-                        itemClass="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-[var(--studio-selected-fill)] focus:[background-image:var(--studio-selected-gradient)]"
-                        disabled={openBusy}
-                        onSelect={openTarget}
-                      />
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    align="end"
+                    sideOffset={6}
+                    className="studio-menu-surface z-50 min-w-40 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-xs text-popover-foreground"
+                  >
+                    <RepositoryOpenItems
+                      itemClass="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-[var(--studio-selected-fill)] focus:[background-image:var(--studio-selected-gradient)]"
+                      disabled={openBusy}
+                      onSelect={openTarget}
+                    />
+                  </DropdownMenu.Content>
                 </DropdownMenu.Root>
               </div>
               {onTerminal && (
@@ -759,7 +757,7 @@ export function TaskProjectPanel({
           {openError && (
             <span
               role="alert"
-              className="max-w-32 truncate text-[0.625rem] text-destructive"
+              className="max-w-32 truncate text-micro text-destructive"
               title={openError}
             >
               {openError}
@@ -779,7 +777,7 @@ export function TaskProjectPanel({
     ),
     usage: (
       <>
-        <ThreadInfoUsage task={task} detailed={details} />
+        <ThreadInfoUsage task={task} planLimits={planLimits} detailed={details} />
         {chatTerminalHandoffSupported && details && (
           <div className="studio-project-section border-t border-border/60 pt-2">
             <ChatTerminalHandoffBanner
@@ -812,7 +810,7 @@ export function TaskProjectPanel({
           >
             {!!displayedPulls.length && (
               <div hidden={!details} className="mb-1 flex items-center justify-between gap-2">
-                <h3 className="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+                <h3 className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
                   {uiText('Pull requests')}
                 </h3>
                 <IconButton
@@ -877,7 +875,7 @@ export function TaskProjectPanel({
             {!!linkedProjects.length && (
               <>
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <h3 className="text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+                  <h3 className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
                     Linked projects
                   </h3>
                   <IconButton
@@ -903,14 +901,14 @@ export function TaskProjectPanel({
                       <span className="min-w-0 flex-1 truncate text-left">
                         {project?.name ?? link.repositoryId}
                       </span>
-                      <span className="shrink-0 text-[11px] text-muted-foreground">
-                        {link.access === 'read-only' ? 'Read only' : 'Edit'}
+                      <span className="shrink-0 text-micro text-muted-foreground">
+                        {link.access === 'read-only' ? 'Read only' : uiText('Edit')}
                       </span>
                     </Button>
                   )
                 })}
                 {task.pendingLinkedCheckouts && (
-                  <p className="mt-1 text-[11px] text-muted-foreground">
+                  <p className="mt-1 text-micro text-muted-foreground">
                     Changes apply on the next turn.
                   </p>
                 )}
@@ -1012,7 +1010,7 @@ export function TaskProjectPanel({
           <Button
             size="sm"
             variant="outline"
-            className="h-7 gap-1 px-2 text-[0.6875rem]"
+            className="h-7 gap-1 px-2 text-micro"
             title={`Server ${serverUpdate.latest?.version} available. Open Devices & runtime for release notes.`}
             onClick={() => host.navigate({ viewId: 'runtime' })}
           >
@@ -1052,7 +1050,7 @@ export function TaskProjectPanel({
       </div>
       <Button
         variant="ghost"
-        className="studio-thread-info-disclosure mx-2 mb-1.5 mt-0.5 h-7 justify-between border-t border-border-hairline/70 pt-1 text-[11.5px] font-normal text-muted-foreground hover:text-foreground"
+        className="studio-thread-info-disclosure mx-2 mb-1.5 mt-0.5 h-7 justify-between border-t border-border-hairline/70 pt-1 text-xs font-normal text-muted-foreground hover:text-foreground"
         aria-expanded={details}
         aria-controls={contentId}
         onClick={() => setDetailsScope(details ? undefined : scope)}

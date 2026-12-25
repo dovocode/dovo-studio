@@ -360,7 +360,7 @@ export function PullPatch({
       }}
     >
       {reviewContext && (
-        <p className="py-2 text-[0.625rem] text-muted-foreground">
+        <p className="py-2 text-micro text-muted-foreground">
           Review excerpt · original line numbers; surrounding changes may be omitted.
         </p>
       )}
@@ -535,7 +535,7 @@ export function PullPatch({
                     >
                       <ChoicePicker
                         aria-label="Comment destination"
-                        className="rounded border bg-background p-1"
+                        className="w-auto"
                         value={destination}
                         onValueChange={(selection) =>
                           setDestination(selection === 'github' ? 'github' : 'agent')

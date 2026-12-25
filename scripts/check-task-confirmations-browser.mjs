@@ -64,7 +64,7 @@ export {Input} from './src/components/ui/input';export {Textarea} from './src/co
 export {Checkbox} from './src/components/ui/checkbox';export {FormField} from './src/components/form-field';
 export * from './src/components/ui/dialog';
 export {permissionPolicyUIIssue} from './src/permission-policy-fields';
-export * as ContextMenu from '@radix-ui/react-context-menu';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';`,
+export * as ContextMenu from '../studio-ui/src/components/ui/context-menu';export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';`,
     },
     { path: '@dovo/extension-scm/projects', contents: 'export const ProjectSettings=()=>null;' },
     {

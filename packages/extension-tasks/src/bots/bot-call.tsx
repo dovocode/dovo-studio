@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
 import { createBotCall } from '@dovo/client-runtime'
 import {
@@ -23,6 +24,8 @@ import {
 import { browserBotCallAudio } from './bot-call-audio'
 
 export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) {
+  const uiText = useInterfaceText()
+
   const { request, readRuntime, runtimes, connection, snapshot, activeRuntimeId, connected } =
     useWorkspace()
   const preferences = useAppPreferences()
@@ -240,7 +243,7 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
           ) : (
             <>
               <Button variant="outline" aria-pressed={state.muted} onClick={() => call.mute()}>
-                {state.muted ? 'Unmute' : 'Mute'}
+                {state.muted ? uiText('Unmute') : uiText('Mute')}
               </Button>
               {state.phase === 'speaking' && (
                 <Button variant="outline" onClick={() => call.interrupt()}>

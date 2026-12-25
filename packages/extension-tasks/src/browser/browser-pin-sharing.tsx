@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { ChevronDown, Pin } from 'lucide-react'
 import { deviceSyncKeySchema } from '@dovo/protocol'
@@ -6,6 +7,8 @@ import type { PinControls } from '@dovo/studio-core/browser-pin-sync'
 import { Button, Input } from '@dovo/studio-ui'
 
 export function BrowserPinSharing({ pins, computer }: { pins: PinControls; computer: string }) {
+  const uiText = useInterfaceText()
+
   const { request, supportsAuto } = useSelectedWorkspace((store) => ({
     request: store.request,
     supportsAuto: store.snapshot?.deviceSyncKeySupported === true,
@@ -21,9 +24,9 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
         </span>
         <span className="min-w-0 flex-1 truncate">Share pinned tabs</span>
         {(pins.active || pins.autoActive) && (
-          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-status-success-border bg-status-success-soft px-2 py-0.5 text-[10px] font-medium leading-none text-status-success">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-status-success-border bg-status-success-soft px-2 py-0.5 text-micro font-medium leading-none text-status-success">
             <span className="size-1.5 rounded-full bg-status-success" aria-hidden="true" />
-            {pins.active ? 'On' : 'Auto'}
+            {pins.active ? uiText('On') : 'Auto'}
           </span>
         )}
         <ChevronDown
@@ -33,7 +36,7 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
         />
       </summary>
       <div className="space-y-2.5 border-t border-border-hairline/70 bg-surface-l1/40 px-3.5 py-3 text-ink-secondary">
-        <p className="text-[11px] leading-relaxed text-ink-tertiary">
+        <p className="text-micro leading-relaxed text-ink-tertiary">
           Share full home URLs, including query strings, and unpins between selected profiles. Pages
           stay open and sign-ins stay separate.
         </p>
@@ -53,7 +56,7 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
                 {pins.autoEnabled ? 'Turn off' : 'Turn on'}
               </Button>
             </div>
-            <p className="text-[11px] text-ink-tertiary">
+            <p className="text-micro text-ink-tertiary">
               {pins.autoEnabled
                 ? 'Pinned tabs and unpins stay synced across all paired computers and phones. Private profiles are never shared.'
                 : 'Local pinned tabs stay on this machine only until turned back on.'}
@@ -62,7 +65,7 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
         )}
         {!pins.active ? (
           <>
-            <p className="text-[11px] text-ink-secondary">
+            <p className="text-micro text-ink-secondary">
               Start with {pins.label}. Open a tab in each other profile you want to add.
             </p>
             <Button variant="outline" size="sm" disabled={pins.busy} onClick={() => pins.start()}>
@@ -81,12 +84,12 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
                       .finally(() => setAutoBusy(false))
                   }}
                 >
-                  {autoBusy ? 'Connecting…' : 'Sync pinned tabs automatically'}
+                  {autoBusy ? uiText('Connecting…') : 'Sync pinned tabs automatically'}
                 </Button>
                 <Button
                   size="sm"
                   variant="ghost"
-                  className="text-[11px] text-ink-tertiary"
+                  className="text-micro text-ink-tertiary"
                   onClick={() => setManual(true)}
                 >
                   Use custom passphrase
@@ -103,7 +106,7 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
                   if (typeof pass === 'string') pins.start(pass)
                 }}
               >
-                <p className="w-full text-[11px] text-ink-tertiary">
+                <p className="w-full text-micro text-ink-tertiary">
                   For encrypted sync through {computer}, enter the same separate passphrase on each
                   device. Use at least 12 characters.
                 </p>
@@ -125,7 +128,7 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
                     size="sm"
                     type="button"
                     variant="ghost"
-                    className="text-[11px] text-ink-tertiary"
+                    className="text-micro text-ink-tertiary"
                     onClick={() => setManual(false)}
                   >
                     Use automatic sync
@@ -136,7 +139,7 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
           </>
         ) : (
           <>
-            <p className="text-[11px] text-ink-tertiary">
+            <p className="text-micro text-ink-tertiary">
               {pins.encrypted
                 ? 'Encrypted sync through ' + computer + ' every 15 seconds.'
                 : 'Sharing in this window only.'}{' '}
@@ -148,11 +151,11 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
                   key={id}
                   size="sm"
                   variant="outline"
-                  className="h-auto max-w-full whitespace-normal break-all py-1 text-[11px]"
+                  className="h-auto max-w-full whitespace-normal break-all py-1 text-micro"
                   disabled={pins.busy}
                   onClick={() => pins.toggle(id)}
                 >
-                  {joined ? 'Leave' : 'Add'} · {name}
+                  {joined ? 'Leave' : uiText('Add')} · {name}
                 </Button>
               ))}
             </div>
@@ -176,7 +179,7 @@ export function BrowserPinSharing({ pins, computer }: { pins: PinControls; compu
             </div>
           </>
         )}
-        <p role="status" className="text-[11px] text-ink-secondary">
+        <p role="status" className="text-micro text-ink-secondary">
           {pins.busy
             ? 'Checking pins…'
             : pins.encrypted && !pins.canSync

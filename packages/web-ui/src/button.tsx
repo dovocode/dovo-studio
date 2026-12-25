@@ -1,10 +1,12 @@
 'use client'
 
 import * as React from 'react'
-import { Slot } from '@radix-ui/react-slot'
+import { Button as UiButton } from '@ui-sdk/react/button'
+import { renderElement } from '@ui-sdk/react/primitive'
 import { cva, type VariantProps } from 'class-variance-authority'
 import { Loader2 } from 'lucide-react'
 
+import { renderAsChild } from './as-child.js'
 import { cn } from './utils.js'
 
 const buttonVariants = cva(
@@ -51,37 +53,29 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     { className, variant, size, asChild = false, loading = false, disabled, children, ...props },
     ref,
   ) => {
-    const Comp = asChild ? Slot : 'button'
-    const isDisabled = Boolean(disabled || loading)
-
-    if (asChild) {
-      return (
-        <Comp
-          data-slot="button"
-          data-variant={variant ?? 'default'}
-          data-size={size ?? 'default'}
-          data-loading={loading ? 'true' : undefined}
-          aria-busy={loading || props['aria-busy']}
-          className={cn(buttonVariants({ variant, size, className }))}
-          ref={ref}
-          {...props}
-        >
-          {children}
-        </Comp>
-      )
+    const attributes = {
+      'data-variant': variant ?? 'default',
+      'data-size': size ?? 'default',
+      'data-loading': loading ? 'true' : undefined,
+      className: cn(buttonVariants({ variant, size, className })),
+      ref,
+      ...props,
+      'aria-busy': loading || props['aria-busy'],
+      // A popup trigger or tooltip that renders this button brings its own slot name.
+      'data-slot': 'button',
     }
-
+    if (asChild) {
+      const { render, ...element } = renderAsChild({ ...attributes, asChild, children })
+      return renderElement('button', element, render)
+    }
     return (
-      <Comp
-        data-slot="button"
-        data-variant={variant ?? 'default'}
-        data-size={size ?? 'default'}
-        data-loading={loading ? 'true' : undefined}
-        aria-busy={loading || props['aria-busy']}
-        disabled={isDisabled}
-        className={cn(buttonVariants({ variant, size, className }))}
-        ref={ref}
-        {...props}
+      <UiButton
+        {...attributes}
+        onClick={(event) => {
+          props.onClick?.(event as React.MouseEvent<HTMLButtonElement>)
+        }}
+        type={props.type ?? 'submit'}
+        disabled={Boolean(disabled || loading)}
       >
         {loading ? (
           <>
@@ -93,7 +87,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         ) : (
           children
         )}
-      </Comp>
+      </UiButton>
     )
   },
 )

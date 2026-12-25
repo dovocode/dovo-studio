@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
 import {
   importCodeTheme,
@@ -15,6 +16,8 @@ import { SettingRow, SettingsGroup } from './layout'
 import { SettingsSelect } from './settings-select'
 
 export function CodeThemeSettings() {
+  const uiText = useInterfaceText()
+
   const { codeTheme, importedCodeThemes } = useAppPreferences()
   const picker = useRef<HTMLInputElement>(null)
   const [error, setError] = useState('')
@@ -50,24 +53,24 @@ export function CodeThemeSettings() {
   }
   return (
     <SettingsGroup
-      title="Editors & diffs"
+      title={uiText('Editors & diffs')}
       description="Code colors are independent of the app palette. Palette choices follow the app’s light or dark mode; imported themes use their own mode."
     >
-      <SettingRow label="Code theme">
+      <SettingRow label={uiText('Code theme')}>
         <SettingsSelect
-          label="Code theme"
+          label={uiText('Code theme')}
           value={options.some(([id]) => id === codeTheme) ? codeTheme : 'app'}
           options={options}
           onChange={(codeTheme) => updateAppPreferences({ codeTheme })}
         />
       </SettingRow>
       <SettingRow
-        label="VS Code themes"
+        label={uiText('VS Code themes')}
         description="Browse Open VSX or import a standalone JSON/JSONC file. Colors and bold/italic styles are mapped to Pierre highlighting. Detailed TextMate scopes and semantic-only rules may differ."
       >
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setBrowse(true)}>
-            Browse VS Code themes
+            {uiText('Browse VS Code themes')}
           </Button>
           <Button
             variant="outline"
@@ -75,7 +78,7 @@ export function CodeThemeSettings() {
             disabled={busy}
             onClick={() => picker.current?.click()}
           >
-            Import VS Code theme
+            {uiText('Import VS Code theme')}
           </Button>
           {importedCodeThemes.some((theme) => theme.name === codeTheme) && (
             <Button
@@ -91,7 +94,7 @@ export function CodeThemeSettings() {
                 })
               }
             >
-              Remove theme
+              {uiText('Remove theme')}
             </Button>
           )}
         </div>

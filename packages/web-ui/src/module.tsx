@@ -1,7 +1,8 @@
 import * as React from 'react'
-import { Slot } from '@radix-ui/react-slot'
+import { renderElement } from '@ui-sdk/react/primitive'
 import { cva, type VariantProps } from 'class-variance-authority'
 
+import { renderAsChild } from './as-child.js'
 import { cn } from './utils.js'
 
 const moduleVariants = cva(
@@ -34,16 +35,18 @@ export interface ModuleProps
 }
 
 const Module = React.forwardRef<HTMLElement, ModuleProps>(
-  ({ className, variant, padding, asChild = false, ...props }, ref) => {
-    const Comp = asChild ? Slot : 'section'
-    return (
-      <Comp
-        ref={ref as React.Ref<HTMLDivElement>}
-        data-slot="module"
-        data-variant={variant ?? 'default'}
-        className={cn(moduleVariants({ variant, padding }), className)}
-        {...props}
-      />
+  ({ className, variant, padding, ...props }, ref) => {
+    const { render, ...element } = renderAsChild(props)
+    return renderElement(
+      'section',
+      {
+        ref,
+        'data-slot': 'module',
+        'data-variant': variant ?? 'default',
+        className: cn(moduleVariants({ variant, padding }), className),
+        ...element,
+      },
+      render,
     )
   },
 )

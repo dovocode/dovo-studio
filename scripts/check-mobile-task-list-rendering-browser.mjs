@@ -222,7 +222,7 @@ for (const [path, importer] of [
   ['../../ui/theme', 'tasks/detail/lifecycle-actions.tsx'],
   ['../theme', 'ui/content/pull-request-icon.tsx'],
   ['../theme', 'ui/content/empty-state.tsx'],
-  ['../theme', 'ui/layout/surface.tsx'],
+  ['../theme', 'ui/layout/solid-surface.tsx'],
   ['./text', 'ui/content/empty-state.tsx'],
   ['../controls/icon', 'ui/content/empty-state.tsx'],
 ])
@@ -256,6 +256,7 @@ for (const path of [
   stubs.push({ path, importer: mobile + 'workspace/', contents: workspaceControls })
 for (const [path, contents] of [
   ['../shell/more-actions', 'export const useMoreActions=()=>[];'],
+  ['../widgets/agent-widgets-panel', 'export const AgentWidgetsPanel=()=>null;'],
   ['./workspace-starter', 'export const WorkspaceStarter=()=>null;'],
   ['./standalone-row', 'export const StandaloneRow=()=>null;'],
   ['./resource-actions', 'export const ResourceActions=()=>null;'],
@@ -424,7 +425,7 @@ try {
       .getByTestId('Workspace row field subagents')
       .getByText('1', { exact: true })
       .waitFor()
-    await editor.getByRole('button', { name: 'Done', exact: true }).click()
+    await editor.getByRole('button', { name: 'Close details', exact: true }).click()
     await page
       .getByTestId('Task parent')
       .getByTestId('Workspace row field subagents')
