@@ -44,6 +44,7 @@ export function SearchField({
   return (
     <Surface
       glass={glass}
+      interactive={glass}
       borderRadius={glass ? 999 : designTokens.touchTarget / 2}
       style={{
         flexDirection: 'row',

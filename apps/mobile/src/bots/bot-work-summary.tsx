@@ -18,6 +18,7 @@ import { MobileBotHome } from './bot-home'
 const selectBotWorkProfile = (runtime: Runtime) => runtime.profile
 export function BotWorkSummary(props: {
   task: Task
+  floating?: boolean
   onRoutines: () => void
   onWorkers: () => void
 }) {
@@ -31,10 +32,12 @@ export function BotWorkSummary(props: {
 }
 function BotWorkControls({
   task,
+  floating = false,
   onRoutines,
   onWorkers,
 }: {
   task: Task
+  floating?: boolean
   onRoutines: () => void
   onWorkers: () => void
 }) {
@@ -212,14 +215,26 @@ function BotWorkControls({
       ),
     },
   ]
+  const statusSummary = [
+    status,
+    offlineWorkers ? `${offlineWorkers} ${uiText('offline')}` : '',
+    !connected ? uiText('Last saved state') : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
   return (
     <View
       accessibilityLabel={uiText('Bot work overview')}
+      pointerEvents={floating ? 'box-none' : undefined}
       style={{ paddingHorizontal: 16, paddingVertical: 4, gap: 4 }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View
+        pointerEvents={floating ? 'box-none' : undefined}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+      >
         <Surface
           glass={glass}
+          interactive={glass}
           borderRadius={999}
           style={{
             flex: 1,
@@ -240,7 +255,12 @@ function BotWorkControls({
             </Fragment>
           ))}
         </Surface>
-        <Surface glass={glass} borderRadius={999} style={{ overflow: 'hidden' }}>
+        <Surface
+          glass={glass}
+          interactive={glass && !archiveDisabled}
+          borderRadius={999}
+          style={{ overflow: 'hidden' }}
+        >
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uiText('Archive and start new')}
@@ -263,17 +283,24 @@ function BotWorkControls({
           </Pressable>
         </Surface>
       </View>
-      {(!!status || !connected || !!offlineWorkers) && (
-        <Text style={[styles.muted, { fontSize: 13.5 }, failed ? styles.error : undefined]}>
-          {[
-            status,
-            offlineWorkers ? `${offlineWorkers} ${uiText('offline')}` : '',
-            !connected ? uiText('Last saved state') : '',
-          ]
-            .filter(Boolean)
-            .join(' · ')}
-        </Text>
-      )}
+      {!!statusSummary &&
+        (floating ? (
+          <View pointerEvents="box-none" style={{ alignItems: 'flex-start' }}>
+            <Surface
+              glass={glass}
+              borderRadius={999}
+              style={{ paddingHorizontal: 10, paddingVertical: 3 }}
+            >
+              <Text style={[styles.muted, { fontSize: 12.5 }, failed ? styles.error : undefined]}>
+                {statusSummary}
+              </Text>
+            </Surface>
+          </View>
+        ) : (
+          <Text style={[styles.muted, { fontSize: 13.5 }, failed ? styles.error : undefined]}>
+            {statusSummary}
+          </Text>
+        ))}
       {homeOpen && (
         <Sheet title={uiText('Bot Home')} onClose={() => setHomeOpen(false)}>
           <MobileBotHome task={task} />

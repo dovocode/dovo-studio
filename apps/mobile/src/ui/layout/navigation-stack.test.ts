@@ -16,14 +16,16 @@ vi.mock('../theme', () => ({
 async function headerOptions() {
   vi.resetModules()
   const { NavigationStack } = await import('./navigation-stack')
-  const { headerTransparent, headerStyle, headerBlurEffect } = NavigationStack({ title: 'Threads' })
-    .props.screenOptions
-  return { headerTransparent, headerStyle, headerBlurEffect }
+  const { headerTransparent, headerStyle, headerBlurEffect, scrollEdgeEffects } = NavigationStack({
+    title: 'Threads',
+  }).props.screenOptions
+  return { headerTransparent, headerStyle, headerBlurEffect, scrollEdgeEffects }
 }
 const solid = {
   headerTransparent: false,
   headerStyle: { backgroundColor: '#101014' },
   headerBlurEffect: undefined,
+  scrollEdgeEffects: undefined,
 }
 
 beforeEach(() => {
@@ -33,11 +35,12 @@ beforeEach(() => {
   device.theme = { mode: 'dark', highContrast: false, reduceTransparency: false }
 })
 
-it('leaves the iOS 26 header to UIKit so Liquid Glass has no second blur under it', async () => {
+it('uses the system Liquid Glass bar and soft edge effects on iOS 26', async () => {
   expect(await headerOptions()).toEqual({
-    headerTransparent: true,
+    headerTransparent: undefined,
     headerStyle: undefined,
     headerBlurEffect: undefined,
+    scrollEdgeEffects: { top: 'soft', bottom: 'soft' },
   })
 })
 
@@ -51,6 +54,7 @@ it.each([
     headerTransparent: true,
     headerStyle: undefined,
     headerBlurEffect,
+    scrollEdgeEffects: undefined,
   })
 })
 

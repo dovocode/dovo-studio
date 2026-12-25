@@ -102,6 +102,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -109,6 +110,7 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react'
+import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { Text } from '../../ui/content/text'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { RuntimeScope, sameRuntimeFields, type Runtime } from '../../runtime/connection/provider'
@@ -1299,7 +1301,7 @@ function TaskDetailContent({
   )
   const sideChatNeedsAttention = useSideChatNeedsAttention(task.id)
   const pinnedAboveChat =
-    task.bot ||
+    task.bot?.state === 'paused' ||
     parentNavigation ||
     task.sideThread ||
     sideChatNeedsAttention ||
@@ -1309,9 +1311,21 @@ function TaskDetailContent({
   // Only an unobstructed conversation insets itself. The native thread has its own header.
   const scrollUnder = fullNative || (chatVisible && !inspectorOpen && !pinnedAboveChat)
   const chrome = useChromeInsets()
+  const botWorkVisible = !fullChild && !native && !expandedPreview && !!task.bot
+  const floatBotWork = botWorkVisible && scrollUnder && !fullNative && chrome.top > 0
+  const [botBarHeight, setBotBarHeight] = useState(52)
+  const topFadeId = useId()
+  // Soften inverted chat text behind the status bar while leaving the header and Bot capsules transparent.
+  const topFadeHeight =
+    Platform.OS === 'ios' && scrollUnder && !fullNative && chrome.top > 48
+      ? Math.min(chrome.top, chrome.top - 46)
+      : 0
   const bodyChrome = useMemo(
-    () => ({ top: scrollUnder ? chrome.top : 0, bottom: chrome.bottom }),
-    [scrollUnder, chrome],
+    () => ({
+      top: scrollUnder ? chrome.top + (floatBotWork ? botBarHeight : 0) : 0,
+      bottom: chrome.bottom,
+    }),
+    [scrollUnder, chrome, floatBotWork, botBarHeight],
   )
   return (
     <View style={styles.screen}>
@@ -1693,6 +1707,30 @@ function TaskDetailContent({
                 )
         }
       />
+      {topFadeHeight > 0 && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
+            right: 0,
+            height: topFadeHeight,
+            zIndex: 1,
+          }}
+        >
+          <Svg width="100%" height={topFadeHeight}>
+            <Defs>
+              <LinearGradient id={topFadeId} x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={colors.background} stopOpacity={0.92} />
+                <Stop offset="0.55" stopColor={colors.background} stopOpacity={0.62} />
+                <Stop offset="1" stopColor={colors.background} stopOpacity={0} />
+              </LinearGradient>
+            </Defs>
+            <Rect x="0" y="0" width="100%" height={topFadeHeight} fill={`url(#${topFadeId})`} />
+          </Svg>
+        </View>
+      )}
       {!fullChild && !native && !expandedPreview && task.bot?.state === 'paused' && (
         <View
           style={{
@@ -1709,12 +1747,32 @@ function TaskDetailContent({
           </Text>
         </View>
       )}
-      {!fullChild && !native && !expandedPreview && task.bot && (
-        <BotWorkSummary
-          task={task}
-          onRoutines={() => setBotSettings('routines')}
-          onWorkers={() => setPane('agents')}
-        />
+      {botWorkVisible && task.bot && (
+        <View
+          pointerEvents={floatBotWork ? 'box-none' : undefined}
+          onLayout={({ nativeEvent }) => {
+            const height = Math.round(nativeEvent.layout.height)
+            if (height > 0 && height !== botBarHeight) setBotBarHeight(height)
+          }}
+          style={
+            floatBotWork
+              ? {
+                  position: 'absolute',
+                  top: chrome.top,
+                  left: 0,
+                  right: 0,
+                  zIndex: 2,
+                }
+              : undefined
+          }
+        >
+          <BotWorkSummary
+            task={task}
+            floating={floatBotWork}
+            onRoutines={() => setBotSettings('routines')}
+            onWorkers={() => setPane('agents')}
+          />
+        </View>
       )}
       {!fullChild && !native && !expandedPreview && parentNavigation}
       {!fullChild && !native && !expandedPreview && task.sideThread && (

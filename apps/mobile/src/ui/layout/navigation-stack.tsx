@@ -12,6 +12,7 @@ export function NavigationStack({
 }) {
   const { colors, mode } = useTheme()
   const floating = useFloatingChrome()
+  const liquidGlass = floating && iosMajor >= 26
 
   return (
     <Stack
@@ -21,7 +22,9 @@ export function NavigationStack({
         headerBackButtonDisplayMode: 'minimal',
         headerTintColor: colors.text,
         statusBarStyle: mode === 'dark' ? 'light' : 'dark',
-        headerTransparent: floating,
+        // Leave headerTransparent unset on iOS 26+ so expo-router keeps the system
+        // Liquid Glass bar (transparent scrollEdgeAppearance) instead of a default backdrop.
+        headerTransparent: liquidGlass ? undefined : floating,
         headerStyle: floating ? undefined : { backgroundColor: colors.background },
         // iOS 26 draws its own scroll edge effect. A blur on top of it would overlap.
         headerBlurEffect:
@@ -30,6 +33,9 @@ export function NavigationStack({
               ? 'systemChromeMaterialDark'
               : 'systemChromeMaterialLight'
             : undefined,
+        // Avoid iOS 26/27 automatic edge effects resolving to a hard cutoff line
+        // on headers with a custom titleView such as the Threads search bar.
+        scrollEdgeEffects: liquidGlass ? { top: 'soft', bottom: 'soft' } : undefined,
         headerShadowVisible: false,
         contentStyle: { backgroundColor: colors.background },
         gestureEnabled: true,
