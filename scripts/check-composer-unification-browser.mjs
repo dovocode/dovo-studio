@@ -60,8 +60,8 @@ const built = await build({
       window.requests=[];window.pendingSnapshots=[];window.holdSnapshots=false;window.failNextSnapshot=false;window.pendingMessage=null;window.dismissed=0;
       const readRuntime=async(profile,path,input)=>{
         window.requests.push({runtime:profile.id,path,input});
-        if(path==='/api/snapshot'&&window.failNextSnapshot){window.failNextSnapshot=false;throw Error('Computer unavailable')}
-        if(path==='/api/snapshot')return window.holdSnapshots?new Promise(resolve=>window.pendingSnapshots.push(()=>resolve(snapshots[profile.id]))):snapshots[profile.id];
+        if(path.startsWith('/api/snapshot')&&window.failNextSnapshot){window.failNextSnapshot=false;throw Error('Computer unavailable')}
+        if(path.startsWith('/api/snapshot'))return window.holdSnapshots?new Promise(resolve=>window.pendingSnapshots.push(()=>resolve(snapshots[profile.id]))):snapshots[profile.id];
         if(path==='/api/agents/models/cached')return null;
         if(path==='/api/agents/models')return {models:[{id:'gpt-6.1-sol',name:'GPT-6.1-Sol',isDefault:true,defaultReasoning:'xhigh',reasoning:window.manyEfforts?[{id:'xhigh',name:'Extra High'},{id:'high',name:'High'},{id:'medium',name:'Medium'},{id:'low',name:'Low'},{id:'minimal',name:'Minimal'},{id:'none',name:'None'}]:[{id:'high',name:'High'},{id:'xhigh',name:'Extra High'}],serviceTiers:[{id:'priority',name:'Fast'}]}],reasoning:[],codex:{fastModeBlocked:false,daybreakPrograms:window.daybreakPrograms??[]}};
         if(path==='/api/agents/availability')return [{id:'harness:codex',available:true}];
