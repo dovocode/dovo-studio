@@ -4,13 +4,20 @@ import { extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { browserAttemptLimit, runBrowserCheck } from './retry-browser.mjs'
-import { browserChecks, browserShards, unregisteredBrowserChecks } from './ci/browser-shards.mjs'
+import {
+  browserChecks,
+  browserShards,
+  runBrowserLanes,
+  unregisteredBrowserChecks,
+} from './ci/browser-shards.mjs'
 import { runCheck } from './ci/run-check.mjs'
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     jobs: { type: 'string' },
+    // Suites one shard runs side by side.
+    lanes: { type: 'string', default: '1' },
     list: { type: 'boolean' },
     prepared: { type: 'boolean' },
   },
@@ -19,19 +26,22 @@ const defaultJobs = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 
 const [shardText = '0', countText = '1'] = positionals
 const shard = Number(shardText)
 const runAll = positionals.length === 0 && !values.list
+const lanes = Number(values.lanes)
 const count = Number(runAll ? (values.jobs ?? defaultJobs) : countText)
 if (
   positionals.length > 2 ||
   (values.jobs !== undefined && !runAll) ||
   !Number.isSafeInteger(shard) ||
   !Number.isSafeInteger(count) ||
+  !Number.isSafeInteger(lanes) ||
+  lanes < 1 ||
   count < 1 ||
   (runAll && count > 4) ||
   shard < 0 ||
   shard >= count
 )
   throw new Error(
-    'Usage: node scripts/run-browser-suites.mjs [--jobs 1–4 | [shard] [count] [--list]] [--prepared]',
+    'Usage: node scripts/run-browser-suites.mjs [--jobs 1 to 4 | [shard] [count] [--list]] [--lanes N] [--prepared]',
   )
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const suites = Object.keys(manifest.scripts)
@@ -52,7 +62,14 @@ if (runAll && count > 1) {
   const extension = timingsPath ? extname(timingsPath) : ''
   const results = await Promise.all(
     Array.from({ length: count }, (_, index) => {
-      const args = [process.argv[1], String(index), String(count), '--prepared']
+      const args = [
+        process.argv[1],
+        String(index),
+        String(count),
+        '--prepared',
+        '--lanes',
+        String(lanes),
+      ]
       const env = timingsPath
         ? {
             ...process.env,
@@ -80,9 +97,12 @@ const shell = windows ? (process.env.ComSpec ?? 'cmd.exe') : 'sh'
 const shellArgs = (command) => (windows ? ['/d', '/s', '/c', `"${command}"`] : ['-c', command])
 const summary = process.env.GITHUB_STEP_SUMMARY
 let exitCode = 0
-for (const suite of selected.suites) {
-  console.log(values.list || count === 1 ? suite : `Shard ${shard + 1}/${count}: ${suite}`)
-  if (values.list) continue
+if (values.list) {
+  for (const suite of selected.suites) console.log(suite)
+  process.exit(0)
+}
+async function runSuite(suite, { alone }) {
+  console.log(count === 1 ? suite : `Shard ${shard + 1}/${count}: ${suite}`)
   const started = performance.now()
   const prepared = browserChecks(manifest.scripts[suite])
   if (!prepared) throw new Error(`Browser suite has no checks: ${suite}`)
@@ -90,7 +110,10 @@ for (const suite of selected.suites) {
   const report = { name: suite, seconds: 0, status: 'incomplete', checks: [] }
   timings.push(report)
   for (const command of commands) {
-    const results = runBrowserCheck('pnpm', ['exec', shell, ...shellArgs(command)], { attempts })
+    const results = await runBrowserCheck('pnpm', ['exec', shell, ...shellArgs(command)], {
+      attempts,
+      buffered: !alone,
+    })
     const last = results.at(-1)
     const status = last.exitCode !== 0 ? 'failure' : results.length > 1 ? 'flaky' : 'success'
     report.checks.push({ command, status, attempts: results })
@@ -116,4 +139,5 @@ for (const suite of selected.suites) {
   if (summary && report.status === 'success')
     appendFileSync(summary, `- ${suite}: ${report.seconds}s (success)\n`)
 }
+await runBrowserLanes(selected.suites, lanes, runSuite)
 process.exitCode = exitCode

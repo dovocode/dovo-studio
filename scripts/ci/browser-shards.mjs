@@ -28,6 +28,32 @@ export function browserShards(suites, count, durations) {
   return shards
 }
 
+/** Suites that assert latency or frame rate. Neighbours on the same runner would distort them. */
+export const exclusiveBrowserSuites = new Set([
+  'test:browser-stream-latency:browser',
+  'test:composer-typing:browser',
+])
+
+/**
+ * Run every suite once: shared suites across the lanes in the given order, then exclusive suites
+ * one at a time.
+ * @param {string[]} suites
+ * @param {number} lanes
+ * @param {(name: string, options: { alone: boolean }) => Promise<void>} runSuite
+ */
+export async function runBrowserLanes(suites, lanes, runSuite, exclusive = exclusiveBrowserSuites) {
+  if (!Number.isInteger(lanes) || lanes < 1)
+    throw new Error('Lane count must be a positive integer')
+  const queue = suites.filter((name) => !exclusive.has(name))
+  const lane = async () => {
+    for (let name = queue.shift(); name; name = queue.shift())
+      await runSuite(name, { alone: lanes === 1 })
+  }
+  await Promise.all(Array.from({ length: lanes }, lane))
+  for (const name of suites.filter((name) => exclusive.has(name)))
+    await runSuite(name, { alone: true })
+}
+
 const workspaceGenerators = new Set([
   'node scripts/build-browser-viewer.mjs',
   'node scripts/build-mcp-apps.mjs',

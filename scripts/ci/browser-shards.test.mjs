@@ -4,7 +4,12 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { browserChecks, browserShards } from './browser-shards.mjs'
+import {
+  browserChecks,
+  browserShards,
+  exclusiveBrowserSuites,
+  runBrowserLanes,
+} from './browser-shards.mjs'
 import { updateDurations } from './update-browser-durations.mjs'
 
 await test('balances slow suites without losing or repeating registered checks', () => {
@@ -86,6 +91,48 @@ await test('prepared suites keep checks and skip only known workspace builds and
     browserChecks('pnpm test && node scripts/check.mjs'),
     'pnpm test && node scripts/check.mjs',
   )
+})
+
+await test('lanes run every suite once, overlap shared suites and isolate exclusive ones', async () => {
+  const started = []
+  const waiting = new Map()
+  let active = 0
+  const run = runBrowserLanes(
+    ['timed', 'a', 'b', 'c'],
+    2,
+    (name, { alone }) => {
+      started.push([name, ++active, alone])
+      return new Promise((resolve) => waiting.set(name, resolve)).then(() => void active--)
+    },
+    new Set(['timed']),
+  )
+  const finish = async (name) => {
+    waiting.get(name)()
+    await new Promise((resolve) => setImmediate(resolve))
+  }
+  assert.deepEqual(started, [
+    ['a', 1, false],
+    ['b', 2, false],
+  ])
+  await finish('b')
+  assert.deepEqual(started.at(-1), ['c', 2, false])
+  await finish('a')
+  assert.equal(started.length, 3, 'the exclusive suite waits for every lane')
+  await finish('c')
+  assert.deepEqual(started.at(-1), ['timed', 1, true])
+  await finish('timed')
+  await run
+  await assert.rejects(
+    runBrowserLanes([], 0, () => Promise.resolve()),
+    /positive/,
+  )
+})
+
+await test('exclusive suites are registered', () => {
+  const { scripts } = JSON.parse(
+    readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
+  )
+  for (const name of exclusiveBrowserSuites) assert.ok(scripts[name], name)
 })
 
 await test('timing refresh uses successful measurements and preserves suites missing from a partial run', () => {
@@ -261,6 +308,34 @@ fi
           [[name, status]],
         )
       }
+
+      writeFileSync(calls, '')
+      const laned = spawnSync(
+        process.execPath,
+        ['scripts/run-browser-suites.mjs', '0', '1', '--lanes', '2', '--prepared'],
+        {
+          cwd: root,
+          encoding: 'utf8',
+          env: {
+            PATH: `${root}:${process.env.PATH}`,
+            DOVO_BROWSER_TIMINGS: timings,
+            DOVO_BROWSER_ATTEMPTS: '2',
+            CALLS: calls,
+            FAIL_EVERY_TIME: 'yes',
+          },
+        },
+      )
+      assert.equal(laned.status, 7, laned.stderr)
+      assert.deepEqual(readFileSync(calls, 'utf8').trim().split('\n').sort(), [
+        'node first.mjs',
+        'node second.mjs',
+        'node second.mjs',
+      ])
+      const lanedSuites = JSON.parse(readFileSync(timings, 'utf8')).suites
+      assert.deepEqual(lanedSuites.map(({ name, status }) => [name, status]).sort(), [
+        ['test:alpha:browser', 'success'],
+        ['test:beta:browser', 'failure'],
+      ])
 
       writeFileSync(calls, '')
       const reused = runParallel(true)

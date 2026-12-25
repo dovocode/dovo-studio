@@ -217,3 +217,17 @@ void test(
     assertPartition(hostedMatrix, 4)
   },
 )
+
+await test('lanes of one shard own exactly its cases', async () => {
+  const { laneShards } = await import('./run-design-system-lanes.mjs')
+  const cases = Array.from({ length: 50 }, (_, index) => index)
+  for (let shard = 0; shard < 4; shard++) {
+    const lanes = laneShards({ shard, count: 4 }, 3)
+    assert.deepEqual(
+      lanes.flatMap((lane) => shardCases(cases, lane)).sort((a, b) => a - b),
+      shardCases(cases, { shard, count: 4 }),
+    )
+  }
+  assert.throws(() => laneShards({ shard: 4, count: 4 }, 3), /Shard index/)
+  assert.throws(() => laneShards({ shard: 0, count: 4 }, 0), /positive/)
+})
