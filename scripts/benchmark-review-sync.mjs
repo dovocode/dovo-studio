@@ -23,7 +23,7 @@ async function compile(path) {
     format: 'esm',
     write: false,
     banner: {
-      js: "import { createRequire } from 'node:module'; const require = createRequire(process.cwd() + '/package.json');",
+      js: "import { createRequire as bannerRequire } from 'node:module'; const require = bannerRequire(process.cwd() + '/package.json');",
     },
   })
   return import(

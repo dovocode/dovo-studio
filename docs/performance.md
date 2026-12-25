@@ -432,18 +432,18 @@ streamed updates. The settings fixture has 12 presets and 60 saved edits.
 
 | Flow                                       | Before up | Before down | After up | After down |  Total |
 | ------------------------------------------ | --------: | ----------: | -------: | ---------: | -----: |
-| ios: cold connect                          |       695 |      72,857 |      711 |     13,463 | -80.7% |
-| ios: stream 200 updates                    |         0 |      81,037 |        0 |     18,023 | -77.8% |
-| ios: warm reconnect                        |       774 |         964 |      790 |        980 |  +1.8% |
-| ios: open another thread                   |       234 |       1,408 |      234 |        664 | -45.3% |
-| browser-android: cold connect              |       765 |      13,491 |      781 |     13,537 |  +0.4% |
-| browser-android: stream 200 updates        |         0 |      17,967 |        0 |     17,987 |  +0.1% |
+| ios: cold connect                          |       695 |      72,857 |      711 |     13,457 | -80.7% |
+| ios: stream 200 updates                    |         0 |      81,037 |        0 |     17,958 | -77.8% |
+| ios: warm reconnect                        |       774 |         964 |      790 |        979 |  +1.8% |
+| ios: open another thread                   |       234 |       1,408 |      234 |        644 | -46.5% |
+| browser-android: cold connect              |       765 |      13,491 |      781 |     13,535 |  +0.4% |
+| browser-android: stream 200 updates        |         0 |      17,967 |        0 |     17,998 |  +0.2% |
 | browser-android: warm reconnect            |       844 |       1,033 |      860 |      1,054 |  +2.0% |
-| browser-android: open another thread       |       234 |         654 |      234 |        671 |  +1.9% |
-| settings: first pairing, 60 saved edits    |   374,844 |      13,040 |    6,510 |     12,921 | -95.0% |
+| browser-android: open another thread       |       234 |         654 |      234 |        647 |  -0.8% |
+| settings: first pairing, 60 saved edits    |   374,844 |      13,040 |    6,510 |     12,885 | -95.0% |
 | settings: window focus or retry, no change |   374,271 |         749 |      681 |        767 | -99.6% |
 | settings: background, then foreground      |   374,271 |         749 |      681 |        767 | -99.6% |
-| settings: receive one remote edit          |   381,199 |       3,287 |    1,362 |      3,323 | -98.8% |
+| settings: receive one remote edit          |   381,199 |       3,287 |    1,362 |      3,321 | -98.8% |
 | settings: app restart, no change           |   380,623 |         749 |    1,273 |      1,534 | -99.3% |
 
 Three causes explain the change:

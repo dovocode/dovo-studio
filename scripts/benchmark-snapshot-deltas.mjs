@@ -26,7 +26,7 @@ async function compile(source) {
     platform: 'node',
     format: 'esm',
     banner: {
-      js: "import { createRequire } from 'node:module'; const require = createRequire(process.cwd() + '/package.json');",
+      js: "import { createRequire as bannerRequire } from 'node:module'; const require = bannerRequire(process.cwd() + '/package.json');",
     },
     write: false,
   })

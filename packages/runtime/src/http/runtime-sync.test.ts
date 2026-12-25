@@ -2308,7 +2308,7 @@ it.each([
   await expect.poll(() => sync.online()).toBe(true)
   let text = ''
   for (let index = 0; index < 40; index++) {
-    text += `Zeile ${index} — token 🧪\n`
+    text += `Zeile ${index} für token 🧪\n`
     runtime.services.store.updateTaskHistory('task', (task) => ({
       ...task,
       messages: [...history, { id: 'live', role: 'assistant', text }],
