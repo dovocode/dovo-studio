@@ -26,16 +26,23 @@ exec /usr/bin/open -a "$base/${productName}.app" --args "$@"
       { mode: 0o755 },
     )
     const artifact = join(root, 'release', `${artifactPrefix}-mise-${version}-macos-arm64.tar.gz`)
-    await execFileAsync('tar', [
-      '-czf',
-      artifact,
-      '-C',
-      temporary,
-      'bin',
-      '-C',
-      join(root, 'release/mac-arm64'),
-      `${productName}.app`,
-    ])
+    await execFileAsync(
+      'tar',
+      [
+        '-czf',
+        artifact,
+        '-C',
+        temporary,
+        'bin',
+        '-C',
+        join(root, 'release/mac-arm64'),
+        `${productName}.app`,
+      ],
+      {
+        // Fast gzip reduces single-threaded compression time and CPU contention with DMG/ZIP targets.
+        env: { ...process.env, GZIP: process.env.GZIP ?? '-1' },
+      },
+    )
     return artifact
   } finally {
     await rm(temporary, { recursive: true, force: true })
