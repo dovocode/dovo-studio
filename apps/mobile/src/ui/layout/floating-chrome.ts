@@ -8,3 +8,8 @@ export function useFloatingChrome() {
   const { highContrast, reduceTransparency } = useTheme()
   return Platform.OS === 'ios' && !highContrast && !reduceTransparency
 }
+
+/** Before iOS 26 the bar itself is a material, so controls in it must not add another. */
+export function useLiquidGlassBar() {
+  return useFloatingChrome() && iosMajor >= 26
+}

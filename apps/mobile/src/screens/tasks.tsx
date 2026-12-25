@@ -823,6 +823,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
               }}
             >
               <SearchField
+                inBar
                 inputRef={searchInput}
                 label={archived ? uiText('Search archived threads') : uiText('Search threads')}
                 placeholder={uiText('Search threads')}

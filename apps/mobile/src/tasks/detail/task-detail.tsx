@@ -150,7 +150,7 @@ function sameTaskDetailContentRuntime<
 import { Action } from '../../ui/controls/action'
 import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
-import { headerTitleWidth } from '../../ui/layout/header-title-width'
+import { barTextScale } from '../../ui/layout/header-title-width'
 import { ChromeInsetsContext, useChromeInsets } from '../../ui/layout/chrome-insets'
 import {
   InlineScreenHeaderContext,
@@ -216,7 +216,6 @@ function ThreadHeaderTitle({
   title,
   subtitle,
   status,
-  width,
   bot,
   harness,
   computer,
@@ -226,7 +225,6 @@ function ThreadHeaderTitle({
   title: string
   subtitle: string
   status: string
-  width: number
   harness?: ReturnType<typeof threadHeaderHarness>
   computer: string
   computerIcon?: RuntimeIconName
@@ -243,8 +241,6 @@ function ThreadHeaderTitle({
         alignItems: 'center',
         gap: 8,
         paddingHorizontal: 2,
-        width,
-        flexShrink: 1,
         minWidth: 0,
       }}
     >
@@ -253,6 +249,7 @@ function ThreadHeaderTitle({
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 }}>
           <Text
             numberOfLines={1}
+            maxFontSizeMultiplier={Platform.OS === 'ios' ? barTextScale : undefined}
             style={{
               color: colors.text,
               fontSize: 15.5,
@@ -272,6 +269,7 @@ function ThreadHeaderTitle({
             testID="Task device subtitle"
             accessibilityLabel={subtitle}
             numberOfLines={1}
+            maxFontSizeMultiplier={Platform.OS === 'ios' ? barTextScale : undefined}
             style={{
               color: colors.muted,
               fontSize: 11.5,
@@ -1336,12 +1334,6 @@ function TaskDetailContent({
               computer={runtimeHost}
               computerIcon={runtimeIcon}
               status={status}
-              width={headerTitleWidth(
-                detailWidth,
-                Number(!!task.bot) +
-                  Number(!compactToolbar && !car && hasProject) +
-                  Number(!compactToolbar && !car && !task.bot && hasDiff),
-              )}
             />
           )
         }

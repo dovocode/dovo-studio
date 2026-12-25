@@ -3,6 +3,8 @@ import { designTokens } from '@dovo/design'
 import { FieldValidationContext } from './validation-fields'
 import { Pressable, TextInput, View, type TextInputProps } from 'react-native'
 import { Text } from '../content/text'
+import { useLiquidGlassBar } from '../layout/floating-chrome'
+import { Surface } from '../layout/surface'
 import { useTheme } from '../theme'
 import { Icon, type IconName } from './icon'
 import { useContext, useEffect, useId, useRef, type ComponentRef, type Ref } from 'react'
@@ -23,9 +25,12 @@ export function SearchField({
   clearButtonMode,
   inputRef,
   trailingAction,
+  inBar = false,
   ...props
 }: TextInputProps & {
   label: string
+  /** Match the Liquid Glass of the header this field sits in. */
+  inBar?: boolean
   inputRef?: Ref<ComponentRef<typeof TextInput>>
   trailingAction?: SearchFieldTrailingAction
 }) {
@@ -33,10 +38,13 @@ export function SearchField({
 
   const { colors } = useTheme()
   const input = useRef<ComponentRef<typeof TextInput>>(null)
+  const glass = useLiquidGlassBar() && inBar
   const clearable = !!value && !!onChangeText && editable !== false && clearButtonMode !== 'never'
 
   return (
-    <View
+    <Surface
+      glass={glass}
+      borderRadius={glass ? 999 : designTokens.touchTarget / 2}
       style={{
         flexDirection: 'row',
         alignItems: 'center',
@@ -44,10 +52,6 @@ export function SearchField({
         paddingLeft: 13,
         paddingRight: 2,
         minHeight: 40,
-        backgroundColor: colors.surface,
-        borderRadius: designTokens.touchTarget / 2,
-        borderWidth: 0.5,
-        borderColor: colors.border,
       }}
     >
       <Icon name="search" size={15} color={colors.muted} />
@@ -154,7 +158,7 @@ export function SearchField({
           )}
         </View>
       )}
-    </View>
+    </Surface>
   )
 }
 

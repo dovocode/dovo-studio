@@ -1,3 +1,4 @@
+import { designTokens } from '@dovo/design'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { appChannel } from '../../runtime/preferences/app-build'
 import { createContext, useContext, useRef, type ReactNode } from 'react'
@@ -14,7 +15,9 @@ import { IconButton } from '../controls/icon-button'
 import { Text } from '../content/text'
 import { useTheme } from '../theme'
 import { useChromeInsets } from './chrome-insets'
-import { headerTitleWidth } from './header-title-width'
+import { BarSurface } from './bar-surface'
+import { useLiquidGlassBar } from './floating-chrome'
+import { barTextScale, headerTitleWidth } from './header-title-width'
 
 /** Route-owned back actions work in both the native iOS toolbar and Android/web headers. */
 export const InlineScreenHeaderContext = createContext(false)
@@ -82,34 +85,54 @@ export function ScreenHeader({
   const chrome = useChromeInsets()
   const inline = useContext(InlineScreenHeaderContext)
   const [menu, setMenu] = useApplicationState(false)
+  const glass = useLiquidGlassBar()
+  const native = Platform.OS === 'ios' && !inSheet && !inline
+  const directActions =
+    (buttons?.filter((button) => !button.overflow).length ?? 0) + Number(!!actions)
+  const separateMenu = directActions > 0 && !!buttons?.some((button) => button.overflow)
+  const titleWidth = native
+    ? headerTitleWidth(detailWidth || width, directActions, separateMenu)
+    : undefined
+  const titlePadding = glass ? 14 : 0
   const heading = titleMenu ? (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={uiText('Thread actions')}
-      accessibilityHint={titleMenuContext}
-      disabled={titleMenuDisabled}
-      accessibilityState={{ disabled: titleMenuDisabled }}
-      onPress={() => setMenu(true)}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 5,
-        opacity: pressed ? 0.72 : 1,
-      })}
-    >
-      {titleContent ?? (
-        <Text numberOfLines={1} style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}>
-          {title}
-        </Text>
-      )}
-    </Pressable>
+    <BarSurface style={{ width: titleWidth }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={uiText('Thread actions')}
+        accessibilityHint={titleMenuContext}
+        disabled={titleMenuDisabled}
+        accessibilityState={{ disabled: titleMenuDisabled }}
+        onPress={() => setMenu(true)}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          minHeight: designTokens.touchTarget,
+          paddingHorizontal: titlePadding,
+          opacity: pressed ? 0.72 : 1,
+        })}
+      >
+        <View style={{ flex: 1, minWidth: 0 }}>
+          {titleContent ?? (
+            <Text
+              numberOfLines={1}
+              maxFontSizeMultiplier={native ? barTextScale : undefined}
+              style={{ color: colors.text, fontSize: 16, fontWeight: '600' }}
+            >
+              {title}
+            </Text>
+          )}
+        </View>
+        <Icon name="down" size={14} color={colors.muted} />
+      </Pressable>
+    </BarSurface>
   ) : (
     titleContent
   )
   // Sheets have their own close button; the page's back arrow belongs to the page header only.
   const contextBack = useContext(ScreenBackContext)
   const back = onBack ?? contextBack
-  if (Platform.OS === 'ios' && !inSheet && !inline) {
+  if (native) {
     const reserved = !scrollUnder && chrome.top > 0 && <View style={{ height: chrome.top }} />
     // PRs and pipelines keep their content mounted; only the visible collection owns the bar.
     if (navigation && !navigation.focused) return reserved || null
@@ -127,31 +150,35 @@ export function ScreenHeader({
           {reserved}
         </>
       )
-    const directActions =
-      (buttons?.filter((button) => !button.overflow).length ?? 0) +
-      Number(!!buttons?.some((button) => button.overflow)) +
-      Number(!!actions)
     const nativeTitle =
       heading ??
       (subtitle ? (
-        <View
+        <BarSurface
           style={{
-            maxWidth: headerTitleWidth(detailWidth || width, directActions),
+            maxWidth: titleWidth,
+            minHeight: designTokens.touchTarget,
+            paddingHorizontal: titlePadding,
             alignItems: 'center',
+            justifyContent: 'center',
           }}
         >
           <Text
             testID={testID}
             accessibilityRole="header"
             numberOfLines={1}
+            maxFontSizeMultiplier={barTextScale}
             style={{ color: colors.text, fontSize: 16, lineHeight: 20, fontWeight: '600' }}
           >
             {title}
           </Text>
-          <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12, lineHeight: 16 }}>
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={barTextScale}
+            style={{ color: colors.muted, fontSize: 12, lineHeight: 16 }}
+          >
             {subtitle}
           </Text>
-        </View>
+        </BarSurface>
       ) : undefined)
     return (
       <>
@@ -202,6 +229,7 @@ export function ScreenHeader({
               iconRenderingMode="template"
               accessibilityLabel={uiText('More actions')}
               tintColor={colors.text}
+              separateBackground={separateMenu}
             >
               {groupHeaderActions(buttons).map(({ name, actions }) => {
                 const items = actions.map((button) => (
@@ -264,7 +292,11 @@ export function ScreenHeader({
       }}
     >
       {leading ??
-        (back && !inSheet && <IconButton label={uiText('Back')} icon="back" onPress={back} />)}
+        (back && !inSheet && (
+          <BarSurface>
+            <IconButton label={uiText('Back')} icon="back" onPress={back} />
+          </BarSurface>
+        ))}
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         {heading ?? (
           <>
@@ -290,14 +322,22 @@ export function ScreenHeader({
       </View>
       {(!!actions || !!buttons?.length) && (
         <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 0, gap: 2 }}>
-          {buttons
-            ?.filter((button) => !button.overflow)
-            .map((button) => (
-              <IconButton key={button.label} {...button} />
-            ))}
-          {/* Android has no toolbar menu; the same overflow actions open in a sheet. */}
-          {buttons?.some((button) => button.overflow) && (
-            <IconButton label={uiText('More actions')} icon="more" onPress={() => setMenu(true)} />
+          {!!buttons?.length && (
+            <BarSurface style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+              {buttons
+                .filter((button) => !button.overflow)
+                .map((button) => (
+                  <IconButton key={button.label} {...button} />
+                ))}
+              {/* Android has no toolbar menu; the same overflow actions open in a sheet. */}
+              {buttons.some((button) => button.overflow) && (
+                <IconButton
+                  label={uiText('More actions')}
+                  icon="more"
+                  onPress={() => setMenu(true)}
+                />
+              )}
+            </BarSurface>
           )}
           {actions}
         </View>

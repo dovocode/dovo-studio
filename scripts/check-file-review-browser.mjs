@@ -4,6 +4,7 @@ import { readFile, readdir } from 'node:fs/promises'
 import { chromium } from './browser/harness.mjs'
 const root = new URL('../', import.meta.url).pathname.replace(/\/$/, '')
 const native = `
+export const Platform={OS:'web'};
 import {createPortal} from 'react-dom';
 const flat=s=>Array.isArray(s)?Object.assign({},...s.map(flat)):s||{};
 const css=s=>{const v=flat(s);return {...v,paddingLeft:v.paddingLeft??v.paddingHorizontal,paddingRight:v.paddingRight??v.paddingHorizontal,paddingTop:v.paddingTop??v.paddingVertical,paddingBottom:v.paddingBottom??v.paddingVertical}};

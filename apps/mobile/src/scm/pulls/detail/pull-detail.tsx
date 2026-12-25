@@ -375,14 +375,19 @@ export function PullDetail({
               onAction={openAction}
               actionDisabled={actionDisabled}
             />
-          ) : (
-            <Action
-              secondary
-              label={uiText('Refresh details')}
-              disabled={!readConnected || busy}
-              onPress={refresh}
-            />
-          )
+          ) : undefined
+        }
+        buttons={
+          detail
+            ? undefined
+            : [
+                {
+                  label: uiText('Refresh details'),
+                  icon: 'refresh',
+                  disabled: !readConnected || busy,
+                  onPress: refresh,
+                },
+              ]
         }
       />
       {urlTarget && !!accounts.length && (

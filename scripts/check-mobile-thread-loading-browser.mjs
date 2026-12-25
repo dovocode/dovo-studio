@@ -97,7 +97,6 @@ function emptyModule(path) {
 const kept = [
   'thread-header-harness',
   'content-column',
-  'header-title-width',
   'task-row-status',
   'runtime/state/native-effect',
 ]

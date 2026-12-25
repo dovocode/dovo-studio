@@ -363,6 +363,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
         titleContent={
           <View style={{ width: '100%', maxWidth: 600, minWidth: 0 }}>
             <SearchField
+              inBar
               label={uiText('Search workspace')}
               placeholder={unified ? uiText('Search your workspace') : uiText('Search terminals')}
               style={{ fontSize: 15 }}

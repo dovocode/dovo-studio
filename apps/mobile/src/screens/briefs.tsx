@@ -225,14 +225,17 @@ export default function BriefsScreen() {
     <View style={styles.screen}>
       <ScreenHeader
         title={detail ? detail.brief.title : uiText('Briefs')}
-        actions={
-          detail ? (
-            <Action
-              label={uiText('Sync Git')}
-              disabled={busy || loading || !connected}
-              onPress={() => void loadDetail(detail.brief.id, true)}
-            />
-          ) : undefined
+        buttons={
+          detail
+            ? [
+                {
+                  label: uiText('Sync Git'),
+                  icon: 'refresh',
+                  disabled: busy || loading || !connected,
+                  onPress: () => void loadDetail(detail.brief.id, true),
+                },
+              ]
+            : undefined
         }
       />
 

@@ -63,3 +63,16 @@ it('keeps a solid header on Android', async () => {
   device.OS = 'android'
   expect(await headerOptions()).toEqual(solid)
 })
+
+it.each([
+  ['iOS 26', {}, true],
+  ['iOS 18, where the bar is already a material', { Version: '18.5' }, false],
+  ['high contrast', { theme: { ...device.theme, highContrast: true } }, false],
+  ['Reduce Transparency', { theme: { ...device.theme, reduceTransparency: true } }, false],
+  ['Android', { OS: 'android' }, false],
+])('decides whether bar controls bring their own glass: %s', async (_, change, glass) => {
+  Object.assign(device, change)
+  vi.resetModules()
+  const { useLiquidGlassBar } = await import('./floating-chrome')
+  expect(useLiquidGlassBar()).toBe(glass)
+})

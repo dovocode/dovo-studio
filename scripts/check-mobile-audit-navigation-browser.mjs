@@ -53,7 +53,7 @@ window.renderReview=()=>flushSync(()=>root.render(<Review/>));
     { path: 'react-native', contents: native },
     {
       path: 'expo-router',
-      contents: `import {Pressable} from 'react-native';export const router={canGoBack:()=>window.canGoBack,back:()=>window.events.push('router-back'),replace:path=>window.events.push('replace:'+path)};export const Stack={Screen:({options})=>{window.stackOptions=options;return null},Toolbar:({children})=><div>{children}</div>};Stack.Toolbar.Button=({accessibilityLabel,onPress})=><Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress}/>;Stack.Toolbar.Menu=({children,title,accessibilityLabel,inline})=><div role="group" aria-label={title??accessibilityLabel} data-inline={String(!!inline)}>{children}</div>;Stack.Toolbar.MenuAction=({children,onPress,disabled,isOn,destructive})=><button disabled={disabled} aria-pressed={isOn} data-destructive={String(!!destructive)} onClick={onPress}>{children}</button>;`,
+      contents: `import {Pressable} from 'react-native';export const router={canGoBack:()=>window.canGoBack,back:()=>window.events.push('router-back'),replace:path=>window.events.push('replace:'+path)};export const Stack={Screen:({options})=>{window.stackOptions=options;return null},Toolbar:({children})=><div>{children}</div>};Stack.Toolbar.Button=({accessibilityLabel,onPress})=><Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress}/>;Stack.Toolbar.Menu=({children,title,accessibilityLabel,inline,separateBackground})=><div role="group" aria-label={title??accessibilityLabel} data-inline={String(!!inline)} data-separate={String(!!separateBackground)}>{children}</div>;Stack.Toolbar.MenuAction=({children,onPress,disabled,isOn,destructive})=><button disabled={disabled} aria-pressed={isOn} data-destructive={String(!!destructive)} onClick={onPress}>{children}</button>;`,
     },
     {
       path: '../../runtime/preferences/app-build',
@@ -316,7 +316,7 @@ try {
   assert.equal(await page.evaluate(() => window.events.at(-1)), 'compact')
   await page.evaluate(() => window.renderHeader({ threadContext: 'Claude Code · Work Mac' }))
   const threadActions = page.getByRole('button', { name: 'Thread actions', exact: true })
-  assert.equal(await threadActions.locator('[data-icon="down"]').count(), 0)
+  assert.equal(await threadActions.locator('[data-icon="down"]').count(), 1)
   const threadContext = page.getByText('Claude Code · Work Mac', { exact: true })
   assert.equal(await threadContext.count(), 0)
   await threadActions.click()
@@ -328,6 +328,22 @@ try {
     window.renderHeader({})
   })
   const menu = page.getByRole('group', { name: 'More actions', exact: true })
+  assert.equal(await menu.getAttribute('data-separate'), 'false', 'More is the only group')
+  await page.evaluate(() => {
+    const overflow = window.headerButtons
+    window.headerButtons = [
+      { label: 'Changes', icon: 'changes', onPress: () => window.events.push('changes') },
+      ...overflow,
+    ]
+    window.renderHeader({ threadContext: 'Claude Code' })
+    window.headerButtons = overflow
+  })
+  assert.equal(await menu.getAttribute('data-separate'), 'true', 'More has its own glass')
+  await page.evaluate(() => window.renderTitle())
+  const nativeTitle = await threadActions.boundingBox()
+  assert.equal(nativeTitle.width, 390 - 144 - 48 - 12, 'The title clears both glass groups')
+  assert.ok(nativeTitle.height >= 44)
+  await page.evaluate(() => window.renderHeader({}))
   assert.deepEqual(
     await menu.getByRole('group').evaluateAll((nodes) =>
       nodes.map((node) => ({
