@@ -44,7 +44,6 @@ export function SearchField({
   return (
     <Surface
       glass={glass}
-      interactive={glass}
       borderRadius={glass ? 999 : designTokens.touchTarget / 2}
       style={{
         flexDirection: 'row',
@@ -52,7 +51,7 @@ export function SearchField({
         gap: 8,
         paddingLeft: 13,
         paddingRight: 2,
-        minHeight: inBar ? designTokens.touchTarget : 40,
+        minHeight: 40,
       }}
     >
       <Icon name="search" size={15} color={colors.muted} />

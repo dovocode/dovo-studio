@@ -97,13 +97,11 @@ export function ScreenHeader({
   const [menu, setMenu] = useApplicationState(false)
   const glass = useLiquidGlassBar() && !inSheet
   const native = Platform.OS === 'ios' && !inSheet && !inline
-  const hasOverflow = !!buttons?.some((button) => button.overflow)
   const directActions =
     (buttons?.filter((button) => !button.overflow).length ?? 0) + Number(!!actions)
-  const separateMenu = directActions > 0 && hasOverflow
-  const extraRightActions = Math.max(0, directActions + Number(hasOverflow) - 1)
+  const hasMenu = !!buttons?.some((button) => button.overflow)
   const titleWidth = native
-    ? headerTitleWidth(detailWidth || width, extraRightActions, separateMenu)
+    ? headerTitleWidth(detailWidth || width, directActions + Number(hasMenu))
     : undefined
   const titlePadding = glass ? 14 : 0
   const heading = titleMenu ? (
@@ -235,15 +233,15 @@ export function ScreenHeader({
                 {button.label}
               </Stack.Toolbar.Button>
             ))}
-          {buttons?.some((button) => button.overflow) && (
+          {hasMenu && (
             <Stack.Toolbar.Menu
               icon={iconAssets.more}
               iconRenderingMode="template"
               accessibilityLabel={uiText('More actions')}
               tintColor={colors.text}
-              separateBackground={separateMenu}
+              separateBackground={directActions > 0}
             >
-              {groupHeaderActions(buttons).map(({ name, actions }) => {
+              {groupHeaderActions(buttons ?? []).map(({ name, actions }) => {
                 const items = actions.map((button) => (
                   <Stack.Toolbar.MenuAction
                     key={button.label}

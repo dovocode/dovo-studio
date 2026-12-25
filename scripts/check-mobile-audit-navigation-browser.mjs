@@ -334,7 +334,7 @@ try {
   const singleRightTitle = await threadActions.boundingBox()
   assert.equal(
     singleRightTitle.width,
-    390 - 152,
+    390 - 144,
     'The title leaves the same 12pt gap beside Back and a single right button',
   )
   await page.evaluate(() => {
@@ -349,7 +349,7 @@ try {
   assert.equal(await menu.getAttribute('data-separate'), 'true', 'More has its own glass')
   await page.evaluate(() => window.renderTitle())
   const nativeTitle = await threadActions.boundingBox()
-  assert.equal(nativeTitle.width, 390 - 152 - 48 - 8, 'The title clears both glass groups')
+  assert.equal(nativeTitle.width, 390 - 144 - 56, 'The title clears both glass groups')
   assert.ok(nativeTitle.height >= 44)
   await page.evaluate(() => window.renderHeader({}))
   assert.deepEqual(

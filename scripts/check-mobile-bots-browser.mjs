@@ -172,11 +172,6 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
         'export const useSheetNavigation=()=>callback=>callback();export const Sheet=({title,children,footer,onClose})=><section role="dialog" aria-label={title}>{children}{footer}<button onClick={onClose}>Close sheet</button></section>;',
     },
     {
-      path: '../ui/layout/bar-surface',
-      importer: mobile + 'bots/',
-      contents: 'export const BarSurface=({children})=><div>{children}</div>;',
-    },
-    {
       path: './icon-button',
       importer: mobile + 'ui/controls/',
       contents: 'export const IconButton=()=>null;',

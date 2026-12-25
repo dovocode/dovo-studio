@@ -1,24 +1,38 @@
 import { expect, it } from 'vite-plus/test'
 import { headerSearchWidth, headerTitleWidth } from './header-title-width'
 
-it('leaves equal 12pt gaps beside Back and right toolbar groups', () => {
-  expect(headerTitleWidth(440, 0)).toBe(288)
-  expect(headerTitleWidth(440, 1)).toBe(240)
-  expect(headerTitleWidth(440, 1, true)).toBe(232)
-  expect(headerTitleWidth(393, 0)).toBe(241)
-  expect(headerTitleWidth(393, 1)).toBe(193)
-  expect(headerTitleWidth(393, 1, true)).toBe(185)
+// UIKit puts Back at the bar margin and centers the title until it reaches a button gap.
+const gaps = (width: number, margin: number, rightButtons: number) => {
+  const title = headerTitleWidth(width, rightButtons)
+  const left = margin + 44
+  const right = width - margin - 44 - (rightButtons - 1) * 56
+  const start = Math.min((width - title) / 2, right - 12 - title)
+  return [start - left, right - (start + title)]
+}
+
+it.each([
+  [440, 20, 1],
+  [440, 20, 2],
+  [402, 16, 1],
+  [402, 16, 2],
+  [393, 16, 3],
+])('leaves 12pt beside Back and the right buttons: %ipt wide', (width, margin, rightButtons) => {
+  expect(gaps(width, margin, rightButtons)).toEqual([12, 12])
 })
 
-it('sizes in-bar search fields to clear Back and right toolbar groups', () => {
-  expect(headerSearchWidth(440, { hasOverflow: true })).toBe(344)
-  expect(headerSearchWidth(440, { hasBack: true })).toBe(344)
-  expect(headerSearchWidth(440, { directActions: 2, hasOverflow: true })).toBe(240)
-  expect(headerSearchWidth(1024, { hasOverflow: true })).toBe(600)
-  expect(headerSearchWidth(120, { hasBack: true, directActions: 2, hasOverflow: true })).toBe(0)
+it('keeps a title centered when only Back is shown', () => {
+  expect(headerTitleWidth(440, 0)).toBe(288)
+})
+
+it('ends search 12pt before the first button', () => {
+  expect(headerSearchWidth(440, 1)).toBe(344)
+  expect(headerSearchWidth(440, 3)).toBe(232)
+  expect(headerSearchWidth(402, 1)).toBe(314)
 })
 
 it('stops growing on wide panes and never goes negative', () => {
-  expect(headerTitleWidth(1024, 2, true)).toBe(420)
-  expect(headerTitleWidth(120, 2, true)).toBe(0)
+  expect(headerTitleWidth(1024, 3)).toBe(420)
+  expect(headerSearchWidth(1024, 1)).toBe(600)
+  expect(headerTitleWidth(120, 3)).toBe(0)
+  expect(headerSearchWidth(120, 3)).toBe(0)
 })

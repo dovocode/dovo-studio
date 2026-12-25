@@ -56,7 +56,6 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
-  useState,
   type ComponentRef,
 } from 'react'
 import {
@@ -95,8 +94,6 @@ import { SettingsChoice as Choice } from './settings-controls'
 import { Sheet, type SheetHandle } from '../ui/layout/sheet'
 import { Icon } from '../ui/controls/icon'
 import { IconButton } from '../ui/controls/icon-button'
-import { BarSurface } from '../ui/layout/bar-surface'
-import { useLiquidGlassBar } from '../ui/layout/floating-chrome'
 import { headerSearchWidth } from '../ui/layout/header-title-width'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { useTheme } from '../ui/theme'
@@ -812,60 +809,12 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     }),
     [],
   )
-  const liquidGlass = useLiquidGlassBar()
-  const floatSelection = selecting && liquidGlass && chrome.top > 0
-  const [selectionBarHeight, setSelectionBarHeight] = useState(56)
-  const selectionToolbarContent = (
-    <>
-      <Text style={[styles.muted, { flex: 1, fontSize: 14 }]}>
-        <InterfaceText values={{ value0: selected.size }}>{'{value0} selected'}</InterfaceText>
-      </Text>
-      {(archived
-        ? (['restore', 'delete'] as const)
-        : (['archive', 'snooze', 'pin', 'delete'] as const)
-      ).map((action) => (
-        <Action
-          key={action}
-          secondary
-          label={
-            {
-              archive: uiText('Archive selected tasks'),
-              restore: uiText('Restore selected tasks'),
-              snooze: uiText('Snooze selected tasks'),
-              pin: uiText('Pin selected tasks'),
-              delete: uiText('Delete selected tasks'),
-            }[action]
-          }
-          destructive={action === 'delete'}
-          icon={
-            (
-              {
-                archive: 'archive',
-                restore: 'reopen',
-                snooze: 'snooze',
-                pin: 'pin',
-                delete: 'trash',
-              } as const
-            )[action]
-          }
-          disabled={!selected.size || bulkBusy}
-          onPress={() => chooseBulk(action)}
-        />
-      ))}
-      <IconButton
-        label={uiText('Clear task selection')}
-        icon="close"
-        disabled={bulkBusy}
-        onPress={() => setSelected(new Set())}
-      />
-    </>
-  )
   if (ready && !profiles.length && !archived) return <Welcome />
   return (
     <View style={styles.screen}>
       <ScreenHeader
         title={archived ? uiText('Archived threads') : uiText('Threads')}
-        scrollUnder={!selecting || floatSelection}
+        scrollUnder={!selecting}
         titleContent={
           !car ? (
             <View
@@ -873,8 +822,8 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
                 width: panes.expanded
                   ? '100%'
                   : Platform.OS === 'ios'
-                    ? headerSearchWidth(width, { hasBack: archived, hasOverflow: !archived })
-                    : Math.min(600, width - 96),
+                    ? headerSearchWidth(width, 1)
+                    : Math.min(600, width - (archived ? 88 : 96)),
                 minWidth: 0,
               }}
             >
@@ -961,7 +910,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
       {rowLayoutOpen && !archived && !car && (
         <WorkspaceRowLayoutSheet initialKind="thread" onClose={() => setRowLayoutOpen(false)} />
       )}
-      {selecting && !floatSelection && (
+      {selecting && (
         <View
           testID="Task selection toolbar"
           style={{
@@ -973,7 +922,47 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             backgroundColor: colors.background,
           }}
         >
-          {selectionToolbarContent}
+          <Text style={[styles.muted, { flex: 1, fontSize: 14 }]}>
+            <InterfaceText values={{ value0: selected.size }}>{'{value0} selected'}</InterfaceText>
+          </Text>
+          {(archived
+            ? (['restore', 'delete'] as const)
+            : (['archive', 'snooze', 'pin', 'delete'] as const)
+          ).map((action) => (
+            <Action
+              key={action}
+              secondary
+              label={
+                {
+                  archive: uiText('Archive selected tasks'),
+                  restore: uiText('Restore selected tasks'),
+                  snooze: uiText('Snooze selected tasks'),
+                  pin: uiText('Pin selected tasks'),
+                  delete: uiText('Delete selected tasks'),
+                }[action]
+              }
+              destructive={action === 'delete'}
+              icon={
+                (
+                  {
+                    archive: 'archive',
+                    restore: 'reopen',
+                    snooze: 'snooze',
+                    pin: 'pin',
+                    delete: 'trash',
+                  } as const
+                )[action]
+              }
+              disabled={!selected.size || bulkBusy}
+              onPress={() => chooseBulk(action)}
+            />
+          ))}
+          <IconButton
+            label={uiText('Clear task selection')}
+            icon="close"
+            disabled={bulkBusy}
+            onPress={() => setSelected(new Set())}
+          />
         </View>
       )}
       {filtering && !car && (
@@ -1104,14 +1093,10 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           {
             gap: 0,
             paddingHorizontal: 8,
-            paddingTop: floatSelection ? selectionBarHeight + 8 : 4,
-            ...visibleFill({
-              top: selecting && !floatSelection ? 0 : chrome.top,
-              bottom: chrome.bottom,
-            }),
+            paddingTop: 4,
+            ...visibleFill({ top: selecting ? 0 : chrome.top, bottom: chrome.bottom }),
           },
         ]}
-        scrollIndicatorInsets={floatSelection ? { top: selectionBarHeight + 8 } : undefined}
         ListHeaderComponent={
           <View style={{ gap: 4 }}>
             {!archived && !car && (
@@ -1364,38 +1349,6 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           )
         }
       />
-      {floatSelection && (
-        <View
-          pointerEvents="box-none"
-          onLayout={(event) => {
-            const next = Math.ceil(event.nativeEvent.layout.height)
-            setSelectionBarHeight((current) => (Math.abs(current - next) > 1 ? next : current))
-          }}
-          style={{
-            position: 'absolute',
-            top: chrome.top + 4,
-            left: 0,
-            right: 0,
-            zIndex: 10,
-            paddingHorizontal: 16,
-          }}
-        >
-          <BarSurface
-            interactive
-            testID="Task selection toolbar"
-            style={{
-              ...contentColumn.collection,
-              flexDirection: 'row',
-              alignItems: 'center',
-              paddingLeft: 16,
-              paddingRight: 4,
-              paddingVertical: 2,
-            }}
-          >
-            {selectionToolbarContent}
-          </BarSurface>
-        </View>
-      )}
       {detail && (
         <Sheet title={uiText('Task details')} onClose={() => setDetails('')}>
           <Text style={styles.title}>{detail.task.title}</Text>

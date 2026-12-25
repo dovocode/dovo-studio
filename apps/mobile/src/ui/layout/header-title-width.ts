@@ -1,47 +1,22 @@
-const barEdgeInset = 20
-const barButtonWidth = 44
-const barGroupGap = 12
-const singleButtonSpan = barEdgeInset + barButtonWidth + barGroupGap
-const extraButtonWidth = 48
-const separateGroupExtra = barButtonWidth + barGroupGap - extraButtonWidth
+const buttonWidth = 44
+const buttonGap = 12
 
-/**
- * Keep the title centered with the same 12pt gap beside both Back and the right toolbar
- * buttons. `extraRightActions` counts every right-side button beyond the first one.
- */
-export function headerTitleWidth(width: number, extraRightActions: number, separateMenu = false) {
-  return Math.max(
-    0,
-    Math.min(
-      420,
-      width -
-        singleButtonSpan * 2 -
-        extraRightActions * extraButtonWidth -
-        (separateMenu ? separateGroupExtra : 0),
-    ),
-  )
+/** UIKit's bar margin: 16pt on standard iPhones, 20pt from 414pt wide. */
+const barMargin = (width: number) => (width >= 414 ? 20 : 16)
+
+/** Each button takes the same room whether it shares a glass group or has its own. */
+const buttonsWidth = (count: number) => count * (buttonWidth + buttonGap)
+
+/** Fill the space between Back and the right buttons, with the same gap on both sides. */
+export function headerTitleWidth(width: number, rightButtons: number) {
+  // UIKit centers the title, so a bar without right buttons mirrors the space Back takes.
+  const buttons = 1 + Math.max(1, rightButtons)
+  return Math.max(0, Math.min(420, width - 2 * barMargin(width) - buttonsWidth(buttons)))
 }
 
-/**
- * Size an in-bar SearchField on iOS so it clears Back and every right toolbar group with
- * UIKit's 20pt bar margin and 12pt inter-group gap.
- */
-export function headerSearchWidth(
-  width: number,
-  options: { hasBack?: boolean; directActions?: number; hasOverflow?: boolean } = {},
-) {
-  const left = options.hasBack ? singleButtonSpan : barEdgeInset
-  const directActions = options.directActions ?? 0
-  const hasOverflow = Boolean(options.hasOverflow)
-  const rightCount = directActions + Number(hasOverflow)
-  const separateMenu = directActions > 0 && hasOverflow
-  const right =
-    rightCount === 0
-      ? barEdgeInset
-      : singleButtonSpan +
-        (rightCount - 1) * extraButtonWidth +
-        (separateMenu ? separateGroupExtra : 0)
-  return Math.max(0, Math.min(600, width - left - right))
+/** Search replaces the title and starts at the bar margin when there is no Back button. */
+export function headerSearchWidth(width: number, buttons: number) {
+  return Math.max(0, Math.min(600, width - 2 * barMargin(width) - buttonsWidth(buttons)))
 }
 
 /** UIKit keeps bar text near its default size. The Thread actions sheet shows the title in full. */

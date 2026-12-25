@@ -29,6 +29,7 @@ import {
 } from '../runtime/preferences/app-preferences'
 import { useNavigation } from '../shell/navigation'
 import { useMoreActions } from '../shell/more-actions'
+import { useTaskPanes } from '../shell/task-panes'
 import { useBrowserWorkspace } from '../browser/browser-workspace'
 import { useBrowserTabProfilesWithRuntime } from '../browser/use-browser-tab-profiles'
 import { visitTab } from '../browser/browser-state'
@@ -357,6 +358,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
   const notice = error || storageError
   const filtered = !!(query || view.kind !== 'all' || view.computer !== 'all')
   const { width } = useWindowDimensions()
+  const { detailWidth } = useTaskPanes()
   return (
     <View style={styles.screen}>
       <ScreenHeader
@@ -365,14 +367,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
         titleContent={
           <View
             style={{
-              width:
-                Platform.OS === 'ios'
-                  ? headerSearchWidth(width, {
-                      hasBack: false,
-                      directActions: 2,
-                      hasOverflow: true,
-                    })
-                  : '100%',
+              width: Platform.OS === 'ios' ? headerSearchWidth(detailWidth || width, 3) : '100%',
               maxWidth: 600,
               minWidth: 0,
             }}
