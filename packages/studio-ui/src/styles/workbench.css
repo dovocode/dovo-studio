@@ -229,6 +229,9 @@
     }
   }
 
+  .studio-search-field {
+    min-width: 0;
+  }
   .studio-search-field > input {
     border-radius: var(--radius-pill);
     background-color: var(--control-bg);
@@ -410,6 +413,13 @@
   .studio-browser-sidebar-library {
     background: transparent;
     box-shadow: none;
+  }
+  /* A narrow sidebar moves the tools to their own line instead of covering the field. */
+  .studio-thread-sidebar-controls > :has(> .studio-thread-search) {
+    flex-wrap: wrap;
+  }
+  .studio-thread-search {
+    min-width: min(100%, 8.5rem);
   }
   .studio-thread-search input:not([aria-invalid='true']) {
     border: 1px solid var(--border-hairline);
@@ -1138,24 +1148,28 @@
   .studio-settings-page [data-slot='textarea'] {
     resize: none;
   }
-  .studio-settings-page details > summary {
+  /* A disclosure without its own icon gets one shared chevron instead of the browser marker. */
+  .studio-settings-page details > summary,
+  details > summary:not(:has(svg)) {
     list-style: none;
   }
-  .studio-settings-page details > summary::-webkit-details-marker {
+  .studio-settings-page details > summary::-webkit-details-marker,
+  details > summary:not(:has(svg))::-webkit-details-marker {
     display: none;
   }
-  .studio-settings-page details > summary:not(:has(svg))::before {
+  details > summary:not(:has(svg))::before {
     content: '';
     display: inline-block;
     width: 6px;
     height: 6px;
-    margin-right: var(--space-2);
+    flex: none;
+    margin-inline-end: var(--space-2);
     border: solid currentColor;
     border-width: 0 1.5px 1.5px 0;
     transform: rotate(-45deg);
     vertical-align: 1px;
   }
-  .studio-settings-page details[open] > summary:not(:has(svg))::before {
+  details[open] > summary:not(:has(svg))::before {
     transform: rotate(45deg);
   }
 

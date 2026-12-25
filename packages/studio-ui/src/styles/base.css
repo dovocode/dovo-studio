@@ -125,6 +125,10 @@
     --pele-radius: var(--radius-sm);
   }
 
+  /* The hover actions under a prompt already separate it from the answer. */
+  .studio-chat-turn .is-user {
+    margin-block-end: calc(-1 * var(--space-2));
+  }
   /* Render containment clips fixed descendants; keep detached previews in viewport coordinates */
   .studio-chat-turn:has([data-preview-overlay='true']) {
     content-visibility: visible;

@@ -56,12 +56,14 @@ export function SettingsPage({
   const hasToolbar = !!toolbar
   const [sections, setSections] = useState<string[]>([])
   const [activeSection, setActiveSection] = useState('')
+  const [ownsNavigation, setOwnsNavigation] = useState(false)
   useEffect(() => {
     const frame = content.current
     if (!frame) return
     const collect = () => {
       const seen = new Set<string>()
       const next: string[] = []
+      setOwnsNavigation(frame.querySelector(':scope > [role="tablist"]') !== null)
       for (const node of frame.querySelectorAll<HTMLElement>(
         '.studio-settings-group[data-setting-label]',
       )) {
@@ -224,7 +226,7 @@ export function SettingsPage({
               </div>
             )}
           </div>
-          {sections.length >= 3 && (
+          {sections.length >= 3 && !ownsNavigation && (
             <nav
               aria-label="Page sections"
               className="studio-settings-jump flex flex-wrap items-center gap-1"

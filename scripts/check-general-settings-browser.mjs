@@ -1061,6 +1061,8 @@ try {
   await choose('Time format', '24-hour')
   assert.equal(await preference('timeFormat'), '24h')
   await openLocal('Appearance')
+  await page.getByRole('tablist', { name: 'Appearance sections', exact: true }).waitFor()
+  assert.equal(await pageJump.count(), 0, 'A page with its own tabs shows no second section row')
   await page.getByText('Browse palettes', { exact: true }).click()
   const themeGroup = page.locator('.studio-settings-group[data-setting-label="Theme"]')
   const leftEdge = (text) =>

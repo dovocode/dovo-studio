@@ -73,6 +73,7 @@
       :is(
         .studio-work-pane,
         .studio-page-pane,
+        :where(.studio-side-panel) > .studio-page-surface,
         .studio-terminal-work-pane,
         .studio-browser-work-pane,
         .studio-workspace-home,
@@ -102,6 +103,7 @@
     .studio
       :is(
         .studio-page-pane,
+        :where(.studio-side-panel) > .studio-page-surface,
         .studio-terminal-work-pane,
         .studio-browser-work-pane,
         .studio-thread-tools-panel,
@@ -110,8 +112,9 @@
       ) {
       margin: var(--studio-work-pane-gap);
     }
+    /* The stack also carries `w-full`, which outranks a width set in this layer. */
     .studio .studio-thread-stack {
-      width: auto;
+      max-width: calc(100% - 2 * var(--studio-work-pane-gap));
     }
     .studio .studio-page-pane + .studio-page-pane {
       margin-top: 0;
@@ -280,7 +283,8 @@
     .studio .studio-task-sidebar:has(.studio-thread-list-pane) .studio-sidebar-brand-row,
     .studio :has(> .studio-embedded-list) > .studio-sidebar-brand-row,
     .studio:has([data-browser-workspace]) .studio-sidebar-brand-row,
-    .studio:has(.studio-page-pane) .studio-sidebar-brand-row,
+    .studio:has(.studio-page-pane, :where(.studio-side-panel) > .studio-page-surface)
+      .studio-sidebar-brand-row,
     .studio:has(
         [aria-label='Terminals workspace'],
         [aria-label='Unified workspace'],
@@ -293,6 +297,7 @@
         .studio-thread-list-pane,
         .studio-embedded-list,
         .studio-page-pane,
+        :where(.studio-side-panel) > .studio-page-surface,
         .studio-settings-scroll,
         [data-browser-workspace],
         [aria-label='Terminals workspace'],
@@ -307,6 +312,7 @@
         .studio-thread-list-pane,
         .studio-embedded-list,
         .studio-page-pane,
+        :where(.studio-side-panel) > .studio-page-surface,
         .studio-settings-scroll,
         .studio-browser-sidebar,
         .studio-terminal-work-pane,
@@ -315,7 +321,8 @@
       )
       .studio-sidebar-brand-row
       > .studio-titlebar,
-    .studio:has(.studio-page-pane) > .studio-titlebar {
+    .studio:has(.studio-page-pane, :where(.studio-side-panel) > .studio-page-surface)
+      > .studio-titlebar {
       border-block-end-width: 0;
     }
     .studio .studio-thread-info-panel {
@@ -445,7 +452,9 @@
     }
     .studio .studio-pull-header:not([data-embedded]),
     .studio .studio-page-header:has(+ .studio-page-pane),
-    .studio:has(.studio-page-pane) .studio-window-header-content > .studio-page-header {
+    .studio:has(.studio-page-pane, :where(.studio-side-panel) > .studio-page-surface)
+      .studio-window-header-content
+      > .studio-page-header {
       background: var(--studio-page-background, var(--surface-l0-canvas));
       border-block-width: 0;
     }

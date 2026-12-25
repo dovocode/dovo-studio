@@ -306,6 +306,84 @@ try {
   assert.equal(collapsed.shoulder, 'rgba(0, 0, 0, 0)', 'A titlebar has no pane shoulder')
   assert.deepEqual(collapsed.curves, ['none', 'none'])
 
+  // Every page sits in the same pane, with the same gap to the window edge.
+  const panes = await page.evaluate(() => {
+    const host = document.createElement('div')
+    host.className = 'studio'
+    host.style.cssText = 'position: absolute; inset: 0 auto auto 0; width: 1000px'
+    host.innerHTML = `
+      <div class="studio-page-pane" style="height: 40px"></div>
+      <div class="studio-side-panel">
+        <div class="studio-page-surface" style="height: 40px"></div>
+      </div>
+      <div class="studio-thread-pane-frame">
+        <div class="studio-thread-stack w-full" style="height: 40px"></div>
+      </div>
+    `
+    document.body.appendChild(host)
+    const measure = (selector) => {
+      const element = host.querySelector(selector)
+      const style = getComputedStyle(element)
+      const { left, right } = element.getBoundingClientRect()
+      return {
+        gap: [left, 1000 - right],
+        radius: style.borderTopLeftRadius,
+        fill: style.backgroundColor,
+      }
+    }
+    const result = {
+      page: measure('.studio-page-pane'),
+      list: measure('.studio-page-surface'),
+      thread: measure('.studio-thread-stack').gap,
+    }
+    host.remove()
+    return result
+  })
+  assert.deepEqual(panes.list, panes.page, 'A page without a selection uses the page pane')
+  assert.deepEqual(panes.thread, panes.page.gap, 'The thread pane keeps its gap on both sides')
+
+  // The thread search stays usable at every sidebar width.
+  const searchLayout = (width) =>
+    page.evaluate((width) => {
+      const host = document.createElement('div')
+      host.className = 'studio'
+      host.style.width = `${width}px`
+      host.innerHTML = `
+        <div class="studio-thread-sidebar-controls studio-sidebar-controls">
+          <div class="flex items-center gap-1">
+            <div class="studio-search-field relative studio-thread-search flex-1">
+              <input class="w-full" />
+            </div>
+            <div class="studio-thread-toolbar flex shrink-0" style="width: 90px; height: 30px"></div>
+          </div>
+        </div>
+      `
+      document.body.appendChild(host)
+      const box = (selector) => host.querySelector(selector).getBoundingClientRect()
+      const [search, tools] = [box('.studio-thread-search'), box('.studio-thread-toolbar')]
+      host.remove()
+      return { width: search.width, sameLine: tools.left >= search.right }
+    }, width)
+  const [narrow, roomy] = [await searchLayout(188), await searchLayout(280)]
+  assert.ok(narrow.width >= 136 && !narrow.sameLine, `Narrow search: ${JSON.stringify(narrow)}`)
+  assert.ok(roomy.width >= 136 && roomy.sameLine, `Roomy search: ${JSON.stringify(roomy)}`)
+
+  // Disclosures share one chevron. A disclosure with its own icon keeps only that icon.
+  const disclosures = await page.evaluate(() => {
+    const host = document.createElement('div')
+    host.innerHTML =
+      '<details><summary>Plain</summary></details><details><summary><svg></svg>Own</summary></details>'
+    document.body.appendChild(host)
+    const result = [...host.querySelectorAll('summary')].map((summary) => ({
+      marker: getComputedStyle(summary).listStyleType,
+      chevron: getComputedStyle(summary, '::before').content,
+    }))
+    host.remove()
+    return result
+  })
+  assert.deepEqual(disclosures[0], { marker: 'none', chevron: '""' })
+  assert.equal(disclosures[1].chevron, 'none')
+
   // The needs-input marker sits in the list gutter, so its titles line up with other sections.
   const measureSections = () =>
     page.evaluate(() => {
