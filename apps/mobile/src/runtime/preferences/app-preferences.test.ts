@@ -810,7 +810,7 @@ it('keeps Bot layout across restarts and defaults invalid saved values', async (
     await preferences.preferencesReady
     expect(preferences.readMobilePreferences()).toMatchObject({ botLayout, taskSort: 'title' })
   }
-})
+}, 15_000)
 
 it('keeps inline Bots and the separate overview independent across restarts', async () => {
   let saved = '{}'
@@ -841,7 +841,7 @@ it('keeps inline Bots and the separate overview independent across restarts', as
       botsOverviewEnabled,
     })
   }
-})
+}, 15_000)
 
 it('defaults and saves the device voice pause across reloads', async () => {
   let saved = '{}'

@@ -112,7 +112,7 @@ export function TemporaryTaskWorkspace({
     // durable creation, so typing or retrying must not enqueue another creation edit.
     if (updated.draft.trim() && !starting.current && !starts.current.size) commit()
   }
-  const inSnapshot = root.snapshot?.workspace.tasks.some((item) => item.id === task.id) ?? false
+  const inSnapshot = root.snapshot?.workspace?.tasks?.some((item) => item.id === task.id) ?? false
   const persistedInSnapshot = useRef(false)
   if (inSnapshot) persistedInSnapshot.current = true
   const rootTask = root.workspace.tasks.find((item) => item.id === task.id)
