@@ -10,7 +10,7 @@ const script = fileURLToPath(new URL('./build-android-release.sh', import.meta.u
 const mirror = fileURLToPath(new URL('./android-central-mirror.gradle', import.meta.url))
 const kotlinFailure =
   "- Plugin Repositories (could not resolve plugin artifact 'org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin:2.2.0')"
-const target = ':app:assembleRelease -PreactNativeArchitectures=x86_64'
+const target = ':app:assembleRelease --build-cache -PreactNativeArchitectures=x86_64'
 
 function build(t, failure, retryStatus = 0) {
   const cwd = mkdtempSync(join(tmpdir(), 'dovo-android-build-'))
@@ -19,7 +19,7 @@ function build(t, failure, retryStatus = 0) {
     join(cwd, 'gradlew'),
     `#!/usr/bin/env bash
 echo "$*" >> calls
-if [[ -n "$3" ]]; then exit "$RETRY_STATUS"; fi
+if [[ -n "$4" ]]; then exit "$RETRY_STATUS"; fi
 if [[ -n "$FAILURE" ]]; then echo "$FAILURE" >&2; exit 7; fi
 `,
     { mode: 0o755 },

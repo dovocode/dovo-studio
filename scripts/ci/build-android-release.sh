@@ -4,7 +4,7 @@ set -euo pipefail
 mirror="$(dirname "$(realpath "$0")")/android-central-mirror.gradle"
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
-build=(:app:assembleRelease -PreactNativeArchitectures=x86_64)
+build=(:app:assembleRelease --build-cache -PreactNativeArchitectures=x86_64)
 if ./gradlew "${build[@]}" 2>&1 | tee "$log"; then
   exit 0
 else
