@@ -78,15 +78,20 @@ jobs:
               gh pr merge "$PR_URL" --merge || echo "::notice::Opened ${PR_URL}; merge manually if ruleset approval is required."
             fi
           fi
-  # Publish the runtime image from the published Linux server archives. The Release workflow only
-  # builds drafts. Publishing here keeps unreviewed Stable drafts and unverified nightlies off GHCR.
-  container:
+  # Resolve image tags and verified release revision once, then build amd64 and arm64 natively
+  # in parallel without QEMU emulation or duplicate single-runner builds.
+  container-prepare:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.event.release.tag_name, 'v')
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 10
     permissions:
       contents: read
-      packages: write
+    outputs:
+      container: ${{ steps.source.outputs.container }}
+      image: ${{ steps.release.outputs.image }}
+      version: ${{ steps.release.outputs.version }}
+      tags: ${{ steps.release.outputs.tags }}
+      revision: ${{ steps.source.outputs.revision }}
     env:
       TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
@@ -125,6 +130,7 @@ jobs:
             echo "::notice::$TAG is older than $NEWEST, so the $CHANNEL image tag stays on $NEWEST."
           fi
           {
+            echo "image=$IMAGE"
             echo "version=${TAG#v}"
             echo 'tags<<EOF'
             echo "$TAGS"
@@ -138,7 +144,7 @@ jobs:
         with:
           node-version-file: .node-version
       - run: pnpm --filter @dovo/runtime... install --frozen-lockfile --ignore-scripts
-      - name: Download published Linux server archives
+      - name: Verify published Linux server archives and source revision
         id: source
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -151,44 +157,112 @@ jobs:
           if git cat-file -e "$REVISION:apps/api/Dockerfile" 2>/dev/null; then
             echo 'container=true' >> "$GITHUB_OUTPUT"
           else
+            echo 'container=false' >> "$GITHUB_OUTPUT"
             echo "::notice::$TAG predates the runtime container. Homebrew and mise backfill can still run."
           fi
+  container-build:
+    needs: container-prepare
+    if: needs.container-prepare.outputs.container == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            server_arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            server_arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
       - uses: actions/checkout@v7
-        if: steps.source.outputs.container == 'true'
         with:
-          ref: ${{ steps.source.outputs.revision }}
-          clean: false
-      - uses: docker/setup-qemu-action@v4
-        if: steps.source.outputs.container == 'true'
+          ref: ${{ needs.container-prepare.outputs.revision }}
+      - name: Download published Linux server archive
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release download "$TAG" --pattern "Dovo-Server*-linux-${{ matrix.server_arch }}.tar.gz" --dir release
       - uses: docker/setup-buildx-action@v4
-        if: steps.source.outputs.container == 'true'
-      - name: Build linux/amd64 image for checks
-        if: steps.source.outputs.container == 'true'
+      - name: Build native linux/${{ matrix.arch }} image for checks
         uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/api/Dockerfile
-          platforms: linux/amd64
+          platforms: linux/${{ matrix.arch }}
           load: true
           tags: dovo-server:release-check
+          cache-to: type=local,dest=/tmp/buildx-cache,mode=max
       - name: Check health, pairing and volume persistence
-        if: steps.source.outputs.container == 'true'
         run: node scripts/packaging/runtime-image-smoke.mjs dovo-server:release-check
       - uses: docker/login-action@v4
-        if: steps.source.outputs.container == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and push linux/amd64 and linux/arm64
-        if: steps.source.outputs.container == 'true'
+      - name: Push native linux/${{ matrix.arch }} image by digest
+        id: push
         uses: docker/build-push-action@v7
         with:
           context: .
           file: apps/api/Dockerfile
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.release.outputs.tags }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ needs.container-prepare.outputs.image }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=local,src=/tmp/buildx-cache
           labels: |
-            org.opencontainers.image.version=${{ steps.release.outputs.version }}
-            org.opencontainers.image.revision=${{ steps.source.outputs.revision }}
+            org.opencontainers.image.version=${{ needs.container-prepare.outputs.version }}
+            org.opencontainers.image.revision=${{ needs.container-prepare.outputs.revision }}
+      - name: Export image digest
+        run: |
+          mkdir -p /tmp/digests
+          digest="${{ steps.push.outputs.digest }}"
+          touch "/tmp/digests/${digest#sha256:}"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: container-digest-${{ matrix.arch }}
+          path: /tmp/digests/*
+          if-no-files-found: error
+          retention-days: 1
+  container:
+    needs: [container-prepare, container-build]
+    if: needs.container-prepare.outputs.container == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: container-digest-*
+          merge-multiple: true
+          path: /tmp/digests
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-buildx-action@v4
+      - name: Create and push multi-arch manifest list
+        env:
+          IMAGE: ${{ needs.container-prepare.outputs.image }}
+          TAGS: ${{ needs.container-prepare.outputs.tags }}
+        run: |
+          set -euo pipefail
+          TAG_ARGS=()
+          while IFS= read -r tag; do
+            [ -n "$tag" ] && TAG_ARGS+=(-t "$tag")
+          done <<< "$TAGS"
+          DIGEST_ARGS=()
+          for file in /tmp/digests/*; do
+            DIGEST_ARGS+=("${IMAGE}@sha256:$(basename "$file")")
+          done
+          docker buildx imagetools create "${TAG_ARGS[@]}" "${DIGEST_ARGS[@]}"
+          docker buildx imagetools inspect "${IMAGE}:${{ needs.container-prepare.outputs.version }}"

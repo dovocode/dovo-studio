@@ -42,13 +42,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Cache TLA+ tools v1.7.4
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/dovo-tla/v1.7.4
+          key: tla2tools-v1.7.4
       - name: Install TLC from TLA+ tools v1.7.4
-        working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL --retry 3 -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
-          echo '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar' | sha256sum -c -
+          TLA_DIR="$HOME/.cache/dovo-tla/v1.7.4"
+          mkdir -p "$TLA_DIR"
+          if [ ! -f "$TLA_DIR/tla2tools.jar" ]; then
+            curl -fsSL --retry 3 -o "$TLA_DIR/tla2tools.jar" https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          fi
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $TLA_DIR/tla2tools.jar" | sha256sum -c -
       - name: Check models and counterexamples
-        run: bash verification/tla/check.sh "$RUNNER_TEMP/tla2tools.jar"
+        run: bash verification/tla/check.sh "$HOME/.cache/dovo-tla/v1.7.4/tla2tools.jar"
   lean:
     needs: changes
     if: needs.changes.outputs.verification == 'true'
@@ -56,6 +64,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Cache pinned Lean toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/dovo-lean
+          key: lean-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('verification/lean-toolchain') }}
       - name: Install the pinned Lean toolchain
         shell: bash
         run: |
@@ -63,9 +76,13 @@ jobs:
           version=${toolchain#leanprover/lean4:v}
           [[ "$toolchain" == leanprover/lean4:v* && "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           archive="lean-$version-linux"
-          curl --fail --location --retry 3 "https://github.com/leanprover/lean4/releases/download/v$version/$archive.tar.zst" |
-            tar --zstd -x -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/$archive/bin" >> "$GITHUB_PATH"
+          LEAN_DIR="$HOME/.cache/dovo-lean/$archive"
+          if [ ! -x "$LEAN_DIR/bin/lean" ]; then
+            mkdir -p "$HOME/.cache/dovo-lean"
+            curl --fail --location --retry 3 "https://github.com/leanprover/lean4/releases/download/v$version/$archive.tar.zst" |
+              tar --zstd -x -C "$HOME/.cache/dovo-lean"
+          fi
+          echo "$LEAN_DIR/bin" >> "$GITHUB_PATH"
       - name: Check Lean proofs and runtime test cases
         run: bash verification/check.sh
   bend:
@@ -75,17 +92,26 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+      - name: Cache Bend and proof kernel toolchain
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/dovo-bend/v2.0.40-lean4.34.0
+          key: bend-v2.0.40-lean-4.34.0-linux-x64
       - name: Install Bend and its proof kernel toolchain
-        working-directory: ${{ runner.temp }}
         run: |
-          curl -fsSL --retry 3 -o bend.tar.gz https://github.com/bendlang/bend/releases/download/v2.0.40/bend-2.0.40-linux-x64.tar.gz
-          curl -fsSL --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.34.0/lean-4.34.0-linux.tar.zst
-          echo 'c9ff8d67bd903fb6ad9a26b43d8a62c01021de82a44d55ce4a3dcd4732113d6b  bend.tar.gz' | sha256sum -c -
-          echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean.tar.zst' | sha256sum -c -
-          tar -xzf bend.tar.gz
-          tar --zstd -xf lean.tar.zst
-          echo "$PWD/bend/bin" >> "$GITHUB_PATH"
-          echo "$PWD/lean-4.34.0-linux/bin" >> "$GITHUB_PATH"
+          BEND_DIR="$HOME/.cache/dovo-bend/v2.0.40-lean4.34.0"
+          if [ ! -x "$BEND_DIR/bend/bin/bend" ] || [ ! -x "$BEND_DIR/lean-4.34.0-linux/bin/lean" ]; then
+            mkdir -p "$BEND_DIR"
+            cd "$RUNNER_TEMP"
+            curl -fsSL --retry 3 -o bend.tar.gz https://github.com/bendlang/bend/releases/download/v2.0.40/bend-2.0.40-linux-x64.tar.gz
+            curl -fsSL --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.34.0/lean-4.34.0-linux.tar.zst
+            echo 'c9ff8d67bd903fb6ad9a26b43d8a62c01021de82a44d55ce4a3dcd4732113d6b  bend.tar.gz' | sha256sum -c -
+            echo 'caaa98356098c85dc0fcbbd28e1ec66f39eb6551829972b752ff20e1286b646b  lean.tar.zst' | sha256sum -c -
+            tar -xzf bend.tar.gz -C "$BEND_DIR"
+            tar --zstd -xf lean.tar.zst -C "$BEND_DIR"
+          fi
+          echo "$BEND_DIR/bend/bin" >> "$GITHUB_PATH"
+          echo "$BEND_DIR/lean-4.34.0-linux/bin" >> "$GITHUB_PATH"
       - name: Verify thread outcomes
         run: BEND_NO_TELEMETRY=1 bend verification/thread/PROOF.bend --verdict
       - name: Verify automation admission
@@ -112,8 +138,13 @@ jobs:
         if: needs.changes.outputs.code == 'true'
         with:
           node: ${{ steps.setup.outputs.node }}
-      - if: needs.changes.outputs.code == 'true'
-        run: pnpm build
+      - name: Build workspace with package task cache
+        if: needs.changes.outputs.code == 'true'
+        run: |
+          pnpm --filter @dovo/design build
+          node scripts/build-mcp-apps.mjs
+          pnpm exec vp run --cache --filter './packages/*' --filter './apps/*' --filter '!@dovo/design' --filter '!@dovo/desktop' build
+          pnpm --filter @dovo/desktop build
       - name: Validate translated interface catalogs
         if: needs.changes.outputs.code == 'true'
         run: pnpm check:interface-catalogs
@@ -121,8 +152,6 @@ jobs:
         run: pnpm test:ci:scripts
       - if: needs.changes.outputs.code == 'true'
         run: pnpm check
-      - if: needs.changes.outputs.code == 'true'
-        run: node scripts/ci/workspace-task.mjs typecheck
       - if: needs.changes.outputs.code == 'true'
         run: node scripts/check-runtime-sync.mjs
       # Native config errors (plugins, bundle identifiers, entitlements) fail here, not at build.
@@ -134,14 +163,9 @@ jobs:
       # Execute bundled dependencies: a successful export alone misses startup require failures.
       - if: needs.changes.outputs.code == 'true'
         run: node scripts/check-mobile-metro-modules.mjs
-  # Shard the full Vitest suite across four parallel runners to avoid 30-minute serial runs.
-  unit:
+  typecheck:
     needs: changes
-    if: needs.changes.outputs.unit == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -153,10 +177,49 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
-      - run: pnpm build:unit
+      - uses: ./.github/actions/task-cache
+        with:
+          node: ${{ steps.setup.outputs.node }}
+          scope: typecheck
+      - run: pnpm build
+      - run: node scripts/ci/workspace-task.mjs typecheck
+  # Shard the full Vitest suite across eight parallel runners to cut critical-path latency in half.
+  unit:
+    needs: changes
+    if: needs.changes.outputs.unit == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-build
+        id: setup
+      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/save-dependencies
+        with:
+          store: ${{ steps.setup.outputs.store }}
+          key: ${{ steps.setup.outputs.store-key }}
+      - uses: ./.github/actions/task-cache
+        with:
+          node: ${{ steps.setup.outputs.node }}
+          scope: check
+          save: 'false'
+      - name: Build unit test dependencies with task cache
+        run: >-
+          pnpm exec vp run --cache
+          --filter './packages/*'
+          --filter './apps/*'
+          --filter '!@dovo/site'
+          --filter '!@dovo/design-system'
+          --filter '!@dovo/web'
+          --filter '!@dovo/desktop'
+          build
       - uses: ./.github/actions/setup-browser
-      - name: Run unit test shard ${{ matrix.shard }}/4
-        run: pnpm exec vp test --maxWorkers=4 --shard=${{ matrix.shard }}/4
+      - name: Run unit test shard ${{ matrix.shard }}/8
+        run: pnpm exec vp test --maxWorkers=4 --shard=${{ matrix.shard }}/8
   # Native Electron, bundled model, and TURN network checks run in parallel with static & unit jobs.
   native-checks:
     needs: changes
@@ -167,12 +230,24 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-build
         id: setup
+        with:
+          packaging: 'true'
       - run: pnpm install --frozen-lockfile
       - uses: ./.github/actions/save-dependencies
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
-      - run: pnpm build
+      - uses: ./.github/actions/task-cache
+        with:
+          node: ${{ steps.setup.outputs.node }}
+          scope: check
+          save: 'false'
+      - name: Build native check packages with task cache
+        run: |
+          pnpm --filter @dovo/design build
+          node scripts/build-mcp-apps.mjs
+          pnpm exec vp run --cache --filter './packages/*' --filter './apps/*' --filter '!@dovo/design' --filter '!@dovo/desktop' --filter '!@dovo/design-system' --filter '!@dovo/site' build
+          pnpm --filter @dovo/desktop build
       - uses: ./.github/actions/setup-browser
       - name: Prepare verified Electron for native checks
         env:
@@ -229,7 +304,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5, 6, 7]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -244,13 +319,23 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
+      - uses: ./.github/actions/task-cache
+        with:
+          node: ${{ steps.setup.outputs.node }}
+          scope: check
+          save: 'false'
       - uses: ./.github/actions/setup-browser
-      - run: pnpm build
+      - name: Build workspace with package task cache
+        run: |
+          pnpm --filter @dovo/design build
+          node scripts/build-mcp-apps.mjs
+          pnpm exec vp run --cache --filter './packages/*' --filter './apps/*' --filter '!@dovo/design' --filter '!@dovo/desktop' build
+          pnpm --filter @dovo/desktop build
       # All registered suites run. Three lanes share each four-core runner.
       - name: Run browser shard
         env:
           DOVO_BROWSER_TIMINGS: ${{ runner.temp }}/browser-timings-${{ matrix.shard }}.json
-        run: node scripts/run-browser-suites.mjs ${{ matrix.shard }} 4 --lanes 3 --prepared
+        run: node scripts/run-browser-suites.mjs ${{ matrix.shard }} 8 --lanes 3 --prepared
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -277,13 +362,23 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
+      - uses: ./.github/actions/task-cache
+        with:
+          node: ${{ steps.setup.outputs.node }}
+          scope: check
+          save: 'false'
       - uses: ./.github/actions/setup-browser
-      - run: pnpm design:build
+      - name: Build design system with package task cache
+        run: pnpm exec vp run --cache --filter '@dovo/design-system...' build
       - run: node scripts/ci/run-design-system-lanes.mjs ${{ matrix.shard }} 4 3
   # The full suite above covers Linux. Keep real macOS native/process behavior exercised too.
   runtime-mac:
     needs: changes
     if: needs.changes.outputs.runtime_platform == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -298,16 +393,20 @@ jobs:
       - uses: ./.github/actions/task-cache
         with:
           node: ${{ steps.setup.outputs.node }}
+          scope: runtime-mac-${{ matrix.shard }}
       - run: pnpm exec vp run --cache --filter @dovo/api... build
-      - run: node scripts/check-mobile-markdown-queue.mjs
-      - run: >-
+      - if: matrix.shard == 1
+        run: node scripts/check-mobile-markdown-queue.mjs
+      - if: matrix.shard == 1
+        run: >-
           node --test scripts/packaging/desktop-build-stamp.test.mjs
           scripts/packaging/prepared-runtime.test.mjs
           scripts/packaging/mac-notarization.test.mjs
           scripts/packaging/mac-parallel-signing.test.mjs
           scripts/packaging/desktop-mise-archive.test.mjs
-      - run: >-
-          pnpm exec vp test --maxWorkers=3
+      - name: Run macOS runtime test shard ${{ matrix.shard }}/2
+        run: >-
+          pnpm exec vp test --maxWorkers=3 --shard=${{ matrix.shard }}/2
           apps/api/src
           packages/runtime/src/services.test.ts
           packages/runtime/src/storage

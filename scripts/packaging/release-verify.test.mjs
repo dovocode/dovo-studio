@@ -486,7 +486,7 @@ await test('all release packages and signing use the verified source and Mac art
   assert.match(mac[staged].with.path, /release\/\*-mac\.yml/)
   assert.match(
     stepScript('upload', 'Upload desktop and server packages into draft release'),
-    /build .*release[\s\S]+gh release upload[\s\S]+verify/,
+    /build .*release[\s\S]+upload-release-assets\.mjs[\s\S]+verify/,
   )
 })
 
