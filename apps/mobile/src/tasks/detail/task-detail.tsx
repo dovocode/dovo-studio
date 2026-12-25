@@ -102,7 +102,6 @@ import {
   Suspense,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -110,7 +109,6 @@ import {
   type ComponentProps,
   type ReactNode,
 } from 'react'
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { Text } from '../../ui/content/text'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { RuntimeScope, sameRuntimeFields, type Runtime } from '../../runtime/connection/provider'
@@ -151,6 +149,7 @@ function sameTaskDetailContentRuntime<
 }
 import { Action } from '../../ui/controls/action'
 import { Sheet } from '../../ui/layout/sheet'
+import { StatusBarFade } from '../../ui/layout/status-bar-fade'
 import { useTheme } from '../../ui/theme'
 import { barTextScale } from '../../ui/layout/header-title-width'
 import { ChromeInsetsContext, useChromeInsets } from '../../ui/layout/chrome-insets'
@@ -1314,12 +1313,6 @@ function TaskDetailContent({
   const botWorkVisible = !fullChild && !native && !expandedPreview && !!task.bot
   const floatBotWork = botWorkVisible && scrollUnder && !fullNative && chrome.top > 0
   const [botBarHeight, setBotBarHeight] = useState(52)
-  const topFadeId = useId()
-  // Soften inverted chat text behind the status bar while leaving the header and Bot capsules transparent.
-  const topFadeHeight =
-    Platform.OS === 'ios' && scrollUnder && !fullNative && chrome.top > 48
-      ? Math.min(chrome.top, chrome.top - 46)
-      : 0
   const bodyChrome = useMemo(
     () => ({
       top: scrollUnder ? chrome.top + (floatBotWork ? botBarHeight : 0) : 0,
@@ -1707,30 +1700,7 @@ function TaskDetailContent({
                 )
         }
       />
-      {topFadeHeight > 0 && (
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            height: topFadeHeight,
-            zIndex: 1,
-          }}
-        >
-          <Svg width="100%" height={topFadeHeight}>
-            <Defs>
-              <LinearGradient id={topFadeId} x1="0" y1="0" x2="0" y2="1">
-                <Stop offset="0" stopColor={colors.background} stopOpacity={0.92} />
-                <Stop offset="0.55" stopColor={colors.background} stopOpacity={0.62} />
-                <Stop offset="1" stopColor={colors.background} stopOpacity={0} />
-              </LinearGradient>
-            </Defs>
-            <Rect x="0" y="0" width="100%" height={topFadeHeight} fill={`url(#${topFadeId})`} />
-          </Svg>
-        </View>
-      )}
+      {scrollUnder && !fullNative && <StatusBarFade />}
       {!fullChild && !native && !expandedPreview && task.bot?.state === 'paused' && (
         <View
           style={{

@@ -74,6 +74,7 @@ import { ThreadMarkdown } from './components/thread-markdown'
 import { MessageAttachments } from './components/message-attachments'
 import { useTheme } from '../../ui/theme'
 import { useChromeInsets, visibleFill } from '../../ui/layout/chrome-insets'
+import { ClearScrollEdge } from '../../ui/layout/clear-scroll-edge'
 import { Icon } from '../../ui/controls/icon'
 import { IconButton } from '../../ui/controls/icon-button'
 import { ToolActivityRow, ReasoningActivity } from './components/tool-activity-row'
@@ -1466,46 +1467,48 @@ export function Conversation({
               )}
             </ScrollView>
           ) : (
-            <FlatList
-              key={positionKey}
-              data={newestFirst}
-              inverted
-              renderItem={renderMessage}
-              onViewableItemsChanged={viewability.current}
-              keyExtractor={messageKey}
-              maintainVisibleContentPosition={
-                following || scrolling ? undefined : preserveReadingPosition
-              }
-              initialNumToRender={10}
-              maxToRenderPerBatch={3}
-              updateCellsBatchingPeriod={30}
-              windowSize={11}
-              onEndReached={handleEndReached}
-              onEndReachedThreshold={0.5}
-              ref={list}
-              onScrollToIndexFailed={handleScrollToIndexFailed}
-              testID="Conversation messages"
-              // Offset zero is the latest reply, independent of older Markdown measurements.
-              onContentSizeChange={handleContentSizeChange}
-              onLayout={handleLayout}
-              onScrollBeginDrag={handleScrollBeginDrag}
-              onMomentumScrollBegin={handleMomentumScrollBegin}
-              onScroll={recordScroll}
-              onScrollEndDrag={handleScrollEndDrag}
-              onMomentumScrollEnd={endInteraction}
-              scrollEventThrottle={64}
-              keyboardDismissMode="interactive"
-              keyboardShouldPersistTaps="handled"
-              contentContainerStyle={contentContainerStyle}
-              // UIKit would inset the wrong ends of a flipped list, so both are set by hand.
-              contentInsetAdjustmentBehavior="never"
-              automaticallyAdjustContentInsets={false}
-              automaticallyAdjustsScrollIndicatorInsets={false}
-              scrollIndicatorInsets={{ top: bottomInset, bottom: topInset }}
-              ListEmptyComponent={listEmpty}
-              ListFooterComponent={listFooter}
-              ListHeaderComponent={listHeader}
-            />
+            <ClearScrollEdge bottom>
+              <FlatList
+                key={positionKey}
+                data={newestFirst}
+                inverted
+                renderItem={renderMessage}
+                onViewableItemsChanged={viewability.current}
+                keyExtractor={messageKey}
+                maintainVisibleContentPosition={
+                  following || scrolling ? undefined : preserveReadingPosition
+                }
+                initialNumToRender={10}
+                maxToRenderPerBatch={3}
+                updateCellsBatchingPeriod={30}
+                windowSize={11}
+                onEndReached={handleEndReached}
+                onEndReachedThreshold={0.5}
+                ref={list}
+                onScrollToIndexFailed={handleScrollToIndexFailed}
+                testID="Conversation messages"
+                // Offset zero is the latest reply, independent of older Markdown measurements.
+                onContentSizeChange={handleContentSizeChange}
+                onLayout={handleLayout}
+                onScrollBeginDrag={handleScrollBeginDrag}
+                onMomentumScrollBegin={handleMomentumScrollBegin}
+                onScroll={recordScroll}
+                onScrollEndDrag={handleScrollEndDrag}
+                onMomentumScrollEnd={endInteraction}
+                scrollEventThrottle={64}
+                keyboardDismissMode="interactive"
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={contentContainerStyle}
+                // UIKit would inset the wrong ends of a flipped list, so both are set by hand.
+                contentInsetAdjustmentBehavior="never"
+                automaticallyAdjustContentInsets={false}
+                automaticallyAdjustsScrollIndicatorInsets={false}
+                scrollIndicatorInsets={{ top: bottomInset, bottom: topInset }}
+                ListEmptyComponent={listEmpty}
+                ListFooterComponent={listFooter}
+                ListHeaderComponent={listHeader}
+              />
+            </ClearScrollEdge>
           )}
         </View>
       </NotificationViewportContext.Provider>

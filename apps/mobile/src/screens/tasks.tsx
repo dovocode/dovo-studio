@@ -17,6 +17,8 @@ import { EmptyState } from '../ui/content/empty-state'
 import { useTaskPanes } from '../shell/task-panes'
 import { contentColumn } from '../ui/layout/content-column'
 import { useChromeInsets, visibleFill } from '../ui/layout/chrome-insets'
+import { ClearScrollEdge } from '../ui/layout/clear-scroll-edge'
+import { StatusBarFade } from '../ui/layout/status-bar-fade'
 import {
   orderThreadSections,
   threadDescendants,
@@ -1058,297 +1060,308 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
         />
       )}
       {organizing && <SectionOrderSheet onClose={() => setOrganizing(false)} />}
-      <FlatList
-        {...listScroll}
-        contentInsetAdjustmentBehavior="automatic"
-        data={expandedItems}
-        testID="Task list"
-        scrollEventThrottle={32}
-        keyboardDismissMode="on-drag"
-        keyboardShouldPersistTaps="handled"
-        refreshing={refreshing}
-        onRefresh={() => {
-          setRefreshing(true)
-          setRefreshError('')
-          void runClientEffect(
-            nativeEffect(() => refreshAll())
-              .pipe(
-                Effect.catch((error) =>
-                  nativeEffect(() =>
-                    setRefreshError(error instanceof Error ? error.message : String(error)),
+      <ClearScrollEdge>
+        <FlatList
+          {...listScroll}
+          contentInsetAdjustmentBehavior="automatic"
+          data={expandedItems}
+          testID="Task list"
+          scrollEventThrottle={32}
+          keyboardDismissMode="on-drag"
+          keyboardShouldPersistTaps="handled"
+          refreshing={refreshing}
+          onRefresh={() => {
+            setRefreshing(true)
+            setRefreshError('')
+            void runClientEffect(
+              nativeEffect(() => refreshAll())
+                .pipe(
+                  Effect.catch((error) =>
+                    nativeEffect(() =>
+                      setRefreshError(error instanceof Error ? error.message : String(error)),
+                    ),
                   ),
-                ),
-              )
-              .pipe(Effect.ensuring(nativeEffect(() => setRefreshing(false)).pipe(Effect.orDie))),
-          )
-        }}
-        initialNumToRender={12}
-        maxToRenderPerBatch={8}
-        updateCellsBatchingPeriod={30}
-        windowSize={11}
-        keyExtractor={keyExtractor}
-        contentContainerStyle={[
-          styles.content,
-          contentColumn.collection,
-          {
-            gap: 0,
-            paddingHorizontal: 8,
-            paddingTop: 4,
-            ...visibleFill({ top: selecting ? 0 : chrome.top, bottom: chrome.bottom }),
-          },
-        ]}
-        ListHeaderComponent={
-          <View style={{ gap: 4 }}>
-            {!archived && !car && (
-              <BotStrip
-                onCreate={onCreateBot}
-                createDisabled={createBotDisabled}
-                entries={botEntries}
-                onOpen={onOpenBot}
-              />
-            )}
-            {!!refreshError && (
-              <Text accessibilityRole="alert" style={[styles.error, { paddingBottom: 10 }]}>
-                {refreshError}
-              </Text>
-            )}
-            {historySearch.failures.map(({ runtimeId, name, error }) => (
-              <View key={runtimeId} style={{ gap: 4 }}>
-                <Text accessibilityRole="alert" style={styles.error}>
-                  {error}
-                </Text>
-                <Action
-                  label={uiText('Retry search on {value0}', { value0: name })}
-                  secondary
-                  onPress={() => historySearch.retry(runtimeId)}
+                )
+                .pipe(Effect.ensuring(nativeEffect(() => setRefreshing(false)).pipe(Effect.orDie))),
+            )
+          }}
+          initialNumToRender={12}
+          maxToRenderPerBatch={8}
+          updateCellsBatchingPeriod={30}
+          windowSize={11}
+          keyExtractor={keyExtractor}
+          contentContainerStyle={[
+            styles.content,
+            contentColumn.collection,
+            {
+              gap: 0,
+              paddingHorizontal: 8,
+              paddingTop: 4,
+              ...visibleFill({ top: selecting ? 0 : chrome.top, bottom: chrome.bottom }),
+            },
+          ]}
+          ListHeaderComponent={
+            <View style={{ gap: 4 }}>
+              {!archived && !car && (
+                <BotStrip
+                  onCreate={onCreateBot}
+                  createDisabled={createBotDisabled}
+                  entries={botEntries}
+                  onOpen={onOpenBot}
                 />
-              </View>
-            ))}
-            {historySearch.loading && (
-              <Text accessibilityRole="status" style={styles.muted}>
-                <InterfaceText>{'Searching conversation history…'}</InterfaceText>
-              </Text>
-            )}
-            {!!historySearch.unscopedFull.length && (
-              <Text accessibilityRole="status" style={styles.muted}>
-                {uiText(
-                  'Update {value0} to search every message in this filter. Some matching messages may be missing.',
-                  { value0: historySearch.unscopedFull.join(', ') },
-                )}
-              </Text>
-            )}
-            {historySearch.offline && (
-              <Text style={styles.muted}>
-                <InterfaceText>
-                  {'Offline computers: searching saved thread details only.'}
-                </InterfaceText>
-              </Text>
-            )}
-            {!!query && !!messageHits.length && (
-              <View
-                accessibilityLabel={uiText('Message results')}
-                style={{ gap: 6, paddingVertical: 10 }}
-              >
-                <Text style={{ color: colors.text, fontWeight: '600' }}>
-                  <InterfaceText>{'Messages'}</InterfaceText>
+              )}
+              {!!refreshError && (
+                <Text accessibilityRole="alert" style={[styles.error, { paddingBottom: 10 }]}>
+                  {refreshError}
                 </Text>
-                {messageHits.map((hit) => {
-                  const key = JSON.stringify([hit.runtimeId, hit.taskId, hit.messageId])
-                  return (
-                    <Pressable
-                      key={key}
-                      ref={messageResultFocus.current === key ? messageResult : undefined}
-                      accessibilityRole="button"
-                      accessibilityLabel={uiText('Open {value0} message in {value1} on {value2}', {
-                        value0: hit.role,
-                        value1: hit.task?.title ?? 'thread',
-                        value2: hit.owner.profile.name,
-                      })}
-                      disabled={!hit.owner.connected}
-                      onPress={() => openMessage(hit)}
-                      style={{
-                        padding: 12,
-                        gap: 4,
-                        opacity: hit.owner.connected ? 1 : 0.6,
-                      }}
-                    >
-                      <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600' }}>
-                        {hit.task?.title ?? uiText('Thread')}
-                      </Text>
-                      <Text style={styles.muted}>
-                        {hit.projectName ? `${hit.projectName} · ` : ''}
-                        {hit.owner.profile.name} · {hit.role}
-                        {hit.task?.delegation || hit.task?.spawnParent
-                          ? uiText(' · Child thread')
-                          : ''}
-                      </Text>
-                      <Text numberOfLines={3} style={{ color: colors.text }}>
-                        {hit.snippet}
-                      </Text>
-                    </Pressable>
-                  )
-                })}
-              </View>
-            )}
-          </View>
-        }
-        renderItem={({ item, index }) =>
-          item.kind === 'history' ? (
-            <Action
-              label={
-                showAllSettled
-                  ? omittedSettled
-                    ? uiText('Load more settled threads')
-                    : uiText('Show fewer settled threads')
-                  : omittedSettled
-                    ? uiText('Show more settled threads')
-                    : uiText('Show all {value0} settled threads', { value0: item.count })
-              }
-              onPress={() => {
-                if (!showAllSettled) setShowAllSettled(true)
-                else if (omittedSettled)
-                  setSettledLimit((value) => Math.min(100000, value + settledSummaryPageSize))
-                else {
-                  setShowAllSettled(false)
-                  setSettledLimit(settledSummaryPageSize)
-                }
-              }}
-              secondary
-            />
-          ) : item.kind === 'group' ? (
-            renderSectionHeader(item, index > 0)
-          ) : (
-            (() => {
-              const previous = expandedItems[index - 1]
-              const next = expandedItems[index + 1]
-              const samePrev = previous?.kind === 'task' && previous.section === item.section
-              const sameNext = next?.kind === 'task' && next.section === item.section
-              const cardPosition = archived
-                ? undefined
-                : !samePrev && !sameNext
-                  ? 'single'
-                  : !samePrev
-                    ? 'first'
-                    : !sameNext
-                      ? 'last'
-                      : 'middle'
-              return (
-                <View
-                  style={
-                    !archived &&
-                    (index === 0 || expandedItems[index - 1]?.kind === 'group') && {
-                      paddingTop: 2,
-                    }
-                  }
-                >
-                  <TaskListRow
-                    density={preferences.threadDensity ?? 'compact'}
-                    cardPosition={cardPosition}
-                    borderless
-                    hideProject={!!project}
-                    row={rowData.get(item.entry.key)!.row}
-                    needsInput={item.entry.needsInput}
-                    thread={tree.nodes.get(item.entry.key)}
-                    owner={rowData.get(item.entry.key)!.owner}
-                    commands={rowCommands}
-                    now={now}
-                    testID={
-                      profiles.length === 1
-                        ? `Task ${item.entry.task.id}`
-                        : `Task ${item.entry.key}`
-                    }
-                    disabled={bulkBusy}
-                    showDevice={profiles.length > 1}
-                    selectionActive={selecting}
-                    selected={selected.has(item.entry.key)}
-                    current={
-                      !selecting &&
-                      panes.expanded &&
-                      panes.selected?.runtimeId === item.entry.runtimeId &&
-                      panes.selected.taskId === item.entry.task.id
-                    }
+              )}
+              {historySearch.failures.map(({ runtimeId, name, error }) => (
+                <View key={runtimeId} style={{ gap: 4 }}>
+                  <Text accessibilityRole="alert" style={styles.error}>
+                    {error}
+                  </Text>
+                  <Action
+                    label={uiText('Retry search on {value0}', { value0: name })}
+                    secondary
+                    onPress={() => historySearch.retry(runtimeId)}
                   />
-                  {!archived && item.section === 'needs-input' && <NeedsInputMarker />}
-                </View>
-              )
-            })()
-          )
-        }
-        ListFooterComponentStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}
-        ListFooterComponent={
-          collapsedHeaders.length ? (
-            <View accessibilityLabel={uiText('Collapsed thread categories')}>
-              {collapsedHeaders.map((item, idx) => (
-                <View key={item.key}>
-                  {renderSectionHeader(item, expandedItems.length > 0 || idx > 0)}
                 </View>
               ))}
+              {historySearch.loading && (
+                <Text accessibilityRole="status" style={styles.muted}>
+                  <InterfaceText>{'Searching conversation history…'}</InterfaceText>
+                </Text>
+              )}
+              {!!historySearch.unscopedFull.length && (
+                <Text accessibilityRole="status" style={styles.muted}>
+                  {uiText(
+                    'Update {value0} to search every message in this filter. Some matching messages may be missing.',
+                    { value0: historySearch.unscopedFull.join(', ') },
+                  )}
+                </Text>
+              )}
+              {historySearch.offline && (
+                <Text style={styles.muted}>
+                  <InterfaceText>
+                    {'Offline computers: searching saved thread details only.'}
+                  </InterfaceText>
+                </Text>
+              )}
+              {!!query && !!messageHits.length && (
+                <View
+                  accessibilityLabel={uiText('Message results')}
+                  style={{ gap: 6, paddingVertical: 10 }}
+                >
+                  <Text style={{ color: colors.text, fontWeight: '600' }}>
+                    <InterfaceText>{'Messages'}</InterfaceText>
+                  </Text>
+                  {messageHits.map((hit) => {
+                    const key = JSON.stringify([hit.runtimeId, hit.taskId, hit.messageId])
+                    return (
+                      <Pressable
+                        key={key}
+                        ref={messageResultFocus.current === key ? messageResult : undefined}
+                        accessibilityRole="button"
+                        accessibilityLabel={uiText(
+                          'Open {value0} message in {value1} on {value2}',
+                          {
+                            value0: hit.role,
+                            value1: hit.task?.title ?? 'thread',
+                            value2: hit.owner.profile.name,
+                          },
+                        )}
+                        disabled={!hit.owner.connected}
+                        onPress={() => openMessage(hit)}
+                        style={{
+                          padding: 12,
+                          gap: 4,
+                          opacity: hit.owner.connected ? 1 : 0.6,
+                        }}
+                      >
+                        <Text numberOfLines={1} style={{ color: colors.text, fontWeight: '600' }}>
+                          {hit.task?.title ?? uiText('Thread')}
+                        </Text>
+                        <Text style={styles.muted}>
+                          {hit.projectName ? `${hit.projectName} · ` : ''}
+                          {hit.owner.profile.name} · {hit.role}
+                          {hit.task?.delegation || hit.task?.spawnParent
+                            ? uiText(' · Child thread')
+                            : ''}
+                        </Text>
+                        <Text numberOfLines={3} style={{ color: colors.text }}>
+                          {hit.snippet}
+                        </Text>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              )}
             </View>
-          ) : undefined
-        }
-        ListEmptyComponent={
-          listItems.length || historySearch.loading ? undefined : archived ? (
-            <EmptyState
-              icon="archive"
-              title={
-                search ? uiText('No matching archived threads') : uiText('No archived threads')
-              }
-              description={
-                search
-                  ? uiText('Try a different search.')
-                  : uiText('Archived threads appear here. Restore them from the three-dot menu.')
-              }
-              action={
-                !!search && (
-                  <Action
-                    secondary
-                    label={uiText('Clear search')}
-                    onPress={() => setView((current) => ({ ...current, search: '' }))}
-                  />
-                )
-              }
-            />
-          ) : (
-            <EmptyState
-              icon="tasks"
-              title={
-                filtersActive
-                  ? uiText('No matching threads')
-                  : entries.some((entry) => !entry.snapshot)
-                    ? uiText('Waiting for your computers')
-                    : uiText('Ready for your next idea')
-              }
-              description={
-                filtersActive
-                  ? uiText('Try a different search or clear your filters.')
-                  : entries.some((entry) => !entry.snapshot)
-                    ? uiText('Threads will appear when your computer connects.')
-                    : uiText('Start with a question, a fix, or something you want to build.')
-              }
-              action={
-                filtersActive ? (
-                  <Action
-                    label={uiText('Clear filters')}
-                    secondary
-                    onPress={() => {
-                      scrollOffset.current = 0
-                      setView((current) => ({ ...current, search: '', project: '', source: 'all' }))
-                    }}
-                  />
-                ) : (
-                  <Action
-                    label={uiText('New thread')}
-                    disabled={
-                      !overviews.some((entry) => entry.connected || Boolean(entry.snapshot))
+          }
+          renderItem={({ item, index }) =>
+            item.kind === 'history' ? (
+              <Action
+                label={
+                  showAllSettled
+                    ? omittedSettled
+                      ? uiText('Load more settled threads')
+                      : uiText('Show fewer settled threads')
+                    : omittedSettled
+                      ? uiText('Show more settled threads')
+                      : uiText('Show all {value0} settled threads', { value0: item.count })
+                }
+                onPress={() => {
+                  if (!showAllSettled) setShowAllSettled(true)
+                  else if (omittedSettled)
+                    setSettledLimit((value) => Math.min(100000, value + settledSummaryPageSize))
+                  else {
+                    setShowAllSettled(false)
+                    setSettledLimit(settledSummaryPageSize)
+                  }
+                }}
+                secondary
+              />
+            ) : item.kind === 'group' ? (
+              renderSectionHeader(item, index > 0)
+            ) : (
+              (() => {
+                const previous = expandedItems[index - 1]
+                const next = expandedItems[index + 1]
+                const samePrev = previous?.kind === 'task' && previous.section === item.section
+                const sameNext = next?.kind === 'task' && next.section === item.section
+                const cardPosition = archived
+                  ? undefined
+                  : !samePrev && !sameNext
+                    ? 'single'
+                    : !samePrev
+                      ? 'first'
+                      : !sameNext
+                        ? 'last'
+                        : 'middle'
+                return (
+                  <View
+                    style={
+                      !archived &&
+                      (index === 0 || expandedItems[index - 1]?.kind === 'group') && {
+                        paddingTop: 2,
+                      }
                     }
-                    onPress={() => router.push('/new', { withAnchor: true })}
-                  />
+                  >
+                    <TaskListRow
+                      density={preferences.threadDensity ?? 'compact'}
+                      cardPosition={cardPosition}
+                      borderless
+                      hideProject={!!project}
+                      row={rowData.get(item.entry.key)!.row}
+                      needsInput={item.entry.needsInput}
+                      thread={tree.nodes.get(item.entry.key)}
+                      owner={rowData.get(item.entry.key)!.owner}
+                      commands={rowCommands}
+                      now={now}
+                      testID={
+                        profiles.length === 1
+                          ? `Task ${item.entry.task.id}`
+                          : `Task ${item.entry.key}`
+                      }
+                      disabled={bulkBusy}
+                      showDevice={profiles.length > 1}
+                      selectionActive={selecting}
+                      selected={selected.has(item.entry.key)}
+                      current={
+                        !selecting &&
+                        panes.expanded &&
+                        panes.selected?.runtimeId === item.entry.runtimeId &&
+                        panes.selected.taskId === item.entry.task.id
+                      }
+                    />
+                    {!archived && item.section === 'needs-input' && <NeedsInputMarker />}
+                  </View>
                 )
-              }
-            />
-          )
-        }
-      />
+              })()
+            )
+          }
+          ListFooterComponentStyle={{ flexGrow: 1, justifyContent: 'flex-end' }}
+          ListFooterComponent={
+            collapsedHeaders.length ? (
+              <View accessibilityLabel={uiText('Collapsed thread categories')}>
+                {collapsedHeaders.map((item, idx) => (
+                  <View key={item.key}>
+                    {renderSectionHeader(item, expandedItems.length > 0 || idx > 0)}
+                  </View>
+                ))}
+              </View>
+            ) : undefined
+          }
+          ListEmptyComponent={
+            listItems.length || historySearch.loading ? undefined : archived ? (
+              <EmptyState
+                icon="archive"
+                title={
+                  search ? uiText('No matching archived threads') : uiText('No archived threads')
+                }
+                description={
+                  search
+                    ? uiText('Try a different search.')
+                    : uiText('Archived threads appear here. Restore them from the three-dot menu.')
+                }
+                action={
+                  !!search && (
+                    <Action
+                      secondary
+                      label={uiText('Clear search')}
+                      onPress={() => setView((current) => ({ ...current, search: '' }))}
+                    />
+                  )
+                }
+              />
+            ) : (
+              <EmptyState
+                icon="tasks"
+                title={
+                  filtersActive
+                    ? uiText('No matching threads')
+                    : entries.some((entry) => !entry.snapshot)
+                      ? uiText('Waiting for your computers')
+                      : uiText('Ready for your next idea')
+                }
+                description={
+                  filtersActive
+                    ? uiText('Try a different search or clear your filters.')
+                    : entries.some((entry) => !entry.snapshot)
+                      ? uiText('Threads will appear when your computer connects.')
+                      : uiText('Start with a question, a fix, or something you want to build.')
+                }
+                action={
+                  filtersActive ? (
+                    <Action
+                      label={uiText('Clear filters')}
+                      secondary
+                      onPress={() => {
+                        scrollOffset.current = 0
+                        setView((current) => ({
+                          ...current,
+                          search: '',
+                          project: '',
+                          source: 'all',
+                        }))
+                      }}
+                    />
+                  ) : (
+                    <Action
+                      label={uiText('New thread')}
+                      disabled={
+                        !overviews.some((entry) => entry.connected || Boolean(entry.snapshot))
+                      }
+                      onPress={() => router.push('/new', { withAnchor: true })}
+                    />
+                  )
+                }
+              />
+            )
+          }
+        />
+      </ClearScrollEdge>
+      {!selecting && <StatusBarFade />}
       {detail && (
         <Sheet title={uiText('Task details')} onClose={() => setDetails('')}>
           <Text style={styles.title}>{detail.task.title}</Text>
