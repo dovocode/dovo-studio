@@ -422,6 +422,66 @@ selection changes. The desktop integration checks the shared stream through wind
 The Metro check validates the iOS transform in a Node VM. It does not run Hermes on a phone.
 Physical-phone latency and lock/unlock behavior remain unmeasured.
 
+## Bytes on the wire for threads, 2026-12-25
+
+The `threads-*` sections of `scripts/benchmark-wire-bytes.mjs` open two coding threads with 44 turns
+each: code in replies, saved checkpoints, five changed files and 220 tool calls per thread. The
+values are upload plus download, counted as in the next section. Each flow ends only when the
+decoded messages and activity equal the runtime's own data. "JSON size" turns all compression off;
+no client does that. The change compares `19e509a3f` with the new format.
+
+| Flow                                             | `22c224411` | `19e509a3f` |     Now | Change |
+| ------------------------------------------------ | ----------: | ----------: | ------: | -----: |
+| ios: cold open                                   |     124,707 |      41,072 |  41,083 |  +0.0% |
+| ios: revisit, unchanged                          |      52,555 |       5,446 |     721 | -86.8% |
+| ios: revisit, one new exchange                   |      54,754 |       6,361 |   1,250 | -80.3% |
+| ios: stream one turn                             |     245,824 |      28,591 |  11,663 | -59.2% |
+| ios: 10 switches, two active threads             |     537,712 |      69,839 |   8,679 | -87.6% |
+| ios: warm reconnect, unchanged                   |      53,643 |       8,224 |   1,985 | -75.9% |
+| ios: warm reconnect, one exchange                |      55,880 |       9,094 |   3,122 | -65.7% |
+| ios: foreground, socket still open               |         167 |         164 |      91 | -44.5% |
+| browser-android: cold open                       |      40,960 |      40,985 |  40,983 |  -0.0% |
+| browser-android: revisit, unchanged              |       5,411 |       5,357 |     718 | -86.6% |
+| browser-android: revisit, one new exchange       |       6,401 |       6,310 |   1,250 | -80.2% |
+| browser-android: stream one turn                 |      28,683 |      28,892 |  11,649 | -59.7% |
+| browser-android: 10 switches, two active threads |      70,299 |      69,679 |   8,646 | -87.6% |
+| browser-android: warm reconnect, unchanged       |       8,234 |       8,302 |   2,131 | -74.3% |
+| browser-android: warm reconnect, one exchange    |      11,331 |      11,449 |   4,444 | -61.2% |
+| browser-android: foreground, socket still open   |         165 |         161 |      91 | -43.5% |
+| JSON size: cold open                             |     179,991 |     179,995 | 180,017 |  +0.0% |
+| JSON size: revisit, unchanged                    |      52,563 |      52,567 |     872 | -98.3% |
+| JSON size: revisit, one new exchange             |      54,762 |      54,766 |   2,937 | -94.6% |
+| JSON size: stream one turn                       |     245,824 |     245,824 |  96,510 | -60.7% |
+| JSON size: 10 switches, two active threads       |     538,052 |     537,543 |  31,436 | -94.2% |
+| JSON size: warm reconnect, unchanged             |      53,626 |      53,628 |   2,002 | -96.3% |
+| JSON size: warm reconnect, one exchange          |      62,614 |      62,624 |   7,675 | -87.7% |
+| JSON size: foreground, socket still open         |         167 |         167 |     167 |  +0.0% |
+
+The runtime sent the complete activity list, up to 100 tool calls, each time a client opened a
+thread or connected again. That list was most of every revisit, switch and reconnect. Three changes
+apply when both sides negotiate `threadDeltas` in the sync ticket:
+
+- Each activity list has a cursor. The client keeps the lists of recently closed threads and sends
+  their cursors. The runtime answers with the changes. It keeps up to 32 lists and 1 MiB per thread,
+  for eight closed threads and five minutes. An unknown cursor gets the complete list.
+- An activity change names runs of the previous order, not all 100 event IDs.
+- Snapshot deltas omit the snapshot hash, which does not compress. It was about a third of a
+  streamed turn. An HTTP fallback read within five seconds of the last delta can therefore return a
+  full snapshot where it returned 304 before. After five seconds the host resource sample already
+  changed the hash.
+
+A cold open does not change. Both apps keep the history pages which they loaded, so a revisit made
+no history request before this change either. About 10 KB of the cold open is the inline text of the
+five changed files, which the review shows without another request. File edits during a turn, a peer
+tunnel and a physical phone are not part of this benchmark.
+
+```sh
+pnpm --filter @dovo/runtime... -r build
+node scripts/benchmark-wire-bytes.mjs --section threads-ios
+node scripts/benchmark-wire-bytes.mjs --section threads-browser-android
+node scripts/benchmark-wire-bytes.mjs --section threads-uncompressed
+```
+
 ## Bytes on the wire for live sync and settings, 2026-12-25
 
 `scripts/benchmark-wire-bytes.mjs` runs the production client against a real runtime and counts the

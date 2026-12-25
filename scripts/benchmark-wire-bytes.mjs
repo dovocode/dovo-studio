@@ -27,11 +27,14 @@ const client = await load(clientRoot, 'packages/protocol/dist/index.js')
 const { WebSocket } = createRequire(join(clientRoot, 'packages/runtime/package.json'))('ws')
 const token = 'wire-bytes-benchmark-owner-token-with-32-characters'
 const nativeFetch = globalThis.fetch
+let compressed = true
 // iOS sends these encodings for every request.
 globalThis.fetch = (input, init = {}) => {
   const headers = new Headers(init.headers)
-  headers.set('accept-encoding', 'gzip, deflate, br')
-  return nativeFetch(input, { ...init, headers })
+  headers.set('accept-encoding', compressed ? 'gzip, deflate, br' : 'identity')
+  const url = new URL(input)
+  if (!compressed) url.searchParams.delete('deflateFrames')
+  return nativeFetch(url, { ...init, headers })
 }
 /** SocketRocket on iOS offers no WebSocket extension. Browsers, Electron and OkHttp do. */
 const transports = {
@@ -42,6 +45,8 @@ const transports = {
   },
   'browser-android': class extends WebSocket {},
 }
+/** No client does this. It shows the size of the JSON before any compression. */
+const uncompressed = transports.ios
 
 async function until(check, label) {
   const deadline = Date.now() + 20000
@@ -209,6 +214,273 @@ async function liveSync(name) {
   }
 }
 
+const turns = 44
+const code = (name) =>
+  [
+    '```ts',
+    `export async function ${name}(id: string) {`,
+    `  const saved = await store.read(id, { limit: ${name.length * 7} })`,
+    `  if (!saved) throw new Error('${prose(6)}')`,
+    `  return saved.items.map((item) => ({ ...item, label: '${prose(4)}' }))`,
+    '}',
+    '```',
+  ].join('\n')
+const toolPayload = (turn, tool, status) => ({
+  turnId: `turn-${turn}`,
+  messageId: `answer-${turn}`,
+  toolId: `call-${turn}-${tool}`,
+  status,
+  textOffset: tool * 120,
+  event: {
+    type: status === 'running' ? 'item.started' : 'item.completed',
+    item: {
+      id: `call-${turn}-${tool}`,
+      type: 'command_execution',
+      command: `rg -n "${word()}" packages/${word()}/src | head -${tool + 20}`,
+      aggregated_output: status === 'running' ? '' : prose(220),
+      status: status === 'running' ? 'in_progress' : 'completed',
+    },
+  },
+})
+const changedFile = (path) => ({ path, before: prose(500), after: prose(520), viewed: false })
+/** A long coding thread: code in replies, saved checkpoints, tool calls and changed files. */
+const codingThread = (id, title) => {
+  const time = (turn, second) => new Date(Date.UTC(2026, 11, 1, 8, turn, second)).toISOString()
+  return {
+    id,
+    title,
+    agentId: '',
+    repositoryId: '',
+    status: 'review',
+    createdAt: time(0, 0),
+    updatedAt: time(turns, 0),
+    messages: Array.from({ length: turns }, (_, turn) => [
+      { id: `question-${turn}`, role: 'user', text: prose(40), createdAt: time(turn, 0) },
+      {
+        id: `answer-${turn}`,
+        role: 'assistant',
+        turnId: `turn-${turn}`,
+        text: `${prose(110)}\n\n${code(`load${turn}`)}\n\n${prose(70)}`,
+        createdAt: time(turn, 2),
+      },
+    ]).flat(),
+    turns: Array.from({ length: turns }, (_, turn) => ({
+      id: `turn-${turn}`,
+      assistantId: `answer-${turn}`,
+      agentId: 'preset-0',
+      provider: 'codex',
+      model: 'gpt-5.5',
+      startedAt: time(turn, 1),
+      finishedAt: time(turn, 50),
+      status: 'completed',
+      tokens: 12000 + turn,
+      checkpoint: {
+        before: `before-${turn}`,
+        after: `after-${turn}`,
+        files: turn % 4 ? [] : [changedFile(`src/${word()}-${turn}.ts`)],
+        omitted: [],
+      },
+    })),
+    files: Array.from({ length: 5 }, (_, index) => changedFile(`src/file-${index}.ts`)),
+    draft: '',
+    example: false,
+  }
+}
+
+async function threads(name) {
+  compressed = name !== 'uncompressed'
+  globalThis.WebSocket = compressed ? transports[name] : uncompressed
+  seed = 7
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
+  const { store, activity } = runtime.services
+  const proxy = await countingProxy(runtime.port)
+  const connection = { address: proxy.address, token }
+  const [first, second] = [identifier(200), identifier(201)]
+  store.update((current) => {
+    const base = workspace(current)
+    return {
+      ...base,
+      tasks: [
+        codingThread(first, 'First coding thread'),
+        codingThread(second, 'Second coding thread'),
+        ...base.tasks.slice(1),
+      ],
+    }
+  })
+  for (const id of [first, second])
+    for (let turn = 0; turn < turns; turn++)
+      for (let tool = 0; tool < 5; tool++)
+        activity.add('tool', id, 'command', toolPayload(turn, tool, 'completed'))
+  let snapshot
+  let stream
+  let events = []
+  const start = () => {
+    stream = client.startRuntimeSync(connection, { onSnapshot: (value) => (snapshot = value) })
+  }
+  const pages = new Map()
+  const current = (id) => snapshot.workspace.tasks.find((task) => task.id === id)
+  const compact = client.createActivityCompactor()
+  /** Exact decoded state: messages, turns, files and activity equal the runtime's own. */
+  const delivered = (id) => {
+    const live = current(id)
+    const saved = store.historyPage(id, undefined, true, true)
+    return (
+      snapshot.revision === store.version() &&
+      isDeepStrictEqual(live?.messages, saved.messages) &&
+      live.turns?.at(-1)?.status === saved.turns.at(-1)?.status &&
+      isDeepStrictEqual(events, compact(activity.list('', 'task-activity', 0, id).events))
+    )
+  }
+  const open = async (id) => {
+    const releaseTask = client.watchRuntimeTask(connection, id)
+    const releaseActivity = client.watchRuntimeActivity(connection, id, (next) => (events = next))
+    await until(() => stream.online() && delivered(id), 'the open thread')
+    const live = current(id)
+    // Both apps keep loaded pages, so only the first visit reads older history.
+    if (live.historyBefore && !pages.has(id))
+      pages.set(
+        id,
+        await client.createRuntimeClient(connection).request(
+          '/api/tasks/history',
+          {
+            id,
+            before: live.historyBefore,
+            recent: {
+              targetMessages: 500 - live.messages.length,
+              historyRevision: live.historyRevision ?? 0,
+            },
+            checkpoints: 'metadata',
+          },
+          client.conversationPageSchema,
+        ),
+      )
+    return () => {
+      releaseActivity()
+      releaseTask()
+    }
+  }
+  const edit = (id, change) => store.updateTaskHistory(id, change)
+  const exchange = (id, key) =>
+    edit(id, (task) => ({
+      ...task,
+      messages: [
+        ...task.messages,
+        { id: `question-${key}`, role: 'user', text: prose(30) },
+        { id: `answer-${key}`, role: 'assistant', text: prose(120) },
+      ],
+    }))
+  const measure = async (label, work) => {
+    rows[`threads ${name}: ${label}`] = await proxy.measure(work)
+  }
+  try {
+    start()
+    await until(() => stream.online() && snapshot, 'the thread list')
+    let close
+    await measure('cold open, 44 turns', async () => {
+      close = await open(first)
+    })
+    await measure('revisit, unchanged', async () => {
+      close()
+      await until(() => !snapshot.detailTaskIds?.includes(first), 'the thread list')
+      close = await open(first)
+    })
+    await measure('revisit, one new exchange', async () => {
+      close()
+      await until(() => !snapshot.detailTaskIds?.includes(first), 'the thread list')
+      exchange(first, 'away')
+      close = await open(first)
+    })
+    await measure('stream one turn, 200 text updates and 20 tools', async () => {
+      const running = {
+        id: 'turn-live',
+        assistantId: 'answer-live',
+        agentId: 'preset-0',
+        provider: 'codex',
+        model: 'gpt-5.5',
+        startedAt: '2026-12-02T09:00:00.000Z',
+        status: 'running',
+      }
+      edit(first, (task) => ({
+        ...task,
+        status: 'running',
+        messages: [
+          ...task.messages,
+          { id: 'question-live', role: 'user', text: prose(30) },
+          { id: 'answer-live', role: 'assistant', text: '', turnId: 'turn-live' },
+        ],
+        turns: [...task.turns, running],
+      }))
+      let text = ''
+      for (let index = 0; index < 200; index++) {
+        text += `${prose(4)} `
+        edit(first, (task) => ({
+          ...task,
+          messages: task.messages.map((message) =>
+            message.id === 'answer-live' ? { ...message, text } : message,
+          ),
+        }))
+        const tool = Math.floor(index / 10)
+        const add = (status) =>
+          activity.add(
+            'tool',
+            first,
+            'command',
+            toolPayload('live', tool, status),
+            `live-${tool}-${status}`,
+          )
+        if (index % 10 === 3) add('running')
+        if (index % 10 === 8) add('completed')
+        await new Promise((done) => setTimeout(done, 25))
+      }
+      edit(first, (task) => ({
+        ...task,
+        status: 'review',
+        turns: task.turns.map((turn) =>
+          turn.id === 'turn-live'
+            ? { ...turn, status: 'completed', finishedAt: '2026-12-02T09:01:00.000Z' }
+            : turn,
+        ),
+      }))
+      await until(() => delivered(first), 'the finished turn')
+    })
+    // The second visit fills its caches. Later switches are the repeated case.
+    close()
+    close = await open(second)
+    let shown = second
+    await measure('switch 10 times between two active threads', async () => {
+      for (let index = 0; index < 10; index++) {
+        const hidden = shown
+        shown = shown === first ? second : first
+        close()
+        close = await open(shown)
+        exchange(hidden, `hidden-${index}`)
+        activity.add('tool', hidden, 'command', toolPayload(100 + index, 0, 'completed'))
+      }
+    })
+    await until(() => delivered(shown), 'the last thread')
+    await measure('warm reconnect, unchanged', async () => {
+      events = []
+      stream.stop()
+      start()
+      await until(() => stream.online() && delivered(shown), 'the reconnected thread')
+    })
+    await measure('warm reconnect, one new exchange', async () => {
+      stream.stop()
+      exchange(shown, 'offline')
+      activity.add('tool', shown, 'command', toolPayload(200, 0, 'completed'))
+      start()
+      await until(() => stream.online() && delivered(shown), 'the reconnected thread')
+    })
+    await measure('foreground resume on an open socket', async () => stream.refresh())
+    close()
+  } finally {
+    stream?.stop()
+    await proxy.close()
+    await runtime.close()
+    compressed = true
+  }
+}
+
 async function settingsSync() {
   const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
   const proxy = await countingProxy(runtime.port)
@@ -301,11 +573,21 @@ async function settingsSync() {
   }
 }
 
-// Separate processes can run one section each: --section ios, browser-android or settings.
+// Separate processes can run one section each, for example --section threads-ios.
+const sections = {
+  ios: () => liveSync('ios'),
+  'browser-android': () => liveSync('browser-android'),
+  'threads-ios': () => threads('ios'),
+  'threads-browser-android': () => threads('browser-android'),
+  'threads-uncompressed': () => threads('uncompressed'),
+  settings: settingsSync,
+}
 const section = process.argv.indexOf('--section')
-const selected = section < 0 ? undefined : process.argv[section + 1]
-for (const name of Object.keys(transports)) if (!selected || selected === name) await liveSync(name)
-if (!selected || selected === 'settings') await settingsSync()
+const selected = section < 0 ? Object.keys(sections) : [process.argv[section + 1]]
+for (const name of selected) {
+  if (!sections[name]) throw new Error(`Use --section ${Object.keys(sections).join(', ')}`)
+  await sections[name]()
+}
 console.log(
   JSON.stringify(
     {
