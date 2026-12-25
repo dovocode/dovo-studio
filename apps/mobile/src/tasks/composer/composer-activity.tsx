@@ -79,6 +79,7 @@ function MobilePillIcon({ entry, paused }: { entry: ComposerPillEntry; paused?: 
     case 'status':
       return (
         <ActivityIndicator
+          accessibilityLabel={entry.label}
           size="small"
           color={colors.muted}
           style={{ transform: [{ scale: 0.72 }] }}
