@@ -1,4 +1,5 @@
-import { afterEach, expect, it } from 'vite-plus/test'
+import { connect } from 'node:net'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { EventEmitter, once } from 'node:events'
 import { randomBytes, randomUUID } from 'node:crypto'
 import {
@@ -26,6 +27,7 @@ import { createArtifactServer } from './server.js'
 
 const cleanup: Array<() => void | Promise<void>> = []
 afterEach(async () => {
+  vi.useRealTimers()
   for (const close of cleanup.splice(0).reverse()) await close()
 })
 async function listen(server: Server) {
@@ -866,8 +868,8 @@ it('delivers the 413 for an oversized upload and keeps the connection usable', a
   const [refused]: IncomingMessage[] = await once(oversized, 'response')
   const connection = refused?.socket
   // The client is still sending when the server refuses the upload.
-  oversized.write('x'.repeat(200_000))
-  oversized.end('x'.repeat(200_000))
+  oversized.write('x'.repeat(50_000))
+  oversized.end('x'.repeat(50_000))
   expect(refused?.statusCode).toBe(413)
   const chunks: Buffer[] = []
   for await (const chunk of refused!) chunks.push(Buffer.from(chunk))
@@ -901,16 +903,46 @@ it('lets Studio read the busy response while health checks keep passing', async 
   expect((await f.request('/health')).status).toBe(200)
 })
 
-it('names the invalid publication field without repeating the submitted value', async () => {
+it('names invalid publication fields without exposing submitted values or validation patterns', async () => {
   const f = await fixture()
-  const response = await f.request(
-    '/v1/publications',
-    'POST',
-    { ...f.input, format: 'private-value' },
-    f.grant(f.owner),
-  )
-  expect(response.status).toBe(400)
-  const { error } = (await response.json()) as { error: string }
-  expect(error).toMatch(/^Invalid artifact request\. format: /)
-  expect(error).not.toContain('private-value')
+  const publish = (input: object) =>
+    f.request('/v1/publications', 'POST', { ...f.input, ...input }, f.grant(f.owner))
+  const wrongType = await publish({ title: 5 })
+  expect(wrongType.status).toBe(400)
+  expect(await wrongType.json()).toEqual({ error: 'Invalid request data. title: Enter text.' })
+  const wrongFormat = await publish({ sourceId: 'private-value' })
+  expect(wrongFormat.status).toBe(400)
+  const { error } = (await wrongFormat.json()) as { error: string }
+  expect(error).toMatch(/^Invalid request data\. sourceId: Check this field/)
+  expect(error).not.toMatch(/private-value|\[0-9a-f\]/)
+})
+
+it('disconnects clients that keep sending after a 413', async () => {
+  const f = await fixture()
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const refused = async () => {
+    const socket = connect(Number(new URL(f.address).port), '127.0.0.1')
+    cleanup.push(() => void socket.destroy())
+    // A disconnect can reach the client as a reset, so wait for the close event alone.
+    socket.on('error', () => {})
+    const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()))
+    socket.write(
+      `POST /auth/session HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nOrigin: ${f.origin}\r\nContent-Length: 50000000\r\n\r\n${'x'.repeat(20_000)}`,
+    )
+    const [reply] = await once(socket, 'data')
+    expect(String(reply)).toMatch(/^HTTP\/1\.1 413 /)
+    return { socket, closed }
+  }
+  const slow = await refused()
+  slow.socket.write('x')
+  vi.advanceTimersByTime(1999)
+  slow.socket.write('x')
+  expect(slow.socket.destroyed).toBe(false)
+  vi.advanceTimersByTime(1)
+  await slow.closed
+
+  // The clock does not move here, so only the byte limit can end this connection.
+  const large = await refused()
+  large.socket.write(Buffer.alloc(5_000_000))
+  await large.closed
 })

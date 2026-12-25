@@ -15,6 +15,7 @@ import {
   artifactPrintDocument,
   artifactSourceMarkdown,
   ValidationError,
+  safeValidationMessage,
   artifactFeedSessionSchema,
   artifactFeedQuerySchema,
   artifactFeedGuestScript,
@@ -29,6 +30,7 @@ import { clientAddress } from '@dovo/protocol/client-address'
 import { marked } from 'marked'
 import { ArtifactStore, ShareError } from './store.js'
 import { artifactPage } from './pages.js'
+import { drainUpload } from './drain-upload.js'
 import { EncryptedShareStore } from './encrypted-store.js'
 
 const ownersSchema = mutableArray(mutableStruct({ id: Schema.String, active: Schema.Boolean }))
@@ -587,13 +589,12 @@ export function createArtifactServer(options: {
               error instanceof ShareError
                 ? error.message
                 : error instanceof ValidationError
-                  ? `Invalid artifact request. ${error.message.slice(0, 500)}`
+                  ? safeValidationMessage(error)
                   : 'Artifact service could not complete this request',
           },
         )
-        // Discard the rest of a refused upload so the client can finish and read the response.
-        req.resume()
       })
+      .then(() => (res.statusCode === 413 ? drainUpload(req) : undefined))
       .finally(() => active--)
   })
   server.requestTimeout = 30_000
