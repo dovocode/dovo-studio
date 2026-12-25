@@ -2,7 +2,7 @@ import AVFoundation
 import Foundation
 import Speech
 
-/// Transcribes 16 kHz mono Float32 PCM captured by `KeyboardMicrophone` using Dovo Studio's
+/// Transcribes 16 kHz mono Int16 PCM captured by `KeyboardMicrophone` using Dovo Studio's
 /// existing dictation stack:
 /// 1. Paired Dovo Studio computer (`POST /api/dictation/transcribe` with raw 16 kHz Int16LE PCM)
 ///    when configured in Dovo Studio's Speech settings and reachable over direct HTTP(S).
@@ -27,23 +27,23 @@ actor KeyboardLocalSpeechTranscriber {
     }
   }
 
-  func transcribe(samples: [Float], localeIdentifier: String) async throws -> String {
-    guard samples.count >= 3_200 else { return "" }
+  func transcribe(recording: KeyboardDictationRecording, localeIdentifier: String) async throws -> String {
+    guard recording.sampleCount >= 3_200 else { return "" }
 
     #if compiler(>=6.2)
     if #available(iOS 26.0, *) {
-      if let text = try await transcribeWithSpeechAnalyzer(samples: samples, localeIdentifier: localeIdentifier) {
+      if let text = try await transcribeWithSpeechAnalyzer(recording: recording, localeIdentifier: localeIdentifier) {
         return text
       }
     }
     #endif
 
-    return try await transcribeWithLegacySpeechRecognizer(samples: samples, localeIdentifier: localeIdentifier)
+    return try await transcribeWithLegacySpeechRecognizer(recording: recording, localeIdentifier: localeIdentifier)
   }
 
   #if compiler(>=6.2)
   @available(iOS 26.0, *)
-  private func transcribeWithSpeechAnalyzer(samples: [Float], localeIdentifier: String) async throws -> String? {
+  private func transcribeWithSpeechAnalyzer(recording: KeyboardDictationRecording, localeIdentifier: String) async throws -> String? {
     guard SpeechTranscriber.isAvailable else { return nil }
     guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: localeIdentifier)) else {
       return nil
@@ -62,14 +62,14 @@ actor KeyboardLocalSpeechTranscriber {
       return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     do {
-      let buffer = try Self.makePCMBuffer(samples: samples)
+      let buffer = try Self.makePCMBuffer(recording: recording)
       guard
         let targetFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module]),
         let converter = AVAudioConverter(from: buffer.format, to: targetFormat),
         let converted = AVAudioPCMBuffer(
           pcmFormat: targetFormat,
           frameCapacity: AVAudioFrameCount(
-            ceil(Double(samples.count) * targetFormat.sampleRate / buffer.format.sampleRate)
+            ceil(Double(recording.sampleCount) * targetFormat.sampleRate / buffer.format.sampleRate)
           ) + 256
         )
       else {
@@ -105,7 +105,7 @@ actor KeyboardLocalSpeechTranscriber {
   #endif
 
   private func transcribeWithLegacySpeechRecognizer(
-    samples: [Float],
+    recording: KeyboardDictationRecording,
     localeIdentifier: String
   ) async throws -> String {
     let authStatus = await requestSpeechAuthorization()
@@ -121,7 +121,7 @@ actor KeyboardLocalSpeechTranscriber {
       throw TranscriberError.speechUnavailable("Apple Speech is unavailable for \(localeIdentifier).")
     }
 
-    let buffer = try Self.makePCMBuffer(samples: samples)
+    let buffer = try Self.makePCMBuffer(recording: recording)
     let request = SFSpeechAudioBufferRecognitionRequest()
     request.shouldReportPartialResults = false
     request.addsPunctuation = true
@@ -169,23 +169,26 @@ actor KeyboardLocalSpeechTranscriber {
     }
   }
 
-  private static func makePCMBuffer(samples: [Float]) throws -> AVAudioPCMBuffer {
+  /// Int16 needs half the memory of Float32, and the file is read in chunks.
+  private static func makePCMBuffer(recording: KeyboardDictationRecording) throws -> AVAudioPCMBuffer {
     guard
-      let format = AVAudioFormat(standardFormatWithSampleRate: 16_000, channels: 1),
+      let format = AVAudioFormat(
+        commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true),
       let buffer = AVAudioPCMBuffer(
-        pcmFormat: format,
-        frameCapacity: AVAudioFrameCount(samples.count)
-      ),
-      let channel = buffer.floatChannelData?.pointee
+        pcmFormat: format, frameCapacity: AVAudioFrameCount(recording.sampleCount)),
+      let channel = buffer.int16ChannelData?.pointee
     else {
       throw TranscriberError.bufferCreationFailed
     }
-    buffer.frameLength = AVAudioFrameCount(samples.count)
-    samples.withUnsafeBufferPointer { source in
-      if let base = source.baseAddress {
-        channel.update(from: base, count: source.count)
+    var offset = 0
+    try recording.forEachChunk { samples in
+      let accepted = min(samples.count, recording.sampleCount - offset)
+      samples.withUnsafeBufferPointer { source in
+        if let base = source.baseAddress { channel.advanced(by: offset).update(from: base, count: accepted) }
       }
+      offset += accepted
     }
+    buffer.frameLength = AVAudioFrameCount(offset)
     return buffer
   }
 }

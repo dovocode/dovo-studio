@@ -1498,7 +1498,8 @@ final class KeyboardViewController: UIInputViewController {
     didSet { if dictationPhase != oldValue { updateMicButtonAppearance() } }
   }
   private var dictationSessionId: UUID?
-  private var dictationSamples: [Float] = []
+  private var dictationRecording: KeyboardDictationRecording?
+  private var dictationTask: Task<Void, Never>?
   private var dictationSeconds: Double = 0
   private var dictationTargetLabel: String = "Dovo"
   private var dictationTargetMachine: KeyboardMachineItem?
@@ -1572,7 +1573,10 @@ final class KeyboardViewController: UIInputViewController {
   private var threadAttachment: KeyboardAttachmentPayload?
   private var threadPickerMode: ThreadPickerMode = .none
   private var threadBusy: Bool = false
-  private var threadStatusMessage: String?
+  private var threadStatusMessage: String? {
+    didSet { if threadStatusMessage == nil { threadHandoff = nil } }
+  }
+  private var threadHandoff: String?
   private var threadCreatedId: String?
   private var threadCreatedMachineId: String?
   private var pendingThreadAttempt: KeyboardThreadAttempt?
@@ -1581,6 +1585,7 @@ final class KeyboardViewController: UIInputViewController {
   private var quickAiBusy: Bool = false
   private var quickAiResult: String?
   private var quickAiError: String?
+  private var quickAiHandoff: String?
   private var quickAiCustomMode = false {
     didSet {
       guard quickAiCustomMode != oldValue else { return }
@@ -1700,6 +1705,7 @@ final class KeyboardViewController: UIInputViewController {
     wireKeyGridCallbacks()
     syncFieldPolicy(applyPreferredLayer: true)
     rebuildKeyLayer(force: true)
+    DispatchQueue.global(qos: .utility).async { KeyboardDictationRecording.removeStaleFiles() }
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -1734,7 +1740,6 @@ final class KeyboardViewController: UIInputViewController {
     cachedSpelling = nil
     gifThumbCache.removeAllObjects()
     if dictationPhase == .idle {
-      dictationSamples.removeAll(keepingCapacity: false)
       teardownMicrophone()
     }
   }
@@ -2260,8 +2265,7 @@ final class KeyboardViewController: UIInputViewController {
     let isDirectDictationCapable: (KeyboardMachineItem) -> Bool = { m in
       m.online
         && (m.runtimeDictationSupported ?? false)
-        && !m.address.isEmpty
-        && !m.address.hasPrefix("dovo-peer://")
+        && m.route.isDirect
     }
     if let targetId = catalog.dictationMachineId {
       return catalog.machines.first { $0.id == targetId && isDirectDictationCapable($0) }
@@ -2346,8 +2350,13 @@ final class KeyboardViewController: UIInputViewController {
       let targetMachine = resolveDictationMachine()
       dictationTargetMachine = targetMachine
       dictationTargetLabel = targetMachine?.name ?? "On-device"
+      do {
+        dictationRecording = try KeyboardDictationRecording()
+      } catch {
+        failDictationStorage()
+        return
+      }
       dictationSessionId = session
-      dictationSamples.removeAll(keepingCapacity: true)
       dictationSeconds = 0
       dictationPhase = .preparing
       updateTopBarLeftContent()
@@ -2365,23 +2374,29 @@ final class KeyboardViewController: UIInputViewController {
 
     case .audio(let samples, let peak):
       guard dictationPhase == .recording else { return }
-      let limit = 16_000 * 120
-      guard dictationSamples.count < limit else { return }
-      dictationSamples.append(contentsOf: samples.prefix(limit - dictationSamples.count))
-      dictationSeconds = Double(dictationSamples.count) / 16_000.0
+      guard let recording = dictationRecording, !recording.isFull else { return }
+      do {
+        try recording.append(samples)
+      } catch {
+        failDictationStorage()
+        return
+      }
+      dictationSeconds = Double(recording.sampleCount) / Double(KeyboardDictationRecording.sampleRate)
       updateDictationLiveIndicator(peak: peak)
-      if dictationSamples.count == limit { microphone?.finishCapture() }
+      if recording.isFull { microphone?.finishCapture() }
 
     case .stopped:
       micWakeTimeoutWorkItem?.cancel()
       micWakeTimeoutWorkItem = nil
-      guard dictationPhase == .recording, let sessionId = dictationSessionId else {
+      guard dictationPhase == .recording, let sessionId = dictationSessionId,
+        let recording = dictationRecording
+      else {
         cancelDictation()
         return
       }
-      let capturedSamples = dictationSamples
-      dictationSamples.removeAll()
-      guard capturedSamples.count >= 2_400 else {
+      dictationRecording = nil
+      guard recording.sampleCount >= 2_400 else {
+        recording.discard()
         dictationPhase = .idle
         dictationSessionId = nil
         syncMicrophoneAvailability()
@@ -2391,7 +2406,7 @@ final class KeyboardViewController: UIInputViewController {
       }
       dictationPhase = .transcribing
       updateTopBarLeftContent()
-      runDictationTranscription(samples: capturedSamples, sessionId: sessionId)
+      runDictationTranscription(recording, sessionId: sessionId)
 
     case .error(let detail):
       micWakeTimeoutWorkItem?.cancel()
@@ -2403,69 +2418,86 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
-  private func runDictationTranscription(samples: [Float], sessionId: UUID) {
-    let targetMachine = dictationTargetMachine
-    let lang = resolvedDictationLanguage()
+  private func failDictationStorage() {
+    microphone?.abort()
+    showDictationError("Could not save the recording. Free some storage, then try again.")
+    syncMicrophoneAvailability()
+    scheduleMicrophoneIdleTeardown()
+  }
+
+  /// Owns the recording from here on, and deletes it on success, failure and cancel.
+  private func runDictationTranscription(_ recording: KeyboardDictationRecording, sessionId: UUID) {
+    let client = dictationTargetMachine.map { store.client(for: $0) }
+    let language = resolvedDictationLanguage()
     let modelId = catalog?.dictationModelId
     let appleLocale = resolvedAppleSpeechLocale()
+    let localTranscriber = localTranscriber
 
-    let finishWithResult: (Result<String, Error>) -> Void = { [weak self] result in
-      DispatchQueue.main.async {
-        guard let self = self, self.dictationSessionId == sessionId else { return }
-        self.dictationSessionId = nil
-        switch result {
-        case .success(let text):
-          let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-          self.dictationPhase = .idle
-          self.syncMicrophoneAvailability()
-          if !trimmed.isEmpty {
-            self.triggerHaptic()
-            self.insertDictatedText(trimmed)
-          }
-          self.updateTopBarLeftContent()
-          self.scheduleMicrophoneIdleTeardown()
-        case .failure(let error):
-          self.showDictationError(error.localizedDescription)
-          self.syncMicrophoneAvailability()
-          self.scheduleMicrophoneIdleTeardown()
+    dictationTask = Task { [weak self] in
+      let result: Result<String, Error>
+      do {
+        let text = try await withTaskCancellationHandler {
+          try await Self.transcribe(
+            recording, client: client, language: language, modelId: modelId,
+            fallback: localTranscriber, appleLocale: appleLocale)
+        } onCancel: {
+          recording.discard()
         }
+        result = .success(text)
+      } catch {
+        result = .failure(error)
+      }
+      recording.discard()
+      self?.finishDictation(result, sessionId: sessionId)
+    }
+  }
+
+  private nonisolated static func transcribe(
+    _ recording: KeyboardDictationRecording,
+    client: KeyboardRuntimeClient?,
+    language: String,
+    modelId: String?,
+    fallback: KeyboardLocalSpeechTranscriber,
+    appleLocale: String
+  ) async throws -> String {
+    try recording.finish()
+    if let client {
+      do {
+        return try await client.transcribeDictation(
+          recording, language: language, modelId: modelId)
+      } catch {
+        try Task.checkCancellation()
       }
     }
+    return try await fallback.transcribe(recording: recording, localeIdentifier: appleLocale)
+  }
 
-    let runLocalFallback: () -> Void = { [weak self] in
-      Task { @MainActor in
-        guard let self, self.dictationSessionId == sessionId else { return }
-        do {
-          let text = try await self.localTranscriber.transcribe(
-            samples: samples,
-            localeIdentifier: appleLocale
-          )
-          finishWithResult(.success(text))
-        } catch {
-          finishWithResult(.failure(error))
-        }
+  private func finishDictation(_ result: Result<String, Error>, sessionId: UUID) {
+    guard dictationSessionId == sessionId else { return }
+    dictationSessionId = nil
+    dictationTask = nil
+    switch result {
+    case .success(let text):
+      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+      dictationPhase = .idle
+      syncMicrophoneAvailability()
+      if !trimmed.isEmpty {
+        triggerHaptic()
+        insertDictatedText(trimmed)
       }
+      updateTopBarLeftContent()
+    case .failure(let error):
+      showDictationError(error.localizedDescription)
+      syncMicrophoneAvailability()
     }
+    scheduleMicrophoneIdleTeardown()
+  }
 
-    if let machine = targetMachine {
-      DispatchQueue.global(qos: .userInitiated).async { [store] in
-        store.transcribeDictation(
-          machine: machine,
-          samples: samples,
-          language: lang,
-          modelId: modelId
-        ) { result in
-          switch result {
-          case .success(let text):
-            finishWithResult(.success(text))
-          case .failure:
-            runLocalFallback()
-          }
-        }
-      }
-    } else {
-      runLocalFallback()
-    }
+  private func discardDictation() {
+    dictationTask?.cancel()
+    dictationTask = nil
+    dictationRecording?.discard()
+    dictationRecording = nil
   }
 
   private func cancelDictation() {
@@ -2474,7 +2506,7 @@ final class KeyboardViewController: UIInputViewController {
     micWakeTimeoutWorkItem = nil
     pendingMicWakeStart = false
     dictationSessionId = nil
-    dictationSamples.removeAll()
+    discardDictation()
     dictationSeconds = 0
     dictationPhase = .idle
     microphone?.abort()
@@ -2486,7 +2518,7 @@ final class KeyboardViewController: UIInputViewController {
   private func showDictationError(_ message: String) {
     dictationErrorResetWorkItem?.cancel()
     dictationSessionId = nil
-    dictationSamples.removeAll()
+    discardDictation()
     dictationPhase = .error(message)
     updateTopBarLeftContent()
     let work = DispatchWorkItem { [weak self] in
@@ -5375,7 +5407,14 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     if let err = quickAiError {
-      stack.addArrangedSubview(makeEmptyNotice(err))
+      if let link = quickAiHandoff {
+        stack.addArrangedSubview(
+          makeEmptyNotice(err, buttonTitle: "Continue in Dovo Studio") { [weak self] in
+            self?.openHostURL(link)
+          })
+      } else {
+        stack.addArrangedSubview(makeEmptyNotice(err))
+      }
     }
 
     if let result = quickAiResult {
@@ -5460,6 +5499,7 @@ final class KeyboardViewController: UIInputViewController {
     let field = currentFieldText()
     let contextText = field.isEmpty ? (UIPasteboard.general.string ?? "") : field
     guard !contextText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+      quickAiHandoff = nil
       quickAiError = "Type or copy text first, or tap Ask custom."
       rebuildOverlay()
       return
@@ -5469,12 +5509,15 @@ final class KeyboardViewController: UIInputViewController {
 
   private func runQuickAiPrompt(_ question: String, context: String? = nil) {
     guard let machine = selectedMachine(), machine.online else {
+      quickAiHandoff = nil
       quickAiError = "No paired computer is online."
       rebuildOverlay()
       return
     }
-    if let message = connectOnlyMessage(for: machine) {
-      quickAiError = message
+    quickAiHandoff = KeyboardHandoff.quickAi(
+      question: question, context: context, machineId: machine.id)
+    guard machine.route.isDirect else {
+      quickAiError = connectOnlyMessage(for: machine)
       rebuildOverlay()
       return
     }
@@ -5483,18 +5526,24 @@ final class KeyboardViewController: UIInputViewController {
     quickAiResult = nil
     rebuildOverlay()
 
-    store.runQuickAI(machine: machine, question: question, context: context) { [weak self] result in
-      DispatchQueue.main.async {
-        guard let self = self else { return }
-        self.quickAiBusy = false
-        switch result {
-        case .success(let answer):
-          self.quickAiResult = answer
-        case .failure(let error):
-          self.quickAiError = error.localizedDescription
-        }
-        self.rebuildOverlay()
+    let client = store.client(for: machine)
+    Task { [weak self] in
+      let result: Result<String, Error>
+      do {
+        result = .success(try await client.runQuickAI(question: question, context: context))
+      } catch {
+        result = .failure(error)
       }
+      guard let self else { return }
+      self.quickAiBusy = false
+      switch result {
+      case .success(let answer):
+        self.quickAiHandoff = nil
+        self.quickAiResult = answer
+      case .failure(let error):
+        self.quickAiError = error.localizedDescription
+      }
+      self.rebuildOverlay()
     }
   }
 
@@ -5809,6 +5858,12 @@ final class KeyboardViewController: UIInputViewController {
       statusLabel.text = status
       statusLabel.textColor = threadCreatedId != nil ? p.accentBg : p.textSecondary
       stack.addArrangedSubview(statusLabel)
+      if let link = threadHandoff {
+        stack.addArrangedSubview(
+          makePillButton(title: "Continue in Dovo Studio", highlighted: true) { [weak self] in
+            self?.openHostURL(link)
+          })
+      }
     }
 
     refreshQuickThreadPromptUI()
@@ -6146,9 +6201,8 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   /// The extension sends plain HTTP(S) and has no Dovo Connect tunnel.
-  private func connectOnlyMessage(for machine: KeyboardMachineItem) -> String? {
-    guard machine.address.hasPrefix("dovo-peer://") else { return nil }
-    return "\(machine.name) uses Dovo Connect. Pair it over LAN or VPN, or open Dovo Studio."
+  private func connectOnlyMessage(for machine: KeyboardMachineItem) -> String {
+    "\(machine.name) uses Dovo Connect. Continue in Dovo Studio, or allow local network access in its computer settings."
   }
 
   private func submitQuickThread() {
@@ -6166,8 +6220,10 @@ final class KeyboardViewController: UIInputViewController {
       rebuildOverlay()
       return
     }
-    if let message = connectOnlyMessage(for: machine) {
-      threadStatusMessage = message
+    threadHandoff = nil
+    guard machine.route.isDirect else {
+      threadStatusMessage = connectOnlyMessage(for: machine)
+      threadHandoff = KeyboardHandoff.thread(prompt: threadPromptText)
       rebuildOverlay()
       return
     }
@@ -6196,25 +6252,34 @@ final class KeyboardViewController: UIInputViewController {
       createdAt: store.nowIso()
     )
     pendingThreadAttempt = attempt
-    store.startQuickThread(machine: machine, attempt: attempt) { [weak self] result in
-      DispatchQueue.main.async {
-        guard let self = self else { return }
-        self.threadBusy = false
-        switch result {
-        case .success(let taskId):
-          self.pendingThreadAttempt = nil
-          self.threadCreatedId = taskId
-          self.threadCreatedMachineId = machine.id
-          if self.threadPromptText == draft && self.threadAttachment == attachment {
-            self.threadPromptText = ""
-            self.threadAttachment = nil
-          }
-          self.threadStatusMessage = "Started on \(machine.name). Tap Open ↗ to view."
-        case .failure(let error):
-          self.threadStatusMessage = error.localizedDescription
-        }
-        self.rebuildOverlay()
+    let client = store.client(for: machine)
+    Task { [weak self] in
+      let result: Result<String, Error>
+      do {
+        result = .success(try await client.startQuickThread(attempt))
+      } catch {
+        result = .failure(error)
       }
+      guard let self else { return }
+      self.threadBusy = false
+      switch result {
+      case .success(let taskId):
+        self.pendingThreadAttempt = nil
+        self.threadCreatedId = taskId
+        self.threadCreatedMachineId = machine.id
+        if self.threadPromptText == draft && self.threadAttachment == attachment {
+          self.threadPromptText = ""
+          self.threadAttachment = nil
+        }
+        self.threadStatusMessage = "Started on \(machine.name). Tap Open ↗ to view."
+      case .failure(let error):
+        self.threadStatusMessage = error.localizedDescription
+        // Only a draft that no computer received may continue elsewhere.
+        if error is KeyboardRuntimeRoute.Failure {
+          self.threadHandoff = KeyboardHandoff.thread(prompt: draft)
+        }
+      }
+      self.rebuildOverlay()
     }
   }
 

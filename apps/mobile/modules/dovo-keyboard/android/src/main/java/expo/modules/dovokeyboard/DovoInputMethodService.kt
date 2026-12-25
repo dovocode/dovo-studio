@@ -65,7 +65,6 @@ import java.io.File
 import java.net.URL
 import java.text.BreakIterator
 import java.util.Locale
-import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -434,16 +433,24 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private var threadPicker = ThreadPicker.NONE
   private var threadBusy = false
   private var threadStatus: String? = null
+    set(value) {
+      field = value
+      threadHandoff = null
+    }
+  private var threadHandoff: String? = null
   private var threadCreatedId: String? = null
   private var threadCreatedMachineId: String? = null
-  private var pendingThreadAttemptKey: String? = null
-  private var pendingThreadTaskId: String? = null
-  private var pendingThreadMessageId: String? = null
+  private var pendingThreadAttempt: KeyboardThreadAttempt? = null
 
   // Inline Quick AI state.
   private var quickAiBusy = false
   private var quickAiResult: String? = null
   private var quickAiError: String? = null
+    set(value) {
+      field = value
+      quickAiHandoff = null
+    }
+  private var quickAiHandoff: String? = null
   private var quickAiCustomMode = false
   private var quickAiCustomPrompt = ""
 
@@ -2923,6 +2930,9 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       return
     }
     quickAiError?.let { container.addView(makeNotice(it)) }
+    quickAiHandoff?.let { link ->
+      container.addView(makeChip("Continue in Dovo Studio", true) { openDeepLink(link) })
+    }
     val result = quickAiResult
     if (!result.isNullOrEmpty()) {
       val preview = TextView(this).apply {
@@ -3006,6 +3016,13 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       rebuildOverlay()
       return
     }
+    val handoff = KeyboardHandoff.quickAi(question, contextText, machine.id)
+    if (!machine.route.isDirect) {
+      quickAiError = connectOnlyMessage(machine)
+      quickAiHandoff = handoff
+      rebuildOverlay()
+      return
+    }
     quickAiBusy = true
     quickAiError = null
     quickAiResult = null
@@ -3013,7 +3030,10 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     DovoKeyboardClient.runQuickAi(machine, question, contextText) { result ->
       quickAiBusy = false
       result.onSuccess { quickAiResult = it }
-      result.onFailure { quickAiError = it.message ?: "Quick AI failed." }
+      result.onFailure {
+        quickAiError = it.message ?: "Quick AI failed."
+        quickAiHandoff = handoff
+      }
       rebuildOverlay()
     }
   }
@@ -3180,7 +3200,14 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     promptRow.addView(promptTextView)
     promptRow.addView(startBtn)
     container.addView(promptRow)
+    threadHandoff?.let { link ->
+      container.addView(makeChip("Continue in Dovo Studio", true) { openDeepLink(link) })
+    }
   }
+
+  /** The keyboard sends plain HTTP(S) and has no Dovo Connect tunnel. */
+  private fun connectOnlyMessage(machine: DovoKeyboardStore.MachineItem) =
+    "${machine.name} uses Dovo Connect. Continue in Dovo Studio, or allow local network access in its computer settings."
 
   private fun submitQuickThread() {
     if (threadBusy) return
@@ -3197,6 +3224,12 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       rebuildOverlay()
       return
     }
+    if (!machine.route.isDirect) {
+      threadStatus = connectOnlyMessage(machine)
+      threadHandoff = KeyboardHandoff.thread(threadPromptText)
+      rebuildOverlay()
+      return
+    }
     val submittedPrompt = threadPromptText
     val prompt = submittedPrompt.trim()
     val attachment = if (includeThreadAttachment) threadAttachment else null
@@ -3206,35 +3239,30 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       return
     }
 
-    // Reuse stable taskId/messageId for identical retries so timeouts never create duplicate threads.
-    val attemptKey = "${machine.id}|${project.id}|${model.id}|$prompt|${attachment?.name ?: ""}"
-    if (pendingThreadAttemptKey != attemptKey || pendingThreadTaskId == null || pendingThreadMessageId == null) {
-      pendingThreadAttemptKey = attemptKey
-      pendingThreadTaskId = UUID.randomUUID().toString().lowercase()
-      pendingThreadMessageId = UUID.randomUUID().toString().lowercase()
-    }
-    val stableTaskId = pendingThreadTaskId!!
-    val stableMessageId = pendingThreadMessageId!!
+    val attempt = KeyboardThreadAttempt.continuing(
+      pendingThreadAttempt,
+      KeyboardThreadAttempt.Input(
+        machineId = machine.id,
+        scratchRepositoryId = machine.scratchRepositoryId,
+        threadStartSupported = machine.threadStartSupported,
+        project = project,
+        model = model,
+        prompt = prompt,
+        attachment = attachment,
+      ),
+      createdAt = DovoKeyboardStore.nowIso(),
+    )
+    pendingThreadAttempt = attempt
 
     threadBusy = true
     threadStatus = "Starting on ${machine.name}…"
     threadCreatedId = null
     rebuildOverlay()
 
-    DovoKeyboardClient.startQuickThread(
-      machine = machine,
-      project = project,
-      model = model,
-      promptText = prompt,
-      attachment = attachment,
-      stableTaskId = stableTaskId,
-      stableMessageId = stableMessageId,
-    ) { result ->
+    DovoKeyboardClient.startQuickThread(machine, attempt) { result ->
       threadBusy = false
       result.onSuccess { taskId ->
-        pendingThreadAttemptKey = null
-        pendingThreadTaskId = null
-        pendingThreadMessageId = null
+        pendingThreadAttempt = null
         threadCreatedId = taskId
         threadCreatedMachineId = machine.id
         // Only clear the draft if the user did not start typing a new prompt while the request was in flight.
@@ -3248,6 +3276,8 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
       }
       result.onFailure { err ->
         threadStatus = err.message ?: "Failed to start thread."
+        // Only a draft that no computer received may continue elsewhere.
+        if (err is KeyboardRouteException) threadHandoff = KeyboardHandoff.thread(submittedPrompt)
       }
       rebuildOverlay()
     }

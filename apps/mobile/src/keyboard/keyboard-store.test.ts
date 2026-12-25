@@ -284,6 +284,38 @@ describe('keyboard-store', () => {
     expect(planWithAttachment.task.repositoryId).toBe(SCRATCH_PROJECT_ID)
   })
 
+  it('exports the identity and only the addresses the keyboard may use', () => {
+    const room = 'a'.repeat(64)
+    const peer = {
+      address: `http://${room}.p2p.invalid`,
+      token: 'token',
+      runtimeId: 'runtime',
+      peer: { origin: 'https://connect.example', secret: 'b'.repeat(64) },
+      alternateAddresses: ['http://192.168.1.20:51464'],
+    }
+    const machine = (connection: RuntimeProfile['connection']) =>
+      buildKeyboardRuntimeCatalog({
+        profiles: [{ id: 'mac', name: 'Mac', connection }],
+        overviews: [],
+        selectedRuntimeId: 'mac',
+      }).machines[0]
+
+    expect(
+      machine({
+        address: 'http://192.168.1.20:51464',
+        token: 'token',
+        runtimeId: 'runtime',
+        alternateAddresses: ['http://100.64.0.9:51464'],
+      }),
+    ).toMatchObject({ runtimeId: 'runtime', alternateAddresses: ['http://100.64.0.9:51464'] })
+    expect(machine(peer)).toMatchObject({ runtimeId: 'runtime', alternateAddresses: [] })
+    expect(machine({ ...peer, localNetwork: true })).toMatchObject({
+      alternateAddresses: ['http://192.168.1.20:51464'],
+    })
+    const unidentified = machine({ address: 'http://192.168.1.20:51464', token: 'token' })
+    expect(unidentified).not.toHaveProperty('runtimeId')
+  })
+
   it('syncs discovered model catalogs, favorites, reasoning options, and active theme colors', () => {
     const profile: RuntimeProfile = {
       id: 'mac-studio',

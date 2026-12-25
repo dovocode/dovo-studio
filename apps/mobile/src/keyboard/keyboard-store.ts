@@ -7,10 +7,12 @@ import {
   harnessIconProvider,
   harnessShortName,
   isNamedModelId,
+  isPeerAddress,
   modelCatalogChoices,
   modelDisplayName,
   modelPreferenceKey,
   modelReasoningLevels,
+  prefersLocalNetwork,
   projectMachineGroups,
   projectOrganization,
   providerSchema,
@@ -20,6 +22,7 @@ import {
   type Agent,
   type DictationRuntimeCandidate,
   type ModelCatalog,
+  type RuntimeConnection,
   type RuntimeOverview,
   type RuntimeProfile,
   type RuntimeSnapshot,
@@ -145,6 +148,9 @@ export type KeyboardMachineItem = {
   readonly id: string
   readonly name: string
   readonly address: string
+  /** Lets the keyboard check who answers before it sends the token to another address. */
+  readonly runtimeId?: string
+  readonly alternateAddresses?: readonly string[]
   readonly token: string
   readonly online: boolean
   readonly quickAiSupported: boolean
@@ -930,6 +936,17 @@ export type KeyboardDictationPreferencesInput = {
   readonly dictationLanguage?: string | null
 }
 
+/** A Dovo Connect computer offers its local addresses only while its owner allows them. */
+function keyboardRoutes(
+  connection: RuntimeConnection,
+  snapshotRuntimeId?: string,
+): Pick<KeyboardMachineItem, 'runtimeId' | 'alternateAddresses'> {
+  const runtimeId = connection.runtimeId ?? snapshotRuntimeId
+  const localAccess = !isPeerAddress(connection.address) || prefersLocalNetwork(connection)
+  const alternateAddresses = localAccess ? (connection.alternateAddresses ?? []) : []
+  return { ...(runtimeId ? { runtimeId } : {}), alternateAddresses }
+}
+
 export function buildKeyboardRuntimeCatalog(input: {
   readonly profiles: readonly RuntimeProfile[]
   readonly overviews: readonly RuntimeOverview[]
@@ -1019,6 +1036,7 @@ export function buildKeyboardRuntimeCatalog(input: {
       id: profile.id,
       name: profile.name || profile.connection.address,
       address: profile.connection.address,
+      ...keyboardRoutes(profile.connection, snapshot?.runtimeId),
       token: profile.connection.token,
       online: Boolean(overview?.connected),
       quickAiSupported: snapshot?.quickAiSupported === true,

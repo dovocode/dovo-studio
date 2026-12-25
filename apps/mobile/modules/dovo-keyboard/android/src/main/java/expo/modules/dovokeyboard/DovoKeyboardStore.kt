@@ -149,6 +149,8 @@ internal object DovoKeyboardStore {
     val id: String,
     val name: String,
     val address: String,
+    val runtimeId: String?,
+    val alternateAddresses: List<String>,
     val token: String,
     val online: Boolean,
     val quickAiSupported: Boolean,
@@ -159,7 +161,9 @@ internal object DovoKeyboardStore {
     val models: List<ModelItem>,
     val quickAiModels: List<QuickAiModelItem>,
     val defaultModelId: String?,
-  )
+  ) {
+    val route by lazy { KeyboardRuntimeRoute(address, alternateAddresses, runtimeId) }
+  }
 
   data class RuntimeCatalog(
     val selectedMachineId: String?,
@@ -376,6 +380,10 @@ internal object DovoKeyboardStore {
 
   fun loadCatalog(context: Context): RuntimeCatalog {
     val raw = readText(context, FILE_CATALOG) ?: return RuntimeCatalog(null, emptyList())
+    return parseCatalog(raw)
+  }
+
+  internal fun parseCatalog(raw: String): RuntimeCatalog {
     return runCatching {
       val obj = JSONObject(raw)
       val selectedMachineId = obj.optString("selectedMachineId").takeIf { it.isNotEmpty() }
@@ -429,6 +437,9 @@ internal object DovoKeyboardStore {
             id = m.optString("id"),
             name = m.optString("name"),
             address = m.optString("address"),
+            runtimeId = m.optString("runtimeId").takeIf { it.isNotEmpty() },
+            alternateAddresses = m.optJSONArray("alternateAddresses")
+              ?.let { list -> List(list.length()) { list.optString(it) } }.orEmpty(),
             token = m.optString("token"),
             online = m.optBoolean("online", false),
             quickAiSupported = m.optBoolean("quickAiSupported", false),
