@@ -7,15 +7,27 @@ inputs:
   scope:
     description: Unique writer scope (include the shard for matrix jobs).
     default: ${{ github.job }}
+  save:
+    description: Save updated task cache entries at the end of the job. Set to false on read-only shards.
+    default: 'true'
 runs:
   using: composite
   steps:
-    - uses: actions/cache@v6
+    - if: inputs.save == 'true'
+      uses: actions/cache@v6
       with:
         path: node_modules/.vite/task-cache
         # Never cache whole workspace builds here. Their fingerprint includes the source commit, so
         # they miss on every commit and grow this archive until it evicts other caches.
         # Vite Task validates source, dependencies and outputs; the Actions key only scopes tools.
+        key: vite-task-v3-${{ runner.os }}-${{ runner.arch }}-node-${{ inputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ inputs.scope }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          vite-task-v3-${{ runner.os }}-${{ runner.arch }}-node-${{ inputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ inputs.scope }}-
+          vite-task-v3-${{ runner.os }}-${{ runner.arch }}-node-${{ inputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}-
+    - if: inputs.save != 'true'
+      uses: actions/cache/restore@v6
+      with:
+        path: node_modules/.vite/task-cache
         key: vite-task-v3-${{ runner.os }}-${{ runner.arch }}-node-${{ inputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ inputs.scope }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: |
           vite-task-v3-${{ runner.os }}-${{ runner.arch }}-node-${{ inputs.node }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ inputs.scope }}-
