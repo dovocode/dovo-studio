@@ -490,6 +490,26 @@ await test('all release packages and signing use the verified source and Mac art
   )
 })
 
+await test('release runs keep intermediate packages for three days and leave signing and publication records alone', () => {
+  const uploads = Object.values(release).flatMap(({ steps }) =>
+    steps
+      .filter(({ uses }) => uses?.startsWith('actions/upload-artifact@'))
+      .map((step) => ({ name: step.with.name, days: step.with['retention-days'] })),
+  )
+  const ledger = '${{ steps.signing-budget.outputs.artifact }}'
+  const isRecord = ({ name }) => name === ledger || name === 'nightly-publication'
+  assert.deepEqual(uploads.filter(isRecord), [
+    { name: ledger, days: 90 },
+    { name: ledger, days: 90 },
+    { name: 'nightly-publication', days: undefined },
+  ])
+  assert.deepEqual(
+    uploads.filter((upload) => !isRecord(upload) && upload.days !== 3),
+    [],
+    'intermediate uploads need retention-days: 3',
+  )
+})
+
 await test('release jobs build the desktop app for the checked-out commit after restoring dependencies', () => {
   for (const job of ['mac', 'platform', 'windows-build']) {
     const steps = release[job].steps

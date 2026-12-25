@@ -223,6 +223,7 @@ jobs:
         with:
           compression-level: 0
           name: server-macos-26
+          retention-days: 3
           if-no-files-found: error
           path: release/Dovo-Server-*
       - name: Verify Mac signature and notarization
@@ -242,6 +243,7 @@ jobs:
         with:
           compression-level: 0
           name: desktop-macos-26
+          retention-days: 3
           if-no-files-found: error
           path: |
             release/*.dmg
@@ -348,6 +350,7 @@ jobs:
         with:
           compression-level: 0
           name: desktop-${{ matrix.artifact }}
+          retention-days: 3
           if-no-files-found: error
           path: |
             release/*.deb
@@ -360,6 +363,7 @@ jobs:
         with:
           compression-level: 0
           name: server-${{ matrix.artifact }}
+          retention-days: 3
           if-no-files-found: error
           path: release/Dovo-Server-*
   windows-build:
@@ -445,12 +449,14 @@ jobs:
         with:
           compression-level: 0
           name: windows-unpacked-${{ matrix.arch }}
+          retention-days: 3
           if-no-files-found: error
           path: work/windows-unpacked-${{ matrix.arch }}.tar
       - uses: actions/upload-artifact@v7
         with:
           compression-level: 0
           name: server-${{ matrix.artifact }}
+          retention-days: 3
           if-no-files-found: error
           path: release/Dovo-Server-*
   windows-sign:
@@ -620,6 +626,7 @@ jobs:
         with:
           compression-level: 0
           name: desktop-windows-${{ matrix.arch }}
+          retention-days: 3
           if-no-files-found: error
           path: |
             release/*.exe
