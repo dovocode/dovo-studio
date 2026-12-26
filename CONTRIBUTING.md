@@ -46,12 +46,17 @@ the test file with `vp test`.
 Useful repository checks are:
 
 ```sh
-pnpm exec vp fmt path/to/changed-file.ts --check
+pnpm check:changed
 pnpm check
 pnpm lint
 pnpm typecheck
 pnpm build
 ```
+
+While you iterate, use `pnpm check:changed`. It checks formatting, lint and types for only the files
+that differ from the point where your branch left `origin/main`, including uncommitted and new
+files. Pass another ref to compare with that instead. Run `pnpm check` once before you open a pull
+request: it also finds problems that your change causes in files you did not edit.
 
 Use `pnpm exec vp fmt <paths>` to format selected files. `pnpm check` is the repository's combined
 Vite+ check; `pnpm typecheck`, `pnpm lint`, and `pnpm build` run their named workspace tasks.

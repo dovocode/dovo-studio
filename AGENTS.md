@@ -10,3 +10,9 @@
   pairings across offline/reconnect.
 - Work with one coding agent unless Dominic explicitly requests otherwise, and preserve existing
   working-tree changes.
+
+# Checks
+
+- Several agents often share one computer. Run `pnpm check:changed`, the affected package's
+  `typecheck` and the related test files while you iterate. Run `pnpm check` once, before you open a
+  pull request.
