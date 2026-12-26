@@ -1,4 +1,5 @@
 import { defineConfig } from 'vite-plus'
+import { freeCores } from './scripts/ci/local-capacity.mjs'
 
 // Cache whole verification builds with explicit inputs/outputs. Automatic process
 // tracing cannot reliably follow native compiler children on every Linux host.
@@ -158,6 +159,8 @@ export default defineConfig({
     ],
   },
   test: {
+    // Several agents often test on one computer. --maxWorkers still overrides this.
+    maxWorkers: Math.max(1, freeCores() - 1),
     // Effect v4 yields through setImmediate; keep scheduler handoffs live with fake clocks.
     fakeTimers: {
       toFake: [
