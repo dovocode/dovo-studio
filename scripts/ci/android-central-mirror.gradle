@@ -8,6 +8,11 @@ def useMirror = { repositories ->
 }
 
 gradle.beforeSettings { settings ->
+    // Put Google's mirror ahead of Gradle Plugin Portal so portal redirects to Maven Central avoid 429s.
+    settings.pluginManagement.repositories.maven {
+        url = 'https://maven-central.storage-download.googleapis.com/maven2/'
+    }
+    settings.pluginManagement.repositories.gradlePluginPortal()
     useMirror(settings.pluginManagement.repositories)
     useMirror(settings.dependencyResolutionManagement.repositories)
 }

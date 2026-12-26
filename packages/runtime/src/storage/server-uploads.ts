@@ -1,6 +1,6 @@
 import type Database from 'better-sqlite3'
 import { createHash, randomUUID } from 'node:crypto'
-import { createWriteStream, mkdtempSync } from 'node:fs'
+import { createWriteStream, mkdtempSync, realpathSync } from 'node:fs'
 import { mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
@@ -40,7 +40,7 @@ export class ServerUploads {
     private readonly activity: Activity,
   ) {
     if (db.name === ':memory:')
-      this.ephemeralRoot = mkdtempSync(join(tmpdir(), 'dovo-server-uploads-'))
+      this.ephemeralRoot = realpathSync(mkdtempSync(join(tmpdir(), 'dovo-server-uploads-')))
   }
 
   rootDir() {
@@ -88,8 +88,9 @@ export class ServerUploads {
 
     const dir = join(this.taskDir(taskId), id)
     await mkdir(dir, { recursive: true, mode: 0o700 })
-    const partPath = join(dir, `.${id}.part`)
-    const finalPath = join(dir, name)
+    const canonicalDir = await realpath(dir)
+    const partPath = join(canonicalDir, `.${id}.part`)
+    const finalPath = join(canonicalDir, name)
 
     let size = 0
     let aborted = false
@@ -116,7 +117,7 @@ export class ServerUploads {
         throw new HttpError(499, 'Upload was cancelled before completion')
       await rename(partPath, finalPath)
     } catch (error) {
-      await rm(dir, { recursive: true, force: true }).catch(() => undefined)
+      await rm(canonicalDir, { recursive: true, force: true }).catch(() => undefined)
       throw error
     } finally {
       stream.off('aborted', onAborted)

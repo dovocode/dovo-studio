@@ -1,8 +1,9 @@
 import { afterEach, expect, it } from 'vite-plus/test'
 import { decode, serverFileUploadResultSchema } from '@dovo/protocol'
 import { randomUUID } from 'node:crypto'
-import { access, readFile } from 'node:fs/promises'
+import { access, mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises'
 import http from 'node:http'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { startRuntime } from '../index'
 import { sharedTaskFile } from '../http/endpoints/task-files'
@@ -232,4 +233,59 @@ it('enforces auth, task status, validation, size limits, and cleans up aborted u
   })
   await new Promise((resolve) => setTimeout(resolve, 100))
   expect(await exists(join(serverUploads.taskDir(task.id), abortId))).toBe(false)
+})
+
+it('returns canonical paths when uploads live behind a symlinked data root (such as macOS /var -> /private/var)', async () => {
+  const realRoot = await mkdtemp(join(tmpdir(), 'dovo-upload-real-root-'))
+  const linkParent = await mkdtemp(join(tmpdir(), 'dovo-upload-link-parent-'))
+  const symlinkRoot = join(linkParent, 'data-link')
+  await symlink(realRoot, symlinkRoot)
+
+  const previousDataRoot = process.env.DOVO_DATA_ROOT
+  process.env.DOVO_DATA_ROOT = symlinkRoot
+  cleanups.push(async () => {
+    if (previousDataRoot === undefined) delete process.env.DOVO_DATA_ROOT
+    else process.env.DOVO_DATA_ROOT = previousDataRoot
+    await rm(linkParent, { recursive: true, force: true })
+    await rm(realRoot, { recursive: true, force: true })
+  })
+
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken, port: 0 })
+  cleanups.push(runtime.close)
+  runtime.services.store.update(() => f.workspace)
+
+  const task = runtime.services.tasks.create({
+    title: 'Symlinked root thread',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: '',
+  })
+
+  const uploadId = randomUUID()
+  const params = new URLSearchParams({
+    taskId: task.id,
+    name: 'archive.tar.gz',
+    id: uploadId,
+  })
+  const uploadRes = await fetch(
+    `http://127.0.0.1:${runtime.port}/api/tasks/files/upload?${params.toString()}`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${ownerToken}`,
+        'Content-Type': 'application/octet-stream',
+      },
+      body: Buffer.from('symlinked-root-payload'),
+    },
+  )
+  expect(uploadRes.status).toBe(200)
+  const result = decode(serverFileUploadResultSchema, await uploadRes.json())
+  const canonicalRealRoot = await realpath(realRoot)
+
+  expect(result.path).toBe(join(canonicalRealRoot, 'uploads', task.id, uploadId, 'archive.tar.gz'))
+  expect(await sharedTaskFile(runtime.services, task.id, result.path)).toBe(result.path)
+  const symlinkedFilePath = join(symlinkRoot, 'uploads', task.id, uploadId, 'archive.tar.gz')
+  expect(await sharedTaskFile(runtime.services, task.id, symlinkedFilePath)).toBe(result.path)
 })

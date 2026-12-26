@@ -37,6 +37,25 @@ async function setupRuntime() {
   return { f, s: runtime.services }
 }
 
+type Tasks = Awaited<ReturnType<typeof setupRuntime>>['s']['tasks']
+
+async function holdCheckout(tasks: Tasks, cwd: string) {
+  const entered = barrier()
+  const released = barrier()
+  const mutation = tasks.withCheckoutMutation(cwd, async () => {
+    entered.resolve()
+    await released.promise
+  })
+  // A refused lock never enters, so its rejection must end the wait.
+  await Promise.race([entered.promise, mutation])
+  return {
+    release: async () => {
+      released.resolve()
+      await mutation
+    },
+  }
+}
+
 describe('runtime async wakeup resilience', () => {
   it('#3 retries ThreadWaitBarrier dispatch on transient 409 instead of marking it failed', async () => {
     const db = new Database(':memory:')
@@ -184,13 +203,7 @@ describe('runtime async wakeup resilience', () => {
     s.store.updateTask(task.id, (t) => ({ ...t, status: 'review' }))
     const repoPath = await s.checkouts.directory(task.id)
 
-    const lockEntered = barrier()
-    const releaseLock = barrier()
-    const lockPromise = s.tasks.withCheckoutMutation(repoPath, async () => {
-      lockEntered.resolve()
-      await releaseLock.promise
-    })
-    await lockEntered.promise
+    const lock = await holdCheckout(s.tasks, repoPath)
 
     try {
       await s.tasks.send(task.id, 'pipeline-watch:1', 'CI run failed', [], {
@@ -201,21 +214,19 @@ describe('runtime async wakeup resilience', () => {
       expect(s.store.taskSummary(task.id).queuePaused).not.toBe(true)
       expect(prompts).toHaveLength(0)
 
-      releaseLock.resolve()
-      await lockPromise
+      await lock.release()
 
       await waitForRuntime(() => expect(prompts).toHaveLength(1))
       expect(prompts[0]).toContain('CI run failed')
 
       // #2: Scheduled queue release hitting transient 409 must retry via wakeIdleQueuedTask instead of dropping.
-      await waitForRuntime(() => expect(s.store.taskSummary(task.id).status).toBe('review'))
-      const lock2Entered = barrier()
-      const releaseLock2 = barrier()
-      const lock2Promise = s.tasks.withCheckoutMutation(repoPath, async () => {
-        lock2Entered.resolve()
-        await releaseLock2.promise
+      // The turn result is published before its worker releases the checkout.
+      await waitForRuntime(() => {
+        const current = s.store.taskSummary(task.id)
+        expect(current.status).toBe('review')
+        expect(current.activeRunId).toBeUndefined()
       })
-      await lock2Entered.promise
+      const secondLock = await holdCheckout(s.tasks, repoPath)
       try {
         s.store.updateTask(task.id, (t) => ({
           ...t,
@@ -235,16 +246,15 @@ describe('runtime async wakeup resilience', () => {
         expect(s.store.taskSummary(task.id).queuePaused).not.toBe(true)
         expect(prompts).toHaveLength(1)
 
-        releaseLock2.resolve()
-        await lock2Promise
+        await secondLock.release()
 
         await waitForRuntime(() => expect(prompts).toHaveLength(2))
         expect(prompts[1]).toContain('Released scheduled item')
       } finally {
-        releaseLock2.resolve()
+        await secondLock.release()
       }
     } finally {
-      releaseLock.resolve()
+      await lock.release()
     }
   })
 
