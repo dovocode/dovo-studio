@@ -10,6 +10,8 @@
     "allowImportingTsExtensions": false,
     "verbatimModuleSyntax": false,
     "noEmit": true,
+    "incremental": true,
+    "tsBuildInfoFile": "${configDir}/node_modules/.cache/typescript/typecheck.tsbuildinfo",
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   }

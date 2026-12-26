@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { stageDesktopWorkspace } from './stage-workspace.mjs'
@@ -27,6 +27,7 @@ await test('desktop staging keeps host dependencies and runtime outputs without 
     await writeFile(join(root, 'scripts/prepare-pty.mjs'), '')
     await writeFile(join(root, 'apps/api/package.json'), '{"name":"@dovo/api"}')
     await writeFile(join(root, 'apps/api/dist/index.js'), 'export const ready = true')
+    await writeFile(join(root, 'apps/api/dist/build.tsbuildinfo'), '{}')
     await writeFile(
       join(root, 'packages/durable-connections/package.json'),
       '{"name":"@dovo/durable-connections"}',
@@ -49,6 +50,7 @@ await test('desktop staging keeps host dependencies and runtime outputs without 
       await readFile(join(target, 'apps/api/dist/index.js'), 'utf8'),
       'export const ready = true',
     )
+    assert.deepEqual(await readdir(join(target, 'apps/api/dist')), ['index.js'])
     assert.equal(
       await readFile(join(target, 'packages/durable-connections/dist/index.js'), 'utf8'),
       'export const protocol = 1',
