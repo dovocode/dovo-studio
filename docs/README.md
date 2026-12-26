@@ -89,6 +89,7 @@ behavior.
 - [Redesign proposal](design/redesign-proposal.md)
 - [Redesign implementation](design/redesign-implementation.md)
 - [Source navigation](design/source-navigation.md)
+- [Slop audit](slop-audit/README.md): code that can go and confirmed bugs, with exact locations.
 
 ## Reference material
 
