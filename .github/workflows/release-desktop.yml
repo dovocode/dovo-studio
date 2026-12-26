@@ -85,6 +85,16 @@ jobs:
               echo "No changes since the last published release; skipping nightly." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
+            # Publication needs a passing Check. A missing or unreadable result still builds.
+            if [[ "$GITHUB_EVENT_SCHEDULE" == '17 5,8,11,14,17,20,23 * * *' ]]; then
+              CHECK_RESULT=$(gh run list --workflow check.yml --event push --commit "$GITHUB_SHA" --json databaseId,conclusion --jq 'max_by(.databaseId).conclusion') || CHECK_RESULT=''
+              if [[ "$CHECK_RESULT" =~ ^(failure|cancelled|timed_out)$ ]]; then
+                echo "build=false" >> "$GITHUB_OUTPUT"
+                echo "include_windows=$INCLUDE_WINDOWS" >> "$GITHUB_OUTPUT"
+                echo "Check ended as $CHECK_RESULT for this commit; skipping nightly." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
             VERSION="${VERSION}-nightly.${GITHUB_RUN_NUMBER}"
             TAG="v${VERSION}"
             CHANNEL=nightly
