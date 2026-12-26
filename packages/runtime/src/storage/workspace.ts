@@ -239,7 +239,7 @@ function storedHistorySummary(
 }
 export interface WorkspaceStoreOptions {
   /** Complete histories kept in memory, least recently used first out. */
-  historyBudget?: HistoryBudget
+  historyBudget?: Partial<HistoryBudget>
   runtimeId?: string
 }
 /** The runtime workspace. Memory holds task summaries: metadata and bounded facts about each
@@ -351,7 +351,14 @@ export class WorkspaceStore {
   ) {
     this.runtimeId = options.runtimeId
     this.conversations = new Conversations(db)
-    this.histories = new TaskHistories(db, options.historyBudget)
+    this.histories = new TaskHistories(
+      db,
+      () =>
+        new Set(
+          this.workspace.tasks.filter((task) => task.status === 'running').map((task) => task.id),
+        ),
+      options.historyBudget,
+    )
     this.documents = new WorkspaceDocuments(db)
     this.providerActions = new ProviderActions(db)
     this.providerActions.recover()
@@ -1410,7 +1417,7 @@ export class WorkspaceStore {
           if (--remaining === 0) break
         }
       }
-    }
+    } else this.histories.trim()
     this.committed(committedBefore)
     return next
   }

@@ -1,6 +1,7 @@
 import type Database from 'better-sqlite3'
 import { expect, it, vi } from 'vite-plus/test'
 import { summarizeTaskHistory, type Task } from '@dovo/protocol'
+import { activeTurnAgent } from '../agent-tools/code-access'
 import { openDatabase } from './database'
 import { WorkspaceStore } from './workspace'
 
@@ -55,6 +56,31 @@ function recordQueries(db: Database.Database) {
     return prepare(source)
   })
   return { reads: () => sql.filter((source) => historyRead.test(source)).length, sql }
+}
+/** Records the task of every complete history read from SQLite by stores that open afterwards. */
+function recordHistoryReads(db: Database.Database) {
+  const reads: unknown[] = []
+  const prepare = db.prepare.bind(db)
+  vi.spyOn(db, 'prepare').mockImplementation((source: string) => {
+    const statement = prepare(source)
+    if (historyRead.test(source)) {
+      const all = statement.all.bind(statement)
+      statement.all = (id: unknown, kind: unknown) => {
+        if (kind === 'message') reads.push(id)
+        return all(id, kind)
+      }
+    }
+    return statement
+  })
+  return reads
+}
+function appendWord(store: WorkspaceStore, id: string) {
+  store.updateTaskHistory(id, (item) => ({
+    ...item,
+    messages: item.messages.map((message, index) =>
+      index === item.messages.length - 1 ? { ...message, text: `${message.text} word` } : message,
+    ),
+  }))
 }
 
 it('opens without reading any conversation and loads only the task whose history is requested', () => {
@@ -124,27 +150,141 @@ it('evicts the least recently used histories by count and approximate bytes', ()
 it('accounts for large diff excerpts and checkpoint disk contents when retaining histories', () => {
   const db = openDatabase(':memory:')
   try {
-    const large = 'x'.repeat(100_000)
     const first = task('a', 1)
     const second = task('b', 1)
     first.messages[0].diffComment = {
       side: 'additions',
       start: 1,
       end: 1,
-      excerpt: large,
+      excerpt: 'x'.repeat(200_000),
       body: 'comment',
     }
-    second.turns![0].checkpoint!.files[0].diskContents = large
+    // One character above U+00FF makes V8 store the whole text at two bytes per character.
+    second.turns![0].checkpoint!.files[0].diskContents = `${'x'.repeat(99_999)}→`
     seed(db, [first, second])
     const store = new WorkspaceStore(db, undefined, {
       historyBudget: { tasks: 10, bytes: 300_000 },
     })
     store.task('a')
     expect(store.retainedHistories().bytes).toBeGreaterThan(200_000)
+    expect(store.retainedHistories().bytes).toBeLessThan(210_000)
     store.task('b')
     expect(store.retainedHistories().tasks).toEqual(['b'])
     expect(store.retainedHistories().bytes).toBeGreaterThan(200_000)
   } finally {
+    db.close()
+  }
+})
+
+it('reads each running history once while running tasks update in turn', () => {
+  const db = openDatabase(':memory:')
+  try {
+    const ids = ['a', 'b', 'c']
+    seed(db, [...ids.map((id) => task(id, 40)), task('idle', 40)])
+    const reads = recordHistoryReads(db)
+    const store = new WorkspaceStore(db, undefined, { historyBudget: { tasks: 10, bytes: 1_000 } })
+    for (const id of ids) store.updateTask(id, (item) => ({ ...item, status: 'running' }))
+    for (let round = 0; round < 3; round++)
+      for (const id of ids) {
+        appendWord(store, id)
+        store.task('idle')
+      }
+    expect(reads.filter((id) => id !== 'idle')).toEqual(ids)
+    expect([...store.retainedHistories().tasks].sort()).toEqual([...ids, 'idle'])
+    const complete = ids.map((id) => store.task(id))
+    expect(complete[0]?.messages.at(-1)?.text).toBe('a message 79 word word word')
+    // A metadata update that ends the last turn returns the histories to the idle budget.
+    for (const id of ids) store.updateTask(id, (item) => ({ ...item, status: 'review' }))
+    expect(store.retainedHistories().tasks).toHaveLength(1)
+    expect(ids.map((id) => new WorkspaceStore(db).task(id).messages)).toEqual(
+      complete.map((item) => item.messages),
+    )
+  } finally {
+    vi.restoreAllMocks()
+    db.close()
+  }
+})
+
+it('bounds the histories of running tasks and keeps the most recent one', () => {
+  const db = openDatabase(':memory:')
+  try {
+    const ids = ['a', 'b', 'c']
+    seed(
+      db,
+      ids.map((id) => task(id, 40)),
+    )
+    const retained = (runningBytes: number) => {
+      const store = new WorkspaceStore(db, undefined, {
+        historyBudget: { tasks: 10, bytes: 1_000, runningBytes },
+      })
+      for (const id of ids) store.updateTask(id, (item) => ({ ...item, status: 'running' }))
+      for (const id of ids) appendWord(store, id)
+      const { tasks, bytes } = store.retainedHistories()
+      for (const id of ids) store.updateTask(id, (item) => ({ ...item, status: 'review' }))
+      return { tasks, bytes }
+    }
+    const bounded = retained(100_000)
+    expect(bounded.tasks).toEqual(['b', 'c'])
+    expect(bounded.bytes).toBeLessThan(100_000)
+    // Larger than the whole budget: only the most recent history stays.
+    expect(retained(1_000).tasks).toEqual(['c'])
+  } finally {
+    db.close()
+  }
+})
+
+it('reads a running history again after a rolled-back write and drops it with its task', () => {
+  const db = openDatabase(':memory:')
+  try {
+    seed(db, [task('a', 2), task('b', 2)])
+    const reads = recordHistoryReads(db)
+    const store = new WorkspaceStore(db)
+    for (const id of ['a', 'b']) {
+      store.updateTask(id, (item) => ({ ...item, status: 'running' }))
+      appendWord(store, id)
+    }
+    const committed = store.task('a')
+    expect(reads).toEqual(['a', 'b'])
+    expect(() =>
+      store.transaction(() => {
+        appendWord(store, 'a')
+        throw new Error('Disk full')
+      }),
+    ).toThrow('Disk full')
+    expect(store.task('a')).toEqual(committed)
+    expect(reads).toEqual(['a', 'b', 'a'])
+    store.update((workspace) => ({
+      ...workspace,
+      tasks: workspace.tasks.filter((item) => item.id !== 'a'),
+    }))
+    expect(store.retainedHistories().tasks).toEqual(['b'])
+  } finally {
+    vi.restoreAllMocks()
+    db.close()
+  }
+})
+
+it('checks the active turn of an agent tool call without reading its history', () => {
+  const db = openDatabase(':memory:')
+  try {
+    const harness = { provider: 'codex', model: 'model', instructions: '', endpoint: '' } as const
+    const planned = task('planned', 2, { harness: { ...harness, permission: 'full-access' } })
+    planned.messages.push({ id: 'plan', role: 'user', text: 'Plan it', plan: true })
+    seed(db, [planned, task('other', 2)])
+    const reads = recordHistoryReads(db)
+    const store = new WorkspaceStore(db, undefined, { historyBudget: { tasks: 1 } })
+    appendWord(store, 'planned')
+    store.task('other')
+    expect(activeTurnAgent(store, 'planned')).toMatchObject({ permission: 'read-only' })
+    expect(reads).toEqual(['planned', 'other'])
+    store.updateTaskHistory('planned', (item) => ({
+      ...item,
+      messages: [...item.messages, { id: 'go', role: 'user', text: 'Implement it' }],
+    }))
+    store.task('other')
+    expect(activeTurnAgent(store, 'planned')).toMatchObject({ permission: 'full-access' })
+  } finally {
+    vi.restoreAllMocks()
     db.close()
   }
 })
