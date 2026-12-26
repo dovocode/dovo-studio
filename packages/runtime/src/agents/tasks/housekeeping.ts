@@ -49,16 +49,18 @@ function parentHoldsChildResult(task: TaskSummary, tasks: readonly TaskSummary[]
 }
 
 /** Tasks to archive under "Auto-archive inactive tasks". Anything that could still need the
- * user (running, waiting for input, pinned, busy elsewhere) is never selected. */
+ * user (running, waiting for input, pinned, busy elsewhere) is never selected.
+ * Pass `candidates` to ask about a few tasks: each check reads its whole family from `tasks`. */
 export function inactiveTaskIds(
   tasks: readonly TaskSummary[],
   days: number,
   now: number,
   busy: (task: TaskSummary) => boolean,
   includeCompletedChildren = false,
+  candidates = tasks,
 ) {
   if (!days) return []
-  return tasks
+  return candidates
     .filter((task) => {
       // Bots are persistent assistants; inactivity never settles or archives them.
       if (task.example || task.archivedAt || task.bot) return false
@@ -293,15 +295,20 @@ export class Housekeeping {
         (settledArchiveDays(task, policies) ?? 0) > 0
       )
         this.s.store.updateTask(task.id, (current) => ({ ...current }))
-    const eligibleIds = () => {
+    const eligibleIds = (candidates = this.s.store.get().tasks) => {
       const tasks = this.s.store.get().tasks
       const policies = new Map<string, number | undefined>()
       const inherited = new Set(
-        inactiveTaskIds(tasks, this.s.preferences.get().autoArchiveDays, now, (task) =>
-          taskIsBusy(this.s, task.id),
+        inactiveTaskIds(
+          tasks,
+          this.s.preferences.get().autoArchiveDays,
+          now,
+          (task) => taskIsBusy(this.s, task.id),
+          false,
+          candidates,
         ),
       )
-      return tasks
+      return candidates
         .filter((task) => {
           const days = settledArchiveDays(task, policies)
           if (days === undefined) return inherited.has(task.id)
@@ -338,7 +345,7 @@ export class Housekeeping {
         days === undefined
           ? `Archived after ${autoArchiveDays} days without activity`
           : `Archived after ${days} days in Settled`
-      if (await archiveTask(this.s, id, reason, now, () => eligibleIds().includes(id)))
+      if (await archiveTask(this.s, id, reason, now, (task) => eligibleIds([task]).length > 0))
         archived.push(id)
     }
     return archived
@@ -367,7 +374,8 @@ export class Housekeeping {
             now,
             (member) => taskIsBusy(this.s, member.id),
             true,
-          ).includes(task.id)
+            [current],
+          ).length > 0
         )
       }
       if (!eligible()) continue
