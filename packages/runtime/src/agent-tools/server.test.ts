@@ -1532,6 +1532,7 @@ it('offers pipeline watches beside PR watches, scopes IDs and enforces runtime o
         'pipelines/detail',
         { id, refresh: true, section: 'jobs' },
         false,
+        expect.objectContaining({ repositoryId: 'repo' }),
       )
     expect(s.db.prepare('SELECT DISTINCT task_id FROM task_pipeline_watches').all()).toEqual([
       { task_id: task.id },
@@ -1585,6 +1586,7 @@ it('offers pipeline watches beside PR watches, scopes IDs and enforces runtime o
       'pipelines/detail',
       { id: '7', refresh: true, section: 'jobs' },
       false,
+      expect.objectContaining({ repositoryId: 'linked' }),
     )
     expect(
       JSON.parse(
