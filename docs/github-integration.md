@@ -341,13 +341,16 @@ available in the PR action menu on desktop and mobile when GitHub permits it. Pu
 intact. Repository rules decide whether approvals remain valid.
 
 After a server update, the agent must fetch and synchronize its checkout before making more fixes.
-It must retain local commits and uncommitted work. A blocked or uncertain update produces an agent
-notification. Dovo does not repeat the same mutation for the same head/target pair. Refresh the PR
-and explicitly restart its watch to retry that pair. A missing action is checked again without
-replaying an issued mutation. Mutation outcomes survive queue admission failures. Disabling
-babysitting during an update retains its outcome and does not queue new fix work. Other forges
-retain CI/review monitoring; Dovo reports when branch freshness or the server update action is
-unavailable.
+It must retain local commits and uncommitted work. GitHub accepts an update before it creates the
+merge commit, so Dovo waits for the new PR head and then wakes the agent once. This can take a few
+minutes. If another event wakes the agent first, the message says that the update is pending. If the
+head has not changed after 10 minutes, Dovo wakes the agent once with a warning. A blocked or
+uncertain update wakes the agent at once. Dovo does not repeat the same mutation for the same
+head/target pair. Refresh the PR and explicitly restart its watch to retry that pair. A missing
+action is checked again without replaying an issued mutation. Mutation outcomes survive queue
+admission failures. Disabling babysitting during an update retains its outcome and does not queue
+new fix work. Other forges retain CI/review monitoring; Dovo reports when branch freshness or the
+server update action is unavailable.
 
 This follows the durable-watch and expected-head update approach in T3 Code, inspected at
 `4fd40e1a`: `apps/server/src/orchestration-v2/pullRequestWatch.ts` and
