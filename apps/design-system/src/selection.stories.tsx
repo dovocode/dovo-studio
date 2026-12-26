@@ -12,7 +12,7 @@ const meta = {
     docs: {
       description: {
         component:
-          'The actual searchable choice dialog used by product settings. Search text is not a selected value. Disabled options remain visible but cannot be chosen; no-results text must distinguish an empty search from an empty account.',
+          'The actual choice list used by product settings. It opens beside its field and shows a search field above eight options. Search text is not a selected value. Disabled options remain visible but cannot be chosen; no-results text must distinguish an empty search from an empty account.',
       },
     },
   },
@@ -32,6 +32,11 @@ function SearchableExample({ disabled = false }: { disabled?: boolean }) {
         <option value="local">This computer</option>
         <option value="macbook">MacBook Pro · Private LAN / VPN</option>
         <option value="agent">dovo-agent · Dovo Connect</option>
+        <option value="mini">Mac mini · Private LAN / VPN</option>
+        <option value="studio">Mac Studio · Private LAN / VPN</option>
+        <option value="nas">Home server · Private LAN / VPN</option>
+        <option value="staging">Staging host · Dovo Connect</option>
+        <option value="laptop">Linux laptop · Private LAN / VPN</option>
         <option value="offline" disabled>
           Build server · Offline
         </option>
@@ -40,7 +45,7 @@ function SearchableExample({ disabled = false }: { disabled?: boolean }) {
         Selected computer: {value}
       </p>
       <p className="text-sm text-muted-foreground">
-        Open the dialog, search, then use arrows and Enter to choose. Escape dismisses without
+        Open the list, search, then use arrows and Enter to choose. Escape dismisses without
         changing the selection. This story never connects to a computer.
       </p>
       <Button variant="outline" onClick={() => setValue('local')}>

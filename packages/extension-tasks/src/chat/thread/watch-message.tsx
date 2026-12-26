@@ -103,7 +103,7 @@ export function WatchMessageCard({
             {update.label}
           </span>
           <span
-            className={`ml-auto rounded-full border px-2 py-0.5 text-[11px] font-medium ${
+            className={`ml-auto rounded-full border px-2 py-0.5 text-micro font-medium ${
               update.watching
                 ? 'border-status-info-border bg-status-info-soft text-status-info'
                 : 'border-border-hairline bg-surface-l2 text-muted-foreground'
@@ -117,7 +117,7 @@ export function WatchMessageCard({
             href={update.url}
             target="_blank"
             rel="noreferrer"
-            className="group flex min-w-0 items-start justify-between gap-2 text-[13.5px] leading-snug font-semibold text-foreground hover:text-primary"
+            className="group flex min-w-0 items-start justify-between gap-2 text-control leading-snug font-semibold text-foreground hover:text-primary"
           >
             <span className="min-w-0 break-words group-hover:underline">{update.title}</span>
             <ExternalLink
@@ -138,7 +138,7 @@ export function WatchMessageCard({
             </>,
           )
         ) : (
-          <p className="min-w-0 break-words text-[13.5px] leading-snug font-semibold text-foreground">
+          <p className="min-w-0 break-words text-control leading-snug font-semibold text-foreground">
             {update.title}
           </p>
         )}
@@ -151,7 +151,7 @@ export function WatchMessageCard({
             thread.activePullRequests > 0) && (
             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
               {thread.computerName && (
-                <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] font-medium text-foreground/85">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-border-hairline bg-surface-l2 px-2 py-0.5 text-micro font-medium text-foreground/85">
                   <Monitor
                     size={11}
                     aria-hidden="true"
@@ -161,17 +161,17 @@ export function WatchMessageCard({
                 </span>
               )}
               {showSubstatus && thread.substatus && (
-                <span className="rounded-md border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-[11px]">
+                <span className="rounded-md border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-micro">
                   {formatSubstatus(thread.substatus)}
                 </span>
               )}
               {thread.model && (
-                <span className="rounded-md border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px]">
+                <span className="rounded-md border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-micro">
                   {thread.model}
                 </span>
               )}
               {thread.failedChecks > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-md border border-status-danger-border bg-status-danger-soft px-2 py-0.5 text-[11px] font-medium text-status-error">
+                <span className="inline-flex items-center gap-1.5 rounded-md border border-status-danger-border bg-status-danger-soft px-2 py-0.5 text-micro font-medium text-status-error">
                   <span
                     aria-hidden="true"
                     className="size-1.5 shrink-0 rounded-full bg-status-error"
@@ -182,14 +182,14 @@ export function WatchMessageCard({
                 </span>
               )}
               {thread.activePipelines > 0 && (
-                <span className="rounded-md border border-status-info-border bg-status-info-soft px-2 py-0.5 text-[11px] font-medium text-status-info">
+                <span className="rounded-md border border-status-info-border bg-status-info-soft px-2 py-0.5 text-micro font-medium text-status-info">
                   {thread.activePipelines === 1
                     ? '1 pipeline watch'
                     : `${thread.activePipelines} pipeline watches`}
                 </span>
               )}
               {thread.activePullRequests > 0 && (
-                <span className="rounded-md border border-status-info-border bg-status-info-soft px-2 py-0.5 text-[11px] font-medium text-status-info">
+                <span className="rounded-md border border-status-info-border bg-status-info-soft px-2 py-0.5 text-micro font-medium text-status-info">
                   {thread.activePullRequests === 1
                     ? '1 PR watch'
                     : `${thread.activePullRequests} PR watches`}
@@ -202,13 +202,13 @@ export function WatchMessageCard({
             {update.commit && (
               <span
                 title={update.commit}
-                className="rounded-md border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px]"
+                className="rounded-md border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-micro"
               >
                 {update.kind === 'pipeline' && 'Commit '}
                 {update.commit.slice(0, 8)}
               </span>
             )}
-            {update.attempt && <span className="text-[11.5px]">Attempt {update.attempt}</span>}
+            {update.attempt && <span className="text-xs">Attempt {update.attempt}</span>}
           </p>
         )}
         {update.failedStep && (
@@ -242,7 +242,7 @@ export function WatchMessageCard({
                     <span className="truncate font-medium text-foreground">{job.name}</span>
                   </span>
                   <span
-                    className={`shrink-0 text-[11px] font-semibold ${toneTextClass(job.signal.tone)}`}
+                    className={`shrink-0 text-micro font-semibold ${toneTextClass(job.signal.tone)}`}
                   >
                     {job.signal.label}
                   </span>
@@ -260,9 +260,7 @@ export function WatchMessageCard({
           </ul>
         ) : null}
         {update.highlights.length > 4 && (
-          <p className="text-[11.5px] text-muted-foreground">
-            +{update.highlights.length - 4} more
-          </p>
+          <p className="text-xs text-muted-foreground">+{update.highlights.length - 4} more</p>
         )}
       </div>
       {!!update.details && (
@@ -294,7 +292,7 @@ export function WatchMessageCard({
                           </span>
                         </span>
                         <span
-                          className={`shrink-0 text-[11px] font-semibold ${toneTextClass(block.job.signal.tone)}`}
+                          className={`shrink-0 text-micro font-semibold ${toneTextClass(block.job.signal.tone)}`}
                         >
                           {block.job.signal.label}
                         </span>
@@ -302,7 +300,7 @@ export function WatchMessageCard({
                       {block.notes.map((note, noteIndex) => (
                         <p
                           key={noteIndex}
-                          className="whitespace-pre-wrap break-words font-mono text-[11.5px] text-muted-foreground"
+                          className="whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground"
                         >
                           {note}
                         </p>

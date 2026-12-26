@@ -65,7 +65,6 @@ export function CheckpointReview(
         )}
         {r.options.length > 0 ? (
           <ChoicePicker
-            className="w-full min-w-0 rounded-md border bg-background p-2"
             aria-label={r.title}
             value={String(r.index)}
             disabled={r.busy}

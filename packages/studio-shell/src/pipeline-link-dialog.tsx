@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Suspense, useState, type ComponentType } from 'react'
 import type { StudioViewProps } from '@dovo/studio-core'
 import { encodeWorkTarget } from '@dovo/protocol'
@@ -26,6 +27,8 @@ export function PipelineLinkDialog({
   onDetails: () => void
   onExternal?: (url: string) => Promise<void>
 }) {
+  const uiText = useInterfaceText()
+
   const [error, setError] = useState('')
   if (target.kind !== 'pipeline') return null
   return (
@@ -39,7 +42,7 @@ export function PipelineLinkDialog({
         <DialogHeader className="flex shrink-0 flex-row flex-wrap items-center justify-between gap-3 space-y-0 border-b border-border-hairline bg-surface-l2/60 px-5 py-3 pr-14 text-left">
           <div className="min-w-0 flex-1 space-y-0.5">
             <DialogTitle className="text-sm font-semibold text-ink-primary">
-              Pipeline preview
+              {uiText('Pipeline preview')}
             </DialogTitle>
             <DialogDescription className="truncate text-xs text-ink-secondary">
               {target.label}
@@ -53,7 +56,7 @@ export function PipelineLinkDialog({
               onClick={onDetails}
             >
               <ArrowUpRight className="size-3.5" />
-              Open details
+              {uiText('Open details')}
             </Button>
             <a
               data-dovo-external
@@ -71,7 +74,7 @@ export function PipelineLinkDialog({
               }
             >
               <ExternalLink className="size-3.5" />
-              Open URL
+              {uiText('Open URL')}
             </a>
           </div>
           {error && (
@@ -85,7 +88,7 @@ export function PipelineLinkDialog({
             <Suspense
               fallback={
                 <p role="status" className="p-5 text-sm text-muted-foreground">
-                  Loading pipeline…
+                  {uiText('Loading pipeline…')}
                 </p>
               }
             >

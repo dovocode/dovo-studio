@@ -41,14 +41,14 @@ const mocks = {
     export {permissionPolicyUIIssue} from './src/permission-policy-fields';
     export {FormField} from './src/components/form-field';
     export {cn} from './src/lib/utils';
-    export * as ContextMenu from '@radix-ui/react-context-menu';
-    export * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-    import * as Menu from '@radix-ui/react-dropdown-menu';
+    export * as ContextMenu from '../studio-ui/src/components/ui/context-menu';
+    export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';
+    import * as Menu from '../studio-ui/src/components/ui/dropdown-menu';
     export {ProjectIcon} from './src/project-icon';
     export {WorkspaceRowContent} from './src/workspace-row-content';
     export * from './src/sidebar-header';
     export * from './src/pull-request-icon';
-    export * as Popover from '@radix-ui/react-popover';
+    export * as Popover from '../studio-ui/src/components/ui/popover';
     export const MessageResponse=({children})=><div>{children}</div>;
     export {AgentAvatar} from './src/agent-avatar';
     export const useModelLabel=(_address,harness)=>harness?.model?window.modelLabels?.[harness.model]:undefined;
@@ -392,7 +392,8 @@ try {
         await header.locator('[data-thread-info-branch]').textContent(),
         'fix/reconnection',
       )
-      assert.ok((await header.locator('[data-thread-info-state]').textContent()).length > 0)
+      // The activity pill above the composer shows the run state and its elapsed time.
+      assert.doesNotMatch(await header.innerText(), /Working|\d+[smhd]\b/)
       assert.equal(await header.getByRole('button', { name: 'Show tools pane' }).count(), 0)
       assert.equal(await header.getByRole('button', { name: 'Show bottom terminal' }).count(), 0)
       const tools = page.getByRole('navigation', { name: 'Thread tools' })
@@ -433,24 +434,25 @@ try {
     if (stylesheet) {
       const material = await info.evaluate((panel) => {
         const probe = document.createElement('span')
-        probe.style.background = matchMedia('(min-width: 768px)').matches
-          ? 'var(--studio-page-background)'
-          : 'var(--sidebar)'
+        probe.style.backgroundColor =
+          'color-mix(in oklch, var(--surface-module-effective) 94%, var(--surface-l1-shell))'
         panel.append(probe)
-        const expected = getComputedStyle(probe).background
+        const expected = getComputedStyle(probe).backgroundColor
         probe.remove()
         const style = getComputedStyle(panel)
         return {
-          fill: style.background,
+          fill: style.backgroundColor,
           filter: style.backdropFilter,
-          border: style.borderTopWidth,
-          headerBorder: getComputedStyle(panel.querySelector('header')).borderBottomWidth,
+          border: parseFloat(style.borderTopWidth),
+          headerBorder: parseFloat(
+            getComputedStyle(panel.querySelector('header')).borderBottomWidth,
+          ),
           expected,
         }
       })
-      assert.equal(material.fill, material.expected, 'Thread info uses the sidebar background')
-      assert.equal(material.border, '0px', 'Thread info has no outer border')
-      assert.equal(material.headerBorder, '0px', 'The header has no divider')
+      assert.equal(material.fill, material.expected, 'Thread info uses the elevated card surface')
+      assert.ok(material.border > 0, 'Thread info has a card outer border')
+      assert.ok(material.headerBorder > 0, 'Thread info header has a hairline divider')
       assert.equal(material.filter, 'none', 'Thread Info does not refract the thread behind it')
     }
     assert.equal(
@@ -1288,7 +1290,8 @@ try {
       assert.ok(bounds.parent.right <= bounds.nav.right)
       assert.ok(bounds.current.right <= bounds.nav.right + 1)
       assert.ok(bounds.current.left >= bounds.parent.right)
-      assert.ok(Math.abs(bounds.current.top - bounds.parent.top) < 4)
+      const centerY = ({ top, bottom }) => (top + bottom) / 2
+      assert.ok(Math.abs(centerY(bounds.current) - centerY(bounds.parent)) < 2)
       if (stylesheet) await page.screenshot({ path: `/tmp/dovo-thread-breadcrumb-${width}.png` })
     }
     await page.evaluate(() =>

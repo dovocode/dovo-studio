@@ -278,7 +278,7 @@ export function LauncherThreadOptionsBar({
       onClick={(e) => e.stopPropagation()}
     >
       {entry.approvalTitle && entry.approvalId && !entry.offline && (
-        <p className="flex items-center gap-1.5 truncate text-[11px] text-status-warning">
+        <p className="flex items-center gap-1.5 truncate text-micro text-status-warning">
           <ShieldAlert size={11} className="shrink-0" aria-hidden="true" />
           <span className="truncate">{entry.approvalTitle}</span>
         </p>
@@ -293,7 +293,7 @@ export function LauncherThreadOptionsBar({
               type="button"
               disabled={Boolean(busyId)}
               className={
-                'inline-flex h-6 shrink-0 items-center gap-1 rounded-[var(--radius-inner)] border px-2 text-[11px] font-medium transition-colors duration-[var(--motion-instant)] disabled:opacity-50 ' +
+                'inline-flex h-6 shrink-0 items-center gap-1 rounded-[var(--radius-inner)] border px-2 text-micro font-medium transition-colors duration-[var(--motion-instant)] disabled:opacity-50 ' +
                 OPTION_TONE_CLASSES[option.tone]
               }
               onClick={(e) => {
@@ -314,7 +314,7 @@ export function LauncherThreadOptionsBar({
         })}
       </div>
       {error && (
-        <p role="alert" className="truncate text-[11px] text-status-danger">
+        <p role="alert" className="truncate text-micro text-status-danger">
           {error}
         </p>
       )}

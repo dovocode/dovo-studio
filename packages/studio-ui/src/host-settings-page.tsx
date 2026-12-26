@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { SettingsPage, SettingsStorageInfo } from './settings-layout'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
@@ -28,6 +29,8 @@ export function HostSettingsPage({
   localSettings?: ReactNode
   saveInfo?: string
 }) {
+  const uiText = useInterfaceText()
+
   const sources = useRuntimeSources()
   const confirmNavigation = useConfirmSettingsNavigation()
   const settingsTarget = useOptionalSettingsTarget()
@@ -106,17 +109,14 @@ export function HostSettingsPage({
                   )}
                 </SettingsStorageInfo>
                 {source && !source.connected && (
-                  <span
-                    role="status"
-                    className="text-[0.8125rem] leading-normal text-foreground/80"
-                  >
-                    Offline · edits kept here
+                  <span role="status" className="text-control leading-normal text-foreground/80">
+                    {uiText('Offline · edits kept here')}
                   </span>
                 )}
               </div>
               {(sources.length > 1 || (missingSelection && sources.length > 0)) && (
                 <ChoicePicker
-                  aria-label="Computer"
+                  aria-label={uiText('Computer')}
                   className="w-48 min-w-0 max-w-full shrink-0"
                   value={source?.profile.id ?? selectedId}
                   disabled={refreshing}
@@ -134,11 +134,13 @@ export function HostSettingsPage({
                     if (accepted && current === generation.current) setChosen(value)
                   }}
                 >
-                  {missingSelection && <option value={selectedId}>Unavailable computer</option>}
+                  {missingSelection && (
+                    <option value={selectedId}>{uiText('Unavailable computer')}</option>
+                  )}
                   {sources.map((entry) => (
                     <option key={entry.profile.id} value={entry.profile.id}>
                       {entry.name}
-                      {entry.connected ? '' : ' · Offline'}
+                      {entry.connected ? '' : uiText(' · Offline')}
                     </option>
                   ))}
                 </ChoicePicker>
@@ -149,7 +151,7 @@ export function HostSettingsPage({
       }
     >
       {!source ? (
-        <p className="text-[0.8125rem] leading-normal text-foreground/80">
+        <p className="text-control leading-normal text-foreground/80">
           {missingSelection && sources.length
             ? 'Choose a saved computer to change these settings.'
             : 'Connect a computer in Devices & runtime to change these settings.'}
@@ -158,7 +160,7 @@ export function HostSettingsPage({
         <WorkspaceScope key={source.scope} profile={source.profile}>
           {!source.connected && (
             <div className="space-y-3">
-              <p role="status" className="text-[0.8125rem] leading-normal text-foreground/80">
+              <p role="status" className="text-control leading-normal text-foreground/80">
                 {source.name} is offline. Your unsaved edits are kept here. Reconnect to save
                 changes.
               </p>
@@ -168,7 +170,7 @@ export function HostSettingsPage({
                 disabled={refreshing}
                 onClick={() => void retry()}
               >
-                {refreshing ? 'Connecting…' : 'Retry connection'}
+                {refreshing ? uiText('Connecting…') : 'Retry connection'}
               </Button>
               {error && (
                 <p role="alert" className="text-xs text-destructive">

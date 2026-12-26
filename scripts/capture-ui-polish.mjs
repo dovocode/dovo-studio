@@ -490,11 +490,22 @@ createRoot(document.getElementById('app')).render(<App/>);`,
         'Activity bar stays thin',
       )
       if (mode === 'dark')
-        assert.equal(
-          await page.evaluate(() =>
-            getComputedStyle(document.documentElement).getPropertyValue('--background').trim(),
-          ),
-          dovoColors.dark.background,
+        assert.ok(
+          await page.evaluate((expected) => {
+            // The token is OKLCH and the catalog value is hex, so compare rendered pixels.
+            const pixel = (color) => {
+              const canvas = document.createElement('canvas').getContext('2d')
+              canvas.fillStyle = color
+              canvas.fillRect(0, 0, 1, 1)
+              return [...canvas.getImageData(0, 0, 1, 1).data]
+            }
+            const token = getComputedStyle(document.documentElement).getPropertyValue(
+              '--background',
+            )
+            const wanted = pixel(expected)
+            return pixel(token).every((channel, index) => Math.abs(channel - wanted[index]) <= 1)
+          }, dovoColors.dark.background),
+          'Dark screens use the Dovo background',
         )
       if (route === 'tasks' && name !== 'busy-long-draft') {
         const placeholder = await page

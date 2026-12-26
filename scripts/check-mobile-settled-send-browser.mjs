@@ -90,6 +90,12 @@ createRoot(document.getElementById('app')).render(<App/>);`,
         'export const useAttachmentPicker=(_id,editing)=>{window.uploadEdit=file=>editing?.uploaded(file);return {submissionFiles:[],failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{},busy:false,pick(){},upload(){}}};',
     },
     {
+      path: '../../composer/use-server-file-uploads',
+      importer: actions,
+      contents:
+        'export const useServerFileUploads=()=>({supported:false,uploads:[],busy:false,error:"",clearError(){},uploadAssets:async()=>{},pickFiles(){},cancel(){}});',
+    },
+    {
       path: '../../composer/use-composer-dictation',
       importer: actions,
       contents:

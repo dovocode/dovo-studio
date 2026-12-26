@@ -252,6 +252,7 @@ export function ComposerSubmit({
 }: ComponentProps<typeof PromptInputSubmit>) {
   return (
     <PromptInputSubmit
+      data-composer-submit=""
       busy={busy}
       className={cn(
         'size-8 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-35',

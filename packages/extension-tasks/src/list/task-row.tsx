@@ -12,6 +12,7 @@ import {
   prepareRuntimeTask,
   threadChildCount,
   threadInputSummary,
+  threadInputText,
   pullStackLabel,
   taskPullStatusFor,
   taskDisplayProject,
@@ -136,7 +137,7 @@ function TaskRowView({
     : undefined
   const subthreadIndicator = subthreadCount > 0 && (
     <span
-      className="inline-flex shrink-0 items-center gap-0.5 text-[0.625rem] tabular-nums text-muted-foreground"
+      className="inline-flex shrink-0 items-center gap-0.5 text-micro tabular-nums text-muted-foreground"
       aria-hidden="true"
       title={subthreadLabel}
     >
@@ -195,10 +196,10 @@ function TaskRowView({
       repository={displayProject}
       className={cn(
         singleLine
-          ? 'size-4 rounded-[5px] text-[9px]'
+          ? 'size-4 rounded-[5px] text-glyph'
           : comfortable
-            ? 'size-6 rounded-[7px] text-[11px]'
-            : 'size-5 rounded-[6px] text-[10px]',
+            ? 'size-6 rounded-[7px] text-micro'
+            : 'size-5 rounded-[6px] text-micro',
         'shrink-0',
       )}
     />
@@ -238,11 +239,12 @@ function TaskRowView({
       ? threadInputLabel(thread && threadInputSummary(thread), uiText) ||
         (needsInput ? uiText('Needs input') : '')
       : ''
+  const waitingFor = inputLabel && thread ? threadInputText(thread) : undefined
   const status = offline ? 'Offline · Cached' : inputLabel || presentation.label
   const checkpointBadge = task.statusCheckpoint && (
     <span
       title={task.statusCheckpoint.summary}
-      className="inline-flex max-w-36 shrink-0 items-center truncate rounded-full border border-border bg-muted/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground"
+      className="inline-flex max-w-36 shrink-0 items-center truncate rounded-full border border-border bg-muted/60 px-1.5 py-0.5 text-micro font-medium text-muted-foreground"
     >
       {task.statusCheckpoint.status}
     </span>
@@ -297,7 +299,7 @@ function TaskRowView({
   const pullIndicators = !!linkedPulls.length && (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-0.5 rounded-[5px] bg-secondary/55 px-1 py-px font-mono text-[10.5px] font-medium leading-none tabular-nums',
+        'inline-flex shrink-0 items-center gap-0.5 rounded-[5px] bg-secondary/55 px-1 py-px font-mono text-micro font-medium leading-none tabular-nums',
         failedChecks
           ? 'text-destructive'
           : pullRequestIconTone(badgeStatus?.state, badgeStatus?.draft),
@@ -323,7 +325,7 @@ function TaskRowView({
       {!layout?.iconOnly.includes('pulls') &&
         (linkedPulls.length > 1 ? `${linkedPulls.length} PRs` : `#${linkedPulls[0]!.number}`)}
       {!layout?.iconOnly.includes('pulls') && stack && linkedPulls.length === 1 && (
-        <span className="text-[0.625rem]">
+        <span className="text-micro">
           {stack.complete ? `${stack.position}/${stack.size}` : 'Stack'}
         </span>
       )}
@@ -368,22 +370,20 @@ function TaskRowView({
             {pullIndicators}
           </button>
         </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            sideOffset={4}
-            className="z-50 max-w-xs rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
-          >
-            {linkedPulls.map((pull) => (
-              <DropdownMenu.Item
-                key={pull.url}
-                onSelect={() => openPull(pull.url)}
-                className="cursor-default rounded px-2 py-1.5 text-xs outline-none data-[highlighted]:bg-accent"
-              >
-                #{pull.number} · {pull.title}
-              </DropdownMenu.Item>
-            ))}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
+        <DropdownMenu.Content
+          sideOffset={4}
+          className="z-50 max-w-xs rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+        >
+          {linkedPulls.map((pull) => (
+            <DropdownMenu.Item
+              key={pull.url}
+              onSelect={() => openPull(pull.url)}
+              className="cursor-default rounded px-2 py-1.5 text-xs outline-none data-[highlighted]:bg-accent"
+            >
+              #{pull.number} · {pull.title}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
       </DropdownMenu.Root>
     ))
   const highlighted = selected || multiSelected || !!selectedChildId
@@ -507,7 +507,7 @@ function TaskRowView({
       className="studio-thread-row group/task relative w-full min-w-0"
     >
       <div className="relative">
-        <Tooltip delayDuration={450}>
+        <Tooltip delayDuration={450} disableHoverableContent>
           <TooltipTrigger asChild>
             <Button
               variant="ghost"
@@ -583,9 +583,9 @@ function TaskRowView({
                   >
                     <span
                       className={cn(
-                        'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-[13px] font-medium leading-[18px] tracking-[-0.01em] text-foreground',
+                        'studio-thread-card-title flex min-w-0 items-center gap-1.5 text-control font-medium leading-[18px] tracking-[-0.01em] text-foreground',
                         singleLine ? 'flex-1' : 'w-full',
-                        comfortable && 'items-start text-[13.5px] leading-[19px]',
+                        comfortable && 'items-start text-control leading-[19px]',
                         editable && !singleLine && '[@media(hover:none)]:pr-14',
                       )}
                     >
@@ -609,20 +609,33 @@ function TaskRowView({
                     </span>
                     {singleLine && statusBadge}
                     {!singleLine && (
-                      <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-[11.5px] leading-4">
-                        {(!hideProject || task.bot || general) && (
+                      <span className="studio-thread-card-context flex min-w-0 items-center gap-1 text-xs leading-4">
+                        {waitingFor ? (
                           <span
-                            className={cn(
-                              'truncate',
-                              !task.bot && !general && 'studio-thread-checkout-project font-medium',
-                            )}
+                            className="min-w-0 flex-1 truncate text-left"
+                            data-thread-waiting-for
                             data-thread-copy=""
-                            title={task.bot ? task.bot.role : projectName}
+                            title={waitingFor}
                           >
-                            {task.bot ? task.bot.role : projectName}
+                            {waitingFor}
                           </span>
+                        ) : (
+                          (!hideProject || task.bot || general) && (
+                            <span
+                              className={cn(
+                                'truncate',
+                                !task.bot &&
+                                  !general &&
+                                  'studio-thread-checkout-project font-medium',
+                              )}
+                              data-thread-copy=""
+                              title={task.bot ? task.bot.role : projectName}
+                            >
+                              {task.bot ? task.bot.role : projectName}
+                            </span>
+                          )
                         )}
-                        {!task.bot && !general && (
+                        {!waitingFor && !task.bot && !general && (
                           <>
                             {!hideProject && (
                               <span
@@ -650,7 +663,7 @@ function TaskRowView({
                           )}
                           {subthreadIndicator}
                           {terminalIndicator}
-                          {executionIcons}
+                          {!waitingFor && executionIcons}
                         </span>
                       </span>
                     )}
@@ -702,6 +715,9 @@ function TaskRowView({
               </p>
               <p>{agentDetail}</p>
               <p>{statusDetail}</p>
+              {waitingFor && (
+                <p className="line-clamp-4 break-words text-foreground">{waitingFor}</p>
+              )}
               {linkedPulls.map((pull) => (
                 <p
                   key={pull.url}
@@ -740,7 +756,7 @@ function TaskRowView({
       {editable && (
         <div
           className={cn(
-            'studio-thread-actions pointer-events-none absolute flex h-6 items-center gap-0.5 text-muted-foreground opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/task:pointer-events-auto group-hover/task:opacity-100 group-has-[:focus-visible]/task:pointer-events-auto group-has-[:focus-visible]/task:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100 motion-safe:translate-x-0.5 motion-safe:group-hover/task:translate-x-0 motion-safe:group-has-[:focus-visible]/task:translate-x-0 motion-safe:has-[[data-state=open]]:translate-x-0 motion-reduce:transition-none',
+            'studio-thread-actions pointer-events-none absolute flex h-6 items-center gap-0.5 text-muted-foreground opacity-0 transition-[opacity,transform] duration-150 ease-out group-hover/task:pointer-events-auto group-hover/task:opacity-100 group-has-[:focus-visible]/task:pointer-events-auto group-has-[:focus-visible]/task:opacity-100 has-[[data-open]]:pointer-events-auto has-[[data-open]]:opacity-100 motion-safe:translate-x-0.5 motion-safe:group-hover/task:translate-x-0 motion-safe:group-has-[:focus-visible]/task:translate-x-0 motion-safe:has-[[data-open]]:translate-x-0 motion-reduce:transition-none',
             compact ? 'top-1.5' : 'top-1',
             'right-2',
           )}

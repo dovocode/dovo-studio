@@ -683,6 +683,7 @@ export function runtimeSnapshot(
       taskListUndoSupported: true,
       checkedDraftMoveSupported: true,
       attachmentPreparationSupported: true,
+      serverFileUploadsSupported: true,
       queueRestoreReceiptsSupported: true,
       queueRestorePlanSupported: true,
       queueSendNowSupported: true,

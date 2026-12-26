@@ -22,6 +22,7 @@ import {
   gitlinkPaths,
   gitSubcommandIndex,
   hardenedGitArguments,
+  gitEnvironmentWithoutWatcher,
   hardenedGitEnvironment,
   sweepStaleCheckpointLocks,
   type PinnedGitLayout,
@@ -806,13 +807,13 @@ export class GitService {
    * Git in a checkout that a sandboxed agent can write must not run code that the agent
    * planted. Uses the recorded Git folders, turns off hooks and the file system monitor, skips
    * nested repositories in status and diff, and keeps `git add` away from gitlinks. Other
-   * checkouts keep Git's normal behavior.
+   * checkouts keep Git's normal behavior, without starting a file system monitor.
    */
   private async hardenedCall(cwd: string, args: string[], env: NodeJS.ProcessEnv) {
     const subcommand = args[gitSubcommandIndex(args)]
     // A clone creates a new repository and reads nothing from the folder it runs in.
     const layout = subcommand === 'clone' ? undefined : await this.sandboxLayout(cwd)
-    if (!layout) return { args, env, dispose: async () => {} }
+    if (!layout) return { args, env: gitEnvironmentWithoutWatcher(env), dispose: async () => {} }
     await assertPinnedGitFolders(layout)
     const hardenedEnv = hardenedGitEnvironment(layout, env)
     // The same index as the call itself, which may be a temporary one (GIT_INDEX_FILE).

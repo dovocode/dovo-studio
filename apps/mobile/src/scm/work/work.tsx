@@ -904,7 +904,7 @@ export function WorkScreen({
         }
       />
       {filters && (
-        <Sheet title={uiText('Issue filters')} onClose={() => setFilters(false)}>
+        <Sheet size="half" title={uiText('Issue filters')} onClose={() => setFilters(false)}>
           <Choice
             label={uiText('Issue source')}
             value={repositoryId}

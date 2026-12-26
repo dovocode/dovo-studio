@@ -399,7 +399,7 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                   else setAdding(true)
                 }}
               >
-                {adding ? 'Cancel' : 'Add wake-up'}
+                {adding ? uiText('Cancel') : 'Add wake-up'}
               </Button>
             </div>
           )}
@@ -416,13 +416,13 @@ export function BotRoutines({ taskId }: { taskId: string }) {
         )}
         {wakeupsSupported && suggestedChecks.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[0.6875rem] text-muted-foreground">Quick checks:</span>
+            <span className="text-micro text-muted-foreground">Quick checks:</span>
             {suggestedChecks.slice(0, 6).map((check) => (
               <Button
                 key={check.id}
                 size="sm"
                 variant="outline"
-                className="h-6 rounded-full px-2.5 text-[0.6875rem]"
+                className="h-6 rounded-full px-2.5 text-micro"
                 disabled={!connected || busy}
                 onClick={() => {
                   setEditingId(null)
@@ -529,7 +529,7 @@ export function BotRoutines({ taskId }: { taskId: string }) {
               />
             )}
             {isFormRecurring && (
-              <div className="grid gap-1 text-[0.6875rem]">
+              <div className="grid gap-1 text-micro">
                 {schedulePreview.error ? (
                   <p role="alert" className="text-destructive">
                     {schedulePreview.error}
@@ -560,7 +560,7 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                   <label className="flex items-center justify-between gap-2">
                     <span>
                       <span className="font-medium">Only wake on change</span>
-                      <span className="block text-[0.6875rem] text-muted-foreground">
+                      <span className="block text-micro text-muted-foreground">
                         Skip unchanged polls with 0 tokens using the signal gate.
                       </span>
                     </span>
@@ -574,7 +574,7 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                 <label className="flex items-center justify-between gap-2">
                   <span>
                     <span className="font-medium">Coalesce while busy</span>
-                    <span className="block text-[0.6875rem] text-muted-foreground">
+                    <span className="block text-micro text-muted-foreground">
                       Defer if this Bot is already working or has this wake-up queued.
                     </span>
                   </span>
@@ -587,7 +587,7 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                 <label className="flex items-center justify-between gap-2">
                   <span>
                     <span className="font-medium">Quiet hours</span>
-                    <span className="block text-[0.6875rem] text-muted-foreground">
+                    <span className="block text-micro text-muted-foreground">
                       Defer automatic runs during local quiet hours.
                     </span>
                   </span>
@@ -619,13 +619,11 @@ export function BotRoutines({ taskId }: { taskId: string }) {
               </div>
             )}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[0.6875rem] text-muted-foreground">
-                Time zone: {formTimezone}
-              </span>
+              <span className="text-micro text-muted-foreground">Time zone: {formTimezone}</span>
               <div className="flex gap-1.5">
                 {editingId && (
                   <Button size="sm" variant="ghost" disabled={busy} onClick={resetForm}>
-                    Cancel
+                    {uiText('Cancel')}
                   </Button>
                 )}
                 <Button
@@ -658,33 +656,33 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                       <span className="text-xs font-medium">{wakeup.label}</span>
                       <span
                         title={wakeup.schedule}
-                        className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground"
+                        className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-micro font-medium text-secondary-foreground"
                       >
                         {formatBotWakeupSchedule(wakeup)}
                       </span>
                       {wakeup.source === 'bot' && (
-                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
+                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-micro font-medium text-secondary-foreground">
                           Self-scheduled
                         </span>
                       )}
                       {wakeup.onlyOnChange && (
-                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
+                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-micro font-medium text-secondary-foreground">
                           Only on change
                         </span>
                       )}
                       {wakeup.quietHours && (
-                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
+                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-micro font-medium text-secondary-foreground">
                           Quiet {wakeup.quietHours.start}–{wakeup.quietHours.end}
                         </span>
                       )}
                       {snoozed && wakeup.snoozedUntil && (
-                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.625rem] font-medium text-secondary-foreground">
+                        <span className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-micro font-medium text-secondary-foreground">
                           Snoozed until {formatDateTime(wakeup.snoozedUntil)}
                         </span>
                       )}
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">{wakeup.prompt}</p>
-                    <p className="mt-1 text-[0.6875rem] text-muted-foreground">
+                    <p className="mt-1 text-micro text-muted-foreground">
                       {autoDisabled
                         ? `Auto-disabled after ${wakeup.consecutiveFailures} failures`
                         : inBackoff && wakeup.retryAfter
@@ -695,16 +693,16 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                               ? `Next: ${formatDateTime(wakeup.wakeAt)}${wakeup.timezone ? ` (${wakeup.timezone})` : ''}`
                               : wakeup.lastFiredAt
                                 ? `Last ran: ${formatDateTime(wakeup.lastFiredAt)}`
-                                : 'Paused'}
+                                : uiText('Paused')}
                     </p>
                     {wakeup.lastOutcome && (
-                      <p className="mt-0.5 text-[0.6875rem] text-muted-foreground">
+                      <p className="mt-0.5 text-micro text-muted-foreground">
                         Last outcome: {outcomeLabel(wakeup.lastOutcome)}
                         {wakeup.lastOutcomeReason ? ` — ${wakeup.lastOutcomeReason}` : ''}
                       </p>
                     )}
                     {wakeup.lastError && (
-                      <p className="mt-1 text-[0.6875rem] text-destructive">{wakeup.lastError}</p>
+                      <p className="mt-1 text-micro text-destructive">{wakeup.lastError}</p>
                     )}
                   </div>
                   <Switch
@@ -740,7 +738,7 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                     disabled={!connected || busy}
                     onClick={() => startEditing(wakeup)}
                   >
-                    Edit
+                    {uiText('Edit')}
                   </Button>
                   {wakeupControlsSupported &&
                     wakeup.enabled &&
@@ -790,7 +788,7 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                         disabled={busy}
                         onClick={() => setConfirmDeleteId(null)}
                       >
-                        Cancel
+                        {uiText('Cancel')}
                       </Button>
                     </>
                   ) : (
@@ -800,14 +798,14 @@ export function BotRoutines({ taskId }: { taskId: string }) {
                       disabled={!connected || busy}
                       onClick={() => setConfirmDeleteId(wakeup.id)}
                     >
-                      Delete
+                      {uiText('Delete')}
                     </Button>
                   )}
                 </div>
                 {historyExpanded && runs.length > 0 && (
                   <ul
                     aria-label={`${wakeup.label} recent runs`}
-                    className="grid gap-1 rounded-lg bg-background/50 p-2 text-[0.6875rem] text-muted-foreground"
+                    className="grid gap-1 rounded-lg bg-background/50 p-2 text-micro text-muted-foreground"
                   >
                     {runs.slice(0, 6).map((run, idx) => (
                       <li key={`${run.at}-${idx}`}>

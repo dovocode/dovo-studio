@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BackgroundRefreshIssue } from './background-refresh-notice'
 import { useCallback, useId, useState } from 'react'
 import { taskWaitingSchema, type taskWaitingRequestSchema } from '@dovo/protocol'
@@ -35,6 +36,8 @@ export function TaskWaitingPanel({
   panel?: boolean
   onPullLink?: (url: string) => boolean
 }) {
+  const uiText = useInterfaceText()
+
   const [expanded, setExpanded] = useState(false)
   const contentId = useId()
   const { openExternalLink, openPullLink, navigate, openThread } = useStudioHost()
@@ -85,7 +88,7 @@ export function TaskWaitingPanel({
       aria-label="Related items and watchers"
       className={
         panel
-          ? 'studio-project-section border-t border-border/60 text-xs'
+          ? 'studio-project-section text-xs'
           : 'flex min-w-0 shrink-0 items-center gap-2 overflow-x-auto px-4 py-2 text-xs'
       }
     >
@@ -109,7 +112,7 @@ export function TaskWaitingPanel({
             <Eye size={16} />
             <span className="flex-1 text-xs font-medium">Watching</span>
             <span
-              className="rounded bg-muted px-1.5 py-0.5 text-[10px] tabular-nums"
+              className="rounded bg-muted px-1.5 py-0.5 text-micro tabular-nums"
               aria-label={`${data?.dependencies.filter((item) => !item.pausedReason).length ?? 0} active watchers`}
             >
               {data?.dependencies.filter((item) => !item.pausedReason).length ?? 0}
@@ -138,7 +141,7 @@ export function TaskWaitingPanel({
       )}
       <div id={contentId} hidden={panel && !expanded} className={panel ? undefined : 'contents'}>
         {panel && !data?.dependencies.length && (
-          <p className="mb-2 text-[11px] text-muted-foreground">No active watches</p>
+          <p className="mb-2 text-micro text-muted-foreground">No active watches</p>
         )}
         <div className={panel ? 'flex flex-wrap gap-2' : 'contents'}>
           {data?.dependencies.map((item) => (
@@ -212,11 +215,13 @@ export function TaskWaitingPanel({
                 </a>
               )}
               {panel && !item.pausedReason && (
-                <span className="pr-1 text-[10px] text-muted-foreground">
+                <span className="pr-1 text-micro text-muted-foreground">
                   {item.status.replaceAll('_', ' ')}
                 </span>
               )}
-              {item.pausedReason && <span className="px-1 text-muted-foreground">Paused</span>}
+              {item.pausedReason && (
+                <span className="px-1 text-muted-foreground">{uiText('Paused')}</span>
+              )}
               {item.error && (
                 <span className="max-w-full truncate text-destructive" role="status">
                   {item.error}
@@ -243,7 +248,7 @@ export function TaskWaitingPanel({
           ))}
         </div>
         {panel && related.length > 0 && (
-          <h3 className="mb-2 mt-3 text-[11px] font-medium text-muted-foreground">
+          <h3 className="mb-2 mt-3 text-micro font-medium text-muted-foreground">
             Related links · Not watched
           </h3>
         )}

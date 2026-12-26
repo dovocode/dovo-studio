@@ -192,16 +192,16 @@ export function InteractiveJupyterViewer({
                     : 'border-border bg-card'
             }`}
           >
-            <div className="mb-1 text-[11px] font-semibold uppercase text-muted-foreground">
+            <div className="mb-1 text-micro font-semibold uppercase text-muted-foreground">
               Cell {idx + 1} · {entry.status}
             </div>
             {entry.before && entry.status !== 'unchanged' && (
-              <pre className="mb-1 overflow-x-auto rounded bg-destructive/10 p-2 font-mono text-[11px]">
+              <pre className="mb-1 overflow-x-auto rounded bg-destructive/10 p-2 font-mono text-micro">
                 {entry.before.source}
               </pre>
             )}
             {entry.after && (
-              <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">
+              <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-micro">
                 {entry.after.source}
               </pre>
             )}
@@ -213,12 +213,12 @@ export function InteractiveJupyterViewer({
 
   return (
     <div className="flex flex-col gap-3 text-xs">
-      <div className="text-[11px] text-muted-foreground">
+      <div className="text-micro text-muted-foreground">
         Jupyter nbformat v{notebook.nbformat} · {notebook.language} · {notebook.cells.length} cells
       </div>
       {notebook.cells.map((cell) => (
         <div key={cell.id} className="rounded-lg border border-border bg-card p-3">
-          <div className="mb-1 flex items-center justify-between text-[11px] text-muted-foreground">
+          <div className="mb-1 flex items-center justify-between text-micro text-muted-foreground">
             <span className="uppercase">{cell.cellType}</span>
             {cell.executionCount !== null && (
               <span className="font-mono">[{cell.executionCount}]</span>
@@ -227,7 +227,7 @@ export function InteractiveJupyterViewer({
           {cell.cellType === 'markdown' ? (
             <div className="whitespace-pre-wrap text-foreground">{cell.source}</div>
           ) : (
-            <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px]">
+            <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-micro">
               {cell.source}
             </pre>
           )}
@@ -248,7 +248,7 @@ export function InteractiveJupyterViewer({
                   return (
                     <pre
                       key={idx}
-                      className="overflow-x-auto rounded bg-destructive/10 p-2 font-mono text-[11px] text-destructive"
+                      className="overflow-x-auto rounded bg-destructive/10 p-2 font-mono text-micro text-destructive"
                     >
                       {out.ename}: {out.evalue}
                       {out.traceback ? `\n${out.traceback}` : ''}
@@ -258,7 +258,7 @@ export function InteractiveJupyterViewer({
                 return (
                   <pre
                     key={idx}
-                    className="overflow-x-auto rounded bg-muted/50 p-2 font-mono text-[11px]"
+                    className="overflow-x-auto rounded bg-muted/50 p-2 font-mono text-micro"
                   >
                     {out.text}
                   </pre>

@@ -13,6 +13,8 @@ export function automationRuns(automationId: string, runs: readonly JobRun[]) {
     latest: active ?? history[0],
   }
 }
+const stepCount = (count: number) => `${count} ${count === 1 ? 'step' : 'steps'}`
+
 export function automationRunSummary(run: JobRun, inputTasks: ReadonlySet<string>) {
   const steps = run.steps?.filter((step) => step.kind !== 'trigger')
   const current = steps?.find(
@@ -53,8 +55,8 @@ export function automationRunSummary(run: JobRun, inputTasks: ReadonlySet<string
     status,
     active: run.status === 'running' || run.status === 'waiting',
     progress: steps
-      ? `${steps.filter((step) => step.status === 'completed').length} of ${steps.length} steps`
-      : `${run.completedNodes.length} steps completed`,
+      ? `${steps.filter((step) => step.status === 'completed').length} of ${stepCount(steps.length)}`
+      : `${stepCount(run.completedNodes.length)} completed`,
   }
 }
 

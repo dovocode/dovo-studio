@@ -181,6 +181,8 @@ export default function UnifiedWorkspace({
   browserTarget,
   navigationKey,
 }: StudioViewProps) {
+  const uiText = useInterfaceText()
+
   const enabled = useAppPreferences().unifiedWorkspaceEnabled
   const host = useStudioHost()
   if (!enabled)
@@ -188,7 +190,7 @@ export default function UnifiedWorkspace({
       <div className="p-6 text-sm">
         <p>Enable Unified workspace in Settings → General → Experimental.</p>
         <Button className="mt-3" onClick={() => host.navigate({ viewId: 'general' })}>
-          Open settings
+          {uiText('Open settings')}
         </Button>
       </div>
     )
@@ -1211,7 +1213,7 @@ function WorkspaceContent({
       <section aria-label="Unified workspace" className="flex min-h-0 min-w-0 flex-1">
         {!sidebar?.collapsed && (
           <ResizableSidebar
-            preference="threadSidebarWidth"
+            preference="threadListWidth"
             side="left"
             label="Workspace sidebar"
             maxFraction={0.45}
@@ -1343,13 +1345,15 @@ function WorkspaceContent({
                           size="sm"
                           variant="ghost"
                           className={cn(
-                            'h-7 flex-1 px-1 text-[11px]',
+                            'h-7 flex-1 px-1 text-micro',
                             filter === kind && 'bg-accent text-foreground',
                           )}
                           aria-pressed={filter === kind}
                           onClick={() => setFilter(kind)}
                         >
-                          {kind === 'all' ? 'All' : `${kind[0].toUpperCase()}${kind.slice(1)}s`}
+                          {kind === 'all'
+                            ? uiText('All')
+                            : `${kind[0].toUpperCase()}${kind.slice(1)}s`}
                         </Button>
                       ))}
                     </div>
@@ -1531,7 +1535,7 @@ function WorkspaceContent({
                       className="mx-auto mt-2 w-full max-w-[var(--chat-max)] text-xs text-muted-foreground"
                       data-workspace-browse
                     >
-                      <summary className="mx-auto w-fit cursor-pointer rounded-full px-3 py-1.5 text-xs text-muted-foreground/75 outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                      <summary className="mx-auto w-fit cursor-pointer rounded-full px-3 py-1.5 text-xs text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
                         Browse workspace
                       </summary>
                       <div className="pt-3">
@@ -1574,7 +1578,7 @@ function WorkspaceContent({
 
                         {!!continueWorking.length && (
                           <section aria-label="Continue working">
-                            <h2 className="mb-1.5 px-1 text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                            <h2 className="mb-1.5 px-1 text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                               Continue working
                             </h2>
                             {continueWorking.map((item) => renderResource(item))}

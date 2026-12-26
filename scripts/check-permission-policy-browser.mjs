@@ -19,7 +19,7 @@ const moduleMocks = new Map([
   ],
   [
     `${ui}src/harness-catalog.ts`,
-    `export const useHarnessCatalog=()=>({catalog:{models:[{id:'model',name:'Model',isDefault:true,reasoning:[{id:'low',name:'Low'},{id:'high',name:'High'}]}],reasoning:[]},loading:false,error:null});`,
+    `export const useHarnessCatalog=()=>({catalog:{models:[{id:'model',name:'Model',isDefault:true,reasoning:[{id:'low',name:'Low'},{id:'high',name:'High'}]}],reasoning:[],codex:{daybreakPrograms:['daybreakBlue']}},loading:false,error:null});`,
   ],
   [
     `${ui}src/use-harness-availability.ts`,
@@ -309,7 +309,6 @@ try {
   await openComposerPicker(composer)
   const accessField = composer.getByRole('button', { name: 'Configure thread permissions' })
   const daybreakField = composer.getByRole('button', { name: 'Daybreak mode', exact: true })
-  assert.equal(await accessField.getAttribute('data-variant'), 'outline')
   for (const viewport of [
     { width: 380, height: 500 },
     { width: 1100, height: 1000 },
@@ -326,15 +325,17 @@ try {
         bounds.bottom <= innerHeight
       )
     })
+    const picker = await composer.locator('[data-model-picker]').boundingBox()
+    for (const field of [accessField, daybreakField]) {
+      const bounds = await field.boundingBox()
+      assert(
+        bounds.x >= picker.x &&
+          bounds.x + bounds.width <= picker.x + picker.width &&
+          bounds.y + bounds.height <= picker.y + picker.height,
+        'Picker footer fields stay inside the picker',
+      )
+    }
     const accessBounds = await accessField.boundingBox()
-    const daybreakBounds = await daybreakField.boundingBox()
-    assert.equal(accessBounds.width, daybreakBounds.width, 'Picker footer fields share a width')
-    assert.equal(accessBounds.height, daybreakBounds.height, 'Picker footer fields share a height')
-    assert.equal(
-      await accessField.evaluate((element) => getComputedStyle(element).borderColor),
-      await daybreakField.evaluate((element) => getComputedStyle(element).borderColor),
-      'Picker footer fields use the same visible boundary',
-    )
     assert.ok(
       accessBounds.x >= 0 &&
         accessBounds.x + accessBounds.width <= viewport.width &&

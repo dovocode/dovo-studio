@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import {
   canInstallMarketplaceItem,
@@ -27,7 +28,7 @@ export function DailyApiSpendChip({ summary }: { summary: DailyApiSpendSummary }
   return (
     <span
       title={`Estimated usage for ${summary.dateIso}: ${summary.totalTokens.toLocaleString()} tokens`}
-      className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+      className="inline-flex items-center rounded-full border border-border bg-muted/40 px-2 py-0.5 font-mono text-micro text-muted-foreground"
     >
       {summary.chipLabel}
     </span>
@@ -52,6 +53,8 @@ export function MultiRepoMarketplacePanel({
   onRemoveSource: (sourceId: string) => void
   onInstallItem: (item: MarketplaceCatalogItem) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [name, setName] = useState('')
   const [repoUrl, setRepoUrl] = useState('')
 
@@ -72,7 +75,7 @@ export function MultiRepoMarketplacePanel({
     >
       <div>
         <h4 className="font-medium text-foreground">Extension & skill marketplaces</h4>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-micro text-muted-foreground">
           Mark third-party repositories as trusted before installing packages that run code. Repo
           sync errors stay isolated per source.
         </p>
@@ -88,21 +91,21 @@ export function MultiRepoMarketplacePanel({
               <div className="flex items-center gap-1.5">
                 <span className="font-medium text-foreground">{source.name}</span>
                 {source.builtin && (
-                  <span className="rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                  <span className="rounded bg-muted px-1 py-0.5 text-micro text-muted-foreground">
                     Built-in
                   </span>
                 )}
                 {source.trusted && !source.builtin && (
-                  <span className="rounded bg-emerald-500/15 px-1 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300">
+                  <span className="rounded bg-status-success/15 px-1 py-0.5 text-micro text-status-success">
                     Trusted
                   </span>
                 )}
               </div>
-              <p className="truncate font-mono text-[10px] text-muted-foreground">
+              <p className="truncate font-mono text-micro text-muted-foreground">
                 {source.repoUrl}
               </p>
               {source.lastError && (
-                <p className="text-[10px] text-destructive">Sync warning: {source.lastError}</p>
+                <p className="text-micro text-destructive">Sync warning: {source.lastError}</p>
               )}
             </div>
             {!source.builtin && (
@@ -115,7 +118,7 @@ export function MultiRepoMarketplacePanel({
                   {source.trusted ? 'Revoke trust' : 'Trust source'}
                 </Button>
                 <Button size="sm" variant="ghost" onClick={() => onRemoveSource(source.id)}>
-                  Remove
+                  {uiText('Remove')}
                 </Button>
               </div>
             )}
@@ -162,10 +165,8 @@ export function MultiRepoMarketplacePanel({
               >
                 <div>
                   <span className="font-medium text-foreground">{item.name}</span>
-                  <p className="text-[11px] text-muted-foreground">{item.description}</p>
-                  {!gate.allowed && (
-                    <p className="text-[10px] text-amber-600 dark:text-amber-300">{gate.reason}</p>
-                  )}
+                  <p className="text-micro text-muted-foreground">{item.description}</p>
+                  {!gate.allowed && <p className="text-micro text-status-warning">{gate.reason}</p>}
                 </div>
                 <Button
                   size="sm"
@@ -173,7 +174,7 @@ export function MultiRepoMarketplacePanel({
                   disabled={!gate.allowed}
                   onClick={() => onInstallItem(item)}
                 >
-                  Install
+                  {uiText('Install')}
                 </Button>
               </li>
             )
@@ -209,7 +210,7 @@ export function LocalModelDiscoveryPanel({
           <h4 className="font-medium text-foreground">
             Local models (Ollama, LM Studio, llama.cpp, vLLM)
           </h4>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-micro text-muted-foreground">
             Detects locally running OpenAI-compatible inference servers over localhost HTTP.
           </p>
         </div>
@@ -228,14 +229,14 @@ export function LocalModelDiscoveryPanel({
               <span
                 className={
                   server.reachable
-                    ? 'rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] text-emerald-700 dark:text-emerald-300'
-                    : 'rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground'
+                    ? 'rounded bg-status-success/15 px-1.5 py-0.5 text-micro text-status-success'
+                    : 'rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground'
                 }
               >
                 {server.reachable ? `${server.models.length} model(s)` : 'Not running'}
               </span>
             </div>
-            <p className="font-mono text-[10px] text-muted-foreground">{server.baseUrl}</p>
+            <p className="font-mono text-micro text-muted-foreground">{server.baseUrl}</p>
             {server.models.length > 0 && (
               <div className="flex flex-wrap gap-1 pt-1">
                 {server.models.map((model) => (
@@ -243,7 +244,7 @@ export function LocalModelDiscoveryPanel({
                     key={model.id}
                     type="button"
                     onClick={() => onSelectModel?.(server, model.id)}
-                    className="rounded border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-foreground hover:bg-muted"
+                    className="rounded border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-micro text-foreground hover:bg-muted"
                   >
                     {model.id}
                   </button>
@@ -280,7 +281,7 @@ export function DiagnosticsAndPhoneHandoffPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 className="font-medium text-foreground">Diagnostics & browser-to-phone handoff</h4>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-micro text-muted-foreground">
             Export logs with tokens scrubbed automatically, or generate a short-lived pairing code
             for your phone.
           </p>
@@ -297,13 +298,13 @@ export function DiagnosticsAndPhoneHandoffPanel({
 
       {bundle && (
         <div className="space-y-1 rounded-md border border-border/70 bg-background p-2">
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex items-center justify-between text-micro">
             <span className="font-medium text-foreground">{bundle.summary}</span>
-            <span className="font-mono text-[10px] text-muted-foreground">
+            <span className="font-mono text-micro text-muted-foreground">
               {bundle.secretsRedactedCount} secret(s) redacted
             </span>
           </div>
-          <pre className="max-h-32 overflow-auto font-mono text-[10px] text-muted-foreground">
+          <pre className="max-h-32 overflow-auto font-mono text-micro text-muted-foreground">
             {bundle.redactedEntries.slice(0, 20).join('\n')}
           </pre>
         </div>
@@ -317,8 +318,8 @@ export function DiagnosticsAndPhoneHandoffPanel({
               {handoff.code}
             </span>
           </div>
-          <p className="font-mono text-[10px] text-muted-foreground">{handoff.address}</p>
-          <p className="text-[10px] text-muted-foreground">Expires {handoff.expiresAt}</p>
+          <p className="font-mono text-micro text-muted-foreground">{handoff.address}</p>
+          <p className="text-micro text-muted-foreground">Expires {handoff.expiresAt}</p>
         </div>
       )}
     </section>
@@ -348,7 +349,7 @@ export function ProxyAndBridgeSettingsPanel({
     >
       <div>
         <h4 className="font-medium text-foreground">Proxy & device bridge</h4>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-micro text-muted-foreground">
           Configure outbound HTTPS_PROXY, NO_PROXY bypass hosts, and dynamic stdio/TCP bridge
           transport.
         </p>
@@ -420,6 +421,8 @@ export function LarkConnectorPanel({
   value: LarkConnectorConfig
   onSave: (next: LarkConnectorConfig) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [draft, setDraft] = useState<LarkConnectorConfig>(value)
   if (!supported) return null
   return (
@@ -430,7 +433,7 @@ export function LarkConnectorPanel({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h4 className="font-medium text-foreground">Feishu / Lark Bot connector</h4>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-micro text-muted-foreground">
             Route Feishu or Lark messages to Bots using an environment-stored app secret.
           </p>
         </div>
@@ -443,7 +446,7 @@ export function LarkConnectorPanel({
             onSave(next)
           }}
         >
-          {draft.enabled ? 'Disable' : 'Enable'}
+          {draft.enabled ? uiText('Disable') : uiText('Enable')}
         </Button>
       </div>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -508,7 +511,7 @@ export function WebFetchAndSkillLayoutPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h4 className="font-medium text-foreground">Skill catalog layout</h4>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-micro text-muted-foreground">
             Choose how agent skills are formatted in system context for the active model.
           </p>
         </div>
@@ -530,7 +533,7 @@ export function WebFetchAndSkillLayoutPanel({
             <span className="block font-medium text-foreground">
               Skip approval for allow-listed WebFetch hosts
             </span>
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-micro text-muted-foreground">
               Matches exact hosts or wildcard subdomains like *.github.com. Reversible at any time.
             </span>
           </span>

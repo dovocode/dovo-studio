@@ -216,7 +216,7 @@ await test('manual stable draft rejects an annotated tag from another commit bef
   })
 })
 
-await test('draft step enables Windows only on the 02:17 UTC nightly schedule, opt-in manual dispatch, or stable tags', async () => {
+await test('draft step enables Windows only on the 02:17 UTC nightly schedule, opt-in manual dispatch, or stable tags', async (t) => {
   await fixture(async (directory) => {
     const git = (...args) => execFileSync('git', args, { cwd: directory, encoding: 'utf8' }).trim()
     await mkdir(join(directory, 'scripts/packaging'), { recursive: true })
@@ -241,7 +241,19 @@ await test('draft step enables Windows only on the 02:17 UTC nightly schedule, o
     git('commit', '--quiet', '-m', 'Initial')
     git('remote', 'add', 'origin', directory)
     const head = git('rev-parse', 'HEAD')
-    await writeFile(join(directory, 'gh'), '#!/bin/sh\n[ "$2" != view ]\n', { mode: 0o755 })
+    await writeFile(
+      join(directory, 'gh'),
+      `#!/bin/sh
+if [ "$1 $2" = 'run list' ]; then
+  case "$*" in *"--workflow check.yml --event push --commit $GITHUB_SHA "*) ;; *) exit 2 ;; esac
+  for query; do :; done
+  printf '%s' "$FIXTURE_CHECK_RUNS" | jq -r "$query"
+  exit
+fi
+[ "$2" != view ]
+`,
+      { mode: 0o755 },
+    )
 
     const runCase = async (envOverrides) => {
       const output = join(directory, `output-${Math.random().toString(16).slice(2)}`)
@@ -302,6 +314,47 @@ await test('draft step enables Windows only on the 02:17 UTC nightly schedule, o
       }),
       /^include_windows=false$/m,
     )
+    const [nightly, daytime] = parse(workflow).on.schedule.map(({ cron }) => ({
+      GITHUB_EVENT_NAME: 'schedule',
+      GITHUB_EVENT_SCHEDULE: cron,
+    }))
+    const manual = { GITHUB_EVENT_NAME: 'workflow_dispatch' }
+    const checkRuns = (...conclusions) =>
+      JSON.stringify(
+        conclusions.map((conclusion, index) => ({
+          databaseId: conclusions.length - index,
+          conclusion,
+        })),
+      )
+    for (const [name, event, runs, build] of [
+      ['a daytime nightly skips a failed Check', daytime, checkRuns('failure'), false],
+      ['a daytime nightly skips a cancelled Check', daytime, checkRuns('cancelled'), false],
+      ['a daytime nightly skips a timed out Check', daytime, checkRuns('timed_out'), false],
+      ['a daytime nightly builds a passed Check', daytime, checkRuns('success'), true],
+      ['a daytime nightly builds during a running Check', daytime, checkRuns(''), true],
+      ['a daytime nightly builds without a Check', daytime, checkRuns(), true],
+      ['a daytime nightly builds when Check is unreadable', daytime, 'not JSON', true],
+      [
+        'a daytime nightly builds when a newer Check passed',
+        daytime,
+        checkRuns('success', 'failure'),
+        true,
+      ],
+      [
+        'a daytime nightly skips when a newer Check failed',
+        daytime,
+        checkRuns('failure', 'success'),
+        false,
+      ],
+      ['a manual nightly builds a failed Check', manual, checkRuns('failure'), true],
+      ['the 02:17 UTC nightly builds a failed Check', nightly, checkRuns('failure'), true],
+    ]) {
+      await t.test(name, async () => {
+        const output = await runCase({ ...event, FIXTURE_CHECK_RUNS: runs })
+        assert.match(output, new RegExp(`^build=${build}$`, 'm'))
+        assert.equal(/^tag=/m.test(output), build)
+      })
+    }
     // Explicit manual include_windows=true fails fast when Windows signing is paused.
     const pausedManual = spawnSync(
       'bash',
@@ -487,6 +540,26 @@ await test('all release packages and signing use the verified source and Mac art
   assert.match(
     stepScript('upload', 'Upload desktop and server packages into draft release'),
     /build .*release[\s\S]+upload-release-assets\.mjs[\s\S]+verify/,
+  )
+})
+
+await test('release runs keep intermediate packages for three days and leave signing and publication records alone', () => {
+  const uploads = Object.values(release).flatMap(({ steps }) =>
+    steps
+      .filter(({ uses }) => uses?.startsWith('actions/upload-artifact@'))
+      .map((step) => ({ name: step.with.name, days: step.with['retention-days'] })),
+  )
+  const ledger = '${{ steps.signing-budget.outputs.artifact }}'
+  const isRecord = ({ name }) => name === ledger || name === 'nightly-publication'
+  assert.deepEqual(uploads.filter(isRecord), [
+    { name: ledger, days: 90 },
+    { name: ledger, days: 90 },
+    { name: 'nightly-publication', days: undefined },
+  ])
+  assert.deepEqual(
+    uploads.filter((upload) => !isRecord(upload) && upload.days !== 3),
+    [],
+    'intermediate uploads need retention-days: 3',
   )
 })
 

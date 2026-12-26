@@ -81,7 +81,7 @@ export function SkillEditor({
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{initial ? 'Edit skill' : 'Add skill'}</DialogTitle>
+          <DialogTitle>{initial ? 'Edit skill' : uiText('Add skill')}</DialogTitle>
           <DialogDescription>
             Saved at {scope}. Write the instructions here or import an existing SKILL.md.
           </DialogDescription>
@@ -107,7 +107,7 @@ export function SkillEditor({
                   disabled={!path.trim()}
                   onClick={() => void perform(true)}
                 >
-                  {busy === 'import' ? 'Importing…' : 'Import'}
+                  {busy === 'import' ? uiText('Importing…') : 'Import'}
                 </Button>
               </div>
             </FormField>
@@ -127,7 +127,7 @@ export function SkillEditor({
                 }
               />
             </FormField>
-            <FormField label="When to use">
+            <FormField label={uiText('When to use')}>
               <Textarea
                 required
                 placeholder="Describe when the agent should apply this skill…"
@@ -140,7 +140,7 @@ export function SkillEditor({
                 }
               />
             </FormField>
-            <FormField label="Instructions">
+            <FormField label={uiText('Instructions')}>
               <Textarea
                 required
                 className="min-h-48"
@@ -181,11 +181,12 @@ export function SkillEditor({
                     })
                   }
                 >
-                  Use instructions only
+                  {uiText('Use instructions only')}
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Supporting files stay on this environment. This copy will contain only the
-                  instructions.
+                  {uiText(
+                    'Supporting files stay on this environment. This copy will contain only the instructions.',
+                  )}
                 </p>
               </div>
             )}
@@ -198,7 +199,9 @@ export function SkillEditor({
               <Button type="button" variant="ghost" onClick={onClose}>
                 {uiText('Cancel')}
               </Button>
-              <Button type="submit">{busy === 'save' ? 'Saving…' : 'Save skill'}</Button>
+              <Button type="submit">
+                {busy === 'save' ? uiText('Saving…') : uiText('Save skill')}
+              </Button>
             </div>
           </fieldset>
         </form>

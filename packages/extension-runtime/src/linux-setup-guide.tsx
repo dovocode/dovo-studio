@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import {
   Button,
@@ -12,8 +13,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 
 export function LinuxSetupGuide({ onConnect }: { onConnect: () => void }) {
+  const uiText = useInterfaceText()
+
   const [open, setOpen] = useState(false)
   const [channel, setChannel] = useState<'stable' | 'nightly'>('stable')
   const [copied, setCopied] = useState('')
@@ -94,13 +98,12 @@ export function LinuxSetupGuide({ onConnect }: { onConnect: () => void }) {
               variant="outline"
               onClick={() => {
                 setError('')
-                void navigator.clipboard
-                  .writeText(step.command)
+                void copyTextToClipboard(step.command)
                   .then(() => setCopied(step.title))
                   .catch(() => setError('Could not copy. Select the command and copy it manually.'))
               }}
             >
-              {copied === step.title ? 'Copied' : 'Copy command'}
+              {copied === step.title ? uiText('Copied') : 'Copy command'}
             </Button>
           </div>
         ))}

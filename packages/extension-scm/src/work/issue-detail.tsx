@@ -96,19 +96,19 @@ export function IssueDetail({
                 )}
                 {issue.state}
               </span>
-              <span className="rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] font-medium text-ink-primary">
+              <span className="rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-micro font-medium text-ink-primary">
                 {issueLabel(issue.id)}
               </span>
               {issue.type && (
                 <span
-                  className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${issueTypePillClass(issue.type)}`}
+                  className={`inline-flex items-center rounded border px-1.5 py-0.5 text-micro font-medium leading-none ${issueTypePillClass(issue.type)}`}
                 >
                   {issue.type}
                 </span>
               )}
               {issue.priority && (
                 <span
-                  className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${issuePriorityPillClass(issue.priority)}`}
+                  className={`inline-flex items-center rounded border px-1.5 py-0.5 text-micro font-medium leading-none ${issuePriorityPillClass(issue.priority)}`}
                 >
                   {issue.priority}
                 </span>
@@ -132,7 +132,7 @@ export function IssueDetail({
               {issue.labels.map((label) => (
                 <span
                   key={label}
-                  className="max-w-full break-words rounded-full border border-border-hairline bg-surface-l2 px-2.5 py-0.5 text-[11px] text-ink-secondary"
+                  className="max-w-full break-words rounded-full border border-border-hairline bg-surface-l2 px-2.5 py-0.5 text-micro text-ink-secondary"
                 >
                   {label}
                 </span>
@@ -175,7 +175,7 @@ export function IssueDetail({
         </div>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border-hairline bg-surface-l2/45 px-4 py-3 text-xs @lg/issue-detail:px-5 @xl/issue-detail:grid-cols-4">
           <div className="min-w-0">
-            <dt className="text-[10px] font-medium uppercase tracking-wider text-ink-tertiary">
+            <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
               Assigned to
             </dt>
             <dd className="mt-0.5 truncate font-medium text-ink-primary" title={assignees}>
@@ -183,7 +183,7 @@ export function IssueDetail({
             </dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-[10px] font-medium uppercase tracking-wider text-ink-tertiary">
+            <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
               Reported by
             </dt>
             <dd
@@ -194,20 +194,20 @@ export function IssueDetail({
             </dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-[10px] font-medium uppercase tracking-wider text-ink-tertiary">
+            <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
               Updated
             </dt>
             <dd className="mt-0.5 truncate font-medium tabular-nums text-ink-primary">
-              {formatDate(issue.updatedAt) || (busy ? 'Checking…' : '—')}
+              {formatDate(issue.updatedAt) || (busy ? uiText('Checking…') : '—')}
             </dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-[10px] font-medium uppercase tracking-wider text-ink-tertiary">
+            <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
               Discussion
             </dt>
             <dd className="mt-0.5 truncate font-medium text-ink-primary">
               {discussionState && !discussionState.ready
-                ? 'Loading…'
+                ? uiText('Loading…')
                 : `${comments.length}${next ? '+' : ''} ${comments.length === 1 && !next ? 'comment' : 'comments'}`}
             </dd>
           </div>
@@ -234,7 +234,7 @@ export function IssueDetail({
         <div className="border-b border-border-hairline bg-surface-l2/50 px-4 py-2">
           <h3 className="text-xs font-semibold text-ink-secondary">{uiText('Description')}</h3>
         </div>
-        <div className="min-w-0 overflow-x-auto px-4 py-3.5 text-sm leading-6 text-ink-primary @lg/issue-detail:px-5 @lg/issue-detail:py-4 [&_h1]:mb-1.5 [&_h1]:mt-3 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-1.5 [&_h2]:mt-3 [&_h2]:text-[15px] [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:mt-2.5 [&_h3]:text-sm [&_h3]:font-semibold [&_h4]:text-xs [&_h4]:font-semibold [&_.studio-markdown>*:first-child]:mt-0">
+        <div className="min-w-0 overflow-x-auto px-4 py-3.5 text-sm leading-6 text-ink-primary @lg/issue-detail:px-5 @lg/issue-detail:py-4 [&_h1]:mb-1.5 [&_h1]:mt-3 [&_h1]:text-base [&_h1]:font-semibold [&_h2]:mb-1.5 [&_h2]:mt-3 [&_h2]:text-sm [&_h2]:font-semibold [&_h3]:mb-1 [&_h3]:mt-2.5 [&_h3]:text-sm [&_h3]:font-semibold [&_h4]:text-xs [&_h4]:font-semibold [&_.studio-markdown>*:first-child]:mt-0">
           {issue.preview || issue.body ? (
             <MessageResponse baseURL={issue.url}>{issue.preview ?? issue.body}</MessageResponse>
           ) : (
@@ -244,7 +244,7 @@ export function IssueDetail({
         {issue.bodyNotice && (
           <p
             role="status"
-            className="border-t border-border-hairline bg-surface-l2/40 px-4 py-1.5 text-[11px] text-ink-tertiary @lg/issue-detail:px-5"
+            className="border-t border-border-hairline bg-surface-l2/40 px-4 py-1.5 text-micro text-ink-tertiary @lg/issue-detail:px-5"
           >
             {issue.bodyNotice}
           </p>
@@ -312,7 +312,7 @@ export function IssueDetail({
               >
                 <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/50 px-4 py-2 text-xs">
                   <strong className="font-medium text-ink-primary">{comment.author}</strong>
-                  <span className="text-[11px] tabular-nums text-ink-tertiary">
+                  <span className="text-micro tabular-nums text-ink-tertiary">
                     {formatDate(comment.createdAt)}
                   </span>
                 </header>

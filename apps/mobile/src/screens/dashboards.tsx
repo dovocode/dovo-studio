@@ -43,6 +43,7 @@ import {
   extensionComponentVersion,
 } from '@dovo/studio-core'
 import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
+import { DashboardThreads } from './dashboard-threads'
 import { router } from 'expo-router'
 import { automationHref, pipelineHref } from '../shell/source-route'
 import { shareAttachment } from '../tasks/conversation/components/attachment-share'
@@ -51,7 +52,7 @@ import { TerminalSession } from '../terminal/terminal-session'
 import { Action } from '../ui/controls/action'
 import { Choice } from '../ui/controls/choice'
 import { Field } from '../ui/controls/field'
-import { Icon } from '../ui/controls/icon'
+import { Icon, type IconName } from '../ui/controls/icon'
 import { EmptyState } from '../ui/content/empty-state'
 import { McpAppView } from '../ui/content/mcp-app'
 import { RemoteBrowser } from '../tasks/preview/remote-browser'
@@ -63,6 +64,22 @@ import { useTheme } from '../ui/theme'
 import { MobileRemoteDesktop } from './remote-desktop'
 
 const row = { flexDirection: 'row', flexWrap: 'wrap', gap: 8 } as const
+const tileIcons = {
+  api: 'usage',
+  cli: 'code',
+  mcp: 'mcp',
+  command: 'terminal',
+  tui: 'terminal',
+  terminal: 'terminal',
+  iframe: 'preview',
+  browser: 'web',
+  gui: 'device',
+  app: 'extensions',
+  extension: 'studioTools',
+  pipelines: 'checklist',
+  threads: 'tasks',
+  jobs: 'jobs',
+} satisfies Record<DashboardTile['kind'], IconName>
 
 export default function DashboardsScreen() {
   const uiText = useInterfaceText()
@@ -301,11 +318,13 @@ function Board({
       )}
       {!connected && (
         <Text accessibilityRole="alert">
-          {uiText('Computer offline. Save your edits when it reconnects.')}
+          {state.loaded || draft
+            ? uiText('Computer offline. Save your edits when it reconnects.')
+            : uiText('Computer offline. Its dashboards appear when it reconnects.')}
         </Text>
       )}
       {state.cacheError && <Text>{state.cacheError}</Text>}
-      {state.error && (
+      {state.error && (state.loaded || draft) && (
         <Text accessibilityRole="alert" style={{ color: colors.error }}>
           {state.error}
         </Text>
@@ -335,22 +354,25 @@ function Board({
           </>
         ) : (
           <>
-            <Action
-              label={uiText('New dashboard')}
-              variant={dashboard ? 'outline' : 'default'}
-              disabled={state.pending || fileBusy}
-              onPress={() => {
-                setEditingTile(undefined)
-                state.create()
-              }}
-            />
             {dashboard && (
-              <Action
-                label={uiText('Edit dashboard')}
-                variant="outline"
-                disabled={state.pending || fileBusy}
-                onPress={editBoard}
-              />
+              <>
+                <Action
+                  label={uiText('Edit dashboard')}
+                  variant="outline"
+                  disabled={state.pending || fileBusy}
+                  onPress={editBoard}
+                />
+                <Action
+                  label={uiText('New dashboard')}
+                  icon="add"
+                  secondary
+                  disabled={state.pending || fileBusy}
+                  onPress={() => {
+                    setEditingTile(undefined)
+                    state.create()
+                  }}
+                />
+              </>
             )}
             <Action
               label={uiText('Dashboard actions')}
@@ -363,7 +385,12 @@ function Board({
         )}
       </View>
       {menu === 'actions' && (
-        <Sheet ref={sheet} title={uiText('Dashboard actions')} onClose={() => setMenu(undefined)}>
+        <Sheet
+          size="half"
+          ref={sheet}
+          title={uiText('Dashboard actions')}
+          onClose={() => setMenu(undefined)}
+        >
           <Action
             label={uiText('Import dashboard')}
             secondary
@@ -532,7 +559,7 @@ function Board({
                         backgroundColor: colors.elevated,
                       }}
                     >
-                      <Icon name="artifact" size={15} color={colors.accent} />
+                      <Icon name={tileIcons[tile.kind]} size={15} color={colors.accent} />
                     </View>
                     <Text numberOfLines={2} style={{ flex: 1, fontWeight: '600', fontSize: 14 }}>
                       {tile.title || uiText(dashboardTileLabels[tile.kind])}
@@ -609,7 +636,7 @@ function Board({
                     backgroundColor: colors.elevated,
                   }}
                 >
-                  <Icon name="artifact" size={14} color={colors.accent} />
+                  <Icon name={tileIcons[tile.kind]} size={14} color={colors.accent} />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text accessibilityRole="header" style={{ fontWeight: '600', fontSize: 14 }}>
@@ -626,6 +653,25 @@ function Board({
             </View>
           )}
         />
+      ) : !state.loaded ? (
+        connected &&
+        (state.error ? (
+          <View accessibilityRole="alert">
+            <EmptyState
+              icon="error"
+              title={uiText('Dashboards could not be loaded')}
+              description={state.error}
+              action={<Action label={uiText('Retry')} onPress={() => void state.load()} />}
+            />
+          </View>
+        ) : (
+          <Text
+            accessibilityLiveRegion="polite"
+            style={{ color: colors.muted, textAlign: 'center' }}
+          >
+            {uiText('Loading dashboards…')}
+          </Text>
+        ))
       ) : (
         <EmptyState
           icon="artifact"
@@ -1227,17 +1273,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
           ))}
         </>
       )}
-      {tile.kind === 'threads' &&
-        workspace?.tasks
-          .slice(0, 8)
-          .map((entry) => (
-            <Action
-              key={entry.id}
-              label={entry.title}
-              secondary
-              onPress={() => navigate('tasks', entry.id, activeId ?? undefined)}
-            />
-          ))}
+      {tile.kind === 'threads' && <DashboardThreads />}
       {error && (
         <Text accessibilityRole="alert" style={{ color: colors.error }}>
           {error}

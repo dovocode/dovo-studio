@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Disclosure } from './disclosure'
 import {
   approvalPolicySchema,
@@ -62,6 +63,8 @@ export function PermissionPolicyFields({
   onResetField?: (field: 'approvalPolicy' | 'sandboxMode') => void
   sources?: { approvalPolicy?: ReactNode; sandboxMode?: ReactNode }
 }) {
+  const uiText = useInterfaceText()
+
   const capabilities = permissionPolicyCapabilities(value.provider)
   const displayed = {
     ...value,
@@ -89,12 +92,16 @@ export function PermissionPolicyFields({
             onReset ? onReset() : onChange({ approvalPolicy: undefined, sandboxMode: undefined })
           }
         >
-          Reset to access mode
+          {uiText('Reset to access mode')}
         </button>
       )}
-      <PolicyField label="Approval policy" layout={layout} source={sources?.approvalPolicy}>
+      <PolicyField
+        label={uiText('Approval policy')}
+        layout={layout}
+        source={sources?.approvalPolicy}
+      >
         <ChoicePicker
-          aria-label="Approval policy"
+          aria-label={uiText('Approval policy')}
           value={
             resetFields?.includes('approvalPolicy') ? 'access-mode' : (value.approvalPolicy ?? '')
           }
@@ -113,7 +120,7 @@ export function PermissionPolicyFields({
                 )
           }
         >
-          {onResetField && <option value="access-mode">From access mode</option>}
+          {onResetField && <option value="access-mode">{uiText('From access mode')}</option>}
           <option value="">
             {inherited?.approvalPolicy
               ? `Inherit (${approvalPolicyNames[inherited.approvalPolicy]})`
@@ -130,9 +137,9 @@ export function PermissionPolicyFields({
           {capabilities.approvalDescription}
         </p>
       </PolicyField>
-      <PolicyField label="Sandbox" layout={layout} source={sources?.sandboxMode}>
+      <PolicyField label={uiText('Sandbox')} layout={layout} source={sources?.sandboxMode}>
         <ChoicePicker
-          aria-label="Sandbox"
+          aria-label={uiText('Sandbox')}
           value={resetFields?.includes('sandboxMode') ? 'access-mode' : (value.sandboxMode ?? '')}
           disabled={disabled || !supported}
           onValueChange={(sandboxMode) =>
@@ -147,7 +154,7 @@ export function PermissionPolicyFields({
                 )
           }
         >
-          {onResetField && <option value="access-mode">From access mode</option>}
+          {onResetField && <option value="access-mode">{uiText('From access mode')}</option>}
           <option value="">
             {inherited?.sandboxMode
               ? `Inherit (${sandboxModeNames[inherited.sandboxMode]})`
@@ -176,11 +183,13 @@ export function PermissionPolicyFields({
       )}
       {supported && effective.readOnly && (
         <p className="text-xs text-muted-foreground">
-          Read-only access takes precedence over approval and sandbox overrides.
+          {uiText('Read-only access takes precedence over approval and sandbox overrides.')}
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        Wider access applies on the next turn. Tightening access stops affected running agents.
+        {uiText(
+          'Wider access applies on the next turn. Tightening access stops affected running agents.',
+        )}
       </p>
     </Disclosure>
   )

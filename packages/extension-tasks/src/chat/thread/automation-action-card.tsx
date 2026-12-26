@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import {
   RuntimeRequestError,
@@ -23,6 +24,8 @@ const message = (cause: unknown) => (cause instanceof Error ? cause.message : St
 
 /** Starts one existing automation after a person reviews its exact saved revision. */
 export function AutomationActionCard({ task, action }: { task: Task; action: ThreadAction }) {
+  const uiText = useInterfaceText()
+
   const workspaceRef = useWorkspaceLiveRef()
   const { activeRuntimeId, connected, connection, snapshotRuntimeId, threadActionsSupported } =
     useSelectedWorkspace((s) => ({
@@ -224,7 +227,7 @@ export function AutomationActionCard({ task, action }: { task: Task; action: Thr
               Review and Start
             </Button>
             <Button size="sm" variant="ghost" disabled={!connected || busy} onClick={dismiss}>
-              Dismiss
+              {uiText('Dismiss')}
             </Button>
           </div>
         </>

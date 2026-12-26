@@ -3,7 +3,7 @@ import { View } from 'react-native'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { useTheme } from '../theme'
 import { useChromeInsets } from './chrome-insets'
-import { useLiquidGlassBar } from './floating-chrome'
+import { useLiquidGlass } from './floating-chrome'
 
 const headerRowHeight = 46
 
@@ -11,7 +11,7 @@ const headerRowHeight = 46
 export function StatusBarFade() {
   const { colors } = useTheme()
   const height = useChromeInsets().top - headerRowHeight
-  const glass = useLiquidGlassBar()
+  const glass = useLiquidGlass()
   const id = useId()
   if (!glass || height <= 0) return null
   return (

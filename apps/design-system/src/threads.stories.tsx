@@ -279,7 +279,7 @@ function ThreadRows({ args }: { args: ThreadStoryArgs }) {
               and provider. The child count shows how many threads belong to the task.
             </p>
           </div>
-          <span className="rounded-full border px-2 py-1 text-[0.6875rem] text-muted-foreground">
+          <span className="rounded-full border px-2 py-1 text-micro text-muted-foreground">
             {compact ? 'Compact list spacing' : 'Comfortable list spacing'}
           </span>
         </header>

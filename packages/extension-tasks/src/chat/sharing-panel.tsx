@@ -280,7 +280,7 @@ export function SharingPanel({
               <Users aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{account.directory.user.name} (you)</p>
-                <p className="text-xs text-muted-foreground">Owner</p>
+                <p className="text-xs text-muted-foreground">{uiText('Owner')}</p>
               </div>
             </div>
             {people.map((grant) => (

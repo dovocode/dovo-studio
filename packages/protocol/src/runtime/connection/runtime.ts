@@ -437,6 +437,7 @@ export const snapshotSchema = mutableStruct({
   workspaceReconciliationSupported: Schema.optional(Schema.Boolean),
   taskListUndoSupported: Schema.optional(Schema.Literal(true)),
   attachmentPreparationSupported: Schema.optional(Schema.Literal(true)),
+  serverFileUploadsSupported: Schema.optional(Schema.Literal(true)),
   queueRestoreReceiptsSupported: Schema.optional(Schema.Literal(true)),
   /** Prepared queue restores accept and compare `expectedPlan` and `expectedDraftPlan`. */
   queueTemplatesSupported: Schema.optional(Schema.Literal(true)),
@@ -1260,6 +1261,11 @@ export const RUNTIME_CAPABILITY_CATALOG: readonly RuntimeCapabilityEntry[] = [
   {
     flag: 'crossRuntimeDictationSupported',
     label: 'Cross-computer dictation',
+    category: 'threads',
+  },
+  {
+    flag: 'serverFileUploadsSupported',
+    label: 'Large file uploads to server path',
     category: 'threads',
   },
   {

@@ -9,6 +9,7 @@ export const Text=({children,accessibilityRole})=><span role={accessibilityRole}
 export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
 export const StyleSheet={hairlineWidth:1};
 export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
+export const Icon=()=>null;
 export const Choice=({label,value,items,onChange,disabled})=><select aria-label={label} value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;
 export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={event=>onValueChange(event.target.checked)}/>;
 export const Sheet=({title,children})=><section role="dialog" aria-label={title}>{children}</section>;
@@ -38,13 +39,22 @@ export const permissionPolicyUIIssue=()=>undefined;
           ...[
             '../../ui/content/text',
             '../../ui/controls/action',
-            '../../ui/controls/choice',
             '../../ui/controls/switch',
             '../../ui/layout/sheet',
             '../../ui/theme',
           ].map((path) => ({
             path,
             importer: root + 'apps/mobile/src/tasks/detail/',
+            contents: native,
+          })),
+          ...[
+            '../ui/controls/choice',
+            '../ui/controls/icon',
+            '../ui/content/text',
+            '../ui/theme',
+          ].map((path) => ({
+            path,
+            importer: root + 'apps/mobile/src/agents/',
             contents: native,
           })),
           {

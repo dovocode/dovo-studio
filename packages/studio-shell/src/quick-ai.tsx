@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { LauncherComparison } from './launcher-comparison'
 import { investigationPrompt, suggestedAction } from './launcher-intelligence'
 import { LauncherAnswer } from './launcher-answer'
@@ -78,6 +79,8 @@ export function QuickAi({
   back: () => void
   prompt: (text: string, runtimeId?: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const initialComputer = seed.runtimeId ?? seed.workflow?.preferred?.runtimeId
   const first = initialComputer
     ? registry.profiles.find((p) => p.id === initialComputer)
@@ -331,13 +334,13 @@ export function QuickAi({
       }}
     >
       <header className={LAUNCHER_HEADER_BAR}>
-        <Button size="icon-sm" variant="ghost" aria-label="Back" onClick={back}>
+        <Button size="icon-sm" variant="ghost" aria-label={uiText('Back')} onClick={back}>
           <ArrowLeft size={15} />
         </Button>
         <span className="flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-control)] border border-ink-accent/30 bg-surface-selection text-ink-accent">
           <Sparkles size={13} />
         </span>
-        <h2 className="flex-1 text-[13px] font-semibold tracking-[-0.01em] text-ink-primary">
+        <h2 className="flex-1 text-control font-semibold tracking-[-0.01em] text-ink-primary">
           Quick AI
         </h2>
         <Button
@@ -388,7 +391,11 @@ export function QuickAi({
               >
                 {!model && (
                   <option value="">
-                    {models.length ? 'Choose a model' : problem ? 'Unavailable' : 'Connecting…'}
+                    {models.length
+                      ? uiText('Choose a model')
+                      : problem
+                        ? uiText('Unavailable')
+                        : uiText('Connecting…')}
                   </option>
                 )}
                 {models.map((m) => (
@@ -537,7 +544,7 @@ export function QuickAi({
                   }
                 >
                   <Copy size={13} />
-                  {copied ? 'Copied' : 'Copy answer'}
+                  {copied ? uiText('Copied') : 'Copy answer'}
                 </Button>
                 <Button
                   size="sm"
@@ -608,7 +615,7 @@ export function QuickAi({
                     reload((n) => n + 1)
                   }}
                 >
-                  Refresh
+                  {uiText('Refresh')}
                 </Button>
               </div>
             )}
@@ -642,7 +649,7 @@ export function QuickAi({
                       setEditing(true)
                     }}
                   >
-                    Use {appContext.app}
+                    {uiText('Use')} {appContext.app}
                   </Button>
                 )}
                 {ocr &&
@@ -701,7 +708,7 @@ export function QuickAi({
               className="block h-16 w-full resize-none rounded-[var(--radius-card)] border border-border-default bg-surface-inset p-3 text-sm text-ink-primary placeholder:text-ink-tertiary focus-visible:border-border-focus focus-visible:outline-none"
               ref={input}
               aria-label="Ask Quick AI"
-              placeholder={last ? 'Ask a follow-up…' : 'Ask anything…'}
+              placeholder={last ? uiText('Ask a follow-up…') : 'Ask anything…'}
               readOnly={busy || reading}
               value={chat.question}
               onChange={(e) => update({ ...chat, question: e.target.value })}
@@ -754,7 +761,7 @@ export function QuickAi({
               {busy ? (
                 <Button size="sm" variant="outline" onClick={stop}>
                   <Square size={13} />
-                  Stop
+                  {uiText('Stop')}
                 </Button>
               ) : (
                 <Button
@@ -762,7 +769,7 @@ export function QuickAi({
                   disabled={!model || reading || full || !chat.question.trim() || tooLong}
                   onClick={() => void ask()}
                 >
-                  Ask <ArrowUp size={14} />
+                  {uiText('Ask')} <ArrowUp size={14} />
                 </Button>
               )}
             </div>

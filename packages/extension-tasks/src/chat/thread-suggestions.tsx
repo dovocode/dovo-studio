@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { AccountClient } from '@dovo/protocol'
 import { useThreadSuggestions } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
@@ -13,6 +14,8 @@ export function ThreadSuggestions({
   active?: boolean
   onUseSuggestion: (text: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const inbox = useThreadSuggestions(client, sourceId, active)
   if (!inbox.suggestions.length)
     return inbox.error ? (
@@ -54,7 +57,7 @@ export function ThreadSuggestions({
               disabled={inbox.busy !== null}
               onClick={() => void inbox.dismiss(item.id)}
             >
-              Dismiss
+              {uiText('Dismiss')}
             </Button>
           </div>
         </div>

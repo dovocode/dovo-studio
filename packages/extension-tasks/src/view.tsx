@@ -212,6 +212,7 @@ import {
 const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 export default function TasksView({
   entityId,
+  projectKey,
   threadParent,
   threadRequest,
   nativeAgentKey,
@@ -302,6 +303,10 @@ export default function TasksView({
       (task.turns ?? []).some(
         (turn) => !!turn.checkpoint && checkpointFileCount(turn.checkpoint) > 0,
       ))
+  // Offer only the tools that open on this computer for this thread.
+  const addableTools = rightPaneTabsToAdd.filter(
+    (tab) => (tab !== 'changes' || hasDiff) && (tab !== 'brief' || snapshot?.briefsSupported),
+  )
   useEffect(() => {
     if (!entityId && storedTask && !deselected)
       host.navigate({ viewId: 'tasks', entityId: storedTask.id }, { replace: true })
@@ -883,8 +888,11 @@ export default function TasksView({
       selectSurface('files')
   }, [compact, surface, hasDiff, selectSurface, reviewTarget?.threadKey, threadKey])
   const [projectId, setProjectId, projectRef] = useApplicationState(
-    () => readTaskListViewState(host).projectId ?? '',
+    () => projectKey ?? readTaskListViewState(host).projectId ?? '',
   )
+  useEffect(() => {
+    if (projectKey) setProjectId(projectKey)
+  }, [projectKey, navigationKey, setProjectId])
   useEffect(
     () => () => saveTaskListViewState(host, { projectId: projectRef.current }),
     [host, projectRef],
@@ -1771,7 +1779,7 @@ export default function TasksView({
         addControl={
           <PaneAddMenu
             label="Open thread workspace launcher"
-            addable={rightPaneTabsToAdd.filter((tab) => tab !== 'changes' || hasDiff)}
+            addable={addableTools}
             open={rightTabs}
             onAdd={(tab) => selectSurface(tab)}
             onNewThread={() =>
@@ -1856,42 +1864,44 @@ export default function TasksView({
               )}
             >
               {paneHeader && header}
-              <ThreadInfoPanel title={task.title}>
-                {!temporary && projectPanelOpen && (
-                  <Suspense fallback={null}>
-                    <TaskProjectPanel
-                      active={
-                        !native &&
-                        !listOpen &&
-                        !(fileViewer && viewerExpanded) &&
-                        (!compact || surface === 'chat')
-                      }
-                      key={taskCollectionKey(activeRuntimeId, task.id)}
-                      task={task}
-                      onPullLink={(url) => openPullPreview(task, url)}
-                      onTerminal={(terminalId) => {
-                        setProjectPanelOpen(false)
-                        showTerminal(terminalId)
-                      }}
-                      onBrowser={(url) => {
-                        setProjectPanelOpen(false)
-                        setBrowserLink({
-                          taskId: task.id,
-                          id: randomUUID(),
-                          url,
-                          remote: true,
-                          runtimeId: activeRuntimeId,
-                        })
-                        selectSurface('browser')
-                      }}
-                      onSurface={(next) => {
-                        setProjectPanelOpen(false)
-                        selectSurface(next)
-                      }}
-                    />
-                  </Suspense>
-                )}
-              </ThreadInfoPanel>
+              {!temporary && (
+                <ThreadInfoPanel title={task.title}>
+                  {projectPanelOpen && (
+                    <Suspense fallback={null}>
+                      <TaskProjectPanel
+                        active={
+                          !native &&
+                          !listOpen &&
+                          !(fileViewer && viewerExpanded) &&
+                          (!compact || surface === 'chat')
+                        }
+                        key={taskCollectionKey(activeRuntimeId, task.id)}
+                        task={task}
+                        onPullLink={(url) => openPullPreview(task, url)}
+                        onTerminal={(terminalId) => {
+                          setProjectPanelOpen(false)
+                          showTerminal(terminalId)
+                        }}
+                        onBrowser={(url) => {
+                          setProjectPanelOpen(false)
+                          setBrowserLink({
+                            taskId: task.id,
+                            id: randomUUID(),
+                            url,
+                            remote: true,
+                            runtimeId: activeRuntimeId,
+                          })
+                          selectSurface('browser')
+                        }}
+                        onSurface={(next) => {
+                          setProjectPanelOpen(false)
+                          selectSurface(next)
+                        }}
+                      />
+                    </Suspense>
+                  )}
+                </ThreadInfoPanel>
+              )}
               <p
                 role="status"
                 aria-live="polite"
@@ -1937,7 +1947,7 @@ export default function TasksView({
                 >
                   <span className="min-w-0 flex-1">{handoffNotice.text}</span>
                   <IconButton
-                    label="Dismiss"
+                    label={uiText('Dismiss')}
                     className="size-6"
                     onClick={() => setHandoffNotice(null)}
                   >
@@ -2114,9 +2124,7 @@ export default function TasksView({
                 <RightPaneTabs
                   tabs={rightTabs}
                   active={surface}
-                  addable={rightPaneTabsToAdd.filter(
-                    (tab) => !rightTabs.includes(tab) && (tab !== 'changes' || hasDiff),
-                  )}
+                  addable={addableTools.filter((tab) => !rightTabs.includes(tab))}
                   panelId={rightPaneId}
                   detail={
                     surface === 'files' && savedFile
@@ -2226,7 +2234,7 @@ export default function TasksView({
                                 ? 'Memory'
                                 : surface === 'bot-routines'
                                   ? 'Routines'
-                                  : 'Settings'}
+                                  : uiText('Settings')}
                         </h2>
                         <IconButton
                           label="Close Bot panel"
@@ -2687,7 +2695,7 @@ export default function TasksView({
       <div className="flex min-h-0 min-w-0 flex-1">
         <ResizableSidebar
           as="div"
-          preference="threadSidebarWidth"
+          preference="threadListWidth"
           side="left"
           label="thread sidebar"
           maxFraction={0.45}
@@ -2766,7 +2774,7 @@ export default function TasksView({
                     />
                     <span className="min-w-0 flex-1 truncate font-medium" title={splitTask.title}>
                       {isCrossComputerSplit && splitRuntimeEntry && (
-                        <span className="mr-1.5 rounded border border-border/60 bg-muted/50 px-1 py-0.5 text-[10px] font-normal text-muted-foreground">
+                        <span className="mr-1.5 rounded border border-border/60 bg-muted/50 px-1 py-0.5 text-micro font-normal text-muted-foreground">
                           {splitRuntimeEntry.profile.name}
                         </span>
                       )}
@@ -2809,7 +2817,7 @@ export default function TasksView({
                     <Button
                       size="sm"
                       variant="ghost"
-                      className="h-6 px-2 text-[0.6875rem]"
+                      className="h-6 px-2 text-micro"
                       onClick={() => {
                         const previous = task?.id ?? ''
                         const previousRuntime = activeRuntimeId
@@ -2938,19 +2946,19 @@ export default function TasksView({
       <Dialog
         modal={false}
         open={compact && listOpen}
-        onOpenChange={(open) => {
+        onOpenChange={(open, details) => {
+          const target = details.event?.target
+          if (
+            details.reason === 'outside-press' &&
+            target instanceof Element &&
+            target.closest('[aria-label="Main navigation"]')
+          )
+            return details.cancel()
           setListOpen(open)
           if (compact) setSidebar(open)
         }}
       >
-        <DialogContent
-          className="left-auto right-2 flex h-[80dvh] max-w-[min(24rem,calc(100vw-68px))] translate-x-0 flex-col p-0"
-          onInteractOutside={(event) => {
-            const target = event.detail.originalEvent.target
-            if (target instanceof Element && target.closest('[aria-label="Main navigation"]'))
-              event.preventDefault()
-          }}
-        >
+        <DialogContent className="left-auto right-2 flex h-[80dvh] max-w-[min(24rem,calc(100vw-68px))] translate-x-0 flex-col p-0">
           <DialogTitle className="px-4 pt-4">{uiText('Threads')}</DialogTitle>
           <DialogDescription className="sr-only">Select or create a thread.</DialogDescription>
           <TaskList

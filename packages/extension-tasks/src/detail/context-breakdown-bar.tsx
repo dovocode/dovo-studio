@@ -2,11 +2,11 @@ import type { ContextCategoryBreakdown, ModelFitCheck } from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
 
 const SLICE_COLORS: Record<string, string> = {
-  system: 'bg-sky-500',
-  mcpToolSchemas: 'bg-violet-500',
-  files: 'bg-amber-500',
-  history: 'bg-emerald-500',
-  other: 'bg-slate-400',
+  system: 'bg-chart-1',
+  mcpToolSchemas: 'bg-chart-5',
+  files: 'bg-chart-2',
+  history: 'bg-chart-3',
+  other: 'bg-muted-foreground/40',
 }
 
 /** Per-category context window meter (System / MCP / Files / History) + model-fit pre-check warning. */
@@ -38,16 +38,16 @@ export function ContextBreakdownBar({
           <div
             key={slice.id}
             title={`${slice.label}: ${slice.tokens.toLocaleString()} tokens (${slice.percent}%)`}
-            className={SLICE_COLORS[slice.id] ?? 'bg-slate-400'}
+            className={SLICE_COLORS[slice.id] ?? 'bg-muted-foreground/40'}
             style={{ width: `${Math.max(1, Math.min(100, slice.percent))}%` }}
           />
         ))}
       </div>
-      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap gap-x-3 gap-y-1 text-micro text-muted-foreground">
         {breakdown.categories.map((slice) => (
           <span key={slice.id} className="inline-flex items-center gap-1">
             <span
-              className={`inline-block h-2 w-2 rounded-full ${SLICE_COLORS[slice.id] ?? 'bg-slate-400'}`}
+              className={`inline-block h-2 w-2 rounded-full ${SLICE_COLORS[slice.id] ?? 'bg-muted-foreground/40'}`}
             />
             <span>{slice.label}:</span>
             <strong className="font-medium text-foreground">{slice.tokens.toLocaleString()}</strong>
@@ -55,7 +55,7 @@ export function ContextBreakdownBar({
         ))}
       </div>
       {fit && fit.recommendation !== 'ok' && (
-        <div className="flex items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+        <div className="flex items-center justify-between gap-2 rounded-md border border-status-warning/40 bg-status-warning/10 px-2.5 py-1.5 text-micro text-status-warning">
           <span>{fit.reason}</span>
           {onCompact && (
             <Button type="button" size="sm" variant="outline" onClick={onCompact}>

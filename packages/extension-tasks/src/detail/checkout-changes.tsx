@@ -176,7 +176,7 @@ export function CheckoutChanges({
             <span
               aria-live="polite"
               aria-atomic="true"
-              className="min-w-10 text-center text-[0.6875rem] tabular-nums text-muted-foreground"
+              className="min-w-10 text-center text-micro tabular-nums text-muted-foreground"
             >
               {uiText('{value0} of {value1}', { value0: index + 1, value1: order.length })}
             </span>

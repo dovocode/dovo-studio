@@ -346,7 +346,7 @@ export function BotSettings({
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-5 px-1 text-[11px]"
+                            className="h-5 px-1 text-micro"
                             disabled={disabled || index === 0}
                             onClick={() => {
                               const copy = [...value.backupAgentIds]
@@ -360,7 +360,7 @@ export function BotSettings({
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-5 px-1 text-[11px]"
+                            className="h-5 px-1 text-micro"
                             disabled={disabled || index === value.backupAgentIds.length - 1}
                             onClick={() => {
                               const copy = [...value.backupAgentIds]
@@ -374,7 +374,7 @@ export function BotSettings({
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-5 px-1 text-[11px] text-muted-foreground hover:text-destructive"
+                            className="h-5 px-1 text-micro text-muted-foreground hover:text-destructive"
                             disabled={disabled}
                             onClick={() =>
                               change({
@@ -494,7 +494,7 @@ export function BotSettings({
               size="sm"
               disabled={!dirty || !value.name.trim() || !value.role.trim()}
             >
-              {busy ? 'Saving…' : 'Save settings'}
+              {busy ? uiText('Saving…') : 'Save settings'}
             </Button>
           </fieldset>
           {dirty && (
@@ -583,7 +583,7 @@ export function BotSettings({
                   {checks.slice(0, 6).map((check) => (
                     <span
                       key={check.id}
-                      className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-[0.6875rem] text-secondary-foreground"
+                      className="inline-flex items-center rounded-full bg-secondary px-2 py-0.5 text-micro text-secondary-foreground"
                     >
                       {check.label}
                     </span>

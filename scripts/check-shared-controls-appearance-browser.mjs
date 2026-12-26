@@ -562,7 +562,7 @@ try {
       }
     }
     assert.equal(
-      await style('[data-slot="select-item"][data-state="checked"]', 'backgroundImage'),
+      await style('[data-slot="select-item"][aria-selected="true"]', 'backgroundImage'),
       'none',
       'Selected menu items stay flat',
     )
@@ -664,7 +664,7 @@ try {
   assert.equal(forcedMenuEdge.actual, forcedMenuEdge.systemEdge, 'Forced colors use a system edge')
   assert.equal(
     await page
-      .locator('[data-slot="select-item"][data-state="checked"]')
+      .locator('[data-slot="select-item"][aria-selected="true"]')
       .evaluate((el) => getComputedStyle(el).color),
     'rgb(255, 255, 255)',
   )

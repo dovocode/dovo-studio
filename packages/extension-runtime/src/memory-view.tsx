@@ -179,20 +179,20 @@ function MemorySettings() {
   return (
     <div className="space-y-5">
       {ready && !error && (
-        <p className="text-[0.8125rem] leading-normal text-foreground/80">
+        <p className="text-control leading-normal text-foreground/80">
           Enable switches save automatically on this computer. Use Save note to apply note edits.
         </p>
       )}
       <SettingsGroup
-        title="Agent memory"
+        title={uiText('Agent memory')}
         description="Each scope is enabled independently. Notes stay on this computer and survive thread deletion."
       >
         <SettingRow
-          label="Memory scope"
+          label={uiText('Memory scope')}
           description="System-wide notes reach all threads. Project notes stay within that project; No project notes reach only threads without a project."
         >
           <ChoicePicker
-            aria-label="Memory scope"
+            aria-label={uiText('Memory scope')}
             value={target.value}
             disabled={disabled}
             onValueChange={async (value) => {
@@ -214,7 +214,7 @@ function MemorySettings() {
           </ChoicePicker>
         </SettingRow>
         <SettingRow
-          label="Enable memory for this scope"
+          label={uiText('Enable memory for this scope')}
           description={
             target.registered
               ? 'Changes apply on the next agent turn. Turning memory off keeps saved notes and stops agent access. Agents save notes explicitly; conversations are never mined automatically.'
@@ -222,7 +222,7 @@ function MemorySettings() {
           }
         >
           <Toggle
-            label="Enable memory for this scope"
+            label={uiText('Enable memory for this scope')}
             checked={enabled}
             disabled={disabled || (!target.registered && !enabled)}
             onChange={(value) =>
@@ -460,7 +460,7 @@ function MemorySettings() {
                 if (await discardEditor()) clearEditor()
               }}
             >
-              Cancel edit
+              {uiText('Cancel edit')}
             </Button>
           )}
           <Button
@@ -469,7 +469,7 @@ function MemorySettings() {
               disabled || !key.trim() || !content.trim() || (!target.registered && !editing)
             }
           >
-            {busy ? 'Saving…' : 'Save note'}
+            {busy ? uiText('Saving…') : 'Save note'}
           </Button>
         </div>
       </form>

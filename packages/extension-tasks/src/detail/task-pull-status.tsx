@@ -90,7 +90,7 @@ export function TaskPullStatus({
         className={cn(
           panel
             ? 'studio-project-row min-w-0 flex-1 items-start'
-            : 'inline-flex min-w-0 items-center gap-1 truncate hover:underline',
+            : 'inline-flex min-h-6 min-w-0 items-center gap-1 truncate hover:underline',
           pullRequestIconTone(status.state, status.draft),
         )}
       >
@@ -133,7 +133,7 @@ export function TaskPullStatus({
         <Button
           size="sm"
           variant="ghost"
-          className="h-5 gap-1 px-1.5 text-[0.625rem]"
+          className="h-5 gap-1 px-1.5 text-micro"
           disabled={!connected || busy}
           title={error || 'Ask the agent to fix the failing checks in this thread'}
           onClick={fix}
@@ -146,7 +146,7 @@ export function TaskPullStatus({
         <Button
           size="sm"
           variant="ghost"
-          className="h-5 gap-1 px-1.5 text-[0.625rem]"
+          className="h-5 gap-1 px-1.5 text-micro"
           disabled={!connected || busy}
           title="Ask the agent to resolve merge conflicts in this thread without creating a new worktree"
           onClick={resolveConflicts}

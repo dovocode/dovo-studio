@@ -173,95 +173,91 @@ export function BrowserExtensions({
             <Puzzle size={15} />
           </IconButton>
         </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            align="end"
-            sideOffset={8}
-            className="z-50 w-72 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl"
-            onCloseAutoFocus={(event) => {
-              event.preventDefault()
-            }}
-          >
-            <div className="px-2 py-2">
-              <p className="text-sm font-medium">Extensions</p>
-              <p className="text-xs text-muted-foreground">{profileName}</p>
-            </div>
-            {error && (
-              <p role="alert" className="px-2 py-1 text-xs text-destructive">
-                {error}
-              </p>
-            )}
-            {!result && (
-              <p className="px-2 py-2 text-xs text-muted-foreground">Loading extensions…</p>
-            )}
-            {result && !result.extensions.length && (
-              <p className="px-2 py-2 text-xs text-muted-foreground">
-                No extensions in this profile.
-              </p>
-            )}
-            {result?.extensions.map((extension) => (
-              <div key={extension.id} className="flex items-center gap-1">
-                <DropdownMenu.Item
-                  disabled={busy || !extension.loaded || !hasPage}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded px-2 py-2 text-sm outline-none focus:bg-accent data-[disabled]:opacity-50"
-                  onSelect={() => {
-                    setMenuOpen(false)
-                    launch(extension.id)
-                  }}
-                >
-                  {extension.icon ? (
-                    <img src={extension.icon} alt="" className="size-5 shrink-0 object-contain" />
-                  ) : (
-                    <Puzzle size={18} className="shrink-0 text-muted-foreground" />
-                  )}
-                  <span className="min-w-0 flex-1 truncate">{extension.name}</span>
-                  {extension.storeUpdates?.pendingVersion && (
-                    <span className="text-xs text-muted-foreground">Update needs review</span>
-                  )}
-                  {!extension.enabled && (
-                    <span className="text-xs text-muted-foreground">{uiText('Off')}</span>
-                  )}
-                </DropdownMenu.Item>
-                <IconButton
-                  type="button"
-                  label={`${extension.pinned ? 'Unpin' : 'Pin'} extension ${extension.name}`}
-                  aria-pressed={!!extension.pinned}
-                  className="size-7 shrink-0"
-                  disabled={busy}
-                  onClick={() =>
-                    void call({
-                      action: extension.pinned ? 'unpin' : 'pin',
-                      profileId,
-                      id: extension.id,
-                    })
-                  }
-                >
-                  {extension.pinned ? <PinOff size={13} /> : <Pin size={13} />}
-                </IconButton>
-              </div>
-            ))}
-            <DropdownMenu.Separator className="my-1 h-px bg-border" />
-            {onBrowseStore && (
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={8}
+          className="z-50 w-72 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl"
+          finalFocus={'none'}
+        >
+          <div className="px-2 py-2">
+            <p className="text-sm font-medium">Extensions</p>
+            <p className="text-xs text-muted-foreground">{profileName}</p>
+          </div>
+          {error && (
+            <p role="alert" className="px-2 py-1 text-xs text-destructive">
+              {error}
+            </p>
+          )}
+          {!result && (
+            <p className="px-2 py-2 text-xs text-muted-foreground">Loading extensions…</p>
+          )}
+          {result && !result.extensions.length && (
+            <p className="px-2 py-2 text-xs text-muted-foreground">
+              No extensions in this profile.
+            </p>
+          )}
+          {result?.extensions.map((extension) => (
+            <div key={extension.id} className="flex items-center gap-1">
               <DropdownMenu.Item
-                className="flex cursor-pointer items-center gap-2 rounded px-2 py-2 text-sm outline-none focus:bg-accent"
-                onSelect={onBrowseStore}
+                disabled={busy || !extension.loaded || !hasPage}
+                className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded px-2 py-2 text-sm outline-none focus:bg-accent data-[disabled]:opacity-50"
+                onSelect={() => {
+                  setMenuOpen(false)
+                  launch(extension.id)
+                }}
               >
-                <ExternalLink size={14} />
-                Chrome Web Store
+                {extension.icon ? (
+                  <img src={extension.icon} alt="" className="size-5 shrink-0 object-contain" />
+                ) : (
+                  <Puzzle size={18} className="shrink-0 text-muted-foreground" />
+                )}
+                <span className="min-w-0 flex-1 truncate">{extension.name}</span>
+                {extension.storeUpdates?.pendingVersion && (
+                  <span className="text-xs text-muted-foreground">Update needs review</span>
+                )}
+                {!extension.enabled && (
+                  <span className="text-xs text-muted-foreground">{uiText('Off')}</span>
+                )}
               </DropdownMenu.Item>
-            )}
+              <IconButton
+                type="button"
+                label={`${extension.pinned ? 'Unpin' : 'Pin'} extension ${extension.name}`}
+                aria-pressed={!!extension.pinned}
+                className="size-7 shrink-0"
+                disabled={busy}
+                onClick={() =>
+                  void call({
+                    action: extension.pinned ? 'unpin' : 'pin',
+                    profileId,
+                    id: extension.id,
+                  })
+                }
+              >
+                {extension.pinned ? <PinOff size={13} /> : <Pin size={13} />}
+              </IconButton>
+            </div>
+          ))}
+          <DropdownMenu.Separator className="my-1 h-px bg-border" />
+          {onBrowseStore && (
             <DropdownMenu.Item
               className="flex cursor-pointer items-center gap-2 rounded px-2 py-2 text-sm outline-none focus:bg-accent"
-              onSelect={() => {
-                setRemoveId('')
-                setOpen(true)
-              }}
+              onSelect={onBrowseStore}
             >
-              <Settings2 size={14} />
-              Manage extensions
+              <ExternalLink size={14} />
+              Chrome Web Store
             </DropdownMenu.Item>
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
+          )}
+          <DropdownMenu.Item
+            className="flex cursor-pointer items-center gap-2 rounded px-2 py-2 text-sm outline-none focus:bg-accent"
+            onSelect={() => {
+              setRemoveId('')
+              setOpen(true)
+            }}
+          >
+            <Settings2 size={14} />
+            Manage extensions
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
       </DropdownMenu.Root>
       <Dialog
         open={open}
@@ -339,10 +335,10 @@ export function BrowserExtensions({
                     <p className="text-xs text-muted-foreground">
                       {extension.version} ·{' '}
                       {extension.loaded
-                        ? 'Enabled'
+                        ? uiText('Enabled')
                         : extension.enabled
                           ? 'Could not load'
-                          : 'Disabled'}
+                          : uiText('Disabled')}
                     </p>
                   </div>
                 </div>
@@ -463,7 +459,7 @@ export function BrowserExtensions({
                       })
                     }
                   >
-                    {extension.enabled ? 'Disable' : 'Enable'}
+                    {extension.enabled ? uiText('Disable') : uiText('Enable')}
                   </Button>
                   <Button
                     size="sm"

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { Schema } from 'effect'
 import type { McpGatewayServer, McpImportCandidate } from '@dovo/protocol'
@@ -21,6 +22,8 @@ export function McpGatewayPanel({
   pruningSupported?: boolean
   request: <A, I>(path: string, body: unknown, schema: Schema.Decoder<A, I>) => Promise<A>
 }) {
+  const uiText = useInterfaceText()
+
   const [servers, setServers] = useState<McpGatewayServer[]>([])
   const [policies, setPolicies] = useState<Record<string, PruningPolicy>>({})
   const [editingPruningId, setEditingPruningId] = useState<string | null>(null)
@@ -111,7 +114,7 @@ export function McpGatewayPanel({
         </div>
         <div className="flex items-center gap-1.5">
           <Button type="button" size="sm" variant="outline" disabled={busy} onClick={refresh}>
-            Refresh
+            {uiText('Refresh')}
           </Button>
           <Button type="button" size="sm" disabled={busy} onClick={discover}>
             Import from Claude / Codex
@@ -137,7 +140,9 @@ export function McpGatewayPanel({
                     <div className="truncate font-medium text-foreground">{srv.name}</div>
                     <div className="truncate text-muted-foreground">
                       /api/mcp/up/{srv.id} → {srv.upstreamUrl} ({srv.authSource})
-                      {pruningSupported && <span> · Pruning: {pruningActive ? 'On' : 'Off'}</span>}
+                      {pruningSupported && (
+                        <span> · Pruning: {pruningActive ? uiText('On') : uiText('Off')}</span>
+                      )}
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
@@ -178,7 +183,7 @@ export function McpGatewayPanel({
                         }
                       }}
                     >
-                      Remove
+                      {uiText('Remove')}
                     </Button>
                   </div>
                 </div>
@@ -186,7 +191,7 @@ export function McpGatewayPanel({
                   <div className="space-y-1.5 border-t border-border/60 pt-2">
                     <div className="grid gap-1.5 sm:grid-cols-3">
                       <label className="space-y-0.5">
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-micro text-muted-foreground">
                           Allow tools (comma-separated)
                         </span>
                         <input
@@ -198,7 +203,7 @@ export function McpGatewayPanel({
                         />
                       </label>
                       <label className="space-y-0.5">
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-micro text-muted-foreground">
                           Hide tools (comma-separated)
                         </span>
                         <input
@@ -210,7 +215,7 @@ export function McpGatewayPanel({
                         />
                       </label>
                       <label className="space-y-0.5">
-                        <span className="text-[11px] text-muted-foreground">
+                        <span className="text-micro text-muted-foreground">
                           Max inline response (KB)
                         </span>
                         <input

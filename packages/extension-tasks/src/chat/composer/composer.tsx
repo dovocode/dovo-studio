@@ -84,6 +84,8 @@ import { AttachmentPicker } from './attachment-picker'
 import { QueueTemplates } from './queue-templates'
 import { MessageAttachments } from './message-attachments'
 import { useAttachments } from './use-attachments'
+import { useServerFileUploads } from './use-server-file-uploads'
+import { appendHandoff } from '../../detail/side-threads'
 import {
   useCallback,
   useEffect,
@@ -110,6 +112,8 @@ import {
   composerReferenceStudioItems,
   composerStudioItemsSignature,
   contextMeter,
+  fileSizeLabel,
+  formatFileMention,
   parseBotAvatarSignature,
   parseStudioItemsSignature,
   runtimeComputerName,
@@ -129,6 +133,8 @@ import {
   ChevronDown,
   Info,
   ListChecks,
+  Upload,
+  X,
 } from 'lucide-react'
 import {
   useWorkspaceSelector,
@@ -390,6 +396,15 @@ export function Composer({
     window.addEventListener('dovo:append-draft', onAppend)
     return () => window.removeEventListener('dovo:append-draft', onAppend)
   }, [task.id, temporary, composerDraft.appendOnce])
+  const serverUploadInput = useRef<HTMLInputElement>(null)
+  const serverUploads = useServerFileUploads(task.id, (result) => {
+    const token = `${formatFileMention(result.path)} `
+    if (editing) {
+      composerDraft.update(appendHandoff(composerDraft.controller.text, token))
+    } else {
+      composerDraft.appendOnce(token)
+    }
+  })
   const attachments = useAttachments(
     task,
     editing && snapshot?.fullTurnSettingsSupported
@@ -415,6 +430,10 @@ export function Composer({
       : undefined,
     undefined,
     composerDraft.flush,
+    {
+      supported: snapshot?.serverFileUploadsSupported === true,
+      upload: serverUploads.upload,
+    },
   )
   const stagedFiles = useRef(new Map<string, 'uploading' | 'ready'>())
   useEffect(() => {
@@ -1723,7 +1742,7 @@ export function Composer({
       className={cn(
         'composer-plan-toggle',
         preferences.showPlanButton
-          ? 'h-8 gap-1.5 rounded-full px-2.5 text-[0.6875rem]'
+          ? 'h-8 gap-1.5 rounded-full px-2.5 text-micro'
           : 'h-10 w-full justify-start gap-2 rounded-md px-3 text-sm font-normal',
         plan && 'bg-primary/15 text-primary hover:bg-primary/20',
       )}
@@ -1810,6 +1829,7 @@ export function Composer({
     hasFailedSubmissionAttachments ||
     attachments.failedUploads.length > 0 ||
     (attachments.busy && !attachments.canSubmitWhileUploading) ||
+    serverUploads.busy ||
     !!task.archivedAt ||
     (!!connection && !connected) ||
     (firstMessage && (!connected || !task.repositoryId || !agent))
@@ -1833,7 +1853,7 @@ export function Composer({
       className="task-info-settings border-b border-border/60 p-4"
       inert={machineMoving || undefined}
     >
-      <h3 className="mb-2 text-[0.625rem] font-medium uppercase tracking-wider text-muted-foreground">
+      <h3 className="mb-2 text-micro font-medium uppercase tracking-wider text-muted-foreground">
         Environment and access
       </h3>
       {workspaceSettings}
@@ -1879,7 +1899,7 @@ export function Composer({
           <Button
             type="button"
             variant="ghost"
-            className="h-7 gap-1.5 rounded-full border border-border/60 px-2.5 text-[0.6875rem] font-normal text-muted-foreground"
+            className="h-7 gap-1.5 rounded-full border border-border/60 px-2.5 text-micro font-normal text-muted-foreground"
             title={meter.label}
             disabled={compactDisabled}
             onClick={compact}
@@ -1945,7 +1965,7 @@ export function Composer({
           <div className="studio-composer-bar-group" inert={machineMoving || undefined}>
             <ComposerWorkspace
               task={task}
-              layout="tray"
+              layout="picker"
               disabled={sending || !!task.archived || machineMoving}
               onMachineMoving={setMachineMoving}
               onSelectRemote={onSelectRemote}
@@ -1974,16 +1994,35 @@ export function Composer({
             <>
               <div className="composer-add-actions">
                 {attachmentControl}
+                <input
+                  ref={serverUploadInput}
+                  type="file"
+                  multiple
+                  hidden
+                  aria-label="Choose files to upload to server"
+                  disabled={
+                    !connected ||
+                    sending ||
+                    !!awaitingQueuedSubmission ||
+                    !!task.archivedAt ||
+                    !snapshot?.serverFileUploadsSupported
+                  }
+                  onChange={(event) => {
+                    const selected = Array.from(event.target.files ?? [])
+                    event.target.value = ''
+                    void serverUploads.upload(selected)
+                  }}
+                />
                 <QueueTemplates
                   key={`${task.repositoryId}:${task.id}`}
                   task={task}
-                  onCloseAutoFocus={(event) => {
-                    event.preventDefault()
-                    addMenuButton.current?.focus()
-                  }}
+                  finalFocus={() => addMenuButton.current}
                 >
                   {(action) =>
-                    (!task.bot || action || snapshot?.threadBarriersSupported) && (
+                    (!task.bot ||
+                      action ||
+                      snapshot?.threadBarriersSupported ||
+                      snapshot?.serverFileUploadsSupported) && (
                       <Popover.Root open={addOpen} onOpenChange={setAddOpen}>
                         <Popover.Trigger asChild>
                           <IconButton
@@ -2000,64 +2039,90 @@ export function Composer({
                             <ChevronDown className="size-4" />
                           </IconButton>
                         </Popover.Trigger>
-                        <Popover.Portal forceMount>
-                          <Popover.Content
-                            forceMount
-                            hidden={!addOpen}
-                            side="top"
-                            align="start"
-                            sideOffset={12}
-                            onCloseAutoFocus={(event) => {
-                              if (action?.open || document.activeElement === input.current)
-                                event.preventDefault()
-                            }}
-                            className="z-50 w-72 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-xl"
-                          >
-                            {!task.bot && extraActions}
-                            {!task.archivedAt && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                className="h-auto min-h-10 w-full flex-col items-start justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm font-normal"
-                                disabled={sending || !snapshot?.threadBarriersSupported}
-                                title={
-                                  snapshot?.threadBarriersSupported
-                                    ? undefined
-                                    : 'Update this computer’s runtime to wait for threads'
-                                }
-                                onClick={() => {
-                                  setAddOpen(false)
-                                  setWaitDialogOpen(true)
-                                }}
-                              >
-                                <span className="inline-flex items-center gap-2">
-                                  <Clock className="size-3.5 shrink-0" />
-                                  {waitCondition ? 'Edit wait for threads…' : 'Wait for threads…'}
+                        <Popover.Content
+                          keepMounted
+                          side="top"
+                          align="start"
+                          sideOffset={12}
+                          finalFocus={action?.open ? 'none' : 'trigger'}
+                          className="z-50 w-72 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-xl"
+                        >
+                          {!task.bot && extraActions}
+                          {!task.archivedAt && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              className="h-auto min-h-10 w-full flex-col items-start justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm font-normal"
+                              disabled={
+                                !connected ||
+                                sending ||
+                                !!awaitingQueuedSubmission ||
+                                !snapshot?.serverFileUploadsSupported
+                              }
+                              title={
+                                snapshot?.serverFileUploadsSupported
+                                  ? 'Upload files to the server and insert their local @file: path'
+                                  : 'Update this computer’s runtime to upload files to the server'
+                              }
+                              onClick={() => {
+                                setAddOpen(false)
+                                serverUploadInput.current?.click()
+                              }}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <Upload className="size-3.5 shrink-0" />
+                                {uiText('Upload file to server')}
+                              </span>
+                              <span className="pl-5 text-micro text-muted-foreground">
+                                {snapshot?.serverFileUploadsSupported
+                                  ? uiText('Up to 1 GB · inserts local path')
+                                  : uiText('Update this computer’s runtime to enable')}
+                              </span>
+                            </Button>
+                          )}
+                          {!task.archivedAt && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              className="h-auto min-h-10 w-full flex-col items-start justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm font-normal"
+                              disabled={sending || !snapshot?.threadBarriersSupported}
+                              title={
+                                snapshot?.threadBarriersSupported
+                                  ? undefined
+                                  : 'Update this computer’s runtime to wait for threads'
+                              }
+                              onClick={() => {
+                                setAddOpen(false)
+                                setWaitDialogOpen(true)
+                              }}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <Clock className="size-3.5 shrink-0" />
+                                {waitCondition ? 'Edit wait for threads…' : 'Wait for threads…'}
+                              </span>
+                              {!snapshot?.threadBarriersSupported && (
+                                <span className="pl-5 text-micro text-muted-foreground">
+                                  Update this computer’s runtime to enable
                                 </span>
-                                {!snapshot?.threadBarriersSupported && (
-                                  <span className="pl-5 text-[11px] text-muted-foreground">
-                                    Update this computer’s runtime to enable
-                                  </span>
-                                )}
-                              </Button>
-                            )}
-                            {action && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                className="h-10 w-full justify-start gap-2 rounded-md px-3 text-sm font-normal"
-                                disabled={action.disabled}
-                                onClick={() => {
-                                  setAddOpen(false)
-                                  action.show()
-                                }}
-                              >
-                                <ListPlus className="size-3.5" />
-                                {uiText('Queue templates')}
-                              </Button>
-                            )}
-                          </Popover.Content>
-                        </Popover.Portal>
+                              )}
+                            </Button>
+                          )}
+                          {action && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              className="h-10 w-full justify-start gap-2 rounded-md px-3 text-sm font-normal"
+                              disabled={action.disabled}
+                              onClick={() => {
+                                setAddOpen(false)
+                                action.show()
+                              }}
+                            >
+                              <ListPlus className="size-3.5" />
+                              {uiText('Queue templates')}
+                            </Button>
+                          )}
+                        </Popover.Content>
                       </Popover.Root>
                     )
                   }
@@ -2074,19 +2139,16 @@ export function Composer({
                       <Info className="size-4" />
                     </IconButton>
                   </Popover.Trigger>
-                  <Popover.Portal forceMount>
-                    <Popover.Content
-                      forceMount
-                      hidden={!infoOpen}
-                      side="top"
-                      align="start"
-                      sideOffset={8}
-                      aria-label="Thread info"
-                      className="z-40 w-72 max-w-[calc(100vw-24px)] rounded-2xl border bg-popover text-popover-foreground shadow-xl"
-                    >
-                      <div ref={setInfoContainer} />
-                    </Popover.Content>
-                  </Popover.Portal>
+                  <Popover.Content
+                    keepMounted
+                    side="top"
+                    align="start"
+                    sideOffset={8}
+                    aria-label="Thread info"
+                    className="z-40 w-72 max-w-[calc(100vw-24px)] rounded-2xl border bg-popover text-popover-foreground shadow-xl"
+                  >
+                    <div ref={setInfoContainer} />
+                  </Popover.Content>
                 </Popover.Root>
               )}
             </>
@@ -2139,7 +2201,7 @@ export function Composer({
                   }
                   aria-label={
                     editing
-                      ? 'Save changes'
+                      ? uiText('Save changes')
                       : childStop !== undefined && snapshot?.stoppedChildResumeSupported
                         ? 'Resume child with message'
                         : backgroundPreview
@@ -2187,108 +2249,102 @@ export function Composer({
                         <ChevronDown className="size-3" />
                       </Button>
                     </DropdownMenu.Trigger>
-                    <DropdownMenu.Portal>
-                      <DropdownMenu.Content
-                        side="top"
-                        align="end"
-                        sideOffset={6}
-                        className="z-50 min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg"
-                      >
-                        {hasBackgroundAction && (
-                          <DropdownMenu.Item
-                            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                            disabled={
-                              !!policyIssue ||
-                              !!planIssue ||
-                              !hasInput ||
-                              !connected ||
-                              !task.repositoryId ||
-                              !agent ||
-                              hasFailedSubmissionAttachments
-                            }
-                            onSelect={() => void send('queue', true)}
-                          >
-                            <ArrowUp className="size-4 rotate-45" />
-                            Start in background
-                            <span className="ml-auto text-[0.625rem] text-muted-foreground">
-                              Alt+Enter
-                            </span>
-                          </DropdownMenu.Item>
-                        )}
-                        {actionPolicy.bucket === 'running' && !stopping && (
-                          <DropdownMenu.Item
-                            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                            disabled={
-                              !!policyIssue ||
-                              !!planIssue ||
-                              !!task.archived ||
-                              (other === 'steer' && !actionPolicy.canSteer)
-                            }
-                            onSelect={() => void send(other)}
-                          >
-                            {other === 'steer' ? (
-                              <CornerUpRight className="size-3.5" />
-                            ) : (
-                              <ListPlus className="size-3.5" />
-                            )}
-                            {other === 'steer' ? 'Steer agent' : 'Queue follow-up'}
-                            <span className="ml-auto text-[0.625rem] text-muted-foreground">
-                              Alt+Enter
-                            </span>
-                          </DropdownMenu.Item>
-                        )}
-                        {actionPolicy.bucket === 'idle_paused_queue' &&
-                          actionPolicy.allowedActions.includes('sendNow') &&
-                          !directFirst && (
-                            <DropdownMenu.Item
-                              className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                              disabled={
-                                !!policyIssue || !!planIssue || !!task.archived || !hasInput
-                              }
-                              onSelect={() => void send('direct')}
-                            >
-                              <span className="flex items-center gap-2">
-                                <ArrowUp className="size-3.5" />
-                                Send now
-                              </span>
-                              <kbd
-                                aria-hidden="true"
-                                className="rounded border border-border/60 bg-muted/40 px-1 py-0.5 font-mono text-[10px] text-muted-foreground"
-                              >
-                                ⌃↵
-                              </kbd>
-                            </DropdownMenu.Item>
+                    <DropdownMenu.Content
+                      side="top"
+                      align="end"
+                      sideOffset={6}
+                      className="z-50 min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg"
+                    >
+                      {hasBackgroundAction && (
+                        <DropdownMenu.Item
+                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                          disabled={
+                            !!policyIssue ||
+                            !!planIssue ||
+                            !hasInput ||
+                            !connected ||
+                            !task.repositoryId ||
+                            !agent ||
+                            hasFailedSubmissionAttachments
+                          }
+                          onSelect={() => void send('queue', true)}
+                        >
+                          <ArrowUp className="size-4 rotate-45" />
+                          Start in background
+                          <span className="ml-auto text-micro text-muted-foreground">
+                            Alt+Enter
+                          </span>
+                        </DropdownMenu.Item>
+                      )}
+                      {actionPolicy.bucket === 'running' && !stopping && (
+                        <DropdownMenu.Item
+                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                          disabled={
+                            !!policyIssue ||
+                            !!planIssue ||
+                            !!task.archived ||
+                            (other === 'steer' && !actionPolicy.canSteer)
+                          }
+                          onSelect={() => void send(other)}
+                        >
+                          {other === 'steer' ? (
+                            <CornerUpRight className="size-3.5" />
+                          ) : (
+                            <ListPlus className="size-3.5" />
                           )}
-                        {actionPolicy.bucket === 'idle_paused_queue' &&
-                          actionPolicy.allowedActions.includes('queue') &&
-                          !stageFirst && (
-                            <DropdownMenu.Item
-                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                              disabled={
-                                !!policyIssue || !!planIssue || !!task.archived || !hasInput
-                              }
-                              onSelect={() => void send('stage')}
-                            >
-                              <ListPlus className="size-3.5" />
-                              Add to queue
-                            </DropdownMenu.Item>
-                          )}
-                        {hasForkAction && (
+                          {other === 'steer' ? 'Steer agent' : 'Queue follow-up'}
+                          <span className="ml-auto text-micro text-muted-foreground">
+                            Alt+Enter
+                          </span>
+                        </DropdownMenu.Item>
+                      )}
+                      {actionPolicy.bucket === 'idle_paused_queue' &&
+                        actionPolicy.allowedActions.includes('sendNow') &&
+                        !directFirst && (
                           <DropdownMenu.Item
-                            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                            disabled={!!task.archived || !!turnSettings || plan}
-                            title={
-                              turnSettings || plan
-                                ? 'Clear next-message settings to fork with this thread’s configuration'
-                                : undefined
-                            }
-                            onSelect={() => void startFork()}
+                            className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                            disabled={!!policyIssue || !!planIssue || !!task.archived || !hasInput}
+                            onSelect={() => void send('direct')}
                           >
-                            <GitBranchPlus className="size-3.5" /> Fork
+                            <span className="flex items-center gap-2">
+                              <ArrowUp className="size-3.5" />
+                              Send now
+                            </span>
+                            <kbd
+                              aria-hidden="true"
+                              className="rounded border border-border/60 bg-muted/40 px-1 py-0.5 font-mono text-micro text-muted-foreground"
+                            >
+                              ⌃↵
+                            </kbd>
                           </DropdownMenu.Item>
                         )}
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
+                      {actionPolicy.bucket === 'idle_paused_queue' &&
+                        actionPolicy.allowedActions.includes('queue') &&
+                        !stageFirst && (
+                          <DropdownMenu.Item
+                            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                            disabled={!!policyIssue || !!planIssue || !!task.archived || !hasInput}
+                            onSelect={() => void send('stage')}
+                          >
+                            <ListPlus className="size-3.5" />
+                            Add to queue
+                          </DropdownMenu.Item>
+                        )}
+                      {hasForkAction && (
+                        <DropdownMenu.Item
+                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                          disabled={!!task.archived || !!turnSettings || plan}
+                          title={
+                            turnSettings || plan
+                              ? 'Clear next-message settings to fork with this thread’s configuration'
+                              : undefined
+                          }
+                          onSelect={() => void startFork()}
+                        >
+                          <GitBranchPlus className="size-3.5" /> Fork
+                        </DropdownMenu.Item>
+                      )}
+                    </DropdownMenu.Content>
                   </DropdownMenu.Root>
                 )}
               </div>
@@ -2312,7 +2368,13 @@ export function Composer({
           </>
         }
         error={
-          stopError || error || policyIssue || planIssue || composerDraft.error || attachments.error
+          stopError ||
+          error ||
+          policyIssue ||
+          planIssue ||
+          composerDraft.error ||
+          attachments.error ||
+          serverUploads.error
         }
         onDragOver={(event) => {
           const types = event.dataTransfer.types
@@ -2517,7 +2579,7 @@ export function Composer({
                       className="size-full object-cover opacity-55"
                     />
                     <span className="absolute inset-0 flex items-center justify-center p-1">
-                      <span className="animate-pulse rounded-md bg-background/85 px-1.5 py-0.5 text-[10px] font-medium text-foreground shadow-xs ring-1 ring-border/60 backdrop-blur-xs">
+                      <span className="animate-pulse rounded-md bg-background/85 px-1.5 py-0.5 text-micro font-medium text-foreground shadow-xs ring-1 ring-border/60 backdrop-blur-xs">
                         Uploading…
                       </span>
                     </span>
@@ -2532,13 +2594,56 @@ export function Composer({
                       <span className="truncate text-xs font-medium text-foreground">
                         {attachment.name}
                       </span>
-                      <span className="animate-pulse text-[11px] text-muted-foreground">
+                      <span className="animate-pulse text-micro text-muted-foreground">
                         Uploading…
                       </span>
                     </span>
                   </div>
                 ),
               )}
+            </div>
+          )}
+          {!!serverUploads.uploads.length && (
+            <div
+              className="flex flex-wrap items-center gap-2 py-0.5"
+              role="status"
+              aria-label="Uploading files to server"
+            >
+              {serverUploads.uploads.map((item) => {
+                const percent =
+                  item.total > 0 ? Math.min(100, Math.round((item.loaded / item.total) * 100)) : 0
+                return (
+                  <div
+                    key={item.id}
+                    className="flex h-16 w-60 max-w-full shrink-0 items-center gap-2 rounded-xl border border-border/70 bg-card/80 px-2.5 dark:bg-muted/30"
+                    title={`${item.name} · ${fileSizeLabel(item.loaded)} / ${fileSizeLabel(item.total)}`}
+                  >
+                    <Upload className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="truncate text-xs font-medium text-foreground">
+                        {item.name}
+                      </span>
+                      <span className="text-micro tabular-nums text-muted-foreground">
+                        {fileSizeLabel(item.loaded)} / {fileSizeLabel(item.total)} · {percent}%
+                      </span>
+                      <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                        <span
+                          className="block h-full bg-primary transition-[width] duration-150"
+                          style={{ width: `${percent}%` }}
+                        />
+                      </span>
+                    </span>
+                    <IconButton
+                      type="button"
+                      label={uiText('Cancel upload')}
+                      className="size-6 shrink-0"
+                      onClick={() => serverUploads.cancel(item.id)}
+                    >
+                      <X className="size-3.5" />
+                    </IconButton>
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>
@@ -2583,7 +2688,7 @@ export function Composer({
               {nextPrompt.text} <kbd>Tab</kbd>
             </button>
             <button type="button" onClick={nextPrompt.dismiss}>
-              Dismiss
+              {uiText('Dismiss')}
             </button>
           </div>
         )}

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { responseSelectionReply } from '@dovo/protocol'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
@@ -17,6 +18,8 @@ export function QuoteSelection({
   onQuote: (reply: string) => void
   onClose: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const id = useId()
   const [selected, setSelected] = useState('')
   const [dictating, setDictating] = useState(false)
@@ -70,7 +73,7 @@ export function QuoteSelection({
             onActive={setDictating}
           />
           <Button variant="outline" onClick={onClose}>
-            Cancel
+            {uiText('Cancel')}
           </Button>
           <Button
             disabled={!selected.trim() || dictating}

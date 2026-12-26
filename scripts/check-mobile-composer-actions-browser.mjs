@@ -17,7 +17,7 @@ export const ScrollView=({children,style,contentContainerStyle,accessibilityLabe
 export const Text=({children,style,numberOfLines,accessibilityRole,accessibilityLabel,accessibilityLiveRegion})=><span role={accessibilityRole} aria-label={accessibilityLabel} aria-live={accessibilityLiveRegion} style={{...flat(style),...(numberOfLines===1?{overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'}:{})}}>{children}</span>;
 export const TextInput=({value,onChangeText,accessibilityLabel})=><textarea aria-label={accessibilityLabel} value={value} onChange={event=>{onChangeText(event.target.value);onSelectionChange?.({start:event.target.value.length,end:event.target.value.length})}}/>;
 export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" role="switch" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={event=>onValueChange(event.target.checked)}/>;
-export const Pressable=({children,style,onPress,onPressIn,onPressOut,onLongPress,disabled,accessibilityLabel,accessibilityState,accessibilityValue,testID,accessibilityRole,accessibilityActions,onAccessibilityAction,accessibilityHint})=>{const press=useRef({});return <button aria-description={accessibilityHint} data-actions={JSON.stringify(accessibilityActions)} onPointerDown={event=>{event.preventDefault();press.current.held=false;onPressIn?.();if(onLongPress)press.current.timer=setTimeout(()=>{press.current.held=true;onLongPress()},500)}} onPointerUp={()=>{clearTimeout(press.current.timer);onPressOut?.({nativeEvent:{touches:[]}})}} onPointerCancel={()=>{clearTimeout(press.current.timer);onPressOut?.({nativeEvent:{touches:[{}]}})}} onKeyDown={event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();onAccessibilityAction?.({nativeEvent:{actionName:event.key==='ArrowDown'?'increment':'decrement'}})}}} role={accessibilityRole} aria-valuetext={accessibilityValue?.text} aria-selected={accessibilityState?.selected} aria-expanded={accessibilityState?.expanded} data-testid={testID} aria-label={accessibilityLabel} disabled={disabled} onClick={()=>{if(!press.current.held)onPress?.()}} style={{display:'flex',border:0,borderStyle:'solid',padding:0,backgroundColor:'transparent',color:'inherit',...flat(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>};
+export const Pressable=({children,style,onPress,onPressIn,onPressOut,onLongPress,disabled,accessibilityLabel,accessibilityState,accessibilityValue,testID,accessibilityRole,accessibilityActions,onAccessibilityAction,accessibilityHint,onFocus,onBlur})=>{const press=useRef({});return <button onFocus={onFocus} onBlur={onBlur} aria-description={accessibilityHint} data-actions={JSON.stringify(accessibilityActions)} onPointerDown={event=>{event.preventDefault();press.current.held=false;onPressIn?.();if(onLongPress)press.current.timer=setTimeout(()=>{press.current.held=true;onLongPress()},500)}} onPointerUp={()=>{clearTimeout(press.current.timer);onPressOut?.({nativeEvent:{touches:[]}})}} onPointerCancel={()=>{clearTimeout(press.current.timer);onPressOut?.({nativeEvent:{touches:[{}]}})}} onKeyDown={event=>{if(event.key==='ArrowDown'||event.key==='ArrowUp'){event.preventDefault();onAccessibilityAction?.({nativeEvent:{actionName:event.key==='ArrowDown'?'increment':'decrement'}})}}} role={accessibilityRole} aria-valuetext={accessibilityValue?.text} aria-selected={accessibilityState?.selected} aria-expanded={accessibilityState?.expanded} data-testid={testID} aria-label={accessibilityLabel} disabled={disabled} onClick={()=>{if(!press.current.held)onPress?.()}} style={{display:'flex',border:0,borderStyle:'solid',padding:0,backgroundColor:'transparent',color:'inherit',...flat(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>};
 export const SafeModal=({visible,children})=>visible?<div role="dialog">{children}</div>:null;
 export const Modal=({children,onRequestClose,visible=true,onDismiss})=>{const shown=useRef(visible);useLayoutEffect(()=>{if(shown.current&&!visible)queueMicrotask(()=>onDismiss?.());shown.current=visible},[visible,onDismiss]);return visible?createPortal(<div onKeyDown={event=>{if(event.key==='Escape')onRequestClose()}} style={{position:'fixed',inset:0,display:'flex',zIndex:1000}}>{children}</div>,document.body):null};
 export const Platform={OS:'android'};
@@ -46,7 +46,12 @@ const stubs = [
   },
   {
     path: '@expo/ui/swift-ui/modifiers',
-    contents: `export const accessibilityAddTraits=()=>null,accessibilityLabel=()=>null,background=()=>null,buttonBorderShape=()=>null,buttonStyle=()=>null,contentShape=()=>null,controlSize=()=>null,disabled=value=>({disabled:value}),frame=()=>null,shapes={circle:()=>null},tint=()=>null;`,
+    contents: `export const accessibilityAddTraits=()=>null,accessibilityLabel=()=>null,background=()=>null,buttonBorderShape=()=>null,buttonStyle=()=>null,contentShape=()=>null,controlSize=()=>null,disabled=value=>({disabled:value}),frame=()=>null,glassEffect=()=>null,shapes={circle:()=>null},tint=()=>null;`,
+  },
+  {
+    path: '../layout/floating-chrome',
+    importer: mobile + 'src/ui/controls/',
+    contents: 'export const useLiquidGlass=()=>false;',
   },
   {
     path: './native-icon',
@@ -89,7 +94,7 @@ const stubs = [
   },
   {
     path: 'react-native-reanimated',
-    contents: `import {View} from 'react-native';const transition={duration:()=>transition,delay:()=>transition,easing:()=>transition,reduceMotion:()=>transition};export const Easing={bezier:()=>undefined},FadeIn=transition,FadeOut=transition,LinearTransition=transition,ReduceMotion={Always:'always',System:'system'};export default {View};`,
+    contents: `import {View} from 'react-native';const transition={duration:()=>transition,delay:()=>transition,easing:()=>transition,reduceMotion:()=>transition};export class Keyframe{duration(){return this}delay(){return this}reduceMotion(){return this}}export const Easing={bezier:()=>undefined},FadeIn=transition,FadeOut=transition,LinearTransition=transition,ReduceMotion={Always:'always',System:'system'};export default {View};`,
   },
   ...['../../agents/harness-icon', '../../../agents/harness-icon'].map((path) => ({
     path,
@@ -225,7 +230,7 @@ export const GestureDetector=({gesture,children})=>{const state=useRef(null);if(
   {
     path: './permissions-sheet',
     importer: mobile,
-    contents: `export const PermissionsSheet=()=>null;export const accessPermissionIcon=()=>'lock';`,
+    contents: `export const PermissionsSheet=()=>null;`,
   },
   {
     path: '../detail/thread-sandbox',
@@ -262,7 +267,7 @@ function App(){
   const snapshot={queueSendNowSupported:window.sendNowSupported,stagedAttachmentUploadsSupported:window.stageUploads,queueTemplatesSupported:window.queueTemplatesSupported,directMessageSupported:window.stageSupported===true,promptQueueStagingSupported:window.stageSupported===true,queuedTurnSettingsSupported:true,autoProjectSelectionEnabled:true,...inputs,workspace:{repositories:[{id:'repo',name:'Project',path:'/repo',branch:'main'},{id:'scratch',kind:'scratch',name:'No project',path:'/private',branch:''}],agents:[],tasks:[task]}};
   const [pendingFork,setPendingFork]=useState();window.setPendingFork=setPendingFork;const forkRef=useRef();const textRef=useRef(text);textRef.current=text;const [pendingMessages,setPendingMessages]=useState([]);window.setPendingMessages=setPendingMessages;const [editing,setEditing]=useState(null);const composerHistory=useComposerHistory({scope:task.id,text,revision:text,messages:task.messages,enabled:!editing&&!pendingFork&&!task.archivedAt});window.composerHistory=composerHistory;const draft={text:editing?.text??composerHistory.text,ready:true,key:'draft',pendingFork,stageForkEffect:fork=>Effect.sync(()=>{forkRef.current=fork;setPendingFork(fork);return fork}),confirmForkEffect:()=>Effect.sync(()=>{const fork={...forkRef.current,accepted:true};if(textRef.current===fork.draftText)setText('');forkRef.current=fork;setPendingFork(fork);return fork}),finishForkEffect:()=>Effect.sync(()=>setPendingFork(undefined)),discardForkEffect:()=>Effect.sync(()=>setPendingFork(undefined)),revision:JSON.stringify([editing?.text??text,composerHistory.index]),update:value=>{composerHistory.cancel();editing?setEditing({...editing,text:value}):setText(value)}};
   window.runtime={connected,snapshot,read:async()=>({templates:[{id:'template',name:'Bugfix',steps:['Reproduce the problem']}]}),overviews:[{profile:{id:'runtime',name:'Local machine',nameIsCustom:true,connection:{address:'http://runtime.lan'}},connected,snapshot}],activeId:'runtime',profile:{id:'runtime',name:'Local machine',nameIsCustom:true,connection:{address:'http://runtime.lan',token:'token'}},call:async(path,input)=>{window.calls.push({path,input});if(path==='/api/tasks/checklist/clear'){if(window.failClear)throw Error('Clear failed');if(JSON.stringify(window.currentTask.nativeTodos)!==JSON.stringify(input.expectedItems))throw Error('The checklist changed');const finish=()=>{window.setTask({nativeTodos:undefined});return {ok:true}};return window.holdClear?new Promise(resolve=>{window.finishClear=()=>resolve(finish())}):finish()};if(window.failSideSave)throw Error('Side save failed');if(path==='/api/tasks/side-thread/create')return {id:'side-'+(++window.sideCount)};return {answer:'Answer'}},callEffect:(path,input)=>Effect.try({try:()=>{window.calls.push({path,input});if(input.action==='duplicate'&&window.failDuplicate)throw Error('Duplicate failed');return path==='/api/tasks/start-fork'?{id:input.forkId}:{ok:true}},catch:error=>error})};
-  window.conversation={send:mode=>{if(editing){window.calls.push({path:'/api/tasks/queue',input:{id:task.id,action:'edit',messageId:editing.message.id,text:editing.text,expectedText:editing.message.text,turnSettings:editing.settings,expectedTurnSettings:editing.message.turnSettings??null}});setEditing(null)}else {window.lastSentText=draft.text;composerHistory.cancel();window.calls.push({mode:mode??'queue'})}},stop:()=>window.calls.push({mode:'stop'}),actions:{composerHistory,plan,planSupported:true,setPlan,editing:editing&&{messageId:editing.message.id,session:editing.message.id},restoreQueuedMessage:async message=>{window.calls.push({path:'/api/tasks/queue',input:{id:task.id,action:'restore',messageId:message.id}});setText(text=>[text,message.text].filter(Boolean).join('\\n\\n'));if(message.turnSettings)setTurnSettings(message.turnSettings)},beginEdit:message=>setEditing({message,text:message.text,settings:message.turnSettings??null}),cancelEdit:()=>setEditing(null),turnSettings:editing?editing.settings:turnSettings,setTurnSettings:value=>editing?setEditing({...editing,settings:value}):setTurnSettings(value),agent:{...defaultTaskHarness('codex'),id:'agent',name:'Agent'},connected,snapshot,draft,dictation:{active:dictating,isRecording:dictating,start:()=>setDictating(true),stop:()=>setDictating(false)},busy:false,stopping:false,error:'',attaching:false,setAttaching(){},act:work=>void work(),attachmentPicker:{failedUploads:[],pick(){throw new Error('Attachment chooser must not open')},select(source){window.calls.push({mode:'attach',source})},upload(){}},firstMessage:task.status==='draft'&&!task.messages.length,checkoutEditable:task.status==='draft',hasInput:!!draft.text,canSend:connected&&!!draft.text&&(!editing||task.queue?.some(message=>message.id===editing.message.id)),patch:async changes=>{window.calls.push({patch:changes});setTask(old=>({...old,...Object.fromEntries(Object.entries(changes).map(([key,value])=>[key,value.after]))}))},threadScope:'runtime:task',pendingMessages}};
+  window.conversation={send:mode=>{if(editing){window.calls.push({path:'/api/tasks/queue',input:{id:task.id,action:'edit',messageId:editing.message.id,text:editing.text,expectedText:editing.message.text,turnSettings:editing.settings,expectedTurnSettings:editing.message.turnSettings??null}});setEditing(null)}else {window.lastSentText=draft.text;composerHistory.cancel();window.calls.push({mode:mode??'queue'})}},stop:()=>window.calls.push({mode:'stop'}),actions:{composerHistory,plan,planSupported:true,setPlan,editing:editing&&{messageId:editing.message.id,session:editing.message.id},restoreQueuedMessage:async message=>{window.calls.push({path:'/api/tasks/queue',input:{id:task.id,action:'restore',messageId:message.id}});setText(text=>[text,message.text].filter(Boolean).join('\\n\\n'));if(message.turnSettings)setTurnSettings(message.turnSettings)},beginEdit:message=>setEditing({message,text:message.text,settings:message.turnSettings??null}),cancelEdit:()=>setEditing(null),turnSettings:editing?editing.settings:turnSettings,setTurnSettings:value=>editing?setEditing({...editing,settings:value}):setTurnSettings(value),agent:{...defaultTaskHarness('codex'),id:'agent',name:'Agent'},connected,snapshot,draft,dictation:{active:dictating,isRecording:dictating,start:()=>setDictating(true),stop:()=>setDictating(false)},busy:false,stopping:false,error:'',attaching:false,setAttaching(){},act:work=>void work(),attachmentPicker:{failedUploads:[],pick(){throw new Error('Attachment chooser must not open')},select(source){window.calls.push({mode:'attach',source})},upload(){}},serverUploads:{supported:false,uploads:[],busy:false,error:'',clearError(){},uploadAssets:async()=>{},pickFiles(){},cancel(){}},firstMessage:task.status==='draft'&&!task.messages.length,checkoutEditable:task.status==='draft',hasInput:!!draft.text,canSend:connected&&!!draft.text&&(!editing||task.queue?.some(message=>message.id===editing.message.id)),patch:async changes=>{window.calls.push({patch:changes});setTask(old=>({...old,...Object.fromEntries(Object.entries(changes).map(([key,value])=>[key,value.after]))}))},threadScope:'runtime:task',pendingMessages}};
   window.conversation.actions.draftAttachments=task.draftAttachments;
   window.conversation.actions.attaching=!!task.attaching;
   window.conversation.actions.stageSupported=snapshot.promptQueueStagingSupported;
@@ -566,6 +571,13 @@ try {
     name: 'Expand composer activity',
     exact: true,
   })
+  const modelLine = page.getByTestId('Composer model line')
+  const agentTray = page.getByTestId('Composer AI tray')
+  const openAgentAndModel = async () => {
+    if (!(await agentTray.count()))
+      await page.getByRole('textbox', { name: 'Message', exact: true }).focus()
+    await agentTray.getByRole('button', { name: 'Agent & model', exact: true }).click()
+  }
   const ensureActivityExpanded = async () => {
     await page.evaluate(
       () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
@@ -707,6 +719,7 @@ try {
   const checkFullComposer = async () => {
     const field = page.getByRole('textbox', { name: 'Message', exact: true })
     await field.evaluate((node) => node.blur())
+    await modelLine.waitFor()
     assert.equal((await field.boundingBox()).height, 44)
     await page.evaluate(() => {
       window.minimalComposer = false
@@ -726,6 +739,8 @@ try {
       (await field.boundingBox()).height > 44,
       'Clearing and blurring keeps full mode expanded',
     )
+    await modelLine.waitFor()
+    assert.equal(await agentTray.count(), 0, 'Full mode also hides the buttons while not in use')
     await page.evaluate(() => {
       window.minimalComposer = true
       window.setTask({})
@@ -734,9 +749,31 @@ try {
       () => document.querySelector('[aria-label="Message"]').getBoundingClientRect().height === 44,
     )
     assert.equal(
-      await page.getByRole('button', { name: 'Agent & model', exact: true }).count(),
-      1,
-      'Active thread keeps model and access beneath the rounded composer',
+      await agentTray.count(),
+      0,
+      'An unused composer hides the model and access buttons',
+    )
+    const idleSurface = await page.getByTestId('Composer input surface').boundingBox()
+    const idleLine = await modelLine.boundingBox()
+    const idleField = await field.boundingBox()
+    assert.ok(
+      idleLine.y >= idleField.y + 22 &&
+        idleLine.y + idleLine.height <= idleSurface.y + idleSurface.height,
+      'The model and reasoning sit inside the unused composer, under its one line of text',
+    )
+    const restingModel = modelLine.getByRole('button', { name: 'Agent & model', exact: true })
+    const modelTarget = await restingModel.boundingBox()
+    assert.ok(
+      modelTarget.width >= 44 && modelTarget.height >= 44,
+      'The resting model is a 44pt target',
+    )
+    await restingModel.click()
+    await agentTray.waitFor()
+    assert.equal(await modelLine.count(), 0)
+    assert.equal(
+      await field.evaluate((node) => node === document.activeElement),
+      true,
+      'The model line opens the composer',
     )
     const threadSurfaceBox = await page.getByTestId('Composer input surface').boundingBox()
     const threadBelowBox = await page.getByTestId('Composer AI tray').boundingBox()
@@ -744,6 +781,23 @@ try {
       threadBelowBox.y >= threadSurfaceBox.y + threadSurfaceBox.height - 1,
       'Active thread model and access sit beneath the rounded composer surface',
     )
+    const activeModel = agentTray.getByRole('button', { name: 'Agent & model', exact: true })
+    const activeTarget = await activeModel.boundingBox()
+    assert.ok(
+      activeTarget.width >= 44 && activeTarget.height >= 44,
+      'The active model is a 44pt target',
+    )
+    await activeModel.focus()
+    await page.waitForTimeout(200)
+    assert.equal(
+      await agentTray.count(),
+      1,
+      'Keyboard focus can move from the field to the buttons',
+    )
+    await agentTray
+      .getByRole('button', { name: 'Agent & model', exact: true })
+      .evaluate((node) => node.blur())
+    await modelLine.waitFor()
     assert.equal((await field.boundingBox()).height, 44)
   }
   await checkFullComposer()
@@ -886,6 +940,28 @@ try {
   assert.ok(pauseBounds && pauseBounds.width === 44 && pauseBounds.height === 44)
   assert.ok(pauseBounds.x >= 0 && pauseBounds.x + pauseBounds.width <= 320)
   assert.equal(await queuedMessages.getByText('Runs after this turn', { exact: true }).count(), 1)
+  // The queue card stands on the composer, so both share their edges and icon columns.
+  const box = (locator) => locator.boundingBox()
+  const centre = async (locator) => {
+    const { x, width } = await box(locator)
+    return Math.round(x + width / 2)
+  }
+  const button = (name) => page.getByRole('button', { name, exact: true })
+  const cardBounds = await box(page.getByTestId('Composer activity card'))
+  const composerBounds = await box(page.getByTestId('Composer input surface'))
+  assert.deepEqual(
+    [cardBounds.x, cardBounds.width],
+    [composerBounds.x, composerBounds.width],
+    'The open activity card is as wide as the composer',
+  )
+  const number = page.getByTestId('Drag queued message 1')
+  const firstRow = page.getByTestId('Queued message row 1')
+  assert.deepEqual(
+    [await centre(number), await centre(button('Steer with queued message 1'))],
+    [(await box(firstRow)).x + 26, (await box(firstRow)).x + (await box(firstRow)).width - 26],
+    'Queue rows start and end on the composer button columns',
+  )
+  assert.equal(await centre(pauseQueue), await centre(button('Steer with queued message 1')))
   assert.match(await queuedMessages.getAttribute('aria-label'), /after this turn/)
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Pause queued message 1', exact: true }).click()
@@ -1023,7 +1099,7 @@ try {
     0,
   )
   const activeHarness = await page.evaluate(() => window.currentTask.harness)
-  await page.getByRole('button', { name: 'Agent & model', exact: true }).click()
+  await openAgentAndModel()
   assert.equal(await page.getByRole('tab', { name: 'Agents', exact: true }).count(), 0)
   await page.getByRole('button', { name: 'Large model', exact: true }).click()
   await page.getByRole('combobox', { name: 'Reasoning level', exact: true }).selectOption('high')
@@ -1056,7 +1132,7 @@ try {
   await page
     .getByRole('button', { name: 'Dismiss Message actions', exact: true })
     .click({ position: { x: 4, y: 4 } })
-  await page.getByRole('button', { name: 'Agent & model', exact: true }).click()
+  await openAgentAndModel()
   await page.getByRole('button', { name: 'Use thread defaults', exact: true }).click()
   await page.getByRole('button', { name: 'Close', exact: true }).click()
   await openMessageActions()
@@ -1074,7 +1150,7 @@ try {
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Edit queued message 1', exact: true }).click()
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Verify before shipping')
-  await page.getByRole('button', { name: 'Agent & model', exact: true }).click()
+  await openAgentAndModel()
   await page.getByRole('button', { name: 'Fast model', exact: true }).click()
   await page.getByRole('combobox', { name: 'Reasoning level', exact: true }).selectOption('low')
   await page.getByRole('button', { name: 'Close', exact: true }).click()
@@ -1202,7 +1278,7 @@ try {
     ),
     'edit',
   )
-  await links.getByRole('button', { name: 'Done', exact: true }).click()
+  await links.getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByRole('button', { name: 'Link projects (1)', exact: true }).waitFor()
   await page.evaluate(() => window.setConnected(false))
   await page.waitForFunction(() =>
@@ -1696,7 +1772,7 @@ try {
   await page.getByRole('button', { name: 'Add to draft', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Attach thread context', exact: true }).click()
   await page.getByRole('textbox', { name: 'Search threads', exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
   await page.getByRole('button', { name: 'Add to draft', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Photos', exact: true }).click()
   await page.waitForFunction(() => window.calls.at(-1)?.mode === 'attach')
@@ -1738,17 +1814,13 @@ try {
     await start.waitFor()
     const field = page.getByRole('textbox', { name: 'Message', exact: true })
     await field.evaluate((node) => node.blur())
-    assert.equal(
-      await page.getByRole('button', { name: 'Agent & model', exact: true }).count(),
-      1,
-      'Start thread keeps the recessed AI tray visible beneath the composer',
-    )
+    await modelLine.waitFor()
+    assert.equal(await agentTray.count(), 0)
     const compact = await field.boundingBox()
     assert.equal(compact.height, 44)
     await field.focus()
-    await page.getByRole('button', { name: 'Agent & model', exact: true }).waitFor()
+    await agentTray.waitFor()
     assert.ok((await field.boundingBox()).height > compact.height)
-    await field.evaluate((node) => node.blur())
     assert.equal(await start.getByText('Browse threads', { exact: true }).count(), 0)
     for (const label of ['Build something', 'Fix a bug', 'Understand code', 'Plan a change']) {
       assert.equal(await page.getByRole('button', { name: label, exact: true }).count(), 0)

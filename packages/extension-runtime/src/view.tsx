@@ -141,7 +141,9 @@ export default function RuntimeView({
             Pair the computer running this thread with its LAN/VPN address and pairing code. The
             thread will open after its computer identity is verified.
           </p>
-          <Button onClick={() => setDiscovered({ address: '' })}>Pair thread computer</Button>
+          <Button onClick={() => setDiscovered({ address: '' })}>
+            {uiText('Pair thread computer')}
+          </Button>
           {!threadConnection.runtimeIdentity && (
             <>
               <p className="text-xs text-muted-foreground">
@@ -183,7 +185,7 @@ export default function RuntimeView({
         <section className="studio-settings-group flex flex-wrap items-center justify-between gap-3 border-y border-border/50 py-5">
           <div className="min-w-0">
             <h2 className="text-sm font-semibold tracking-tight">{uiText('Connect your phone')}</h2>
-            <p className="mt-1 max-w-[62ch] text-[0.8125rem] leading-relaxed text-muted-foreground">
+            <p className="mt-1 max-w-[62ch] text-control leading-relaxed text-muted-foreground">
               {uiText(
                 'Follow and answer threads from the Dovo iPhone or Android app. Scan a QR code or type an eight-digit code.',
               )}
@@ -204,7 +206,7 @@ export default function RuntimeView({
         <Dialog open onOpenChange={(open) => !open && setPairingPhone(null)}>
           <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Connect your phone</DialogTitle>
+              <DialogTitle>{uiText('Connect your phone')}</DialogTitle>
               <DialogDescription>
                 Pairing with{' '}
                 {sources.find((entry) => entry.profile.id === pairingPhone.id)?.name ??
@@ -279,6 +281,8 @@ export default function RuntimeView({
 
 /** A runtime that exited on an uncaught exception reports why on its next start. */
 function LastCrashNotice({ source }: { source: ReturnType<typeof useRuntimeSources>[number] }) {
+  const uiText = useInterfaceText()
+
   const crash = source.snapshot?.lastCrash
   const { readRuntime, refreshRuntime } = useSelectedWorkspace(selectLastCrashWorkspace)
   const [busy, setBusy] = useApplicationState(false)
@@ -325,7 +329,7 @@ function LastCrashNotice({ source }: { source: ReturnType<typeof useRuntimeSourc
             .finally(() => setBusy(false))
         }}
       >
-        {busy ? 'Dismissing…' : 'Dismiss'}
+        {busy ? 'Dismissing…' : uiText('Dismiss')}
       </Button>
     </article>
   )

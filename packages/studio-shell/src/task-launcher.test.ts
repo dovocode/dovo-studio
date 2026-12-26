@@ -1,12 +1,14 @@
-import { expect, it, vi } from 'vite-plus/test'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
 import {
   Children,
   isValidElement,
   type ComponentProps,
+  type ReactElement,
   type ReactNode,
   type SetStateAction,
 } from 'react'
 import {
+  clearRuntimeRequestCache,
   decode,
   defaultTaskHarness,
   runtimeProfile,
@@ -14,7 +16,8 @@ import {
   type LauncherRequest,
   type TaskLauncherBridge,
 } from '@dovo/protocol'
-import { ComposerSurface, ComposerTextarea } from '@dovo/studio-ui'
+import { LauncherWorkspaceProvider, type WorkspaceContextValue } from '@dovo/studio-core'
+import { ComposerSubmit, ComposerSurface, ComposerTextarea } from '@dovo/studio-ui'
 import { TaskLauncherForm } from './task-launcher'
 import { TaskLauncherControls } from './task-launcher-controls'
 
@@ -33,10 +36,18 @@ function useState<T>(initial: T) {
     },
   ] as const
 }
+function useMemo<T>(create: () => T, deps: readonly unknown[]): T {
+  const [saved] = useState<{ value?: T; deps?: readonly unknown[] }>({})
+  if (!saved.deps || deps.some((value, i) => !Object.is(value, saved.deps?.[i])))
+    Object.assign(saved, { value: create(), deps })
+  return saved.value as T
+}
 
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
   useState,
+  useMemo,
+  useCallback: <T>(callback: T, deps: readonly unknown[]) => useMemo(() => callback, deps),
   useRef: <T>(initial: T) => useState({ current: initial })[0],
   useEffect: (effect: () => void | (() => void), deps: readonly unknown[]) => {
     const index = slot++
@@ -82,7 +93,12 @@ vi.mock('@dovo/studio-ui', () => ({
 }))
 vi.mock('@dovo/studio-ui/runtime-icon', () => ({ RuntimeIcon: () => null }))
 vi.mock('./task-launcher-controls', () => ({ TaskLauncherControls: () => null }))
-vi.mock('@dovo/studio-core', () => ({
+vi.mock('@dovo/studio-core/interface-language', () => ({
+  useInterfaceText: () => (text: string) => text,
+}))
+vi.mock('@dovo/studio-core', async (original) => ({
+  LauncherWorkspaceProvider: (await original<typeof import('@dovo/studio-core')>())
+    .LauncherWorkspaceProvider,
   useWorkspace: () => workspace,
   useStudioHost: () => undefined,
   useAppPreferences: () => undefined,
@@ -113,16 +129,37 @@ const snapshot = decode(snapshotSchema, {
 })
 const created = vi.fn<(input: unknown) => void>()
 const readRuntime: LauncherRequest = async (_profile, path, input, schema) => {
-  if (path === '/api/snapshot') return snapshot
+  if (path.startsWith('/api/snapshot')) return snapshot
   if (path === '/api/workspace') created(input)
   return decode(schema, path === '/api/workspace' ? { revision: 1 } : { ok: true })
 }
-const workspace = {
-  runtimeRegistry: { profiles: [profile] },
-  activeRuntimeId: profile.id,
-  readRuntime,
-  runtimes: [],
-}
+const registry = { version: 1 as const, activeId: profile.id, profiles: [profile] }
+let workspace: Pick<
+  WorkspaceContextValue,
+  'runtimeRegistry' | 'activeRuntimeId' | 'readRuntime' | 'runtimes'
+> = { runtimeRegistry: registry, activeRuntimeId: profile.id, readRuntime, runtimes: [] }
+const launcherBridge = (overrides: Partial<TaskLauncherBridge> = {}): TaskLauncherBridge => ({
+  palette: async () => {
+    throw new Error('Desktop only')
+  },
+  showPalette: async () => {},
+  paletteTarget: async () => ({ prompt: '' }),
+  syncTargets: async () => {},
+  configure: async () => ({ registered: true, error: null }),
+  sync: async () => {},
+  current: async () => registry,
+  open: async () => {},
+  dismiss: async () => {},
+  subscribe: () => () => {},
+  ...overrides,
+})
+afterEach(() => {
+  for (const { cleanup } of effects.values()) cleanup?.()
+  effects.clear()
+  hooks.length = 0
+  clearRuntimeRequestCache()
+  vi.unstubAllGlobals()
+})
 
 function findProps<P extends object>(tree: ReactNode, type: unknown, props?: (props: P) => void) {
   Children.forEach(tree, (child) => {
@@ -136,23 +173,13 @@ function findProps<P extends object>(tree: ReactNode, type: unknown, props?: (pr
 it('uses the project default on the next launch after a manual selection is dispatched', async () => {
   let reopen = () => {}
   const dismiss = vi.fn<TaskLauncherBridge['dismiss']>(async () => {})
-  const bridge: TaskLauncherBridge = {
-    palette: async () => {
-      throw new Error('Desktop only')
-    },
-    showPalette: async () => {},
-    paletteTarget: async () => ({ prompt: '' }),
-    syncTargets: async () => {},
-    configure: async () => ({ registered: true, error: null }),
-    sync: async () => {},
-    current: async () => ({ version: 1, activeId: profile.id, profiles: [profile] }),
-    open: async () => {},
+  const bridge = launcherBridge({
     dismiss,
     subscribe: (listener) => {
       reopen = listener
       return () => {}
     },
-  }
+  })
   let prefill: { prompt: string } | undefined
   const render = () => {
     slot = 0
@@ -223,4 +250,87 @@ it('uses the project default on the next launch after a manual selection is disp
   expect(created.mock.calls[1]?.[0]).toMatchObject({
     create: { harnessCustomized: undefined, harness: { model: defaultTaskHarness('codex').model } },
   })
+})
+
+const history = [{ id: 'message', role: 'user' as const, text: 'A long conversation' }]
+/** Answers like the runtime route: complete threads, unless it knows and receives a summary scope. */
+function serveSnapshots({ knowsScope }: { knowsScope: boolean }) {
+  const task = {
+    id: 'thread',
+    title: 'Earlier thread',
+    agentId: '',
+    objective: '',
+    repositoryId: 'repo',
+    status: 'done',
+    createdAt: '2026-12-01T10:00:00.000Z',
+    draft: '',
+    example: false,
+    files: [],
+  }
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>(async (input) => {
+      const { pathname, searchParams } = new URL(input instanceof Request ? input.url : input)
+      if (pathname !== '/api/snapshot') return Response.json({}, { status: 404 })
+      const summaries = knowsScope && searchParams.get('scope') === 'threads'
+      return Response.json({
+        ...snapshot,
+        workspace: {
+          ...snapshot.workspace,
+          tasks: [{ ...task, messages: summaries ? [] : history }],
+        },
+      })
+    }),
+  )
+}
+function openLauncher() {
+  const bridge = launcherBridge()
+  const prefill = { prompt: 'Fix the bug' }
+  let canStart = false
+  const render = () => {
+    slot = 0
+    commit = []
+    const provider = LauncherWorkspaceProvider({ registry, children: null }) as ReactElement<{
+      value: WorkspaceContextValue
+    }>
+    workspace = provider.props.value
+    const tree = TaskLauncherForm({ bridge, prefill })
+    for (const effect of commit) effect()
+    findProps<ComponentProps<typeof ComposerSurface>>(tree, ComposerSurface, ({ actions }) =>
+      findProps<ComponentProps<typeof ComposerSubmit>>(actions, ComposerSubmit, ({ disabled }) => {
+        canStart = !disabled
+      }),
+    )
+    return { canStart, value: provider.props.value }
+  }
+  const ready = () =>
+    vi.waitFor(() => {
+      const current = render()
+      expect(current.canStart).toBe(true)
+      return current.value
+    })
+  return { render, ready }
+}
+const cachedThreads = (value: WorkspaceContextValue) =>
+  value.runtimes[0]?.snapshot?.workspace.tasks.map(({ id, messages }) => ({ id, messages }))
+
+it('enables Start thread without downloading conversations', async () => {
+  serveSnapshots({ knowsScope: true })
+  const launcher = openLauncher()
+  expect(launcher.render().canStart).toBe(false)
+  const opened = await launcher.ready()
+  expect(cachedThreads(opened)).toEqual([{ id: 'thread', messages: [] }])
+  expect(opened.runtimes[0]?.snapshot?.workspace.repositories).toEqual(
+    snapshot.workspace.repositories,
+  )
+
+  await opened.refreshRuntimes()
+  expect(cachedThreads(launcher.render().value)).toEqual([{ id: 'thread', messages: [] }])
+})
+
+it('starts threads on an older runtime that ignores the summary scope', async () => {
+  serveSnapshots({ knowsScope: false })
+  const opened = await openLauncher().ready()
+  expect(cachedThreads(opened)).toEqual([{ id: 'thread', messages: history }])
+  expect(opened.runtimes[0]?.connected).toBe(true)
 })

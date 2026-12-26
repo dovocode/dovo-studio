@@ -100,7 +100,7 @@ export function ForkMessage({
         <GitFork size={13} />
       </MessageAction>
       {error && (
-        <span role="alert" className="text-[0.625rem] text-destructive">
+        <span role="alert" className="text-micro text-destructive">
           {error}
         </span>
       )}

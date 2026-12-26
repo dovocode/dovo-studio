@@ -73,6 +73,7 @@ const connection={address:'http://fixture',token:'device'};
 function App(){
  const[mode,setMode]=useState('desktop');window.mode=setMode;
  const[paused,setPaused]=useState(false);
+ const[selectedRun,setSelectedRun]=useState('event-run');
  const[online,setOnline]=useState(true);window.online=setOnline;
  const current={...snapshot,automationPauseSupported:mode.endsWith('controls')||undefined,automationDryRunScenariosSupported:mode.startsWith('scenario-')};
  const controlRequest=async (path,input)=>{
@@ -90,6 +91,11 @@ function App(){
  }
  if(!mode.includes('scenario')&&mode.includes('-run')){
    const selected=mode.endsWith('controls')?{...queued,pause:paused?{phase:'paused',at:run.createdAt}:undefined}:mode.endsWith('failed')?failed:mode.endsWith('ci')?waiting:run;
+   if(mode==='desktop-run-list'){
+     const about={...run,subject:{kind:'url',url:'https://github.com/owner/repo/pull/7'}};
+     const history=[about,{...failed,status:'failed'}];
+     return <div className="@container/automation-runs" style={{display:'flex',flexDirection:'column',height:600}}><RunDetails flow={flow} runs={history} run={history.find(item=>item.id===selectedRun)??about} provenance={{}} actions={actions} selectRun={setSelectedRun} onStep={()=>{}}/></div>;
+   }
    if(mode.startsWith('desktop'))return <RunDetails key={mode} flow={flow} runs={[selected]} run={selected} provenance={{}} actions={actions} selectRun={()=>{}} onStep={()=>{}}/>;
    return <RunProgress key={mode} run={selected}/>;
  }
@@ -114,7 +120,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
   [
     {
       path: '@dovo/studio-core',
-      contents: `export const useWorkspace=()=>window.store;export const useStudioHost=()=>({navigate(target){window.navigated=target}});export const formatDateTime=String;export const clientScopeKey=()=>1;export {responses} from '@dovo/protocol';export {useDryRunScenarios} from '${root}packages/studio-core/src/use-dry-run-scenarios.ts';`,
+      contents: `export const useWorkspace=()=>window.store;export const useStudioHost=()=>({navigate(target){window.navigated=target},openPullLink:(url,origin)=>{if(!url.includes('/pull/'))return false;window.openedPull={url,origin};return true}});export const formatDateTime=String;export const clientScopeKey=()=>1;export {responses} from '@dovo/protocol';export {useDryRunScenarios} from '${root}packages/studio-core/src/use-dry-run-scenarios.ts';`,
     },
     {
       path: '@dovo/studio-core/state',
@@ -139,7 +145,8 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     {
       path: '../ui/content/open-link',
       importer: mobile + 'jobs/',
-      contents: 'export const openAppLink=async url=>{window.openedLink=url};',
+      contents:
+        'export const useOpenAppLink=()=>async(url,external)=>{window.openedLink={url,external}};',
     },
     ...[mobile + 'jobs/', root + 'packages/extension-jobs/src/'].flatMap((importer) =>
       [
@@ -279,6 +286,23 @@ try {
   await page
     .getByRole('button', { name: 'Reject a release', exact: true })
     .waitFor({ state: 'detached' })
+  await page.setViewportSize({ width: 1024, height: 720 })
+  await page.evaluate(() => window.mode('desktop-run-list'))
+  const history = page.getByRole('navigation', { name: 'Automation runs', exact: true })
+  await history.getByRole('button', { name: /Needs review/ }).waitFor()
+  assert.equal(await history.getByRole('button').count(), 2, 'Every run is visible without a menu')
+  await page.getByRole('link', { name: 'https://github.com/owner/repo/pull/7' }).click()
+  assert.deepEqual(
+    await page.evaluate(() => window.openedPull),
+    { url: 'https://github.com/owner/repo/pull/7', origin: { runtimeId: 'a' } },
+    'A pull request subject opens in Studio',
+  )
+  await history.getByRole('button', { name: /Failed/ }).click()
+  await page.getByRole('button', { name: 'Retry failed step', exact: true }).waitFor()
+  assert.equal(
+    await history.getByRole('button', { name: /Failed/ }).getAttribute('aria-current'),
+    'true',
+  )
   for (const mode of ['desktop-run', 'mobile-run']) {
     await page.setViewportSize(
       mode === 'desktop-run' ? { width: 1024, height: 720 } : { width: 390, height: 844 },

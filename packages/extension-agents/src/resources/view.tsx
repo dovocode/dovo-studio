@@ -55,10 +55,12 @@ import { McpPresetPicker } from '@dovo/studio-ui/resource-editors'
 import { CatalogPicker } from './catalog-picker'
 import { SkillEditor } from './skill-editor'
 export default function ResourcesView() {
+  const uiText = useInterfaceText()
+
   return (
     <SettingsScopePage
       wide
-      title="MCP, skills & hooks"
+      title={uiText('MCP, skills & hooks')}
       description="Tools, reusable instructions and checks available to your agents. Changes apply from the next turn."
     >
       {({ scope, repository }) => (
@@ -166,7 +168,7 @@ function ComputerResources({
         />
       )}
       {repository && repository.kind !== 'scratch' && snapshot?.organizationSettingsSupported && (
-        <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-raised px-5 py-3.5">
+        <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-5 py-3.5">
           <OrganizationNameEditor
             key={repository.id}
             name={repository.organization ?? ''}
@@ -185,7 +187,7 @@ function ComputerResources({
       )}
       {repository && snapshot && !snapshot.organizationSettingsSupported && (
         <p className="text-xs text-muted-foreground">
-          Update this computer to configure Organization settings.
+          {uiText('Update this computer to configure Organization settings.')}
         </p>
       )}
       {scopes.length > 1 && (
@@ -205,7 +207,7 @@ function ComputerResources({
         </div>
       )}
       {!scopes.length ? (
-        <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-raised p-6 text-xs text-muted-foreground">
+        <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-6 text-xs text-muted-foreground">
           Add a project or custom agent to manage its resources.
         </div>
       ) : (
@@ -245,7 +247,7 @@ function ComputerResources({
                     <Icon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-1.5">
-                        <span className="truncate text-[0.8125rem] font-medium text-foreground">
+                        <span className="truncate text-control font-medium text-foreground">
                           {entry.title}
                         </span>
                         {entry.total > 0 && (
@@ -616,7 +618,7 @@ function ResourceScopeView({
               )}
               {busy && (
                 <p role="status" className="text-xs text-muted-foreground">
-                  Saving…
+                  {uiText('Saving…')}
                 </p>
               )}
             </div>
@@ -632,7 +634,7 @@ function ResourceScopeView({
                   disabled={disabled}
                   onClick={() => setPresetsOpen(true)}
                 >
-                  Presets
+                  {uiText('Presets')}
                 </Button>
                 <Button
                   variant="ghost"
@@ -641,7 +643,7 @@ function ResourceScopeView({
                   onClick={() => setCatalog('mcp')}
                 >
                   <Search className="size-3" />
-                  Browse MCP Registry
+                  {uiText('Browse MCP Registry')}
                 </Button>
                 <Button
                   size="sm"
@@ -650,7 +652,7 @@ function ResourceScopeView({
                   onClick={() => setEditing({ kind: 'mcp' })}
                 >
                   <Plus className="size-3" />
-                  Add MCP server
+                  {uiText('Add MCP server')}
                 </Button>
               </>
             }
@@ -720,7 +722,7 @@ function ResourceScopeView({
                   onClick={() => setCatalog('skill')}
                 >
                   <Search className="size-3" />
-                  Browse skills.sh
+                  {uiText('Browse skills.sh')}
                 </Button>
                 <Button
                   size="sm"
@@ -729,7 +731,7 @@ function ResourceScopeView({
                   onClick={() => setEditing({ kind: 'skill' })}
                 >
                   <Plus className="size-3" />
-                  Add skill
+                  {uiText('Add skill')}
                 </Button>
               </>
             }
@@ -800,7 +802,7 @@ function ResourceScopeView({
               (settingsScope === 'project' || settingsScope === 'environment-project'))) && (
             <section className="divide-y divide-border/50">
               <div className="bg-muted/20 px-5 py-2">
-                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <h3 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
                   {uiText('Additional AGENTS.md instructions')}
                 </h3>
               </div>
@@ -995,7 +997,7 @@ export function HookSettings({
   }
   return (
     <ResourceSection
-      title="Agent loop hooks"
+      title={uiText('Agent loop hooks')}
       description="Commands run in the thread checkout with JSON event context on stdin. Tool lifecycle hooks observe execution across harnesses; permission-request hooks can deny approval. Failed after-turn checks trigger up to two repair turns."
       actions={
         <Button
@@ -1014,7 +1016,7 @@ export function HookSettings({
             })
           }}
         >
-          <Plus className="size-3" /> Add hook
+          <Plus className="size-3" /> {uiText('Add hook')}
         </Button>
       }
       empty={!hooks.length && !inheritedHooks.length && !draft ? 'No hooks yet.' : undefined}
@@ -1070,7 +1072,7 @@ export function HookSettings({
       ))}
       {draft && (
         <form
-          aria-label={previousName ? `Edit hook ${previousName}` : 'New hook'}
+          aria-label={previousName ? `Edit hook ${previousName}` : uiText('New hook')}
           className="space-y-4 border-t border-border/50 px-5 py-4"
           onSubmit={(event) => {
             event.preventDefault()
@@ -1078,7 +1080,7 @@ export function HookSettings({
           }}
         >
           <h4 className="text-xs font-semibold">
-            {previousName ? `Edit hook · ${previousName}` : 'New hook'}
+            {previousName ? `Edit hook · ${previousName}` : uiText('New hook')}
           </h4>
           <div className="grid gap-4 sm:grid-cols-2">
             <FormField label={uiText('Name')}>
@@ -1090,7 +1092,7 @@ export function HookSettings({
                 onChange={(event) => setDraft({ ...draft, name: event.target.value })}
               />
             </FormField>
-            <FormField label="When">
+            <FormField label={uiText('When')}>
               <Select
                 value={draft.event}
                 onValueChange={(value) => {
@@ -1098,7 +1100,7 @@ export function HookSettings({
                   if (event) setDraft({ ...draft, event: event.id })
                 }}
               >
-                <SelectTrigger aria-label="When">
+                <SelectTrigger aria-label={uiText('When')}>
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -1111,7 +1113,7 @@ export function HookSettings({
               </Select>
             </FormField>
           </div>
-          <FormField label="Matcher (optional)">
+          <FormField label={uiText('Matcher (optional)')}>
             <Input
               value={draft.matcher ?? ''}
               onChange={(event) => setDraft({ ...draft, matcher: event.target.value || undefined })}
@@ -1121,7 +1123,7 @@ export function HookSettings({
               Regular expression matching tool kind, tool name or subagent name. Empty matches all.
             </p>
           </FormField>
-          <FormField label="Command">
+          <FormField label={uiText('Command')}>
             <Input
               required
               className="font-mono"
@@ -1130,7 +1132,7 @@ export function HookSettings({
               placeholder="pnpm lint"
             />
           </FormField>
-          <FormField label="Timeout (seconds, 1–600)">
+          <FormField label={uiText('Timeout (seconds, 1–600)')}>
             <Input
               className="w-32"
               type="number"
@@ -1161,7 +1163,7 @@ export function HookSettings({
               {uiText('Cancel')}
             </Button>
             <Button type="submit" size="sm" disabled={disabled}>
-              Save hook
+              {uiText('Save hook')}
             </Button>
           </div>
         </form>
@@ -1189,7 +1191,7 @@ function ResourceSection({
       <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/20 px-5 py-2">
         <h3
           id={id}
-          className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+          className="text-micro font-semibold uppercase tracking-wider text-muted-foreground"
         >
           {title}
         </h3>
@@ -1304,6 +1306,8 @@ function InheritedRow({
   disabled: boolean
   onOverride: () => void
 }) {
+  const uiText = useInterfaceText()
+
   return (
     <div className="flex items-center gap-3 border-t border-border/50 px-5 py-3">
       <div className="min-w-0 flex-1">
@@ -1329,7 +1333,7 @@ function InheritedRow({
         disabled={disabled}
         onClick={onOverride}
       >
-        Override
+        {uiText('Override')}
       </Button>
     </div>
   )

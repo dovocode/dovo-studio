@@ -13,7 +13,7 @@ export function ProjectIcon({
   return (
     <span
       className={cn(
-        'inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-[6px] text-[9px] font-semibold uppercase tracking-[0.02em]',
+        'inline-flex size-5 shrink-0 items-center justify-center overflow-hidden rounded-[6px] text-glyph font-semibold uppercase tracking-[0.02em]',
         className,
       )}
       style={

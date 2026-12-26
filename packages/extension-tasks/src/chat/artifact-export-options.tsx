@@ -81,7 +81,7 @@ export function ArtifactExportOptions({
                 </Button>
               ))}
             </div>
-            <span className="text-[11px] font-medium text-ink-tertiary">Export settings</span>
+            <span className="text-micro font-medium text-ink-tertiary">Export settings</span>
           </div>
           <Button
             variant="ghost"
@@ -97,7 +97,7 @@ export function ArtifactExportOptions({
           {format === 'pdf' ? (
             <>
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-ink-secondary">Paper size</span>
+                <span className="text-micro font-medium text-ink-secondary">Paper size</span>
                 <Select value={paperSize} disabled={busy} onValueChange={setPaperSize}>
                   <SelectTrigger
                     aria-label="Paper size"
@@ -115,7 +115,7 @@ export function ArtifactExportOptions({
                 </Select>
               </div>
               <div className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-ink-secondary">Orientation</span>
+                <span className="text-micro font-medium text-ink-secondary">Orientation</span>
                 <Select
                   value={landscape ? 'landscape' : 'portrait'}
                   disabled={busy}
@@ -134,7 +134,7 @@ export function ArtifactExportOptions({
                 </Select>
               </div>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-ink-secondary">Margins (mm)</span>
+                <span className="text-micro font-medium text-ink-secondary">Margins (mm)</span>
                 <Input
                   aria-label="Margins (mm)"
                   className="h-8 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 text-xs"
@@ -147,7 +147,7 @@ export function ArtifactExportOptions({
                 />
               </label>
               <label className="flex flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-ink-secondary">Scale (%)</span>
+                <span className="text-micro font-medium text-ink-secondary">Scale (%)</span>
                 <Input
                   aria-label="Scale (%)"
                   className="h-8 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 text-xs"
@@ -169,7 +169,7 @@ export function ArtifactExportOptions({
             </>
           ) : (
             <label className="col-span-2 flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-ink-secondary">Width (px)</span>
+              <span className="text-micro font-medium text-ink-secondary">Width (px)</span>
               <Input
                 aria-label="Width (px)"
                 className="h-8 rounded-[var(--radius-control)] border-border-hairline bg-surface-l3 text-xs"
@@ -183,7 +183,7 @@ export function ArtifactExportOptions({
             </label>
           )}
         </fieldset>
-        <p className="mt-2.5 text-[11px] text-ink-tertiary">
+        <p className="mt-2.5 text-micro text-ink-tertiary">
           {format === 'pdf'
             ? paperSize === 'auto'
               ? 'Automatic keeps any page size and orientation defined by the artifact. A4 is the fallback.'
@@ -198,7 +198,7 @@ export function ArtifactExportOptions({
           </p>
         )}
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-border-hairline/70 pt-2.5">
-          <span className="text-[11px] text-ink-tertiary">Selected saved version</span>
+          <span className="text-micro text-ink-tertiary">Selected saved version</span>
           <Button
             size="sm"
             className="h-8 gap-2 text-xs"

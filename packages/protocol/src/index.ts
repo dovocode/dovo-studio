@@ -29,6 +29,7 @@ export {
   runtimeRequest,
   runtimeRequestEffect,
   runtimeRequestTimeout,
+  resolveRuntimeUploadEndpoint,
   RuntimeRequestError,
   clearRuntimeRequestCache,
   getRuntimeSnapshotTag,
@@ -180,6 +181,7 @@ export * from './conversation/presentation/usage-summary.js'
 export * from './conversation/presentation/context-meter.js'
 export * from './conversation/presentation/thread-info.js'
 export * from './conversation/presentation/native-todos.js'
+export * from './scm/pulls/pull-main-action.js'
 export * from './scm/pulls/pull-presentation.js'
 export * from './scm/pulls/pull-readiness.js'
 export * from './scm/diff-hunks.js'
@@ -433,6 +435,7 @@ export * from './auth/account-client.js'
 
 export * from './tasks/thread-watches.js'
 
+export * from './tasks/input-request-text.js'
 export * from './tasks/thread-tree.js'
 
 export * from './tasks/subagent-failures.js'

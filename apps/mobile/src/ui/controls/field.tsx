@@ -3,7 +3,7 @@ import { designTokens } from '@dovo/design'
 import { FieldValidationContext } from './validation-fields'
 import { Pressable, TextInput, View, type TextInputProps } from 'react-native'
 import { Text } from '../content/text'
-import { useLiquidGlassBar } from '../layout/floating-chrome'
+import { useLiquidGlass } from '../layout/floating-chrome'
 import { Surface } from '../layout/surface'
 import { useTheme } from '../theme'
 import { Icon, type IconName } from './icon'
@@ -38,7 +38,7 @@ export function SearchField({
 
   const { colors } = useTheme()
   const input = useRef<ComponentRef<typeof TextInput>>(null)
-  const glass = useLiquidGlassBar() && inBar
+  const glass = useLiquidGlass() && inBar
   const clearable = !!value && !!onChangeText && editable !== false && clearButtonMode !== 'never'
 
   return (

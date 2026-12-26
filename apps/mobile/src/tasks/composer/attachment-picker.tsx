@@ -64,6 +64,10 @@ export function useAttachmentPicker(
     count?: number
     uploaded: (file: Attachment) => boolean
   },
+  serverUpload?: {
+    supported: boolean
+    upload: (assets: AttachmentAsset[]) => Promise<void>
+  },
 ) {
   const uiText = useInterfaceText()
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
@@ -214,8 +218,23 @@ export function useAttachmentPicker(
       const captured = destination ?? (unconfirmed.length ? yield* captureDestination() : undefined)
       let guard = captured?.guard
       const batch: { file: File; attachment: Attachment }[] = []
+      const oversized: AttachmentAsset[] = []
       const rejected: string[] = []
       for (const asset of unconfirmed) {
+        if (
+          !replaceId &&
+          !detached &&
+          !asset.mimeType?.startsWith('image/') &&
+          serverUpload?.supported
+        ) {
+          const rawSize = yield* nativeEffect(() => new File(asset.uri).size).pipe(
+            Effect.catch(() => Effect.succeed(0)),
+          )
+          if (rawSize > MAX_ATTACHMENT_BYTES) {
+            oversized.push(asset)
+            continue
+          }
+        }
         if (count - (replaceId ? 1 : 0) + batch.length >= MAX_ATTACHMENTS) {
           rejected.push(`${asset.name}: attach up to 5 files per message.`)
           continue
@@ -228,7 +247,15 @@ export function useAttachmentPicker(
           const file = new File(prepared.uri)
           if (prepared.uri !== asset.uri) temporaryFiles.push(file)
           const size = file.size
-          if (size > MAX_ATTACHMENT_BYTES) throw new Error(`${prepared.name} is larger than 5 MB`)
+          if (size > MAX_ATTACHMENT_BYTES) {
+            if (!replaceId && !detached && serverUpload?.supported) {
+              oversized.push(prepared)
+              return
+            }
+            throw new Error(
+              `${prepared.name} is larger than 5 MB${serverUpload && !replaceId && !detached ? '. Update this computer’s runtime to upload larger files to the server.' : ''}`,
+            )
+          }
           const id = asset.id ?? randomUUID()
           batch.push({
             file,
@@ -246,6 +273,9 @@ export function useAttachmentPicker(
             }),
           ),
         )
+      }
+      if (oversized.length && serverUpload?.supported) {
+        void serverUpload.upload(oversized)
       }
       if (!owns()) throw new Error('Attachment cancelled because the conversation changed.')
       if (captured?.local && batch.length) {

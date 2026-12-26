@@ -171,8 +171,9 @@ export function ChangeSummary({
               width: 28,
               height: 28,
               borderRadius: 8,
-              backgroundColor:
-                mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
+              backgroundColor: colors.elevated,
+              borderWidth: hairline,
+              borderColor: colors.border,
               alignItems: 'center',
               justifyContent: 'center',
               flexShrink: 0,
@@ -266,13 +267,9 @@ export function ChangeSummary({
                   height: 28,
                   paddingHorizontal: 10,
                   borderRadius: 999,
-                  borderWidth: !value ? hairline : 0,
-                  borderColor: !value ? colors.accent : 'transparent',
-                  backgroundColor: !value
-                    ? colors.selection
-                    : mode === 'dark'
-                      ? 'rgba(255, 255, 255, 0.06)'
-                      : 'rgba(15, 23, 42, 0.05)',
+                  borderWidth: hairline,
+                  borderColor: !value ? colors.accent : colors.border,
+                  backgroundColor: !value ? colors.selection : colors.elevated,
                   flexDirection: 'row',
                   alignItems: 'center',
                   gap: 4,
@@ -364,13 +361,9 @@ export function ChangeSummary({
                     height: 28,
                     paddingHorizontal: 10,
                     borderRadius: 999,
-                    borderWidth: selected ? hairline : 0,
-                    borderColor: selected ? colors.accent : 'transparent',
-                    backgroundColor: selected
-                      ? colors.selection
-                      : mode === 'dark'
-                        ? 'rgba(255, 255, 255, 0.06)'
-                        : 'rgba(15, 23, 42, 0.05)',
+                    borderWidth: hairline,
+                    borderColor: selected ? colors.accent : colors.border,
+                    backgroundColor: selected ? colors.selection : colors.elevated,
                     flexDirection: 'row',
                     alignItems: 'center',
                   }}
@@ -391,8 +384,9 @@ export function ChangeSummary({
                   borderRadius: 999,
                   paddingHorizontal: 8,
                   paddingVertical: 3,
-                  backgroundColor:
-                    mode === 'dark' ? 'rgba(255, 255, 255, 0.06)' : 'rgba(15, 23, 42, 0.05)',
+                  backgroundColor: colors.elevated,
+                  borderWidth: hairline,
+                  borderColor: colors.border,
                 }}
               >
                 {content}

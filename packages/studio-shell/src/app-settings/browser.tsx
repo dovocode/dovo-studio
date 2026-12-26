@@ -50,6 +50,8 @@ const profileEmojis = [
   ['🟣', 'Purple'],
 ] as const
 function DefaultBrowser() {
+  const uiText = useInterfaceText()
+
   const { defaultBrowser } = useStudioHost()
   const [status, setStatus] = useState<import('@dovo/protocol').DefaultBrowserStatus>()
   const [busy, setBusy] = useState(false)
@@ -71,9 +73,9 @@ function DefaultBrowser() {
   }, [refresh])
   if (!defaultBrowser) return null
   return (
-    <SettingsGroup title="Default browser">
+    <SettingsGroup title={uiText('Default browser')}>
       <SettingRow
-        label="Open links from other apps"
+        label={uiText('Open links from other apps')}
         description={
           status?.supported === false
             ? 'Install Dovo Studio to choose it as your default browser.'
@@ -102,7 +104,7 @@ function DefaultBrowser() {
           {busy
             ? 'Opening system settings…'
             : status?.isDefault
-              ? 'Default browser'
+              ? uiText('Default browser')
               : 'Set as default browser'}
         </Button>
       </SettingRow>
@@ -241,7 +243,7 @@ function ProfileName({
             <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
           )}
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[0.8125rem] font-medium text-foreground">
+            <span className="block truncate text-control font-medium text-foreground">
               {profile.emoji ? `${profile.emoji} ` : ''}
               {profile.name}
             </span>
@@ -329,7 +331,7 @@ function ProfileName({
             />
           </label>
           <label className="flex min-w-0 flex-1 basis-36 flex-col gap-1 text-xs text-muted-foreground">
-            Default search engine
+            {uiText('Default search engine')}
             <ChoicePicker
               aria-label={`Search engine for ${profile.name}`}
               value={engine}
@@ -347,7 +349,7 @@ function ProfileName({
                   {provider.name}
                 </option>
               ))}
-              <option value="custom">Custom URL</option>
+              <option value="custom">{uiText('Custom URL')}</option>
             </ChoicePicker>
           </label>
           {engine === 'custom' && (
@@ -383,7 +385,9 @@ function ProfileName({
                 }
               />
               {!timezoneSupported && <span>Update this runtime to set a browser time zone.</span>}
-              {!validTimezone && <span role="alert">Enter a valid IANA time zone.</span>}
+              {!validTimezone && (
+                <span role="alert">{uiText('Enter a valid IANA time zone.')}</span>
+              )}
             </label>
           )}
           {routing && (
@@ -596,6 +600,8 @@ function RemoteProfiles({
   profile: RuntimeProfile
   computerName: string
 }) {
+  const uiText = useInterfaceText()
+
   const catalog = useRemoteBrowserProfiles(profile)
   const { runtimes } = useWorkspace()
   const timezoneSupported = !!runtimes.find((entry) => entry.profile.id === profile.id)?.snapshot
@@ -612,7 +618,7 @@ function RemoteProfiles({
           disabled={!catalog.connected || catalog.loading}
           onClick={() => void catalog.refresh()}
         >
-          {catalog.loading ? 'Refreshing…' : 'Refresh'}
+          {catalog.loading ? uiText('Refreshing…') : uiText('Refresh')}
         </Button>
       </div>
       {!catalog.connected && (
@@ -636,7 +642,7 @@ function RemoteProfiles({
             disabled={!catalog.connected || catalog.applying}
             onClick={() => void catalog.retryApply()}
           >
-            {catalog.applying ? 'Applying…' : 'Retry browser settings'}
+            {catalog.applying ? 'Applying…' : uiText('Retry browser settings')}
           </Button>
         </div>
       )}
@@ -674,25 +680,25 @@ export default function BrowserSettings() {
       storageInfo={<span>This device · preferences save automatically; profiles use Save</span>}
     >
       <DefaultBrowser />
-      <SettingsGroup title="Tab order">
+      <SettingsGroup title={uiText('Tab order')}>
         <SettingRow
-          label="Order tabs by activity"
+          label={uiText('Order tabs by activity')}
           description="Pinned tabs always keep their manual order. Turn this off to drag other tabs into order."
         >
           <Toggle
-            label="Order tabs by activity"
+            label={uiText('Order tabs by activity')}
             checked={preferences.browserSortByActivity}
             onChange={(checked) => updateAppPreferences({ browserSortByActivity: checked })}
           />
         </SettingRow>
       </SettingsGroup>
-      <SettingsGroup title="Browser previews">
+      <SettingsGroup title={uiText('Browser previews')}>
         <SettingRow
-          label="Open links in"
+          label={uiText('Open links in')}
           description="Choose how links that open another page appear in Studio’s browser."
         >
           <SettingsSelect
-            label="Open links in"
+            label={uiText('Open links in')}
             value={preferences.browserLinkOpening}
             options={[
               ['preview', 'Link preview'],
@@ -702,11 +708,11 @@ export default function BrowserSettings() {
           />
         </SettingRow>
         <SettingRow
-          label="Default viewport"
+          label={uiText('Default viewport')}
           description="You can change the viewport in each preview."
         >
           <SettingsSelect
-            label="Default viewport"
+            label={uiText('Default viewport')}
             value={preferences.browserViewport}
             options={[
               ['fill', 'Fit window'],
@@ -719,7 +725,7 @@ export default function BrowserSettings() {
         </SettingRow>
       </SettingsGroup>
       <SettingsGroup
-        title="Tab cleanup"
+        title={uiText('Tab cleanup')}
         description="Timers are saved on this device. 0 turns a timer off. The current tab, pinned tabs, Keep awake pages and active media are protected. Checks run when Browser is open."
       >
         {(
@@ -756,16 +762,16 @@ export default function BrowserSettings() {
       </SettingsGroup>
       {browser && (
         <SettingsGroup
-          title="Local browser profiles"
+          title={uiText('Local browser profiles')}
           saveRequired
           description="Edit a profile, then choose Save to apply its changes. Profile definitions sync automatically across your paired machines while cookies, sign-ins and browsing data stay local on each device. Domain rules also handle links sent from other apps when Dovo is chosen as their browser. Rules preserve private tabs and sign-in popup sessions."
         >
           <SettingRow
-            label="Sync browser profiles across machines"
+            label={uiText('Sync browser profiles across machines')}
             description="Automatically share profile names, icons, search engines, domain rules and site customizations across paired computers and phones. Cookies and logins are never shared."
           >
             <Toggle
-              label="Sync browser profiles across machines"
+              label={uiText('Sync browser profiles across machines')}
               checked={preferences.autoSyncBrowserProfiles}
               onChange={(checked) => updateAppPreferences({ autoSyncBrowserProfiles: checked })}
             />
@@ -783,7 +789,7 @@ export default function BrowserSettings() {
         </SettingsGroup>
       )}
       <SettingsGroup
-        title="Remote browser profiles"
+        title={uiText('Remote browser profiles')}
         saveRequired={runtime?.connected === true}
         description="Used by remote tabs. Profile definitions sync across paired machines; cookies and saved logins stay on each computer."
       >
@@ -792,7 +798,7 @@ export default function BrowserSettings() {
             <>
               {runtimes.length > 1 && (
                 <label className="block space-y-2">
-                  <span className="text-xs font-medium">Computer</span>
+                  <span className="text-xs font-medium">{uiText('Computer')}</span>
                   <ChoicePicker
                     aria-label="Computer for browser profiles"
                     value={runtime.profile.id}
@@ -805,7 +811,7 @@ export default function BrowserSettings() {
                     {runtimes.map((entry) => (
                       <option key={entry.profile.id} value={entry.profile.id}>
                         {runtimeComputerName(entry)}
-                        {entry.connected ? '' : ' · Offline'}
+                        {entry.connected ? '' : uiText(' · Offline')}
                       </option>
                     ))}
                   </ChoicePicker>

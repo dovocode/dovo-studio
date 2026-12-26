@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMemo, useState } from 'react'
 import { Clock } from 'lucide-react'
 import {
@@ -87,6 +88,8 @@ export function WaitForThreadsDialog({
     prompt: string
   }) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [search, setSearch] = useState('')
   const [mode, setMode] = useState<ThreadBarrierMode>(initialMode)
   const [selectedMap, setSelectedMap] = useState<Record<string, ThreadDesiredState>>(() => {
@@ -208,7 +211,7 @@ export function WaitForThreadsDialog({
                     <span className="min-w-0 flex-1 truncate font-medium text-foreground">
                       {candidate.title}
                     </span>
-                    <span className="shrink-0 text-[10px] text-muted-foreground">
+                    <span className="shrink-0 text-micro text-muted-foreground">
                       {candidate.status}
                     </span>
                   </label>
@@ -224,7 +227,7 @@ export function WaitForThreadsDialog({
                     >
                       <SelectTrigger
                         aria-label={`Desired state for ${candidate.title}`}
-                        className="h-7 w-auto min-w-[110px] px-2 text-[11px]"
+                        className="h-7 w-auto min-w-[110px] px-2 text-micro"
                       >
                         <SelectValue />
                       </SelectTrigger>
@@ -309,7 +312,7 @@ export function WaitForThreadsDialog({
         )}
 
         <DialogFooter className="flex items-center justify-between gap-2">
-          <span className="text-[11px] text-muted-foreground">
+          <span className="text-micro text-muted-foreground">
             {selectedTargets.length > 0
               ? formatThreadBarrierSummary(selectedTargets, mode)
               : 'Select 1 or more threads'}
@@ -322,7 +325,7 @@ export function WaitForThreadsDialog({
               disabled={busy}
               onClick={() => onOpenChange(false)}
             >
-              Cancel
+              {uiText('Cancel')}
             </Button>
             <Button
               type="button"
@@ -363,6 +366,8 @@ export function ComposerWaitForChip({
   onEdit: () => void
   onClear: () => void
 }) {
+  const uiText = useInterfaceText()
+
   if (!condition || condition.targets.length === 0) return null
   return (
     <div
@@ -381,19 +386,19 @@ export function ComposerWaitForChip({
           type="button"
           size="sm"
           variant="ghost"
-          className="h-6 px-1.5 text-[11px]"
+          className="h-6 px-1.5 text-micro"
           onClick={onEdit}
         >
-          Edit
+          {uiText('Edit')}
         </Button>
         <Button
           type="button"
           size="sm"
           variant="ghost"
-          className="h-6 px-1.5 text-[11px]"
+          className="h-6 px-1.5 text-micro"
           onClick={onClear}
         >
-          Clear
+          {uiText('Clear')}
         </Button>
       </span>
     </div>
@@ -410,6 +415,8 @@ export function ActiveThreadBarriersBanner({
   onTriggerNow: (barrierId: string) => void
   onCancel: (barrierId: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const waiting = barriers.filter((b) => b.status === 'waiting')
   if (waiting.length === 0) return null
   return (
@@ -422,7 +429,7 @@ export function ActiveThreadBarriersBanner({
           <Clock className="size-3" aria-hidden="true" />
         </span>
         <span>Waiting to run</span>
-        <span className="rounded-full border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[10px] font-medium leading-none tabular-nums text-ink-secondary">
+        <span className="rounded-full border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-micro font-medium leading-none tabular-nums text-ink-secondary">
           {waiting.length}
         </span>
       </div>
@@ -441,14 +448,14 @@ export function ActiveThreadBarriersBanner({
                 >
                   {barrier.action.prompt}
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-ink-tertiary">
+                <div className="flex flex-wrap items-center gap-1.5 text-micro text-ink-tertiary">
                   <span className="tabular-nums text-ink-secondary">
                     {doneCount}/{barrier.targets.length} ready ({barrier.mode})
                   </span>
                   {barrier.targets.map((t) => (
                     <span
                       key={t.taskId}
-                      className={`max-w-full truncate rounded-full border px-2 py-0.5 text-[10px] leading-tight ${
+                      className={`max-w-full truncate rounded-full border px-2 py-0.5 text-micro leading-tight ${
                         t.satisfied
                           ? 'border-status-success-border bg-status-success-soft text-status-success'
                           : 'border-border-hairline bg-surface-l2/70 text-ink-secondary'
@@ -466,7 +473,7 @@ export function ActiveThreadBarriersBanner({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 rounded-[var(--radius-control)] px-2.5 text-[11px]"
+                  className="h-7 rounded-[var(--radius-control)] px-2.5 text-micro"
                   onClick={() => onTriggerNow(barrier.id)}
                 >
                   Run now
@@ -475,10 +482,10 @@ export function ActiveThreadBarriersBanner({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-7 rounded-[var(--radius-control)] px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+                  className="h-7 rounded-[var(--radius-control)] px-2 text-micro text-ink-secondary hover:text-ink-primary"
                   onClick={() => onCancel(barrier.id)}
                 >
-                  Cancel
+                  {uiText('Cancel')}
                 </Button>
               </div>
             </div>

@@ -42,7 +42,7 @@ export function PullStack({
           className={
             stack
               ? 'mr-auto font-medium text-ink-primary'
-              : 'mr-auto text-[11px] font-medium uppercase tracking-wider text-ink-tertiary'
+              : 'mr-auto text-micro font-medium uppercase tracking-wider text-ink-tertiary'
           }
         >
           {stack ? pullStackLabel(stack) : 'Build a stack'}

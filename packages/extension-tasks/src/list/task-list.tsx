@@ -1,7 +1,6 @@
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { BotStrip } from '../bots/bot-strip'
-import { NeedsYouInbox } from './needs-you-inbox'
 import { DensitySegmented } from '../unified/density-menu'
 import { SearchField } from '@dovo/studio-ui/search-field'
 import {
@@ -132,7 +131,6 @@ export function TaskList({
     }
   }, [])
   const [selected, setSelected] = useApplicationState<Set<string>>(() => new Set())
-  const [viewOptionsOpen, setViewOptionsOpen] = useState(false)
   const [showAllSettled, setShowAllSettled] = useApplicationState(false)
   const [settledLimit, setSettledLimit] = useApplicationState(settledSummaryPageSize)
   const selecting = selected.size > 0
@@ -985,7 +983,7 @@ export function TaskList({
     return (
       <>
         <ContextMenu.Label className="px-2.5 py-1.5 text-xs text-muted-foreground">
-          {selectedCount} threads selected
+          {selectedCount} {selectedCount === 1 ? 'thread' : 'threads'} selected
           {selectedComputerCount > 1 && ` across ${selectedComputerCount} computers`}
         </ContextMenu.Label>
         {canCreateBarriers && (
@@ -1059,22 +1057,20 @@ export function TaskList({
               >
                 Snooze
               </ContextMenu.SubTrigger>
-              <ContextMenu.Portal>
-                <ContextMenu.SubContent className="z-50 min-w-40 rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
-                  {taskSnoozeMenuChoices(
-                    preferences.taskSnoozeMinutes,
-                    preferences.taskSnoozeSchedule,
-                  ).map((option) => (
-                    <ContextMenu.Item
-                      key={option.id}
-                      className="rounded-sm px-2 py-1.5 text-xs data-[highlighted]:bg-accent/55"
-                      onSelect={() => void runBulk(id, option.until())}
-                    >
-                      {option.label}
-                    </ContextMenu.Item>
-                  ))}
-                </ContextMenu.SubContent>
-              </ContextMenu.Portal>
+              <ContextMenu.SubContent className="z-50 min-w-40 rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
+                {taskSnoozeMenuChoices(
+                  preferences.taskSnoozeMinutes,
+                  preferences.taskSnoozeSchedule,
+                ).map((option) => (
+                  <ContextMenu.Item
+                    key={option.id}
+                    className="rounded-sm px-2 py-1.5 text-xs data-[highlighted]:bg-accent/55"
+                    onSelect={() => void runBulk(id, option.until())}
+                  >
+                    {option.label}
+                  </ContextMenu.Item>
+                ))}
+              </ContextMenu.SubContent>
             </ContextMenu.Sub>
           ) : (
             <ContextMenu.Item
@@ -1105,7 +1101,6 @@ export function TaskList({
   const recentThreadSearches = Array.isArray(appPreferences.recentThreadSearches)
     ? appPreferences.recentThreadSearches
     : []
-  const [searchFocused, setSearchFocused] = useState(false)
   useEffect(() => {
     const trimmed = query.trim()
     if (trimmed.length < 2) return
@@ -1128,95 +1123,71 @@ export function TaskList({
       <SidebarHeader />
       <div className="studio-overview-pane studio-thread-list-pane flex min-h-0 flex-1 flex-col overflow-hidden">
         <div className="studio-thread-sidebar-controls studio-sidebar-controls shrink-0 space-y-1.5 px-2.5 pt-2.5 pb-1.5">
-          <div className="flex items-center gap-1">
-            <SearchField
-              aria-label="Search threads"
-              value={query}
-              onValueChange={setQuery}
-              onFocus={() => setSearchFocused(true)}
-              onBlur={() => setTimeout(() => setSearchFocused(false), 150)}
-              placeholder={uiText('Search')}
-              containerClassName="studio-thread-search flex-1"
-              className="h-7.5 rounded-lg border-border-hairline bg-transparent text-xs shadow-none transition-colors placeholder:text-muted-foreground/65 hover:border-border focus-visible:border-ring md:text-xs"
-            />
-            <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7.5 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
-              <ProjectsMenu
-                compact
-                allDevices
-                value={projectId}
-                onChange={onProjectChange}
-                disabled={busy}
+          <div className="group/search">
+            <div className="flex items-center gap-1">
+              <SearchField
+                aria-label="Search threads"
+                value={query}
+                onValueChange={setQuery}
+                placeholder={uiText('Search')}
+                containerClassName="studio-thread-search flex-1"
+                className="h-7.5 rounded-lg border-border-hairline bg-transparent text-xs shadow-none transition-colors placeholder:text-muted-foreground/65 hover:border-border focus-visible:border-ring md:text-xs"
               />
-              <Popover.Root open={viewOptionsOpen} onOpenChange={setViewOptionsOpen}>
-                <Popover.Trigger asChild>
-                  <IconButton label={uiText('Display options')} className="size-7.5">
-                    <SlidersHorizontal size={14} />
-                  </IconButton>
-                </Popover.Trigger>
-                <Popover.Portal forceMount>
-                  <Popover.Content
-                    forceMount
-                    hidden={!viewOptionsOpen}
-                    align="end"
-                    sideOffset={6}
-                    onCloseAutoFocus={(event) => {
-                      if (document.querySelector('[role="dialog"]')) event.preventDefault()
-                    }}
-                    className="studio-menu-surface z-[var(--z-popover)] w-64 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
-                  >
-                    <DensitySegmented label={uiText('Thread density')} />
-                    <div className="my-1.5 border-t border-border-hairline" />
-                    <div className="grid gap-0.5">
-                      <SectionOrderDialog menuItem onOpen={() => setViewOptionsOpen(false)} />
-                      <WorkspaceRowLayoutSettings
-                        initialKind="thread"
-                        trigger="menu-item"
-                        onTriggerClick={() => setViewOptionsOpen(false)}
-                      />
-                    </div>
-                  </Popover.Content>
-                </Popover.Portal>
-              </Popover.Root>
+              <div className="flex shrink-0 items-center gap-1">
+                <div className="studio-thread-toolbar flex shrink-0 items-center gap-0.5 [&_button]:size-7.5 [&_button]:text-muted-foreground [&_button:hover]:text-foreground">
+                  <ProjectsMenu
+                    compact
+                    allDevices
+                    value={projectId}
+                    onChange={onProjectChange}
+                    disabled={busy}
+                  />
+                  <ThreadDisplayOptions />
+                </div>
+                <Button
+                  size="icon"
+                  variant="ghost"
+                  className="studio-thread-new size-7.5 shrink-0 rounded-lg text-foreground/80 hover:bg-accent hover:text-foreground"
+                  aria-label={uiText('New thread')}
+                  title={uiText('New thread')}
+                  onClick={onNewThread}
+                  disabled={busy}
+                >
+                  <SquarePen className="size-3.5" aria-hidden="true" />
+                </Button>
+              </div>
             </div>
-            <Button
-              size="icon"
-              variant="ghost"
-              className="studio-thread-new size-7.5 shrink-0 rounded-lg text-foreground/80 hover:bg-accent hover:text-foreground"
-              aria-label={uiText('New thread')}
-              title={uiText('New thread')}
-              onClick={onNewThread}
-              disabled={busy}
-            >
-              <SquarePen className="size-3.5" aria-hidden="true" />
-            </Button>
-          </div>
-          {searchFocused && !query.trim() && recentThreadSearches.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1 pt-0.5" aria-label="Recent searches">
-              {recentThreadSearches.slice(0, 6).map((recent) => (
+            {!query.trim() && recentThreadSearches.length > 0 && (
+              <div
+                className="hidden flex-wrap items-center gap-1 pt-0.5 group-has-[.studio-thread-search:focus-within]/search:flex focus-within:flex"
+                aria-label="Recent searches"
+              >
+                {recentThreadSearches.slice(0, 6).map((recent) => (
+                  <button
+                    key={recent}
+                    type="button"
+                    onMouseDown={(event) => {
+                      event.preventDefault()
+                      setQuery(recent)
+                    }}
+                    className="max-w-36 truncate rounded-full bg-muted/60 px-2 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  >
+                    {recent}
+                  </button>
+                ))}
                 <button
-                  key={recent}
                   type="button"
                   onMouseDown={(event) => {
                     event.preventDefault()
-                    setQuery(recent)
+                    updateAppPreferences({ recentThreadSearches: [] })
                   }}
-                  className="max-w-36 truncate rounded-full bg-muted/60 px-2 py-0.5 text-[0.6875rem] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                  className="ml-auto px-1 text-micro text-muted-foreground hover:text-foreground"
                 >
-                  {recent}
+                  {uiText('Clear')}
                 </button>
-              ))}
-              <button
-                type="button"
-                onMouseDown={(event) => {
-                  event.preventDefault()
-                  updateAppPreferences({ recentThreadSearches: [] })
-                }}
-                className="ml-auto px-1 text-[0.6875rem] text-muted-foreground hover:text-foreground"
-              >
-                Clear
-              </button>
-            </div>
-          )}
+              </div>
+            )}
+          </div>
           {(sources.length > 1 || (sources.length === 0 && environment)) && (
             <div
               className="flex min-w-0 items-center gap-1"
@@ -1230,7 +1201,7 @@ export function TaskList({
                 />
                 <ChoicePicker
                   aria-label="Filter threads by computer"
-                  className="studio-thread-computer h-6.5 w-full rounded-md border-transparent bg-transparent pl-6.5 pr-2 text-[11.5px] text-muted-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
+                  className="studio-thread-computer h-6.5 w-full rounded-md border-transparent bg-transparent pl-6.5 pr-2 text-xs text-muted-foreground shadow-none hover:bg-accent/40 hover:text-foreground"
                   value={environment}
                   onValueChange={(value) => {
                     setEnvironment(value)
@@ -1282,7 +1253,6 @@ export function TaskList({
           className="studio-sidebar-list flex min-h-0 flex-1 flex-col overflow-y-auto px-1.5"
           aria-busy={busy || search.loading}
         >
-          <NeedsYouInbox sources={sources} entries={allEntries} onSelect={onSelect} />
           <BotStrip
             entries={allEntries.filter(
               (entry) =>
@@ -1407,11 +1377,11 @@ export function TaskList({
                   ) && <span className="studio-thread-section-dot" aria-hidden="true" />}
                   <span className="min-w-0 truncate">{group.name}</span>
                   {!group.open && group.tasks.some((entry) => entry.key === selectedMainKey) && (
-                    <span className="text-[10px] font-normal normal-case tracking-normal text-primary">
+                    <span className="text-micro font-normal normal-case tracking-normal text-primary">
                       Current
                     </span>
                   )}
-                  <span className="ml-auto tabular-nums text-[0.65rem] font-normal opacity-60">
+                  <span className="ml-auto tabular-nums text-micro font-normal opacity-60">
                     {group.total ?? group.tasks.length}
                   </span>
                 </summary>
@@ -1445,7 +1415,7 @@ export function TaskList({
                                 <p className="truncate font-medium text-ink-primary" title={title}>
                                   {title}
                                 </p>
-                                <p className="truncate text-[10px] tabular-nums text-ink-tertiary">
+                                <p className="truncate text-micro tabular-nums text-ink-tertiary">
                                   Waiting to run · {doneCount}/{barrier.targets.length} ready (
                                   {barrier.mode})
                                 </p>
@@ -1457,7 +1427,7 @@ export function TaskList({
                                   type="button"
                                   size="sm"
                                   variant="outline"
-                                  className="h-5 rounded-[var(--radius-control)] px-2 text-[10px]"
+                                  className="h-5 rounded-[var(--radius-control)] px-2 text-micro"
                                   onClick={() => {
                                     void taskActionClient(store, barrierSource)
                                       .request(
@@ -1479,7 +1449,7 @@ export function TaskList({
                                   type="button"
                                   size="sm"
                                   variant="ghost"
-                                  className="h-5 rounded-[var(--radius-control)] px-1.5 text-[10px] text-ink-secondary hover:text-ink-primary"
+                                  className="h-5 rounded-[var(--radius-control)] px-1.5 text-micro text-ink-secondary hover:text-ink-primary"
                                   onClick={() => {
                                     void taskActionClient(store, barrierSource)
                                       .request(
@@ -1495,7 +1465,7 @@ export function TaskList({
                                       .catch(() => undefined)
                                   }}
                                 >
-                                  Cancel
+                                  {uiText('Cancel')}
                                 </Button>
                               </div>
                             )}
@@ -1559,7 +1529,7 @@ export function TaskList({
                     onProjectChange('')
                   }}
                 >
-                  Clear filters
+                  {uiText('Clear filters')}
                 </Button>
               ) : (
                 <Button size="sm" disabled={busy} onClick={onNewThread}>
@@ -1582,7 +1552,7 @@ export function TaskList({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 gap-1 px-2 text-[11px]"
+                  className="h-7 gap-1 px-2 text-micro"
                   onClick={() => {
                     setBarrierError('')
                     setBarrierDialogOpen(true)
@@ -1597,7 +1567,7 @@ export function TaskList({
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2 text-[11px]"
+                  className="h-7 px-2 text-micro"
                   onClick={() => {
                     setLinkError('')
                     setLinkDialogOpen(true)
@@ -1610,10 +1580,10 @@ export function TaskList({
                 type="button"
                 size="sm"
                 variant="ghost"
-                className="h-7 px-1.5 text-[11px]"
+                className="h-7 px-1.5 text-micro"
                 onClick={() => setSelected(new Set())}
               >
-                Clear
+                {uiText('Clear')}
               </Button>
             </div>
           </div>
@@ -1745,5 +1715,37 @@ export function TaskList({
         )}
       </div>
     </aside>
+  )
+}
+
+function ThreadDisplayOptions() {
+  const uiText = useInterfaceText()
+  const [viewOptionsOpen, setViewOptionsOpen] = useState(false)
+  return (
+    <Popover.Root open={viewOptionsOpen} onOpenChange={setViewOptionsOpen}>
+      <Popover.Trigger asChild>
+        <IconButton label={uiText('Display options')} className="size-7.5">
+          <SlidersHorizontal size={14} />
+        </IconButton>
+      </Popover.Trigger>
+      <Popover.Content
+        keepMounted
+        align="end"
+        sideOffset={6}
+
+        className="studio-menu-surface z-[var(--z-popover)] w-64 rounded-[var(--radius-overlay)] border border-border-default bg-[var(--studio-floating-fill)] p-1.5 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
+      >
+        <DensitySegmented label={uiText('Thread density')} />
+        <div className="my-1.5 border-t border-border-hairline" />
+        <div className="grid gap-0.5">
+          <SectionOrderDialog menuItem onOpen={() => setViewOptionsOpen(false)} />
+          <WorkspaceRowLayoutSettings
+            initialKind="thread"
+            trigger="menu-item"
+            onTriggerClick={() => setViewOptionsOpen(false)}
+          />
+        </div>
+      </Popover.Content>
+    </Popover.Root>
   )
 }

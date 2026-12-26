@@ -1,29 +1,32 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
 import { SettingRow, SettingsGroup, Toggle, ChoicePicker } from '@dovo/studio-ui'
 
 export function PullRequestCreationDefaults() {
+  const uiText = useInterfaceText()
+
   const preferences = useAppPreferences()
   return (
     <SettingsGroup
-      title="Creating and merging · This device"
+      title={uiText('Creating and merging · This device')}
       description="These defaults save automatically on this device."
     >
       <SettingRow
-        label="Create pull requests as drafts"
+        label={uiText('Create pull requests as drafts')}
         description="Preselect Draft when your code host supports it. You can change this for each pull request."
       >
         <Toggle
-          label="Create pull requests as drafts"
+          label={uiText('Create pull requests as drafts')}
           checked={preferences.pullDraft}
           onChange={(pullDraft) => updateAppPreferences({ pullDraft })}
         />
       </SettingRow>
       <SettingRow
-        label="Merge method"
+        label={uiText('Merge method')}
         description="Preselect this method when merging. If unavailable, use the code host’s default."
       >
         <ChoicePicker
-          aria-label="Merge method"
+          aria-label={uiText('Merge method')}
           value={preferences.mergeMethod}
           onValueChange={(mergeMethod) => {
             if (

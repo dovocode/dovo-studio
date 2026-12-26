@@ -676,12 +676,7 @@ function App() {
         )}
       </main>
       <Dialog open={accountOpen} onOpenChange={setAccountOpen}>
-        <DialogContent
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            accountButton.current?.focus()
-          }}
-        >
+        <DialogContent finalFocus={() => accountButton.current}>
           <DialogTitle>{session ? 'Your Dovo account' : 'Sign in to Dovo'}</DialogTitle>
           <DialogDescription>
             One account for Dovo Studio, Connect and hosted artifacts. Sharing permissions stay
@@ -695,12 +690,7 @@ function App() {
         </DialogContent>
       </Dialog>
       <Dialog open={sharingOpen && !!publication} onOpenChange={setSharingOpen}>
-        <DialogContent
-          onCloseAutoFocus={(event) => {
-            event.preventDefault()
-            shareButton.current?.focus()
-          }}
-        >
+        <DialogContent finalFocus={() => shareButton.current}>
           <DialogTitle>Share artifact</DialogTitle>
           <DialogDescription>
             {publication?.publication.title} · Saved version {publication?.publication.revision}

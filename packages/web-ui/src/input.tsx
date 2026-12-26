@@ -1,6 +1,8 @@
 'use client'
 
 import * as React from 'react'
+import { Input as UiInput } from '@ui-sdk/react/input'
+import { Button as UiButton } from '@ui-sdk/react/button'
 import { Minus, Plus } from 'lucide-react'
 
 import { cn } from './utils.js'
@@ -17,10 +19,12 @@ const inputSizeClass: Record<NonNullable<InputProps['controlSize']>, string> = {
 }
 
 const Input = React.forwardRef<HTMLInputElement, InputProps>(
-  ({ className, type, controlSize = 'md', ...props }, ref) => {
+  ({ className, type, value, defaultValue, controlSize = 'md', ...props }, ref) => {
     return (
-      <input
+      <UiInput
         type={type}
+        value={value?.toString()}
+        defaultValue={defaultValue?.toString()}
         data-slot="input"
         data-size={controlSize}
         className={cn(
@@ -80,7 +84,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           className,
         )}
       >
-        <button
+        <UiButton
           type="button"
           aria-label={decreaseLabel}
           disabled={!canDecrease}
@@ -88,8 +92,8 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           className="inline-flex w-[var(--control-h-md)] shrink-0 items-center justify-center border-r border-border-hairline text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary active:bg-control-active disabled:pointer-events-none disabled:text-ink-disabled"
         >
           <Minus className="size-3.5" aria-hidden="true" />
-        </button>
-        <input
+        </UiButton>
+        <UiInput
           ref={ref}
           id={id}
           type="number"
@@ -99,7 +103,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           aria-valuemax={Number.isFinite(max) ? max : undefined}
           aria-valuenow={value}
           disabled={disabled}
-          value={value}
+          value={String(value)}
           min={Number.isFinite(min) ? min : undefined}
           max={Number.isFinite(max) ? max : undefined}
           step={step}
@@ -109,7 +113,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           }}
           className="min-w-0 flex-1 bg-transparent px-2 text-center font-mono text-xs tabular-nums text-ink-primary outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none disabled:text-ink-disabled"
         />
-        <button
+        <UiButton
           type="button"
           aria-label={increaseLabel}
           disabled={!canIncrease}
@@ -117,7 +121,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(
           className="inline-flex w-[var(--control-h-md)] shrink-0 items-center justify-center border-l border-border-hairline text-ink-secondary transition-colors hover:bg-control-hover hover:text-ink-primary active:bg-control-active disabled:pointer-events-none disabled:text-ink-disabled"
         >
           <Plus className="size-3.5" aria-hidden="true" />
-        </button>
+        </UiButton>
       </div>
     )
   },

@@ -29,7 +29,7 @@ function Fixture(){
  window.toggleLeft=()=>setLeft(v=>!v);window.toggleRight=()=>setRight(v=>!v);window.files=()=>setFiles(v=>!v);window.expand=()=>setExpanded(v=>!v);
  if(project)return <div className="h-screen w-screen"><TaskFiles task={{id:'project',files:[]}}/></div>;
  if(diff)return diffView;
- return <div className="flex h-screen w-screen min-w-0"><nav id="left-icons" style={{width:56,minWidth:56}} className="shrink-0">Icons</nav><div className="flex min-h-0 min-w-0 flex-1"><ResizableSidebar as="div" preference="threadSidebarWidth" side="left" label="thread sidebar" maxFraction={.45} maxWidth={640} resizable={left} className={left?'':'hidden'} data-testid="left"><div>Threads</div></ResizableSidebar><ResizablePanelGroup direction="horizontal" className="min-w-0 flex-1"><ResizablePanel id="conversation" minSize={30}><div className="relative flex h-full min-w-0"><main className={expanded?'hidden':'min-w-0 flex-1'}>Chat</main><ResizableSidebar key={files?'viewer':'tools'} preference={files?'viewerSidebarWidth':'toolsSidebarWidth'} side="right" label="tools sidebar" maxFraction={files?.5:.48} maxWidth={960} resizable={right&&!expanded} data-testid="right" className={!right?'hidden':expanded?'flex-1':'studio-thread-tools-panel flex flex-col'}><div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[inherit]">{surface==='linked-pulls'?<TaskLinkedPullPanel task={task} onPullLink={()=>true} onClose={()=>setRight(false)}/>:<iframe title="Preview" srcDoc="<p>Remote browser</p>" className="h-full w-full"/>}</div></ResizableSidebar><div id="right-icons" style={{width:56,minWidth:56}} className="flex shrink-0"><TaskTools task={task} surface={surface} onSelect={setSurface} hasDiff hasLinkedPulls/></div></div></ResizablePanel></ResizablePanelGroup></div></div>
+ return <div className="flex h-screen w-screen min-w-0"><nav id="left-icons" style={{width:56,minWidth:56}} className="shrink-0">Icons</nav><div className="flex min-h-0 min-w-0 flex-1"><ResizableSidebar as="div" preference="threadListWidth" side="left" label="thread sidebar" maxFraction={.45} maxWidth={640} resizable={left} className={left?'':'hidden'} data-testid="left"><div>Threads</div></ResizableSidebar><ResizablePanelGroup direction="horizontal" className="min-w-0 flex-1"><ResizablePanel id="conversation" minSize={30}><div className="relative flex h-full min-w-0"><main className={expanded?'hidden':'min-w-0 flex-1'}>Chat</main><ResizableSidebar key={files?'viewer':'tools'} preference={files?'viewerSidebarWidth':'toolsSidebarWidth'} side="right" label="tools sidebar" maxFraction={files?.5:.48} maxWidth={960} resizable={right&&!expanded} data-testid="right" className={!right?'hidden':expanded?'flex-1':'studio-thread-tools-panel flex flex-col'}><div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[inherit]">{surface==='linked-pulls'?<TaskLinkedPullPanel task={task} onPullLink={()=>true} onClose={()=>setRight(false)}/>:<iframe title="Preview" srcDoc="<p>Remote browser</p>" className="h-full w-full"/>}</div></ResizableSidebar><div id="right-icons" style={{width:56,minWidth:56}} className="flex shrink-0"><TaskTools task={task} surface={surface} onSelect={setSurface} hasDiff hasLinkedPulls/></div></div></ResizablePanel></ResizablePanelGroup></div></div>
 }
 window.mount=()=>root.render(<ApplicationStateProvider><TooltipProvider><Fixture key={Math.random()}/></TooltipProvider></ApplicationStateProvider>);window.mount();
 `,
@@ -112,7 +112,7 @@ try {
       { name, value },
     )
   }
-  await expectWidth('left', 188)
+  await expectWidth('left', 260)
   await expectWidth('right', 510)
   const icons = async () =>
     [
@@ -142,7 +142,7 @@ try {
     await page.mouse.move(box.x + box.width / 2 + delta, 200, { steps: 12 })
     await page.mouse.up()
   }
-  await drag('Resize thread sidebar', 100)
+  await drag('Resize thread sidebar', 28)
   await expectWidth('left', 288)
   const threadResize = page.getByRole('separator', { name: 'Resize thread sidebar' })
   await threadResize.focus()
@@ -153,7 +153,7 @@ try {
   await drag('Resize tools sidebar', -80)
   await expectWidth('right', 590)
   await page.waitForFunction(
-    () => window.saved().threadSidebarWidth === 288 && window.saved().toolsSidebarWidth === 590,
+    () => window.saved().threadListWidth === 288 && window.saved().toolsSidebarWidth === 590,
   )
   await drag('Resize tools sidebar', 160)
   await expectWidth('right', 430)
@@ -177,11 +177,11 @@ try {
   await page.evaluate(() => window.toggleRight())
   await expectWidth('right', 440)
   await page.getByRole('separator', { name: 'Resize thread sidebar' }).dblclick()
-  await expectWidth('left', 188)
+  await expectWidth('left', 260)
   await page.getByRole('separator', { name: 'Resize tools sidebar' }).dblclick()
   await expectWidth('right', 510)
   await page.setViewportSize({ width: 900, height: 800 })
-  await expectWidth('left', 188)
+  await expectWidth('left', 260)
   const remaining = await page
     .getByTestId('right')
     .evaluate((element) => element.parentElement.clientWidth)

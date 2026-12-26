@@ -418,7 +418,6 @@ export function WorkspaceRowLayoutSheet({
           setSelected('title')
         }}
       />
-      <Action label={uiText('Done')} onPress={onClose} />
     </SettingsSheet>
   )
 }

@@ -1,6 +1,9 @@
 'use client'
 
 import * as React from 'react'
+import { Avatar as UiAvatar, AvatarFallback, AvatarImage } from '@ui-sdk/react/avatar'
+import { Radio, RadioGroup as UiRadioGroup, RadioIndicator } from '@ui-sdk/react/radio'
+import { Input as UiInput } from '@ui-sdk/react/input'
 import { AlertTriangle } from 'lucide-react'
 
 import { cn } from './utils.js'
@@ -22,21 +25,16 @@ export interface AvatarProps extends React.HTMLAttributes<HTMLSpanElement> {
 }
 
 const avatarSizeClasses = {
-  xs: 'size-5 text-[10px]',
-  sm: 'size-6 text-[11px]',
+  xs: 'size-5 text-micro',
+  sm: 'size-6 text-micro',
   md: 'size-8 text-xs',
   lg: 'size-10 text-sm',
 } as const
 
 export const Avatar = React.forwardRef<HTMLSpanElement, AvatarProps>(
   ({ src, alt = '', fallback, size = 'md', className, ...props }, ref) => {
-    const [failed, setFailed] = React.useState(false)
-    React.useEffect(() => {
-      setFailed(false)
-    }, [src])
-
     return (
-      <span
+      <UiAvatar
         ref={ref}
         data-slot="avatar"
         className={cn(
@@ -46,17 +44,11 @@ export const Avatar = React.forwardRef<HTMLSpanElement, AvatarProps>(
         )}
         {...props}
       >
-        {src && !failed ? (
-          <img
-            src={src}
-            alt={alt}
-            onError={() => setFailed(true)}
-            className="size-full object-cover"
-          />
-        ) : (
-          <span aria-hidden={!alt}>{fallback ?? alt.slice(0, 2).toUpperCase()}</span>
-        )}
-      </span>
+        {src && <AvatarImage src={src} alt={alt} className="size-full object-cover" />}
+        <AvatarFallback aria-hidden={!alt}>
+          {fallback ?? alt.slice(0, 2).toUpperCase()}
+        </AvatarFallback>
+      </UiAvatar>
     )
   },
 )
@@ -138,8 +130,11 @@ export function SegmentedControl<T extends string>({
   className,
 }: SegmentedControlProps<T>) {
   return (
-    <div
-      role="radiogroup"
+    <UiRadioGroup
+      value={value}
+      onValueChange={(next) => {
+        if (next !== null) onValueChange(next)
+      }}
       aria-label={label}
       data-slot="segmented-control"
       className={cn(
@@ -152,13 +147,10 @@ export function SegmentedControl<T extends string>({
       {options.map((opt) => {
         const active = opt.value === value
         return (
-          <button
+          <Radio
             key={opt.value}
-            type="button"
-            role="radio"
-            aria-checked={active}
+            value={opt.value}
             disabled={opt.disabled}
-            onClick={() => onValueChange(opt.value)}
             className={cn(
               'inline-flex h-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[var(--radius-inner)] px-2.5 text-xs font-medium transition-[background-color,color,box-shadow] duration-[var(--motion-instant)] ease-[var(--ease-tactile)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus disabled:pointer-events-none disabled:text-ink-disabled',
               fullWidth && 'flex-1 min-w-0',
@@ -169,22 +161,12 @@ export function SegmentedControl<T extends string>({
           >
             {opt.icon}
             <span className="truncate">{opt.label}</span>
-          </button>
+          </Radio>
         )
       })}
-    </div>
+    </UiRadioGroup>
   )
 }
-
-/** Accessible RadioGroup & RadioGroupItem primitives styled strictly via Tier 2 tokens. */
-interface RadioGroupContextValue {
-  name: string
-  value?: string
-  onValueChange?: (value: string) => void
-  disabled?: boolean
-}
-
-const RadioGroupContext = React.createContext<RadioGroupContextValue>({ name: '' })
 
 export interface RadioGroupProps extends React.HTMLAttributes<HTMLDivElement> {
   value?: string
@@ -194,22 +176,18 @@ export interface RadioGroupProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 export const RadioGroup = React.forwardRef<HTMLDivElement, RadioGroupProps>(
-  ({ value, onValueChange, name, disabled, className, ...props }, ref) => {
-    const generated = React.useId()
-    return (
-      <RadioGroupContext.Provider
-        value={{ name: name ?? generated, value, onValueChange, disabled }}
-      >
-        <div
-          ref={ref}
-          role="radiogroup"
-          data-slot="radio-group"
-          className={cn('grid gap-[var(--gap-sm)]', className)}
-          {...props}
-        />
-      </RadioGroupContext.Provider>
-    )
-  },
+  ({ className, defaultValue, onValueChange, ...props }, ref) => (
+    <UiRadioGroup
+      ref={ref}
+      data-slot="radio-group"
+      defaultValue={defaultValue?.toString()}
+      onValueChange={(next) => {
+        if (next !== null) onValueChange?.(next)
+      }}
+      className={cn('grid gap-[var(--gap-sm)]', className)}
+      {...props}
+    />
+  ),
 )
 RadioGroup.displayName = 'RadioGroup'
 
@@ -221,33 +199,22 @@ export interface RadioGroupItemProps extends Omit<
 }
 
 export const RadioGroupItem = React.forwardRef<HTMLButtonElement, RadioGroupItemProps>(
-  ({ value, disabled, className, ...props }, ref) => {
-    const ctx = React.useContext(RadioGroupContext)
-    const checked = ctx.value === value
-    const isDisabled = Boolean(disabled || ctx.disabled)
-    return (
-      <button
-        ref={ref}
-        type="button"
-        role="radio"
-        aria-checked={checked}
-        data-slot="radio-item"
-        data-state={checked ? 'checked' : 'unchecked'}
-        disabled={isDisabled}
-        onClick={() => ctx.onValueChange?.(value)}
-        className={cn(
-          'inline-flex size-4 shrink-0 items-center justify-center rounded-full border transition-colors duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:cursor-not-allowed disabled:bg-control-disabled disabled:border-border-hairline',
-          checked
-            ? 'border-action bg-action text-action-foreground'
-            : 'border-border-interactive bg-surface-inset hover:border-border-strong',
-          className,
-        )}
-        {...props}
-      >
-        {checked && <span className="size-1.5 rounded-full bg-current" />}
-      </button>
-    )
-  },
+  ({ className, ...props }, ref) => (
+    <Radio
+      ref={ref}
+      data-slot="radio-item"
+      render={(attributes, state) => (
+        <button {...attributes} data-state={state.checked ? 'checked' : 'unchecked'} />
+      )}
+      className={cn(
+        'inline-flex size-4 shrink-0 items-center justify-center rounded-full border border-border-interactive bg-surface-inset transition-colors duration-[var(--motion-instant)] hover:border-ink-tertiary focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:cursor-not-allowed disabled:bg-control-disabled disabled:border-border-hairline aria-checked:border-action aria-checked:bg-action aria-checked:text-action-foreground',
+        className,
+      )}
+      {...props}
+    >
+      <RadioIndicator className="size-1.5 rounded-full bg-current" />
+    </Radio>
+  ),
 )
 RadioGroupItem.displayName = 'RadioGroupItem'
 
@@ -257,8 +224,10 @@ export interface SliderProps extends Omit<React.InputHTMLAttributes<HTMLInputEle
 }
 
 export const Slider = React.forwardRef<HTMLInputElement, SliderProps>(
-  ({ className, onChange, onValueChange, ...props }, ref) => (
-    <input
+  ({ className, value, defaultValue, onChange, onValueChange, ...props }, ref) => (
+    <UiInput
+      value={value?.toString()}
+      defaultValue={defaultValue?.toString()}
       ref={ref}
       type="range"
       data-slot="slider"

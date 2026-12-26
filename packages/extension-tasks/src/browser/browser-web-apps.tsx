@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Dialog, DialogContent, DialogDescription, DialogTitle } from '@dovo/studio-ui'
 import type { BrowserBridge, BrowserCommand, BrowserWebApp } from '@dovo/protocol'
@@ -13,6 +14,8 @@ export function WebApps({
   profileId: string
   onClose: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [apps, setApps] = useState<BrowserWebApp[]>([])
   const [candidate, setCandidate] = useState<BrowserWebApp>()
   const [busy, setBusy] = useState(false)
@@ -138,7 +141,7 @@ export function WebApps({
                   disabled={busy}
                   onClick={() => void run('remove', app)}
                 >
-                  Remove
+                  {uiText('Remove')}
                 </Button>
               </>
             )}

@@ -138,41 +138,37 @@ export function ArtifactLibraryActions({
               <Ellipsis className="size-4" />
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Portal>
-            <DropdownMenu.Content
-              align="end"
-              sideOffset={6}
-              onCloseAutoFocus={(event) => {
-                if (action) event.preventDefault()
-              }}
-              className="z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-lg"
+          <DropdownMenu.Content
+            align="end"
+            sideOffset={6}
+            finalFocus={action ? 'none' : 'trigger'}
+            className="z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-lg"
+          >
+            {onOpenSource && (
+              <DropdownMenu.Item
+                onSelect={onOpenSource}
+                className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-control outline-none focus:bg-control-hover"
+              >
+                <ArrowUpRight className="size-3.5 text-ink-secondary" aria-hidden />{' '}
+                {uiText('Open source thread')}
+              </DropdownMenu.Item>
+            )}
+            <DropdownMenu.Item
+              disabled={!runtimeConnected}
+              onSelect={add}
+              className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-control outline-none focus:bg-control-hover data-[disabled]:opacity-40"
             >
-              {onOpenSource && (
-                <DropdownMenu.Item
-                  onSelect={onOpenSource}
-                  className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] outline-none focus:bg-control-hover"
-                >
-                  <ArrowUpRight className="size-3.5 text-ink-secondary" aria-hidden />{' '}
-                  {uiText('Open source thread')}
-                </DropdownMenu.Item>
-              )}
-              <DropdownMenu.Item
-                disabled={!runtimeConnected}
-                onSelect={add}
-                className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] outline-none focus:bg-control-hover data-[disabled]:opacity-40"
-              >
-                <MessageSquarePlus className="size-3.5 text-ink-secondary" /> Add to thread
-              </DropdownMenu.Item>
-              <DropdownMenu.Separator className="my-1 h-px bg-border-hairline" />
-              <DropdownMenu.Item
-                disabled={!runtimeConnected}
-                onSelect={remove}
-                className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-[13px] text-status-error outline-none focus:bg-status-error/10 data-[disabled]:opacity-40"
-              >
-                <Trash2 className="size-3.5" /> Delete artifact
-              </DropdownMenu.Item>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
+              <MessageSquarePlus className="size-3.5 text-ink-secondary" /> Add to thread
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="my-1 h-px bg-border-hairline" />
+            <DropdownMenu.Item
+              disabled={!runtimeConnected}
+              onSelect={remove}
+              className="flex cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-2.5 py-1.5 text-control text-status-error outline-none focus:bg-status-error/10 data-[disabled]:opacity-40"
+            >
+              <Trash2 className="size-3.5" /> Delete artifact
+            </DropdownMenu.Item>
+          </DropdownMenu.Content>
         </DropdownMenu.Root>,
       )}
       {added && (
@@ -209,12 +205,7 @@ export function ArtifactLibraryActions({
       >
         <DialogContent
           className="rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l4 shadow-2xl"
-          onCloseAutoFocus={(event) => {
-            if (menuButton.current) {
-              event.preventDefault()
-              menuButton.current.focus()
-            }
-          }}
+          finalFocus={() => menuButton.current}
         >
           <DialogTitle>
             {action === 'delete' ? 'Delete artifact?' : 'Add artifact to a thread'}
@@ -284,7 +275,7 @@ export function ArtifactLibraryActions({
               }
               onClick={() => void run()}
             >
-              {busy ? 'Saving…' : action === 'delete' ? 'Delete artifact' : 'Add to thread'}
+              {busy ? uiText('Saving…') : action === 'delete' ? 'Delete artifact' : 'Add to thread'}
             </Button>
           </div>
         </DialogContent>

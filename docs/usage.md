@@ -56,6 +56,9 @@ Reset credits can be checked after the account has been verified, without creati
 Redeeming still requires explicit confirmation and a persistent attempt ID. Provider-specific
 limitations still apply; Claude reset redemption on macOS requires access not provided by this flow.
 
+Thread details show what is left of the **Session** and **Weekly** limits for the account that ran
+the last turn. The values disappear when the reading is old or the period has reset.
+
 ## Unattended spend limit
 
 Work can run on a computer without a new message from you: Bot follow-ups, routine steps that run

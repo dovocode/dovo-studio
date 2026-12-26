@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import { responses, useWorkspace } from '@dovo/studio-core'
 import { Button } from '@dovo/studio-ui'
@@ -6,6 +7,8 @@ import { ProjectDirectoryTree } from '../detail/project-directory-tree'
 const noChanges = new Map()
 
 export function TerminalWorkspaceFiles({ terminalId }: { terminalId: string }) {
+  const uiText = useInterfaceText()
+
   const { connected, request } = useWorkspace()
   const [path, setPath] = useState('')
   const [refresh, setRefresh] = useState(0)
@@ -44,7 +47,7 @@ export function TerminalWorkspaceFiles({ terminalId }: { terminalId: string }) {
           disabled={!connected}
           onClick={() => setRefresh((value) => value + 1)}
         >
-          Refresh
+          {uiText('Refresh')}
         </Button>
       </div>
       {!connected && (

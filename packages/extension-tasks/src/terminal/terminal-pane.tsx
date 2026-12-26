@@ -173,7 +173,6 @@ export function TerminalPane({
     generation: number
     request: typeof request
   }
-  const closeFocus = useRef<string | undefined>(undefined)
   const closeTarget = useRef<CloseTarget | null>(null)
   const [closing, setClosing] = useApplicationState<CloseTarget | null>(null)
   const [bufferViewer, setBufferViewer] = useApplicationState<{
@@ -342,20 +341,18 @@ export function TerminalPane({
       generation: currentScope.current.generation,
       request,
     }
-    closeFocus.current = target.restore
     closeTarget.current = target
     setClosing(target)
   }
   const closePane = (id: string) => askClose([id])
-  const cancelClose = () => {
+  const clearClose = () => {
     closeTarget.current = null
     setClosing(null)
   }
   const confirmClose = () => {
     const target = closeTarget.current
-    cancelClose()
+    clearClose()
     if (!target || target.generation !== currentScope.current.generation || !visible) return
-    closeFocus.current = target.next
     act(async () => {
       const closed: string[] = []
       try {
@@ -623,7 +620,7 @@ export function TerminalPane({
               <Button
                 size="sm"
                 variant={zoomedPaneId ? 'secondary' : 'ghost'}
-                className="h-6 px-2 text-[0.625rem]"
+                className="h-6 px-2 text-micro"
                 title="Zoom active pane (Cmd/Ctrl+Shift+Enter)"
                 onClick={() =>
                   setZoomedPaneId((current) =>
@@ -636,7 +633,7 @@ export function TerminalPane({
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-6 px-2 text-[0.625rem]"
+                className="h-6 px-2 text-micro"
                 onClick={() => {
                   const next = nextTerminalPane(group.sessions, active?.id ?? '', 1)
                   if (next) focusPane(next)
@@ -647,7 +644,7 @@ export function TerminalPane({
               <Button
                 size="sm"
                 variant="ghost"
-                className="h-6 px-2 text-[0.625rem]"
+                className="h-6 px-2 text-micro"
                 onClick={() =>
                   setGroups((previous) =>
                     previous.map((item) =>
@@ -680,7 +677,7 @@ export function TerminalPane({
               <Button
                 size="sm"
                 variant={inlineFindOpen ? 'secondary' : 'ghost'}
-                className="h-6 px-2 text-[0.625rem]"
+                className="h-6 px-2 text-micro"
                 title="Find in terminal scrollback (Cmd/Ctrl+F)"
                 onClick={() => setInlineFindOpen((v) => !v)}
               >
@@ -690,7 +687,7 @@ export function TerminalPane({
                 <Button
                   size="sm"
                   variant={commandBlocksOpen ? 'secondary' : 'ghost'}
-                  className="h-6 px-2 text-[0.625rem]"
+                  className="h-6 px-2 text-micro"
                   title="Jump between OSC 133 command blocks or send output to chat"
                   onClick={() => {
                     const next = !commandBlocksOpen
@@ -870,10 +867,10 @@ export function TerminalPane({
               className="h-6 px-2 text-xs"
               onClick={() => setBufferViewer(null)}
             >
-              Close
+              {uiText('Close')}
             </Button>
           </div>
-          <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-[11px]">
+          <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-micro">
             {(bufferViewer.query.trim()
               ? bufferViewer.text
                   .split('\n')
@@ -900,13 +897,13 @@ export function TerminalPane({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[11px]"
+            className="h-6 px-2 text-micro"
             onClick={() => {
               setInlineFindQuery('')
               setInlineFindOpen(false)
             }}
           >
-            Close
+            {uiText('Close')}
           </Button>
         </div>
       )}
@@ -917,14 +914,14 @@ export function TerminalPane({
           className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/20 px-2 py-1.5 text-xs"
         >
           {commandBlocks.length === 0 ? (
-            <span className="text-[11px] text-muted-foreground">
+            <span className="text-micro text-muted-foreground">
               No OSC 133 command blocks captured yet in this shell.
             </span>
           ) : (
             commandBlocks.slice(-6).map((block) => (
               <span
                 key={block.id}
-                className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[11px]"
+                className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-micro"
               >
                 <span className="max-w-44 truncate font-mono">{block.command}</span>
                 {block.exitCode !== undefined && (
@@ -939,7 +936,7 @@ export function TerminalPane({
                     type="button"
                     size="sm"
                     variant="ghost"
-                    className="h-5 px-1 text-[10px]"
+                    className="h-5 px-1 text-micro"
                     onClick={() =>
                       onAddSelection(
                         taskId,
@@ -984,7 +981,7 @@ export function TerminalPane({
                 )}
               >
                 {group && group.sessions.length > 1 && (
-                  <div className="flex h-7 shrink-0 items-center justify-between px-2 text-[0.625rem] text-muted-foreground">
+                  <div className="flex h-7 shrink-0 items-center justify-between px-2 text-micro text-muted-foreground">
                     <TerminalRename session={session} onError={setError}>
                       {(rename) => (
                         <button
@@ -1109,17 +1106,11 @@ export function TerminalPane({
         connected && (
           <TerminalCloseDialog
             labels={closing.labels}
-            onCancel={cancelClose}
-            onConfirm={confirmClose}
-            onRestoreFocus={() => {
-              if (
-                closing.generation === currentScope.current.generation &&
-                visible &&
-                connected &&
-                closeFocus.current
-              )
-                focusPane(closeFocus.current)
+            onCancel={() => {
+              clearClose()
+              if (closing.restore) focusPane(closing.restore)
             }}
+            onConfirm={confirmClose}
           />
         )}
       {error && (

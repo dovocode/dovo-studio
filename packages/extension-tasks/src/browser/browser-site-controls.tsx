@@ -150,181 +150,181 @@ export function BrowserSiteControls({
           {page?.protocol === 'https:' ? <LockKeyhole size={15} /> : <Globe2 size={15} />}
         </IconButton>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align="start"
-          sideOffset={8}
-          aria-label="Website permissions"
-          className="studio-menu-surface studio-browser-site-controls z-50 max-h-[calc(100vh-6rem)] overflow-y-auto w-80 max-w-[calc(100vw-1rem)] space-y-4 rounded-2xl border bg-[var(--studio-floating-fill)] p-4 text-popover-foreground"
-        >
-          <div>
-            <h2 className="truncate text-sm font-medium">{page?.host}</h2>
-            <p className="text-xs text-muted-foreground">{profileName}</p>
-          </div>
-          {page?.protocol === 'https:' ? (
-            browser ? (
-              <div className="space-y-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    if (certificate) setSnapshot(undefined)
-                    else void call({ action: 'site-certificate', key: tabKey, origin: page.origin })
-                  }}
-                  aria-expanded={!!certificate}
-                >
-                  <LockKeyhole size={14} />
-                  {certificate ? 'Hide certificate' : 'View certificate'}
-                </Button>
-                {certificate && <CertificateChain certificate={certificate} />}
-              </div>
-            ) : (
-              <p className="text-xs text-muted-foreground">
-                Your web browser manages this connection.{' '}
-                <a href={page.href} target="_blank" rel="noopener noreferrer" className="underline">
-                  Open the website in a tab
-                </a>{' '}
-                to view its certificate.
-              </p>
-            )
+      <Popover.Content
+        align="start"
+        sideOffset={8}
+        aria-label="Website permissions"
+        className="studio-menu-surface studio-browser-site-controls z-50 max-h-[calc(100vh-6rem)] overflow-y-auto w-80 max-w-[calc(100vw-1rem)] space-y-4 rounded-2xl border bg-[var(--studio-floating-fill)] p-4 text-popover-foreground"
+      >
+        <div>
+          <h2 className="truncate text-sm font-medium">{page?.host}</h2>
+          <p className="text-xs text-muted-foreground">{profileName}</p>
+        </div>
+        {page?.protocol === 'https:' ? (
+          browser ? (
+            <div className="space-y-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  if (certificate) setSnapshot(undefined)
+                  else void call({ action: 'site-certificate', key: tabKey, origin: page.origin })
+                }}
+                aria-expanded={!!certificate}
+              >
+                <LockKeyhole size={14} />
+                {certificate ? 'Hide certificate' : 'View certificate'}
+              </Button>
+              {certificate && <CertificateChain certificate={certificate} />}
+            </div>
           ) : (
             <p className="text-xs text-muted-foreground">
-              HTTP connection. This page has no TLS certificate.
+              Your web browser manages this connection.{' '}
+              <a href={page.href} target="_blank" rel="noopener noreferrer" className="underline">
+                Open the website in a tab
+              </a>{' '}
+              to view its certificate.
             </p>
-          )}
-          {browser && (
-            <>
-              <div className="space-y-3" aria-busy={busy}>
-                {controls
-                  .filter(
-                    ({ permission }) =>
-                      permission === 'notifications' ||
-                      permission === 'automatic-pip' ||
-                      (state?.origin === page?.origin && state?.requested?.includes(permission)),
-                  )
-                  .map(({ permission, label, Icon }) => (
-                    <div key={permission} className="flex items-center gap-2">
-                      <Icon size={15} className="shrink-0 text-muted-foreground" />
-                      <label htmlFor={`${tabKey}-${permission}`} className="flex-1 text-sm">
-                        {label}
-                      </label>
-                      <Select
-                        disabled={busy || !state || !page}
-                        value={state?.permissions[permission] ?? 'ask'}
-                        onValueChange={(value) => {
-                          if (value === 'ask' || value === 'allow' || value === 'block')
-                            void call({
-                              action: 'set-site-permission',
-                              origin: page!.origin,
-                              key: tabKey,
-                              permission,
-                              setting: value,
-                            })
-                        }}
-                      >
-                        <SelectTrigger
-                          id={`${tabKey}-${permission}`}
-                          aria-label={`${label} permission`}
-                          className="h-7 w-32 text-xs"
-                        >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent className="z-[80]">
-                          {permission !== 'automatic-pip' && (
-                            <SelectItem value="ask">Ask every time</SelectItem>
-                          )}
-                          <SelectItem value="allow">Allow</SelectItem>
-                          <SelectItem value="block">Block</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      {(permission === 'camera' ||
-                        permission === 'microphone' ||
-                        permission === 'notifications') && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          disabled={busy || !state || !page}
-                          aria-label={`Request ${label.toLowerCase()} permission`}
-                          onClick={() => {
-                            setOpen(false)
-                            void call({
-                              action: 'request-site-permission',
-                              origin: page!.origin,
-                              key: tabKey,
-                              permission,
-                            })
-                          }}
-                        >
-                          Ask
-                        </Button>
-                      )}
-                    </div>
-                  ))}
-              </div>
-              <p className="text-xs text-muted-foreground">
-                Reload to stop existing access. Automatic PiP requires a call window from the site.
-              </p>
-              <div className="border-t pt-3">
-                {confirmClear ? (
-                  <div className="space-y-2">
-                    <p className="text-xs">Clear cookies and site data? This may sign you out.</p>
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => {
+          )
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            HTTP connection. This page has no TLS certificate.
+          </p>
+        )}
+        {browser && (
+          <>
+            <div className="space-y-3" aria-busy={busy}>
+              {controls
+                .filter(
+                  ({ permission }) =>
+                    permission === 'notifications' ||
+                    permission === 'automatic-pip' ||
+                    (state?.origin === page?.origin && state?.requested?.includes(permission)),
+                )
+                .map(({ permission, label, Icon }) => (
+                  <div key={permission} className="flex items-center gap-2">
+                    <Icon size={15} className="shrink-0 text-muted-foreground" />
+                    <label htmlFor={`${tabKey}-${permission}`} className="flex-1 text-sm">
+                      {label}
+                    </label>
+                    <Select
+                      disabled={busy || !state || !page}
+                      value={state?.permissions[permission] ?? 'ask'}
+                      onValueChange={(value) => {
+                        if (value === 'ask' || value === 'allow' || value === 'block')
                           void call({
-                            action: 'clear-site-data',
-                            key: tabKey,
+                            action: 'set-site-permission',
                             origin: page!.origin,
+                            key: tabKey,
+                            permission,
+                            setting: value,
                           })
-                          setConfirmClear(false)
-                        }}
+                      }}
+                    >
+                      <SelectTrigger
+                        id={`${tabKey}-${permission}`}
+                        aria-label={`${label} permission`}
+                        className="h-7 w-32 text-xs"
                       >
-                        Clear site data
-                      </Button>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="z-[80]">
+                        {permission !== 'automatic-pip' && (
+                          <SelectItem value="ask">Ask every time</SelectItem>
+                        )}
+                        <SelectItem value="allow">Allow</SelectItem>
+                        <SelectItem value="block">Block</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    {(permission === 'camera' ||
+                      permission === 'microphone' ||
+                      permission === 'notifications') && (
                       <Button
                         type="button"
                         size="sm"
                         variant="ghost"
-                        onClick={() => setConfirmClear(false)}
+                        disabled={busy || !state || !page}
+                        aria-label={`Request ${label.toLowerCase()} permission`}
+                        onClick={() => {
+                          setOpen(false)
+                          void call({
+                            action: 'request-site-permission',
+                            origin: page!.origin,
+                            key: tabKey,
+                            permission,
+                          })
+                        }}
                       >
-                        {uiText('Cancel')}
+                        Ask
                       </Button>
-                    </div>
+                    )}
                   </div>
-                ) : (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => setConfirmClear(true)}
-                  >
-                    Cookies and site data…
-                  </Button>
-                )}
-              </div>
-            </>
-          )}
-          {error && (
-            <p role="alert" className="text-xs text-destructive">
-              {error}
+                ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Reload to stop existing access. Automatic PiP requires a call window from the site.
             </p>
-          )}
-          {browser && <BrowserProfileNativeSection tabKey={tabKey} origin={page?.origin} />}
-          <BrowserCookieImportSection origin={page?.origin} />
-        </Popover.Content>
-      </Popover.Portal>
+            <div className="border-t pt-3">
+              {confirmClear ? (
+                <div className="space-y-2">
+                  <p className="text-xs">Clear cookies and site data? This may sign you out.</p>
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => {
+                        void call({
+                          action: 'clear-site-data',
+                          key: tabKey,
+                          origin: page!.origin,
+                        })
+                        setConfirmClear(false)
+                      }}
+                    >
+                      Clear site data
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setConfirmClear(false)}
+                    >
+                      {uiText('Cancel')}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => setConfirmClear(true)}
+                >
+                  Cookies and site data…
+                </Button>
+              )}
+            </div>
+          </>
+        )}
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+        {browser && <BrowserProfileNativeSection tabKey={tabKey} origin={page?.origin} />}
+        <BrowserCookieImportSection origin={page?.origin} />
+      </Popover.Content>
     </Popover.Root>
   )
 }
 
 function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origin?: string }) {
+  const uiText = useInterfaceText()
+
   const { browser } = useStudioHost()
   const [certBypasses, setCertBypasses] = useState<BrowserCertBypass[]>([])
   const [credentials, setCredentials] = useState<BrowserSavedCredentialSummary[]>([])
@@ -400,13 +400,13 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
     <div className="space-y-3 border-t pt-3 text-xs">
       {certBypasses.length > 0 && (
         <section aria-label="TLS certificate bypasses" className="space-y-1.5">
-          <div className="font-medium text-amber-600 dark:text-amber-400">Session TLS bypasses</div>
+          <div className="font-medium text-status-warning">Session TLS bypasses</div>
           {certBypasses.map((item) => (
             <div
               key={`${item.host}:${item.fingerprint}`}
-              className="flex items-center justify-between gap-2 rounded border border-amber-500/30 bg-amber-500/5 px-2 py-1"
+              className="flex items-center justify-between gap-2 rounded border border-status-warning/30 bg-status-warning/5 px-2 py-1"
             >
-              <span className="truncate font-mono text-[11px]">{item.host}</span>
+              <span className="truncate font-mono text-micro">{item.host}</span>
               <Button
                 type="button"
                 size="sm"
@@ -446,12 +446,12 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
                 className="h-6 px-2 text-xs"
                 onClick={() => setAddingLogin((v) => !v)}
               >
-                {addingLogin ? 'Cancel' : 'Add'}
+                {addingLogin ? uiText('Cancel') : uiText('Add')}
               </Button>
             )}
           </div>
           {encAvailable === false && (
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-micro text-muted-foreground">
               OS keychain encryption is unavailable; password storage is disabled.
             </p>
           )}
@@ -468,7 +468,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
                 type="password"
                 value={newPass}
                 onChange={(e) => setNewPass(e.target.value)}
-                placeholder="Password"
+                placeholder={uiText('Password')}
                 className="h-7 w-full rounded border bg-background px-2 text-xs"
               />
               <Button
@@ -549,7 +549,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
                       })
                     }
                   >
-                    Remove
+                    {uiText('Remove')}
                   </Button>
                 </div>
               ))}
@@ -557,7 +557,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
           ) : (
             !addingLogin &&
             encAvailable !== false && (
-              <p className="text-[11px] text-muted-foreground">No saved logins for this origin.</p>
+              <p className="text-micro text-muted-foreground">No saved logins for this origin.</p>
             )
           )}
         </section>
@@ -566,7 +566,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
       {spellcheck && (
         <details className="rounded-lg border p-2">
           <summary className="cursor-pointer font-medium">
-            Spellcheck ({spellcheck.enabled ? spellcheck.languages.join(', ') : 'Off'})
+            Spellcheck ({spellcheck.enabled ? spellcheck.languages.join(', ') : uiText('Off')})
           </summary>
           <div className="mt-2 space-y-2">
             <label className="flex items-center gap-2">
@@ -611,7 +611,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
                           if (res?.spellcheck) setSpellcheck(res.spellcheck)
                         })
                       }}
-                      className={`rounded border px-1.5 py-0.5 text-[11px] ${
+                      className={`rounded border px-1.5 py-0.5 text-micro ${
                         active
                           ? 'border-primary bg-primary/10 font-medium text-primary'
                           : 'border-border text-muted-foreground'
@@ -654,7 +654,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
               value={proxyRules}
               onChange={(e) => setProxyRules(e.target.value)}
               placeholder="http=127.0.0.1:8080;https=127.0.0.1:8080"
-              className="h-7 w-full rounded border bg-background px-2 font-mono text-[11px]"
+              className="h-7 w-full rounded border bg-background px-2 font-mono text-micro"
             />
           )}
           {proxy.mode === 'pac_script' && (
@@ -663,7 +663,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
               value={pacScript}
               onChange={(e) => setPacScript(e.target.value)}
               placeholder="http://127.0.0.1:8080/proxy.pac"
-              className="h-7 w-full rounded border bg-background px-2 font-mono text-[11px]"
+              className="h-7 w-full rounded border bg-background px-2 font-mono text-micro"
             />
           )}
           {(proxy.mode === 'fixed_servers' || proxy.mode === 'pac_script') && (
@@ -672,7 +672,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
               value={proxyBypass}
               onChange={(e) => setProxyBypass(e.target.value)}
               placeholder="Bypass rules (e.g. localhost,127.0.0.1)"
-              className="h-7 w-full rounded border bg-background px-2 font-mono text-[11px]"
+              className="h-7 w-full rounded border bg-background px-2 font-mono text-micro"
             />
           )}
           <div className="flex items-center gap-1.5">
@@ -724,7 +724,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
                   })
                 }
               >
-                Reset
+                {uiText('Reset')}
               </Button>
             )}
           </div>
@@ -739,7 +739,7 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
               key={handler.scheme}
               className="flex items-center justify-between gap-2 rounded border px-2 py-1"
             >
-              <span className="truncate font-mono text-[11px]">
+              <span className="truncate font-mono text-micro">
                 {handler.scheme}: → {handler.origin}
               </span>
               <Button
@@ -759,14 +759,14 @@ function BrowserProfileNativeSection({ tabKey, origin }: { tabKey: string; origi
                   })
                 }
               >
-                Remove
+                {uiText('Remove')}
               </Button>
             </div>
           ))}
         </section>
       )}
 
-      {notice && <p className="text-[11px] text-muted-foreground">{notice}</p>}
+      {notice && <p className="text-micro text-muted-foreground">{notice}</p>}
     </div>
   )
 }
@@ -780,6 +780,8 @@ function selectCookieImportWorkspace(store: WorkspaceContextValue) {
 }
 
 function BrowserCookieImportSection({ origin }: { origin?: string }) {
+  const uiText = useInterfaceText()
+
   const { browserCookieImportSupported, connected, request } = useSelectedWorkspace(
     selectCookieImportWorkspace,
   )
@@ -852,7 +854,7 @@ function BrowserCookieImportSection({ origin }: { origin?: string }) {
               }
             }}
           >
-            Clear
+            {uiText('Clear')}
           </Button>
         </div>
       </div>

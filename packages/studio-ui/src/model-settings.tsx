@@ -155,7 +155,7 @@ export function ModelSettings({
                 if (value !== '__custom__') changeModel(value)
               }}
             >
-              <option value="">Provider default</option>
+              <option value="">{uiText('Provider default')}</option>
               {agent.model && !selected && (
                 <option value={agent.model}>{modelDisplayName(agent.model)} (saved/custom)</option>
               )}
@@ -164,15 +164,15 @@ export function ModelSettings({
                   {model.name}
                 </option>
               ))}
-              <option value="__custom__">Custom model…</option>
+              <option value="__custom__">{uiText('Custom model…')}</option>
             </ChoicePicker>
             <Button
               type="button"
               variant="outline"
               size="icon"
               className="shrink-0"
-              aria-label="Refresh models"
-              title="Refresh models"
+              aria-label={uiText('Refresh models')}
+              title={uiText('Refresh models')}
               disabled={!connected || loading}
               onClick={() => setRefresh((value) => value + 1)}
             >
@@ -182,7 +182,7 @@ export function ModelSettings({
         </FormField>
         {(custom || (!!agent.model && !selected)) && (
           <Input
-            aria-label="Custom model ID"
+            aria-label={uiText('Custom model ID')}
             placeholder={agent.provider === 'opencode' ? 'provider/model' : 'Model ID'}
             value={agent.model}
             onChange={(event) => changeModel(event.target.value)}
@@ -192,18 +192,21 @@ export function ModelSettings({
       <div className={layout === 'settings' ? 'space-y-1.5 px-5 py-3' : 'grid gap-2'}>
         <FormField
           layout={layout}
-          label={agent.provider === 'opencode' ? 'Reasoning / model variant' : 'Reasoning level'}
+          label={
+            agent.provider === 'opencode'
+              ? uiText('Reasoning / model variant')
+              : uiText('Reasoning level')
+          }
         >
           <ChoicePicker
-            aria-label="Reasoning level"
+            aria-label={uiText('Reasoning level')}
             icons={{ ultra: <Rocket className="size-3.5" /> }}
-            className="h-9 rounded-md border bg-background px-2 text-xs"
             value={agent.reasoning ?? ''}
             onValueChange={(selection) =>
               onChange(changeModelSettings(agent, { reasoning: selection }, catalog))
             }
           >
-            <option value="">Provider default</option>
+            <option value="">{uiText('Provider default')}</option>
             {agent.reasoning && !efforts.some((e) => e.id === agent.reasoning) && (
               <option value={agent.reasoning}>{agent.reasoning} (saved)</option>
             )}
@@ -220,14 +223,13 @@ export function ModelSettings({
         <div className={layout === 'settings' ? 'px-5 py-3' : undefined}>
           <ProviderOptions collapsed={layout === 'settings'}>
             {!!catalog.acp.modes.length && (
-              <FormField label="ACP mode" layout={layout}>
+              <FormField label={uiText('ACP mode')} layout={layout}>
                 <ChoicePicker
-                  aria-label="ACP mode"
-                  className="h-9 rounded-md border bg-background px-2 text-xs"
+                  aria-label={uiText('ACP mode')}
                   value={acpMode.value}
                   onValueChange={(mode) => onChange(acpMode.change(mode))}
                 >
-                  <option value="">Provider default</option>
+                  <option value="">{uiText('Provider default')}</option>
                   {acpMode.value &&
                     !catalog.acp.modes.some((mode) => mode.id === acpMode.value) && (
                       <option value={acpMode.value}>{acpMode.value} (saved)</option>
@@ -249,7 +251,6 @@ export function ModelSettings({
                     {option.options.length ? (
                       <ChoicePicker
                         aria-label={`ACP ${option.name}`}
-                        className="h-9 rounded-md border bg-background px-2 text-xs"
                         value={value}
                         onValueChange={(next) =>
                           onChange({
@@ -301,7 +302,7 @@ export function ModelSettings({
       {modes && agent.provider === 'codex' && (
         <div className={layout === 'settings' ? 'px-5 py-3' : undefined}>
           <ProviderOptions collapsed={layout === 'settings'}>
-            <FormField label="Speed" layout={layout}>
+            <FormField label={uiText('Speed')} layout={layout}>
               <ChoicePicker
                 aria-label="Service tier"
                 value={serviceTierValue(agent.serviceTier)}
@@ -321,14 +322,14 @@ export function ModelSettings({
             </FormField>
             <p className="text-xs text-muted-foreground">
               {catalog?.codex?.fastModeBlocked
-                ? 'Fast mode is disabled by the runtime’s managed policy.'
+                ? uiText('Fast mode is disabled by the runtime’s managed policy.')
                 : modelServiceTiers(catalog, agent.model, agent.serviceTier).find(
                     (tier) => tier.id === serviceTierValue(agent.serviceTier),
                   )?.description}
             </p>
             <FormField label="Daybreak" layout={layout}>
               <ChoicePicker
-                aria-label="Daybreak mode"
+                aria-label={uiText('Daybreak mode')}
                 value={agent.cyberAccessProgram ?? ''}
                 onValueChange={(program) =>
                   onChange({
@@ -377,7 +378,7 @@ export function ModelSettings({
                     className="absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
                   />
                   <Input
-                    aria-label="Filter models"
+                    aria-label={uiText('Filter models')}
                     className="h-8 pl-8 text-xs"
                     placeholder="Filter models…"
                     value={modelQuery}
@@ -405,7 +406,7 @@ export function ModelSettings({
                             {model.name}
                           </span>
                           {model.name !== model.id && (
-                            <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                            <span className="block truncate font-mono text-micro text-muted-foreground">
                               {model.id}
                             </span>
                           )}
@@ -414,7 +415,7 @@ export function ModelSettings({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className={`size-7 shrink-0 p-0 ${preference?.favorite ? 'text-amber-500 hover:text-amber-400' : 'text-muted-foreground hover:text-foreground'}`}
+                          className={`size-7 shrink-0 p-0 ${preference?.favorite ? 'text-status-warning' : 'text-muted-foreground hover:text-foreground'}`}
                           aria-label={`Favorite ${model.name}`}
                           title={preference?.favorite ? 'Remove favorite' : 'Favorite model'}
                           aria-pressed={!!preference?.favorite}
@@ -436,7 +437,7 @@ export function ModelSettings({
                 ) : (
                   <p className="px-3 py-4 text-center text-xs text-muted-foreground">
                     {loading
-                      ? 'Loading provider models…'
+                      ? uiText('Loading provider models…')
                       : allModels.length
                         ? `No models match “${modelQuery}”.`
                         : 'No models reported by this provider yet.'}

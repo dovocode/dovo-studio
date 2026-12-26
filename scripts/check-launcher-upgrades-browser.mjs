@@ -23,7 +23,7 @@ export const WorkspaceScope = ({ children }) => children;
 `
 
 const ui = `
-export * as Popover from '@radix-ui/react-popover';
+export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';
 export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/tooltip.tsx';
 export { Button } from '${root}/packages/studio-ui/src/components/ui/button.tsx';

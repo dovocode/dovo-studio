@@ -300,7 +300,11 @@ export function PullAskAgent({
               {uiText('Cancel')}
             </Button>
             <Button type="submit" disabled={!connected || busy || sourceChanged || newerRevision}>
-              {busy ? 'Creating…' : parentId ? 'Create side chat draft' : 'Create review thread'}
+              {busy
+                ? uiText('Creating…')
+                : parentId
+                  ? 'Create side chat draft'
+                  : 'Create review thread'}
             </Button>
           </DialogFooter>
         </form>

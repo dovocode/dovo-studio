@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
-import { bundleBrowser, chromium } from './browser/harness.mjs'
+import { bundleBrowser, addDesktopStyles, chromium } from './browser/harness.mjs'
 // Keep Workbench, WorkspaceProvider, the extension catalog and all workspace views real.
 // A restored selected thread reproduces the command-registration loop in nightly 684.
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -174,6 +174,7 @@ async function checkWorkspaceModes() {
     route.fulfill({ contentType: 'text/html', body: '<div id="app"></div>' }),
   )
   await page.goto('http://workspace.lan')
+  await addDesktopStyles(page)
   await page.addScriptTag({ content: built.outputFiles[0].text })
   await view(page.getByRole('textbox', { name: 'Message thread', exact: true }))
   const composer = page.getByRole('textbox', { name: 'Message thread', exact: true })
@@ -333,6 +334,7 @@ async function checkWorkspaceModes() {
   await moveRight.waitFor()
   const dockedTerminal = await terminal.elementHandle()
   assert.ok(dockedTerminal)
+  await terminal.locator('header[aria-label="Terminal tabs and controls"]').hover()
   await moveRight.click()
   await rightTabs.getByRole('tab', { name: 'Terminal', exact: true }).waitFor()
   assert.equal(await dockedTerminal.evaluate((node) => node.isConnected), true)

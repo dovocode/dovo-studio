@@ -7,12 +7,12 @@ const mobile = root + 'apps/mobile/src/'
 const desktop = root + 'packages/studio-ui/src/'
 const native = `
 export const View=({children,accessibilityLabel})=><div aria-label={accessibilityLabel}>{children}</div>;
-export const ScrollView=({children,accessibilityLabel})=><div aria-label={accessibilityLabel}>{children}</div>;
+export const useWindowDimensions=()=>({fontScale:1,width:390,height:844});export const ScrollView=({children,accessibilityLabel})=><div aria-label={accessibilityLabel}>{children}</div>;
 export const Text=({children})=><span>{children}</span>;
-export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityState})=><button aria-label={accessibilityLabel} aria-pressed={accessibilityState?.selected} disabled={disabled} onClick={onPress}>{children}</button>;
+export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibilityState,accessibilityRole})=><button role={accessibilityRole} aria-label={accessibilityLabel} aria-pressed={accessibilityState?.selected} disabled={disabled} onClick={onPress}>{children}</button>;
 export const Choice=({label,items,value,onChange})=><select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;
 export const SearchField=({label,value,onChangeText})=><input aria-label={label} value={value} onChange={e=>onChangeText(e.target.value)}/>;
-export const Action=({label,onPress})=><button onClick={onPress}>{label}</button>;
+export const Action=({label,onPress})=><button onClick={onPress}>{label}</button>;export const IconButton=Action;
 export const Icon=()=>null;export const HarnessIcon=()=>null;export const Switch=()=>null;
 export const useTheme=()=>({styles:{},colors:{}});
 `
@@ -28,16 +28,12 @@ try {
             '../ui/controls/choice',
             '../ui/controls/field',
             '../ui/controls/icon',
+            '../ui/controls/icon-button',
             '../ui/controls/switch',
             '../ui/content/text',
             '../ui/theme',
             './harness-icon',
           ].map((path) => ({ path, importer: mobile + 'agents/', contents: native })),
-          ...['./icon', '../content/text', '../theme'].map((path) => ({
-            path,
-            importer: mobile + 'ui/controls/chip',
-            contents: native,
-          })),
           {
             path: '../runtime/connection/provider',
             importer: mobile + 'agents/',
@@ -145,9 +141,12 @@ return ${isMobile ? `<Picker key={mode} task={task} agents={agents} choices={tas
       await page
         .getByRole(isMobile ? 'button' : 'option', { name: 'Antigravity model', exact: true })
         .click()
-      if (isMobile) await page.getByLabel('Reasoning level', { exact: true }).selectOption('high')
-      else {
-        await page.getByRole('radio', { name: 'High', exact: true }).click()
+      if (isMobile)
+        await page
+          .getByRole('combobox', { name: 'Reasoning level', exact: true })
+          .selectOption('high')
+      else await page.getByRole('radio', { name: 'High', exact: true }).click()
+      if (!isMobile) {
         assert.equal(await page.getByLabel('ACP Model', { exact: true }).count(), 0)
         assert.equal(await page.getByLabel('ACP Thought', { exact: true }).count(), 0)
         assert.equal(await page.getByLabel('ACP Toggle', { exact: true }).count(), 1)

@@ -24,6 +24,7 @@ export function BrowserHistoryButton({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const anchor = useRef<HTMLButtonElement>(null)
   const held = useRef(false)
   const generation = useRef(0)
   const cancel = () => clearTimeout(timer.current)
@@ -68,79 +69,79 @@ export function BrowserHistoryButton({
   }
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Anchor asChild>
-        <IconButton
-          label={label}
-          type="button"
-          className="shrink-0"
-          disabled={disabled}
-          title={`${label}. Hold to show history.`}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          onPointerDown={(event) => {
-            if (event.button !== 0) return
-            held.current = false
-            timer.current = setTimeout(() => void showHistory(), 500)
-          }}
-          onPointerUp={cancel}
-          onPointerCancel={cancel}
-          onPointerLeave={cancel}
-          onContextMenu={(event) => {
+      <IconButton
+        ref={anchor}
+        label={label}
+        type="button"
+        className="shrink-0"
+        disabled={disabled}
+        title={`${label}. Hold to show history.`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onPointerDown={(event) => {
+          if (event.button !== 0) return
+          held.current = false
+          timer.current = setTimeout(() => void showHistory(), 500)
+        }}
+        onPointerUp={cancel}
+        onPointerCancel={cancel}
+        onPointerLeave={cancel}
+        onContextMenu={(event) => {
+          event.preventDefault()
+          void showHistory()
+        }}
+        onKeyDown={(event) => {
+          if (
+            (event.altKey && event.key === 'ArrowDown') ||
+            (event.shiftKey && event.key === 'F10')
+          ) {
             event.preventDefault()
             void showHistory()
-          }}
-          onKeyDown={(event) => {
-            if (
-              (event.altKey && event.key === 'ArrowDown') ||
-              (event.shiftKey && event.key === 'F10')
-            ) {
-              event.preventDefault()
-              void showHistory()
-            }
-          }}
-          onClick={(event) => {
-            cancel()
-            if (held.current && event.detail !== 0) {
-              held.current = false
-              return
-            }
+          }
+        }}
+        onClick={(event) => {
+          cancel()
+          if (held.current && event.detail !== 0) {
             held.current = false
-            navigate()
-          }}
-        >
-          {direction === 'back' ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
-        </IconButton>
-      </Popover.Anchor>
-      <Popover.Portal>
-        <Popover.Content
-          align="start"
-          sideOffset={8}
-          role="menu"
-          aria-label={`${label} history`}
-          onKeyDown={(event) => {
-            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
-            const items = [
-              ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
-                'button[role="menuitem"]:not(:disabled)',
-              ),
-            ]
-            if (!items.length) return
-            event.preventDefault()
-            const current = items.findIndex((item) => item === document.activeElement)
-            const next =
-              event.key === 'Home'
-                ? 0
-                : event.key === 'End'
-                  ? items.length - 1
-                  : current < 0
-                    ? event.key === 'ArrowDown'
-                      ? 0
-                      : items.length - 1
-                    : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
-            items[next]?.focus()
-          }}
-          className="studio-menu-surface z-50 max-h-[min(24rem,70dvh)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
-        >
+            return
+          }
+          held.current = false
+          navigate()
+        }}
+      >
+        {direction === 'back' ? <ArrowLeft size={15} /> : <ArrowRight size={15} />}
+      </IconButton>
+      <Popover.Content
+        anchor={anchor.current}
+        finalFocus={() => anchor.current}
+        align="start"
+        sideOffset={8}
+        aria-label={label}
+        onKeyDown={(event) => {
+          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+          const items = [
+            ...event.currentTarget.querySelectorAll<HTMLButtonElement>(
+              'button[role="menuitem"]:not(:disabled)',
+            ),
+          ]
+          if (!items.length) return
+          event.preventDefault()
+          const current = items.findIndex((item) => item === document.activeElement)
+          const next =
+            event.key === 'Home'
+              ? 0
+              : event.key === 'End'
+                ? items.length - 1
+                : current < 0
+                  ? event.key === 'ArrowDown'
+                    ? 0
+                    : items.length - 1
+                  : (current + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+          items[next]?.focus()
+        }}
+        className="studio-menu-surface z-50 max-h-[min(24rem,70dvh)] w-80 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border bg-popover p-1 text-popover-foreground shadow-lg"
+      >
+        <div role="menu" aria-label={`${label} history`}>
           {busy && (
             <p role="status" className="px-3 py-2 text-xs text-muted-foreground">
               Loading history…
@@ -177,8 +178,8 @@ export function BrowserHistoryButton({
               <span className="block truncate text-xs text-muted-foreground">{entry.url}</span>
             </button>
           ))}
-        </Popover.Content>
-      </Popover.Portal>
+        </div>
+      </Popover.Content>
     </Popover.Root>
   )
 }

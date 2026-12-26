@@ -1490,6 +1490,7 @@ export function route(
               '/api/attachments/recoverable-replace',
               '/api/attachments/abandon-upload',
               '/api/attachments/abandon-replace',
+              '/api/tasks/files/upload',
               '/api/scm/connections/save',
               '/api/scm/work/pipelines/action',
             ].includes(path),
@@ -3023,6 +3024,24 @@ export function route(
       }
       if (isLabsRoute(method, path)) {
         return yield* labsRoute(request, url, method, path, agentDeviceAccess)
+      }
+      if (method === 'POST' && path === '/api/tasks/files/upload') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Uploading files requires a paired human client.')
+        const rawLength = request.headers['content-length']
+        const contentLength =
+          typeof rawLength === 'string' && rawLength.trim() ? Number(rawLength) : undefined
+        return yield* runtimeOperation(() =>
+          s.serverUploads.uploadStream(
+            {
+              taskId: url.searchParams.get('taskId') ?? '',
+              name: url.searchParams.get('name') ?? '',
+              id: url.searchParams.get('id') || undefined,
+              contentLength,
+            },
+            request,
+          ),
+        )
       }
       if (method === 'POST' && path === '/api/tasks/files/location')
         return yield* serviceResult(taskFileLocation(s, yield* serviceResult(body(request, 8192))))

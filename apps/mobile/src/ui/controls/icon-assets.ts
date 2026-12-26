@@ -13,6 +13,7 @@ export const iconAssets = {
   collapse: require('../../../assets/icons/collapse.png'),
   edit: require('../../../assets/icons/edit.png'),
   add: require('../../../assets/icons/add.png'),
+  remove: require('../../../assets/icons/remove.png'),
   web: require('../../../assets/icons/web.png'),
   chat: require('../../../assets/icons/chat.png'),
   noProject: require('../../../assets/icons/noProject.png'),

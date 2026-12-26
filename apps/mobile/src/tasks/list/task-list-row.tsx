@@ -17,6 +17,7 @@ import {
   threadChildCount,
   taskRunningSubagentCount,
   threadInputSummary,
+  threadInputText,
 } from '@dovo/protocol'
 import {
   Archive,
@@ -111,6 +112,7 @@ function TaskListRowView({
   row,
   needsInput = row.needsInput,
   thread,
+  inputText,
   owner,
   now,
   testID,
@@ -137,6 +139,8 @@ function TaskListRowView({
   /** Includes attention from spawned work without replacing the stable row projection. */
   needsInput?: boolean
   thread?: NestedThread
+  /** What the thread waits for, on lists that do not build a thread tree. */
+  inputText?: string
   owner: TaskListOwner
   now: number
   testID: string
@@ -271,6 +275,7 @@ function TaskListRowView({
       ? threadInputLabel(thread && threadInputSummary(thread), uiText) ||
         (needsInput ? uiText('Needs input') : '')
       : ''
+  const waitingFor = !inputLabel ? undefined : thread ? threadInputText(thread) : inputText
   const done = state === 'Done'
   const failed = !needsInput && !done && status.startsWith('Failed')
   const displayProject = owner.displayProject ?? repository
@@ -763,7 +768,7 @@ function TaskListRowView({
         <Pressable
           testID={testID}
           accessibilityRole="button"
-          accessibilityLabel={`${task.bot ? uiText('Bot, ') : ''}${task.pinned ? uiText('Pinned, ') : ''}${projectName}, ${task.title}, ${inputLabel || status}${unread ? `, ${uiText('Unread')}` : ''}, ${task.bot ? uiText('Bot') : general ? uiText('Conversation') : `${worktree ? uiText('Worktree') : uiText('Local checkout')}, ${branch}`}, ${executionDevice}${row.online ? '' : uiText(', Offline')}${agent ? `, ${providerName}${agent.model ? ` · ${modelName}` : ''}` : ''}${subthreadLabel ? `, ${subthreadLabel}` : ''}${subagentsLabel ? `, ${subagentsLabel}` : ''}`}
+          accessibilityLabel={`${task.bot ? uiText('Bot, ') : ''}${task.pinned ? uiText('Pinned, ') : ''}${projectName}, ${task.title}, ${[inputLabel || status, waitingFor].filter(Boolean).join(', ')}${unread ? `, ${uiText('Unread')}` : ''}, ${task.bot ? uiText('Bot') : general ? uiText('Conversation') : `${worktree ? uiText('Worktree') : uiText('Local checkout')}, ${branch}`}, ${executionDevice}${row.online ? '' : uiText(', Offline')}${agent ? `, ${providerName}${agent.model ? ` · ${modelName}` : ''}` : ''}${subthreadLabel ? `, ${subthreadLabel}` : ''}${subagentsLabel ? `, ${subagentsLabel}` : ''}`}
           accessibilityHint={
             car
               ? uiText('Open conversation.')
@@ -934,7 +939,16 @@ function TaskListRowView({
                       gap: 4,
                     }}
                   >
-                    {(!hideProject || task.bot || general) && (
+                    {!!waitingFor && (
+                      <Text
+                        testID="Thread waiting for"
+                        numberOfLines={1}
+                        style={[contextText, { flex: 1, minWidth: 0, color: colors.text }]}
+                      >
+                        {waitingFor}
+                      </Text>
+                    )}
+                    {!waitingFor && (!hideProject || task.bot || general) && (
                       <Text
                         numberOfLines={1}
                         style={[
@@ -950,7 +964,7 @@ function TaskListRowView({
                         {projectName}
                       </Text>
                     )}
-                    {!general && (
+                    {!waitingFor && !general && (
                       <>
                         {!hideProject && <Text style={[styles.muted, metadataText]}>·</Text>}
                         <Text

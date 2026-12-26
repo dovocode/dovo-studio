@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import {
   routineOptionFields,
@@ -22,6 +23,8 @@ export function RoutineOptions({
   findingGroupsSupported?: boolean
   onSave: (options: Pick<Automation, 'policy' | 'monitor'>) => void
 }) {
+  const uiText = useInterfaceText()
+
   const [fields, setFields] = useState(() => routineOptionFields(flow))
   const [error, setError] = useState('')
   const {
@@ -91,7 +94,7 @@ export function RoutineOptions({
                   }
                   onValueChange={(value) => setFields((f) => ({ ...f, [key]: value }))}
                 >
-                  <option value="no">No</option>
+                  <option value="no">{uiText('No')}</option>
                   <option value="yes">
                     {key === 'isolateNodeRegression'
                       ? 'Yes, run node --test with no network'

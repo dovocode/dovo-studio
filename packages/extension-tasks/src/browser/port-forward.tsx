@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useState } from 'react'
 import {
   runtimeTransportAddress,
@@ -168,13 +169,15 @@ function ForwardStatus({ entry }: { entry: PortForwardEntry }) {
       {message}
       {attempt && ' · ' + new Date(attempt.at).toLocaleTimeString()}
       {entry.fallbackReason && (
-        <span className="block text-amber-600 dark:text-amber-400">{entry.fallbackReason}</span>
+        <span className="block text-status-warning">{entry.fallbackReason}</span>
       )}
     </span>
   )
 }
 
 export function ActivePortForwards() {
+  const uiText = useInterfaceText()
+
   const api = desktopApi()
   const { entries, error, busy, act } = useForwards()
   if (!api || (!entries?.length && !error)) return null
@@ -200,7 +203,7 @@ export function ActivePortForwards() {
             disabled={busy}
             onClick={() => void act(() => api.stop(entry.id))}
           >
-            Stop
+            {uiText('Stop')}
           </Button>
         </div>
       ))}
@@ -260,6 +263,8 @@ export function PortForwardToggle({
   supported,
   page,
 }: Forward & { supported?: boolean; page?: string }) {
+  const uiText = useInterfaceText()
+
   const api = desktopApi()
   const pairing = useMemo(() => ({ runtimeId, address, token }), [runtimeId, address, token])
   const { entries, error, busy, act, report } = useForwards(pairing)
@@ -311,7 +316,7 @@ export function PortForwardToggle({
             void copyTextToClipboard(link.href).then(() => setCopied(link.href), report)
           }
         >
-          {copied === link.href ? 'Copied' : 'Copy'} 127.0.0.1:{entry.localPort}
+          {copied === link.href ? uiText('Copied') : uiText('Copy')} 127.0.0.1:{entry.localPort}
         </Button>
       )}
       <Button

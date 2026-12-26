@@ -150,89 +150,89 @@ export function StartPullTask({
             disabled={(!connected && !computers.some((computer) => computer.connected)) || busy}
           >
             <Plus className="size-3.5" />
-            <span className="hidden @lg/pr-detail:inline">{busy ? 'Creating…' : 'New thread'}</span>
+            <span className="hidden @lg/pr-detail:inline">
+              {busy ? uiText('Creating…') : 'New thread'}
+            </span>
             <ChevronDown className="size-3 text-ink-tertiary" />
           </Button>
         </DropdownMenu.Trigger>
-        <DropdownMenu.Portal>
-          <DropdownMenu.Content
-            align="end"
-            sideOffset={6}
-            aria-label="PR worktree branch"
-            className="z-50 min-w-56 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl"
-          >
-            {computers.length > 1 && (
-              <>
-                <DropdownMenu.Label className="px-3 py-2 text-xs text-muted-foreground">
-                  {uiText('Computer')}
-                </DropdownMenu.Label>
-                <DropdownMenu.RadioGroup
-                  value={runtimeId}
-                  onValueChange={(id) => {
-                    setChosenComputer(id)
-                    setChosenProject('')
-                  }}
-                >
-                  {computers.map((computer) => (
-                    <DropdownMenu.RadioItem
-                      key={computer.profile.id}
-                      value={computer.profile.id}
-                      className={`${itemClass} flex items-center justify-between gap-3`}
-                      disabled={!computer.connected || busy}
-                      onSelect={(event) => event.preventDefault()}
-                    >
-                      {computer.name}
-                      {computer.connected ? '' : ` · ${uiText('Offline')}`}
-                      {runtimeId === computer.profile.id && <Check className="size-3.5" />}
-                    </DropdownMenu.RadioItem>
-                  ))}
-                </DropdownMenu.RadioGroup>
-                <DropdownMenu.Separator className="my-1 h-px bg-border" />
-              </>
-            )}
-            {remote && projects.length > 1 && (
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={6}
+          aria-label="PR worktree branch"
+          className="z-50 min-w-56 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl"
+        >
+          {computers.length > 1 && (
+            <>
+              <DropdownMenu.Label className="px-3 py-2 text-xs text-muted-foreground">
+                {uiText('Computer')}
+              </DropdownMenu.Label>
               <DropdownMenu.RadioGroup
-                value={projectId}
-                onValueChange={setChosenProject}
-                aria-label={uiText('Project')}
+                value={runtimeId}
+                onValueChange={(id) => {
+                  setChosenComputer(id)
+                  setChosenProject('')
+                }}
               >
-                {projects.map((project) => (
+                {computers.map((computer) => (
                   <DropdownMenu.RadioItem
-                    key={project.id}
-                    value={project.id}
+                    key={computer.profile.id}
+                    value={computer.profile.id}
                     className={`${itemClass} flex items-center justify-between gap-3`}
-                    onSelect={(event) => event.preventDefault()}
+                    disabled={!computer.connected || busy}
+                    closeOnSelect={false}
                   >
-                    {project.name} · {project.path}
-                    {projectId === project.id && <Check className="size-3.5" />}
+                    {computer.name}
+                    {computer.connected ? '' : ` · ${uiText('Offline')}`}
+                    {runtimeId === computer.profile.id && <Check className="size-3.5" />}
                   </DropdownMenu.RadioItem>
                 ))}
               </DropdownMenu.RadioGroup>
-            )}
-            {remote && !projects.length && (
-              <p role="status" className="max-w-72 px-3 py-2 text-xs text-muted-foreground">
-                {uiText('Open this repository as a project on this computer first.')}
-              </p>
-            )}
+              <DropdownMenu.Separator className="my-1 h-px bg-border" />
+            </>
+          )}
+          {remote && projects.length > 1 && (
+            <DropdownMenu.RadioGroup
+              value={projectId}
+              onValueChange={setChosenProject}
+              aria-label={uiText('Project')}
+            >
+              {projects.map((project) => (
+                <DropdownMenu.RadioItem
+                  key={project.id}
+                  value={project.id}
+                  className={`${itemClass} flex items-center justify-between gap-3`}
+                  closeOnSelect={false}
+                >
+                  {project.name} · {project.path}
+                  {projectId === project.id && <Check className="size-3.5" />}
+                </DropdownMenu.RadioItem>
+              ))}
+            </DropdownMenu.RadioGroup>
+          )}
+          {remote && !projects.length && (
+            <p role="status" className="max-w-72 px-3 py-2 text-xs text-muted-foreground">
+              {uiText('Open this repository as a project on this computer first.')}
+            </p>
+          )}
+          <DropdownMenu.Item
+            className={itemClass}
+            disabled={!canCreate || busy}
+            onSelect={() => void create('new-branch')}
+          >
+            {stackAction ? 'Update PR stack' : 'New branch from PR'}
+          </DropdownMenu.Item>
+          {!stackAction && (
             <DropdownMenu.Item
               className={itemClass}
-              disabled={!canCreate || busy}
-              onSelect={() => void create('new-branch')}
+              disabled={!pull.headCloneUrl || !canCreate || busy}
+              onSelect={() => void create('pr-branch')}
+              title={!pull.headCloneUrl ? 'The PR source repository is unavailable.' : undefined}
             >
-              {stackAction ? 'Update PR stack' : 'New branch from PR'}
+              Use PR branch
             </DropdownMenu.Item>
-            {!stackAction && (
-              <DropdownMenu.Item
-                className={itemClass}
-                disabled={!pull.headCloneUrl || !canCreate || busy}
-                onSelect={() => void create('pr-branch')}
-                title={!pull.headCloneUrl ? 'The PR source repository is unavailable.' : undefined}
-              >
-                Use PR branch
-              </DropdownMenu.Item>
-            )}
-          </DropdownMenu.Content>
-        </DropdownMenu.Portal>
+          )}
+        </DropdownMenu.Content>
       </DropdownMenu.Root>
       {created && (
         <Button

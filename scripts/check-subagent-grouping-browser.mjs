@@ -74,7 +74,7 @@ async function bundle(contents) {
     '@dovo/studio-core/state': state,
     '@dovo/studio-ui':
       controls +
-      `export const Dialog=({open,children})=>open?<div>{children}</div>:null;export const DialogContent=({children})=><div>{children}</div>;export const DialogHeader=DialogContent;export const DialogFooter=DialogContent;export const DialogTitle=({children})=><h2>{children}</h2>;export const DialogDescription=({children})=><p>{children}</p>;export * as Popover from '@radix-ui/react-popover';export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '${root}/packages/studio-ui/src/components/ui/menu.tsx';export const StudioToastProvider=({children})=>children;export {WorkspaceRowContent} from '${root}/packages/studio-ui/src/workspace-row-content.tsx';export const Textarea=props=><textarea {...props}/>;export const Select=({children})=><div>{children}</div>;export const SelectTrigger=Select;export const SelectContent=Select;export const SelectItem=({children})=><div>{children}</div>;export const SelectValue=()=>null;export const useHarnessAvailability=()=>({available:new Set(['harness:codex']),loaded:true,loading:false,error:'',claudeAutoLimits:new Map(),sandboxNotes:[],refresh:()=>{}});export const useHarnessCatalog=()=>({catalog:null,loading:false,error:'',refresh:()=>{}});`,
+      `export const Dialog=({open,children})=>open?<div>{children}</div>:null;export const DialogContent=({children})=><div>{children}</div>;export const DialogHeader=DialogContent;export const DialogFooter=DialogContent;export const DialogTitle=({children})=><h2>{children}</h2>;export const DialogDescription=({children})=><p>{children}</p>;export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';export {Checkbox} from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';export {Menu,MenuTrigger,MenuContent,MenuItem,MenuSeparator,MenuLabel} from '${root}/packages/studio-ui/src/components/ui/menu.tsx';export const StudioToastProvider=({children})=>children;export {WorkspaceRowContent} from '${root}/packages/studio-ui/src/workspace-row-content.tsx';export const Textarea=props=><textarea {...props}/>;export const Select=({children})=><div>{children}</div>;export const SelectTrigger=Select;export const SelectContent=Select;export const SelectItem=({children})=><div>{children}</div>;export const SelectValue=()=>null;export const useHarnessAvailability=()=>({available:new Set(['harness:codex']),loaded:true,loading:false,error:'',claudeAutoLimits:new Map(),sandboxNotes:[],refresh:()=>{}});export const useHarnessCatalog=()=>({catalog:null,loading:false,error:'',refresh:()=>{}});`,
     '@dovo/extension-scm/project-transfer': 'export const ProjectTransferDialog=()=>null;',
     '@dovo/extension-scm/projects': 'export const ProjectsMenu=()=>null;',
     'react-native': controls,
@@ -137,7 +137,11 @@ async function bundle(contents) {
             if (/task-list-view$/.test(path)) return { path: 'list-state', namespace: 'mock' }
             if (/ui\/controls\/use-action$/.test(path)) return { path: 'action', namespace: 'mock' }
             if (/use-list-scroll$/.test(path)) return { path: 'scroll', namespace: 'mock' }
-            if (/fleet-overview$|project-thread-filter$|lifecycle-actions$/.test(path))
+            if (
+              /fleet-overview$|project-thread-filter$|lifecycle-actions$|activity-inbox-sheet$/.test(
+                path,
+              )
+            )
               return { path: 'empty', namespace: 'mock' }
             if (/settings-controls$/.test(path)) return { path: 'controls', namespace: 'mock' }
             if (/ui\//.test(path) && path.startsWith('.'))
@@ -166,7 +170,7 @@ async function bundle(contents) {
                   'import {Effect} from "effect";export const useAction=()=>({busy:false,error:"",act:fn=>Effect.runPromise(fn())});',
                 scroll: 'export const useListScroll=()=>({retainPosition:()=>{}});',
                 empty:
-                  'export const FleetOverview=()=>null;export const ProjectThreadFilter=()=>null;export const LifecycleActions=()=>null;',
+                  'export const FleetOverview=()=>null;export const ProjectThreadFilter=()=>null;export const LifecycleActions=()=>null;export const MobileActivityInboxSheet=()=>null;',
                 controls,
               }[path],
           }))
@@ -273,7 +277,7 @@ try {
         .getByRole('button')
         .filter({ has: page.getByText('Main thread', { exact: true }) })
         .click({ modifiers: ['Meta'] })
-      await page.getByText('1 threads selected', { exact: true }).first().waitFor()
+      await page.getByText('1 thread selected', { exact: true }).first().waitFor()
     }
     assert.equal(await page.locator('button button').count(), 0)
     await page.evaluate(() => {
@@ -861,8 +865,16 @@ try {
         { ...base, id: 'attention-open', title: 'Unpinned needs a reply' },
       ])
       window.store.snapshot.questions = [
-        { id: 'input', taskId: 'attention-child' },
-        { id: 'unpin-input', taskId: 'attention-open' },
+        {
+          id: 'input',
+          taskId: 'attention-child',
+          prompt: { title: 'Build', questions: [{ question: 'Which build?' }] },
+        },
+        {
+          id: 'unpin-input',
+          taskId: 'attention-open',
+          prompt: { title: 'Build', questions: [{ question: 'Which build?' }] },
+        },
       ]
       window.updatePreferences({
         collapsedThreadSections: [],

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import * as studioCore from '@dovo/studio-core'
 import { useSettingsDraft, useConfirmation, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useHarnessInstructions } from '@dovo/studio-core/harness-instructions'
@@ -19,6 +20,8 @@ function useSelectedInstructionsWorkspace<T>(select: (store: WorkspaceContextVal
 }
 
 export function HarnessInstructions() {
+  const uiText = useInterfaceText()
+
   const {
     request,
     connected,
@@ -49,7 +52,7 @@ export function HarnessInstructions() {
   const draft = editor.draft
   return (
     <Disclosure
-      title="Harness instruction files"
+      title={uiText('Harness instruction files')}
       data-setting-label="Harness instruction files"
       onToggle={(event) => {
         if (event.currentTarget.open) setOpened(true)
@@ -62,13 +65,13 @@ export function HarnessInstructions() {
         </p>
         {!harnessInstructionsSupported ? (
           <p role="status" className="text-xs text-muted-foreground">
-            Update Dovo on this computer to edit harness instruction files.
+            {uiText('Update Dovo on this computer to edit harness instruction files.')}
           </p>
         ) : (
           <>
             <FormField label="Instruction file">
               <ChoicePicker
-                aria-label="Harness instruction file"
+                aria-label={uiText('Harness instruction file')}
                 value={file?.id ?? ''}
                 disabled={editor.disabled || !editor.files.length}
                 onValueChange={editor.select}
@@ -95,11 +98,13 @@ export function HarnessInstructions() {
                   <p className="break-all">Linked file: {draft.resolvedPath}</p>
                 )}
                 <p>{file.description}</p>
-                {draft && !draft.exists && <p>This file does not exist yet. Saving creates it.</p>}
+                {draft && !draft.exists && (
+                  <p>{uiText('This file does not exist yet. Saving creates it.')}</p>
+                )}
               </div>
             )}
             <Textarea
-              aria-label="Harness instructions"
+              aria-label={uiText('Harness instructions')}
               className="min-h-64 font-mono text-xs"
               value={draft?.text ?? ''}
               disabled={editor.disabled || !draft}
@@ -120,14 +125,14 @@ export function HarnessInstructions() {
                 disabled={editor.disabled || !draft}
                 onClick={() => void editor.review()}
               >
-                Review diff
+                {uiText('Review diff')}
               </Button>
               <Button
                 size="sm"
                 disabled={editor.disabled || !draft?.reviewed}
                 onClick={() => void editor.save()}
               >
-                Save instruction file
+                {uiText('Save instruction file')}
               </Button>
               <Button
                 variant="outline"
@@ -135,7 +140,7 @@ export function HarnessInstructions() {
                 disabled={editor.disabled || !file}
                 onClick={() => void editor.reload()}
               >
-                Reload disk version
+                {uiText('Reload disk version')}
               </Button>
               <Button
                 variant="ghost"
@@ -154,15 +159,16 @@ export function HarnessInstructions() {
                     editor.reset()
                 }}
               >
-                Discard draft
+                {uiText('Discard draft')}
               </Button>
             </div>
             <p className="text-xs text-muted-foreground">
-              Reload keeps your draft for a new diff review. Start a new harness session to use
-              saved changes.
+              {uiText(
+                'Reload keeps your draft for a new diff review. Start a new harness session to use saved changes.',
+              )}
             </p>
             <Button variant="ghost" size="sm" disabled={editor.disabled} onClick={editor.retry}>
-              Reload file list
+              {uiText('Reload file list')}
             </Button>
           </>
         )}
@@ -178,7 +184,7 @@ export function HarnessInstructions() {
         )}
         {!connected && (
           <p role="status" className="text-xs text-muted-foreground">
-            Reconnect this computer to read or save files. Your drafts are kept.
+            {uiText('Reconnect this computer to read or save files. Your drafts are kept.')}
           </p>
         )}
         {editor.notices.map((notice) => (

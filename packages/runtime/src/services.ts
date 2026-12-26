@@ -80,6 +80,7 @@ import { PushNotifications } from './notifications/push.js'
 import { LiveActivities } from './notifications/live-activities.js'
 import { TitleGeneration } from './agents/tasks/title-generation.js'
 import { Attachments } from './storage/attachments.js'
+import { ServerUploads } from './storage/server-uploads.js'
 import { Activity } from './storage/activity.js'
 import { AgentThreadStore } from './storage/agent-thread.js'
 import { PullCache } from './scm/pulls/pull-cache.js'
@@ -390,6 +391,7 @@ export function createServices(
   // Task and message activity is recorded as the store changes. Replaying the stored
   // workspace here would resurrect pruned rows and duplicate task events on every start.
   const attachments = new Attachments(db, store, activity)
+  const serverUploads = new ServerUploads(db, store, activity)
   questions.setAttachments(attachments)
   questions.setSecretReferences(agents.secretReferences)
   const reviewMarks = new ReviewMarks(db)
@@ -1342,6 +1344,7 @@ export function createServices(
     approvals,
     questions,
     attachments,
+    serverUploads,
     tasks,
     jobs,
     tickets,
@@ -1715,6 +1718,7 @@ export interface Services {
   agents: AgentRegistry
   approvals: Approvals
   attachments: Attachments
+  serverUploads: ServerUploads
   questions: Questions
   secureInputs: SecureInputs
   tasks: Tasks

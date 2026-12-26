@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Button,
@@ -28,6 +29,8 @@ export function BrowserWorkflow({
   onClose: () => void
   onDraft: (draft: string, image?: string) => void
 }) {
+  const uiText = useInterfaceText()
+
   const origin = new URL(url).origin
   const storage = 'dovo.browser.workflow.' + JSON.stringify([profileId, origin])
   const [paths, setPaths] = useState(new URL(url).pathname)
@@ -247,7 +250,7 @@ export function BrowserWorkflow({
               disabled={busy || !steps.length || steps.length > 12}
               onClick={() => void run()}
             >
-              {busy ? 'Checking…' : 'Replay now'}
+              {busy ? uiText('Checking…') : 'Replay now'}
             </Button>
             {baseline && (
               <Button

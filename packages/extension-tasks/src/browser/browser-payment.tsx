@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState, type InputHTMLAttributes } from 'react'
 import { browserPaymentFields, type BrowserBridge, type BrowserPaymentField } from '@dovo/protocol'
 import {
@@ -203,6 +204,8 @@ export function BrowserPayment({
   open,
   onClose,
 }: BrowserPaymentProps) {
+  const uiText = useInterfaceText()
+
   const [values, setValues] = useState<Partial<Record<BrowserPaymentField, string>>>({})
   const [revealNumber, setRevealNumber] = useState(false)
   const [message, setMessage] = useState('')
@@ -313,7 +316,7 @@ export function BrowserPayment({
                       aria-pressed={revealNumber}
                       onClick={() => setRevealNumber((visible) => !visible)}
                     >
-                      {revealNumber ? 'Hide' : 'Show'}
+                      {revealNumber ? uiText('Hide') : uiText('Show')}
                     </Button>
                   )}
                 </span>
@@ -363,10 +366,10 @@ export function BrowserPayment({
               setMessage('Cleared. Values already on the page remain there.')
             }}
           >
-            Clear
+            {uiText('Clear')}
           </Button>
           <Button type="button" variant="ghost" onClick={closeAndClear}>
-            Done
+            {uiText('Done')}
           </Button>
         </div>
       </DialogContent>

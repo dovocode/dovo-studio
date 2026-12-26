@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { CalendarPlus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -28,6 +29,8 @@ import {
 } from '@dovo/studio-ui'
 
 export function SuggestRoutine({ taskId, message }: { taskId: string; message: ChatMessage }) {
+  const uiText = useInterfaceText()
+
   const select = useCallback(
     (value: WorkspaceContextValue) => ({
       activeRuntimeId: value.activeRuntimeId,
@@ -137,7 +140,7 @@ export function SuggestRoutine({ taskId, message }: { taskId: string; message: C
             >
               <fieldset disabled={busy} className="grid gap-3">
                 <label className="grid gap-1 text-sm">
-                  Name
+                  {uiText('Name')}
                   <Input
                     maxLength={200}
                     value={draft.name}
@@ -184,7 +187,7 @@ export function SuggestRoutine({ taskId, message }: { taskId: string; message: C
                   disabled={busy}
                   onClick={() => setDraft(undefined)}
                 >
-                  Cancel
+                  {uiText('Cancel')}
                 </Button>
                 <Button
                   type="submit"

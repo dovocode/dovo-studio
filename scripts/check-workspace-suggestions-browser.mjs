@@ -36,6 +36,7 @@ result={shells:[{id:'default',label:'Default',path:'/bin/zsh',args:[]},{id:'fish
 else if(path==='/api/terminals/workspace')result={id:'shell',taskId:'studio:terminals',title:'Shell',exited:false};
 else if(path==='/api/workspace')result={revision:1,applied:true,outcome:'applied',conflicts:[]};
 else if(path==='/api/tasks/message')result={ok:true};
+else if(path.startsWith('/api/snapshot'))result=state(profile.id);
 else throw Error('Unexpected endpoint '+path);
 return decode(schema,result);
 }};
@@ -361,6 +362,30 @@ try {
   )
   await request.press('Control+Enter')
   await page.waitForFunction(() => window.opened.length === 1)
+
+  // The saved view can miss a project the computer already has. Reading it needs no conversations.
+  await mount('thread')
+  await page.evaluate(() => {
+    const { workspace } = window.store
+    window.store.workspace = {
+      ...workspace,
+      repositories: workspace.repositories.filter((repo) => repo.kind !== 'scratch'),
+    }
+    window.refresh()
+  })
+  await page.getByLabel('Workspace destination').selectOption('thread')
+  await request.fill('Start without a cached project')
+  await page.getByRole('button', { name: 'Start thread', exact: true }).click()
+  await page.waitForFunction(() => window.opened.length === 1)
+  const uncached = await page.evaluate(() => ({
+    scopes: window.calls
+      .filter((call) => call.path.startsWith('/api/snapshot'))
+      .map((call) => new URL(call.path, 'http://workspace.lan').searchParams.get('scope')),
+    projects: window.calls
+      .filter((call) => call.path === '/api/workspace')
+      .map((call) => call.input.create.repositoryId),
+  }))
+  assert.deepEqual(uncached, { scopes: ['threads'], projects: ['general-local'] })
   assert.deepEqual(errors, [])
   console.log(
     'Workspace suggestions: inferred selections, overrides, HTTP, Cmd/Ctrl+Enter execution, delayed shells, stale drafts and retry checks passed.',

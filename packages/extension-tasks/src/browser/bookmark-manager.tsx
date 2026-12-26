@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
 import { ChevronDown, FolderCog } from 'lucide-react'
 import { useStudioHost } from '@dovo/studio-core'
@@ -52,6 +53,8 @@ export function BookmarkManager({
   onImportHistory?: (entries: BrowserHistoryEntry[]) => Promise<number>
   onOpenLinks: (links: RestorableBrowserLink[]) => number
 }) {
+  const uiText = useInterfaceText()
+
   const { browser } = useStudioHost()
   const { runtimeId, browserTransferSupported } = useSelectedWorkspace((store) => ({
     runtimeId: store.snapshot?.runtimeId,
@@ -94,7 +97,7 @@ export function BookmarkManager({
           <FolderCog size={12} aria-hidden="true" />
         </span>
         <span className="min-w-0 flex-1 truncate">Manage bookmarks</span>
-        <span className="max-w-32 shrink-0 truncate rounded-md border border-border-hairline bg-surface-l3/80 px-2 py-0.5 text-[10px] font-medium leading-none text-ink-secondary">
+        <span className="max-w-32 shrink-0 truncate rounded-md border border-border-hairline bg-surface-l3/80 px-2 py-0.5 text-micro font-medium leading-none text-ink-secondary">
           {name}
         </span>
         <ChevronDown
@@ -104,7 +107,7 @@ export function BookmarkManager({
         />
       </summary>
       <div className="space-y-2.5 border-t border-border-hairline/70 bg-surface-l1/40 px-3.5 py-3">
-        <p className="text-[11px] leading-relaxed text-ink-tertiary">
+        <p className="text-micro leading-relaxed text-ink-tertiary">
           Only the current profile on this {target.kind === 'remote' ? 'remote computer' : 'device'}
           . Supports HTML bookmarks, Chrome Bookmarks JSON, exported history JSON/CSV, open tabs
           JSON, and Dovo backups. Login data, passwords, cookies, and secret files are never
@@ -336,7 +339,7 @@ export function BookmarkManager({
                 disabled={busy}
                 onClick={() => setPreview(undefined)}
               >
-                Cancel
+                {uiText('Cancel')}
               </Button>
             </div>
           </div>

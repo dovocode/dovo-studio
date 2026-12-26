@@ -39,8 +39,8 @@ a submission ID.
 ## Start a review
 
 Enable **Experimental code reviews** in the connected computer's settings. Open the PR overview.
-Choose **Review changes** to inspect the files yourself. If repository CI reports a failure, use
-**View failed checks** from the PR list to open Checks.
+Open **Changes** to inspect the files yourself. If repository CI reports a failure, use **View
+failed checks** from the PR list to open Checks.
 
 For an agent review, choose **Run agent review** when a reviewer is ready. **Set up agent review**
 opens the settings if the reviewer needs a model or the computer needs to reconnect. **Configure

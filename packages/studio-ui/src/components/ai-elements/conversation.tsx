@@ -396,7 +396,7 @@ export function ConversationRail({
   // A single turn has nowhere to jump; its lone marker reads as a rendering glitch.
   if (items.length < 2) return null
   return (
-    <TooltipProvider delayDuration={100} skipDelayDuration={500}>
+    <TooltipProvider delayDuration={100}>
       <nav
         aria-label="Conversation turns"
         onPointerLeave={() => setHovered(null)}
@@ -406,7 +406,7 @@ export function ConversationRail({
         className="absolute bottom-6 left-0 top-6 hidden w-12 flex-col items-start justify-center overflow-visible py-1 md:flex"
       >
         {items.map((item, index) => (
-          <div key={item.id} className="relative min-h-0 max-h-2 w-12 flex-1">
+          <div key={item.id} className="relative min-h-0 max-h-6 w-12 flex-1">
             <button
               type="button"
               onPointerEnter={() => setHovered(item.id)}

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { MessageSquareText, Send, X } from 'lucide-react'
 import { randomUUID, pendingReviewComments, reviewCommentsPrompt } from '@dovo/protocol'
@@ -11,6 +12,8 @@ const selectReviewCommentsWorkspace = (store: WorkspaceContextValue) => ({
 })
 /** Review comments waiting to reach the agent, sent together with one follow-up. */
 export function ReviewCommentsTray({ task, className = '' }: { task: Task; className?: string }) {
+  const uiText = useInterfaceText()
+
   const { request, connected } = useSelectedWorkspace(selectReviewCommentsWorkspace)
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -56,7 +59,10 @@ export function ReviewCommentsTray({ task, className = '' }: { task: Task; class
             <span className="font-medium">
               {pending.length} review {pending.length === 1 ? 'comment' : 'comments'} ready
             </span>
-            <span className="text-muted-foreground"> · {open ? 'Hide' : 'Show'}</span>
+            <span className="text-muted-foreground">
+              {' '}
+              · {open ? uiText('Hide') : uiText('Show')}
+            </span>
           </button>
           <Button
             size="sm"
@@ -74,8 +80,8 @@ export function ReviewCommentsTray({ task, className = '' }: { task: Task; class
             {pending.map((comment) => (
               <li key={comment.id} className="flex items-start gap-2">
                 <span className="min-w-0 flex-1">
-                  <span className="font-mono text-[0.6875rem] text-muted-foreground">
-                    {comment.file ?? 'File'}
+                  <span className="font-mono text-micro text-muted-foreground">
+                    {comment.file ?? uiText('File')}
                     {comment.diffComment
                       ? `:${comment.diffComment.start}${comment.diffComment.end !== comment.diffComment.start ? `-${comment.diffComment.end}` : ''}`
                       : ''}

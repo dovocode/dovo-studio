@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { OPEN_THREAD_INFO_POPUP_SELECTOR, ThreadInfoCard } from './thread-info-card'
 import { ThreadInfoCustomization } from './thread-info-customization'
 import { ThreadInfoContext, useThreadInfoContext } from './thread-info-context'
 
@@ -24,12 +25,7 @@ export function TaskProjectPanelRoot({
     const close = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       // Nested menus and dialogs own their first Escape.
-      if (
-        document.querySelector(
-          '[role="menu"][data-state="open"], [role="dialog"][data-state="open"], [role="listbox"][data-state="open"]',
-        )
-      )
-        return
+      if (document.querySelector(OPEN_THREAD_INFO_POPUP_SELECTOR)) return
       event.preventDefault()
       if (document.getElementById(panelId)?.contains(document.activeElement))
         document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(panelId)}"]`)?.focus()
@@ -71,30 +67,24 @@ export function ThreadInfoPanel({ children, title }: { children: ReactNode; titl
     return () => observer.disconnect()
   }, [open])
   return (
-    <aside
+    <ThreadInfoCard
       ref={panel}
       id={context?.panelId}
       hidden={!open}
-      aria-label="Thread info"
-      aria-description={title}
+      title={title}
+      placement="floating"
+      headerActions={<ThreadInfoCustomization />}
       style={{
         top: 'calc(var(--studio-thread-pane-top, 0px) + 16px)',
         right: 16,
         maxHeight,
         maxWidth: 'calc(100% - 32px)',
       }}
-      className="studio-thread-info-panel absolute z-30 flex w-88 min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl text-sidebar-foreground shadow-lg outline-none"
     >
-      <header className="studio-thread-tools-header flex h-10 shrink-0 items-center justify-between gap-2 px-3">
-        <h2 className="min-w-0 truncate text-sm font-semibold" title={title}>
-          Thread info
-        </h2>
-        <ThreadInfoCustomization />
-      </header>
       <div className="studio-thread-info-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {children}
       </div>
-    </aside>
+    </ThreadInfoCard>
   )
 }
 

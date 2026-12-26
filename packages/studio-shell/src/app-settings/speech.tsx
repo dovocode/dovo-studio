@@ -161,12 +161,12 @@ export function SpeechSettings() {
 
   const pause = (
     <SettingsGroup
-      title="Bot voice calls"
+      title={uiText('Bot voice calls')}
       description="Saved on this device. Choose how long you can pause before sending a spoken message."
     >
-      <SettingRow label="Voice pause">
+      <SettingRow label={uiText('Voice pause')}>
         <SettingsSelect
-          label="Voice pause"
+          label={uiText('Voice pause')}
           value={String(preferences.botVoicePause)}
           options={botVoicePauseOptions.map((ms) => [String(ms), `${ms / 1000} seconds`] as const)}
           onChange={(value) =>
@@ -175,11 +175,11 @@ export function SpeechSettings() {
         />
       </SettingRow>
       <SettingRow
-        label="Attach raw audio from composer mic"
+        label={uiText('Attach raw audio from composer mic')}
         description="Attach WAV audio directly to drafts so audio-capable models hear tone and pacing instead of transcribing."
       >
         <Toggle
-          label="Attach raw audio from composer mic"
+          label={uiText('Attach raw audio from composer mic')}
           checked={preferences.rawAudioAttachments}
           onChange={(rawAudioAttachments) => updateAppPreferences({ rawAudioAttachments })}
         />
@@ -200,11 +200,11 @@ export function SpeechSettings() {
         >
           {showDevicePicker && (
             <SettingRow
-              label="Default dictation device"
+              label={uiText('Default dictation device')}
               description="Choose where speech is transcribed by default on this device."
             >
               <SettingsSelect
-                label="Default dictation device"
+                label={uiText('Default dictation device')}
                 value={selectedRuntimeId ?? DEVICE_TARGET}
                 options={deviceOptions}
                 disabled={!!downloading}
@@ -229,7 +229,7 @@ export function SpeechSettings() {
               <>
                 {(status?.appleSpeech || apple) && (
                   <SettingRow
-                    label="Speech engine"
+                    label={uiText('Speech engine')}
                     description={
                       apple
                         ? 'Apple Speech runs on this Mac. Apple may download language assets the first time you dictate.'
@@ -237,7 +237,7 @@ export function SpeechSettings() {
                     }
                   >
                     <SettingsSelect
-                      label="Speech engine"
+                      label={uiText('Speech engine')}
                       value={preferences.dictationProvider}
                       options={
                         status?.appleSpeech
@@ -260,11 +260,11 @@ export function SpeechSettings() {
                   </SettingRow>
                 )}
                 <SettingRow
-                  label="Enable dictation"
+                  label={uiText('Enable dictation')}
                   description="Show the microphone in the message composer."
                 >
                   <Toggle
-                    label="Enable dictation"
+                    label={uiText('Enable dictation')}
                     checked={preferences.dictationEnabled}
                     disabled={(!ready && !preferences.dictationEnabled) || !!downloading}
                     onChange={(dictationEnabled) => updateAppPreferences({ dictationEnabled })}
@@ -272,12 +272,12 @@ export function SpeechSettings() {
                 </SettingRow>
                 {!apple && (
                   <SettingRow
-                    label="Speech model"
+                    label={uiText('Speech model')}
                     description={`${activeModel.summary} (${activeModel.sizeLabel} download · ${activeModel.license}). Works offline after downloading.`}
                   >
                     <div className="flex flex-col items-end gap-2">
                       <SettingsSelect
-                        label="Speech model"
+                        label={uiText('Speech model')}
                         value={activeModel.id}
                         options={dictationModelList.map((entry) => [
                           entry.id,
@@ -317,7 +317,7 @@ export function SpeechSettings() {
                                   .catch((cause: unknown) => setError(String(cause)))
                               }}
                             >
-                              Cancel download
+                              {uiText('Cancel download')}
                             </Button>
                           )}
                         </>
@@ -347,7 +347,7 @@ export function SpeechSettings() {
           )}
           {(bridge || usingRemote) && (
             <SettingRow
-              label="Dictation language"
+              label={uiText('Dictation language')}
               description={
                 !usingRemote && apple
                   ? 'Choose a language or use the Mac’s preferred language.'
@@ -355,7 +355,7 @@ export function SpeechSettings() {
               }
             >
               <SettingsSelect
-                label="Dictation language"
+                label={uiText('Dictation language')}
                 value={preferences.dictationLanguage}
                 options={dictationLanguages}
                 onChange={(value) =>
@@ -368,7 +368,7 @@ export function SpeechSettings() {
           )}
           {bridge && taskLauncher && (
             <SettingRow
-              label="System-wide & launcher dictation"
+              label={uiText('System-wide & launcher dictation')}
               description="Bind a global hotkey to dictate into any app and auto-paste at your cursor, or dictate directly inside the launcher."
             >
               <div className="flex flex-wrap justify-end gap-2">

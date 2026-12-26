@@ -20,7 +20,7 @@ export const useStudioHost=()=>({...useWorkspace().host,openExternalLink:async u
 `
 const fixture = `
 import {createRoot} from 'react-dom/client';import {useState} from 'react';
-import {TooltipProvider} from '@radix-ui/react-tooltip';import {Effect} from 'effect';import {addTaskPullLinks} from '@dovo/protocol';import {Context} from '@dovo/studio-core';
+import {TooltipProvider} from '${root}/packages/studio-ui/src/components/ui/tooltip';import {Effect} from 'effect';import {addTaskPullLinks} from '@dovo/protocol';import {Context} from '@dovo/studio-core';
 window.writes=[];window.copied=[];window.opened=[];window.external=[];window.browsers=[];window.alerts=[];window.previewCalls=[];window.quotes=[];window.fail=false;
 const url='https://github.com/foreign/project/pull/42/files#note';
 const initial={id:'thread',title:'Thread',repositoryId:'original-project',status:'draft',messages:[{id:'m',role:'assistant',text:url}],files:[],draft:'',example:false};
@@ -42,7 +42,7 @@ async function bundle(mobile) {
     './server-image': `export const ServerImage=()=>null;`,
     '@dovo/studio-core': environment,
     '@dovo/studio-core/state': `export {useState as useApplicationState} from 'react';`,
-    '@dovo/client-runtime': `import {TooltipProvider} from '@radix-ui/react-tooltip';import {Effect} from 'effect';export const runClientEffect=Effect.runPromise;`,
+    '@dovo/client-runtime': `import {TooltipProvider} from '${root}/packages/studio-ui/src/components/ui/tooltip';import {Effect} from 'effect';export const runClientEffect=Effect.runPromise;`,
     './task-activity': `export const useTaskActivity=()=>({tools:[],error:''});export const TaskActivity=()=>null;`,
     './turn-label': `export const TurnLabel=()=>null;`,
     './deferred-turn': `export const DeferredTurn=({children})=>children();`,
@@ -60,6 +60,7 @@ async function bundle(mobile) {
     '../../runtime/preferences/app-preferences': `export const useCarMode=()=>false;export const carZoom=1.5;`,
     '../../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
     '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
+    '../controls/icon-button': `export const IconButton=({label,onPress})=><button aria-label={label} onClick={onPress}/>;`,
     '../../../ui/controls/action': `export const Action=({label,disabled,onPress})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
     '../../../ui/layout/sheet': `import {useImperativeHandle} from 'react';export const Sheet=({title,children,onClose,busy,ref})=>{useImperativeHandle(ref,()=>({dismiss:after=>{onClose();after?.()}}));return <section role="dialog"><h2>{title}</h2>{children}<button disabled={busy} onClick={onClose}>Close</button></section>};`,
     '../../../ui/content/text': `export {Text} from 'react-native';`,
@@ -75,7 +76,7 @@ async function bundle(mobile) {
   const ui = `${root}/packages/studio-ui/src/components`
   if (!mobile)
     mocks['@dovo/studio-ui'] =
-      `export * as ContextMenu from '@radix-ui/react-context-menu';export {Button} from '${ui}/ui/button.tsx';export {Checkbox} from '${ui}/ui/checkbox.tsx';export {Input} from '${ui}/ui/input.tsx';export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '${ui}/ui/select.tsx';export {IconButton} from '${ui}/icon-button.tsx';export {Dialog,DialogContent,DialogTitle,DialogDescription,DialogHeader} from '${ui}/ui/dialog.tsx';export {FormField} from '${ui}/form-field.tsx';export {Textarea} from '${ui}/ui/textarea.tsx';export {permissionPolicyUIIssue} from '${root}/packages/studio-ui/src/permission-policy-fields.tsx';export const HarnessFields=({value,onChange})=><label>Harness model<input value={value.model} onChange={event=>onChange({...value,model:event.target.value})}/></label>;export const Conversation=({children,...props})=><div {...props}>{children}</div>;export const ConversationContent=({children})=><div>{children}</div>;export const ConversationHistory=ConversationContent;export const ConversationRail=()=>null;export const ConversationScrollButton=()=>null;`
+      `export * as ContextMenu from '${root}/packages/studio-ui/src/components/ui/context-menu';export {Button} from '${ui}/ui/button.tsx';export {Checkbox} from '${ui}/ui/checkbox.tsx';export {Input} from '${ui}/ui/input.tsx';export {Select,SelectContent,SelectItem,SelectTrigger,SelectValue} from '${ui}/ui/select.tsx';export {IconButton} from '${ui}/icon-button.tsx';export {Dialog,DialogContent,DialogTitle,DialogDescription,DialogHeader} from '${ui}/ui/dialog.tsx';export {FormField} from '${ui}/form-field.tsx';export {Textarea} from '${ui}/ui/textarea.tsx';export {permissionPolicyUIIssue} from '${root}/packages/studio-ui/src/permission-policy-fields.tsx';export const HarnessFields=({value,onChange})=><label>Harness model<input value={value.model} onChange={event=>onChange({...value,model:event.target.value})}/></label>;export const Conversation=({children,...props})=><div {...props}>{children}</div>;export const ConversationContent=({children})=><div>{children}</div>;export const ConversationHistory=ConversationContent;export const ConversationRail=()=>null;export const ConversationScrollButton=()=>null;`
   const renderedFixture = fixture
     .replace(
       'CHOOSER_STATE',

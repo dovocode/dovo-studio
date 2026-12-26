@@ -17,6 +17,7 @@ import {
   type BriefWorkStatus,
 } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
+import { taskHref } from '../shell/task-route'
 import { Action } from '../ui/controls/action'
 import { Choice } from '../ui/controls/choice'
 import { Field } from '../ui/controls/field'
@@ -30,7 +31,7 @@ type MobileBriefTab = 'decisions' | 'pages' | 'work' | 'prototypes'
 export default function BriefsScreen() {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
-  const { snapshot, connected, read } = useRuntime()
+  const { activeId, snapshot, connected, read } = useRuntime()
   const supported = snapshot?.briefsSupported === true
 
   const [briefs, setBriefs] = useState<BriefSummary[]>([])
@@ -134,9 +135,7 @@ export default function BriefsScreen() {
       )
       runAgentRequestIds.current.delete(key)
       await loadDetail(detail.brief.id)
-      if (res.taskId) {
-        router.push({ pathname: '/task/[id]', params: { id: res.taskId } })
-      }
+      if (res.taskId && activeId) router.push(taskHref(activeId, res.taskId))
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : uiText('Could not update work item.'))
     } finally {

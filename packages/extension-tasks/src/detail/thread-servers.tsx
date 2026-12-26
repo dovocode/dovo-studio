@@ -102,11 +102,8 @@ export function ThreadServers({
     }
   }
   return (
-    <section
-      aria-label="Running servers"
-      className="studio-project-section border-t border-border/60"
-    >
-      <h3 className="mb-2 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+    <section aria-label="Running servers" className="studio-project-section">
+      <h3 className="mb-2 text-micro font-medium uppercase tracking-wider text-muted-foreground">
         Running servers
       </h3>
       {servers.map((server) => (
@@ -122,7 +119,7 @@ export function ThreadServers({
             >
               <Globe className="size-4 shrink-0" />
               <span className="truncate">localhost:{server.port}</span>
-              <span className="ml-auto truncate text-[10px] text-muted-foreground">
+              <span className="ml-auto truncate text-micro text-muted-foreground">
                 {server.source === 'agent' ? 'Agent' : 'Terminal'}
                 {!server.url && ' · TCP'}
               </span>

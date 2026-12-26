@@ -28,7 +28,7 @@ export const LAUNCHER_HEADER_BAR =
   'input-preview-drag flex items-center gap-2 border-b border-border-hairline bg-surface-l1/90 px-3.5 py-2.5'
 
 export const LAUNCHER_FOOTER_BAR =
-  'flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l1/90 px-3.5 py-2 text-[11px] text-ink-tertiary'
+  'flex items-center justify-between gap-2 border-t border-border-hairline bg-surface-l1/90 px-3.5 py-2 text-micro text-ink-tertiary'
 
 export const LAUNCHER_MODULE_CARD =
   'rounded-[var(--radius-card)] border border-border-hairline bg-[var(--surface-module-effective)] shadow-[var(--skin-shadow-elevation-1)]'
@@ -138,10 +138,10 @@ export function LauncherThreadMeta({
   const hasStructured =
     entry.projectName || entry.branch || entry.computerName || entry.agentName || entry.changedFiles
   if (!hasStructured) {
-    return <span className="block truncate text-[11px] text-ink-secondary">{fallback}</span>
+    return <span className="block truncate text-micro text-ink-secondary">{fallback}</span>
   }
   return (
-    <span className="mt-0.5 flex min-w-0 items-center gap-2 text-[11px] leading-[15px] text-ink-secondary">
+    <span className="mt-0.5 flex min-w-0 items-center gap-2 text-micro leading-[15px] text-ink-secondary">
       {entry.projectName && (
         <span className="inline-flex min-w-0 max-w-36 items-center gap-1 truncate">
           <FolderGit2 size={11} className="shrink-0 text-ink-tertiary" aria-hidden="true" />
@@ -149,7 +149,7 @@ export function LauncherThreadMeta({
         </span>
       )}
       {entry.branch && (
-        <span className="inline-flex min-w-0 max-w-36 items-center gap-1 truncate font-mono text-[10.5px] text-ink-tertiary">
+        <span className="inline-flex min-w-0 max-w-36 items-center gap-1 truncate font-mono text-micro text-ink-tertiary">
           <GitBranch size={10} className="shrink-0" aria-hidden="true" />
           <span className="truncate">{entry.branch}</span>
         </span>
@@ -186,7 +186,7 @@ export function LauncherThreadStatus({ entry }: { entry: LauncherEntry }) {
   if (!statusLabel && !age) return null
   return (
     <span
-      className="studio-thread-status inline-flex shrink-0 items-center gap-1 text-[11px] font-medium tabular-nums"
+      className="studio-thread-status inline-flex shrink-0 items-center gap-1 text-micro font-medium tabular-nums"
       data-tone={tone}
       title={[statusLabel, age].filter(Boolean).join(' · ')}
     >

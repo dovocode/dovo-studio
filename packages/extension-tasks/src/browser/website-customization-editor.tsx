@@ -119,7 +119,7 @@ export function WebsiteCustomizationEditor({
             {uiText('Remove')}
           </Button>
           <Button disabled={busy} onClick={() => void save()}>
-            {busy ? 'Saving…' : 'Save and reload'}
+            {busy ? uiText('Saving…') : 'Save and reload'}
           </Button>
         </div>
       </DialogContent>

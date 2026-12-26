@@ -112,7 +112,7 @@ it('keeps valid saved choices, fills in new defaults and ignores invalid values'
     projectPanelOpen: true,
     themePalette: 'dovo',
     lastThreadId: 'saved-thread',
-    threadSidebarWidth: 188,
+    threadListWidth: 260,
     toolsSidebarWidth: 420,
     sendWith: 'enter',
     textSize: 'default',
@@ -122,6 +122,33 @@ it('keeps valid saved choices, fills in new defaults and ignores invalid values'
     browserLinkOpening: 'preview',
   })
   expect(readAppPreferences()).not.toHaveProperty('launchView')
+})
+
+it.each([
+  ['unfolds Working when it was folded by default', {}, ['waiting', 'snoozed', 'settled']],
+  [
+    'keeps the same folded sections when they were chosen in this version',
+    { threadListWidth: 260 },
+    ['working', 'waiting', 'snoozed', 'settled'],
+  ],
+])('%s', async (_case, saved, expected) => {
+  const collapsedThreadSections = ['working', 'waiting', 'snoozed', 'settled']
+  vi.stubGlobal(
+    'localStorage',
+    storage({ 'dovo.app-preferences.v1': JSON.stringify({ ...saved, collapsedThreadSections }) }),
+  )
+  const { readAppPreferences } = await import('./preferences')
+  expect(readAppPreferences().collapsedThreadSections).toEqual(expected)
+})
+
+it.each([
+  ['the old default', { threadSidebarWidth: 188 }, 260],
+  ['a chosen width', { threadSidebarWidth: 340 }, 340],
+  ['a width saved since', { threadSidebarWidth: 340, threadListWidth: 188 }, 188],
+])('widens the thread list for %s without losing a choice', async (_case, saved, expected) => {
+  vi.stubGlobal('localStorage', storage({ 'dovo.app-preferences.v1': JSON.stringify(saved) }))
+  const { readAppPreferences } = await import('./preferences')
+  expect(readAppPreferences().threadListWidth).toBe(expected)
 })
 
 it('moves desktop preferences from browser storage to the settings bridge', async () => {

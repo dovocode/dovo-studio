@@ -1,18 +1,60 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { View } from 'react-native'
-import { contextMeter, type Task } from '@dovo/protocol'
+import {
+  contextMeter,
+  formatQuotaReset,
+  threadPlanLimits,
+  type PlanLimit,
+  type Task,
+} from '@dovo/protocol'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 
-export function ThreadInfoUsage({ task, detailed = true }: { task: Task; detailed?: boolean }) {
+export function ThreadInfoUsage({
+  task,
+  planLimits,
+  detailed = true,
+}: {
+  task: Task
+  /** Older computers do not report plan limits. */
+  planLimits?: readonly PlanLimit[]
+  detailed?: boolean
+}) {
   const uiText = useInterfaceText()
 
   const { colors, styles } = useTheme()
   const meter = contextMeter(task)
   const usage = task.contextUsage
-  if (!meter && !detailed) return null
+  const limits = threadPlanLimits(task, planLimits ?? [])
+  const limitColor = { ok: colors.text, warn: colors.warning, low: colors.error }
+  if (!meter && !detailed && !limits.length) return null
   return (
     <View accessibilityLabel={uiText('Context usage')} style={{ gap: 5 }}>
+      {limits.map((limit) => (
+        <View
+          key={limit.key}
+          accessible
+          accessibilityHint={formatQuotaReset(limit.resetsAt)}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+          }}
+        >
+          <Text style={styles.muted}>{uiText(limit.window)}</Text>
+          <Text
+            style={{
+              color: limitColor[limit.level],
+              fontSize: 13,
+              fontWeight: '500',
+              fontVariant: ['tabular-nums'],
+            }}
+          >
+            {uiText('{value0}% left', { value0: limit.left })}
+          </Text>
+        </View>
+      ))}
       <View
         style={{
           flexDirection: 'row',

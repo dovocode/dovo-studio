@@ -1,5 +1,5 @@
 import { build } from 'esbuild'
-import { chromium } from 'playwright'
+import { addDesktopStyles, chromium } from './browser/harness.mjs'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 
@@ -74,6 +74,7 @@ try {
     route.fulfill({ contentType: 'text/html', body: '<meta charset="utf-8"><div id="app"></div>' }),
   )
   await page.goto('https://dovo.test/')
+  await addDesktopStyles(page)
   await page.addScriptTag({ content: built.outputFiles[0].text })
   const mic = page.getByRole('button', { name: 'Dictate message', exact: true })
   const composer = page.getByRole('region', { name: 'Active composer' })
@@ -119,7 +120,8 @@ try {
     () => JSON.parse(localStorage.getItem('dovo.app-preferences.v1')).dictationLanguage === 'el-GR',
   )
   await page.getByRole('combobox', { name: 'Dictation language', exact: true }).click()
-  await page.getByRole('option', { name: 'Dutch', exact: true }).waitFor({ state: 'attached' })
+  await page.getByRole('option', { name: 'Dutch', exact: true }).waitFor({ state: 'visible' })
+  await page.waitForFunction(() => document.activeElement?.closest('[role=listbox]'))
   await page.keyboard.type('Dutch')
   await page.waitForFunction(() => document.activeElement?.textContent?.includes('Dutch'))
   await page.keyboard.press('Enter')
@@ -143,10 +145,7 @@ try {
   }
   const input = page.getByRole('textbox', { name: 'Message', exact: true })
   await input.focus()
-  await page.evaluate(() => {
-    const input = document.querySelector('textarea')
-    input.setSelectionRange(0, 8)
-  })
+  await input.evaluate((field) => field.setSelectionRange(0, 8))
   await record()
   await page.evaluate(() => window.complete())
   await page.waitForFunction(() => window.text() === 'Fix de desktop app. text.')

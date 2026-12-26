@@ -781,11 +781,11 @@ export function TaskConversation({
             <Button variant="outline" size="sm" onClick={onRetryHistory} disabled={historyRetrying}>
               {historyRetrying
                 ? connected
-                  ? 'Retrying…'
-                  : 'Reconnecting…'
+                  ? uiText('Retrying…')
+                  : uiText('Reconnecting…')
                 : connected
-                  ? 'Retry'
-                  : 'Reconnect'}
+                  ? uiText('Retry')
+                  : uiText('Reconnect')}
             </Button>
           )}
       </div>
@@ -989,7 +989,7 @@ export function TaskConversation({
               {(budget.tokenExceeded || budget.timeExceeded) && (
                 <p
                   role="status"
-                  className="mx-auto w-full max-w-[var(--chat-max)] px-5 py-1.5 text-[0.6875rem] text-status-warning"
+                  className="mx-auto w-full max-w-[var(--chat-max)] px-5 py-1.5 text-micro text-status-warning"
                 >
                   Thread budget reached ·{' '}
                   {budget.tokens !== undefined
@@ -1047,7 +1047,7 @@ export function TaskConversation({
                     taskHasParentLink(task) &&
                     (subthreadPromotionSupported ||
                       (threadParentLinkingSupported && Boolean(task.groupedParent))) && (
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <div className="flex flex-wrap items-center gap-1.5 text-micro text-muted-foreground">
                         <span>
                           Subthread of{' '}
                           <strong className="font-medium text-foreground">
@@ -1062,7 +1062,7 @@ export function TaskConversation({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-5 px-1.5 text-[10px]"
+                          className="h-5 px-1.5 text-micro"
                           disabled={
                             !connected ||
                             (task.status === 'running' && Boolean(task.delegation)) ||
@@ -1097,7 +1097,7 @@ export function TaskConversation({
                       </div>
                     )}
                   {smartBotsSupported && task.botJob && (
-                    <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border/70 bg-muted/20 px-2 py-1 text-[11px] text-muted-foreground">
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border/70 bg-muted/20 px-2 py-1 text-micro text-muted-foreground">
                       <span>
                         Started by Bot{' '}
                         <strong className="font-medium text-foreground">
@@ -1108,7 +1108,7 @@ export function TaskConversation({
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-5 px-1.5 text-[10px]"
+                        className="h-5 px-1.5 text-micro"
                         disabled={!connected}
                         onClick={() => {
                           void request(
@@ -1124,7 +1124,7 @@ export function TaskConversation({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-5 px-1.5 text-[10px]"
+                        className="h-5 px-1.5 text-micro"
                         disabled={!connected}
                         onClick={() => {
                           void request(

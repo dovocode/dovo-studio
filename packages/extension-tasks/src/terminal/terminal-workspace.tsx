@@ -309,7 +309,7 @@ export function WorkspaceTerminalSurface({
                     </h1>
                   )}
                 </TerminalRename>
-                <p className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground">
+                <p className="flex items-center gap-1.5 truncate text-micro text-muted-foreground">
                   <span className="truncate" title={session.directory}>
                     {terminalContext(session, owner.snapshot?.workspace)}
                   </span>
@@ -506,7 +506,7 @@ export default function TerminalWorkspace({ entityId }: StudioViewProps) {
     <section className="flex min-h-0 min-w-0 flex-1" aria-label="Terminals workspace">
       {!sidebar?.collapsed && (
         <ResizableSidebar
-          preference="threadSidebarWidth"
+          preference="threadListWidth"
           side="left"
           label="Terminal sidebar"
           maxFraction={0.45}

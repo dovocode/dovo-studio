@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { SharedBrowserActions, type BrowserSelection } from './shared-browser-actions'
 import { useEffect, useRef, useState } from 'react'
 import { ScanLine } from 'lucide-react'
@@ -65,6 +66,8 @@ export function BrowserElementFeedback({
   capture: () => Promise<BrowserElementCapture>
   inspect: (point: BrowserElementPoint) => Promise<BrowserElement>
 }) {
+  const uiText = useInterfaceText()
+
   const store = useWorkspace()
   const attachments = useScreenshotAttachment(taskId)
   const [destination, setDestination] = useState<BrowserSelection | null>(null)
@@ -476,7 +479,7 @@ export function BrowserElementFeedback({
               </Button>
             )}
             <Button variant="ghost" onClick={close}>
-              {draftAdded.current ? 'Skip image' : 'Cancel'}
+              {draftAdded.current ? 'Skip image' : uiText('Cancel')}
             </Button>
             <Button
               variant="outline"

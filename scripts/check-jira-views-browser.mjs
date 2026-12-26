@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
-import { chromium } from './browser/harness.mjs'
+import { addDesktopStyles, chromium } from './browser/harness.mjs'
 const root = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '')
 const ui = `${root}/packages/studio-ui/src`
 const mocks = {
@@ -11,7 +11,7 @@ const mocks = {
     ['button', 'input', 'dialog']
       .map((name) => `export * from '${ui}/components/ui/${name}.tsx';`)
       .join('\n') +
-    `export {cn} from '${ui}/lib/utils.ts';export * from '${ui}/choice-picker.tsx';export * as Popover from '@radix-ui/react-popover';`,
+    `export {cn} from '${ui}/lib/utils.ts';export * from '${ui}/choice-picker.tsx';export * as Popover from '${ui}/components/ui/popover';`,
 }
 const built = await build({
   stdin: {
@@ -49,6 +49,7 @@ try {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.setContent('<div id="app"></div>')
+  await addDesktopStyles(page)
   await page.addScriptTag({ content: built.outputFiles[0].text })
   await page.getByRole('button', { name: 'My issues', exact: true }).click()
   assert.equal(await page.evaluate(() => window.state.filters.assignee), 'mine')

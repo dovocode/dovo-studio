@@ -183,7 +183,7 @@ export function HarnessDialog({
                 >
                   {permissionPolicyLabel(value) === 'Custom' && (
                     <option value="custom" disabled>
-                      Custom
+                      {uiText('Custom')}
                     </option>
                   )}
                   {selectableAccessModes(

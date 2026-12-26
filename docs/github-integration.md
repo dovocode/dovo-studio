@@ -98,9 +98,10 @@ additional API requests.
 ## PR status panel
 
 Desktop, web and mobile show a status panel at the top of each PR detail. The header shows merge
-readiness from the provider and the actions that the provider supports. Review, merge and auto-merge
-actions use the existing dialogs and confirmation rules. Update a branch on the server when the
-provider requires it; the existing server link opens the PR.
+readiness from the provider and one main action for the next step: **Mark ready for review** on a
+draft, **Update branch** when the provider requires it, **Merge** when the PR is ready, **Reopen
+pull request** on a closed PR, and **Review** in all other cases. Every other supported action is in
+the **PR actions** menu. The actions use the existing dialogs and confirmation rules.
 
 Select **Checks** to open check reports. Select **Comments** to open the first unresolved code
 thread, or activity when no code comments are loaded. Select **Approvals** to open review activity.
@@ -312,11 +313,13 @@ the thread against the open PR's repository, branch and commit. Dovo can verify 
 shell commands and completed Dovo terminal checks. The owning computer keeps the evidence. Enable
 babysitting before the turn starts to capture these updates. The thread must have access through a
 configured forge account. A clone or a PR URL alone does not qualify. Dovo excludes Bots, review
-checkouts, read-only threads, paused queues and settled or archived threads. An agent can also
-register an authorized PR through `pull_request_watch`. A watch for an unrelated branch only reports
-feedback. The thread's project information shows the current babysitting status. Stop its PR watch
-there to opt out for that thread. Stopped watches survive restarts and do not start again on their
-own.
+checkouts, read-only threads, paused queues and settled or archived threads. A child thread that
+shares its parent's checkout does not start its own watch when the parent already has one for that
+PR, even if the parent's watch is stopped, paused or closed. A child in its own worktree does. An
+agent can also register an authorized PR through `pull_request_watch`. A watch for an unrelated
+branch only reports feedback. The thread's project information shows the current babysitting status.
+Stop its PR watch there to opt out for that thread. Stopped watches survive restarts and do not
+start again on their own.
 
 The runtime checks active PRs every 30 seconds while babysitting is enabled. Normal feedback
 watching keeps its two-minute interval. New check failures, review feedback, conflicts and target
@@ -338,13 +341,16 @@ available in the PR action menu on desktop and mobile when GitHub permits it. Pu
 intact. Repository rules decide whether approvals remain valid.
 
 After a server update, the agent must fetch and synchronize its checkout before making more fixes.
-It must retain local commits and uncommitted work. A blocked or uncertain update produces an agent
-notification. Dovo does not repeat the same mutation for the same head/target pair. Refresh the PR
-and explicitly restart its watch to retry that pair. A missing action is checked again without
-replaying an issued mutation. Mutation outcomes survive queue admission failures. Disabling
-babysitting during an update retains its outcome and does not queue new fix work. Other forges
-retain CI/review monitoring; Dovo reports when branch freshness or the server update action is
-unavailable.
+It must retain local commits and uncommitted work. GitHub accepts an update before it creates the
+merge commit, so Dovo waits for the new PR head and then wakes the agent once. This can take a few
+minutes. If another event wakes the agent first, the message says that the update is pending. If the
+head has not changed after 10 minutes, Dovo wakes the agent once with a warning. A blocked or
+uncertain update wakes the agent at once. Dovo does not repeat the same mutation for the same
+head/target pair. Refresh the PR and explicitly restart its watch to retry that pair. A missing
+action is checked again without replaying an issued mutation. Mutation outcomes survive queue
+admission failures. Disabling babysitting during an update retains its outcome and does not queue
+new fix work. Other forges retain CI/review monitoring; Dovo reports when branch freshness or the
+server update action is unavailable.
 
 This follows the durable-watch and expected-head update approach in T3 Code, inspected at
 `4fd40e1a`: `apps/server/src/orchestration-v2/pullRequestWatch.ts` and

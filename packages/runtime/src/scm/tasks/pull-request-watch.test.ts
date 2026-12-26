@@ -1065,7 +1065,7 @@ it('starts babysitting a linked editing PR, uses Update branch once per revision
     expect.objectContaining({ action: 'update-branch', headSha: 'a'.repeat(40) }),
   )
   expect(f.queued()).toHaveLength(1)
-  expect(f.queued()[0]?.text).toContain('Update branch completed')
+  expect(f.queued()[0]?.text).toContain('do not update the branch yourself')
   expect(f.queued()[0]?.text).toContain('merge approval manual')
   await f.watcher.tick()
   expect(f.act).toHaveBeenCalledTimes(1)
@@ -1617,7 +1617,7 @@ it('does not update a fork head in the target repository with the same branch na
   expect(f.queued()).toHaveLength(0)
 })
 
-it('keeps a completed Update branch notice without queuing fix work after opt-out', async () => {
+it('keeps an accepted branch update without queuing fix work after opt-out', async () => {
   const f = await careFixture()
   f.s.store.updateTask(f.taskId, (task) => ({ ...task, status: 'review', queuePaused: false }))
   let release!: () => void
@@ -1635,11 +1635,15 @@ it('keeps a completed Update branch notice without queuing fix work after opt-ou
   expect(f.send).not.toHaveBeenCalled()
   expect(
     (await f.watcher.command({ taskId: f.taskId, action: 'status' })).watches[0]?.careStatus,
-  ).toContain('Update branch completed')
+  ).toContain('waiting for the updated branch')
   f.s.preferences.save({ enablePullRequestBabysitting: true })
+  f.setDetail({
+    ...f.current,
+    pull: { ...f.current.pull, headSha: 'c'.repeat(40), behindBy: 0 },
+  })
   await f.watcher.tick()
   expect(f.act).toHaveBeenCalledTimes(1)
-  expect(f.queued()[0]?.text).toContain('Update branch completed')
+  expect(f.queued()[0]?.text).toContain('Synchronize the local checkout')
 })
 
 it('rechecks Update branch capability at the same revision without replaying issued writes', async () => {
@@ -1666,9 +1670,103 @@ it('delivers an Update branch result after queue admission recovers without repl
   })
   await f.watcher.tick()
   expect(f.queued()).toHaveLength(0)
+  f.setDetail({
+    ...f.current,
+    pull: { ...f.current.pull, headSha: 'c'.repeat(40), behindBy: 0 },
+  })
   await f.watcher.tick()
   expect(f.act).toHaveBeenCalledTimes(1)
-  expect(f.queued()[0]?.text).toContain('Update branch completed')
+  expect(f.queued()[0]?.text).toContain('Synchronize the local checkout')
+})
+
+/** Babysitting already runs on a current branch, so later wakes come from the polled changes. */
+async function runningCareFixture() {
+  const f = await careFixture()
+  f.s.store.updateTask(f.taskId, (task) => ({ ...task, status: 'review', queuePaused: false }))
+  const poll = async (pull: Partial<PullDetail['pull']>, watcher = f.watcher) => {
+    f.setDetail({ ...f.current, pull: { ...f.current.pull, ...pull } })
+    await watcher.tick()
+  }
+  await f.watch()
+  await poll({ behindBy: 0 })
+  const wakes = () =>
+    f
+      .queued()
+      .map((item) => item.text)
+      .filter((text) => !text.includes('Start PR babysitting'))
+  return { ...f, poll, wakes }
+}
+const updatedBranch = { headSha: 'c'.repeat(40), baseSha: 'd'.repeat(40), behindBy: 0 }
+
+it.each([false, true])(
+  'wakes once on the new head after GitHub accepts a branch update (runtime restarts meanwhile: %s)',
+  async (restarts) => {
+    const f = await runningCareFixture()
+    await f.poll({ behindBy: 1 })
+    await f.poll({ behindBy: 1 })
+    expect(f.act).toHaveBeenCalledTimes(1)
+    expect(f.wakes()).toEqual([])
+    let watcher = f.watcher
+    if (restarts) {
+      await watcher.dispose()
+      watcher = new PullRequestWatch(f.s.db, f.s)
+      cleanups.push(() => watcher.dispose())
+    }
+    await f.poll(updatedBranch, watcher)
+    await f.poll(updatedBranch, watcher)
+    expect(f.wakes()).toEqual([expect.stringContaining('Synchronize the local checkout')])
+    expect(f.act).toHaveBeenCalledTimes(1)
+  },
+)
+
+it('warns once when an accepted branch update has no new head after 10 minutes', async () => {
+  const f = await runningCareFixture()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  cleanups.push(async () => void vi.useRealTimers())
+  await f.poll({ behindBy: 1 })
+  vi.setSystemTime(Date.now() + 10 * 60_000 - 1)
+  await f.poll({ behindBy: 1 })
+  expect(f.wakes()).toEqual([])
+  vi.setSystemTime(Date.now() + 1)
+  await f.poll({ behindBy: 1 })
+  await f.poll({ behindBy: 1 })
+  expect(f.wakes()).toEqual([expect.stringContaining('the PR head has not changed')])
+  await f.poll(updatedBranch)
+  expect(f.wakes()).toHaveLength(2)
+  expect(f.wakes()[1]).toContain('PR revision changed')
+  expect(f.act).toHaveBeenCalledTimes(1)
+})
+
+it('stops waiting without a wake when the branch is current and its head never changes', async () => {
+  const f = await runningCareFixture()
+  vi.useFakeTimers({ toFake: ['Date'] })
+  cleanups.push(async () => void vi.useRealTimers())
+  await f.poll({ behindBy: 1 })
+  vi.setSystemTime(Date.now() + 10 * 60_000)
+  await f.poll({ behindBy: 0 })
+  expect(f.wakes()).toEqual([])
+  await f.poll({ headSha: 'e'.repeat(40), behindBy: 0 })
+  expect(f.wakes()).toEqual([expect.stringContaining('PR revision changed')])
+})
+
+it('wakes at once when GitHub rejects a branch update', async () => {
+  const f = await runningCareFixture()
+  f.act.mockRejectedValue(new Error('merge conflict between base and head'))
+  await f.poll({ behindBy: 1 })
+  expect(f.wakes()).toEqual([
+    expect.stringContaining('Update branch needs attention: merge conflict between base and head'),
+  ])
+  await f.poll({ behindBy: 1 })
+  expect(f.wakes()).toHaveLength(1)
+})
+
+it('wakes on a push by someone else when no branch update is pending', async () => {
+  const f = await runningCareFixture()
+  await f.poll({ headSha: 'e'.repeat(40), behindBy: 0 })
+  expect(f.wakes()).toEqual([
+    expect.stringContaining(`PR revision changed. Head: ${'e'.repeat(40)}`),
+  ])
+  expect(f.act).not.toHaveBeenCalled()
 })
 
 it('reports late conflicts at the same head and target revision once', async () => {
@@ -1842,3 +1940,101 @@ it('spawns a subagent for PR feedback and calls home to the parent thread after 
       ),
   ).toBe(true)
 })
+
+async function familyFixture() {
+  const f = await careFixture()
+  f.setDetail({ ...f.current, pull: { ...f.current.pull, behindBy: 0 } })
+  const createChild = (isolatedWorktree = false) =>
+    f.s.tasks.create({
+      title: 'Child',
+      agentId: 'agent',
+      repositoryId: 'repo',
+      objective: '',
+      delegation: {
+        parentTaskId: f.taskId,
+        parentRunId: 'previous-run',
+        key: 'child',
+        completion: 'read',
+        ...(isolatedWorktree ? { isolatedWorktree } : {}),
+      },
+    }).id
+  const finishTurnOnPullBranch = (taskId: string) =>
+    f.s.store.updateTask(taskId, (task) => ({
+      ...task,
+      status: 'review',
+      queuePaused: false,
+      queue: [],
+      checkoutBranch: 'fix',
+      pullStatus: {
+        number: 7,
+        url,
+        state: 'open',
+        draft: false,
+        checkedAt: new Date().toISOString(),
+      },
+    }))
+  const receiveComment = async (id: string) => {
+    f.setDetail({
+      ...f.current,
+      pull: { ...f.current.pull, behindBy: 0 },
+      comments: [comment(id)],
+    })
+    await f.watcher.tick()
+  }
+  const wokenThreads = (text: string) =>
+    f.s.store
+      .get()
+      .tasks.flatMap((task) =>
+        (task.queue ?? []).filter((message) => message.text.includes(text)).map(() => task.id),
+      )
+  return { ...f, createChild, finishTurnOnPullBranch, receiveComment, wokenThreads }
+}
+
+it('wakes one thread once per PR event after a wake child worked in the parent checkout', async () => {
+  const f = await familyFixture()
+  f.finishTurnOnPullBranch(f.taskId)
+  await f.watcher.tick()
+  const [wakeChild] = watchChildren(f.s.store, f.taskId)
+  f.finishTurnOnPullBranch(wakeChild!.id)
+  await f.watcher.tick()
+  await f.receiveComment('new')
+  expect(f.wokenThreads('Feedback new')).toHaveLength(1)
+})
+
+it('babysits the PR of a child in its own worktree while the parent only watches its feedback', async () => {
+  const f = await familyFixture()
+  f.s.store.updateTask(f.taskId, (task) => ({ ...task, checkoutBranch: 'another-feature' }))
+  await f.watch()
+  const child = f.createChild(true)
+  f.finishTurnOnPullBranch(child)
+  await f.watcher.tick()
+  expect(f.wokenThreads('Start PR babysitting')).toEqual([child])
+})
+
+it('babysits the PR of a shared-checkout child whose parent has no watch', async () => {
+  const f = await familyFixture()
+  const child = f.createChild()
+  f.finishTurnOnPullBranch(child)
+  await f.watcher.tick()
+  expect(f.wokenThreads('Start PR babysitting')).toEqual([child])
+})
+
+it.each(['stopped', 'paused'])(
+  'keeps a %s parent watch quiet when a shared-checkout child works on the PR',
+  async (parentWatch) => {
+    const f = await familyFixture()
+    f.finishTurnOnPullBranch(f.taskId)
+    await f.watcher.tick()
+    if (parentWatch === 'stopped')
+      await f.watcher.command({ taskId: f.taskId, action: 'stop', url })
+    else for (let index = 0; index < 10; index++) await f.receiveComment(`loop-${index}`)
+    const { watches } = await f.watcher.command({ taskId: f.taskId, action: 'status' })
+    expect(watches).toMatchObject([
+      parentWatch === 'stopped' ? { status: 'stopped' } : { carePaused: true },
+    ])
+    f.finishTurnOnPullBranch(f.createChild())
+    await f.watcher.tick()
+    await f.receiveComment('new')
+    expect(f.wokenThreads('Feedback new')).toEqual([])
+  },
+)

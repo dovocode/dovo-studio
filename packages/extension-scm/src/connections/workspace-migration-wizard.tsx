@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { Schema } from 'effect'
 import { FolderOpen, ShieldAlert, CheckCircle2, ArrowRightLeft } from 'lucide-react'
@@ -32,6 +33,8 @@ export function WorkspaceMigrationWizard({
   onImported?: () => void
   onCancel: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const { connected, request } = useWorkspace()
   const [source, setSource] = useState<'auto' | 'orca' | 'conductor'>('auto')
   const [plan, setPlan] = useState<WorkspaceMigrationPlan | null>(null)
@@ -148,7 +151,7 @@ export function WorkspaceMigrationWizard({
 
       <div className="mt-1 flex items-center justify-end gap-2 border-t border-border/60 pt-4">
         <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
-          Close
+          {uiText('Close')}
         </Button>
         <Button
           type="button"
@@ -160,7 +163,7 @@ export function WorkspaceMigrationWizard({
         </Button>
         {plan && (
           <Button type="button" disabled={!connected || busy} onClick={() => void runCommit()}>
-            {busy ? 'Importing…' : 'Import workspace'}
+            {busy ? uiText('Importing…') : 'Import workspace'}
           </Button>
         )}
       </div>

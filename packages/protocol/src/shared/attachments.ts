@@ -4,6 +4,7 @@ import { minValue, maxValue, refine } from './schema.js'
 import { Schema } from 'effect'
 import { notebookMarkdown } from '../scm/repositories/notebook-preview.js'
 export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+export const MAX_SERVER_UPLOAD_BYTES = 1024 * 1024 * 1024
 export const MAX_ATTACHMENTS = 5
 export const ATTACHMENT_PREVIEW_CHARS = 32000
 export const attachmentSchema = mutableStruct({
@@ -72,6 +73,20 @@ export const attachmentPrepareSchema = mutableStruct({
   ids: attachmentIdsSchema,
 })
 export const attachmentPreparedSchema = mutableStruct({ missing: attachmentIdsSchema })
+export const serverFileUploadResultSchema = mutableStruct({
+  id: uuidSchema,
+  name: maxValue(minValue(Schema.String, 1), 250),
+  path: maxValue(minValue(Schema.String, 1), 4096),
+  size: Schema.Number.pipe(Schema.check(Schema.isFinite()))
+    .pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(
+        Schema.isBetween({ minimum: Number.MIN_SAFE_INTEGER, maximum: Number.MAX_SAFE_INTEGER }),
+      ),
+    )
+    .pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))),
+})
+export type ServerFileUploadResult = Schema.Schema.Type<typeof serverFileUploadResultSchema>
 export type Attachment = Schema.Schema.Type<typeof attachmentSchema>
 export function isImageAttachment(file: Attachment) {
   return ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.mime)

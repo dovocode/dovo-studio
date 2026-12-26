@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { Schema } from 'effect'
 import {
@@ -35,6 +36,8 @@ export function LeapfrogControls({
   connected: boolean
   request: (path: string, body: unknown, schema: typeof Schema.Unknown) => Promise<unknown>
 }) {
+  const uiText = useInterfaceText()
+
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [lastSwitchId, setLastSwitchId] = useState<string | null>(null)
@@ -137,7 +140,10 @@ export function LeapfrogControls({
         Schema.Unknown,
       )) as { restoredFiles?: string[] }
       setLastTrainId(null)
-      setNotice(`Rolled back merge train (${res.restoredFiles?.length ?? 0} files restored).`)
+      const restored = res.restoredFiles?.length ?? 0
+      setNotice(
+        `Rolled back merge train (${restored} ${restored === 1 ? 'file' : 'files'} restored).`,
+      )
     } catch (err) {
       setNotice(err instanceof Error ? err.message : String(err))
     } finally {
@@ -146,10 +152,10 @@ export function LeapfrogControls({
   }
 
   return (
-    <div className="space-y-1.5 text-[11px]">
+    <div className="space-y-1.5 text-micro">
       <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground">
         {collisionCount > 0 && (
-          <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-medium text-amber-500">
+          <span className="rounded bg-status-warning/15 px-1.5 py-0.5 font-medium text-status-warning">
             {collisionCount} overlapping file(s) in other threads
           </span>
         )}
@@ -163,7 +169,7 @@ export function LeapfrogControls({
           >
             <SelectTrigger
               aria-label="Switch harness mid-thread"
-              className="h-5 w-auto min-w-[120px] px-1.5 text-[10px]"
+              className="h-5 w-auto min-w-[120px] px-1.5 text-micro"
             >
               <SelectValue placeholder="Switch harness…" />
             </SelectTrigger>
@@ -181,7 +187,7 @@ export function LeapfrogControls({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-5 px-1.5 text-[10px]"
+            className="h-5 px-1.5 text-micro"
             disabled={!connected || busy}
             onClick={revertHarness}
           >
@@ -192,7 +198,7 @@ export function LeapfrogControls({
           type="button"
           size="sm"
           variant="ghost"
-          className="h-5 px-1.5 text-[10px]"
+          className="h-5 px-1.5 text-micro"
           disabled={!connected || busy}
           onClick={() => setShowVisualFix((v) => !v)}
         >
@@ -202,7 +208,7 @@ export function LeapfrogControls({
           type="button"
           size="sm"
           variant="ghost"
-          className="h-5 px-1.5 text-[10px]"
+          className="h-5 px-1.5 text-micro"
           disabled={!connected || busy}
           onClick={() => void distill('skill')}
         >
@@ -212,7 +218,7 @@ export function LeapfrogControls({
           type="button"
           size="sm"
           variant="ghost"
-          className="h-5 px-1.5 text-[10px]"
+          className="h-5 px-1.5 text-micro"
           disabled={!connected || busy}
           onClick={() => void distill('eval')}
         >
@@ -223,7 +229,7 @@ export function LeapfrogControls({
             type="button"
             size="sm"
             variant="outline"
-            className="h-5 px-1.5 text-[10px]"
+            className="h-5 px-1.5 text-micro"
             disabled={!connected || busy}
             onClick={runMergeTrain}
           >
@@ -235,7 +241,7 @@ export function LeapfrogControls({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-5 px-1.5 text-[10px]"
+            className="h-5 px-1.5 text-micro"
             disabled={!connected || busy}
             onClick={rollbackMergeTrain}
           >
@@ -251,19 +257,19 @@ export function LeapfrogControls({
             value={visualNote}
             onChange={(e) => setVisualNote(e.target.value)}
             placeholder="What looks wrong? (e.g., button clipped on iPhone SE)"
-            className="min-w-[200px] flex-1 rounded border border-border bg-background px-2 py-0.5 text-[11px]"
+            className="min-w-[200px] flex-1 rounded border border-border bg-background px-2 py-0.5 text-micro"
           />
           <input
             type="text"
             value={visualSelector}
             onChange={(e) => setVisualSelector(e.target.value)}
             placeholder="Optional label / selector"
-            className="w-40 rounded border border-border bg-background px-2 py-0.5 text-[11px]"
+            className="w-40 rounded border border-border bg-background px-2 py-0.5 text-micro"
           />
           <Button
             type="button"
             size="sm"
-            className="h-6 px-2 text-[10px]"
+            className="h-6 px-2 text-micro"
             disabled={!connected || busy || !visualNote.trim()}
             onClick={async () => {
               setBusy(true)
@@ -294,7 +300,7 @@ export function LeapfrogControls({
         </div>
       )}
 
-      {notice && <p className="text-[11px] text-muted-foreground">{notice}</p>}
+      {notice && <p className="text-micro text-muted-foreground">{notice}</p>}
 
       {distillPreview && (
         <div className="space-y-1 rounded border border-border bg-muted/20 p-2">
@@ -304,13 +310,13 @@ export function LeapfrogControls({
               type="button"
               size="sm"
               variant="ghost"
-              className="h-5 px-1.5 text-[10px]"
+              className="h-5 px-1.5 text-micro"
               onClick={() => setDistillPreview(null)}
             >
-              Close
+              {uiText('Close')}
             </Button>
           </div>
-          <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-[10px] text-muted-foreground">
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap text-micro text-muted-foreground">
             {distillPreview}
           </pre>
         </div>

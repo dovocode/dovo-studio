@@ -343,7 +343,7 @@ export function ComposerActivity({
       target instanceof Element &&
       Boolean(
         frameRef.current?.contains(target) ||
-        target.closest('[data-radix-popper-content-wrapper], [role="dialog"], [role="menu"]'),
+        target.closest('[role="listbox"], [role="dialog"], [role="menu"]'),
       )
     const handlePointerDown = (event: PointerEvent) => {
       startedInside =
@@ -363,18 +363,18 @@ export function ComposerActivity({
       if (event.key !== 'Escape' || event.defaultPrevented) return
       if (
         event.target instanceof Element &&
-        event.target.closest('[data-radix-popper-content-wrapper], [role="dialog"], [role="menu"]')
+        event.target.closest('[role="listbox"], [role="dialog"], [role="menu"]')
       )
         return
       setToggle({ key: face.id, open: false })
     }
     document.addEventListener('pointerdown', handlePointerDown, true)
     document.addEventListener('click', handleClick)
-    document.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('keydown', handleKeyDown)
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown, true)
       document.removeEventListener('click', handleClick)
-      document.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('keydown', handleKeyDown)
     }
   }, [closesOnOutside, face])
 
@@ -419,7 +419,7 @@ export function ComposerActivity({
         aria-label={uiText('Composer activity')}
         data-expanded={open ? 'true' : 'false'}
         data-wide={wide ? 'true' : 'false'}
-        className="studio-composer-activity text-[0.8125rem]"
+        className="studio-composer-activity text-control"
       >
         {queueCount > 0 && (
           <span role="status" aria-live="polite" aria-atomic="true" className="sr-only">
@@ -454,7 +454,11 @@ export function ComposerActivity({
         )}
 
         {model.expandable && (
-          <div id={panelId} hidden={!open} className="studio-composer-activity-panel">
+          <div
+            id={panelId}
+            hidden={!open}
+            className={`studio-composer-activity-panel ${showQueuePanel ? 'p-0' : ''}`}
+          >
             {/* Keep blocking forms mounted while collapsed so partial answers and edits persist. */}
             {onUseDraft && (hasQuestion || showQuestionPanel) && (
               <div hidden={!showQuestionPanel}>

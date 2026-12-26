@@ -23,6 +23,54 @@ import {
 } from '@dovo/studio-core'
 import { ApplicationStateProvider } from '@dovo/studio-core/state'
 
+const effortLevels = [
+  { id: 'medium', name: 'Medium' },
+  { id: 'high', name: 'High' },
+  { id: 'xhigh', name: 'Extra High' },
+]
+const previewCatalogs: Readonly<Record<string, unknown>> = {
+  codex: {
+    models: [
+      {
+        id: 'gpt-6.1-sol',
+        name: 'GPT-6.1-Sol',
+        description: 'Frontier model for complex work',
+        isDefault: true,
+        defaultReasoning: 'high',
+        reasoning: effortLevels,
+        serviceTiers: [{ id: 'priority', name: 'Fast' }],
+      },
+      {
+        id: 'gpt-6-sol',
+        name: 'GPT-6-Sol',
+        description: 'Balanced everyday model',
+        reasoning: [{ id: 'high', name: 'High' }],
+      },
+    ],
+    reasoning: [],
+    codex: { fastModeBlocked: false, daybreakPrograms: [] },
+  },
+  claude: {
+    models: [
+      { id: 'claude-opus-5-6', name: 'Opus 5.6', description: 'Most capable for complex work' },
+      { id: 'claude-sonnet-5-6', name: 'Sonnet 5.6', description: 'Best for everyday tasks' },
+      { id: 'claude-haiku-5-5', name: 'Haiku 5.5', description: 'Fastest for quick answers' },
+    ],
+    reasoning: effortLevels,
+  },
+  opencode: {
+    models: [{ id: 'openrouter/anthropic/claude-sonnet-5.6', name: 'Claude Sonnet 5.6' }],
+    reasoning: [],
+  },
+}
+function previewModelCatalog(input: unknown) {
+  const provider =
+    typeof input === 'object' && input !== null && 'provider' in input ? input.provider : undefined
+  return (
+    (typeof provider === 'string' && previewCatalogs[provider]) || { models: [], reasoning: [] }
+  )
+}
+
 const taskId = 'preview-task'
 const repositoryId = 'preview-project'
 const profile = runtimeProfile(
@@ -288,6 +336,8 @@ export function ComposerFixtureProvider({ children }: { children: ReactNode }) {
         return Schema.decodeUnknownSync(schema)([
           { id: 'harness:codex', available: true },
           { id: 'harness:claude', available: true },
+          { id: 'harness:opencode', available: true },
+          { id: 'harness:pi', available: true },
           { id: 'agent:preview-codex', available: true },
           { id: 'agent:preview-claude', available: true },
         ])
@@ -315,28 +365,7 @@ export function ComposerFixtureProvider({ children }: { children: ReactNode }) {
       }
       if (path === '/api/agents/models') {
         setRequests((current) => [...current, recordRequest(path, input, 'ok')])
-        return Schema.decodeUnknownSync(schema)({
-          models: [
-            {
-              id: 'gpt-6.1-sol',
-              name: 'GPT-6.1-Sol',
-              isDefault: true,
-              defaultReasoning: 'high',
-              reasoning: [
-                { id: 'medium', name: 'Medium' },
-                { id: 'high', name: 'High' },
-                { id: 'xhigh', name: 'Extra High' },
-              ],
-            },
-            {
-              id: 'gpt-6-sol',
-              name: 'GPT-6-Sol',
-              reasoning: [{ id: 'high', name: 'High' }],
-            },
-          ],
-          reasoning: [],
-          codex: { fastModeBlocked: false, daybreakPrograms: [] },
-        })
+        return Schema.decodeUnknownSync(schema)(previewModelCatalog(input))
       }
       if (path === '/api/attachments/remove') {
         setTask((current) => ({

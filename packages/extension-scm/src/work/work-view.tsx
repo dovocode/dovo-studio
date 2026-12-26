@@ -731,14 +731,14 @@ function WorkView({
                         size="sm"
                         variant="ghost"
                         className="studio-list-filter-trigger h-9 shrink-0 rounded-[var(--radius-control)] border border-border-default bg-control-bg/50 px-3 text-xs font-medium text-ink-secondary hover:bg-control-hover hover:text-ink-primary data-[active=true]:border-border-focus/40 data-[active=true]:bg-surface-selection data-[active=true]:text-ink-primary aria-expanded:border-border-focus/40 aria-expanded:bg-surface-selection aria-expanded:text-ink-primary"
-                        aria-label="Filters"
+                        aria-label={uiText('Filters')}
                         aria-expanded={filtersOpen}
                         aria-controls="work-list-filters"
                         data-active={secondaryFilters > 0 || undefined}
                         onClick={() => setFiltersOpen((value) => !value)}
                       >
                         <SlidersHorizontal className="size-3.5" />
-                        <span>Filters</span>
+                        <span>{uiText('Filters')}</span>
                         {!!secondaryFilters && (
                           <span className="studio-list-filter-count">{secondaryFilters}</span>
                         )}
@@ -870,7 +870,7 @@ function WorkView({
                               setSort('updated')
                             }}
                           >
-                            Clear filters
+                            {uiText('Clear filters')}
                           </Button>
                         )}
                       </div>
@@ -1063,7 +1063,7 @@ function WorkView({
                         if (isJira) setSelected(null)
                       }}
                     >
-                      Clear filters
+                      {uiText('Clear filters')}
                     </Button>
                   ) : (
                     mode === 'issues' && (
@@ -1145,7 +1145,7 @@ function WorkView({
                                 </span>
                                 {'state' in item && item.type && (
                                   <span
-                                    className={`inline-flex items-center rounded border px-1.5 py-0 text-[10px] font-medium ${issueTypePillClass(item.type)}`}
+                                    className={`inline-flex items-center rounded border px-1.5 py-0 text-micro font-medium ${issueTypePillClass(item.type)}`}
                                   >
                                     {item.type}
                                   </span>
@@ -1182,7 +1182,7 @@ function WorkView({
                                     {item.author && <span>{item.author}</span>}
                                     {item.priority && (
                                       <span
-                                        className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${issuePriorityPillClass(item.priority)}`}
+                                        className={`inline-flex items-center rounded border px-1.5 py-0.5 text-micro font-medium leading-none ${issuePriorityPillClass(item.priority)}`}
                                       >
                                         Priority: {item.priority}
                                       </span>
@@ -1197,7 +1197,7 @@ function WorkView({
                                     </span>
                                     {item.labels.slice(0, 3).map((label) => (
                                       <span
-                                        className="max-w-44 truncate text-[11px] leading-none text-ink-tertiary"
+                                        className="max-w-44 truncate text-micro leading-none text-ink-tertiary"
                                         key={label}
                                         title={label}
                                       >

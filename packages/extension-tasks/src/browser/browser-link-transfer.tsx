@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import {
   browserTransferVault,
@@ -25,6 +26,8 @@ export function BrowserLinkTransfer({
   tabs: BookmarkLink[]
   review: (links?: BookmarkLink[]) => void
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, supportsAuto, runtimeHost } = useSelectedWorkspace((store) => ({
     request: store.request,
     connected: store.connected,
@@ -94,12 +97,12 @@ export function BrowserLinkTransfer({
                 })
               }
             >
-              {busy ? 'Checking…' : 'Check transfer'}
+              {busy ? uiText('Checking…') : 'Check transfer'}
             </Button>
             <Button
               size="sm"
               variant="ghost"
-              className="text-[11px] text-ink-tertiary"
+              className="text-micro text-ink-tertiary"
               onClick={() => setManual(true)}
             >
               Use custom passphrase
@@ -136,7 +139,7 @@ export function BrowserLinkTransfer({
                 size="sm"
                 type="button"
                 variant="ghost"
-                className="text-[11px] text-ink-tertiary"
+                className="text-micro text-ink-tertiary"
                 onClick={() => setManual(false)}
               >
                 Use automatic sync
@@ -184,7 +187,7 @@ export function BrowserLinkTransfer({
               disabled={busy || !connected}
               onClick={() => void run(() => refresh(session.key))}
             >
-              Refresh
+              {uiText('Refresh')}
             </Button>
             {session.snapshot && (
               <Button

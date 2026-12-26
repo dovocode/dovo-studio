@@ -173,7 +173,7 @@ function DiffText({ text }: { text: string }) {
       role="region"
       aria-label="Tool diff"
       tabIndex={0}
-      className="max-h-72 overflow-auto whitespace-pre font-mono text-[0.6875rem] leading-relaxed"
+      className="max-h-72 overflow-auto whitespace-pre font-mono text-micro leading-relaxed"
     >
       {text.split('\n').map((line, index) => (
         <span
@@ -382,7 +382,7 @@ export function TaskActivity({
                 <button
                   type="button"
                   onClick={() => setLongTurnExpanded(true)}
-                  className="my-1 rounded border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="my-1 rounded border border-border/70 bg-muted/40 px-2 py-0.5 text-micro text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   Show {longTurnWindow.hiddenCount} middle steps
                 </button>
@@ -391,7 +391,7 @@ export function TaskActivity({
                 <button
                   type="button"
                   onClick={() => setLongTurnExpanded(false)}
-                  className="my-1 rounded border border-border/70 bg-muted/40 px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="my-1 rounded border border-border/70 bg-muted/40 px-2 py-0.5 text-micro text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   Collapse middle steps
                 </button>
@@ -406,7 +406,7 @@ export function TaskActivity({
                 />
               ))}
               {showToolDetails && turn && (
-                <details className="pt-1 text-[0.6875rem] text-muted-foreground">
+                <details className="pt-1 text-micro text-muted-foreground">
                   <summary className="w-fit cursor-pointer py-1 hover:text-muted-foreground">
                     Run details
                   </summary>
@@ -493,15 +493,13 @@ const ActivityEntry = memo(function ActivityEntry({
         >
           <span className="min-w-0 truncate">{title}</span>
           {presentation.detail && (
-            <span className="min-w-0 flex-1 truncate text-[0.625rem] text-muted-foreground">
+            <span className="min-w-0 flex-1 truncate text-micro text-muted-foreground">
               {presentation.detail}
             </span>
           )}
         </span>
         {status && (
-          <span
-            className={`shrink-0 text-[0.625rem] ${state === 'failed' ? 'text-destructive' : ''}`}
-          >
+          <span className={`shrink-0 text-micro ${state === 'failed' ? 'text-destructive' : ''}`}>
             {status}
           </span>
         )}
@@ -513,28 +511,28 @@ const ActivityEntry = memo(function ActivityEntry({
         )}
       </Header>
       {expandable && (
-        <div className="mb-2 ml-2.5 space-y-3 border-l pl-4 text-[0.6875rem] leading-relaxed text-muted-foreground">
+        <div className="mb-2 ml-2.5 space-y-3 border-l pl-4 text-micro leading-relaxed text-muted-foreground">
           {!!presentation.input &&
             (showDetails || presentation.kind === 'command' || presentation.kind === 'file') && (
               <div>
-                <p className="mb-1 text-[0.625rem] text-muted-foreground/65">
+                <p className="mb-1 text-micro text-muted-foreground">
                   {presentation.kind === 'command' ? 'Command' : 'Input'}
                 </p>
-                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-[0.6875rem] leading-relaxed">
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-micro leading-relaxed">
                   {presentation.input}
                 </pre>
               </div>
             )}
           {!!presentation.diff && (
             <div>
-              <p className="mb-1 text-[0.625rem] text-muted-foreground/65">Diff</p>
+              <p className="mb-1 text-micro text-muted-foreground">Diff</p>
               <DiffText text={presentation.diff} />
             </div>
           )}
           {showDetails && !!presentation.output && (
             <div>
-              <p className="mb-1 text-[0.625rem] text-muted-foreground/65">Output</p>
-              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-[0.6875rem] leading-relaxed">
+              <p className="mb-1 text-micro text-muted-foreground">Output</p>
+              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-micro leading-relaxed">
                 {presentation.output}
               </pre>
             </div>
@@ -543,14 +541,14 @@ const ActivityEntry = memo(function ActivityEntry({
             <p>{state === 'running' ? 'Waiting for output…' : 'No text output recorded.'}</p>
           )}
           {showDetails && (
-            <details className="text-[0.625rem] text-muted-foreground/60">
+            <details className="text-micro text-muted-foreground">
               <summary className="w-fit cursor-pointer py-1 hover:text-muted-foreground">
                 Raw event ·{' '}
                 <time dateTime={tool.time}>
                   {formatDateTime(tool.time, { timeStyle: 'medium' })}
                 </time>
               </summary>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[0.625rem]">
+              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-micro">
                 {tool.payload.slice(0, 24000)}
               </pre>
               {tool.payload.length > 24000 && <p>Raw preview limited to 24,000 characters.</p>}

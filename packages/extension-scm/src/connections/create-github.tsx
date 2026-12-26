@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef } from 'react'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
@@ -30,6 +31,8 @@ export function CreateGithub({
   disabled?: boolean
   onCreated?: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, snapshot } = useWorkspace()
   const [available, setAvailable] = useApplicationState(false)
   const [open, setOpen] = useApplicationState(false)
@@ -167,7 +170,7 @@ export function CreateGithub({
             >
               {enhanced && owners && (
                 <label className="grid gap-1 text-xs">
-                  Owner
+                  {uiText('Owner')}
                   <ChoicePicker
                     aria-label="GitHub owner"
                     value={owner || owners.login}
@@ -234,7 +237,7 @@ export function CreateGithub({
                 </p>
               )}
               <Button type="submit" disabled={busy || !connected || !fullTarget}>
-                {busy ? 'Creating…' : `Create ${visibility} repository`}
+                {busy ? uiText('Creating…') : `Create ${visibility} repository`}
               </Button>
             </form>
           </DialogContent>

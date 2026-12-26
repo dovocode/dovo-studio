@@ -4,20 +4,19 @@ import {
   accessibilityAddTraits,
   accessibilityLabel,
   background,
-  buttonBorderShape,
   buttonStyle,
   contentShape,
-  controlSize,
   disabled as disabledModifier,
   frame,
+  glassEffect,
   shapes,
-  tint,
 } from '@expo/ui/swift-ui/modifiers'
 import { Platform, Pressable, View } from 'react-native'
 import { Icon, type IconName } from './icon'
 import { NativeIcon, NativeMenuButton } from './native-icon'
 import type { MenuAction } from './action-menu'
 import { useRef } from 'react'
+import { useLiquidGlass } from '../layout/floating-chrome'
 import { useTheme } from '../theme'
 
 type IconButtonProps = {
@@ -30,6 +29,7 @@ type IconButtonProps = {
   prominent?: boolean
   selected?: boolean
   size?: 44 | 48
+  /** `bordered` has its own surface: system glass on iOS 26, a solid outlined circle elsewhere. */
   variant?: 'bordered' | 'plain' | 'filled'
   destructive?: boolean
   color?: string
@@ -45,30 +45,33 @@ function NativeIconButton({
   selected = false,
   size = 44,
   variant = 'plain',
-  destructive = false,
   color,
 }: IconButtonProps) {
   const { colors } = useTheme()
+  const glass = variant === 'bordered'
 
   return (
     <Button
       testID={label}
       onPress={onPress}
       modifiers={[
-        buttonStyle(
-          variant === 'bordered' ? (prominent ? 'borderedProminent' : 'bordered') : 'plain',
-        ),
-        buttonBorderShape('circle'),
-        controlSize('large'),
-        tint(
-          variant === 'filled'
-            ? destructive
-              ? colors.error
-              : colors.action
-            : (color ?? (prominent ? colors.action : selected ? colors.accent : colors.text)),
-        ),
+        buttonStyle('plain'),
         frame({ width: size, height: size }),
-        ...(selected && variant === 'plain' ? [background(colors.selection, shapes.circle())] : []),
+        // On the button and not its label, because SwiftUI fades the label of a disabled button.
+        ...(glass
+          ? [
+              glassEffect({
+                glass: {
+                  variant: 'regular',
+                  interactive: !disabled,
+                  ...(prominent && !disabled ? { tint: colors.action } : {}),
+                },
+                shape: 'circle',
+              }),
+            ]
+          : selected
+            ? [background(colors.selection, shapes.circle())]
+            : []),
         contentShape(shapes.circle(), ['interaction', 'accessibility']),
         disabledModifier(disabled),
         accessibilityLabel(label),
@@ -80,24 +83,14 @@ function NativeIconButton({
         name={icon}
         size={icon === 'stop' ? 18 : 20}
         color={
-          variant === 'filled'
-            ? destructive
-              ? colors.onError
-              : colors.onAccent
-            : (color ?? (selected ? colors.accent : colors.text))
+          color ??
+          (glass && prominent && !disabled
+            ? colors.onAccent
+            : selected
+              ? colors.accent
+              : colors.text)
         }
-        modifiers={[
-          ...(variant === 'filled'
-            ? [
-                frame({ width: size - 12, height: size - 12 }),
-                background(destructive ? colors.error : colors.action, shapes.circle()),
-              ]
-            : []),
-          frame({
-            width: variant === 'bordered' ? size - 24 : size,
-            height: variant === 'bordered' ? size - 24 : size,
-          }),
-        ]}
+        modifiers={[frame({ width: size, height: size })]}
       />
     </Button>
   )
@@ -126,6 +119,9 @@ export function NativeActionMenu({
   color?: string
 }) {
   const { colors, mode: appearanceMode } = useTheme()
+  const liquidGlass = useLiquidGlass()
+  const menuDisabled =
+    !!disabled && (!onPrimaryAction || menuActions.every((action) => action.disabled))
   return (
     <Host
       ignoreSafeArea="all"
@@ -167,9 +163,17 @@ export function NativeActionMenu({
           buttonStyle('plain'),
           frame({ width: size, height: size }),
           contentShape(shapes.circle(), ['interaction', 'accessibility']),
-          disabledModifier(
-            !!disabled && (!onPrimaryAction || menuActions.every((action) => action.disabled)),
-          ),
+          ...(variant === 'bordered'
+            ? [
+                liquidGlass
+                  ? glassEffect({
+                      glass: { variant: 'regular', interactive: !menuDisabled },
+                      shape: 'circle',
+                    })
+                  : background(colors.surface, shapes.circle()),
+              ]
+            : []),
+          disabledModifier(menuDisabled),
           accessibilityLabel(label),
         ]}
       >
@@ -192,6 +196,7 @@ export function IconButton(props: IconButtonProps) {
   const uiText = useInterfaceText()
 
   const { colors, mode: appearanceMode } = useTheme()
+  const liquidGlass = useLiquidGlass()
   const held = useRef(false)
 
   const {
@@ -226,7 +231,8 @@ export function IconButton(props: IconButtonProps) {
   // The filled Send/Stop control belongs to the TextInput's React Native responder tree.
   // A SwiftUI button can blur the input on touch-down, moving the composer before touch-up
   // and cancelling the press. Keep native SwiftUI controls for the other toolbar buttons.
-  if (Platform.OS === 'ios' && variant !== 'filled' && !onLongPress)
+  const native = variant === 'plain' || (variant === 'bordered' && liquidGlass)
+  if (Platform.OS === 'ios' && native && !onLongPress)
     return (
       // React Native owns this control's frame and keyboard avoidance.
       <Host
@@ -310,7 +316,12 @@ export function IconButton(props: IconButtonProps) {
               ? destructive
                 ? colors.onError
                 : colors.onAccent
-              : (color ?? (prominent ? colors.onAccent : selected ? colors.accent : colors.text))
+              : (color ??
+                (variant === 'bordered' && prominent && !disabled
+                  ? colors.onAccent
+                  : selected
+                    ? colors.accent
+                    : colors.text))
           }
         />
       </View>

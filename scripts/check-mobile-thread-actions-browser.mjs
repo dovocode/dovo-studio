@@ -13,6 +13,7 @@ export const TextInput=({ref,accessibilityLabel,value,onChangeText,editable,mult
 export const Pressable=({children,onPress,accessibilityLabel,disabled})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
 `
 const controls = `
+export const Text=({children})=><span>{children}</span>;
 export const Sheet=({title,children,footer,onClose})=><section role="dialog" aria-label={title}>{children}{footer}<button onClick={onClose}>Close sheet</button></section>;
 export const Choice=({label,value,items,onChange,disabled})=><select aria-label={label} value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select>;
 export const useTheme=()=>({styles:{},colors:{}});export const useSheetNavigation=()=>navigate=>navigate();export const Icon=()=>null;export const HarnessIcon=()=>null;export const IconButton=()=>null;
@@ -123,6 +124,9 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       '../../ui/controls/icon',
       '../../agents/harness-icon',
     ].map((path) => ({ path, importer: mobile + 'tasks/creation/', contents: controls })),
+    ...['../ui/controls/choice', '../ui/controls/icon', '../ui/content/text', '../ui/theme'].map(
+      (path) => ({ path, importer: mobile + 'agents/', contents: controls }),
+    ),
     {
       path: '../../agents/use-harness-availability',
       importer: mobile + 'tasks/creation/',
@@ -139,7 +143,6 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
       importer: mobile + 'tasks/creation/',
       contents: 'export const ModelSettings=()=>null;',
     },
-    { path: '../ui/theme', importer: mobile + 'agents/', contents: controls },
     {
       path: '../screens/settings-controls',
       importer: mobile + 'agents/',

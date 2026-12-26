@@ -172,7 +172,7 @@ export function RuntimeDiagnosticsPanel() {
                   <p>
                     {channel.channel}:{' '}
                     {channel.error
-                      ? 'Unavailable'
+                      ? uiText('Unavailable')
                       : channel.peers.some((peer) => peer.error)
                         ? 'Retrying'
                         : 'Ready'}{' '}
@@ -217,8 +217,8 @@ export function RuntimeDiagnosticsPanel() {
             </p>
           ))}
           <p>
-            Last thread scheduler tick: {status.schedulers.tasks.lastSuccess ?? 'None'} · Automation
-            tick: {status.schedulers.jobs.lastSuccess ?? 'None'}
+            Last thread scheduler tick: {status.schedulers.tasks.lastSuccess ?? uiText('None')} ·
+            Automation tick: {status.schedulers.jobs.lastSuccess ?? uiText('None')}
           </p>
           {status.memory && (
             <RuntimeMemory memory={status.memory} timings={runtimeTimingsSupported} />

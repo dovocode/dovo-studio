@@ -4,6 +4,7 @@ import { pullSummarySchema, type PullComment, type PullDetail } from './pulls.js
 import {
   comparePulls,
   pullNextStep,
+  pullRowSignals,
   latestPullReviews,
   matchesPull,
   pullChecks,
@@ -325,6 +326,51 @@ it('does not promise merge readiness or trust unavailable statuses', () => {
     }).label,
   ).toBe('Refresh unavailable status')
 })
+describe('pullRowSignals', () => {
+  const labels = (extra: Partial<typeof pull>) =>
+    pullRowSignals({ ...pull, ...extra }).map((signal) => signal.label)
+
+  it.each([
+    [
+      'names failing CI and a missing review once',
+      { checksState: 'FAILURE', reviewDecision: 'REVIEW_REQUIRED', viewerIsAuthor: true },
+      ['CI status: failed', 'Review required'],
+    ],
+    [
+      'names requested changes once',
+      { checksState: 'SUCCESS', reviewDecision: 'CHANGES_REQUESTED' },
+      ['CI status: passed', 'Changes requested'],
+    ],
+    [
+      'adds a review someone asked you for',
+      { checksState: 'PENDING', reviewDecision: 'REVIEW_REQUIRED', viewerReviewRequested: true },
+      ['CI status: pending', 'Review required', 'Your review requested'],
+    ],
+    [
+      'adds the merge check once a pull request can go in',
+      { checksState: 'SUCCESS', reviewDecision: 'APPROVED' },
+      ['CI status: passed', 'Approved', 'Review merge readiness'],
+    ],
+    [
+      'reports a failed read once instead of once per status',
+      { statusError: 'Offline', viewerReviewRequested: true },
+      ['Status unavailable · refresh to retry', 'Your review requested'],
+    ],
+    [
+      'shows nothing before a status arrives',
+      { checksState: undefined, reviewDecision: undefined },
+      [],
+    ],
+    [
+      'does not ask for action on a draft',
+      { draft: true, checksState: 'SUCCESS', reviewDecision: 'APPROVED' },
+      ['CI status: passed', 'Approved'],
+    ],
+  ])('%s', (_name, extra, expected) => {
+    expect(labels(extra as Partial<typeof pull>)).toEqual(expected)
+  })
+})
+
 it('keeps Azure waiting-for-author actionable for its author without treating it as a rejection', () => {
   const mine = {
     ...pull,

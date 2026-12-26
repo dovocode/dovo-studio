@@ -44,7 +44,7 @@ window.configure();
     },
     {
       path: '@dovo/studio-ui',
-      contents: `export {Button} from './src/components/ui/button';export * from './src/components/ui/dialog';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export {RepositoryOpenItems} from './src/repository-open-items';`,
+      contents: `export {Button} from './src/components/ui/button';export * from './src/components/ui/dialog';export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';export {RepositoryOpenItems} from './src/repository-open-items';`,
     },
   ],
 )

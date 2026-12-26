@@ -1,33 +1,5 @@
-import { View, type ViewProps } from 'react-native'
-import { useTheme } from '../theme'
+import { SolidSurface, type SurfaceProps } from './solid-surface'
 
-export type SurfaceProps = ViewProps & {
-  tinted?: boolean
-  glass?: boolean
-  interactive?: boolean
-  borderRadius?: number
-  glassVariant?: 'regular' | 'clear'
-}
-
-export function Surface({
-  style,
-  tinted = false,
-  glass: _glass = false,
-  interactive: _interactive = false,
-  borderRadius,
-  glassVariant: _glassVariant,
-  ...props
-}: SurfaceProps) {
-  const { colors, highContrast } = useTheme()
-  return (
-    <View
-      {...props}
-      style={[
-        { borderWidth: highContrast ? 1 : 0.5, borderColor: colors.border },
-        typeof borderRadius === 'number' ? { borderRadius } : undefined,
-        style,
-        { backgroundColor: tinted ? colors.selection : colors.surface, shadowOpacity: 0 },
-      ]}
-    />
-  )
+export function Surface({ glass: _glass, interactive: _interactive, ...props }: SurfaceProps) {
+  return <SolidSurface {...props} />
 }

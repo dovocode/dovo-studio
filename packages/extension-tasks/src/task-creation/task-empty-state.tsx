@@ -1,6 +1,6 @@
 import { Button } from '@dovo/studio-ui'
 import type { Task } from '@dovo/studio-core'
-import { ComposerProject, type SelectRemoteProject } from '../chat/composer/composer-project'
+import type { SelectRemoteProject } from '../chat/composer/composer-project'
 import { StartupHeading } from './startup-heading'
 
 export function TaskEmptyState({
@@ -8,9 +8,9 @@ export function TaskEmptyState({
   projectName: _projectName,
   welcome = false,
   task,
-  disabled = false,
-  onMoving,
-  onSelectRemote,
+  disabled: _disabled = false,
+  onMoving: _onMoving,
+  onSelectRemote: _onSelectRemote,
 }: {
   onBrowse?: () => void
   projectName?: string
@@ -35,22 +35,12 @@ export function TaskEmptyState({
     )
   return (
     <StartupHeading data-thread-start="" welcome={welcome}>
-      {task && (
-        <ComposerProject
-          task={task}
-          variant="whisper"
-          controls="project"
-          disabled={disabled}
-          onMoving={onMoving}
-          onSelectRemote={onSelectRemote}
-        />
-      )}
       {onBrowse && (
         <Button
           variant="ghost"
           size="sm"
           onClick={onBrowse}
-          className="h-7 rounded-full px-2.5 text-xs font-normal text-muted-foreground/75 hover:text-foreground"
+          className="h-7 rounded-full px-2.5 text-xs font-normal text-muted-foreground hover:text-foreground"
         >
           Browse threads
         </Button>

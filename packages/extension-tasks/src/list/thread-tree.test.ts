@@ -5,6 +5,7 @@ import {
   snapshotSchema,
   threadChildCount,
   threadChildRows,
+  threadInputText,
 } from '@dovo/protocol'
 import { createTask } from '@dovo/studio-core'
 import { expect, it } from 'vite-plus/test'
@@ -299,6 +300,45 @@ it('surfaces remote input on the parent while ignoring stale or paused requests'
   expect(build(inputWatch).roots[0]!.needsInput).toBe(true)
   expect(build({ ...inputWatch, offline: true }).roots[0]!.needsInput).toBe(false)
   expect(build({ ...inputWatch, paused: true }).roots[0]!.needsInput).toBe(false)
+})
+
+it('says what a thread waits for and updates when another request takes its place', () => {
+  const createdAt = '2026-12-25T10:00:00.000Z'
+  const approval = (id: string, command: string) => ({
+    id,
+    taskId: 'child',
+    title: 'Bash',
+    detail: JSON.stringify({ command }),
+    createdAt,
+  })
+  const build = (
+    approvals: ReturnType<typeof approval>[],
+    previous?: ReturnType<typeof buildThreadTree>,
+  ) => {
+    const owner = source('desktop', [
+      task('parent'),
+      task('child', { delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'child' } }),
+    ])
+    owner.snapshot = decode(snapshotSchema, {
+      revision: 1,
+      workspace: owner.workspace,
+      approvals,
+      questions: [],
+      terminals: [],
+      runs: [],
+      devices: [],
+      pendingDevices: [],
+      owner: true,
+    })
+    return buildThreadTree(collectTasks([owner]), previous?.nodes)
+  }
+  const first = build([approval('a', 'pnpm test'), approval('b', 'git push')])
+  const parent = first.nodes.get(key('desktop', 'parent'))!
+  expect(threadInputText(parent)).toBe('pnpm test')
+  const second = build([approval('b', 'git push'), approval('c', 'ls')], first)
+  expect(threadInputText(second.nodes.get(key('desktop', 'parent'))!)).toBe('git push')
+  const answered = build([], second)
+  expect(threadInputText(answered.nodes.get(key('desktop', 'parent'))!)).toBeUndefined()
 })
 
 it('keeps unrelated tree objects stable as another thread streams', () => {

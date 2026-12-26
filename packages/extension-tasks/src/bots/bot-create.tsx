@@ -454,7 +454,7 @@ export function BotCreateForm({
                   <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                     {host ? (
                       <>
-                        <span>{host.online ? 'Online' : 'Offline'}</span>
+                        <span>{host.online ? uiText('Online') : uiText('Offline')}</span>
                         {host.local && <span>· Local</span>}
                         {!host.supported && <span>· Update required</span>}
                       </>
@@ -480,7 +480,8 @@ export function BotCreateForm({
                 {hosts.map((item) => (
                   <option key={item.pairing} value={String(item.pairing)}>
                     {item.name}
-                    {item.local ? ' · Local' : ''} · {item.online ? 'Online' : 'Offline'}
+                    {item.local ? ' · Local' : ''} ·{' '}
+                    {item.online ? uiText('Online') : uiText('Offline')}
                     {item.supported ? '' : ' · Update required'}
                   </option>
                 ))}
@@ -623,7 +624,7 @@ export function BotCreateForm({
               disabled={disabled || !draft.name.trim() || !draft.role.trim()}
             >
               {busy
-                ? 'Creating…'
+                ? uiText('Creating…')
                 : pending?.createdId
                   ? 'Open Bot'
                   : pending

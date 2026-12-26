@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   artifactPreviewHtml,
@@ -22,6 +23,7 @@ import {
   type BriefPrototypeFile,
   type BriefSummary,
   type BriefWorkStatus,
+  randomUUID,
 } from '@dovo/protocol'
 import {
   sameWorkspaceFields,
@@ -38,6 +40,7 @@ import {
   SelectValue,
   Textarea,
 } from '@dovo/studio-ui'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 
 const cn = (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' ')
 
@@ -157,6 +160,8 @@ export function BriefPane({
   onSelectThread?: (taskId: string) => void
   onClose?: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const { request, connected } = useWorkspaceSelector(selectBriefTransport, sameWorkspaceFields)
   const [summaries, setSummaries] = useState<BriefSummary[]>([])
   const [selectedId, setSelectedId] = useState<string>(initialBriefId ?? '')
@@ -552,7 +557,7 @@ export function BriefPane({
     runAction(async () => {
       if (!detail) return
       const key = `${detail.brief.id}:${workItemId}`
-      const requestId = pendingRunAgentRequestsRef.current.get(key) ?? crypto.randomUUID()
+      const requestId = pendingRunAgentRequestsRef.current.get(key) ?? randomUUID()
       pendingRunAgentRequestsRef.current.set(key, requestId)
       const res = await request(
         '/api/briefs/work/run-agent',
@@ -582,7 +587,7 @@ export function BriefPane({
           workItemId,
           mode: 'create',
           ...(provider ? { provider } : {}),
-          requestId: crypto.randomUUID(),
+          requestId: randomUUID(),
         },
         briefWorkItemResponseSchema,
       )
@@ -677,7 +682,7 @@ export function BriefPane({
       </header>
 
       {!connected && (
-        <div className="border-b border-border-hairline bg-amber-500/10 px-3 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+        <div className="border-b border-border-hairline bg-status-warning/10 px-3 py-1.5 text-micro text-status-warning">
           Offline — local drafts are preserved in this browser until the runtime reconnects.
         </div>
       )}
@@ -699,7 +704,7 @@ export function BriefPane({
           />
           <div className="flex justify-end gap-1.5">
             <Button size="sm" variant="ghost" onClick={() => setCreatingBrief(false)}>
-              Cancel
+              {uiText('Cancel')}
             </Button>
             <Button
               size="sm"
@@ -748,7 +753,7 @@ export function BriefPane({
             {detail.brief.summary && (
               <p className="text-xs text-ink-secondary">{detail.brief.summary}</p>
             )}
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-ink-tertiary">
+            <div className="flex flex-wrap items-center gap-2 text-micro text-ink-tertiary">
               {detail.syncState?.lastSha && (
                 <span className="inline-flex items-center gap-1">
                   <GitBranch className="size-3" />
@@ -756,13 +761,13 @@ export function BriefPane({
                 </span>
               )}
               {detail.syncState?.lastError && (
-                <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                <span className="inline-flex items-center gap-1 text-status-warning">
                   <AlertTriangle className="size-3" />
                   Sync warning: {detail.syncState.lastError}
                 </span>
               )}
               {detail.staleThreads.length > 0 && (
-                <Badge variant="outline" className="text-[10px] text-amber-700 dark:text-amber-300">
+                <Badge variant="outline" className="text-micro text-status-warning">
                   {detail.staleThreads.length} stale thread
                   {detail.staleThreads.length === 1 ? '' : 's'}
                 </Badge>
@@ -798,8 +803,8 @@ export function BriefPane({
             {section === 'decisions' && (
               <div className="flex flex-col gap-3">
                 {detail.staleThreads.length > 0 && (
-                  <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs">
-                    <div className="font-medium text-amber-800 dark:text-amber-200">
+                  <div className="rounded-md border border-status-warning/40 bg-status-warning/10 p-2.5 text-xs">
+                    <div className="font-medium text-status-warning">
                       Threads holding superseded decisions
                     </div>
                     <ul className="mt-1.5 flex flex-col gap-1.5">
@@ -813,7 +818,7 @@ export function BriefPane({
                             <Button
                               size="sm"
                               variant="outline"
-                              className="h-6 px-2 text-[11px]"
+                              className="h-6 px-2 text-micro"
                               disabled={busy}
                               onClick={() =>
                                 void handleNotifyThread(
@@ -842,7 +847,7 @@ export function BriefPane({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-1.5 text-[11px]"
+                        className="h-6 px-1.5 text-micro"
                         onClick={() => setSupersedingKey(null)}
                       >
                         Cancel supersede
@@ -916,7 +921,7 @@ export function BriefPane({
                         <span className="font-semibold text-ink-primary">{decision.title}</span>
                       </div>
                       {decision.promotedCommitSha && (
-                        <span className="font-mono text-[10px] text-ink-tertiary">
+                        <span className="font-mono text-micro text-ink-tertiary">
                           {decision.promotedCommitSha.slice(0, 8)}
                         </span>
                       )}
@@ -926,7 +931,7 @@ export function BriefPane({
                       <p className="whitespace-pre-wrap text-ink-secondary">{decision.body}</p>
                     )}
                     {decision.supersededBy && (
-                      <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                      <p className="text-micro text-status-warning">
                         Superseded by #{decision.supersededBy}
                       </p>
                     )}
@@ -935,7 +940,7 @@ export function BriefPane({
                         <Button
                           size="sm"
                           variant="outline"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           disabled={busy}
                           onClick={() => void handleAcceptLocal(decision)}
                         >
@@ -949,7 +954,7 @@ export function BriefPane({
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-6 px-2 text-[11px]"
+                            className="h-6 px-2 text-micro"
                             disabled={busy}
                             onClick={() => void handleCommitDecision(decision, 'branch')}
                           >
@@ -961,7 +966,7 @@ export function BriefPane({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           onClick={() => setSupersedingKey(decision.decisionKey)}
                         >
                           Supersede
@@ -970,7 +975,7 @@ export function BriefPane({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-2 text-[11px]"
+                        className="h-6 px-2 text-micro"
                         onClick={() =>
                           setCommentTarget({ kind: 'decision', id: decision.decisionKey })
                         }
@@ -1033,7 +1038,7 @@ export function BriefPane({
                             <Button
                               size="sm"
                               variant="outline"
-                              className="h-6 px-2 text-[11px]"
+                              className="h-6 px-2 text-micro"
                               disabled={busy}
                               onClick={() =>
                                 void runAction(async () => {
@@ -1054,7 +1059,7 @@ export function BriefPane({
                           <Button
                             size="sm"
                             variant="ghost"
-                            className="h-6 px-2 text-[11px]"
+                            className="h-6 px-2 text-micro"
                             onClick={() => setCommentTarget({ kind: 'page', id: page.id })}
                           >
                             <MessageSquare className="mr-1 size-3" />
@@ -1068,7 +1073,7 @@ export function BriefPane({
                       {pageComments.length > 0 && (
                         <ul className="mt-1 flex flex-col gap-1 border-t border-border-hairline pt-2">
                           {pageComments.map((c) => (
-                            <li key={c.id} className="text-[11px] text-ink-secondary">
+                            <li key={c.id} className="text-micro text-ink-secondary">
                               <strong>{c.author}:</strong> {c.body}
                             </li>
                           ))}
@@ -1121,10 +1126,7 @@ export function BriefPane({
                       <span className="font-semibold">{item.title}</span>
                       <div className="flex items-center gap-1.5">
                         {item.staleDecisionKeys.length > 0 && (
-                          <Badge
-                            variant="outline"
-                            className="text-[10px] text-amber-700 dark:text-amber-300"
-                          >
+                          <Badge variant="outline" className="text-micro text-status-warning">
                             Stale decisions: {item.staleDecisionKeys.map((k) => `#${k}`).join(', ')}
                           </Badge>
                         )}
@@ -1142,7 +1144,7 @@ export function BriefPane({
                             href={link.url}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex items-center gap-1 rounded border border-border-hairline px-2 py-0.5 text-[11px] underline"
+                            className="inline-flex items-center gap-1 rounded border border-border-hairline px-2 py-0.5 text-micro underline"
                           >
                             {link.provider}: {link.issueKey ?? link.issueId}
                           </a>
@@ -1153,7 +1155,7 @@ export function BriefPane({
                       <Button
                         size="sm"
                         variant="default"
-                        className="h-6 px-2 text-[11px]"
+                        className="h-6 px-2 text-micro"
                         disabled={busy}
                         onClick={() => void handleRunWorkWithAgent(item.id)}
                       >
@@ -1170,7 +1172,7 @@ export function BriefPane({
                             key={next}
                             size="sm"
                             variant="outline"
-                            className="h-6 px-2 text-[11px]"
+                            className="h-6 px-2 text-micro"
                             disabled={busy}
                             onClick={() => void handleTransitionWork(item.id, next, item.revision)}
                           >
@@ -1181,7 +1183,7 @@ export function BriefPane({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           disabled={busy}
                           onClick={() => void handleCreateForgeIssue(item.id)}
                         >
@@ -1191,7 +1193,7 @@ export function BriefPane({
                       <Button
                         size="sm"
                         variant="ghost"
-                        className="h-6 px-2 text-[11px]"
+                        className="h-6 px-2 text-micro"
                         disabled={busy}
                         onClick={() => void handleCreateForgeIssue(item.id, 'linear')}
                       >
@@ -1222,7 +1224,7 @@ export function BriefPane({
                           onClick={() => void loadPrototypeFiles(detail.brief.id, proto.id)}
                         >
                           {proto.title} v{proto.version}
-                          <Badge variant="outline" className="text-[10px]">
+                          <Badge variant="outline" className="text-micro">
                             {proto.status}
                           </Badge>
                         </Button>
@@ -1244,7 +1246,7 @@ export function BriefPane({
                                   key={nextStatus}
                                   size="sm"
                                   variant="outline"
-                                  className="h-6 px-2 text-[11px]"
+                                  className="h-6 px-2 text-micro"
                                   disabled={busy}
                                   onClick={() =>
                                     void runAction(async () => {
@@ -1303,17 +1305,17 @@ export function BriefPane({
                     </Button>
                   </div>
                   {createdGrantToken && (
-                    <div className="rounded border border-border-hairline bg-surface-l1 p-2 font-mono text-[11px]">
+                    <div className="rounded border border-border-hairline bg-surface-l1 p-2 font-mono text-micro">
                       <div className="mb-1 flex items-center justify-between font-sans text-xs font-medium">
                         <span>Copy token now (shown once)</span>
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
-                          onClick={() => void navigator.clipboard?.writeText(createdGrantToken)}
+                          className="h-6 px-2 text-micro"
+                          onClick={() => void copyTextToClipboard(createdGrantToken)}
                         >
                           <Copy className="mr-1 size-3" />
-                          Copy
+                          {uiText('Copy')}
                         </Button>
                       </div>
                       <div className="break-all">{createdGrantToken}</div>
@@ -1336,7 +1338,7 @@ export function BriefPane({
                         <Button
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           disabled={busy}
                           onClick={() =>
                             void runAction(async () => {
@@ -1366,10 +1368,10 @@ export function BriefPane({
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="h-6 px-1.5 text-[11px]"
+                    className="h-6 px-1.5 text-micro"
                     onClick={() => setCommentTarget(null)}
                   >
-                    Cancel
+                    {uiText('Cancel')}
                   </Button>
                 </div>
                 <Textarea

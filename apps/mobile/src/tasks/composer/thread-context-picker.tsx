@@ -17,6 +17,7 @@ import { SafeModal } from '../../ui/layout/safe-modal'
 import { Text } from '../../ui/content/text'
 import { SearchField } from '../../ui/controls/field'
 import { Icon } from '../../ui/controls/icon'
+import { IconButton } from '../../ui/controls/icon-button'
 import { useTheme } from '../../ui/theme'
 import { blockAccessibleNotificationInputs } from '../../notifications/visibility'
 import type { AttachmentAsset } from './attachment-picker'
@@ -170,9 +171,15 @@ export function ThreadContextPicker({
       )}
       <SafeModal visible={open} animationType="slide" onRequestClose={close}>
         <View style={{ flex: 1, padding: 16, gap: 12 }}>
-          <Text accessibilityRole="header" style={{ color: colors.text, fontSize: 20 }}>
-            <InterfaceText>{'Attach thread context'}</InterfaceText>
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Text
+              accessibilityRole="header"
+              style={{ flex: 1, minWidth: 0, color: colors.text, fontSize: 20, fontWeight: '600' }}
+            >
+              <InterfaceText>{'Attach thread context'}</InterfaceText>
+            </Text>
+            <IconButton label={uiText('Close')} icon="close" variant="bordered" onPress={close} />
+          </View>
           <Text style={{ color: colors.muted }}>
             <InterfaceText>
               {
@@ -199,9 +206,6 @@ export function ThreadContextPicker({
               onSelect={(task) => void attach(task)}
             />
           ) : null}
-          <Pressable accessibilityRole="button" onPress={close} style={{ padding: 12 }}>
-            <Text style={{ color: colors.accent }}>{uiText('Cancel')}</Text>
-          </Pressable>
         </View>
       </SafeModal>
     </>

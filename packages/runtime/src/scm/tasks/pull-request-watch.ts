@@ -73,6 +73,7 @@ const stateSchema = z.object({
   carePaused: z.boolean().optional(),
   updateAttempt: z.string().optional(),
   updateNotice: z.string().optional(),
+  updateAccepted: z.object({ head: z.string(), at: z.iso.datetime() }).optional(),
   updateUnavailable: z.string().optional(),
   careMergeable: z.boolean().nullable().optional(),
   careCheckout: z
@@ -85,6 +86,8 @@ const stateSchema = z.object({
     .optional(),
 })
 type State = z.infer<typeof stateSchema>
+const acceptedUpdateTimeoutMs = 10 * 60_000
+const acceptedUpdateStatus = 'Babysitting PR · waiting for the updated branch'
 const resourceKey = (state: State) => JSON.stringify([state.repositoryId, state.url, state.source])
 type CareCheckout = NonNullable<State['careCheckout']>
 type WatchServices = Pick<
@@ -735,12 +738,22 @@ export class PullRequestWatch {
         const target = link && gitRemoteIdentity(link.repositoryUrl)
         if (target && this.hasExternalCareCandidate(task, target)) urls.add(pull.url)
       }
+      const sharedCheckoutParentId = task.delegation?.isolatedWorktree
+        ? undefined
+        : task.delegation?.parentTaskId
       for (const url of urls) {
         const status = taskPullStatusFor(task, url)
         if (status && (status.state !== 'open' || status.draft)) continue
         if (task.ignoredPullRequestUrls?.includes(url)) continue
         // Stop remains a user decision, including across restarts and setting changes.
-        if (watches.some((state) => state.taskId === task.id && state.url === url)) continue
+        if (
+          watches.some(
+            (state) =>
+              state.url === url &&
+              (state.taskId === task.id || state.taskId === sharedCheckoutParentId),
+          )
+        )
+          continue
         try {
           await this.execute({ taskId: task.id, action: 'watch', url }, false, true)
         } catch (cause) {
@@ -960,7 +973,28 @@ export class PullRequestWatch {
               append(
                 'Start PR babysitting. Inspect current CI failures and unresolved review feedback, make needed fixes, test and push them, then wait. Keep merge approval manual.',
               )
-            if (revisionChanged && state.careStarted)
+            const accepted = state.updateAccepted
+            const headUpdated = !!accepted && accepted.head !== detail.pull.headSha
+            const updateStalled =
+              !!accepted &&
+              !headUpdated &&
+              Date.now() - Date.parse(accepted.at) >= acceptedUpdateTimeoutMs
+            if (
+              headUpdated &&
+              append(
+                'The PR head changed after GitHub accepted the branch update. Synchronize the local checkout without discarding local work, then verify the new checks. Repository rules determine whether approvals remain valid.',
+              )
+            )
+              next.updateAccepted = undefined
+            if (
+              updateStalled &&
+              (behind === 0 ||
+                append(
+                  'GitHub accepted the branch update, but the PR head has not changed after 10 minutes. Inspect the PR on GitHub. Do not fall back to a rebase or force-push.',
+                ))
+            )
+              next.updateAccepted = undefined
+            if (revisionChanged && state.careStarted && !headUpdated)
               append(
                 `PR revision changed. Head: ${detail.pull.headSha}. Target: ${detail.pull.base} (${detail.pull.baseSha}). Recheck branch freshness and checks.`,
               )
@@ -990,7 +1024,7 @@ export class PullRequestWatch {
                 next.updateUnavailable = undefined
                 next.updateAttempt = updateKey
                 this.save({ ...state, careCheckout: next.careCheckout, updateAttempt: updateKey })
-                let notice: string
+                let outcome: Pick<State, 'updateAccepted' | 'updateNotice' | 'careStatus'>
                 try {
                   const input = {
                     action: 'update-branch' as const,
@@ -1001,16 +1035,19 @@ export class PullRequestWatch {
                   if (state.source) await this.s.pulls.watchReader(state.source).act(input)
                   else await this.s.pulls.act(cwd, input)
                   this.s.pullCache.invalidate(cwd, state.number)
-                  notice =
-                    'GitHub Update branch completed with a merge. Synchronize the local checkout without discarding local work, then verify the new checks. Repository rules determine whether approvals remain valid.'
+                  outcome = {
+                    updateAccepted: { head: detail.pull.headSha, at: new Date().toISOString() },
+                    careStatus: acceptedUpdateStatus,
+                  }
                 } catch (cause) {
-                  notice = `Update branch needs attention: ${errorMessage(cause)}. Do not fall back to a rebase or force-push.`
+                  const notice = `Update branch needs attention: ${errorMessage(cause)}. Do not fall back to a rebase or force-push.`
+                  outcome = { updateNotice: notice, careStatus: notice }
                 }
                 if (!this.current(state)) continue
                 const saved = this.read(state.taskId, state.repositoryId)
                 if (!saved) continue
                 // Delivery can fail after the forge write. Retry the notice without replaying the write.
-                this.save({ ...saved, updateNotice: notice, careStatus: notice })
+                this.save({ ...saved, ...outcome })
                 const currentTask = this.s.store.taskSummary(state.taskId)
                 if (
                   !this.canBabysit(saved, detail) ||
@@ -1020,7 +1057,9 @@ export class PullRequestWatch {
                   hasRunningChild()
                 )
                   continue
-                if (append(notice)) next.updateNotice = undefined
+                if (outcome.updateAccepted) next.updateAccepted = outcome.updateAccepted
+                if (outcome.updateNotice && append(outcome.updateNotice))
+                  next.updateNotice = undefined
               } else if (
                 state.updateUnavailable !== updateKey &&
                 append(
@@ -1051,8 +1090,9 @@ export class PullRequestWatch {
               : state.careHead === detail.pull.headSha
                 ? state.careReadyHead
                 : undefined
-            next.careStatus =
-              behind && behind > 0
+            next.careStatus = next.updateAccepted
+              ? acceptedUpdateStatus
+              : behind && behind > 0
                 ? 'Babysitting PR · target branch update needed'
                 : failures.length
                   ? 'Babysitting PR · fixing failed checks'
@@ -1093,6 +1133,10 @@ export class PullRequestWatch {
             }
           }
           if (babysitting && chunks.length) {
+            if (next.updateAccepted)
+              chunks.push(
+                'GitHub accepted a branch update for this PR, but the new head is not there yet. Fetch before you commit or push, and do not update the branch yourself.',
+              )
             const feedbackOnly =
               state.careStarted && !revisionChanged && nonCommentNews === 0 && comments.length > 0
             next.careCommentWakes = feedbackOnly ? (state.careCommentWakes ?? 0) + 1 : 0

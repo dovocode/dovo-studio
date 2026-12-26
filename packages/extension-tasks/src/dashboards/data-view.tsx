@@ -77,7 +77,7 @@ export function DataView({
             vectorEffect="non-scaling-stroke"
           />
         </svg>
-        <figcaption className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] tabular-nums text-ink-secondary">
+        <figcaption className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-micro tabular-nums text-ink-secondary">
           <span>
             Latest <strong className="font-medium text-ink-primary">{latest}</strong> · Range {min}{' '}
             to {max}
@@ -134,7 +134,7 @@ export function DataGrid({
             padding="compact"
             className="min-w-0 gap-1.5 rounded-[var(--radius-control)] border-border-hairline bg-surface-l2/65"
           >
-            <ModuleTitle className="text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+            <ModuleTitle className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
               {panel.title}
             </ModuleTitle>
             {selected === undefined ? (

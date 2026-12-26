@@ -1,5 +1,11 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "noEmit": false, "declaration": true, "rootDir": "src", "outDir": "dist" },
+  "compilerOptions": {
+    "noEmit": false,
+    "tsBuildInfoFile": "dist/build.tsbuildinfo",
+    "declaration": true,
+    "rootDir": "src",
+    "outDir": "dist"
+  },
   "exclude": ["src/**/*.test.ts"]
 }

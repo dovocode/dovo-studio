@@ -1,6 +1,7 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef } from 'react'
 import { useConfirmation } from '@dovo/studio-core'
-import * as Popover from '@radix-ui/react-popover'
+import * as Popover from './components/ui/popover'
 import { useOptionalSettingsTarget, useWorkspace } from '@dovo/studio-core'
 import { useApplicationState } from '@dovo/studio-core/state'
 import {
@@ -50,6 +51,8 @@ export function SettingSource({
   label: string
   disabled?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const { runtimes, activeRuntimeId, snapshot, connected, request, readRuntime, refreshRuntime } =
     useWorkspace()
   const settingsTarget = useOptionalSettingsTarget()
@@ -175,7 +178,11 @@ export function SettingSource({
         </span>
       )}
       {setting && (
-        <Popover.Root>
+        <Popover.Root
+          onOpenChange={(open, details) => {
+            if (!open && confirming.current) details.cancel()
+          }}
+        >
           <Popover.Trigger asChild>
             <Button
               type="button"
@@ -184,7 +191,7 @@ export function SettingSource({
               className={`size-6 shrink-0 rounded-md p-0 ${
                 origin.overridden
                   ? 'border border-ink-accent/30 bg-surface-selection text-ink-accent hover:bg-surface-selection'
-                  : 'text-muted-foreground/80 hover:text-foreground'
+                  : 'text-muted-foreground hover:text-foreground'
               }`}
               title={sourceLabel}
               aria-label={`View inheritance for ${label.toLowerCase()}`}
@@ -192,120 +199,117 @@ export function SettingSource({
               <Icon className="size-3.5" aria-hidden="true" />
             </Button>
           </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              sideOffset={6}
-              align="start"
-              className={popoverClassName}
-              onInteractOutside={(event) => {
-                if (confirming.current) event.preventDefault()
-              }}
-            >
-              <p className="mb-1 text-xs font-semibold">{label} · inheritance</p>
-              <p className="mb-1 break-words text-xs [overflow-wrap:anywhere]">{sourceLabel}</p>
-              <p className="mb-3 break-words text-xs font-medium [overflow-wrap:anywhere]">
-                At this level: {valueLabel && settingValuePreview(valueLabel)}
-              </p>
-              <p className="mb-3 text-xs text-muted-foreground">
-                Project overrides Computer; Project on computer wins over both. The check marks the
-                effective value for each computer, including later overrides.
-              </p>
-              {!sourceCurrent && (
-                <p className="mb-3 text-xs text-status-warning">
-                  The value above comes from the latest settings read. Source details below use
-                  saved snapshots.
-                </p>
+          <Popover.Content sideOffset={6} align="start" className={popoverClassName}>
+            <p className="mb-1 text-xs font-semibold">{label} · inheritance</p>
+            <p className="mb-1 break-words text-xs [overflow-wrap:anywhere]">{sourceLabel}</p>
+            <p className="mb-3 break-words text-xs font-medium [overflow-wrap:anywhere]">
+              At this level: {valueLabel && settingValuePreview(valueLabel)}
+            </p>
+            <p className="mb-3 text-xs text-muted-foreground">
+              {uiText(
+                'Project overrides Computer; Project on computer wins over both. The check marks the effective value for each computer, including later overrides.',
               )}
-              <p className="mb-3 break-words text-xs [overflow-wrap:anywhere]">
-                Use inherited value: {inheritedLabel}
+            </p>
+            {!sourceCurrent && (
+              <p className="mb-3 text-xs text-status-warning">
+                {uiText(
+                  'The value above comes from the latest settings read. Source details below use saved snapshots.',
+                )}
               </p>
-              {origin.overridden && onReset && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="h-auto min-h-7 min-w-0 max-w-full whitespace-normal text-xs [overflow-wrap:anywhere]"
-                  disabled={disabled}
-                  onClick={onReset}
-                >
-                  {resetLabel}
-                </Button>
-              )}
-              {runtimes.map((entry) => {
-                const active = entry.profile.id === activeRuntimeId
-                const state = active ? snapshot : entry.snapshot
-                const repository = active
-                  ? setting.repository
-                  : setting.repository?.gitIdentity
-                    ? state?.workspace.repositories.find(
-                        (repo) =>
-                          !repo.kind && repo.gitIdentity === setting.repository?.gitIdentity,
-                      )
-                    : undefined
-                if (setting.repository && !repository && state) return null
-                const online = active ? connected : entry.connected
-                const rows = settingLayers(
-                  state?.defaults,
-                  repository,
-                  setting.field,
-                  active ? { scope: setting.scope, value: setting.value } : undefined,
-                )
-                return (
-                  <section key={entry.profile.id} className="mb-3 last:mb-0">
-                    <p className="mb-1 text-xs font-medium">
-                      {runtimeComputerName(entry)}
-                      {active ? ' · editing' : ''}
-                      {!online ? ' · offline, saved snapshot' : ''}
+            )}
+            <p className="mb-3 break-words text-xs [overflow-wrap:anywhere]">
+              Use inherited value: {inheritedLabel}
+            </p>
+            {origin.overridden && onReset && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-auto min-h-7 min-w-0 max-w-full whitespace-normal text-xs [overflow-wrap:anywhere]"
+                disabled={disabled}
+                onClick={onReset}
+              >
+                {resetLabel}
+              </Button>
+            )}
+            {runtimes.map((entry) => {
+              const active = entry.profile.id === activeRuntimeId
+              const state = active ? snapshot : entry.snapshot
+              const repository = active
+                ? setting.repository
+                : setting.repository?.gitIdentity
+                  ? state?.workspace.repositories.find(
+                      (repo) => !repo.kind && repo.gitIdentity === setting.repository?.gitIdentity,
+                    )
+                  : undefined
+              if (setting.repository && !repository && state) return null
+              const online = active ? connected : entry.connected
+              const rows = settingLayers(
+                state?.defaults,
+                repository,
+                setting.field,
+                active ? { scope: setting.scope, value: setting.value } : undefined,
+              )
+              return (
+                <section key={entry.profile.id} className="mb-3 last:mb-0">
+                  <p className="mb-1 text-xs font-medium">
+                    {runtimeComputerName(entry)}
+                    {active ? uiText(' · editing') : ''}
+                    {!online ? uiText(' · offline, saved snapshot') : ''}
+                  </p>
+                  {!state ? (
+                    <p className="text-xs text-muted-foreground">
+                      {uiText('No snapshot available')}
                     </p>
-                    {!state ? (
-                      <p className="text-xs text-muted-foreground">No snapshot available</p>
-                    ) : (
-                      <>
-                        {rows.map((row) => (
-                          <div
-                            key={row.scope}
-                            className={`ml-1 flex items-start gap-2 rounded border-l border-border/60 px-2 py-1.5 text-xs ${row.effective ? 'bg-primary/10 text-foreground' : 'text-muted-foreground'}`}
-                          >
-                            <span className="mt-0.5 w-3 shrink-0">
-                              {row.effective && (
-                                <Check
-                                  aria-label="Effective value"
-                                  className="size-3 text-primary"
-                                />
-                              )}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <p className="break-words [overflow-wrap:anywhere]">
-                                {row.value === undefined
-                                  ? 'Inherit'
-                                  : settingValueDescription(setting.field, row.value, computers)}
-                              </p>
-                              <p className="text-[11px] text-muted-foreground">
-                                {settingSourceName(row.scope, {
-                                  project: repository?.name,
-                                  computer: runtimeComputerName(entry),
-                                })}
-                                {row.effective ? ' · effective' : ''}
-                                {active && row.scope === setting.scope ? ' · current draft' : ''}
-                              </p>
-                            </div>
+                  ) : (
+                    <>
+                      {rows.map((row) => (
+                        <div
+                          key={row.scope}
+                          className={`ml-1 flex items-start gap-2 rounded border-l border-border/60 px-2 py-1.5 text-xs ${row.effective ? 'bg-primary/10 text-foreground' : 'text-muted-foreground'}`}
+                        >
+                          <span className="mt-0.5 w-3 shrink-0">
+                            {row.effective && (
+                              <Check aria-label="Effective value" className="size-3 text-primary" />
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="break-words [overflow-wrap:anywhere]">
+                              {row.value === undefined
+                                ? uiText('Inherit')
+                                : settingValueDescription(setting.field, row.value, computers)}
+                            </p>
+                            <p className="text-micro text-muted-foreground">
+                              {settingSourceName(row.scope, {
+                                project: repository?.name,
+                                computer: runtimeComputerName(entry),
+                              })}
+                              {row.effective ? uiText(' · effective') : ''}
+                              {active && row.scope === setting.scope
+                                ? uiText(' · current draft')
+                                : ''}
+                            </p>
                           </div>
-                        ))}
-                        <p className="px-2 text-xs text-muted-foreground">
-                          {!rows.some((row) => row.effective) ? '✓ ' : ''}
-                          {settingBaseLabel(setting.field)}
-                        </p>
-                      </>
-                    )}
-                  </section>
-                )
-              })}
-            </Popover.Content>
-          </Popover.Portal>
+                        </div>
+                      ))}
+                      <p className="px-2 text-xs text-muted-foreground">
+                        {!rows.some((row) => row.effective) ? '✓ ' : ''}
+                        {settingBaseLabel(setting.field)}
+                      </p>
+                    </>
+                  )}
+                </section>
+              )
+            })}
+          </Popover.Content>
         </Popover.Root>
       )}
       {setting && overrides.length > 0 && (
-        <Popover.Root>
+        <Popover.Root
+          onOpenChange={(open, details) => {
+            if (!open && confirming.current) details.cancel()
+          }}
+        >
           <Popover.Trigger asChild>
             <Button
               type="button"
@@ -318,71 +322,62 @@ export function SettingSource({
               <Layers className="size-3.5" aria-hidden="true" />
             </Button>
           </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content
-              sideOffset={6}
-              align="start"
-              className={popoverClassName}
-              onInteractOutside={(event) => {
-                if (confirming.current) event.preventDefault()
-              }}
-            >
-              <p className="mb-1 text-xs font-semibold">{label} · later levels</p>
-              <p className="mb-3 text-[11px] leading-relaxed text-muted-foreground">
-                These levels keep their own value when {settingsScopeLabels[setting.scope]} changes.
-                Open one to edit it, or reset them all to inherit again.
-              </p>
-              {overrides.map((entry) => (
-                <div
-                  key={`${entry.scope}:${entry.environmentId}:${entry.repositoryId ?? ''}`}
-                  className="flex items-center gap-2 rounded px-2 py-1 text-xs"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words [overflow-wrap:anywhere]">
-                      {settingValueLabel(entry.value)}
-                    </p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {settingsScopeLabels[entry.scope]} · {overrideName(entry)}
-                    </p>
-                  </div>
-                  {settingsTarget && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-6 shrink-0 px-1.5 text-[11px]"
-                      aria-label={`Open ${settingsScopeLabels[entry.scope]} settings for ${overrideName(entry)}`}
-                      onClick={() => settingsTarget.setTarget(entry.target)}
-                    >
-                      Open <ArrowUpRight className="size-3" />
-                    </Button>
-                  )}
-                </div>
-              ))}
-              <div className="mt-2 flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  disabled={disabled || resetState.busy}
-                  aria-label={`Reset all later ${label.toLowerCase()} overrides`}
-                  onClick={() => void resetOverrides()}
-                >
-                  <Undo2 className="size-3" />
-                  {resetState.busy ? 'Resetting…' : 'Reset all'}
-                </Button>
-                {resetState.message && (
-                  <p role="status" className="text-[11px] text-muted-foreground">
-                    {resetState.message}
+          <Popover.Content sideOffset={6} align="start" className={popoverClassName}>
+            <p className="mb-1 text-xs font-semibold">{label} · later levels</p>
+            <p className="mb-3 text-micro leading-relaxed text-muted-foreground">
+              These levels keep their own value when {settingsScopeLabels[setting.scope]} changes.
+              Open one to edit it, or reset them all to inherit again.
+            </p>
+            {overrides.map((entry) => (
+              <div
+                key={`${entry.scope}:${entry.environmentId}:${entry.repositoryId ?? ''}`}
+                className="flex items-center gap-2 rounded px-2 py-1 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="break-words [overflow-wrap:anywhere]">
+                    {settingValueLabel(entry.value)}
                   </p>
+                  <p className="text-micro text-muted-foreground">
+                    {settingsScopeLabels[entry.scope]} · {overrideName(entry)}
+                  </p>
+                </div>
+                {settingsTarget && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 shrink-0 px-1.5 text-micro"
+                    aria-label={`Open ${settingsScopeLabels[entry.scope]} settings for ${overrideName(entry)}`}
+                    onClick={() => settingsTarget.setTarget(entry.target)}
+                  >
+                    {uiText('Open')} <ArrowUpRight className="size-3" />
+                  </Button>
                 )}
               </div>
-            </Popover.Content>
-          </Popover.Portal>
+            ))}
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={disabled || resetState.busy}
+                aria-label={`Reset all later ${label.toLowerCase()} overrides`}
+                onClick={() => void resetOverrides()}
+              >
+                <Undo2 className="size-3" />
+                {resetState.busy ? uiText('Resetting…') : 'Reset all'}
+              </Button>
+              {resetState.message && (
+                <p role="status" className="text-micro text-muted-foreground">
+                  {resetState.message}
+                </p>
+              )}
+            </div>
+          </Popover.Content>
         </Popover.Root>
       )}
       {setting && overrides.length === 0 && resetState.message && (
-        <p role="status" className="text-[11px] text-muted-foreground">
+        <p role="status" className="text-micro text-muted-foreground">
           {resetState.message}
         </p>
       )}
@@ -391,7 +386,7 @@ export function SettingSource({
           type="button"
           variant="ghost"
           size="sm"
-          className="size-6 shrink-0 rounded-md p-0 text-muted-foreground/80 hover:text-foreground"
+          className="size-6 shrink-0 rounded-md p-0 text-muted-foreground hover:text-foreground"
           disabled={disabled}
           title={inheritedLabel}
           aria-label={`Use inherited ${label.toLowerCase()}: ${inheritedLabel}`}

@@ -106,7 +106,7 @@ export function LayoutEditor({
           <div className="flex items-center gap-2">
             <LayoutGrid className="size-4 text-ink-tertiary" aria-hidden="true" />
             <h2 className="text-sm font-medium text-ink-primary">Layout</h2>
-            <span className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-[11px] tabular-nums text-ink-secondary">
+            <span className="rounded-full border border-border-hairline bg-surface-l2 px-2 py-px text-micro tabular-nums text-ink-secondary">
               {tiles.length} {tiles.length === 1 ? 'tile' : 'tiles'}
             </span>
           </div>
@@ -181,7 +181,7 @@ export function LayoutEditor({
                           {dashboardTileLabels[tile.kind]}
                         </span>
                       )}
-                      <span className="mt-auto inline-flex items-center rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-ink-tertiary">
+                      <span className="mt-auto inline-flex items-center rounded-[var(--radius-sm)] border border-border-hairline bg-surface-l2 px-1.5 py-0.5 font-mono text-micro tabular-nums text-ink-tertiary">
                         {tile.span} × {tile.height}
                       </span>
                     </button>

@@ -150,6 +150,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         () => services.remoteDesktop.dispose(),
         () => services.backups.settle(),
         () => services.attachments.dispose(),
+        () => services.serverUploads.dispose(),
         () => services.liveActivities.flush(),
         () => services.liveActivities.dispose(),
         () => services.pushNotifications.dispose(),

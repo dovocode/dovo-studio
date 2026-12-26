@@ -379,7 +379,7 @@ export function QuestionForm({
       </ScrollView>
       <View style={[styles.row, { justifyContent: 'space-between' }]}>
         <Action
-          secondary
+          variant="outline"
           label={request.prompt.unanswered ? uiText('Dismiss') : uiText('Decline')}
           disabled={busy || !connected || attachmentsBusy}
           onPress={() => void submit(null)}

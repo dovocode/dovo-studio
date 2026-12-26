@@ -298,9 +298,7 @@ export function CheckpointDiff({
           )}
         </span>
         {sizes && (
-          <span className="shrink-0 text-[0.6875rem] tabular-nums text-muted-foreground">
-            {sizes}
-          </span>
+          <span className="shrink-0 text-micro tabular-nums text-muted-foreground">{sizes}</span>
         )}
         <DiffAmounts stats={stats} />
         {headerActions}
@@ -308,7 +306,7 @@ export function CheckpointDiff({
         <Button
           size="sm"
           variant={split ? 'secondary' : 'ghost'}
-          className="h-6 px-2 text-[0.6875rem]"
+          className="h-6 px-2 text-micro"
           aria-label="Split diff"
           aria-pressed={split}
           onClick={() => setSplit((value) => !value)}
@@ -318,7 +316,7 @@ export function CheckpointDiff({
         <Button
           size="sm"
           variant={overflow === 'wrap' ? 'secondary' : 'ghost'}
-          className="h-6 px-2 text-[0.6875rem]"
+          className="h-6 px-2 text-micro"
           aria-label="Wrap diff lines"
           aria-pressed={overflow === 'wrap'}
           onClick={() => setOverflow((value) => (value === 'wrap' ? 'scroll' : 'wrap'))}

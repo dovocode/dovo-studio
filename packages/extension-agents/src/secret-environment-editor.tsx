@@ -39,8 +39,8 @@ export function SecretEnvironmentEditor({
   const update = (key: string, reference: AgentSecretReference) =>
     onChange({ ...value, [key]: reference })
   return (
-    <section className="space-y-3" aria-label="Secret environment references">
-      <p className="text-xs font-medium">Secret environment references</p>
+    <section className="space-y-3" aria-label={uiText('Secret environment references')}>
+      <p className="text-xs font-medium">{uiText('Secret environment references')}</p>
       <p className="text-xs text-muted-foreground">
         Store references here. Values are resolved on this computer at launch using its provider CLI
         login. A reference overrides a literal environment value with the same name.
@@ -91,7 +91,7 @@ export function SecretEnvironmentEditor({
               reference.provider === 'onepassword'
                 ? 'op://vault/item/field'
                 : reference.provider === 'bitwarden'
-                  ? 'Item ID'
+                  ? uiText('Item ID')
                   : reference.provider === 'infisical'
                     ? 'SECRET_KEY'
                     : 'HOST_VARIABLE'
@@ -101,7 +101,7 @@ export function SecretEnvironmentEditor({
           {reference.provider === 'onepassword' && (
             <Input
               aria-label={`1Password account for ${key}`}
-              placeholder="Account (optional)"
+              placeholder={uiText('Account (optional)')}
               value={reference.account ?? ''}
               disabled={disabled}
               onChange={(event) =>
@@ -169,7 +169,7 @@ export function SecretEnvironmentEditor({
       <div className="flex flex-wrap gap-2">
         <Input
           className="min-w-0 flex-1"
-          aria-label="New secret environment variable"
+          aria-label={uiText('New secret environment variable')}
           value={name}
           placeholder="API_KEY"
           disabled={disabled}
@@ -195,7 +195,7 @@ export function SecretEnvironmentEditor({
             setError('')
           }}
         >
-          Add reference
+          {uiText('Add reference')}
         </Button>
       </div>
       <Button
@@ -215,7 +215,7 @@ export function SecretEnvironmentEditor({
             .finally(() => setRefreshing(false))
         }}
       >
-        Refresh secret references
+        {uiText('Refresh secret references')}
       </Button>
       {error && (
         <p role="alert" className="text-xs text-destructive">

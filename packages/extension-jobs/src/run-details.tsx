@@ -1,5 +1,5 @@
 import { useApplicationState } from '@dovo/studio-core/state'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import {
   automationReviewLink,
   automationRunNeedsReview,
@@ -8,6 +8,7 @@ import {
 } from '@dovo/protocol'
 import { RestoreDefinition } from './restore-definition'
 import { RunAudit } from './run-audit'
+import { RunList } from './run-list'
 import { RunRoutineSource, type RoutineProvenanceState } from './routine-provenance'
 import {
   ArrowUpRight,
@@ -27,7 +28,7 @@ import {
   type JobRun,
   formatDateTime,
 } from '@dovo/studio-core'
-import { Button, ChoicePicker, Textarea, cn } from '@dovo/studio-ui'
+import { Button, Textarea, cn } from '@dovo/studio-ui'
 import {
   elapsed,
   liveRun,
@@ -58,7 +59,7 @@ export function StepStatus({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 text-[0.6875rem]',
+        'inline-flex items-center gap-1.5 text-micro',
         step.status === 'failed'
           ? 'text-destructive'
           : step.status === 'waiting' || needsInput
@@ -189,8 +190,15 @@ export function RunDetails({
       if (scope === explainScope.current) setExplaining(false)
     }
   }
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
+  // A recognized pull request or pipeline opens in Studio; any other address keeps its normal link.
+  const openInApp = (event: MouseEvent, url: string) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey) return
+    const origin = { runtimeId: activeRuntimeId ?? undefined }
+    if (host.openPullLink?.(url, origin) || host.openPipelineLink?.(url, origin))
+      event.preventDefault()
+  }
+  const details = (
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
       <RestoreDefinition key={`${activeRuntimeId}:${run.id}`} runId={run.id} />
       <RunRoutineSource state={provenance} runCreatedAt={run.createdAt} />
       {snapshot?.runAuditSupported && (
@@ -205,6 +213,7 @@ export function RunDetails({
           <a
             className="block truncate text-xs text-primary underline"
             href={subject.url}
+            onClick={(event) => openInApp(event, subject.url)}
             target="_blank"
             rel="noreferrer"
           >
@@ -248,18 +257,6 @@ export function RunDetails({
             s late
           </p>
         )}
-        <ChoicePicker
-          aria-label="Automation run"
-          value={run.id}
-          onValueChange={selectRun}
-          className="h-8 w-full rounded border bg-background px-2 text-xs"
-        >
-          {runs.map((item) => (
-            <option key={item.id} value={item.id}>
-              {formatDateTime(item.createdAt)} · {runLabel(item)}
-            </option>
-          ))}
-        </ChoicePicker>
         <div className="flex items-center justify-between gap-2 text-xs">
           <strong
             className={cn(
@@ -271,7 +268,7 @@ export function RunDetails({
             {inputStep ? 'Needs input' : runLabel(run)}
           </strong>
           <span className="text-muted-foreground">
-            {completed}/{steps.length} steps
+            {completed}/{steps.length} {steps.length === 1 ? 'step' : 'steps'}
             {duration && (active || run.finishedAt || run.updatedAt) ? ` · ${duration}` : ''}
           </span>
         </div>
@@ -333,7 +330,13 @@ export function RunDetails({
         {run.pipelineWait && run.pause?.phase !== 'paused' && (
           <p className="text-xs">
             Waiting until {formatDateTime(run.pipelineWait.until)} for the{' '}
-            <a className="underline" href={run.pipelineWait.url} target="_blank" rel="noreferrer">
+            <a
+              className="underline"
+              href={run.pipelineWait.url}
+              onClick={(event) => openInApp(event, run.pipelineWait?.url ?? '')}
+              target="_blank"
+              rel="noreferrer"
+            >
               selected GitHub Actions attempt
             </a>
             .
@@ -347,7 +350,13 @@ export function RunDetails({
                 'Open the completed threads below and review their changes before continuing.'}
             </p>
             {link && (
-              <a className="text-xs underline" href={link} target="_blank" rel="noreferrer">
+              <a
+                className="text-xs underline"
+                href={link}
+                onClick={(event) => openInApp(event, link)}
+                target="_blank"
+                rel="noreferrer"
+              >
                 Open review link
               </a>
             )}
@@ -434,7 +443,7 @@ export function RunDetails({
           )}
         </div>
         {canRetry && (
-          <p className="text-[0.6875rem] leading-relaxed text-muted-foreground">
+          <p className="text-micro leading-relaxed text-muted-foreground">
             {anotherActive
               ? 'Wait for the current run to finish before retrying.'
               : 'Continues this run. Completed threads will not run again.'}
@@ -496,7 +505,7 @@ export function RunDetails({
               )}
             >
               <div className="flex items-start gap-2">
-                <span className="mt-0.5 w-4 shrink-0 text-[0.6875rem] text-muted-foreground">
+                <span className="mt-0.5 w-4 shrink-0 text-micro text-muted-foreground">
                   {index + 1}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -509,7 +518,7 @@ export function RunDetails({
                   </button>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                     {task?.bot && (
-                      <span className="text-[0.6875rem] text-muted-foreground">
+                      <span className="text-micro text-muted-foreground">
                         Bot job · {task.title}
                       </span>
                     )}
@@ -520,17 +529,15 @@ export function RunDetails({
                       }
                     />
                     {step.queuedAt && (
-                      <span className="text-[0.6875rem] text-muted-foreground">
+                      <span className="text-micro text-muted-foreground">
                         Queue {elapsed(step.queuedAt, step.workStartedAt ?? step.finishedAt, now)}
                       </span>
                     )}
                     {duration && (
-                      <span className="text-[0.6875rem] text-muted-foreground">
-                        Work {duration}
-                      </span>
+                      <span className="text-micro text-muted-foreground">Work {duration}</span>
                     )}
                     {step.attempt > 1 && (
-                      <span className="text-[0.6875rem] text-muted-foreground">
+                      <span className="text-micro text-muted-foreground">
                         Attempt {step.attempt}
                       </span>
                     )}
@@ -566,12 +573,19 @@ export function RunDetails({
                 {task.bot ? 'Bot job · ' : ''}
                 {task.title}
               </span>
-              <span className="shrink-0 text-[0.6875rem] text-muted-foreground">{task.status}</span>
+              <span className="shrink-0 text-micro text-muted-foreground">{task.status}</span>
               <ArrowUpRight className="size-3.5 shrink-0" />
             </button>
           ))}
         </div>
       )}
+    </div>
+  )
+  if (runs.length < 2) return details
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col @2xl/automation-runs:flex-row">
+      <RunList runs={runs} selectedId={run.id} now={now} onSelect={selectRun} />
+      {details}
     </div>
   )
 }

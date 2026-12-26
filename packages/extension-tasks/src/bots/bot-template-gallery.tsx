@@ -79,7 +79,7 @@ export function BotTemplateGalleryAndImport({
             </Button>
           )}
         </div>
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-micro text-muted-foreground">
           {uiText('Report first · Schedules start paused')}
         </span>
       </div>
@@ -115,9 +115,7 @@ export function BotTemplateGalleryAndImport({
                 className="flex flex-col items-start gap-0.5 rounded-md border border-border bg-card p-2.5 text-left text-xs transition-colors hover:border-primary/50 hover:bg-muted/40"
               >
                 <div className="font-medium text-foreground">{template.name}</div>
-                <div className="line-clamp-2 text-[11px] text-muted-foreground">
-                  {template.role}
-                </div>
+                <div className="line-clamp-2 text-micro text-muted-foreground">{template.role}</div>
               </button>
             ))}
           </div>
@@ -160,7 +158,7 @@ export function BotTemplateGalleryAndImport({
                   <div className="font-medium text-status-success">
                     {uiText('Comes over')} ({importPlan.comesOver.length})
                   </div>
-                  <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+                  <ul className="mt-1 space-y-0.5 text-micro text-muted-foreground">
                     {importPlan.comesOver.slice(0, 6).map((item, idx) => (
                       <li key={idx}>• {item.label}</li>
                     ))}
@@ -170,7 +168,7 @@ export function BotTemplateGalleryAndImport({
                   <div className="font-medium text-status-warning">
                     {uiText('Changes')} ({importPlan.changes.length})
                   </div>
-                  <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+                  <ul className="mt-1 space-y-0.5 text-micro text-muted-foreground">
                     {importPlan.changes.slice(0, 6).map((item, idx) => (
                       <li key={idx}>• {item.label}</li>
                     ))}
@@ -181,7 +179,7 @@ export function BotTemplateGalleryAndImport({
                     <ShieldAlert className="size-3" />
                     {uiText('Stays behind')} ({importPlan.staysBehind.length})
                   </div>
-                  <ul className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+                  <ul className="mt-1 space-y-0.5 text-micro text-muted-foreground">
                     {importPlan.staysBehind.slice(0, 6).map((item, idx) => (
                       <li key={idx}>
                         • {item.sourcePath}: {item.reason}

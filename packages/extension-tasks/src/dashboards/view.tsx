@@ -2,6 +2,7 @@ import {
   Button,
   Disclosure,
   DropdownMenu,
+  EmptyState,
   Input,
   PageHeader,
   Select,
@@ -47,6 +48,8 @@ import {
 import { lazy, Suspense, useId, useRef, useState } from 'react'
 import {
   STUDIO_BROWSER_SCOPE,
+  dashboardThreads,
+  taskThreadInputSummary,
   randomUUID,
   runtimeComputerName,
   isStudioDataSource,
@@ -102,7 +105,7 @@ const RemoteDesktopViewer = lazy(async () => ({
 }))
 
 const menu =
-  'studio-menu-surface z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-44 overflow-auto border p-1'
+  'studio-menu-surface z-50 max-h-[var(--available-height)] min-w-44 overflow-auto border p-1'
 const menuItem =
   'cursor-pointer rounded-md px-2.5 py-1.5 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
 const EMPTY_SELECT = '__empty__'
@@ -209,7 +212,8 @@ function pipelineStatusDot(status: string): string {
   return 'bg-ink-tertiary'
 }
 
-function taskStatusDot(status?: string, activeRunId?: string | null): string {
+function taskStatusDot(status?: string, activeRunId?: string | null, needsInput = false): string {
+  if (needsInput) return 'bg-status-warning'
   if (activeRunId || status === 'running') return 'bg-ink-accent'
   if (status === 'error' || status === 'failed') return 'bg-status-error'
   if (status === 'done' || status === 'review') return 'bg-status-success'
@@ -444,13 +448,13 @@ function Board({
                 </Select>
               )}
               {dashboard && (
-                <span className="hidden rounded-full border border-border-hairline bg-surface-l3/70 px-2 py-0.5 text-[11px] tabular-nums text-ink-tertiary sm:inline-flex">
+                <span className="hidden rounded-full border border-border-hairline bg-surface-l3/70 px-2 py-0.5 text-micro tabular-nums text-ink-tertiary sm:inline-flex">
                   {dashboard.tiles.length} {dashboard.tiles.length === 1 ? 'tile' : 'tiles'}
                 </span>
               )}
             </div>
           ) : (
-            <label className="grid max-w-md grow gap-1 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
+            <label className="grid max-w-md grow gap-1 text-micro font-medium uppercase tracking-wider text-ink-tertiary">
               {uiText('Dashboard title')}
               <Input
                 className="h-8 text-sm font-medium text-ink-primary"
@@ -528,75 +532,73 @@ function Board({
                       <MoreHorizontal className="size-4" aria-hidden="true" />
                     </Button>
                   </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
-                      <DropdownMenu.Item
-                        className={menuItem}
-                        onSelect={() => picker.current?.click()}
-                      >
-                        Import dashboard
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item
-                        className={menuItem}
-                        onSelect={() => {
-                          setTemplate('')
-                          setTemplateError('')
-                        }}
-                      >
-                        Paste template
-                      </DropdownMenu.Item>
-                      {dashboard && (
-                        <>
-                          <DropdownMenu.Item
-                            className={menuItem}
-                            onSelect={() => exportFile(dashboard)}
-                          >
-                            Export dashboard
-                          </DropdownMenu.Item>
-                          <DropdownMenu.Item
-                            className={menuItem}
-                            onSelect={() => {
-                              setTemplate(dashboardTemplate(dashboard))
-                              setTemplateError('')
-                            }}
-                          >
-                            View template
-                          </DropdownMenu.Item>
-                        </>
-                      )}
-                      <DropdownMenu.Item
-                        className={menuItem}
-                        disabled={!connected}
-                        onSelect={() => void state.load()}
-                      >
-                        Reload
-                      </DropdownMenu.Item>
-                      {dashboard && (
-                        <>
-                          <DropdownMenu.Separator className="my-1 h-px bg-border" />
-                          <DropdownMenu.Item
-                            className={`${menuItem} text-destructive`}
-                            disabled={!connected}
-                            onSelect={async () => {
-                              if (
-                                await confirm({
-                                  title: uiText('Delete dashboard?'),
-                                  description: uiText('Delete "{title}"?', {
-                                    title: dashboard.title,
-                                  }),
-                                  confirmLabel: uiText('Delete dashboard'),
-                                  destructive: true,
-                                })
-                              )
-                                void state.remove()
-                            }}
-                          >
-                            {uiText('Delete dashboard')}
-                          </DropdownMenu.Item>
-                        </>
-                      )}
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
+                  <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
+                    <DropdownMenu.Item
+                      className={menuItem}
+                      onSelect={() => picker.current?.click()}
+                    >
+                      Import dashboard
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Item
+                      className={menuItem}
+                      onSelect={() => {
+                        setTemplate('')
+                        setTemplateError('')
+                      }}
+                    >
+                      Paste template
+                    </DropdownMenu.Item>
+                    {dashboard && (
+                      <>
+                        <DropdownMenu.Item
+                          className={menuItem}
+                          onSelect={() => exportFile(dashboard)}
+                        >
+                          Export dashboard
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item
+                          className={menuItem}
+                          onSelect={() => {
+                            setTemplate(dashboardTemplate(dashboard))
+                            setTemplateError('')
+                          }}
+                        >
+                          View template
+                        </DropdownMenu.Item>
+                      </>
+                    )}
+                    <DropdownMenu.Item
+                      className={menuItem}
+                      disabled={!connected}
+                      onSelect={() => void state.load()}
+                    >
+                      Reload
+                    </DropdownMenu.Item>
+                    {dashboard && (
+                      <>
+                        <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                        <DropdownMenu.Item
+                          className={`${menuItem} text-destructive`}
+                          disabled={!connected}
+                          onSelect={async () => {
+                            if (
+                              await confirm({
+                                title: uiText('Delete dashboard?'),
+                                description: uiText('Delete "{title}"?', {
+                                  title: dashboard.title,
+                                }),
+                                confirmLabel: uiText('Delete dashboard'),
+                                destructive: true,
+                              })
+                            )
+                              void state.remove()
+                          }}
+                        >
+                          {uiText('Delete dashboard')}
+                        </DropdownMenu.Item>
+                      </>
+                    )}
+                  </DropdownMenu.Content>
                 </DropdownMenu.Root>
               </>
             )}
@@ -635,7 +637,7 @@ function Board({
                   }`}
                 >
                   <span className="max-w-44 truncate">{entry.title}</span>
-                  <span className="text-[11px] tabular-nums text-ink-tertiary">
+                  <span className="text-micro tabular-nums text-ink-tertiary">
                     {entry.tiles.length}
                   </span>
                 </button>
@@ -687,7 +689,9 @@ function Board({
             role="status"
             className="mb-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 px-3.5 py-2 text-xs text-ink-secondary"
           >
-            Computer offline. Save your edits when it reconnects.
+            {state.loaded || draft
+              ? uiText('Computer offline. Save your edits when it reconnects.')
+              : uiText('Computer offline. Its dashboards appear when it reconnects.')}
           </p>
         )}
         {state.cacheError && (
@@ -698,7 +702,7 @@ function Board({
             {state.cacheError}
           </p>
         )}
-        {state.error && (
+        {state.error && (state.loaded || draft) && (
           <p
             role="alert"
             className="mb-3 rounded-[var(--radius-control)] border border-status-error/25 bg-status-error/10 px-3.5 py-2 text-xs text-status-error"
@@ -729,34 +733,32 @@ function Board({
                       <Plus className="size-3.5" aria-hidden="true" /> Add tile
                     </Button>
                   </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
-                      {tileGroups.map(({ label, kinds }) => (
-                        <DropdownMenu.Group key={label}>
-                          <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wider text-ink-tertiary">
-                            {label}
-                          </DropdownMenu.Label>
-                          {kinds.map((kind) => {
-                            const Icon = tileIcons[kind]
-                            return (
-                              <DropdownMenu.Item
-                                key={kind}
-                                className={`${menuItem} flex items-center gap-2`}
-                                onSelect={() => {
-                                  const tile = newDashboardTile(kind)
-                                  state.edit({ ...draft, tiles: [...draft.tiles, tile] })
-                                  selectTile(tile.id)
-                                }}
-                              >
-                                <Icon size={15} className="text-ink-tertiary" aria-hidden="true" />
-                                {dashboardTileLabels[kind]}
-                              </DropdownMenu.Item>
-                            )
-                          })}
-                        </DropdownMenu.Group>
-                      ))}
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
+                  <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
+                    {tileGroups.map(({ label, kinds }) => (
+                      <DropdownMenu.Group key={label}>
+                        <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-micro font-medium uppercase tracking-wider text-ink-tertiary">
+                          {label}
+                        </DropdownMenu.Label>
+                        {kinds.map((kind) => {
+                          const Icon = tileIcons[kind]
+                          return (
+                            <DropdownMenu.Item
+                              key={kind}
+                              className={`${menuItem} flex items-center gap-2`}
+                              onSelect={() => {
+                                const tile = newDashboardTile(kind)
+                                state.edit({ ...draft, tiles: [...draft.tiles, tile] })
+                                selectTile(tile.id)
+                              }}
+                            >
+                              <Icon size={15} className="text-ink-tertiary" aria-hidden="true" />
+                              {dashboardTileLabels[kind]}
+                            </DropdownMenu.Item>
+                          )
+                        })}
+                      </DropdownMenu.Group>
+                    ))}
+                  </DropdownMenu.Content>
                 </DropdownMenu.Root>
               }
               settings={
@@ -858,6 +860,25 @@ function Board({
               })}
             </div>
           </div>
+        ) : !state.loaded ? (
+          connected &&
+          (state.error ? (
+            <div role="alert">
+              <EmptyState
+                title={uiText('Dashboards could not be loaded')}
+                description={state.error}
+                action={
+                  <Button size="sm" variant="outline" onClick={() => void state.load()}>
+                    {uiText('Retry')}
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <p role="status" className="py-6 text-center text-xs text-ink-secondary">
+              {uiText('Loading dashboards…')}
+            </p>
+          ))
         ) : (
           <div className="mx-auto max-w-4xl space-y-5">
             <div className="flex flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
@@ -1374,7 +1395,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+            className="h-6 px-2 text-micro text-ink-secondary hover:text-ink-primary"
             onClick={() => setEmbedded(false)}
           >
             {uiText('Close app')}
@@ -1407,7 +1428,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+            className="h-6 px-2 text-micro text-ink-secondary hover:text-ink-primary"
             onClick={() => setEmbedded(false)}
           >
             {uiText('Close viewer')}
@@ -1426,7 +1447,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+            className="h-6 px-2 text-micro text-ink-secondary hover:text-ink-primary"
             onClick={() => setEmbedded(false)}
           >
             {uiText('Close iframe')}
@@ -1444,7 +1465,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
       <div className="flex h-full flex-col items-start justify-center gap-2.5 p-4">
         <div className="flex min-w-0 max-w-full items-center gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-2.5 py-1.5 text-xs text-ink-secondary">
           <PanelsTopLeft className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
-          <span className="min-w-0 break-all font-mono text-[11px]">
+          <span className="min-w-0 break-all font-mono text-micro">
             {tile.url || 'No URL configured'}
           </span>
         </div>
@@ -1460,22 +1481,22 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
       </div>
     )
 
-  const visibleTasks = workspace.tasks.filter(
-    (entry) => !entry.archivedAt && !entry.replica && !entry.delegation && !entry.botJob,
-  )
-  const tileTasks = (visibleTasks.length ? visibleTasks : workspace.tasks).slice(0, 8)
+  const tileTasks = dashboardThreads(workspace.tasks).map((entry) => ({
+    entry,
+    input: connected ? taskThreadInputSummary(snapshot, entry.id) : undefined,
+  }))
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5 p-3.5 text-sm">
       {(tile.kind === 'command' || tile.kind === 'tui') && (
         <>
-          <div className="flex items-center justify-between gap-2 text-[11px] text-ink-tertiary">
+          <div className="flex items-center justify-between gap-2 text-micro text-ink-tertiary">
             <span className="truncate font-medium text-ink-secondary">
               {tile.kind === 'tui' ? `${project} · ${computer}` : project}
             </span>
             {commandSession?.exited && (
               <span
-                className={`shrink-0 rounded-full border px-2 py-px text-[11px] font-medium ${
+                className={`shrink-0 rounded-full border px-2 py-px text-micro font-medium ${
                   commandSession.exitCode === 0
                     ? 'border-status-success/25 bg-status-success/10 text-status-success'
                     : 'border-status-error/25 bg-status-error/10 text-status-error'
@@ -1556,7 +1577,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
         <div className="flex h-full flex-col items-start justify-center gap-2.5">
           <div className="flex min-w-0 max-w-full items-center gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/70 px-2.5 py-1.5 text-xs text-ink-secondary">
             <Globe className="size-3.5 shrink-0 text-ink-tertiary" aria-hidden="true" />
-            <span className="min-w-0 break-all font-mono text-[11px]">
+            <span className="min-w-0 break-all font-mono text-micro">
               {tile.url || 'No URL configured'}
             </span>
           </div>
@@ -1608,7 +1629,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
       {tile.kind === 'pipelines' && (
         <>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] tabular-nums text-ink-tertiary">
+            <span className="text-micro tabular-nums text-ink-tertiary">
               {pipelines
                 ? `${pipelines.items.length} ${pipelines.items.length === 1 ? 'run' : 'runs'}`
                 : 'Recent runs'}
@@ -1672,13 +1693,13 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
       {tile.kind === 'jobs' && (
         <>
           <TileHeaderActions>
-            <span className="mr-1 text-[11px] tabular-nums text-ink-tertiary">
+            <span className="mr-1 text-micro tabular-nums text-ink-tertiary">
               {workspace.automations.length}
             </span>
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 gap-1 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+              className="h-6 gap-1 px-2 text-micro text-ink-secondary hover:text-ink-primary"
               onClick={() => host.navigate({ viewId: 'jobs' })}
             >
               {uiText('Open automations')}
@@ -1705,13 +1726,13 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
                     {entry.name}
                   </span>
                   <span
-                    className={`shrink-0 rounded-full px-1.5 py-px text-[10px] ${
+                    className={`shrink-0 rounded-full px-1.5 py-px text-micro ${
                       entry.enabled
                         ? 'bg-status-success/10 text-status-success'
                         : 'bg-surface-l3 text-ink-tertiary'
                     }`}
                   >
-                    {entry.enabled ? 'Active' : 'Paused'}
+                    {entry.enabled ? 'Active' : uiText('Paused')}
                   </span>
                 </button>
               ))}
@@ -1724,13 +1745,13 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
       {tile.kind === 'threads' && (
         <>
           <TileHeaderActions>
-            <span className="mr-1 text-[11px] tabular-nums text-ink-tertiary">
+            <span className="mr-1 text-micro tabular-nums text-ink-tertiary">
               {tileTasks.length}
             </span>
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 gap-1 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+              className="h-6 gap-1 px-2 text-micro text-ink-secondary hover:text-ink-primary"
               onClick={() => host.navigate({ viewId: 'tasks' })}
             >
               {uiText('Open threads')}
@@ -1739,7 +1760,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
           </TileHeaderActions>
           {tileTasks.length ? (
             <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/45">
-              {tileTasks.map((entry) => (
+              {tileTasks.map(({ entry, input }) => (
                 <button
                   key={entry.id}
                   type="button"
@@ -1753,11 +1774,18 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
                   }
                 >
                   <span
-                    className={`size-2 shrink-0 rounded-full ${taskStatusDot(entry.status, entry.activeRunId)}`}
+                    className={`size-2 shrink-0 rounded-full ${taskStatusDot(entry.status, entry.activeRunId, !!input)}`}
                     aria-hidden="true"
                   />
-                  <span className="min-w-0 flex-1 truncate font-medium text-ink-primary">
-                    {entry.title}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-ink-primary">
+                      {entry.title}
+                    </span>
+                    {input && (
+                      <span className="block truncate text-micro text-ink-secondary">
+                        {input.inputText ?? uiText('Needs input')}
+                      </span>
+                    )}
                   </span>
                   <MessageSquare
                     className="size-3.5 shrink-0 text-ink-tertiary opacity-60"

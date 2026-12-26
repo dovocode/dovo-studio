@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { type ReactNode } from 'react'
 import { updateAppPreferences, useAppPreferences } from '@dovo/studio-core'
 import {
@@ -74,6 +75,8 @@ function SegmentedAxis<T extends string>({
 /** Compact 4-Axis Appearance Switcher allowing instant live exploration of
  * Polarity × Chromatic Theme × Physical Material Skin × Spatial Density. */
 export function AppearanceSwitcher({ compact = false }: { compact?: boolean }) {
+  const uiText = useInterfaceText()
+
   const preferences = useAppPreferences()
   const themePalette = preferences.themePalette ?? 'dovo'
   const materialSkin = preferences.materialSkin ?? 'solid'
@@ -132,192 +135,183 @@ export function AppearanceSwitcher({ compact = false }: { compact?: boolean }) {
         </TooltipTrigger>
         <TooltipContent>Theme, material skin & density</TooltipContent>
       </Tooltip>
-
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={8}
-          collisionPadding={12}
-          data-slot="appearance-switcher"
-          className="studio-menu-surface z-[var(--z-popover)] w-[340px] max-w-[calc(100vw-1.5rem)] rounded-[var(--radius-overlay)] [--radius-outer:var(--radius-overlay)] [--pad-container:var(--space-3)] border border-border-default bg-[var(--surface-overlay-effective)] p-3 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
-        >
-          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-border-hairline">
-            <div className="flex items-center gap-2 min-w-0">
-              <Layers className="size-3.5 shrink-0 text-ink-accent" aria-hidden="true" />
-              <span className="text-xs font-semibold tracking-tight text-ink-primary truncate">
-                Appearance Engine
-              </span>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <span
-                data-slot="badge"
-                data-variant="secondary"
-                className="inline-flex items-center gap-1 rounded-full border border-border-default bg-surface-l3 px-2 py-0.5 font-mono text-[10px] font-medium text-ink-primary"
-              >
-                {activePolarity === 'high-contrast' ? 'HC' : mode} · {materialSkin}
-              </span>
-              {!isDefault && (
-                <Button
-                  type="button"
-                  size="icon-xs"
-                  variant="ghost"
-                  aria-label="Reset appearance defaults"
-                  onClick={() =>
-                    updateAppPreferences({
-                      theme: 'dark',
-                      themePalette: 'dovo',
-                      materialSkin: 'solid',
-                      density: 'comfortable',
-                      highContrast: false,
-                      skin: 'none',
-                    })
-                  }
-                >
-                  <RotateCcw className="size-3" aria-hidden="true" />
-                </Button>
-              )}
-            </div>
+      <Popover.Content
+        align="end"
+        sideOffset={8}
+        collisionPadding={12}
+        data-slot="appearance-switcher"
+        className="studio-menu-surface z-[var(--z-popover)] w-[340px] max-w-[calc(100vw-1.5rem)] rounded-[var(--radius-overlay)] [--radius-outer:var(--radius-overlay)] [--pad-container:var(--space-3)] border border-border-default bg-[var(--surface-overlay-effective)] p-3 text-ink-primary shadow-[var(--skin-shadow-elevation-4)] outline-none"
+      >
+        <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-border-hairline">
+          <div className="flex items-center gap-2 min-w-0">
+            <Layers className="size-3.5 shrink-0 text-ink-accent" aria-hidden="true" />
+            <span className="text-xs font-semibold tracking-tight text-ink-primary truncate">
+              Appearance Engine
+            </span>
           </div>
-
-          <div className="mt-3 flex flex-col gap-3">
-            {/* Axis A: Photometric Polarity */}
-            <section className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-ink-secondary">Polarity</span>
-              <SegmentedAxis
-                label="Photometric polarity"
-                value={activePolarity}
-                onValueChange={selectPolarity}
-                options={[
-                  { value: 'dark', label: 'Dark', icon: <Moon className="size-3" aria-hidden /> },
-                  { value: 'light', label: 'Light', icon: <Sun className="size-3" aria-hidden /> },
-                  {
-                    value: 'high-contrast',
-                    label: 'Contrast',
-                    icon: <Contrast className="size-3" aria-hidden />,
-                  },
-                ]}
-              />
-            </section>
-
-            {/* Axis C: Physical Material Skin */}
-            <section className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-ink-secondary">Material Skin</span>
-                <span className="text-[10px] text-ink-tertiary font-mono">
-                  {materialSkins[materialSkin].blur === '0px'
-                    ? '0px blur'
-                    : `${materialSkins[materialSkin].blur} blur`}
-                </span>
-              </div>
-              <div
-                className="grid grid-cols-2 gap-1.5"
-                role="radiogroup"
-                aria-label="Material skin"
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              data-slot="badge"
+              data-variant="secondary"
+              className="inline-flex items-center gap-1 rounded-full border border-border-default bg-surface-l3 px-2 py-0.5 font-mono text-micro font-medium text-ink-primary"
+            >
+              {activePolarity === 'high-contrast' ? 'HC' : mode} · {materialSkin}
+            </span>
+            {!isDefault && (
+              <Button
+                type="button"
+                size="icon-xs"
+                variant="ghost"
+                aria-label="Reset appearance defaults"
+                onClick={() =>
+                  updateAppPreferences({
+                    theme: 'dark',
+                    themePalette: 'dovo',
+                    materialSkin: 'solid',
+                    density: 'comfortable',
+                    highContrast: false,
+                    skin: 'none',
+                  })
+                }
               >
-                {materialSkinIds.map((id) => {
-                  const active = materialSkin === id
-                  const physics = materialSkins[id]
-                  const meta = materialMeta[id] ?? {
-                    label: physics.name,
-                    tagline: physics.description,
-                  }
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      onClick={() => updateAppPreferences({ materialSkin: id })}
-                      className={`flex flex-col items-start gap-0.5 rounded-[var(--radius-control)] border px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow] duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
-                        active
-                          ? 'border-border-focus bg-surface-selection text-ink-primary'
-                          : 'border-border-hairline bg-surface-l2 text-ink-primary hover:border-border-default hover:bg-control-hover'
-                      }`}
-                    >
-                      <span className="flex w-full items-center justify-between gap-1 text-xs font-medium">
-                        <span className="truncate">{meta.label}</span>
-                        {active && (
-                          <Check className="size-3 shrink-0 text-ink-accent" aria-hidden />
-                        )}
-                      </span>
-                      <span className="text-[10px] text-ink-secondary truncate w-full">
-                        {meta.tagline}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </section>
+                <RotateCcw className="size-3" aria-hidden="true" />
+              </Button>
+            )}
+          </div>
+        </div>
 
-            {/* Axis B: OKLCH Chromatic Theme */}
-            <section className="flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-medium text-ink-secondary">OKLCH Theme</span>
-                <span className="text-[10px] text-ink-tertiary">
-                  {studioThemes[themePalette].name}
-                </span>
-              </div>
-              <div
-                className="grid grid-cols-6 gap-1.5"
-                role="radiogroup"
-                aria-label="Chromatic theme"
-              >
-                {studioThemeIds.map((id) => {
-                  const palette = studioThemes[id]
-                  const colors = palette[mode]
-                  const active = themePalette === id
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      aria-label={palette.name}
-                      title={`${palette.name} — ${palette.description}`}
-                      onClick={() => updateAppPreferences({ themePalette: id })}
-                      className={`group relative flex h-7 items-center justify-center overflow-hidden rounded-[var(--radius-control)] border transition-transform duration-[var(--motion-instant)] motion-safe:active:scale-[var(--skin-press-scale)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
-                        active
-                          ? 'border-border-focus ring-2 ring-border-focus/30'
-                          : 'border-border-default hover:border-border-strong'
-                      }`}
-                      style={{ backgroundColor: colors.background }}
-                    >
+        <div className="mt-3 flex flex-col gap-3">
+          {/* Axis A: Photometric Polarity */}
+          <section className="flex flex-col gap-1.5">
+            <span className="text-micro font-medium text-ink-secondary">Polarity</span>
+            <SegmentedAxis
+              label="Photometric polarity"
+              value={activePolarity}
+              onValueChange={selectPolarity}
+              options={[
+                { value: 'dark', label: 'Dark', icon: <Moon className="size-3" aria-hidden /> },
+                { value: 'light', label: 'Light', icon: <Sun className="size-3" aria-hidden /> },
+                {
+                  value: 'high-contrast',
+                  label: 'Contrast',
+                  icon: <Contrast className="size-3" aria-hidden />,
+                },
+              ]}
+            />
+          </section>
+
+          {/* Axis C: Physical Material Skin */}
+          <section className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-micro font-medium text-ink-secondary">Material Skin</span>
+              <span className="text-micro text-ink-tertiary font-mono">
+                {materialSkins[materialSkin].blur === '0px'
+                  ? '0px blur'
+                  : `${materialSkins[materialSkin].blur} blur`}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Material skin">
+              {materialSkinIds.map((id) => {
+                const active = materialSkin === id
+                const physics = materialSkins[id]
+                const meta = materialMeta[id] ?? {
+                  label: physics.name,
+                  tagline: physics.description,
+                }
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => updateAppPreferences({ materialSkin: id })}
+                    className={`flex flex-col items-start gap-0.5 rounded-[var(--radius-control)] border px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow] duration-[var(--motion-instant)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
+                      active
+                        ? 'border-border-focus bg-surface-selection text-ink-primary'
+                        : 'border-border-hairline bg-surface-l2 text-ink-primary hover:border-border-default hover:bg-control-hover'
+                    }`}
+                  >
+                    <span className="flex w-full items-center justify-between gap-1 text-xs font-medium">
+                      <span className="truncate">{meta.label}</span>
+                      {active && <Check className="size-3 shrink-0 text-ink-accent" aria-hidden />}
+                    </span>
+                    <span className="text-micro text-ink-secondary truncate w-full">
+                      {meta.tagline}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </section>
+
+          {/* Axis B: OKLCH Chromatic Theme */}
+          <section className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-micro font-medium text-ink-secondary">OKLCH Theme</span>
+              <span className="text-micro text-ink-tertiary">
+                {studioThemes[themePalette].name}
+              </span>
+            </div>
+            <div
+              className="grid grid-cols-6 gap-1.5"
+              role="radiogroup"
+              aria-label="Chromatic theme"
+            >
+              {studioThemeIds.map((id) => {
+                const palette = studioThemes[id]
+                const colors = palette[mode]
+                const active = themePalette === id
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    aria-label={palette.name}
+                    title={`${palette.name} — ${palette.description}`}
+                    onClick={() => updateAppPreferences({ themePalette: id })}
+                    className={`group relative flex h-7 items-center justify-center overflow-hidden rounded-[var(--radius-control)] border transition-transform duration-[var(--motion-instant)] motion-safe:active:scale-[var(--skin-press-scale)] focus-visible:outline-[length:var(--focus-ring-width)] focus-visible:outline-offset-1 focus-visible:outline-border-focus ${
+                      active
+                        ? 'border-border-focus ring-2 ring-border-focus/30'
+                        : 'border-border-default hover:border-border-strong'
+                    }`}
+                    style={{ backgroundColor: colors.background }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 rounded-full border"
+                      style={{
+                        backgroundColor: colors.action,
+                        borderColor: colors.border,
+                      }}
+                    />
+                    {active && (
                       <span
                         aria-hidden="true"
-                        className="h-3.5 w-3.5 rounded-full border"
-                        style={{
-                          backgroundColor: colors.action,
-                          borderColor: colors.border,
-                        }}
-                      />
-                      {active && (
-                        <span
-                          aria-hidden="true"
-                          className="absolute inset-0 flex items-center justify-center"
-                          style={{ color: colors['action-foreground'] }}
-                        >
-                          <Check className="size-2.5 stroke-[3]" />
-                        </span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-            </section>
+                        className="absolute inset-0 flex items-center justify-center"
+                        style={{ color: colors['action-foreground'] }}
+                      >
+                        <Check className="size-2.5 stroke-[3]" />
+                      </span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+          </section>
 
-            {/* Axis D: Spatial Density */}
-            <section className="flex flex-col gap-1.5">
-              <span className="text-[11px] font-medium text-ink-secondary">Spatial Density</span>
-              <SegmentedAxis
-                label="Spatial density"
-                value={density}
-                onValueChange={(next) => updateAppPreferences({ density: next })}
-                options={densityIds.map((id) => ({ value: id, label: densityLabels[id] }))}
-              />
-            </section>
-          </div>
-        </Popover.Content>
-      </Popover.Portal>
+          {/* Axis D: Spatial Density */}
+          <section className="flex flex-col gap-1.5">
+            <span className="text-micro font-medium text-ink-secondary">Spatial Density</span>
+            <SegmentedAxis
+              label={uiText('Spatial density')}
+              value={density}
+              onValueChange={(next) => updateAppPreferences({ density: next })}
+              options={densityIds.map((id) => ({ value: id, label: densityLabels[id] }))}
+            />
+          </section>
+        </div>
+      </Popover.Content>
     </Popover.Root>
   )
 }

@@ -129,7 +129,7 @@ export function TaskBranchMenu({
           className={
             panel
               ? 'studio-project-row w-full font-mono'
-              : 'inline-flex max-w-56 items-center gap-1 truncate rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:inline-flex'
+              : 'inline-flex min-h-6 max-w-56 items-center gap-1 truncate rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:inline-flex'
           }
         >
           {notice === 'Copied' ? (
@@ -148,59 +148,55 @@ export function TaskBranchMenu({
           {panel && <ChevronDown className="studio-project-branch-chevron" size={16} />}
         </button>
       </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          sideOffset={4}
-          align="start"
-          className="studio-menu-surface z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+      <DropdownMenu.Content
+        sideOffset={4}
+        align="start"
+        className="studio-menu-surface z-50 min-w-48 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+      >
+        {inWorktree && (task.checkoutBranch || task.existingWorktreePath) && (
+          <>
+            <DropdownMenu.Item
+              className={item}
+              disabled={!connected || creating || task.status === 'running'}
+              onSelect={() => newThread('reuse')}
+            >
+              <GitBranch className="size-3.5" /> New thread in this worktree
+            </DropdownMenu.Item>
+            <DropdownMenu.Item
+              className={item}
+              disabled={!connected || creating || task.status === 'running'}
+              onSelect={() => newThread('fork')}
+            >
+              <Copy className="size-3.5" /> Fork worktree
+            </DropdownMenu.Item>
+            <DropdownMenu.Separator className="my-1 h-px bg-border" />
+          </>
+        )}
+        <DropdownMenu.Item
+          className={item}
+          disabled={!branch}
+          title={!branch ? branchUnavailable : `Copy ${branch}`}
+          onSelect={() => {
+            if (!branch) return
+            void copyTextToClipboard(branch).then(
+              () => setNotice('Copied'),
+              () => setNotice('Could not copy the branch name'),
+            )
+          }}
         >
-          {inWorktree && (task.checkoutBranch || task.existingWorktreePath) && (
-            <>
-              <DropdownMenu.Item
-                className={item}
-                disabled={!connected || creating || task.status === 'running'}
-                onSelect={() => newThread('reuse')}
-              >
-                <GitBranch className="size-3.5" /> New thread in this worktree
-              </DropdownMenu.Item>
-              <DropdownMenu.Item
-                className={item}
-                disabled={!connected || creating || task.status === 'running'}
-                onSelect={() => newThread('fork')}
-              >
-                <Copy className="size-3.5" /> Fork worktree
-              </DropdownMenu.Item>
-              <DropdownMenu.Separator className="my-1 h-px bg-border" />
-            </>
-          )}
-          <DropdownMenu.Item
-            className={item}
-            disabled={!branch}
-            title={!branch ? branchUnavailable : `Copy ${branch}`}
-            onSelect={() => {
-              if (!branch) return
-              void copyTextToClipboard(branch).then(
-                () => setNotice('Copied'),
-                () => setNotice('Could not copy the branch name'),
-              )
-            }}
-          >
-            <Copy className="size-3.5" /> Copy branch name
-          </DropdownMenu.Item>
-          <DropdownMenu.Separator className="my-1 h-px bg-border" />
-          <RepositoryOpenItems itemClass={item} disabled={!canOpen} onSelect={open} />
-          <DropdownMenu.Separator className="my-1 h-px bg-border" />
-          <DropdownMenu.Item className={item} disabled={!canMove} onSelect={() => setMoving(true)}>
-            <ArrowRightLeft className="size-3.5" />
-            {inWorktree ? 'Move to the project folder…' : 'Move to its own worktree…'}
-          </DropdownMenu.Item>
-          {!branch && (
-            <p className="px-2 py-1.5 text-[0.6875rem] text-muted-foreground">
-              {branchUnavailable}
-            </p>
-          )}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
+          <Copy className="size-3.5" /> Copy branch name
+        </DropdownMenu.Item>
+        <DropdownMenu.Separator className="my-1 h-px bg-border" />
+        <RepositoryOpenItems itemClass={item} disabled={!canOpen} onSelect={open} />
+        <DropdownMenu.Separator className="my-1 h-px bg-border" />
+        <DropdownMenu.Item className={item} disabled={!canMove} onSelect={() => setMoving(true)}>
+          <ArrowRightLeft className="size-3.5" />
+          {inWorktree ? 'Move to the project folder…' : 'Move to its own worktree…'}
+        </DropdownMenu.Item>
+        {!branch && (
+          <p className="px-2 py-1.5 text-micro text-muted-foreground">{branchUnavailable}</p>
+        )}
+      </DropdownMenu.Content>
       <Dialog open={moving} onOpenChange={(value) => !moveBusy && setMoving(value)}>
         <DialogContent className="max-w-md">
           <DialogTitle className="text-sm">

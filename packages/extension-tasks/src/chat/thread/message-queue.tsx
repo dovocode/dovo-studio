@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   watchMessage,
   watchMessagePreview,
@@ -23,6 +24,7 @@ import {
   Copy,
   CornerUpRight,
   GripVertical,
+  ListOrdered,
   Pencil,
   Pause,
   Play,
@@ -57,6 +59,10 @@ import {
 } from '@dovo/studio-ui'
 const rowActionClass =
   'opacity-0 transition-opacity group-hover/queue-row:opacity-100 group-focus-within/queue-row:opacity-100 [@media(hover:none)]:opacity-100'
+/** The position gives way to the drag handle while a row is in use. */
+const handleHides =
+  'transition-opacity group-hover/queue-row:opacity-0 group-focus-within/queue-row:opacity-0'
+
 export function MessageQueue({
   task,
   pending,
@@ -70,6 +76,8 @@ export function MessageQueue({
   onSteer?: () => void
   onRetryPending?: (message: PendingMessage) => void
 }) {
+  const uiText = useInterfaceText()
+
   const {
     request,
     connected,
@@ -326,7 +334,7 @@ export function MessageQueue({
     <div
       className={
         embedded
-          ? '@container text-[0.8125rem]'
+          ? '@container text-control'
           : '@container relative mx-auto -mb-3 w-[calc(100%-24px)] max-w-[calc(var(--chat-max)-1.5rem)] text-xs'
       }
       aria-label="Queued follow-ups"
@@ -334,15 +342,16 @@ export function MessageQueue({
       <div
         className={
           embedded
-            ? 'flex flex-wrap items-center gap-2 px-3'
+            ? 'flex min-h-8 flex-wrap items-center gap-2 border-b border-border/40 pl-3 pr-1.75'
             : 'flex min-h-8 flex-wrap items-center gap-2 border-b border-border/40 px-3 py-1.5'
         }
       >
-        {!embedded && (
-          <span className="mr-auto text-muted-foreground">
-            {task.queuePaused || queue[0]?.paused ? 'Paused' : 'Runs after this turn'}
-          </span>
+        {embedded && (
+          <ListOrdered aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
         )}
+        <span className="mr-auto text-muted-foreground">
+          {task.queuePaused || queue[0]?.paused ? uiText('Paused') : uiText('Runs after this turn')}
+        </span>
         {awaitingOrder.current && (
           <span role="status">
             {confirmationReleased
@@ -370,11 +379,7 @@ export function MessageQueue({
             pausedHead ? 'Resume first prompt' : task.queuePaused ? 'Run queue' : 'Pause queue'
           }
           variant={pausedHead || task.queuePaused ? 'secondary' : 'ghost'}
-          className={
-            embedded
-              ? 'absolute right-10 top-0.5 size-7 shrink-0 rounded-md text-muted-foreground'
-              : 'size-7 shrink-0 rounded-md'
-          }
+          className={`shrink-0 rounded-md ${embedded ? 'size-6 text-muted-foreground' : 'size-7'}`}
           disabled={
             !connected ||
             busy ||
@@ -407,7 +412,7 @@ export function MessageQueue({
         }
       >
         {!embedded && (
-          <QueueSectionTrigger className="min-h-7 rounded-b-none rounded-t-xl bg-transparent px-2 py-1 text-[0.6875rem] font-normal">
+          <QueueSectionTrigger className="min-h-7 rounded-b-none rounded-t-xl bg-transparent px-2 py-1 text-micro font-normal">
             <span className="shrink-0">
               {queue.length} queued ·{' '}
               {queuedPending
@@ -417,9 +422,9 @@ export function MessageQueue({
                     ? 'Saved for reconnect'
                     : queuedPending.state === 'accepted'
                       ? 'Accepted'
-                      : 'Sending…'
+                      : uiText('Sending…')
                 : task.queuePaused || queue[0]?.paused
-                  ? 'Paused'
+                  ? uiText('Paused')
                   : 'Runs after this turn'}
             </span>
             <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">
@@ -445,7 +450,7 @@ export function MessageQueue({
           </div>
         )}
         <QueueList
-          className="mt-0 max-h-40"
+          className="mt-0 max-h-40 [scrollbar-gutter:auto]"
           onDragLeave={(event) => {
             if (
               !event.currentTarget.contains(
@@ -497,7 +502,7 @@ export function MessageQueue({
                 ref={message.id === highlightedId ? highlightedRow : undefined}
                 aria-label={`Queued message ${index + 1} of ${queue.length}, ${message.steering ? 'being delivered' : 'not sent'}`}
                 className={[
-                  'group/queue-row relative min-h-8 min-w-0 gap-1.5 rounded-none px-3 py-0.5 focus-within:bg-muted [@media(hover:none)]:flex-wrap [&:not(:last-child)]:border-b [&:not(:last-child)]:border-border/30',
+                  'group/queue-row relative min-h-8 min-w-0 gap-2 rounded-none py-0.5 pl-3 pr-1.75 focus-within:bg-muted [@media(hover:none)]:flex-wrap [&:not(:last-child)]:border-b [&:not(:last-child)]:border-border/30',
                   message.id === highlightedId
                     ? 'bg-primary/15 ring-1 ring-inset ring-primary'
                     : '',
@@ -537,70 +542,75 @@ export function MessageQueue({
                   void act('move', dragging.messageId, { beforeMessageId })
                 }}
               >
-                <span aria-hidden="true" className="sr-only">
-                  {index + 1}
-                </span>
-                <span
-                  className={`flex w-3 shrink-0 items-center justify-center ${state ? '' : 'hidden'}`}
-                  role={state ? 'img' : undefined}
-                  aria-label={state || undefined}
-                  title={state || undefined}
-                >
-                  {paused ? (
-                    <Pause size={11} className="text-status-warning" />
-                  ) : blockedBy ? (
-                    <Clock3 size={11} className="text-muted-foreground" />
-                  ) : null}
-                </span>
-                {queue.length > 1 && (
-                  <IconButton
-                    type="button"
-                    label={`Drag queued message ${index + 1} to reorder`}
-                    className="-mr-1 size-5 cursor-grab text-muted-foreground opacity-40 transition-opacity active:cursor-grabbing group-hover/queue-row:opacity-100 group-focus-within/queue-row:opacity-100 [@media(hover:none)]:opacity-100"
-                    disabled={!canMove(message.id)}
-                    draggable={canMove(message.id)}
-                    onDragStart={(event) => {
-                      if (!canMove(message.id)) {
-                        event.preventDefault()
-                        return
-                      }
-                      event.dataTransfer.effectAllowed = 'move'
-                      event.dataTransfer.setData('application/x-dovo-queued-message', message.id)
-                      event.dataTransfer.setDragImage(
-                        event.currentTarget.closest('li') ?? event.currentTarget,
-                        12,
-                        12,
-                      )
-                      setDragging({ taskId: task.id, messageId: message.id })
-                    }}
-                    aria-keyshortcuts="ArrowUp ArrowDown"
-                    onKeyDown={(event) => {
-                      const source = confirmed.findIndex((item) => item.id === message.id)
-                      if (!canMove(message.id)) return
-                      if (
-                        event.key === 'ArrowUp' &&
-                        source > 0 &&
-                        canMove(confirmed[source - 1].id)
-                      ) {
-                        event.preventDefault()
-                        void act('move', message.id, { beforeMessageId: confirmed[source - 1].id })
-                      }
-                      if (
-                        event.key === 'ArrowDown' &&
-                        source < confirmed.length - 1 &&
-                        canMove(confirmed[source + 1].id)
-                      ) {
-                        event.preventDefault()
-                        void act('move', message.id, {
-                          beforeMessageId: confirmed[source + 2]?.id ?? null,
-                        })
-                      }
-                    }}
-                    onDragEnd={clearDrag}
+                {/* One column for the position, its state and the handle, so every text starts level. */}
+                <span className="relative flex size-3.5 shrink-0 items-center justify-center">
+                  <span
+                    className={`flex items-center justify-center text-micro tabular-nums text-muted-foreground ${queue.length > 1 ? handleHides : ''} ${queue.length > 1 && !state ? '[@media(hover:none)]:opacity-0' : ''}`}
+                    role={state ? 'img' : undefined}
+                    aria-label={state || undefined}
+                    aria-hidden={state ? undefined : true}
+                    title={state || undefined}
                   >
-                    <GripVertical size={12} />
-                  </IconButton>
-                )}
+                    {paused ? (
+                      <Pause size={11} className="text-status-warning" />
+                    ) : blockedBy ? (
+                      <Clock3 size={11} />
+                    ) : (
+                      index + 1
+                    )}
+                  </span>
+                  {queue.length > 1 && (
+                    <IconButton
+                      type="button"
+                      label={`Drag queued message ${index + 1} to reorder`}
+                      className={`absolute -inset-0.75 size-5 cursor-grab text-muted-foreground opacity-0 transition-opacity active:cursor-grabbing group-hover/queue-row:opacity-100 group-focus-within/queue-row:opacity-100 ${state ? '' : '[@media(hover:none)]:opacity-100'}`}
+                      disabled={!canMove(message.id)}
+                      draggable={canMove(message.id)}
+                      onDragStart={(event) => {
+                        if (!canMove(message.id)) {
+                          event.preventDefault()
+                          return
+                        }
+                        event.dataTransfer.effectAllowed = 'move'
+                        event.dataTransfer.setData('application/x-dovo-queued-message', message.id)
+                        event.dataTransfer.setDragImage(
+                          event.currentTarget.closest('li') ?? event.currentTarget,
+                          12,
+                          12,
+                        )
+                        setDragging({ taskId: task.id, messageId: message.id })
+                      }}
+                      aria-keyshortcuts="ArrowUp ArrowDown"
+                      onKeyDown={(event) => {
+                        const source = confirmed.findIndex((item) => item.id === message.id)
+                        if (!canMove(message.id)) return
+                        if (
+                          event.key === 'ArrowUp' &&
+                          source > 0 &&
+                          canMove(confirmed[source - 1].id)
+                        ) {
+                          event.preventDefault()
+                          void act('move', message.id, {
+                            beforeMessageId: confirmed[source - 1].id,
+                          })
+                        }
+                        if (
+                          event.key === 'ArrowDown' &&
+                          source < confirmed.length - 1 &&
+                          canMove(confirmed[source + 1].id)
+                        ) {
+                          event.preventDefault()
+                          void act('move', message.id, {
+                            beforeMessageId: confirmed[source + 2]?.id ?? null,
+                          })
+                        }
+                      }}
+                      onDragEnd={clearDrag}
+                    >
+                      <GripVertical size={12} />
+                    </IconButton>
+                  )}
+                </span>
                 <div className="flex min-w-24 flex-1 flex-col gap-0.5">
                   {source && source.kind !== 'user' && (
                     <div className="flex min-w-0 [&>*]:font-medium [&>*]:text-foreground">
@@ -627,7 +637,7 @@ export function MessageQueue({
                 </div>
                 {message.plan && (
                   <span
-                    className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-[0.625rem] font-medium text-primary"
+                    className="shrink-0 rounded-full bg-primary/15 px-1.5 py-0.5 text-micro font-medium text-primary"
                     title="Runs read-only and replies with a plan"
                   >
                     Plan
@@ -642,7 +652,7 @@ export function MessageQueue({
                     const iconData = harnessIconData[iconKey] ?? harnessIconData.acp
                     return (
                       <span
-                        className="inline-flex max-w-44 min-w-0 shrink items-center gap-1 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 text-[0.6875rem] font-medium text-foreground/85"
+                        className="inline-flex max-w-44 min-w-0 shrink items-center gap-1 rounded-full border border-border/60 bg-background/60 px-2 py-0.5 text-micro font-medium text-foreground/85"
                         aria-label={`Custom turn settings: ${badge.fullLabel}`}
                         title={badge.fullLabel}
                       >
@@ -762,7 +772,7 @@ export function MessageQueue({
                         }
                       >
                         {paused ? <Play /> : <Pause />}
-                        {paused ? 'Resume' : 'Pause'}
+                        {paused ? uiText('Resume') : uiText('Pause')}
                       </MenuItem>
                       <MenuItem
                         aria-label={`Edit queued message ${index + 1}`}
@@ -770,7 +780,7 @@ export function MessageQueue({
                         onSelect={editMessage}
                       >
                         <Pencil />
-                        Edit
+                        {uiText('Edit')}
                       </MenuItem>
                       <MenuItem
                         aria-label={`Duplicate queued message ${index + 1}`}
@@ -802,7 +812,7 @@ export function MessageQueue({
                         onSelect={removeMessage}
                       >
                         <Trash2 />
-                        Remove
+                        {uiText('Remove')}
                       </MenuItem>
                       <MenuItem
                         aria-label={`Return message ${index + 1} to composer`}
@@ -869,7 +879,7 @@ export function MessageQueue({
                             ? { computerName: selectedWatch.thread!.computerName }
                             : {}),
                         }}
-                        className="group flex w-full min-w-0 items-start justify-between gap-2 text-left text-[13.5px] leading-snug font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
+                        className="group flex w-full min-w-0 items-start justify-between gap-2 text-left text-control leading-snug font-semibold text-foreground hover:text-primary disabled:cursor-default disabled:hover:text-foreground"
                       >
                         {content}
                       </MessageSource>

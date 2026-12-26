@@ -1065,7 +1065,6 @@ export function WorkspaceStarter({
               )}
             </View>
           )}
-          <Action label={uiText('Done')} onPress={() => setOptions(false)} />
         </Sheet>
       )}
     </KeyboardAvoidingView>

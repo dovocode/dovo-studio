@@ -40,7 +40,7 @@ export function FileChangeCounts({
   if (additions === undefined && deletions === undefined) return null
   return (
     <span
-      className="inline-flex shrink-0 items-center gap-1.5 text-[0.625rem] font-mono tabular-nums"
+      className="inline-flex shrink-0 items-center gap-1.5 text-micro font-mono tabular-nums"
       aria-label={`${additions ?? 0} additions, ${deletions ?? 0} deletions`}
     >
       {!!additions && <span className="text-status-success">+{additions.toLocaleString()}</span>}
@@ -164,7 +164,7 @@ export function FileBrowserTree({
               <FolderIcon aria-hidden className="size-3.5 shrink-0 text-status-warning/80" />
               <span className="min-w-0 flex-1 truncate font-medium">{node.name}</span>
               {showChangeBars && (
-                <span className="shrink-0 text-[0.625rem] text-muted-foreground tabular-nums">
+                <span className="shrink-0 text-micro text-muted-foreground tabular-nums">
                   {node.count} {node.count === 1 ? 'file' : 'files'}
                 </span>
               )}
@@ -206,12 +206,12 @@ export function FileBrowserTree({
           <span className="min-w-0 flex-1">
             <span className="block truncate">{node.name}</span>
             {node.changedSinceViewed && (
-              <span className="block text-[0.625rem] text-status-warning">
+              <span className="block text-micro text-status-warning">
                 {uiText('Changed since viewed')}
               </span>
             )}
             {flat && node.path.includes('/') && (
-              <span className="block truncate text-[0.625rem] text-muted-foreground">
+              <span className="block truncate text-micro text-muted-foreground">
                 {node.path.slice(0, node.path.lastIndexOf('/'))}
               </span>
             )}
@@ -233,15 +233,12 @@ export function FileBrowserTree({
             </span>
           )}
           {node.label && (
-            <span
-              className="max-w-20 truncate text-[0.625rem] text-muted-foreground"
-              title={node.label}
-            >
+            <span className="max-w-20 truncate text-micro text-muted-foreground" title={node.label}>
               {node.label}
             </span>
           )}
           {node.viewed && (
-            <Check aria-label="Viewed" className="size-3 shrink-0 text-status-success" />
+            <Check aria-label={uiText('Viewed')} className="size-3 shrink-0 text-status-success" />
           )}
         </button>
       )

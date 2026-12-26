@@ -19,7 +19,7 @@ const mocks = {
     ['button', 'input', 'textarea', 'dialog', 'select', 'checkbox']
       .map((name) => `export * from '${ui}/components/ui/${name}.tsx';`)
       .join('\n') +
-    `\nexport {Disclosure} from '${ui}/disclosure.tsx';export {SearchField} from '${ui}/search-field.tsx';export {cn} from '${ui}/lib/utils.ts';export {IconButton} from '${ui}/components/icon-button.tsx';export * from '${ui}/file-tree.tsx';export * from '${ui}/repository-open-items.tsx';export * from '${ui}/settings-layout.tsx';export * from '${ui}/choice-picker.tsx';export * from '${ui}/components/form-field.tsx';export * from '${ui}/components/ai-elements/conversation.tsx';export * as DropdownMenu from '@radix-ui/react-dropdown-menu';export const MessageResponse=({children})=>children;`,
+    `\nexport {Disclosure} from '${ui}/disclosure.tsx';export {SearchField} from '${ui}/search-field.tsx';export {cn} from '${ui}/lib/utils.ts';export {IconButton} from '${ui}/components/icon-button.tsx';export * from '${ui}/file-tree.tsx';export * from '${ui}/repository-open-items.tsx';export * from '${ui}/settings-layout.tsx';export * from '${ui}/choice-picker.tsx';export * from '${ui}/components/form-field.tsx';export * from '${ui}/components/ai-elements/conversation.tsx';export * as DropdownMenu from '${ui}/components/ui/dropdown-menu';export const MessageResponse=({children})=>children;`,
   './host-page': `export const HostPage=({children,saveInfo})=><>{saveInfo&&<p>{saveInfo}</p>}{children}</>;`,
 }
 const built = await bundleBrowser(

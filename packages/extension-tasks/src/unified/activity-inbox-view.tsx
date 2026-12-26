@@ -1,17 +1,20 @@
 import { useCallback, useMemo, useState } from 'react'
+import { randomUUID, responses, type RuntimeOverview } from '@dovo/protocol'
 import {
-  notificationQuestionBody,
-  randomUUID,
-  responses,
-  type RuntimeOverview,
-} from '@dovo/protocol'
-import { questionAnswerPayload, useStudioHost, useWorkspace } from '@dovo/studio-core'
+  questionAnswerPayload,
+  useStudioHost,
+  useWorkspace,
+  type StudioViewProps,
+} from '@dovo/studio-core'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { taskSources } from '../list/task-collection'
 import { settleInboxThread, taskActionClient, useTaskActionStore } from '../list/task-row-actions'
 import { UnifiedActivityInbox } from './activity-inbox'
-import type { InboxItem, InboxRuntimeInput } from './inbox-model'
+import { ComputerRules } from './computer-rules'
+import { isInboxFilter, type InboxItem, type InboxRuntimeInput } from './inbox-model'
 
-export default function ActivityInboxView() {
+export default function ActivityInboxView({ entityId, navigationKey }: StudioViewProps) {
+  const uiText = useInterfaceText()
   const store = useWorkspace()
   const host = useStudioHost()
   const actionStore = useTaskActionStore()
@@ -62,22 +65,27 @@ export default function ActivityInboxView() {
             })),
             pendingQuestions: rawQuestions.map((q) => {
               const firstQuestion = q.prompt.questions[0]?.question
-              const title = q.prompt.title || firstQuestion || 'Question waiting for you'
+              const title = q.prompt.title || firstQuestion || uiText('Question waiting for you')
+              // The row title and the answer buttons already show the rest of the request.
+              const explained =
+                q.prompt.questions.length === 1
+                  ? (q.prompt.questions[0]?.options.filter((option) => option.description) ?? [])
+                  : []
               const subtitle =
                 firstQuestion && firstQuestion !== title
                   ? firstQuestion
                   : q.prompt.questions.length > 1
                     ? `${q.prompt.questions.length} questions waiting for your reply`
-                    : undefined
+                    : ''
+              const lines = [
+                subtitle,
+                ...explained.map((option) => `${option.label}: ${option.description}`),
+              ].filter(Boolean)
               return {
                 id: q.id,
                 taskId: q.taskId,
                 title,
-                ...(q.prompt.questions.length === 1
-                  ? { subtitle: notificationQuestionBody(q.prompt) }
-                  : subtitle
-                    ? { subtitle }
-                    : {}),
+                ...(lines.length ? { subtitle: lines.join('\n') } : {}),
                 revision: q.createdAt,
                 createdAt: q.createdAt,
               }
@@ -215,8 +223,16 @@ export default function ActivityInboxView() {
     [host],
   )
 
+  const activeSource = sourceByRuntimeId.get(store.activeRuntimeId ?? 'local')
   return (
     <UnifiedActivityInbox
+      requestedFilter={isInboxFilter(entityId) ? entityId : undefined}
+      navigationKey={navigationKey}
+      rules={
+        activeSource?.online && (
+          <ComputerRules key={activeSource.runtimeId ?? 'local'} source={activeSource} />
+        )
+      }
       runtimes={runtimeInputs}
       onlineComputersCount={onlineComputersCount}
       refreshing={refreshing}

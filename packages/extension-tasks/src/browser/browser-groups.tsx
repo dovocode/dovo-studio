@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState, type ReactNode } from 'react'
 import {
   Checkbox,
@@ -11,7 +12,8 @@ import {
 import { isPrivateBrowserProfile, type BrowserTabGroupColor } from '@dovo/protocol'
 import { browserPageKey, type BrowserTab } from './shared-browser-tabs'
 
-const colors: Record<BrowserTabGroupColor, string> = {
+/** People pick these by name, so a blue group stays blue in every theme. */
+export const groupColors: Record<BrowserTabGroupColor, string> = {
   blue: 'bg-blue-500',
   green: 'bg-green-500',
   purple: 'bg-purple-500',
@@ -38,7 +40,8 @@ export function GroupedTabs({
             <summary className="cursor-pointer truncate px-2 py-1 text-xs font-medium">
               <span
                 className={
-                  'mr-1 inline-block size-2 rounded-full ' + colors[group[0]?.groupColor ?? 'blue']
+                  'mr-1 inline-block size-2 rounded-full ' +
+                  groupColors[group[0]?.groupColor ?? 'blue']
                 }
               />
               {name} · {group.length}
@@ -64,6 +67,8 @@ export function BrowserGroups({
   onClose: () => void
   onApply: (ids: Set<string>, name: string, color: BrowserTabGroupColor) => void
 }) {
+  const uiText = useInterfaceText()
+
   const available = tabs.filter(
     (tab) =>
       !tab.pinned && !tab.previewOf && !tab.detached && !isPrivateBrowserProfile(tab.profileId),
@@ -133,7 +138,7 @@ export function BrowserGroups({
             Select duplicates ({duplicates.size})
           </Button>
           <Button variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
-            Clear selection
+            {uiText('Clear selection')}
           </Button>
         </div>
         <div className="max-h-[32vh] overflow-auto">
@@ -169,7 +174,7 @@ export function BrowserGroups({
           onChange={(event) => setName(event.target.value)}
         />
         <div className="flex flex-wrap items-center gap-1">
-          {(Object.keys(colors) as BrowserTabGroupColor[]).map((value) => (
+          {(Object.keys(groupColors) as BrowserTabGroupColor[]).map((value) => (
             <Button
               key={value}
               aria-label={value + ' group'}
@@ -178,7 +183,7 @@ export function BrowserGroups({
               size="sm"
               onClick={() => setColor(value)}
             >
-              <span className={'size-3 rounded-full ' + colors[value]} />
+              <span className={'size-3 rounded-full ' + groupColors[value]} />
             </Button>
           ))}
           <Button

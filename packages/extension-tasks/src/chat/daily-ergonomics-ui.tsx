@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
 import {
   appendWaveformSample,
@@ -82,7 +83,7 @@ export function MruThreadSwitcherOverlay({
       aria-label="Recent threads switcher"
       className="fixed left-1/2 top-20 z-50 w-[26rem] max-w-[92vw] -translate-x-1/2 rounded-xl border border-border bg-popover/95 p-2 shadow-2xl backdrop-blur"
     >
-      <div className="mb-1.5 flex items-center justify-between px-2 text-[11px] text-muted-foreground">
+      <div className="mb-1.5 flex items-center justify-between px-2 text-micro text-muted-foreground">
         <span>Recent threads (MRU)</span>
         <span>Ctrl+Tab / ↑↓ · Release Ctrl to jump</span>
       </div>
@@ -99,7 +100,7 @@ export function MruThreadSwitcherOverlay({
               }`}
             >
               <span className="truncate font-medium">{item.title}</span>
-              <span className="shrink-0 text-[10px] text-muted-foreground">
+              <span className="shrink-0 text-micro text-muted-foreground">
                 {item.project ? `${item.project} · ` : ''}
                 {item.status}
               </span>
@@ -129,6 +130,8 @@ export function InlineWaveformVoiceBar({
   onStop: () => void
   onEnableLocalSetup?: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [showSetup, setShowSetup] = useState(false)
   const bars = levels.length > 0 ? levels : appendWaveformSample([], 0.15, 12)
   const mins = Math.floor(elapsedMs / 60_000)
@@ -148,7 +151,7 @@ export function InlineWaveformVoiceBar({
           <Button
             type="button"
             size="sm"
-            className="h-6 text-[11px]"
+            className="h-6 text-micro"
             onClick={() => {
               setShowSetup(false)
               onEnableLocalSetup?.()
@@ -161,10 +164,10 @@ export function InlineWaveformVoiceBar({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-6 text-[11px]"
+            className="h-6 text-micro"
             onClick={() => setShowSetup(false)}
           >
-            Dismiss
+            {uiText('Dismiss')}
           </Button>
         </div>
       </div>
@@ -204,7 +207,7 @@ export function InlineWaveformVoiceBar({
           />
         ))}
       </div>
-      <span className="font-mono text-[11px] text-muted-foreground">
+      <span className="font-mono text-micro text-muted-foreground">
         {phase === 'transcribing' ? 'Transcribing…' : `${mins}:${secs}`}
       </span>
       {phase === 'recording' && (
@@ -212,10 +215,10 @@ export function InlineWaveformVoiceBar({
           type="button"
           size="sm"
           variant="destructive"
-          className="h-6 text-[11px]"
+          className="h-6 text-micro"
           onClick={onStop}
         >
-          Stop
+          {uiText('Stop')}
         </Button>
       )}
     </div>
@@ -232,12 +235,14 @@ export function ReasoningBudgetWarningBanner({
   onRetryLowerEffort?: (effort: 'medium' | 'low') => void
   onDismiss?: () => void
 }) {
+  const uiText = useInterfaceText()
+
   if (!warning) return null
   return (
     <div
       role="status"
       aria-label="Reasoning budget warning"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-warning/40 bg-status-warning/10 px-3 py-2 text-xs"
     >
       <span className="text-foreground">{warning.message}</span>
       <div className="flex items-center gap-1.5">
@@ -246,7 +251,7 @@ export function ReasoningBudgetWarningBanner({
             type="button"
             size="sm"
             variant="outline"
-            className="h-6 text-[11px]"
+            className="h-6 text-micro"
             onClick={() => onRetryLowerEffort(warning.suggestedEffort)}
           >
             Retry at {warning.suggestedEffort} effort
@@ -257,10 +262,10 @@ export function ReasoningBudgetWarningBanner({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-6 text-[11px]"
+            className="h-6 text-micro"
             onClick={onDismiss}
           >
-            Dismiss
+            {uiText('Dismiss')}
           </Button>
         )}
       </div>
@@ -286,6 +291,8 @@ export function ThreadMediaFilmstripDrawer({
   onAttachToReply?: (item: ThreadMediaItem) => void
   onClose: () => void
 }) {
+  const uiText = useInterfaceText()
+
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   if (!open) return null
   const compared = items.filter((item) => selectedIds.includes(item.id)).slice(0, 2)
@@ -305,7 +312,7 @@ export function ThreadMediaFilmstripDrawer({
               type="button"
               size="sm"
               variant="ghost"
-              className="h-6 text-[11px]"
+              className="h-6 text-micro"
               onClick={() => setSelectedIds([])}
             >
               Clear compare
@@ -315,10 +322,10 @@ export function ThreadMediaFilmstripDrawer({
             type="button"
             size="sm"
             variant="ghost"
-            className="h-6 text-[11px]"
+            className="h-6 text-micro"
             onClick={onClose}
           >
-            Close
+            {uiText('Close')}
           </Button>
         </div>
       </div>
@@ -326,8 +333,8 @@ export function ThreadMediaFilmstripDrawer({
         <div className="grid grid-cols-2 gap-2 rounded-lg border border-border bg-muted/20 p-2">
           {compared.map((item) => (
             <div key={item.id} className="space-y-1">
-              <div className="truncate font-mono text-[11px]">{item.name}</div>
-              <div className="text-[10px] text-muted-foreground">
+              <div className="truncate font-mono text-micro">{item.name}</div>
+              <div className="text-micro text-muted-foreground">
                 {item.kind} · {item.mimeType}
               </div>
             </div>
@@ -351,14 +358,14 @@ export function ThreadMediaFilmstripDrawer({
                   <div className="truncate font-medium text-foreground" title={item.name}>
                     {item.name}
                   </div>
-                  <div className="text-[10px] text-muted-foreground">{item.kind}</div>
+                  <div className="text-micro text-muted-foreground">{item.kind}</div>
                 </div>
                 <div className="flex items-center gap-1">
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-5 px-1.5 text-[10px]"
+                    className="h-5 px-1.5 text-micro"
                     onClick={() =>
                       setSelectedIds((prev) =>
                         prev.includes(item.id)
@@ -374,7 +381,7 @@ export function ThreadMediaFilmstripDrawer({
                       type="button"
                       size="sm"
                       variant="ghost"
-                      className="h-5 px-1.5 text-[10px]"
+                      className="h-5 px-1.5 text-micro"
                       onClick={() => onAttachToReply(item)}
                     >
                       Attach
@@ -391,7 +398,7 @@ export function ThreadMediaFilmstripDrawer({
           type="button"
           size="sm"
           variant="outline"
-          className="h-6 text-[11px]"
+          className="h-6 text-micro"
           onClick={onLoadMore}
         >
           Load older media
@@ -419,6 +426,8 @@ export function WorktreeCompareAndCherryPickPanel({
   onTakeFile: (side: 'right', path: string) => void
   onClose: () => void
 }) {
+  const uiText = useInterfaceText()
+
   return (
     <section
       aria-label="Worktree comparison and cherry-pick"
@@ -432,14 +441,14 @@ export function WorktreeCompareAndCherryPickPanel({
           type="button"
           size="sm"
           variant="ghost"
-          className="h-6 text-[11px]"
+          className="h-6 text-micro"
           onClick={onClose}
         >
-          Close
+          {uiText('Close')}
         </Button>
       </div>
       {error && (
-        <p role="alert" className="text-[11px] text-destructive">
+        <p role="alert" className="text-micro text-destructive">
           {error}
         </p>
       )}
@@ -453,8 +462,8 @@ export function WorktreeCompareAndCherryPickPanel({
               className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-2.5 py-1.5"
             >
               <div className="min-w-0 flex-1">
-                <div className="truncate font-mono text-[11px] text-foreground">{file.path}</div>
-                <div className="text-[10px] text-muted-foreground">
+                <div className="truncate font-mono text-micro text-foreground">{file.path}</div>
+                <div className="text-micro text-muted-foreground">
                   {file.status}
                   {file.overlapLines > 0 ? ` · ${file.overlapLines} overlapping lines` : ''}
                 </div>
@@ -465,7 +474,7 @@ export function WorktreeCompareAndCherryPickPanel({
                     type="button"
                     size="sm"
                     variant="outline"
-                    className="h-6 px-2 text-[11px]"
+                    className="h-6 px-2 text-micro"
                     disabled={busy}
                     onClick={() => onTakeFile('right', file.path)}
                   >
@@ -535,167 +544,162 @@ export function ThreadErgonomicsToolbar({
           )}
         </IconButton>
       </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content
-          align="end"
-          sideOffset={6}
-          className="studio-menu-surface z-50 w-56 max-h-[var(--radix-popover-content-available-height)] overflow-auto rounded-xl border bg-popover p-1"
-        >
-          <div className="flex flex-col gap-0.5" role="group" aria-label="Thread workspace actions">
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-pressed={splitGridMode}
-              className={cn(
-                'h-8 w-full justify-start gap-2 px-2 text-xs font-normal',
-                splitGridMode && 'bg-accent text-accent-foreground',
-              )}
-              onClick={() => {
-                onToggleSplitGrid()
-                setOpen(false)
-              }}
-            >
-              <LayoutGrid className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              {splitGridMode ? 'Exit Command Center' : 'Command Center'}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
-              onClick={() => {
-                onOpenMediaFilmstrip()
-                setOpen(false)
-              }}
-            >
-              <Images className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              Media
-            </Button>
-            {[
-              { action: checkpointReview, Icon: History },
-              { action: evidenceAction, Icon: Check },
-            ].map(
-              ({ action, Icon }) =>
-                action && (
-                  <Button
-                    key={action.label}
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
-                    onClick={() => {
-                      setOpen(false)
-                      action.open()
-                    }}
-                  >
-                    <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    {action.label}
-                  </Button>
-                ),
+      <Popover.Content
+        align="end"
+        sideOffset={6}
+        className="studio-menu-surface z-50 w-56 max-h-[var(--available-height)] overflow-auto rounded-xl border bg-popover p-1"
+      >
+        <div className="flex flex-col gap-0.5" role="group" aria-label="Thread workspace actions">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            aria-pressed={splitGridMode}
+            className={cn(
+              'h-8 w-full justify-start gap-2 px-2 text-xs font-normal',
+              splitGridMode && 'bg-accent text-accent-foreground',
             )}
-            {onOpenWorktreeCompare && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
-                onClick={() => {
-                  onOpenWorktreeCompare()
-                  setOpen(false)
-                }}
-              >
-                <GitCompareArrows
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                Compare worktrees
-              </Button>
-            )}
-            {canSpawnSharedWorktree && onSpawnSharedWorktree && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
-                onClick={() => {
-                  onSpawnSharedWorktree()
-                  setOpen(false)
-                }}
-              >
-                <GitBranchPlus
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                New thread in worktree
-              </Button>
-            )}
-            {onGroupUnderThread && (
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
-                onClick={() => {
-                  onGroupUnderThread()
-                  setOpen(false)
-                }}
-              >
-                <FolderTree
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                Group under another thread…
-              </Button>
-            )}
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
-              onClick={() => {
-                const ref = formatRightPanelReference({ kind: 'diff', taskId, runtimeId })
-                void copyTextToClipboard(ref).then(() => {
-                  setCopiedRef(true)
-                  setTimeout(() => setCopiedRef(false), 1500)
-                })
-              }}
-            >
-              {copiedRef ? (
-                <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-              ) : (
-                <Link2 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-              )}
-              {copiedRef ? 'Link copied' : 'Copy panel link'}
-            </Button>
-          </div>
-          {activeWatches.length > 0 && (
-            <div className="mt-1 space-y-1 border-t border-border/70 pt-1.5">
-              <div className="px-2 text-[10px] font-medium text-muted-foreground">
-                Completion watches
-              </div>
-              {activeWatches.map((watch) => (
-                <div
-                  key={watch.id}
-                  className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-[11px]"
+            onClick={() => {
+              onToggleSplitGrid()
+              setOpen(false)
+            }}
+          >
+            <LayoutGrid className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            {splitGridMode ? 'Exit Command Center' : 'Command Center'}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+            onClick={() => {
+              onOpenMediaFilmstrip()
+              setOpen(false)
+            }}
+          >
+            <Images className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            Media
+          </Button>
+          {[
+            { action: checkpointReview, Icon: History },
+            { action: evidenceAction, Icon: Check },
+          ].map(
+            ({ action, Icon }) =>
+              action && (
+                <Button
+                  key={action.label}
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+                  onClick={() => {
+                    setOpen(false)
+                    action.open()
+                  }}
                 >
-                  <span className="truncate">Will notify {watch.callerTaskId.slice(0, 8)}</span>
-                  {onCancelWatch && (
-                    <button
-                      type="button"
-                      aria-label={`Cancel notification for ${watch.callerTaskId.slice(0, 8)}`}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
-                      onClick={() => onCancelWatch(watch.id)}
-                    >
-                      <X className="size-3" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
+                  <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  {action.label}
+                </Button>
+              ),
           )}
-        </Popover.Content>
-      </Popover.Portal>
+          {onOpenWorktreeCompare && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+              onClick={() => {
+                onOpenWorktreeCompare()
+                setOpen(false)
+              }}
+            >
+              <GitCompareArrows
+                className="size-3.5 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              Compare worktrees
+            </Button>
+          )}
+          {canSpawnSharedWorktree && onSpawnSharedWorktree && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+              onClick={() => {
+                onSpawnSharedWorktree()
+                setOpen(false)
+              }}
+            >
+              <GitBranchPlus
+                className="size-3.5 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              New thread in worktree
+            </Button>
+          )}
+          {onGroupUnderThread && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+              onClick={() => {
+                onGroupUnderThread()
+                setOpen(false)
+              }}
+            >
+              <FolderTree className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              Group under another thread…
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 w-full justify-start gap-2 px-2 text-xs font-normal"
+            onClick={() => {
+              const ref = formatRightPanelReference({ kind: 'diff', taskId, runtimeId })
+              void copyTextToClipboard(ref).then(() => {
+                setCopiedRef(true)
+                setTimeout(() => setCopiedRef(false), 1500)
+              })
+            }}
+          >
+            {copiedRef ? (
+              <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+            ) : (
+              <Link2 className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            )}
+            {copiedRef ? 'Link copied' : 'Copy panel link'}
+          </Button>
+        </div>
+        {activeWatches.length > 0 && (
+          <div className="mt-1 space-y-1 border-t border-border/70 pt-1.5">
+            <div className="px-2 text-micro font-medium text-muted-foreground">
+              Completion watches
+            </div>
+            {activeWatches.map((watch) => (
+              <div
+                key={watch.id}
+                className="flex items-center justify-between gap-2 rounded-md px-2 py-1 text-micro"
+              >
+                <span className="truncate">Will notify {watch.callerTaskId.slice(0, 8)}</span>
+                {onCancelWatch && (
+                  <button
+                    type="button"
+                    aria-label={`Cancel notification for ${watch.callerTaskId.slice(0, 8)}`}
+                    className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                    onClick={() => onCancelWatch(watch.id)}
+                  >
+                    <X className="size-3" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </Popover.Content>
     </Popover.Root>
   )
 }
@@ -722,7 +726,7 @@ export function McpServerJsonImportAndDisableBar({
             type="button"
             size="sm"
             variant="outline"
-            className="h-6 text-[11px]"
+            className="h-6 text-micro"
             onClick={() => onDisableServer(failingServerName)}
           >
             Turn off {failingServerName}
@@ -736,13 +740,13 @@ export function McpServerJsonImportAndDisableBar({
             value={rawJson}
             onChange={(e) => setRawJson(e.target.value)}
             placeholder="Paste MCP registry server.json…"
-            className="h-7 flex-1 font-mono text-[11px]"
+            className="h-7 flex-1 font-mono text-micro"
           />
           <Button
             type="button"
             size="sm"
             variant="outline"
-            className="h-7 text-[11px]"
+            className="h-7 text-micro"
             disabled={!rawJson.trim()}
             onClick={() => {
               try {
@@ -763,7 +767,7 @@ export function McpServerJsonImportAndDisableBar({
           </Button>
         </div>
       )}
-      {status && <p className="text-[11px] text-muted-foreground">{status}</p>}
+      {status && <p className="text-micro text-muted-foreground">{status}</p>}
     </div>
   )
 }

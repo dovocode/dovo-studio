@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import {
   watchRuntimeSettled,
@@ -170,6 +171,8 @@ function OwnedBrowserThreadPanel({
   websiteOrigin,
   onProposal,
 }: BrowserThreadPanelProps & { runtimeId: string }) {
+  const uiText = useInterfaceText()
+
   const { repositories, connected, connection } = useSelectedWorkspace(selectOwnedPanel)
   const workspaceRef = useWorkspaceLiveRef()
   const matchingThread = thread?.runtimeId === runtimeId ? thread : undefined
@@ -239,7 +242,7 @@ function OwnedBrowserThreadPanel({
         </span>
         {matchingThread && (
           <Button size="sm" variant="ghost" onClick={() => setChoosing(!choosing)}>
-            {choosing ? 'Back' : 'Change thread'}
+            {choosing ? uiText('Back') : 'Change thread'}
           </Button>
         )}
         {onClose && (

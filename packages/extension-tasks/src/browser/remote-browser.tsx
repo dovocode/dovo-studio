@@ -29,6 +29,7 @@ import {
   previousBrowserSession,
   rememberBrowserSession,
 } from '@dovo/studio-core/browser-session-history'
+import { copyTextToClipboard, readTextFromClipboard } from '@dovo/studio-ui/clipboard'
 export type RemoteBrowserControls = {
   input: (input: RemoteBrowserInput) => void
   keyboard: () => void
@@ -302,10 +303,9 @@ export function RemoteBrowser({
         reportPerformance(data.details.slice(0, 2000))
       if (data.type === 'focusAddress') focusAddress()
       if (data.type === 'copyText' && 'text' in data && typeof data.text === 'string')
-        void navigator.clipboard?.writeText(data.text.slice(0, 16000)).catch(() => {})
+        void copyTextToClipboard(data.text.slice(0, 16000)).catch(() => {})
       if (data.type === 'requestPaste')
-        void navigator.clipboard
-          ?.readText()
+        void readTextFromClipboard()
           .then((text) => {
             if (text) post({ type: 'input', input: { type: 'text', text: text.slice(0, 16000) } })
           })

@@ -75,10 +75,7 @@ export function TaskAgentLineage({
   const showList = (activeRows.length > 0 || showFinished) && lineageRows.length > 0
   const hasOverflow = !!root.nativeAgentOverflow?.total
   return (
-    <section
-      aria-label="Agent lineage"
-      className="mx-2.5 my-3 min-w-0 border-t border-border/60 pt-3"
-    >
+    <section aria-label="Agent lineage" className="studio-project-section min-w-0">
       <div
         className={cn(
           'flex flex-wrap items-center justify-between gap-x-2 gap-y-1',
@@ -91,7 +88,7 @@ export function TaskAgentLineage({
             <button
               type="button"
               aria-expanded={showFinished}
-              className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
+              className="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-micro text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/60"
               onClick={() => setShowFinished((open) => !open)}
             >
               <ChevronRight
@@ -105,7 +102,7 @@ export function TaskAgentLineage({
             <Button
               size="sm"
               variant="ghost"
-              className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+              className="h-6 px-1.5 text-micro text-muted-foreground hover:text-foreground"
               onClick={onManageAgents}
             >
               Manage agents
@@ -127,7 +124,7 @@ export function TaskAgentLineage({
         </div>
       )}
       {hasOverflow && (
-        <p className="mt-1 px-1 text-[11px] text-muted-foreground">
+        <p className="mt-1 px-1 text-micro text-muted-foreground">
           {root.nativeAgentOverflow!.total} more native agents
         </p>
       )}

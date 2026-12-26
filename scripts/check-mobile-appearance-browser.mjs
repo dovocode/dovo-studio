@@ -171,7 +171,7 @@ try {
   await rowEditor.getByText('No rows of this type yet.', { exact: true }).waitFor()
   await rowEditor.getByRole('button', { name: 'One environment', exact: true }).click()
   await rowEditor.getByText('Review the new onboarding flow', { exact: true }).waitFor()
-  await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
+  await rowEditor.getByRole('button', { name: 'Close', exact: true }).click()
   for (const layout of ['grid-2', 'grid-3', 'grid-4', 'rows', 'horizontal']) {
     await page.getByLabel('Bot layout').selectOption(layout)
     await page.waitForFunction(

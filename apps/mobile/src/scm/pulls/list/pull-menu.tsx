@@ -61,7 +61,7 @@ export function PullMenu(props: PullMenuProps) {
         </Text>
       </Pressable>
       {open && (
-        <Sheet title={uiText('PR actions')} onClose={() => setOpen(false)}>
+        <Sheet size="half" title={uiText('PR actions')} onClose={() => setOpen(false)}>
           {props.actions.map((option) => (
             <Action
               key={option.action}

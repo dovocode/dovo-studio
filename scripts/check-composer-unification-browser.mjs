@@ -60,10 +60,10 @@ const built = await build({
       window.requests=[];window.pendingSnapshots=[];window.holdSnapshots=false;window.failNextSnapshot=false;window.pendingMessage=null;window.dismissed=0;
       const readRuntime=async(profile,path,input)=>{
         window.requests.push({runtime:profile.id,path,input});
-        if(path==='/api/snapshot'&&window.failNextSnapshot){window.failNextSnapshot=false;throw Error('Computer unavailable')}
-        if(path==='/api/snapshot')return window.holdSnapshots?new Promise(resolve=>window.pendingSnapshots.push(()=>resolve(snapshots[profile.id]))):snapshots[profile.id];
+        if(path.startsWith('/api/snapshot')&&window.failNextSnapshot){window.failNextSnapshot=false;throw Error('Computer unavailable')}
+        if(path.startsWith('/api/snapshot'))return window.holdSnapshots?new Promise(resolve=>window.pendingSnapshots.push(()=>resolve(snapshots[profile.id]))):snapshots[profile.id];
         if(path==='/api/agents/models/cached')return null;
-        if(path==='/api/agents/models')return {models:[{id:'gpt-6.1-sol',name:'GPT-6.1-Sol',isDefault:true,defaultReasoning:'xhigh',reasoning:window.manyEfforts?[{id:'xhigh',name:'Extra High'},{id:'high',name:'High'},{id:'medium',name:'Medium'},{id:'low',name:'Low'},{id:'minimal',name:'Minimal'},{id:'none',name:'None'}]:[{id:'high',name:'High'},{id:'xhigh',name:'Extra High'}],serviceTiers:[{id:'priority',name:'Fast'}]}],reasoning:[],codex:{fastModeBlocked:false,daybreakPrograms:[]}};
+        if(path==='/api/agents/models')return {models:[{id:'gpt-6.1-sol',name:'GPT-6.1-Sol',isDefault:true,defaultReasoning:'xhigh',reasoning:window.manyEfforts?[{id:'xhigh',name:'Extra High'},{id:'high',name:'High'},{id:'medium',name:'Medium'},{id:'low',name:'Low'},{id:'minimal',name:'Minimal'},{id:'none',name:'None'}]:[{id:'high',name:'High'},{id:'xhigh',name:'Extra High'}],serviceTiers:[{id:'priority',name:'Fast'}]}],reasoning:[],codex:{fastModeBlocked:false,daybreakPrograms:window.daybreakPrograms??[]}};
         if(path==='/api/agents/availability')return [{id:'harness:codex',available:true}];
         if(path==='/api/workspace')return {revision:1};
         if(path==='/api/tasks/message')return new Promise((resolve,reject)=>{window.pendingMessage={resolve,reject}});
@@ -206,82 +206,49 @@ try {
       bounds &&
         bounds.x >= 0 &&
         bounds.x + bounds.width <= width &&
-        bounds.width <= 400 &&
+        bounds.width <= 640 &&
         bounds.y >= 0 &&
         bounds.y + bounds.height <= height,
       'Model picker overflowed the viewport',
     )
-    await popup
-      .getByRole('group', { name: 'Harnesses', exact: true })
-      .getByText('Codex', { exact: true })
-      .waitFor()
-    await popup
-      .getByRole('group', { name: 'Model selection', exact: true })
-      .getByText('Favorites', { exact: true })
-      .waitFor()
-    await popup
-      .getByRole('group', { name: 'Speed and access', exact: true })
-      .getByText('Access', { exact: true })
-      .waitFor()
-    const footer = popup.getByRole('group', { name: 'Speed and access', exact: true })
-    await footer.getByRole('button', { name: 'Daybreak mode', exact: true }).waitFor()
-    const daybreakHelp = footer.getByRole('button', { name: 'About Daybreak', exact: true })
-    await daybreakHelp.focus()
-    await page.keyboard.press('Enter')
-    const daybreakExplanation = page.getByRole('region', { name: 'About Daybreak', exact: true })
-    await daybreakExplanation
-      .getByText(
-        'Optional Codex access program. Automatic uses the provider default; Off disables it. Available programs depend on your account.',
-        {
-          exact: true,
-        },
+    const rail = popup.getByRole('group', { name: 'Model selection', exact: true })
+    for (const [name, title] of [
+      ['Favorite models', 'Favorites'],
+      ['Codex models', 'Codex'],
+      ['Agent configuration', 'Agent settings'],
+    ])
+      assert.equal(
+        await rail.getByRole('button', { name, exact: true }).getAttribute('title'),
+        title,
+        'Icon buttons in the rail explain themselves',
       )
-      .waitFor()
-    const helpBounds = await daybreakExplanation.boundingBox()
-    const scrollBounds = await popup.locator(':scope > div').first().boundingBox()
-    assert.ok(
-      helpBounds.y >= scrollBounds.y + scrollBounds.height - 1,
-      'Expanded Daybreak help stays below the scrollable model and effort area',
+    const footer = popup.getByRole('group', { name: 'Speed and access', exact: true })
+    assert.equal(
+      await footer.getByText('Daybreak', { exact: true }).count(),
+      0,
+      'Daybreak was offered to an account without a Daybreak program',
     )
-    assert.equal(await daybreakHelp.getAttribute('aria-expanded'), 'true')
-    await page.keyboard.press('Enter')
-    await daybreakExplanation.waitFor({ state: 'hidden' })
-    await page.waitForFunction(
-      () => document.activeElement?.getAttribute('aria-label') === 'About Daybreak',
-    )
-    await popup.waitFor()
-    const daybreakLabel = await footer.getByText('Daybreak', { exact: true }).boundingBox()
-    const speedLabel = await footer.getByText('Speed', { exact: true }).boundingBox()
-    const accessLabel = await footer.getByText('Access', { exact: true }).boundingBox()
-    assert(
-      Math.abs(daybreakLabel.x - speedLabel.x) <= 1 && Math.abs(speedLabel.x - accessLabel.x) <= 1,
-      'Provider settings use aligned label rows in the pinned footer',
-    )
-    const footerControls = await footer.evaluate((element) => {
-      const daybreak = element
-        .querySelector('[aria-label="Daybreak mode"]')
-        ?.getBoundingClientRect()
-      const speedTrack = element
-        .querySelector('[role="radiogroup"][aria-label="Service tier"] > div')
-        ?.getBoundingClientRect()
-      const access = element
-        .querySelector('[aria-label="Configure thread permissions"]')
-        ?.getBoundingClientRect()
+    const settingsLayout = await popup.evaluate((element) => {
+      const box = (selector) => {
+        const { x, y, right, bottom } = element.querySelector(selector).getBoundingClientRect()
+        return { x, y, right, bottom }
+      }
       return {
-        daybreak: daybreak ? { x: daybreak.x, right: daybreak.right } : null,
-        speed: speedTrack ? { x: speedTrack.x, right: speedTrack.right } : null,
-        access: access ? { x: access.x, right: access.right } : null,
+        popup: element.getBoundingClientRect().right,
+        width: element.clientWidth,
+        speed: box('[role="radiogroup"][aria-label="Service tier"]'),
+        access: box('[aria-label="Configure thread permissions"]'),
       }
     })
     assert(
-      footerControls.daybreak &&
-        footerControls.speed &&
-        footerControls.access &&
-        Math.abs(footerControls.daybreak.right - footerControls.speed.right) <= 1 &&
-        Math.abs(footerControls.speed.right - footerControls.access.right) <= 1 &&
-        Math.abs(footerControls.daybreak.x - footerControls.speed.x) <= 1 &&
-        Math.abs(footerControls.speed.x - footerControls.access.x) <= 1,
-      'Pinned footer controls align along the same right column',
+      settingsLayout.speed.right <= settingsLayout.popup &&
+        settingsLayout.access.right <= settingsLayout.popup,
+      'Speed or access ran past the edge of the picker',
+    )
+    assert.equal(
+      settingsLayout.access.y < settingsLayout.speed.bottom,
+      width >= 460,
+      'Speed and access share a line only when both fit',
     )
     assert(
       await popup.evaluate((element) => {
@@ -294,7 +261,7 @@ try {
         )
         return efforts.every((radio) => radio.scrollWidth <= radio.clientWidth + 1)
       }),
-      'Harnesses wrap without horizontal overflow and reasoning options avoid truncation',
+      'Harnesses fit the rail and reasoning options avoid truncation',
     )
     assert(
       await popup.evaluate((element) => {
@@ -307,8 +274,14 @@ try {
       'Access footer stays visible inside the constrained picker',
     )
     const models = await popup.getByRole('listbox', { name: 'Models', exact: true }).boundingBox()
+    assert(models.height >= 120, `Only ${models.height}px was left for the model list`)
     const effort = await popup.locator('[data-model-picker-effort]').boundingBox()
-    assert(effort.y >= models.y + models.height, 'Effort remains below the model list')
+    if (settingsLayout.width >= 512)
+      assert(
+        effort.x >= models.x + models.width && effort.y <= models.y,
+        'Effort has its own column beside the model list in a wide picker',
+      )
+    else assert(effort.y >= models.y + models.height, 'Effort stays below a narrow model list')
     await page.getByRole('radio', { name: 'High', exact: true }).click({ trial: true })
     await page
       .getByRole('button', { name: 'Agent configuration', exact: true })
@@ -324,6 +297,26 @@ try {
       })
   }
   await page.setViewportSize({ width: 800, height: 670 })
+  await page.evaluate(() => (window.daybreakPrograms = ['daybreakBlue']))
+  await page.getByRole('button', { name: 'Refresh providers and models', exact: true }).click()
+  const settings = page.getByRole('group', { name: 'Speed and access', exact: true })
+  await settings.getByRole('button', { name: 'Daybreak mode', exact: true }).waitFor()
+  const daybreakHelp = settings.getByRole('button', { name: 'About Daybreak', exact: true })
+  await daybreakHelp.focus()
+  await page.keyboard.press('Enter')
+  const daybreakExplanation = page.getByRole('region', { name: 'About Daybreak', exact: true })
+  await daybreakExplanation
+    .getByText(
+      'Optional Codex access program. Automatic uses the provider default; Off disables it. Available programs depend on your account.',
+      { exact: true },
+    )
+    .waitFor()
+  assert.equal(await daybreakHelp.getAttribute('aria-expanded'), 'true')
+  await page.keyboard.press('Enter')
+  await daybreakExplanation.waitFor({ state: 'hidden' })
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute('aria-label') === 'About Daybreak',
+  )
   await page.getByRole('button', { name: 'Agent configuration', exact: true }).click()
   const configuration = page.getByRole('dialog', { name: 'Agent configuration', exact: true })
   await configuration.waitFor()
@@ -441,16 +434,14 @@ try {
   await page.getByRole('radio', { name: 'Fast', exact: true }).click()
   await page.evaluate(() => (window.manyEfforts = true))
   await page.getByRole('button', { name: 'Refresh providers and models', exact: true }).click()
-  const manyEfforts = page.getByRole('button', { name: 'Reasoning level', exact: true })
-  await manyEfforts.waitFor()
+  const manyEfforts = page.getByRole('radiogroup', { name: 'Reasoning level', exact: true })
+  await manyEfforts.getByRole('radio', { name: 'None', exact: true }).waitFor()
   await searchModels.focus()
   await searchModels.press('ArrowRight')
   assert(
-    await manyEfforts.evaluate((node) => node === document.activeElement),
-    'Keyboard reaches the compact effort selector',
+    await manyEfforts.evaluate((node) => node.contains(document.activeElement)),
+    'Keyboard reaches the reasoning levels',
   )
-  await manyEfforts.click()
-  const effortChoices = page.getByRole('dialog', { name: 'Reasoning level', exact: true })
   for (const [name, bars] of [
     ['None', '0'],
     ['Low', '2'],
@@ -458,14 +449,14 @@ try {
     ['Extra High', '5'],
   ]) {
     assert.equal(
-      await effortChoices
-        .getByRole('option', { name, exact: true })
+      await manyEfforts
+        .getByRole('radio', { name, exact: true })
         .locator('[data-effort-bars]')
         .getAttribute('data-effort-bars'),
       bars,
     )
   }
-  await effortChoices.getByRole('option', { name: 'High', exact: true }).click()
+  await manyEfforts.getByRole('radio', { name: 'High', exact: true }).click()
   await page.evaluate(() => (window.manyEfforts = false))
   await page.getByRole('button', { name: 'Refresh providers and models', exact: true }).click()
   await page.getByRole('radio', { name: 'High', exact: true }).waitFor()

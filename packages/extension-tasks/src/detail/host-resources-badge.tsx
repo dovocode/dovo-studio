@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import type { HostResources } from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
@@ -14,6 +15,8 @@ export function HostResourcesBadge({
   resources?: HostResources
   compact?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const [dismissed, setDismissed] = useState(false)
   if (!resources) return null
 
@@ -26,7 +29,7 @@ export function HostResourcesBadge({
         className={`flex items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-xs ${
           resources.pressure === 'critical'
             ? 'border-destructive/50 bg-destructive/10 text-destructive'
-            : 'border-amber-500/40 bg-amber-500/10 text-amber-600 dark:text-amber-300'
+            : 'border-status-warning/40 bg-status-warning/10 text-status-warning'
         }`}
       >
         <span className="truncate">
@@ -36,10 +39,10 @@ export function HostResourcesBadge({
           type="button"
           size="sm"
           variant="ghost"
-          className="h-6 px-1.5 text-[11px]"
+          className="h-6 px-1.5 text-micro"
           onClick={() => setDismissed(true)}
         >
-          Hide
+          {uiText('Hide')}
         </Button>
       </div>
     )
@@ -57,7 +60,7 @@ export function HostResourcesBadge({
             resources.pressure === 'critical'
               ? 'font-medium text-destructive'
               : resources.pressure === 'elevated'
-                ? 'font-medium text-amber-600 dark:text-amber-300'
+                ? 'font-medium text-status-warning'
                 : 'text-muted-foreground'
           }
         >
@@ -66,20 +69,20 @@ export function HostResourcesBadge({
       </div>
       <div className="grid grid-cols-3 gap-2 text-muted-foreground">
         <div>
-          <div className="text-[11px]">CPU</div>
+          <div className="text-micro">CPU</div>
           <div className="font-medium text-foreground">
             {Math.round(resources.cpuPercent)}% ({resources.cpuCores}c)
           </div>
         </div>
         <div>
-          <div className="text-[11px]">Memory</div>
+          <div className="text-micro">Memory</div>
           <div className="font-medium text-foreground">
             {Math.round(resources.memoryPercent)}% ({formatGiB(resources.memoryUsedBytes)})
           </div>
         </div>
         {resources.diskFreeBytes !== undefined && (
           <div>
-            <div className="text-[11px]">Disk free</div>
+            <div className="text-micro">Disk free</div>
             <div className="font-medium text-foreground">{formatGiB(resources.diskFreeBytes)}</div>
           </div>
         )}

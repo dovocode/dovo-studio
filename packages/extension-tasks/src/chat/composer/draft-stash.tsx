@@ -109,17 +109,17 @@ export function DraftStash(props: {
         <Archive className="size-3.5" />
         {props.showLabel && 'Stashed drafts'}
       </IconButton>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent
-          className="max-w-lg"
-          onCloseAutoFocus={(event) => {
-            if (restoreFocus.current) {
-              event.preventDefault()
-              restoreFocus.current = false
-              latest.current.focus()
-            }
-          }}
-        >
+      <Dialog
+        open={open}
+        onOpenChange={setOpen}
+        onOpenChangeComplete={(visible) => {
+          if (!visible && restoreFocus.current) {
+            restoreFocus.current = false
+            latest.current.focus()
+          }
+        }}
+      >
+        <DialogContent className="max-w-lg">
           <DialogTitle>Stashed drafts</DialogTitle>
           <DialogDescription>
             Text saved on this device for this thread. Restoring appends to your draft and keeps a
@@ -160,7 +160,7 @@ export function DraftStash(props: {
                     }
                   }}
                 >
-                  Restore
+                  {uiText('Restore')}
                 </Button>
                 <IconButton
                   label="Delete stashed draft"

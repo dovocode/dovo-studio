@@ -17,7 +17,8 @@ async function files(root, paths) {
       throw error
     }
     for (const entry of entries) {
-      if (entry.name === '.dovo-build.json' || /\.test\.[jt]sx?$/.test(entry.name)) continue
+      if (entry.name === '.dovo-build.json' || /\.(?:test\.[jt]sx?|tsbuildinfo)$/.test(entry.name))
+        continue
       const name = `${path}/${entry.name}`
       if (entry.isDirectory()) result.push(...(await files(root, [name])))
       else if (entry.isFile()) result.push(name)

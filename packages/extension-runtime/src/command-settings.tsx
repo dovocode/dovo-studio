@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useConfirmation } from '@dovo/studio-core'
 import {
   settingsChangeCount,
@@ -40,6 +41,8 @@ function selectCommandSettingsWorkspace(store: WorkspaceContextValue) {
 }
 
 export function CommandSettings({ computerUse = false }: { computerUse?: boolean }) {
+  const uiText = useInterfaceText()
+
   const { request, connected, bundledCuaSupported, cuaPerceptionSupported } = useSelectedWorkspace(
     selectCommandSettingsWorkspace,
   )
@@ -235,13 +238,13 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
         >
           {computerUse && (
             <div className="space-y-2">
-              <SettingsGroup title="Agent access">
+              <SettingsGroup title={uiText('Agent access')}>
                 <SettingRow
-                  label="Enable agent computer use on this computer"
+                  label={uiText('Enable agent computer use on this computer')}
                   description="Writable agents share your desktop and app state. Read-only agents are excluded. Starts or stops the local daemon automatically and applies to new turns."
                 >
                   <Toggle
-                    label="Enable agent computer use on this computer"
+                    label={uiText('Enable agent computer use on this computer')}
                     checked={settings.cuaEnabled}
                     disabled={busy || !connected}
                     onChange={toggleComputerUse}
@@ -279,7 +282,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
               )}
               {cua && !(bundledCuaSupported && cua.bundled) && (
                 <div className="space-y-3 rounded-lg border bg-card p-4 text-xs leading-relaxed">
-                  <p className="font-medium">1. Install on this computer</p>
+                  <p className="font-medium">{uiText('1. Install on this computer')}</p>
                   <p>{cuaInstallHelp(cua.platform).prerequisites}</p>
                   <p>
                     Run the official installer on this computer, then check status below. No Cua
@@ -299,7 +302,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
             </div>
           )}
           {connected && baseline && (
-            <p className="text-[0.8125rem] leading-normal text-foreground/80">
+            <p className="text-control leading-normal text-foreground/80">
               Edits apply on this computer after saving.
             </p>
           )}
@@ -349,7 +352,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                     ))}
                   {group.ids.includes('shell') && (
                     <>
-                      <FormField label="Shell arguments (one per line)">
+                      <FormField label={uiText('Shell arguments (one per line)')}>
                         <Textarea
                           aria-label="Shell arguments"
                           spellCheck={false}
@@ -386,7 +389,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   target="_blank"
                   rel="noreferrer"
                 >
-                  Install and set up Cua Driver
+                  {uiText('Install and set up Cua Driver')}
                 </a>
                 <Button
                   type="button"
@@ -418,7 +421,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                         })
                   }}
                 >
-                  {busy ? 'Checking…' : 'Check Cua Driver'}
+                  {busy ? uiText('Checking…') : 'Check Cua Driver'}
                 </Button>
               </div>
               {cua?.available && (
@@ -433,16 +436,18 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                     <section key={group} className="space-y-3 rounded-lg border bg-card p-4">
                       <h3 className="text-sm font-medium">
                         {group === 'setup'
-                          ? '2. Permissions & desktop access'
+                          ? uiText('2. Permissions & desktop access')
                           : group === 'extensions'
-                            ? 'Extensions · Cua Perception (optional visual grounding)'
+                            ? uiText('Extensions · Cua Perception (optional visual grounding)')
                             : '3. Agent MCP & skills'}
                       </h3>
                       <p className="text-xs text-muted-foreground">
                         {group === 'setup'
                           ? 'On macOS, grant Accessibility and Screen Recording and accept the relaunch. Enabling computer use starts the local daemon automatically. Starting or stopping the daemon affects active sessions.'
                           : group === 'extensions'
-                            ? 'Opt-in local visual grounding (OmniParser + PP-OCR, ~405 MB) downloaded from official signed Cua GitHub releases and verified with Ed25519 and SHA-256. Licenses: AGPL-3.0-only (OmniParser) and Apache-2.0 (PP-OCR). Reversible at any time.'
+                            ? uiText(
+                                'Opt-in local visual grounding (OmniParser + PP-OCR, ~405 MB) downloaded from official signed Cua GitHub releases and verified with Ed25519 and SHA-256. Licenses: AGPL-3.0-only (OmniParser) and Apache-2.0 (PP-OCR). Reversible at any time.',
+                              )
                             : 'Toggle computer use on above to connect new writable turns automatically. The optional official skill pack links detected agents on this computer.'}
                       </p>
                       <div className="flex flex-wrap gap-2">
@@ -500,7 +505,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
               {cua && (
                 <div role="status" className="space-y-1 text-xs text-muted-foreground">
                   <p>
-                    {cua.available ? 'Cua Driver found' : 'Cua Driver unavailable'}
+                    {cua.available ? uiText('Cua Driver found') : uiText('Cua Driver unavailable')}
                     {cua.version ? ` · ${cua.version}` : ''}
                     {cua.channel ? ` · ${cua.channel.selected_channel} channel` : ''}
                   </p>
@@ -555,10 +560,14 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   )}
                   <p>
                     {cua.platform === 'darwin'
-                      ? 'Grant Accessibility and Screen Recording to CuaDriver on this Mac, then restart its daemon.'
+                      ? uiText(
+                          'Grant Accessibility and Screen Recording to CuaDriver on this Mac, then restart its daemon.',
+                        )
                       : cua.platform === 'win32'
-                        ? 'Run Cua Driver in an interactive Windows desktop session.'
-                        : 'Cua Driver needs a Linux desktop session. A WSL runtime checks Linux tools, not the Windows desktop.'}
+                        ? uiText('Run Cua Driver in an interactive Windows desktop session.')
+                        : uiText(
+                            'Cua Driver needs a Linux desktop session. A WSL runtime checks Linux tools, not the Windows desktop.',
+                          )}
                   </p>
                 </div>
               )}
@@ -624,7 +633,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
               setRetry((value) => value + 1)
             }}
           >
-            Reload settings
+            {uiText('Reload settings')}
           </Button>
         </p>
       )}

@@ -15,6 +15,12 @@ function parseArgs(value: unknown): Record<string, unknown> {
 }
 const argText = (value: unknown) => (typeof value === 'string' ? value : '')
 const truncate = (value: string) => (value.length > 120 ? `${value.slice(0, 117)}…` : value)
+/** Claude repeats these pieces as one complete `tool_use` block, which becomes the tool row. */
+export function isPartialToolInput(provider: Agent['provider'], name: string, payload: unknown) {
+  if (provider !== 'claude' || name !== 'stream_event') return false
+  const event = object(object(payload).event)
+  return event.type === 'content_block_delta' && object(event.delta).type === 'input_json_delta'
+}
 export function toolEvent(provider: Agent['provider'], name: string, payload: unknown) {
   const data = object(payload)
   if (provider === 'codex' && ['item/started', 'item/completed'].includes(name)) {

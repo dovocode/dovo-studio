@@ -44,7 +44,7 @@ export const Typography: StoryObj = {
       </div>
       <div>
         <p className="text-xs text-muted-foreground">Control label · 13px / medium</p>
-        <span className="text-[13px] font-medium">Enable relay fallback</span>
+        <span className="text-control font-medium">Enable relay fallback</span>
       </div>
       <div>
         <p className="text-xs text-muted-foreground">Metadata · 12px, full muted-color opacity</p>

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { ReactNode } from 'react'
 import { Checkbox, FormField, Textarea } from '@dovo/studio-ui'
 import {
@@ -52,6 +53,8 @@ export function ReportProblemFields({
   /** Computer and agent controls. */
   children?: ReactNode
 }) {
+  const uiText = useInterfaceText()
+
   return (
     <div className="grid gap-4">
       <FormField label="What happened? (required)">
@@ -60,7 +63,7 @@ export function ReportProblemFields({
           autoFocus
           rows={4}
           maxLength={MAX_PROBLEM_REPORT_TEXT}
-          placeholder="Describe what you did and what went wrong."
+          placeholder={uiText('Describe what you did and what went wrong.')}
           value={form.description}
           disabled={disabled}
           onChange={(event) => onChange({ ...form, description: event.target.value })}
@@ -77,7 +80,9 @@ export function ReportProblemFields({
       </FormField>
       {children}
       <fieldset className="grid gap-2">
-        <legend className="mb-2 text-xs font-medium text-muted-foreground">Include</legend>
+        <legend className="mb-2 text-xs font-medium text-muted-foreground">
+          {uiText('Include')}
+        </legend>
         {includeOptions
           .filter((option) => option.key !== 'clientTimeline' || timelineSupported)
           .map((option) => (
@@ -113,6 +118,8 @@ function formatBytes(bytes: number) {
 
 /** Exactly what the runtime will send: the first message and the attached file. */
 export function ReportProblemPreviewView({ preview }: { preview: ProblemReportPreview }) {
+  const uiText = useInterfaceText()
+
   const block =
     'max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono text-xs'
   return (
@@ -123,8 +130,8 @@ export function ReportProblemPreviewView({ preview }: { preview: ProblemReportPr
           : 'The runtime found no credentials, environment values or user names to hide.'}{' '}
         The agent receives this text and nothing else from this form.
       </p>
-      <section className="grid gap-2" aria-label="First message">
-        <h3 className="text-xs font-medium text-muted-foreground">First message</h3>
+      <section className="grid gap-2" aria-label={uiText('First message')}>
+        <h3 className="text-xs font-medium text-muted-foreground">{uiText('First message')}</h3>
         <pre className={block}>{preview.message}</pre>
       </section>
       {preview.attachment ? (
@@ -135,7 +142,7 @@ export function ReportProblemPreviewView({ preview }: { preview: ProblemReportPr
           <pre className={block}>{preview.attachment.text}</pre>
         </section>
       ) : (
-        <p className="text-xs text-muted-foreground">No file is attached.</p>
+        <p className="text-xs text-muted-foreground">{uiText('No file is attached.')}</p>
       )}
     </div>
   )

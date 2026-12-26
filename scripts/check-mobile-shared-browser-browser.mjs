@@ -212,7 +212,7 @@ try {
     .getByText('http://192.168.1.7:3000/dev')
     .waitFor()
   await rowEditor.getByRole('button', { name: 'Reset to default', exact: true }).click()
-  await rowEditor.getByRole('button', { name: 'Done', exact: true }).click()
+  await rowEditor.getByRole('button', { name: 'Dismiss sheet', exact: true }).click()
   assert.equal(
     await page.locator('iframe').evaluate((frame) => frame.contentWindow.retainedDraft),
     'Unsubmitted form',

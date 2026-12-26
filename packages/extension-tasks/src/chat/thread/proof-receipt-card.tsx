@@ -204,14 +204,14 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((open) => !open)}
-        className="inline-flex max-w-full items-center gap-1.5 rounded-md py-0.5 text-[0.6875rem] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+        className="inline-flex max-w-full items-center gap-1.5 rounded-md py-0.5 text-micro text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring"
       >
         <StatusIcon className={`size-3 shrink-0 ${statusTone}`} aria-hidden />
         <span className={effectiveState === 'failed' ? 'font-medium text-destructive' : ''}>
           {statusLabel}
         </span>
         {hasCountBadges && (
-          <span className="inline-flex items-center gap-1 text-muted-foreground/90">
+          <span className="inline-flex items-center gap-1 text-muted-foreground">
             <span>·</span>
             {checksPassed > 0 && (
               <span className="inline-flex items-center gap-0.5">
@@ -234,7 +234,7 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
           </span>
         )}
         {receipt.revision && (
-          <span className="font-mono text-[0.625rem] text-muted-foreground/80">
+          <span className="font-mono text-micro text-muted-foreground">
             {receipt.revision.slice(0, 7)}
           </span>
         )}
@@ -247,12 +247,12 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
       {expanded && (
         <div className="mt-1 rounded-md border border-border/80 bg-card/80 px-2.5 py-2">
           {staleRevisionMismatch && (
-            <p className="mb-1.5 text-[11px] text-status-warning">
+            <p className="mb-1.5 text-micro text-status-warning">
               {`Last verified at ${receipt.verifiedRevision!.slice(0, 7)}, current revision is ${receipt.revision!.slice(0, 7)}`}
             </p>
           )}
           {claimsAudit && (
-            <ul className="space-y-1 text-[11px]">
+            <ul className="space-y-1 text-micro">
               {claimsAudit.claims.map((claim) => (
                 <li key={claim.id} className="flex items-start gap-1.5" title={claim.reason}>
                   <span
@@ -291,8 +291,8 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
             <ul
               className={
                 claimsAudit
-                  ? 'mt-1.5 space-y-1 border-t border-border/70 pt-1.5 text-[11px]'
-                  : 'space-y-1 text-[11px]'
+                  ? 'mt-1.5 space-y-1 border-t border-border/70 pt-1.5 text-micro'
+                  : 'space-y-1 text-micro'
               }
             >
               {receipt.checks.map((check) => {
@@ -322,7 +322,7 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
                     <span className={glyphTone}>{glyph}</span>
                     <code className="truncate font-mono">{check.command}</code>
                     {!check.trusted && (
-                      <span className="shrink-0 text-[10px] text-muted-foreground/75">
+                      <span className="shrink-0 text-micro text-muted-foreground">
                         {uiText('unverified')}
                       </span>
                     )}
@@ -335,8 +335,8 @@ export const ProofReceiptCard = memo(function ProofReceiptCard({
             <ul
               className={
                 claimsAudit || receipt.checks.length > 0
-                  ? 'mt-1.5 space-y-1 border-t border-border/70 pt-1.5 text-[11px]'
-                  : 'space-y-1 text-[11px]'
+                  ? 'mt-1.5 space-y-1 border-t border-border/70 pt-1.5 text-micro'
+                  : 'space-y-1 text-micro'
               }
             >
               {receipt.failedChecks.map((name) => (

@@ -10,6 +10,7 @@ import {
   type NotificationTarget,
   type TaskState,
 } from '@dovo/protocol'
+import { designTokens } from '@dovo/design'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import * as runtimeProvider from '../runtime/connection/provider'
 import type { Runtime } from '../runtime/connection/provider'
@@ -19,6 +20,9 @@ import type { RuntimeOverview } from '@dovo/protocol'
 import { readMobilePreferences, useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { taskHref, type TaskRouteParams } from '../shell/task-route'
 import { Text } from '../ui/content/text'
+import { Icon } from '../ui/controls/icon'
+import { Pill } from '../ui/controls/pill'
+import { Surface } from '../ui/layout/surface'
 import { useTheme } from '../ui/theme'
 import { registerInAppNotification } from './in-app-delivery'
 import { notificationRemoteInput } from './target'
@@ -232,18 +236,17 @@ export function InAppInputNotifications() {
       }}
     >
       {enabled && notice && (
-        <View
+        <Surface
+          glass
           accessibilityLiveRegion="polite"
+          borderRadius={designTokens.radius.overlay}
           style={{
             width: '100%',
             maxWidth: 560,
             flexDirection: 'row',
             alignItems: 'center',
-            borderRadius: 16,
             borderWidth: highContrast ? 2 : 1,
             borderColor: colors.accent,
-            backgroundColor: colors.elevated,
-            boxShadow: `0 4px 16px ${colors.shadow}`,
           }}
         >
           <Pressable
@@ -298,33 +301,19 @@ export function InAppInputNotifications() {
             style={{ minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' }}
             onPress={() => setNotices((pending) => pending.slice(1))}
           >
-            <Text style={{ color: colors.muted, fontSize: 24 }}>×</Text>
+            <Icon name="close" size={18} color={colors.muted} />
           </Pressable>
-        </View>
+        </Surface>
       )}
       {returnVisible && (
-        <Pressable
-          accessibilityRole="button"
-          style={{
-            maxWidth: 360,
-            minHeight: 44,
-            justifyContent: 'center',
-            paddingHorizontal: 16,
-            paddingVertical: 10,
-            borderRadius: 22,
-            borderWidth: highContrast ? 2 : 1,
-            borderColor: colors.border,
-            backgroundColor: colors.elevated,
-          }}
+        <Pill
+          icon="back"
+          label={uiText('Return to {value0}', { value0: returnVisible.title })}
           onPress={() => {
             router.dismissTo(returnVisible.href)
             setReturnTo(null)
           }}
-        >
-          <Text numberOfLines={1} style={{ color: colors.accent, fontWeight: '600' }}>
-            {uiText('Return to {value0}', { value0: returnVisible.title })}
-          </Text>
-        </Pressable>
+        />
       )}
     </View>
   )

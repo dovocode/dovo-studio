@@ -85,80 +85,78 @@ export function ThreadLinkMenu({
           {children}
         </div>
       </ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Content
-          className="z-[100] min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg"
-          collisionPadding={8}
-        >
-          {actions.map((action) => (
-            <ContextMenu.Item
-              key={action.id}
-              className={itemClass}
-              disabled={action.disabled}
-              onSelect={() => perform(action.run)}
-            >
-              {action.label}
-            </ContextMenu.Item>
-          ))}
-          {pull && onLinkPull && (
-            <>
-              <ContextMenu.Separator className="my-1 h-px bg-border" />
-              <ContextMenu.Item
-                className={itemClass}
-                disabled={linked(url)}
-                onSelect={() => onLinkPull(url)}
-              >
-                {linked(url) ? 'Already linked to this thread' : 'Link to this thread'}
-              </ContextMenu.Item>
-            </>
-          )}
-          {url && <ContextMenu.Separator className="my-1 h-px bg-border" />}
-          {selection && (
+      <ContextMenu.Content
+        className="z-[100] min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg"
+        collisionPadding={8}
+      >
+        {actions.map((action) => (
+          <ContextMenu.Item
+            key={action.id}
+            className={itemClass}
+            disabled={action.disabled}
+            onSelect={() => perform(action.run)}
+          >
+            {action.label}
+          </ContextMenu.Item>
+        ))}
+        {pull && onLinkPull && (
+          <>
+            <ContextMenu.Separator className="my-1 h-px bg-border" />
             <ContextMenu.Item
               className={itemClass}
-              onSelect={() => perform(() => copyTextToClipboard(selection))}
+              disabled={linked(url)}
+              onSelect={() => onLinkPull(url)}
             >
-              Copy selected text
+              {linked(url) ? 'Already linked to this thread' : 'Link to this thread'}
             </ContextMenu.Item>
-          )}
-          {message && (
-            <>
-              <ContextMenu.Item
-                className={itemClass}
-                disabled={!message.text}
-                onSelect={() => perform(() => copyTextToClipboard(message.text))}
-              >
-                Copy message
-              </ContextMenu.Item>
-              {message.role === 'assistant' && (
-                <ContextMenu.Item
-                  className={itemClass}
-                  disabled={!canBookmark(message.id)}
-                  onSelect={() => perform(() => onBookmark(message.id, !message.bookmarked))}
-                >
-                  {message.bookmarked ? 'Remove bookmark' : 'Bookmark reply'}
-                </ContextMenu.Item>
-              )}
-              <ContextMenu.Separator className="my-1 h-px bg-border" />
-            </>
-          )}
+          </>
+        )}
+        {url && <ContextMenu.Separator className="my-1 h-px bg-border" />}
+        {selection && (
           <ContextMenu.Item
             className={itemClass}
-            disabled={copying}
-            onSelect={() => perform(onCopyThread)}
+            onSelect={() => perform(() => copyTextToClipboard(selection))}
           >
-            {copying ? 'Copying conversation…' : 'Copy conversation'}
+            Copy selected text
           </ContextMenu.Item>
-          <ContextMenu.Item className={itemClass} onSelect={onSearch}>
-            Find in thread
-          </ContextMenu.Item>
-          {onManagePulls && (
-            <ContextMenu.Item className={itemClass} onSelect={onManagePulls}>
-              Manage linked pull requests
+        )}
+        {message && (
+          <>
+            <ContextMenu.Item
+              className={itemClass}
+              disabled={!message.text}
+              onSelect={() => perform(() => copyTextToClipboard(message.text))}
+            >
+              Copy message
             </ContextMenu.Item>
-          )}
-        </ContextMenu.Content>
-      </ContextMenu.Portal>
+            {message.role === 'assistant' && (
+              <ContextMenu.Item
+                className={itemClass}
+                disabled={!canBookmark(message.id)}
+                onSelect={() => perform(() => onBookmark(message.id, !message.bookmarked))}
+              >
+                {message.bookmarked ? 'Remove bookmark' : 'Bookmark reply'}
+              </ContextMenu.Item>
+            )}
+            <ContextMenu.Separator className="my-1 h-px bg-border" />
+          </>
+        )}
+        <ContextMenu.Item
+          className={itemClass}
+          disabled={copying}
+          onSelect={() => perform(onCopyThread)}
+        >
+          {copying ? 'Copying conversation…' : 'Copy conversation'}
+        </ContextMenu.Item>
+        <ContextMenu.Item className={itemClass} onSelect={onSearch}>
+          Find in thread
+        </ContextMenu.Item>
+        {onManagePulls && (
+          <ContextMenu.Item className={itemClass} onSelect={onManagePulls}>
+            Manage linked pull requests
+          </ContextMenu.Item>
+        )}
+      </ContextMenu.Content>
       {error && (
         <p role="alert" className="px-3 py-1 text-xs text-destructive">
           {error}

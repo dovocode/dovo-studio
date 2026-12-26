@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test'
 import type { PullDetail } from '@dovo/protocol'
-import { pullActionOptions } from './pull-action-options'
+import { pullActionOptions as options } from './pull-action-options'
+
+const waiting = { label: 'Waiting for required reviews', tone: 'warning' } as const
+const pullActionOptions = (detail: PullDetail) => options(detail, waiting)
 
 const detail: PullDetail = {
   pull: {
@@ -62,7 +65,8 @@ describe('mobile PR action placement', () => {
         actions: [...capabilities.actions],
       },
     })
-    expect(options.secondary).toEqual([{ action: 'draft', label: 'Mark ready for review' }])
+    expect(options.primary).toEqual({ action: 'draft', label: 'Mark ready for review' })
+    expect(options.secondary).toEqual([])
     const enabled = pullActionOptions({
       ...detail,
       pull: { ...detail.pull, autoMergeEnabled: true },
@@ -89,6 +93,12 @@ describe('mobile PR action placement', () => {
     ])
   })
 
+  it('makes Merge primary once the PR is ready, and keeps Review in the menu', () => {
+    const ready = options(detail, { label: 'Ready to merge', tone: 'positive' })
+    expect(ready.primary?.action).toBe('merge')
+    expect(ready.secondary.map(({ action }) => action)).toContain('review')
+  })
+
   it('never offers merge or review without supported methods or decisions', () => {
     const options = pullActionOptions({
       ...detail,
@@ -104,8 +114,8 @@ describe('mobile PR action placement', () => {
 
   it('allows a closed PR to reopen, but never offers reopening or merging a merged PR', () => {
     const closed = pullActionOptions({ ...detail, pull: { ...detail.pull, state: 'closed' } })
-    expect(closed.primary?.action).toBe('comment')
-    expect(closed.secondary.map(({ action }) => action)).toEqual(['reopen'])
+    expect(closed.primary?.action).toBe('reopen')
+    expect(closed.secondary.map(({ action }) => action)).toEqual(['comment'])
     const merged = pullActionOptions({ ...detail, pull: { ...detail.pull, state: 'merged' } })
     expect(merged.primary?.action).toBe('comment')
     expect(merged.secondary).toEqual([])

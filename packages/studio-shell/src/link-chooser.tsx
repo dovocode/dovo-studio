@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 import { useCallback, useEffect, useRef } from 'react'
 import {
@@ -62,6 +63,8 @@ function ActionIcon({ kind }: { kind: LinkAction['kind'] }) {
 }
 
 export function useLinkChooser(adapters: Adapters) {
+  const uiText = useInterfaceText()
+
   const latest = useRef(adapters)
   latest.current = adapters
   const { controller, pending } = useLinkController()
@@ -114,7 +117,7 @@ export function useLinkChooser(adapters: Adapters) {
             </span>
             <div className="min-w-0 flex-1">
               <DialogTitle className="pr-0 text-sm font-semibold tracking-tight text-ink-primary">
-                Open link
+                {uiText('Open link')}
               </DialogTitle>
               <p className="truncate text-xs text-ink-tertiary">
                 Choose where to open this address.
@@ -142,13 +145,13 @@ export function useLinkChooser(adapters: Adapters) {
                         {summary.host}
                       </p>
                       {summary.protocol && (
-                        <span className="shrink-0 rounded-md border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-[9px] font-medium leading-none tracking-wide text-ink-tertiary">
+                        <span className="shrink-0 rounded-md border border-border-hairline bg-surface-l3 px-1.5 py-0.5 text-micro font-medium leading-none tracking-wide text-ink-tertiary">
                           {summary.protocol}
                         </span>
                       )}
                     </div>
                   )}
-                  <p className="max-h-20 overflow-y-auto font-mono text-[11px] leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
+                  <p className="max-h-20 overflow-y-auto font-mono text-micro leading-4 text-ink-tertiary [overflow-wrap:anywhere]">
                     {pending.request.url}
                   </p>
                 </div>
@@ -183,13 +186,13 @@ export function useLinkChooser(adapters: Adapters) {
                       <ActionIcon kind={action.kind} />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-medium text-ink-primary">
+                      <span className="block truncate text-control font-medium text-ink-primary">
                         {action.label}
                       </span>
                       {subtitle && (
                         <span
                           aria-hidden="true"
-                          className="block truncate text-[11px] text-ink-tertiary"
+                          className="block truncate text-micro text-ink-tertiary"
                         >
                           {subtitle}
                         </span>

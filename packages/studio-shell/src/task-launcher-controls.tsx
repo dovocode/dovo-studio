@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useState, type ReactNode } from 'react'
 import { useSelectedWorkspace } from './workspace-selector'
 import {
@@ -35,6 +36,8 @@ export function TaskLauncherControls({
   repository: Repository
   renderControls?: (controls: ComposerControlSlots) => ReactNode
 }) {
+  const uiText = useInterfaceText()
+
   const { workspaceAgents, defaults, smartModelSelectionEnabled, request } = useSelectedWorkspace(
     (store) => ({
       workspaceAgents: store.workspace.agents,
@@ -113,7 +116,7 @@ export function TaskLauncherControls({
       />
       <Dialog open={configure} onOpenChange={setConfigure}>
         <DialogContent>
-          <DialogTitle>Agent configuration</DialogTitle>
+          <DialogTitle>{uiText('Agent configuration')}</DialogTitle>
           <DialogDescription>Configure the agent for this thread.</DialogDescription>
           {configure && (
             <ModelSettings

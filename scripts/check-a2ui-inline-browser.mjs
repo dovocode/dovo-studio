@@ -93,6 +93,11 @@ createRoot(document.getElementById('app')).render(<McpAppView visible reference=
             contents: `export const SafeModal=({children})=><div>{children}</div>;`,
           },
           {
+            path: '../controls/icon-button',
+            importer: root + 'apps/mobile/src/ui/content/',
+            contents: `export const IconButton=({label,onPress})=><button aria-label={label} onClick={onPress}/>;`,
+          },
+          {
             path: '../controls/action',
             importer: root + 'apps/mobile/src/ui/content/',
             contents: `export const Action=({label,onPress})=><button onClick={onPress}>{label}</button>;`,

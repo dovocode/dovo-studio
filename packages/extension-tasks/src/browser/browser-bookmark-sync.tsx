@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import { ChevronDown, Lock } from 'lucide-react'
 import { useBrowserGroups } from '@dovo/studio-core/browser-group-sync'
@@ -27,6 +28,8 @@ export function useBookmarkSync(
   current: () => BrowserTab[],
   update: (apply: (tabs: BrowserTab[]) => BrowserTab[]) => void,
 ) {
+  const uiText = useInterfaceText()
+
   const {
     request,
     connected,
@@ -135,14 +138,14 @@ export function useBookmarkSync(
                 <span
                   className={
                     conflicts.length
-                      ? 'shrink-0 rounded-full border border-status-warning-border bg-status-warning-soft px-2 py-0.5 text-[10px] font-medium leading-none text-status-warning'
-                      : 'inline-flex shrink-0 items-center gap-1 rounded-full border border-status-success-border bg-status-success-soft px-2 py-0.5 text-[10px] font-medium leading-none text-status-success'
+                      ? 'shrink-0 rounded-full border border-status-warning-border bg-status-warning-soft px-2 py-0.5 text-micro font-medium leading-none text-status-warning'
+                      : 'inline-flex shrink-0 items-center gap-1 rounded-full border border-status-success-border bg-status-success-soft px-2 py-0.5 text-micro font-medium leading-none text-status-success'
                   }
                 >
                   {!conflicts.length && (
                     <span className="size-1.5 rounded-full bg-status-success" aria-hidden="true" />
                   )}
-                  {conflicts.length ? 'Review conflicts' : 'On'}
+                  {conflicts.length ? 'Review conflicts' : uiText('On')}
                 </span>
               )}
               <ChevronDown
@@ -152,7 +155,7 @@ export function useBookmarkSync(
               />
             </summary>
             <div className="space-y-2.5 border-t border-border-hairline/70 bg-surface-l1/40 px-3.5 py-3 text-ink-secondary">
-              <p className="text-[11px] leading-relaxed text-ink-tertiary">
+              <p className="text-micro leading-relaxed text-ink-tertiary">
                 {groups
                   ? 'Sync names, colors and full URLs as you browse in grouped tabs. Ungrouping keeps pages open.'
                   : 'Sync web bookmarks, full URLs, folders and deletions.'}{' '}
@@ -186,7 +189,7 @@ export function useBookmarkSync(
                       key={conflict.url}
                       className="space-y-1.5 rounded-[var(--radius-inner)] border border-status-warning-border bg-status-warning-soft/50 p-2.5"
                     >
-                      <p className="break-all font-mono text-[11px] text-ink-primary">
+                      <p className="break-all font-mono text-micro text-ink-primary">
                         {conflict.url}
                       </p>
                       <div className="flex flex-wrap gap-1.5">
@@ -195,7 +198,7 @@ export function useBookmarkSync(
                             key={keep}
                             size="sm"
                             variant="outline"
-                            className="h-auto max-w-full whitespace-normal break-all py-1 text-[11px]"
+                            className="h-auto max-w-full whitespace-normal break-all py-1 text-micro"
                             onClick={() => resolve(conflict, keep)}
                           >
                             {keep === 'local' ? 'Keep local' : 'Use synced'} ·{' '}
@@ -259,7 +262,7 @@ export function useBookmarkSync(
                               })
                             }
                           >
-                            Restore {link.title}
+                            {uiText('Restore')} {link.title}
                           </Button>
                         ))}
                       </div>
@@ -267,7 +270,7 @@ export function useBookmarkSync(
                   )}
                 </>
               )}
-              <p role="status" className="text-[11px] text-ink-secondary">
+              <p role="status" className="text-micro text-ink-secondary">
                 {!connected && session
                   ? 'Offline. Local changes stay on this device until reconnect.'
                   : busy
@@ -331,7 +334,7 @@ function AutoOrManualBookmarkSync({
         <Button
           size="sm"
           variant="ghost"
-          className="text-[11px] text-ink-tertiary"
+          className="text-micro text-ink-tertiary"
           onClick={() => setManual(true)}
         >
           Use custom passphrase
@@ -375,7 +378,7 @@ function AutoOrManualBookmarkSync({
           size="sm"
           type="button"
           variant="ghost"
-          className="text-[11px] text-ink-tertiary"
+          className="text-micro text-ink-tertiary"
           onClick={() => setManual(false)}
         >
           Use automatic sync

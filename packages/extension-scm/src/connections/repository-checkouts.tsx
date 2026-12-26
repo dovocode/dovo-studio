@@ -11,7 +11,6 @@ export function RepositoryCheckouts({ repo }: { repo: Repository }) {
       <FormField label="Working directory">
         <ChoicePicker
           aria-label="Working directory"
-          className="h-9 rounded-md border bg-background px-2 text-xs"
           value={taskId}
           onValueChange={(selection) => setTaskId(selection)}
         >

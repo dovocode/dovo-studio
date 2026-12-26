@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { GuestMessage, ThreadGuestShare } from '@dovo/protocol'
 import { Button } from '@dovo/studio-ui'
 
@@ -15,6 +16,8 @@ export function GuestSharePanel({
   onRevokeShare: (shareId: string) => void
   onDecideMessage: (messageId: string, decision: 'sent' | 'dismissed') => void
 }) {
+  const uiText = useInterfaceText()
+
   const pending = messages.filter((m) => m.status === 'pending')
   return (
     <section
@@ -24,7 +27,7 @@ export function GuestSharePanel({
       <div className="flex items-center justify-between gap-2">
         <div>
           <h3 className="font-medium text-foreground">Live guest sharing</h3>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-micro text-muted-foreground">
             Share this thread temporarily (24h TTL). Guest messages require your approval before
             reaching the agent.
           </p>
@@ -45,7 +48,7 @@ export function GuestSharePanel({
                 <div className="truncate font-medium text-foreground">
                   {share.label || 'Guest share link'}
                 </div>
-                <div className="truncate font-mono text-[11px] text-muted-foreground">
+                <div className="truncate font-mono text-micro text-muted-foreground">
                   {share.revokedAt ? 'Revoked' : `Expires ${share.expiresAt}`} ·{' '}
                   {share.pendingCount} pending
                 </div>
@@ -84,7 +87,7 @@ export function GuestSharePanel({
                   variant="ghost"
                   onClick={() => onDecideMessage(msg.id, 'dismissed')}
                 >
-                  Dismiss
+                  {uiText('Dismiss')}
                 </Button>
               </div>
             </div>

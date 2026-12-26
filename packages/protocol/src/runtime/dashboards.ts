@@ -1,5 +1,6 @@
 import { extensionKeySchema } from './studio-extension-views.js'
 import { Schema } from 'effect'
+import type { Task } from '../workspace.js'
 import {
   isStudioDataSource,
   studioApiDataFields,
@@ -108,3 +109,9 @@ export const dashboardReadResultSchema = strictStruct({
 })
 export const dashboardRunResultSchema = strictStruct({ terminalId: text })
 export const dashboardSessionResultSchema = strictStruct({ terminalId: Schema.NullOr(text) })
+
+/** Threads a dashboard tile lists: current conversations, without copies or background work. */
+export const dashboardThreads = (tasks: readonly Task[]) =>
+  tasks
+    .filter((task) => !task.archivedAt && !task.replica && !task.delegation && !task.botJob)
+    .slice(0, 8)

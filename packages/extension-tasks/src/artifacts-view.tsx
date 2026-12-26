@@ -107,7 +107,7 @@ function ThreadStatePill({
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[10.5px] font-medium capitalize leading-none text-ink-secondary',
+        'inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-micro font-medium capitalize leading-none text-ink-secondary',
         className,
       )}
     >
@@ -142,19 +142,19 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-2">
             <span
-              className="truncate text-[13px] font-medium leading-snug text-ink-primary"
+              className="truncate text-control font-medium leading-snug text-ink-primary"
               title={artifact.title}
             >
               {artifact.title}
             </span>
             <time
-              className="shrink-0 text-[11px] tabular-nums text-ink-tertiary"
+              className="shrink-0 text-micro tabular-nums text-ink-tertiary"
               dateTime={artifact.updatedAt}
             >
               {shortDate(artifact.updatedAt)}
             </time>
           </span>
-          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] text-ink-tertiary">
+          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-micro text-ink-tertiary">
             <span className="shrink-0">
               {artifactLabel(artifact)} · v{artifact.revision}
             </span>
@@ -163,7 +163,7 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
               {artifact.threadTitle}
             </span>
           </span>
-          <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-ink-tertiary">
+          <span className="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-micro text-ink-tertiary">
             <span className="inline-flex min-w-0 items-center gap-1">
               <RuntimeIcon icon={source.icon} aria-hidden="true" className="size-3 shrink-0" />
               <span className="truncate" title={source.computerName}>
@@ -175,7 +175,7 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
             <ArtifactSharedBadge artifact={artifact} />
           </span>
           {artifact.deleteAt && (
-            <span className="mt-1 block text-[11px] text-status-error">
+            <span className="mt-1 block text-micro text-status-error">
               Scheduled deletion: {new Date(artifact.deleteAt).toLocaleString()}
             </span>
           )}
@@ -196,7 +196,7 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-2">
           <span
-            className="truncate text-[13.5px] font-medium leading-snug text-ink-primary"
+            className="truncate text-control font-medium leading-snug text-ink-primary"
             title={artifact.title}
           >
             {artifact.title}
@@ -223,7 +223,7 @@ function ArtifactRow({ source, artifact, compact = false }: Entry & { compact?: 
           </span>
         </span>
         {artifact.deleteAt && (
-          <span className="mt-1 block text-[11px] text-status-error">
+          <span className="mt-1 block text-micro text-status-error">
             Scheduled deletion: {new Date(artifact.deleteAt).toLocaleString()}
           </span>
         )}
@@ -521,16 +521,16 @@ export default function ArtifactsView() {
                         ? 'border-border-focus/40 bg-surface-selection text-ink-primary'
                         : 'border-border-hairline bg-surface-l3 text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
                     )}
-                    aria-label="Filters"
+                    aria-label={uiText('Filters')}
                     aria-expanded={filtersOpen}
                     aria-controls="artifact-list-filters"
                     data-active={state !== 'all' || undefined}
                     onClick={() => setFiltersOpen((value) => !value)}
                   >
                     <SlidersHorizontal className="size-3.5" />
-                    <span className={cn(selection && 'hidden sm:inline')}>Filters</span>
+                    <span className={cn(selection && 'hidden sm:inline')}>{uiText('Filters')}</span>
                     {state !== 'all' && (
-                      <span className="rounded-full bg-surface-l2 px-1.5 py-px text-[10px] font-semibold tabular-nums text-ink-primary">
+                      <span className="rounded-full bg-surface-l2 px-1.5 py-px text-micro font-semibold tabular-nums text-ink-primary">
                         1
                       </span>
                     )}
@@ -579,10 +579,10 @@ export default function ArtifactsView() {
                         {value !== 'all' && (
                           <ArtifactIcon format={value} className="size-3.5 shrink-0" />
                         )}
-                        <span>{value === 'all' ? 'All' : artifactFormatLabels[value]}</span>
+                        <span>{value === 'all' ? uiText('All') : artifactFormatLabels[value]}</span>
                         <span
                           className={cn(
-                            'rounded-full px-1.5 py-px text-[10.5px] tabular-nums leading-none',
+                            'rounded-full px-1.5 py-px text-micro tabular-nums leading-none',
                             active
                               ? 'bg-surface-l3/80 text-ink-primary'
                               : 'bg-surface-l2 text-ink-tertiary',
@@ -689,7 +689,7 @@ export default function ArtifactsView() {
                           )}
                           {filtered && (
                             <Button variant="outline" size="sm" onClick={clearFilters}>
-                              Clear filters
+                              {uiText('Clear filters')}
                             </Button>
                           )}
                         </>
@@ -724,7 +724,7 @@ export default function ArtifactsView() {
                         className="h-7 px-2.5 text-xs text-ink-secondary hover:text-ink-primary"
                         onClick={clearFilters}
                       >
-                        Clear filters
+                        {uiText('Clear filters')}
                       </Button>
                     )}
                     <ChoicePicker
@@ -815,19 +815,19 @@ export default function ArtifactsView() {
                                       format={artifact.format}
                                       label={artifactLabel(artifact)}
                                     />
-                                    <span className="shrink-0 text-[11px] tabular-nums text-ink-tertiary">
+                                    <span className="shrink-0 text-micro tabular-nums text-ink-tertiary">
                                       v{artifact.revision}
                                     </span>
                                   </div>
                                   <time
-                                    className="shrink-0 text-[11px] tabular-nums text-ink-tertiary"
+                                    className="shrink-0 text-micro tabular-nums text-ink-tertiary"
                                     dateTime={artifact.updatedAt}
                                   >
                                     {shortDate(artifact.updatedAt)}
                                   </time>
                                 </div>
                                 <h2
-                                  className="line-clamp-2 break-words text-[14px] font-semibold leading-snug text-ink-primary motion-safe:transition-colors group-hover:text-ink-accent"
+                                  className="line-clamp-2 break-words text-sm font-semibold leading-snug text-ink-primary motion-safe:transition-colors group-hover:text-ink-accent"
                                   title={artifact.title}
                                 >
                                   {artifact.title}
@@ -839,7 +839,7 @@ export default function ArtifactsView() {
                                 >
                                   {artifact.threadTitle}
                                 </p>
-                                <div className="mt-auto flex items-center justify-between gap-2 border-t border-border-hairline/70 pt-2.5 text-[11px] text-ink-tertiary">
+                                <div className="mt-auto flex items-center justify-between gap-2 border-t border-border-hairline/70 pt-2.5 text-micro text-ink-tertiary">
                                   <span className="flex min-w-0 items-center gap-1.5">
                                     <RuntimeIcon
                                       icon={source.icon}
@@ -855,7 +855,7 @@ export default function ArtifactsView() {
                                   <ThreadStatePill state={artifact.threadState} />
                                 </div>
                                 {artifact.deleteAt && (
-                                  <p className="text-[11px] text-status-error">
+                                  <p className="text-micro text-status-error">
                                     Scheduled deletion:{' '}
                                     {new Date(artifact.deleteAt).toLocaleString()}
                                   </p>

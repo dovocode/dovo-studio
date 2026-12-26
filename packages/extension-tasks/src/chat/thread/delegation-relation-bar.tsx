@@ -141,7 +141,7 @@ export function DelegationRelationBar({
         </>
       )}
       {error && (
-        <span role="alert" className="w-full text-[11px] text-destructive">
+        <span role="alert" className="w-full text-micro text-destructive">
           {error}
         </span>
       )}

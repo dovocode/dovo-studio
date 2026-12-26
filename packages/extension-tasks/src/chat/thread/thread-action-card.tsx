@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRef, useState } from 'react'
 import {
   RuntimeRequestError,
@@ -43,6 +44,8 @@ export function ThreadActionCard({
 }
 
 function NewThreadActionCard({ task, action }: { task: Task; action: ThreadAction }) {
+  const uiText = useInterfaceText()
+
   const workspaceRef = useWorkspaceLiveRef()
   const {
     activeRuntimeId,
@@ -213,7 +216,7 @@ function NewThreadActionCard({ task, action }: { task: Task; action: ThreadActio
                   })
               }}
             >
-              Dismiss
+              {uiText('Dismiss')}
             </Button>
           </div>
         </>

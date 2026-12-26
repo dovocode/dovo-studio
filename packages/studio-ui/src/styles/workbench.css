@@ -2,7 +2,6 @@
  * Strictly layered in @layer patterns — zero :root:root, zero !important, zero #hex. */
 
 @layer patterns {
-  .studio-navigation-heading,
   .studio-navigation-label {
     display: none;
   }
@@ -419,7 +418,7 @@
     flex-wrap: wrap;
   }
   .studio-thread-search {
-    min-width: min(100%, 8.5rem);
+    min-width: min(100%, 7.5rem);
   }
   .studio-thread-search input:not([aria-invalid='true']) {
     border: 1px solid var(--border-hairline);
@@ -447,9 +446,9 @@
     box-shadow: 0 0 0 2px color-mix(in oklch, var(--border-focus) 14%, transparent);
   }
   .studio-thread-sidebar-controls .studio-thread-new:hover,
-  .studio-browser-library-button:is(:hover, [data-state='open']),
+  .studio-browser-library-button:is(:hover, [data-open]),
   .studio-thread-computer:hover,
-  .studio-thread-toolbar > button:is(:hover, [data-state='open'], [aria-expanded='true']) {
+  .studio-thread-toolbar > button:is(:hover, [data-open], [aria-expanded='true']) {
     border-color: transparent;
     background-color: var(--control-bg-hover);
   }
@@ -685,9 +684,9 @@
   .studio-workspace-row[data-highlighted] {
     --studio-row-action-bg: var(--surface-selection);
   }
-  .studio-thread-row[data-row-actions]:is(:hover, :has(:focus-visible), :has([data-state='open']))
+  .studio-thread-row[data-row-actions]:is(:hover, :has(:focus-visible), :has([data-open]))
     :is(.studio-thread-status, [data-row-field='status']),
-  .studio-workspace-row:is(:hover, :has(:focus-visible), :has([data-state='open']))
+  .studio-workspace-row:is(:hover, :has(:focus-visible), :has([data-open]))
     :is([data-terminal-status], [data-row-field='status']) {
     opacity: 0;
   }
@@ -717,7 +716,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
-    padding: var(--space-1) var(--space-3);
+    padding: 0;
   }
   .studio-thread-info-content > [data-thread-info-section] {
     grid-column: 1 / -1;
@@ -726,7 +725,16 @@
     border: 0;
     border-radius: 0;
     background: transparent;
-    padding: var(--space-1_5) 0;
+    padding: var(--space-2) var(--space-4);
+  }
+  .studio-thread-info-content > .studio-thread-info-section {
+    grid-column: 1 / -1;
+    min-width: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    padding: var(--space-3) var(--space-4);
   }
   .studio-thread-info-content
     > :is([data-thread-info-section='openIn'], [data-thread-info-section='scripts']) {
@@ -735,11 +743,34 @@
   }
   .studio-thread-info-content
     > [data-thread-info-section='settings']:not(:has(button, input, select, textarea)),
-  .studio-thread-info-content > [data-thread-info-section]:empty {
+  .studio-thread-info-content > [data-thread-info-section]:empty,
+  .studio-thread-info-content > .studio-thread-info-section:empty {
     display: none;
   }
   .studio-thread-info-content > [data-thread-info-section='sharing'] {
-    padding: 0;
+    padding: var(--space-2) var(--space-4);
+  }
+  .studio-thread-info-content > [data-thread-info-section='sharing']:not(:has(button)) {
+    display: none;
+  }
+  .studio-thread-info-content
+    > :is(
+      [data-thread-info-section]:not([hidden]):not(:empty):not(
+          [data-thread-info-section='settings']:not(:has(button, input, select, textarea))
+        ):not([data-thread-info-section='sharing']:not(:has(button))),
+      .studio-thread-info-section:not([hidden]):not(:empty),
+      .studio-thread-info-actions:has(> [data-thread-info-section]:not([hidden]):not(:empty)),
+      .studio-thread-info-links:has(> [data-thread-info-section]:not([hidden]):not(:empty))
+    )
+    ~ :is(
+      [data-thread-info-section]:not([hidden]):not(:empty):not(
+          [data-thread-info-section='settings']:not(:has(button, input, select, textarea))
+        ):not([data-thread-info-section='sharing']:not(:has(button))),
+      .studio-thread-info-section:not([hidden]):not(:empty),
+      .studio-thread-info-actions:has(> [data-thread-info-section]:not([hidden]):not(:empty)),
+      .studio-thread-info-links:has(> [data-thread-info-section]:not([hidden]):not(:empty))
+    ) {
+    border-top: 1px solid var(--border-hairline);
   }
   .studio-thread-info-content h3 {
     font-size: 0.6875rem;
@@ -749,7 +780,9 @@
     color: var(--ink-tertiary);
   }
   .studio-thread-info-content .studio-project-section,
-  .studio-thread-info-content .task-info-settings {
+  .studio-thread-info-content .task-info-settings,
+  .studio-thread-info-content [data-thread-info-section='lineage'] > section {
+    margin: 0;
     padding: 0;
     border: 0;
   }
@@ -1027,9 +1060,9 @@
   @media (hover: hover) {
     [data-queue-actions] {
       position: absolute;
-      right: 76px;
+      right: 70px;
       top: 50%;
-      max-width: calc(100% - 88px);
+      max-width: calc(100% - 82px);
       transform: translateY(-50%);
     }
   }
@@ -1189,6 +1222,9 @@
     ) {
     display: none;
   }
+  .studio-thread-info-links > [data-thread-info-section] {
+    padding: var(--space-1_5) var(--space-3);
+  }
   .studio-thread-info-links > [data-thread-info-section]:empty {
     display: none;
   }
@@ -1198,10 +1234,10 @@
     border-top: 1px solid var(--border-hairline);
   }
   .studio-thread-info-links .studio-project-section {
-    padding: var(--space-1_5) 0;
+    padding: 0;
   }
   .studio-thread-info-actions {
-    padding-block: var(--space-0_5);
+    padding: var(--space-1_5) var(--space-3);
   }
   .studio-thread-info-actions .studio-project-section {
     padding: var(--space-0_5) 0;
@@ -1343,7 +1379,7 @@
     contain-intrinsic-size: auto 56px;
   }
   [data-task-row-key]:focus-within,
-  [data-task-row-key]:has([data-state='open']) {
+  [data-task-row-key]:has([data-open]) {
     content-visibility: visible;
   }
 }

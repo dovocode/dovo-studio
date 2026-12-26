@@ -146,7 +146,7 @@ export function LineCommentForm({
           size="sm"
           disabled={disabled || submitDisabled || busy || !submitted || submitted.length > 10000}
         >
-          {busy ? 'Saving…' : submitLabel}
+          {busy ? uiText('Saving…') : submitLabel}
         </Button>
         <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
           {uiText('Cancel')}

@@ -206,7 +206,7 @@ function WorktreeList({ revision }: { revision: number }) {
                     </p>
                     <p
                       title={item.path}
-                      className="truncate font-mono text-[0.6875rem] text-muted-foreground"
+                      className="truncate font-mono text-micro text-muted-foreground"
                     >
                       {item.path}
                     </p>
@@ -219,7 +219,7 @@ function WorktreeList({ revision }: { revision: number }) {
                       aria-label={`Remove ${item.taskTitle ?? item.branch}`}
                       onClick={() => setRemoval([item.path])}
                     >
-                      {busy === item.path ? 'Removing…' : 'Remove'}
+                      {busy === item.path ? 'Removing…' : uiText('Remove')}
                     </Button>
                   )}
                 </li>

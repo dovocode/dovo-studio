@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { useAppPreferences } from '@dovo/studio-core'
 import {
@@ -41,6 +42,8 @@ export async function restoreAwakeBrowserTabs(browser: BrowserBridge): Promise<s
 
 /** Runs even when Studio starts in Threads. No page surface or navigation is mounted. */
 export function BrowserStartup({ browser }: { browser?: BrowserBridge }) {
+  const uiText = useInterfaceText()
+
   const preferences = useAppPreferences()
   const enabled = preferences.browserWorkspaceEnabled || preferences.unifiedWorkspaceEnabled
   const started = useRef<{ browser: BrowserBridge; result: Promise<string[]> } | null>(null)
@@ -66,7 +69,7 @@ export function BrowserStartup({ browser }: { browser?: BrowserBridge }) {
       <p>Could not restore some Keep awake tabs. Open Browser to retry.</p>
       <p className="mt-1 break-words">{errors.join('\n')}</p>
       <button type="button" className="mt-2 underline" onClick={() => setErrors([])}>
-        Dismiss
+        {uiText('Dismiss')}
       </button>
     </aside>
   )

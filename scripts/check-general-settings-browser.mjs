@@ -31,7 +31,7 @@ export const useStudioHost=()=>({appInfo:{version:'0.0.7',channel:window.headerS
 const Scope=createContext(null);export const useWorkspace=()=>useContext(Scope)||window.runtime;export const useWorkspaceSelector=(select)=>select(useWorkspace());export const sameWorkspaceFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));
 export const WorkspaceScope=({profile,children})=>{const source=window.sources.find(source=>source.profile.id===profile.id);return <Scope.Provider value={{...window.runtime,...source,snapshot:source.snapshot,workspace:source.snapshot.workspace}}>{children}</Scope.Provider>};`
 const ui = `
-export * as Popover from '@radix-ui/react-popover';
+export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover';
 export * from '${root}/packages/studio-ui/src/sidebar-header.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';
 export * from '${root}/packages/studio-ui/src/components/ui/tooltip.tsx';
@@ -473,7 +473,9 @@ try {
       await page.getByRole('dialog').getByRole('option', { name: option, exact: true }).click()
     }
   }
-  const search = page.getByRole('textbox', { name: 'Search settings', exact: true })
+  const search = page.getByRole('textbox', {
+    name: /^(Search settings|Instellingen doorzoeken)$/,
+  })
   const agentsCategory = settingsSidebar.getByRole('heading', {
     name: 'Agents & tools',
     exact: true,
@@ -1550,7 +1552,7 @@ try {
   await search.fill('Kleurenschema')
   await settingsSidebar.getByRole('button', { name: 'Kleurenschema', exact: true }).waitFor()
   await search.press('Enter')
-  await page.locator('[data-search-highlight][data-setting-label="Color scheme"]').waitFor()
+  await page.locator('[data-search-highlight][data-setting-label="Kleurenschema"]').waitFor()
   await page.evaluate(() => window.changeView('general'))
   await choose('Interfacetaal', 'English (US)')
   await page.getByRole('heading', { name: 'General', exact: true, level: 1 }).waitFor()

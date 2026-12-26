@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Circle, FlaskConical } from 'lucide-react'
 import {
@@ -30,6 +31,8 @@ const statusTone: Record<AutomationDryRunStepStatus, string> = {
 
 /** Test a flow with sample data. The runtime runs no external step and saves nothing. */
 export function DryRunPanel({ flow }: { flow: Automation }) {
+  const uiText = useInterfaceText()
+
   const { request, connection, connected, scenariosSupported, savedAutomation } =
     useSelectedWorkspace((store) => ({
       request: store.request,
@@ -235,7 +238,7 @@ export function DryRunPanel({ flow }: { flow: Automation }) {
                     aria-label={`Delete scenario ${scenario.name}`}
                     onClick={() => void scenarios.remove(scenario)}
                   >
-                    Delete
+                    {uiText('Delete')}
                   </Button>
                   {check && <span role="status">{check.issues.length ? 'Changed' : 'Passed'}</span>}
                 </div>

@@ -120,7 +120,7 @@ export function TaskTemplatesDialog({
                   onChange={(event) => change(row.id, { name: event.target.value })}
                   className="h-8 flex-1 text-xs"
                 />
-                <span className="shrink-0 text-[0.625rem] text-muted-foreground">
+                <span className="shrink-0 text-micro text-muted-foreground">
                   {row.execution === 'worktree' ? 'Worktree' : 'Project folder'}
                   {row.harness ? ` · ${row.harness.provider}` : ''}
                 </span>
@@ -173,7 +173,7 @@ export function TaskTemplatesDialog({
                       {workspace.repositories.find(({ id }) => id === link.repositoryId)?.name ??
                         link.repositoryId}
                       {' · '}
-                      {link.access === 'edit' ? 'Edit' : 'Read-only'}
+                      {link.access === 'edit' ? uiText('Edit') : 'Read-only'}
                     </span>
                   ))}
                   <Button

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   changeTypeDistribution,
   pullFileKind,
@@ -34,6 +35,8 @@ export function ChangeSummary({
   children?: ReactNode
   actions?: ReactNode
 }) {
+  const uiText = useInterfaceText()
+
   const bodyId = useId()
   const { counts, weights, unit } = useMemo(() => changeTypeDistribution(files, 'lines'), [files])
   const stats = useMemo(() => {
@@ -71,7 +74,7 @@ export function ChangeSummary({
   const count = total ?? files.length
   const label = title ?? `${count} ${count === 1 ? 'file' : 'files'} changed`
   const amounts = (additions: number | null, deletions: number | null) => (
-    <span className="inline-flex items-center gap-1.5 font-mono text-[11px] font-medium tabular-nums">
+    <span className="inline-flex items-center gap-1.5 font-mono text-micro font-medium tabular-nums">
       {additions !== null && (
         <span className="text-status-success">+{additions.toLocaleString()}</span>
       )}
@@ -125,19 +128,21 @@ export function ChangeSummary({
           </span>
           <span className="min-w-0 text-left">
             <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="text-[13px] font-semibold break-words text-foreground">{label}</span>
+              <span className="text-control font-semibold break-words text-foreground">
+                {label}
+              </span>
               {singleCategory && (
-                <span className="text-[11px] font-medium text-ink-tertiary">
+                <span className="text-micro font-medium text-ink-tertiary">
                   · {singleCategory.label}
                 </span>
               )}
               {knownLines && amounts(totals.additions, totals.deletions)}
               {knownLines && partialStats && (
-                <span className="text-[10px] text-ink-tertiary">available stats</span>
+                <span className="text-micro text-ink-tertiary">available stats</span>
               )}
             </span>
             {total != null && total > files.length && (
-              <span className="block text-[10px] text-ink-tertiary">
+              <span className="block text-micro text-ink-tertiary">
                 {files.length} of {total} files loaded
               </span>
             )}
@@ -182,7 +187,10 @@ export function ChangeSummary({
           {!!files.length && multiCategory && (
             <div className="space-y-2 px-3 pb-2.5" aria-label="Changed file breakdown">
               {renderDistribution(false)}
-              <div className="flex flex-wrap items-center gap-1.5" aria-label="Change types">
+              <div
+                className="flex flex-wrap items-center gap-1.5"
+                aria-label={uiText('Change types')}
+              >
                 <button
                   type="button"
                   aria-pressed={!value}
@@ -194,7 +202,7 @@ export function ChangeSummary({
                       : 'border-border-hairline bg-surface-l2 text-ink-secondary hover:border-border-default hover:bg-control-hover hover:text-ink-primary',
                   )}
                 >
-                  All {files.length}
+                  {uiText('All')} {files.length}
                 </button>
                 {categories.map(({ kind, label, color }) => {
                   const stat = stats.get(kind) ?? { additions: null, deletions: null }

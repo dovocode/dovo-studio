@@ -30,9 +30,7 @@ export function NativeTodos({
       className={embedded ? undefined : 'mx-auto w-full max-w-[var(--chat-max)] px-5 pb-2'}
     >
       <div
-        className={
-          embedded ? 'px-4 py-3' : 'rounded-lg border border-border/70 bg-card/60 px-3 py-2'
-        }
+        className={embedded ? undefined : 'rounded-lg border border-border/70 bg-card/60 px-3 py-2'}
       >
         {!embedded && (
           <button
@@ -68,7 +66,7 @@ export function NativeTodos({
         </div>
         {(open || embedded) && (
           <ul
-            className="mt-2 max-h-48 space-y-1.5 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]"
+            className={`max-h-48 space-y-1.5 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable] ${embedded ? '' : 'mt-2'}`}
             aria-label="Checklist items"
           >
             {todos.map((todo, index) => (

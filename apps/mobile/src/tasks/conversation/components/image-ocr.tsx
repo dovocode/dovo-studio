@@ -111,11 +111,29 @@ export function ImageOcr({
       )}
       <SafeModal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
         <View style={styles.screen}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              paddingHorizontal: 16,
+              paddingTop: 16,
+            }}
+          >
+            <Text accessibilityRole="header" style={[styles.title, { flex: 1, minWidth: 0 }]}>
+              {uiText('Text from {value0}', { value0: file.name })}
+            </Text>
+            <IconButton
+              label={uiText('Close')}
+              icon="close"
+              variant="bordered"
+              onPress={() => setOpen(false)}
+            />
+          </View>
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ padding: 16, gap: 16 }}
           >
-            <Text style={styles.title}>{uiText('Text from {value0}', { value0: file.name })}</Text>
             <Text style={styles.muted}>
               {uiText('Extracted on your Studio computer. Check the text before using it.')}
             </Text>
@@ -178,7 +196,6 @@ export function ImageOcr({
                 }}
               />
             )}
-            <Action secondary label={uiText('Close')} onPress={() => setOpen(false)} />
           </ScrollView>
         </View>
       </SafeModal>

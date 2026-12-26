@@ -137,7 +137,7 @@ export function McpEditor({
     >
       <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{initial ? 'Edit MCP server' : 'Add MCP server'}</DialogTitle>
+          <DialogTitle>{initial ? 'Edit MCP server' : uiText('Add MCP server')}</DialogTitle>
           <DialogDescription>
             Saved at {scope}. Test the connection before saving to see which tools it offers.
           </DialogDescription>
@@ -189,18 +189,18 @@ export function McpEditor({
                   })
                 }
               >
-                <SelectTrigger aria-label="Transport" className="h-9 text-xs">
+                <SelectTrigger aria-label={uiText('Transport')} className="h-9 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="stdio">Local command (stdio)</SelectItem>
+                  <SelectItem value="stdio">{uiText('Local command (stdio)')}</SelectItem>
                   <SelectItem value="http">Remote server (Streamable HTTP)</SelectItem>
                 </SelectContent>
               </Select>
             </FormField>
             {draft.transport === 'stdio' ? (
               <>
-                <FormField label="Command" error={fieldError('command')}>
+                <FormField label={uiText('Command')} error={fieldError('command')}>
                   <Input
                     required
                     placeholder="npx"
@@ -213,7 +213,7 @@ export function McpEditor({
                     }
                   />
                 </FormField>
-                <FormField label="Arguments (one per line)">
+                <FormField label={uiText('Arguments (one per line)')}>
                   <Textarea value={args} onChange={(event) => setArgs(event.target.value)} />
                 </FormField>
                 <FormField label="Environment variables">
@@ -230,7 +230,7 @@ export function McpEditor({
               </>
             ) : (
               <>
-                <FormField label="Server URL" error={fieldError('url')}>
+                <FormField label={uiText('Server URL')} error={fieldError('url')}>
                   <Input
                     required
                     type="url"
@@ -284,8 +284,9 @@ export function McpEditor({
             )}
             {shared ? (
               <p className="rounded-md border border-border/50 bg-muted/20 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
-                Shared MCP servers reference environment variables on each computer. Save literal
-                secret values at Computer or Project on computer.
+                {uiText(
+                  'Shared MCP servers reference environment variables on each computer. Save literal secret values at Computer or Project on computer.',
+                )}
               </p>
             ) : (
               <Disclosure title={<> Saved secret values (optional) </>}>
@@ -325,9 +326,11 @@ export function McpEditor({
                 {uiText('Cancel')}
               </Button>
               <Button type="button" variant="outline" onClick={() => void perform(true)}>
-                {busy === 'test' ? 'Testing…' : 'Test connection'}
+                {busy === 'test' ? uiText('Testing…') : uiText('Test connection')}
               </Button>
-              <Button type="submit">{busy === 'save' ? 'Saving…' : 'Save server'}</Button>
+              <Button type="submit">
+                {busy === 'save' ? uiText('Saving…') : uiText('Save server')}
+              </Button>
             </div>
           </fieldset>
         </form>

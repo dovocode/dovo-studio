@@ -16,6 +16,7 @@ import { seedRuntimeSnapshotCache } from '../cache/snapshot-memory-cache.js'
 import {
   applySnapshotDelta,
   applyActivityDelta,
+  changesOnlyBackgroundActivityTimes,
   syncFrameSchema,
   syncTicketSchema,
 } from './sync.js'
@@ -573,6 +574,7 @@ export function startRuntimeSync(
   const resumeDeadline = () => Math.min(20000, Math.max(5000, resumeRoundTrip * 2.5))
   let failures = 0
   let publishedAt = 0
+  let unpublished: 'nothing' | 'activity-times' | 'changes' = 'nothing'
   let retry: Fiber.Fiber<void, never> | undefined
   let connecting = false
   let connectStarted = 0
@@ -723,22 +725,39 @@ export function startRuntimeSync(
       cancelAnimationFrame(publishRaf)
     publishRaf = undefined
   }
+  const deliver = (current: RuntimeSnapshot) => {
+    publishedAt = Date.now()
+    unpublished = 'nothing'
+    options.onSnapshot(current)
+  }
   const publish = (coalesce = false) => {
     if (!snapshot) return
     if (coalesce && typeof requestAnimationFrame === 'function') {
       if (publishRaf !== undefined) return
       publishRaf = requestAnimationFrame(() => {
         publishRaf = undefined
-        if (!stopped && snapshot) options.onSnapshot(snapshot)
+        if (!stopped && snapshot) deliver(snapshot)
       })
       return
     }
     cancelScheduledPublish()
-    options.onSnapshot(snapshot)
+    deliver(snapshot)
+  }
+  const selectionReady = () =>
+    selectionThrough === undefined &&
+    snapshotCoversSelection(snapshot, snapshotTasks, value.tasks.keys(), listLimit, taskIdentity)
+  const publishWaiting = () => {
+    if (!online || unpublished === 'nothing' || !selectionReady()) return
+    try {
+      publish()
+    } catch {
+      resetBaseline()
+    }
   }
   // A suspended native socket may never emit close. Detach it first so late
   // callbacks cannot update the cursor or prevent a replacement connection.
   const closeSocket = () => {
+    publishWaiting()
     if (reconnectBaseline) {
       snapshot = reconnectBaseline.snapshot
       snapshotTasks = reconnectBaseline.tasks
@@ -1111,6 +1130,11 @@ export function startRuntimeSync(
               )
           } else if (!snapshot || epoch !== frame.epoch || sequence !== frame.sequence)
             throw new Error('Sync needs a fresh baseline')
+          if (frame.type !== 'heartbeat' && unpublished !== 'changes')
+            unpublished =
+              frame.type === 'delta' && changesOnlyBackgroundActivityTimes(frame.delta, value.tasks)
+                ? 'activity-times'
+                : 'changes'
           if (reconnectBaseline) {
             if (frame.type !== 'heartbeat') return
             reconnectBaseline = undefined
@@ -1140,19 +1164,10 @@ export function startRuntimeSync(
           )
             selectionThrough = undefined
           if (
-            selectionThrough === undefined &&
-            snapshotCoversSelection(
-              snapshot,
-              snapshotTasks,
-              value.tasks.keys(),
-              listLimit,
-              taskIdentity,
-            ) &&
-            (becameOnline || frame.type !== 'heartbeat' || Date.now() - publishedAt >= 30000)
-          ) {
-            publishedAt = Date.now()
+            selectionReady() &&
+            (becameOnline || unpublished === 'changes' || Date.now() - publishedAt >= 30000)
+          )
             publish(frame.type === 'delta' && !becameOnline)
-          }
         } catch (error) {
           const message = baselineDecodeErrorMessage(online, error)
           if (message) options.onError?.(message)
@@ -1243,6 +1258,7 @@ export function startRuntimeSync(
               sendResume()
             }
             if (!socket && !retry) void connect()
+            publishWaiting()
           }),
         ),
       ),

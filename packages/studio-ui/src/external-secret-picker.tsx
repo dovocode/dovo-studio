@@ -20,6 +20,8 @@ export function ExternalSecretReferenceEditor({
   onTest?: (ref: ExternalSecretReference) => Promise<ExternalSecretTestResult>
   disabled?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const [provider, setProvider] = useState<ExternalSecretProviderKind>(
     value?.provider ?? 'keychain',
   )
@@ -68,7 +70,11 @@ export function ExternalSecretReferenceEditor({
                 onChange(buildRef(kind))
               }}
             >
-              {kind === 'keychain' ? 'OS Keychain' : kind === '1password' ? '1Password' : 'AWS SM'}
+              {kind === 'keychain'
+                ? uiText('OS Keychain')
+                : kind === '1password'
+                  ? uiText('1Password')
+                  : uiText('AWS SM')}
             </Button>
           ))}
         </div>
@@ -82,7 +88,7 @@ export function ExternalSecretReferenceEditor({
               setService(e.target.value)
               onChange(buildRef('keychain', e.target.value, account))
             }}
-            placeholder="Keychain service"
+            placeholder={uiText('Keychain service')}
             className="h-7 text-xs"
             disabled={disabled}
           />
@@ -92,7 +98,7 @@ export function ExternalSecretReferenceEditor({
               setAccount(e.target.value)
               onChange(buildRef('keychain', service, e.target.value))
             }}
-            placeholder="Account name"
+            placeholder={uiText('Account name')}
             className="h-7 text-xs"
             disabled={disabled}
           />
@@ -122,7 +128,7 @@ export function ExternalSecretReferenceEditor({
                 buildRef('aws-sm', service, account, opRef, e.target.value, secretId, jsonKey),
               )
             }}
-            placeholder="us-east-1"
+            placeholder={uiText('us-east-1')}
             className="h-7 text-xs"
             disabled={disabled}
           />

@@ -1,9 +1,12 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useSyncExternalStore } from 'react'
 import { useAppPreferences, useStudioHost } from '@dovo/studio-core'
 import { dictationSession } from '@dovo/studio-core/dictation-session'
 import { Button } from '@dovo/studio-ui'
 import { LiveDictationWaveform } from '@dovo/studio-ui/dictation-waveform'
 export function DictationNotice() {
+  const uiText = useInterfaceText()
+
   const active = useSyncExternalStore(
     dictationSession.subscribe,
     dictationSession.read,
@@ -65,7 +68,7 @@ export function DictationNotice() {
       <div className="flex flex-wrap gap-2">
         {session.phase === 'recording' && (
           <Button size="sm" onClick={() => void dictationSession.finish()}>
-            Stop dictation
+            {uiText('Stop dictation')}
           </Button>
         )}
         <Button

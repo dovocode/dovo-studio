@@ -600,3 +600,66 @@ it('holds an automatically archived family until its sandbox removal ends, also 
   for (const id of ['parent', 'child', 'nested'])
     expect(() => s.tasks.requireIdle(id)).not.toThrow()
 })
+
+it('checks only candidate threads in inactiveTaskIds, settleInactive, and archiveInactive', async () => {
+  const tasks = [
+    ...family(),
+    ...Array.from({ length: 20 }, (_, i) => task(`other-${i}`, { updatedAt: daysAgo(1) })),
+  ].map(summarizeTask)
+  const checked: string[] = []
+  const result = inactiveTaskIds(
+    tasks,
+    14,
+    now,
+    (item) => {
+      checked.push(item.id)
+      return false
+    },
+    false,
+    [tasks[0]!],
+  )
+  expect(result).toEqual(['parent'])
+  expect(checked.sort()).toEqual(['child', 'nested', 'parent'])
+
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(now)
+  const db = openDatabase(':memory:')
+  const s = createServices(db, 'housekeeping-linear-check-token-32-chars')
+  cleanups.push(async () => {
+    db.close()
+  })
+  const many = Array.from({ length: 40 }, (_, i) =>
+    task(`t-${i}`, { updatedAt: daysAgo(1), archived: false }),
+  )
+  s.store.update((w) => ({ ...w, tasks: many }))
+  s.defaults.save(
+    {
+      ...s.defaults.get(),
+      scopedSettings: {
+        environment: { taskBehavior: { settleInactive: true, autoArchiveSettled: true } },
+        shared: [],
+      },
+    },
+    false,
+  )
+  const housekeeping = new Housekeeping(s)
+  const approvalsSpy = vi.spyOn(s.approvals, 'list')
+  expect(await housekeeping.settleInactive(now)).toEqual([])
+  expect(approvalsSpy.mock.calls.length).toBeLessThanOrEqual(many.length)
+
+  approvalsSpy.mockClear()
+  s.store.update((w) => ({
+    ...w,
+    tasks: many.map((item) => ({ ...item, updatedAt: daysAgo(20) })),
+  }))
+  const settled = await housekeeping.settleInactive(now)
+  expect(settled).toHaveLength(many.length)
+  // Two eligibility checks per settled task (before and after releaseTask), not O(N^2).
+  expect(approvalsSpy.mock.calls.length).toBeLessThanOrEqual(many.length * 3)
+
+  approvalsSpy.mockClear()
+  const archived = await housekeeping.archiveInactive(now + 20 * 86_400_000)
+  expect(archived).toHaveLength(many.length)
+  // One full scan plus two single-candidate rechecks per archived task, not O(N^2).
+  expect(approvalsSpy.mock.calls.length).toBeLessThanOrEqual(many.length * 6)
+})

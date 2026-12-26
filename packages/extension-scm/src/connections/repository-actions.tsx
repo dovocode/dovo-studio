@@ -782,11 +782,11 @@ function CheckoutActions({
           {pushReason}
         </p>
         {checkout && (
-          <p className="break-all font-mono text-[0.6875rem] text-muted-foreground">{checkout}</p>
+          <p className="break-all font-mono text-micro text-muted-foreground">{checkout}</p>
         )}
       </section>
       <section className="space-y-2 pt-4">
-        <h3 className="text-xs font-medium">Project</h3>
+        <h3 className="text-xs font-medium">{uiText('Project')}</h3>
         <div className="flex flex-wrap gap-2">
           <DropdownMenu.Root>
             <DropdownMenu.Trigger asChild>
@@ -794,23 +794,21 @@ function CheckoutActions({
                 Open…
               </Button>
             </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                sideOffset={4}
-                className="z-50 min-w-48 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
-              >
-                <RepositoryOpenItems
-                  itemClass="flex items-center gap-2 rounded px-2 py-1.5 text-xs outline-none focus:bg-accent"
-                  disabled={busy}
-                  onSelect={(target) =>
-                    act(async () => {
-                      await openRepository(input, target)
-                      setStatus('Opened on your computer.')
-                    })
-                  }
-                />
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
+            <DropdownMenu.Content
+              sideOffset={4}
+              className="z-50 min-w-48 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+            >
+              <RepositoryOpenItems
+                itemClass="flex items-center gap-2 rounded px-2 py-1.5 text-xs outline-none focus:bg-accent"
+                disabled={busy}
+                onSelect={(target) =>
+                  act(async () => {
+                    await openRepository(input, target)
+                    setStatus('Opened on your computer.')
+                  })
+                }
+              />
+            </DropdownMenu.Content>
           </DropdownMenu.Root>
           <Button
             size="sm"

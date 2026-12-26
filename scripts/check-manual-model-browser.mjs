@@ -74,8 +74,8 @@ import {useState as useSidebarState} from 'react';export const useLeftSidebar=in
     export const ChoicePicker=({children,onValueChange,...props})=><select {...props} onChange={event=>onValueChange(event.target.value)}>{children}</select>;
     export {ComposerSurface,ComposerSubmit,ComposerTextarea} from '../studio-ui/src/composer-surface';
     export const ContextMenu={Root:Box,Trigger:Box,Content:Box,Label:Box,Sub:Box,SubTrigger:Box,Portal:Box,SubContent:Box,Item:Box};
-    export * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-    export * as Popover from '@radix-ui/react-popover';
+    export * as DropdownMenu from '../studio-ui/src/components/ui/dropdown-menu';
+    export * as Popover from '../studio-ui/src/components/ui/popover';
     export const useHarnessAvailability=()=>({available:new Set(['harness:codex']),loaded:true,loading:false,error:'',claudeAutoLimits:new Map(),sandboxNotes:[],refresh:()=>{}});
   `,
   './use-attachments': `export const useAttachments=task=>({submissionFiles:task.draftAttachments??[],failedUploads:[],canSubmitWhileUploading:false,waitForUploads:async()=>{},files:task.draftAttachments??[],previews:[],uploading:[],busy:false,error:'',upload:()=>{},remove:()=>{}});`,
@@ -155,7 +155,7 @@ const built = await build({
           if(path==='/api/tasks/message')return new Promise(resolve=>{window.finishSend=()=>{setWorkspace(current=>({...current,tasks:current.tasks.map(task=>task.id===input.id?{...task,status:'running',draft:'',providerLock:'claude',messages:[{id:input.messageId,role:'user',text:input.text}]}:task)}));resolve({ok:true})}});
           return {ok:true};
         };
-        const readRuntime=async(_profile,path,input)=>path==='/api/snapshot'?snapshot:request(path,input);
+        const readRuntime=async(_profile,path,input)=>path.startsWith('/api/snapshot')?snapshot:request(path,input);
         return <WorkspaceValueProvider value={{workspace,setWorkspace,snapshot,activeRuntimeId:window.invalidRuntime?'removed':'mac',runtimes:[],runtimeRegistry:{profiles:[{id:'mac',name:'This computer',connection:{address:'http://runtime',token:'token'}}]},readRuntime,connected:true,connection:{address:'http://runtime',token:'token'},request,flush:async()=>{},readCache:{read:async()=>null},refreshRuntimes:async()=>{}}}>{window.launcher?<TaskLauncherForm bridge={{subscribe:()=>()=>{},dismiss:async()=>{}}}/>:<TasksView entityId={entity}/>}</WorkspaceValueProvider>
       }
       createRoot(document.getElementById('app')).render(<ApplicationStateProvider><App/></ApplicationStateProvider>);

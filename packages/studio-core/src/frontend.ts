@@ -35,6 +35,8 @@ export interface StudioBrowserTarget {
 export interface StudioNavigation {
   viewId: string
   entityId?: string
+  /** Show Threads for this `[runtimeId, repositoryId]` project. */
+  projectKey?: string
   browserTarget?: StudioBrowserTarget
   pullTarget?: StudioPullTarget
   automationTarget?: StudioAutomationTarget
@@ -71,6 +73,7 @@ export interface StudioViewProps {
   threadParent?: StudioThreadReference
   threadConnection?: StudioThreadReference & { parent?: StudioThreadReference }
   entityId?: string
+  projectKey?: string
   browserTarget?: StudioBrowserTarget
   pullTarget?: StudioPullTarget
   automationTarget?: StudioAutomationTarget

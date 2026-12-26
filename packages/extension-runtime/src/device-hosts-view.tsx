@@ -24,10 +24,12 @@ import {
 import { HostPage } from './host-page'
 
 export default function DeviceHostsView({ entityId }: { entityId?: string }) {
+  const uiText = useInterfaceText()
+
   return (
     <HostPage
       initialRuntimeId={entityId}
-      title="Device previews"
+      title={uiText('Device previews')}
       description="Use simulators and phones on this computer or another paired computer over SSH."
     >
       <DeviceHostSettings />
@@ -210,21 +212,21 @@ function DeviceHostSettings() {
   return (
     <div className="space-y-5">
       {canWrite && settings && !error && (
-        <p className="text-[0.8125rem] leading-normal text-foreground/80">
+        <p className="text-control leading-normal text-foreground/80">
           Device Hub and default host choices save immediately on this computer. Host edits use Save
           host.
         </p>
       )}
       <SettingsGroup
-        title="Device Hub"
+        title={uiText('Device Hub')}
         description="Optional device previews and controls on this runtime. Off by default."
       >
         <SettingRow
-          label="Enable Device Hub"
+          label={uiText('Enable Device Hub')}
           description="Discover simulators and phones, open live previews, and use configured SSH device hosts. Turning this off closes previews and forwarding helpers while devices keep running."
         >
           <Toggle
-            label="Enable Device Hub"
+            label={uiText('Enable Device Hub')}
             checked={settings?.enabled ?? false}
             disabled={!canWrite || !settings || !!draft}
             onChange={(enabled) => {
@@ -235,11 +237,11 @@ function DeviceHostSettings() {
       </SettingsGroup>
       {iosDeployConfigSupported && iosDeploy?.supported && (
         <SettingsGroup
-          title="Signed iPhone deployment"
+          title={uiText('Signed iPhone deployment')}
           description="Configure this Mac to build and install Dovo Studio on paired iPhones through device_deploy. Changes apply immediately without restarting the runtime."
         >
           <SettingRow
-            label="Status"
+            label={uiText('Status')}
             description={
               iosDeploy.configured
                 ? `${iosDeploy.repository} · Team ${iosDeploy.teamId} · ${iosDeploy.envFileConfigured ? 'Saved for restarts.' : 'Active for this session.'}`
@@ -388,7 +390,7 @@ function DeviceHostSettings() {
                 size="sm"
                 disabled={!canWrite || !!draft || !deployRepo.trim() || !deployTeamId.trim()}
               >
-                {busy ? 'Saving…' : 'Save iPhone deployment'}
+                {busy ? uiText('Saving…') : 'Save iPhone deployment'}
               </Button>
               {iosDeploy.configured && (
                 <Button
@@ -426,11 +428,11 @@ function DeviceHostSettings() {
       {settings?.enabled && (
         <>
           <SettingsGroup
-            title="Device hosts"
+            title={uiText('Device hosts')}
             description="SSH commands run from this computer. Key paths and SSH aliases belong to this computer, even when you configure them from your phone."
           >
             <SettingRow
-              label="This computer"
+              label={uiText('This computer')}
               description="Local simulators and connected phones remain available without SSH."
             >
               <span className="text-xs text-muted-foreground">Local</span>
@@ -475,7 +477,7 @@ function DeviceHostSettings() {
                       })
                     }
                   >
-                    Test connection
+                    {uiText('Test connection')}
                   </Button>
                   <Button
                     size="sm"
@@ -506,7 +508,7 @@ function DeviceHostSettings() {
               </SettingRow>
             ))}
             <SettingRow
-              label="Add a remote computer"
+              label={uiText('Add a remote computer')}
               description="Pair the destination in Devices & runtime first. Dovo must be running there."
             >
               <Button
@@ -527,18 +529,18 @@ function DeviceHostSettings() {
                   setResult(null)
                 }}
               >
-                Add device host
+                {uiText('Add device host')}
               </Button>
             </SettingRow>
           </SettingsGroup>
           {settings && (
             <SettingsGroup
-              title="Default device host"
+              title={uiText('Default device host')}
               description="Choose which computer is preferred when opening the device picker. You can still select devices on other hosts."
             >
-              <SettingRow label="Preferred computer">
+              <SettingRow label={uiText('Preferred computer')}>
                 <ChoicePicker
-                  aria-label="Default device host"
+                  aria-label={uiText('Default device host')}
                   disabled={!canWrite || !!draft}
                   value={settings.defaultHostId ?? ''}
                   onValueChange={(id) =>
@@ -550,7 +552,7 @@ function DeviceHostSettings() {
                     )
                   }
                 >
-                  <option value="">This computer</option>
+                  <option value="">{uiText('This computer')}</option>
                   {settings.hosts.map((host) => (
                     <option key={host.id} value={host.id}>
                       {host.name}
@@ -590,7 +592,7 @@ function DeviceHostSettings() {
           <h2 className="text-sm font-semibold">
             {settings?.hosts.some((host) => host.id === draft.id)
               ? 'Edit device host'
-              : 'Add device host'}
+              : uiText('Add device host')}
           </h2>
           <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
             <FormField label={uiText('Name')}>
@@ -619,7 +621,7 @@ function DeviceHostSettings() {
                     })
                 }}
               >
-                <option value="">Choose a paired computer</option>
+                <option value="">{uiText('Choose a paired computer')}</option>
                 {destinations.map((entry) => (
                   <option key={entry.profile.id} value={entry.profile.id}>
                     {entry.profile.name}
@@ -635,7 +637,7 @@ function DeviceHostSettings() {
                 placeholder="mac-mini"
               />
             </FormField>
-            <FormField label="SSH user">
+            <FormField label={uiText('SSH user')}>
               <Input
                 required
                 value={draft.sshUser}
@@ -643,7 +645,7 @@ function DeviceHostSettings() {
                 placeholder="dominic"
               />
             </FormField>
-            <FormField label="SSH port">
+            <FormField label={uiText('SSH port')}>
               <Input
                 required
                 type="number"
@@ -660,7 +662,7 @@ function DeviceHostSettings() {
                 placeholder="Use SSH agent or ~/.ssh/config"
               />
             </FormField>
-            <FormField label="Destination runtime address">
+            <FormField label={uiText('Destination runtime address')}>
               <Input
                 required
                 value={draft.runtimeAddress}
@@ -675,11 +677,11 @@ function DeviceHostSettings() {
             keys. No passwords or private key uploads.
           </p>
           <SettingRow
-            label="Allow agents to use this host"
+            label={uiText('Allow agents to use this host')}
             description="Make this host available through agent device tools in threads on this computer."
           >
             <Toggle
-              label="Allow agents to use this host"
+              label={uiText('Allow agents to use this host')}
               checked={draft.agentAccess}
               disabled={busy}
               onChange={(value) => change({ agentAccess: value })}
@@ -708,7 +710,7 @@ function DeviceHostSettings() {
                 })
               }
             >
-              {busy ? 'Working…' : 'Test connection'}
+              {busy ? uiText('Working…') : uiText('Test connection')}
             </Button>
             <Button
               type="submit"
@@ -731,7 +733,9 @@ function DeviceHostSettings() {
         </form>
       )}
       {result && (
-        <SettingsGroup title={result.ok ? 'Connection ready' : 'Setup needs attention'}>
+        <SettingsGroup
+          title={result.ok ? uiText('Connection ready') : uiText('Setup needs attention')}
+        >
           {result.checks.map((check, index) => (
             <SettingRow
               key={`${check.name}:${index}`}
@@ -741,7 +745,7 @@ function DeviceHostSettings() {
               <span
                 className={check.ok ? 'text-xs text-muted-foreground' : 'text-xs text-destructive'}
               >
-                {check.ok ? 'Ready' : 'Check setup'}
+                {check.ok ? uiText('Ready') : 'Check setup'}
               </span>
             </SettingRow>
           ))}
@@ -757,7 +761,7 @@ function DeviceHostSettings() {
               disabled={busy}
               onClick={() => setRetry((value) => value + 1)}
             >
-              Reload settings
+              {uiText('Reload settings')}
             </Button>
           )}
           {!settings && (
@@ -774,7 +778,7 @@ function DeviceHostSettings() {
       )}
       {!settings && !error && connected && (
         <p role="status" className="text-sm text-muted-foreground">
-          Loading device hosts…
+          {uiText('Loading device hosts…')}
         </p>
       )}
     </div>

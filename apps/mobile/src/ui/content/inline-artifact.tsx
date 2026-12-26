@@ -92,7 +92,9 @@ export function InlineArtifact({
           <InterfaceText
             values={{
               value0: reference.fileCount
-                ? uiText('{value0} files · ', { value0: reference.fileCount })
+                ? uiText(reference.fileCount === 1 ? '{value0} file · ' : '{value0} files · ', {
+                    value0: reference.fileCount,
+                  })
                 : '',
               value1: reference.revision,
             }}

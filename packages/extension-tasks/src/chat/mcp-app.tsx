@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   createRuntimeClient,
   randomUUID,
@@ -31,6 +32,8 @@ export const McpAppView = memo(function McpAppView({
   extension?: { id: string; contributionId: string }
   embedded?: boolean
 }) {
+  const uiText = useInterfaceText()
+
   const { id: extensionId, contributionId } = extension ?? {}
   const paneVisible = useContext(ConversationVisibilityContext)
   const documentIsVisible = useSyncExternalStore(
@@ -364,11 +367,11 @@ export const McpAppView = memo(function McpAppView({
                     setNotice('Ready to pin to a dashboard.')
                   }}
                 >
-                  Pin
+                  {uiText('Pin')}
                 </button>
               )}
               <button type="button" onClick={() => setFull(!full)}>
-                {full ? 'Close expanded view' : 'Expand'}
+                {full ? 'Close expanded view' : uiText('Expand')}
               </button>
             </div>
           )}
@@ -377,7 +380,7 @@ export const McpAppView = memo(function McpAppView({
       {embedded && !full && disconnected && (
         <p
           role="status"
-          className="shrink-0 border-b border-border-hairline bg-status-warning/10 px-3 py-1 text-[11px] text-status-warning"
+          className="shrink-0 border-b border-border-hairline bg-status-warning/10 px-3 py-1 text-micro text-status-warning"
         >
           App disconnected
         </p>

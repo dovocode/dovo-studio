@@ -16,7 +16,7 @@ import { Text } from '../content/text'
 import { useTheme } from '../theme'
 import { useChromeInsets } from './chrome-insets'
 import { BarSurface } from './bar-surface'
-import { useLiquidGlassBar } from './floating-chrome'
+import { useLiquidGlass } from './floating-chrome'
 import { barTextScale, headerTitleWidth } from './header-title-width'
 
 /** Route-owned back actions work in both the native iOS toolbar and Android/web headers. */
@@ -95,7 +95,7 @@ export function ScreenHeader({
   const chrome = useChromeInsets()
   const inline = useContext(InlineScreenHeaderContext)
   const [menu, setMenu] = useApplicationState(false)
-  const glass = useLiquidGlassBar() && !inSheet
+  const glass = useLiquidGlass() && !inSheet
   const native = Platform.OS === 'ios' && !inSheet && !inline
   const directActions =
     (buttons?.filter((button) => !button.overflow).length ?? 0) + Number(!!actions)
@@ -377,7 +377,7 @@ function HeaderActionSheet({
   const [expanded, setExpanded] = useApplicationState<string[]>([])
   const sheet = useRef<SheetHandle>(null)
   return (
-    <Sheet ref={sheet} title={title} onClose={onClose}>
+    <Sheet size="half" ref={sheet} title={title} onClose={onClose}>
       {!!context && <Text style={{ color: colors.muted, fontSize: 13 }}>{context}</Text>}
       {groupHeaderActions(buttons).map(({ name, actions }) => (
         <View key={name} style={{ gap: name ? 2 : 12 }}>

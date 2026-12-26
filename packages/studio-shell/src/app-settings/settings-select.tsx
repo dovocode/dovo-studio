@@ -28,7 +28,7 @@ export function SettingsSelect<T extends string>({
       <SelectTrigger aria-label={label} className={className ? `w-full ${className}` : 'w-full'}>
         <SelectValue />
       </SelectTrigger>
-      <SelectContent className="max-h-[min(18rem,var(--radix-select-content-available-height))]">
+      <SelectContent className="max-h-[min(18rem,var(--available-height))]">
         {options.map(([id, name]) => (
           <SelectItem key={id} value={id}>
             {name}

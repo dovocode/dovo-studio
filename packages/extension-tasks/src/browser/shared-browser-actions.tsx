@@ -905,7 +905,7 @@ export function SharedBrowserActions({
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
-          {error && (
+          {selection && error && (
             <p role="alert" className="text-xs text-destructive">
               {error}
             </p>
@@ -939,7 +939,7 @@ export function SharedBrowserActions({
                       {!entry.source.online ? ' · Offline' : ''}
                     </span>
                   </span>
-                  <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  <span className="shrink-0 rounded bg-muted px-2 py-0.5 text-micro font-medium text-muted-foreground">
                     {badge}
                   </span>
                 </button>

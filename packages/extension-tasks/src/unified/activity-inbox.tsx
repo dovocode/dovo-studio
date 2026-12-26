@@ -1,5 +1,5 @@
 import { AgentActionInfo } from '../agent-action-info'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -37,9 +37,14 @@ import {
   mergeInboxState,
   planAttentionBulkAction,
   type AttentionBulkAction,
-  type Task,
 } from '@dovo/protocol'
-import { formatDateTime, useStudioHost, useWorkspace } from '@dovo/studio-core'
+import { useWorkDraftText } from '@dovo/extension-scm/work-drafts'
+import {
+  attentionFixChecksPrompt,
+  formatDateTime,
+  useStudioHost,
+  useWorkspace,
+} from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Checkbox, ChoicePicker, Input, PageHeader, cn } from '@dovo/studio-ui'
 import { SearchField } from '@dovo/studio-ui/search-field'
@@ -112,11 +117,54 @@ const TEXT_TONE: Record<KindMeta['tone'], string> = {
   neutral: 'text-ink-secondary',
 }
 
-function fixChecksPrompt(pull?: Task['pullStatus']): string {
-  const failed = pull?.failedChecks?.filter(Boolean).join(', ')
-  return failed
-    ? `Fix the failing CI checks (${failed}) on this branch and verify they pass.`
-    : 'Fix the failing CI checks on this pull request and verify they pass.'
+/** Keeps an unsent reply when the page closes, until it is sent. */
+function InboxReply({
+  item,
+  disabled,
+  onReply,
+}: {
+  item: InboxItem
+  disabled: boolean
+  onReply: (text: string) => Promise<boolean>
+}) {
+  const uiText = useInterfaceText()
+  const [draft, setDraft] = useWorkDraftText(
+    JSON.stringify(['inbox-reply', item.runtimeId, item.requestId]),
+    'body',
+    '',
+    true,
+  )
+  return (
+    <form
+      className="flex max-w-lg items-center gap-1.5"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!draft.trim()) return
+        void onReply(draft).then((sent) => {
+          if (sent) setDraft('')
+        })
+      }}
+    >
+      <Input
+        value={draft}
+        disabled={disabled}
+        placeholder={uiText('Reply directly from inbox…')}
+        aria-label={`Reply to ${item.title}`}
+        className="h-7 text-xs"
+        onChange={(event) => setDraft(event.target.value)}
+      />
+      <Button
+        type="submit"
+        size="sm"
+        variant="outline"
+        disabled={disabled || !draft.trim()}
+        className="h-7 gap-1 px-2.5 text-xs"
+      >
+        <Send className="size-3" aria-hidden="true" />
+        {uiText('Reply')}
+      </Button>
+    </form>
+  )
 }
 
 function formatRelativeTime(iso: string): string {
@@ -151,7 +199,14 @@ export function UnifiedActivityInbox({
   onSnoozeTask,
   onUnsnoozeTask,
   onOpenExternal,
+  requestedFilter,
+  navigationKey,
+  rules,
 }: {
+  /** Filter a link asked for, such as Needs you from its shortcut. */
+  requestedFilter?: InboxFilter
+  navigationKey?: number
+  rules?: ReactNode
   runtimes: readonly InboxRuntimeInput[]
   onlineComputersCount?: number
   refreshing?: boolean
@@ -172,7 +227,10 @@ export function UnifiedActivityInbox({
   const host = useStudioHost()
   const { switchRuntime, activeRuntimeId, connected, request, snapshot } = useWorkspace()
   const inboxStateSyncSupported = snapshot?.inboxStateSyncSupported === true
-  const [filter, setFilter] = useState<InboxFilter>('all')
+  const [filter, setFilter] = useState<InboxFilter>(requestedFilter ?? 'all')
+  useEffect(() => {
+    if (requestedFilter) setFilter(requestedFilter)
+  }, [requestedFilter, navigationKey])
   const [search, setSearch] = useState('')
   const [computerFilter, setComputerFilter] = useState('')
   const [showDismissed, setShowDismissed] = useState(false)
@@ -184,7 +242,6 @@ export function UnifiedActivityInbox({
   const [selection, setSelectedKeys] = useState<string[]>([])
   const [lastSelectedIdx, setLastSelectedIdx] = useState<number | null>(null)
   const [activeKey, setActiveKey] = useState('')
-  const [draftReplies, setDraftReplies] = useState<Record<string, string>>({})
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -452,15 +509,17 @@ export function UnifiedActivityInbox({
 
   const runRowAction = useCallback(
     async (action: () => Promise<void>, successNotice?: string) => {
-      if (busy || runningAction) return
+      if (busy || runningAction) return false
       setRunningAction(true)
       setError('')
       setNotice('')
       try {
         await action()
         if (successNotice) setNotice(successNotice)
+        return true
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause))
+        return false
       } finally {
         setRunningAction(false)
       }
@@ -519,7 +578,7 @@ export function UnifiedActivityInbox({
       if (
         event.defaultPrevented ||
         target?.closest('button,a,[role=button],[role=dialog]') ||
-        document.querySelector('[role=dialog][data-state=open]')
+        document.querySelector('[role=dialog][data-open]')
       )
         return
       if (
@@ -589,7 +648,6 @@ export function UnifiedActivityInbox({
       Boolean(item.question && item.taskId && item.requestId && onAnswerQuestion) &&
       !item.offline &&
       !item.dismissed
-    const replyDraft = draftReplies[item.key] ?? ''
 
     return (
       <div
@@ -645,18 +703,18 @@ export function UnifiedActivityInbox({
               <div className="flex items-baseline gap-2">
                 <span
                   className={cn(
-                    'min-w-0 truncate text-[13px] leading-snug',
+                    'min-w-0 truncate text-control leading-snug',
                     item.read ? 'font-normal text-ink-secondary' : 'font-medium text-ink-primary',
                   )}
                   title={item.title}
                 >
                   {item.title}
                 </span>
-                <span className={cn('shrink-0 text-[11px] font-medium', TEXT_TONE[meta.tone])}>
+                <span className={cn('shrink-0 text-micro font-medium', TEXT_TONE[meta.tone])}>
                   {uiText(meta.label)}
                 </span>
                 {item.dismissed && (
-                  <span className="shrink-0 text-[11px] text-ink-tertiary">
+                  <span className="shrink-0 text-micro text-ink-tertiary">
                     · {uiText('Dismissed')}
                   </span>
                 )}
@@ -676,7 +734,7 @@ export function UnifiedActivityInbox({
                 </p>
               )}
 
-              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-ink-tertiary">
+              <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-micro text-ink-tertiary">
                 {item.repositoryName && (
                   <span className="max-w-36 truncate font-medium text-ink-secondary">
                     {item.repositoryName}
@@ -685,7 +743,7 @@ export function UnifiedActivityInbox({
                 {item.branch && (
                   <>
                     {item.repositoryName && <span aria-hidden="true">·</span>}
-                    <span className="max-w-44 truncate font-mono text-[10.5px]">{item.branch}</span>
+                    <span className="max-w-44 truncate font-mono text-micro">{item.branch}</span>
                   </>
                 )}
                 {item.pull?.number && (
@@ -693,7 +751,7 @@ export function UnifiedActivityInbox({
                     {(item.repositoryName || item.branch) && <span aria-hidden="true">·</span>}
                     <span
                       className={cn(
-                        'font-mono text-[10.5px] font-medium',
+                        'font-mono text-micro font-medium',
                         item.pull.checks === 'failed'
                           ? 'text-status-error'
                           : item.pull.checks === 'passed'
@@ -848,7 +906,8 @@ export function UnifiedActivityInbox({
                   className="h-7 gap-1 rounded-[var(--radius-control)] border-status-error/30 bg-status-error/10 px-2.5 text-xs text-status-error hover:bg-status-error/15"
                   onClick={() =>
                     void runRowAction(
-                      () => onSendMessage(item.runtimeId, item.taskId!, fixChecksPrompt(item.pull)),
+                      () =>
+                        onSendMessage(item.runtimeId, item.taskId!, attentionFixChecksPrompt(item)),
                       `Asked agent to fix failing checks on "${item.title}"`,
                     )
                   }
@@ -1000,42 +1059,16 @@ export function UnifiedActivityInbox({
               </div>
             )}
             {item.question.mode === 'text' && (
-              <form
-                className="flex max-w-lg items-center gap-1.5"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  if (!replyDraft.trim()) return
-                  void runRowAction(async () => {
-                    await onAnswerQuestion!(item.runtimeId, item, replyDraft)
-                    setDraftReplies((prev) => {
-                      const next = { ...prev }
-                      delete next[item.key]
-                      return next
-                    })
-                  }, `Replied to "${item.title}"`)
-                }}
-              >
-                <Input
-                  value={replyDraft}
-                  disabled={busy || runningAction}
-                  placeholder={uiText('Reply directly from inbox…')}
-                  aria-label={`Reply to ${item.title}`}
-                  className="h-7 text-xs"
-                  onChange={(event) =>
-                    setDraftReplies((prev) => ({ ...prev, [item.key]: event.target.value }))
-                  }
-                />
-                <Button
-                  type="submit"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || runningAction || !replyDraft.trim()}
-                  className="h-7 gap-1 px-2.5 text-xs"
-                >
-                  <Send className="size-3" aria-hidden="true" />
-                  {uiText('Reply')}
-                </Button>
-              </form>
+              <InboxReply
+                item={item}
+                disabled={busy || runningAction}
+                onReply={(text) =>
+                  runRowAction(
+                    () => onAnswerQuestion!(item.runtimeId, item, text),
+                    `Replied to "${item.title}"`,
+                  )
+                }
+              />
             )}
           </div>
         )}
@@ -1083,84 +1116,6 @@ export function UnifiedActivityInbox({
 
       <div className="@container min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-8 pt-3 md:px-6">
         <div className="mx-auto w-full max-w-[96rem] space-y-3.5">
-          {/* Lean inline summary strip */}
-          <div
-            aria-label={uiText('Inbox summary')}
-            className="flex flex-wrap items-center gap-x-1 gap-y-1 border-b border-border-hairline pb-2.5 text-xs"
-          >
-            <button
-              type="button"
-              onClick={() => setFilter(filter === 'needs-you' ? 'all' : 'needs-you')}
-              className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 motion-safe:transition-colors',
-                filter === 'needs-you'
-                  ? 'bg-surface-selection text-ink-primary'
-                  : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
-              )}
-            >
-              {counts['needs-you'] > 0 && (
-                <span className="size-1.5 rounded-full bg-ink-accent" aria-hidden="true" />
-              )}
-              <span>{uiText('Needs you')}</span>
-              <span className="font-medium tabular-nums text-ink-primary">
-                {counts['needs-you']}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setFilter(filter === 'ci-pr' ? 'all' : 'ci-pr')}
-              className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 motion-safe:transition-colors',
-                filter === 'ci-pr'
-                  ? 'bg-surface-selection text-ink-primary'
-                  : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
-              )}
-            >
-              {scopedPulls.some((p) => p.pull.checks === 'failed') && (
-                <span className="size-1.5 rounded-full bg-status-error" aria-hidden="true" />
-              )}
-              <span>{uiText('Open PRs')}</span>
-              <span className="font-medium tabular-nums text-ink-primary">
-                {scopedPulls.length}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setFilter(filter === 'failed' ? 'all' : 'failed')}
-              className={cn(
-                'inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 motion-safe:transition-colors',
-                filter === 'failed'
-                  ? 'bg-status-error/10 text-status-error'
-                  : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
-              )}
-            >
-              {counts.failed > 0 && (
-                <span className="size-1.5 rounded-full bg-status-error" aria-hidden="true" />
-              )}
-              <span>{uiText('Failures')}</span>
-              <span className="font-medium tabular-nums text-ink-primary">{counts.failed}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => host.navigate({ viewId: 'tasks' })}
-              className="inline-flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-2 text-ink-secondary motion-safe:transition-colors hover:bg-control-hover hover:text-ink-primary"
-            >
-              {scopedRunning.length > 0 && (
-                <span
-                  className="size-1.5 rounded-full bg-ink-accent motion-safe:animate-pulse"
-                  aria-hidden="true"
-                />
-              )}
-              <span>{uiText('Running now')}</span>
-              <span className="font-medium tabular-nums text-ink-primary">
-                {scopedRunning.length}
-              </span>
-            </button>
-          </div>
-
           {/* 2-column command center: Actionable feed + Live Workspace Pulse */}
           <div className="grid grid-cols-1 items-start gap-6 @min-[68rem]:grid-cols-[minmax(0,1fr)_19.5rem]">
             {/* Left / primary column: Filters + Inbox feed */}
@@ -1221,16 +1176,18 @@ export function UnifiedActivityInbox({
                         onPressedChange={() => setFilter(entry.id)}
                       >
                         {entry.label}
-                        <span aria-hidden="true" className="studio-list-filter-count">
-                          {entry.count}
-                        </span>
+                        {entry.count > 0 && (
+                          <span aria-hidden="true" className="studio-list-filter-count">
+                            {entry.count}
+                          </span>
+                        )}
                       </ToggleButton>
                     ))}
                   </div>
                   {orderedVisible.length > 0 && (
                     <button
                       type="button"
-                      className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[11px] text-ink-tertiary hover:bg-control-hover hover:text-ink-primary"
+                      className="rounded-[var(--radius-sm)] px-1.5 py-0.5 text-micro text-ink-tertiary hover:bg-control-hover hover:text-ink-primary"
                       onClick={() =>
                         setSelectedKeys(
                           allVisibleSelected ? [] : orderedVisible.map((item) => item.key),
@@ -1351,19 +1308,25 @@ export function UnifiedActivityInbox({
                       <h2 className="text-sm font-semibold text-ink-primary">
                         {search || computerFilter || filter !== 'all'
                           ? uiText('No matching inbox items')
-                          : uiText('All caught up')}
+                          : connectedComputers === 0
+                            ? uiText('No computer is connected')
+                            : uiText('All caught up')}
                       </h2>
                       <p className="max-w-md text-xs leading-relaxed text-ink-secondary">
                         {search || computerFilter || filter !== 'all'
                           ? uiText(
                               'Try clearing your search or switching back to All to inspect other activity.',
                             )
-                          : uiText(
-                              'No approvals, questions, plans, or failing checks need your attention right now.',
-                            )}
+                          : connectedComputers === 0
+                            ? uiText(
+                                'New approvals, questions and results appear when a computer reconnects.',
+                              )
+                            : uiText(
+                                'No approvals, questions, plans, or failing checks need your attention right now.',
+                              )}
                       </p>
                     </div>
-                    <p className="text-[11px] tabular-nums text-ink-tertiary">
+                    <p className="text-micro tabular-nums text-ink-tertiary">
                       {connectedComputers === 1
                         ? '1 computer connected'
                         : `${connectedComputers} computers connected`}
@@ -1419,10 +1382,10 @@ export function UnifiedActivityInbox({
                   {!search && filter === 'all' && scopedRecent.length > 0 && (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between px-1">
-                        <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                        <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                           {uiText('Recent completed work')}
                         </h2>
-                        <span className="text-[11px] tabular-nums text-ink-tertiary">
+                        <span className="text-micro tabular-nums text-ink-tertiary">
                           {scopedRecent.length}
                         </span>
                       </div>
@@ -1446,13 +1409,13 @@ export function UnifiedActivityInbox({
                                   {recent.title}
                                 </span>
                               </div>
-                              <p className="mt-0.5 truncate pl-5 text-[11px] text-ink-secondary">
+                              <p className="mt-0.5 truncate pl-5 text-micro text-ink-secondary">
                                 {recent.summary}
                               </p>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-5 text-[11px] text-ink-tertiary">
+                              <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 pl-5 text-micro text-ink-tertiary">
                                 {recent.repositoryName && <span>{recent.repositoryName}</span>}
                                 {recent.branch && (
-                                  <span className="font-mono text-[10px]">· {recent.branch}</span>
+                                  <span className="font-mono text-micro">· {recent.branch}</span>
                                 )}
                                 {recent.changedFiles ? (
                                   <span className="tabular-nums">
@@ -1478,10 +1441,10 @@ export function UnifiedActivityInbox({
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5 px-1">
                       <span className="size-1.5 rounded-full bg-ink-accent" aria-hidden="true" />
-                      <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                      <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {uiText('Needs your action')}
                       </h2>
-                      <span className="text-[11px] tabular-nums text-ink-tertiary">
+                      <span className="text-micro tabular-nums text-ink-tertiary">
                         {urgentItems.length}
                       </span>
                     </div>
@@ -1492,10 +1455,10 @@ export function UnifiedActivityInbox({
 
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5 px-1">
-                      <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                      <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {uiText('Activity & updates')}
                       </h2>
-                      <span className="text-[11px] tabular-nums text-ink-tertiary">
+                      <span className="text-micro tabular-nums text-ink-tertiary">
                         {activityItems.length}
                       </span>
                     </div>
@@ -1529,11 +1492,11 @@ export function UnifiedActivityInbox({
                       )}
                       aria-hidden="true"
                     />
-                    <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                    <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                       {uiText('Happening now')}
                     </h2>
                   </div>
-                  <span className="text-[11px] tabular-nums text-ink-tertiary">
+                  <span className="text-micro tabular-nums text-ink-tertiary">
                     {scopedRunning.length}
                   </span>
                 </header>
@@ -1556,10 +1519,10 @@ export function UnifiedActivityInbox({
                           <p className="truncate text-xs font-medium text-ink-primary">
                             {item.title}
                           </p>
-                          <p className="mt-0.5 truncate text-[11px] text-ink-secondary">
+                          <p className="mt-0.5 truncate text-micro text-ink-secondary">
                             {item.activity}
                           </p>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[10.5px] text-ink-tertiary">
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-micro text-ink-tertiary">
                             {item.repositoryName && <span>{item.repositoryName} ·</span>}
                             <span>{item.runtimeName}</span>
                             <span>· {formatRelativeTime(item.startedAt)}</span>
@@ -1585,11 +1548,11 @@ export function UnifiedActivityInbox({
                   <header className="flex items-center justify-between gap-2 pb-1.5">
                     <div className="flex items-center gap-1.5">
                       <GitPullRequest className="size-3 text-ink-tertiary" aria-hidden="true" />
-                      <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                      <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {uiText('Pull requests & CI')}
                       </h2>
                     </div>
-                    <span className="text-[11px] tabular-nums text-ink-tertiary">
+                    <span className="text-micro tabular-nums text-ink-tertiary">
                       {scopedPulls.length}
                     </span>
                   </header>
@@ -1629,12 +1592,12 @@ export function UnifiedActivityInbox({
                                 {item.title}
                               </span>
                               {item.pull.number && (
-                                <span className="shrink-0 font-mono text-[10px] text-ink-tertiary">
+                                <span className="shrink-0 font-mono text-micro text-ink-tertiary">
                                   #{item.pull.number}
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 pl-3 text-[11px] text-ink-tertiary">
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 pl-3 text-micro text-ink-tertiary">
                               <span>{statusLabel}</span>
                               {item.repositoryName && <span>· {item.repositoryName}</span>}
                             </div>
@@ -1657,14 +1620,14 @@ export function UnifiedActivityInbox({
                                     size="sm"
                                     variant="outline"
                                     disabled={busy || runningAction}
-                                    className="h-6 gap-1 border-status-error/30 bg-status-error/10 px-2 text-[11px] text-status-error hover:bg-status-error/15"
+                                    className="h-6 gap-1 border-status-error/30 bg-status-error/10 px-2 text-micro text-status-error hover:bg-status-error/15"
                                     onClick={() =>
                                       void runRowAction(
                                         () =>
                                           onSendMessage(
                                             item.runtimeId,
                                             item.taskId,
-                                            fixChecksPrompt(item.pull),
+                                            attentionFixChecksPrompt(item),
                                           ),
                                         `Asked agent to fix failing checks on "${item.title}"`,
                                       )
@@ -1680,7 +1643,7 @@ export function UnifiedActivityInbox({
                                 type="button"
                                 size="sm"
                                 variant="ghost"
-                                className="h-6 gap-1 px-1.5 text-[11px] text-ink-secondary hover:text-ink-primary"
+                                className="h-6 gap-1 px-1.5 text-micro text-ink-secondary hover:text-ink-primary"
                                 onClick={() => onOpenExternal(item.pull.url!)}
                               >
                                 <ExternalLink className="size-3" aria-hidden="true" />
@@ -1701,11 +1664,11 @@ export function UnifiedActivityInbox({
                   <header className="flex items-center justify-between gap-2 pb-1.5">
                     <div className="flex items-center gap-1.5">
                       <Bot className="size-3 text-ink-tertiary" aria-hidden="true" />
-                      <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                      <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {uiText('Bot standup')}
                       </h2>
                     </div>
-                    <span className="text-[11px] tabular-nums text-ink-tertiary">
+                    <span className="text-micro tabular-nums text-ink-tertiary">
                       {scopedStandup.length}
                     </span>
                   </header>
@@ -1721,11 +1684,11 @@ export function UnifiedActivityInbox({
                           <p className="truncate text-xs font-medium text-ink-primary">
                             {entry.botName}
                           </p>
-                          <p className="mt-0.5 truncate text-[11px] text-ink-secondary">
+                          <p className="mt-0.5 truncate text-micro text-ink-secondary">
                             {entry.line}
                           </p>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium tabular-nums">
+                        <div className="flex shrink-0 items-center gap-1.5 text-micro font-medium tabular-nums">
                           {entry.needsYou > 0 && (
                             <span className="text-status-error">{entry.needsYou}</span>
                           )}
@@ -1742,17 +1705,19 @@ export function UnifiedActivityInbox({
                 </section>
               )}
 
+              {rules}
+
               {/* Snoozed threads with 1-click Unsnooze */}
               {scopedSnoozed.length > 0 && (
                 <section>
                   <header className="flex items-center justify-between gap-2 pb-1.5">
                     <div className="flex items-center gap-1.5">
                       <BellOff className="size-3 text-ink-tertiary" aria-hidden="true" />
-                      <h2 className="text-[11px] font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                      <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
                         {uiText('Snoozed')}
                       </h2>
                     </div>
-                    <span className="text-[11px] tabular-nums text-ink-tertiary">
+                    <span className="text-micro tabular-nums text-ink-tertiary">
                       {scopedSnoozed.length}
                     </span>
                   </header>
@@ -1770,7 +1735,7 @@ export function UnifiedActivityInbox({
                           <p className="truncate text-xs font-medium text-ink-primary">
                             {item.title}
                           </p>
-                          <p className="mt-0.5 truncate text-[11px] text-ink-tertiary">
+                          <p className="mt-0.5 truncate text-micro text-ink-tertiary">
                             {formatUntilTime(item.snoozedUntil)}
                             {item.repositoryName ? ` · ${item.repositoryName}` : ''}
                           </p>
@@ -1781,7 +1746,7 @@ export function UnifiedActivityInbox({
                             size="sm"
                             variant="ghost"
                             disabled={busy || runningAction}
-                            className="h-6 shrink-0 px-2 text-[11px] text-ink-secondary hover:text-ink-primary"
+                            className="h-6 shrink-0 px-2 text-micro text-ink-secondary hover:text-ink-primary"
                             onClick={() =>
                               void runRowAction(
                                 () => onUnsnoozeTask(item.runtimeId, item.taskId),

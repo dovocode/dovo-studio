@@ -410,7 +410,10 @@ try {
     true,
   )
   assert.equal(
-    await page.getByRole('button', { name: 'dovo-studio', exact: true }).isDisabled(),
+    await page
+      .locator('.task-composer [data-composer-above]')
+      .getByRole('button', { name: 'Start without a project', exact: true })
+      .isDisabled(),
     true,
   )
   assert.equal(
@@ -453,6 +456,10 @@ try {
       )
       await page.evaluate(() => window.setScopeEnabled(true))
       if (project !== 'No project') {
+        await page
+          .locator('.task-composer [data-composer-above]')
+          .getByRole('button', { name: 'Thread project', exact: true })
+          .click()
         await page.getByRole('button', { name: project, exact: true }).click()
       }
       await page.waitForFunction(() =>
@@ -470,18 +477,14 @@ try {
         .getByRole('button', { name: 'Thread project', exact: true })
         .boundingBox()
       assert.ok(projectBounds)
-      if (project === 'No project') {
-        const quickPicks = page.getByRole('group', { name: 'Quick project picks', exact: true })
-        const scopeBounds = await quickPicks
-          .getByRole('button', { name: 'Start in Scope', exact: true })
-          .boundingBox()
-        assert.ok(scopeBounds)
-      } else {
-        assert.equal(
-          await page.getByRole('group', { name: 'Quick project picks', exact: true }).count(),
-          0,
-        )
-      }
+      const scopeBounds = await workspaceBar
+        .getByRole('button', { name: 'Start in Scope', exact: true })
+        .boundingBox()
+      assert.ok(scopeBounds)
+      const noProjectBounds = await workspaceBar
+        .getByRole('button', { name: 'Start without a project', exact: true })
+        .boundingBox()
+      assert.ok(noProjectBounds)
       const composerBox = await page.locator('.studio-composer').boundingBox()
       assert.ok(
         projectBounds.y + projectBounds.height <= composerBox.y + 1,
@@ -491,13 +494,13 @@ try {
         await workspaceBar.getByRole('button', { name: 'Thread project', exact: true }).count(),
         1,
       )
-      const setupToggle = page.getByRole('button', { name: 'Thread setup details', exact: true })
+      const setupToggle = page
+        .locator('[data-composer-above]')
+        .getByRole('button', { name: 'Thread info', exact: true })
       assert.equal(await setupToggle.count(), 1)
       if ((await setupToggle.getAttribute('aria-pressed')) === 'true') {
         assert.equal(
-          await page
-            .getByRole('complementary', { name: 'Thread setup details', exact: true })
-            .count(),
+          await page.getByRole('complementary', { name: 'Thread info', exact: true }).count(),
           1,
         )
       }
@@ -597,7 +600,8 @@ try {
       assert(await input.evaluate((element) => document.activeElement === element))
       const detailsExpanded =
         (await page
-          .getByRole('button', { name: 'Thread setup details', exact: true })
+          .locator('[data-composer-above]')
+          .getByRole('button', { name: 'Thread info', exact: true })
           .getAttribute('aria-pressed')) === 'true'
       assert.equal(
         await page.getByRole('button', { name: 'Working directory', exact: true }).count(),
@@ -1061,6 +1065,25 @@ try {
     await page.getByRole('button', { name: 'Expand composer activity', exact: true }).click()
     const queuedRow = page.locator('[aria-label="Queued follow-ups"] li').first()
     const rowBounds = await queuedRow.boundingBox()
+    // Heading, rows and status line share one icon column and one button column.
+    const columns = await page.locator('.studio-composer-activity').evaluate((card) => {
+      const centre = (node) => {
+        const { x, width } = node.getBoundingClientRect()
+        return Math.round(x + width / 2)
+      }
+      const heading = card.querySelector('[aria-label="Queued follow-ups"] > div')
+      const row = card.querySelector('[aria-label="Queued follow-ups"] li')
+      const face = card.querySelector('.studio-composer-activity-face')
+      return {
+        icons: [heading, row, face].map((line) =>
+          centre(line.querySelector('svg, .studio-composer-pill-spark, :scope > span')),
+        ),
+        buttons: [heading, face].map((line) => centre([...line.querySelectorAll('svg')].at(-1))),
+        steer: centre(row.querySelector('[aria-label^="Steer with queued message"] svg')),
+      }
+    })
+    assert.equal(new Set(columns.icons).size, 1, JSON.stringify(columns))
+    assert.equal(new Set([...columns.buttons, columns.steer]).size, 1, JSON.stringify(columns))
     // Narrow panels reserve a second line for actions without squeezing the preview.
     const secondaryActions = await queuedRow.locator('[data-queue-actions]').boundingBox()
     const steerControl = await queuedRow
@@ -1285,7 +1308,7 @@ try {
         window.setMultiple(false)
       })
       await page.locator('[data-saved="false"]').waitFor()
-      await page.getByRole('group', { name: 'Quick project picks', exact: true }).waitFor()
+      await page.getByRole('group', { name: 'Project scope', exact: true }).waitFor()
       await page.screenshot({
         path: screenshots + '/' + device.name + '-single-server-projects.png',
       })

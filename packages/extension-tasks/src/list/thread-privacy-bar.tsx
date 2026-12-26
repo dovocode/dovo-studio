@@ -51,7 +51,7 @@ export function ThreadPrivacyBar({
                 type="button"
                 aria-pressed={active}
                 onClick={() => onToggleProjectFilter(project.id)}
-                className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors ${
+                className={`rounded-full border px-2 py-0.5 text-micro transition-colors ${
                   active
                     ? 'border-primary bg-primary/15 font-medium text-foreground'
                     : 'border-border bg-background text-muted-foreground hover:text-foreground'

@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
 import type {
   HostUserProfile,
@@ -72,6 +73,8 @@ export function SupervisedSidecarsPanel({
   sidecars: readonly { config: SidecarConfig; status: SidecarStatus }[]
   onToggle: (config: SidecarConfig) => void
 }) {
+  const uiText = useInterfaceText()
+
   if (!supported) return null
   return (
     <section aria-label="Supervised sidecars" className="space-y-2 rounded-lg border p-3 text-xs">
@@ -80,7 +83,7 @@ export function SupervisedSidecarsPanel({
         <div key={config.id} className="flex items-center justify-between gap-2 rounded border p-2">
           <div>
             <div className="font-medium">{config.displayName}</div>
-            <div className="text-[11px] text-muted-foreground">
+            <div className="text-micro text-muted-foreground">
               {config.command} · {config.restartPolicy} · {status.state}
             </div>
           </div>
@@ -90,7 +93,7 @@ export function SupervisedSidecarsPanel({
             variant={config.enabled ? 'secondary' : 'outline'}
             onClick={() => onToggle({ ...config, trusted: true, enabled: !config.enabled })}
           >
-            {config.enabled ? 'Disable' : 'Trust & Enable'}
+            {config.enabled ? uiText('Disable') : 'Trust & Enable'}
           </Button>
         </div>
       ))}
@@ -195,7 +198,7 @@ export function HostProfileAndObservabilityPanel({
           placeholder="http://127.0.0.1:4318"
           className="h-8 text-xs font-mono"
         />
-        <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+        <div className="flex items-center justify-between text-micro text-muted-foreground">
           <span>
             {hooks.length} managed hooks · {pluginPolicy.allow.length} allowed /{' '}
             {pluginPolicy.deny.length} denied plugin rules

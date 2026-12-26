@@ -78,7 +78,9 @@ function ResultImage({
     ) : image ? (
       <img src={image} alt={label} className="max-h-96 max-w-full object-contain" />
     ) : (
-      <p role="status">Loading {label}…</p>
+      <p role="status">
+        {uiText('Loading')} {label}…
+      </p>
     )
   return (
     <div className="my-2 min-w-0">

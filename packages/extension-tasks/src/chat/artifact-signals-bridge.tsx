@@ -1,3 +1,4 @@
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react'
 import {
   mdxSignalDispatchResponseSchema,
@@ -197,6 +198,8 @@ export function ArtifactSignalConfirmationBanner({
   onConfirm: () => void
   onCancel: () => void
 }) {
+  const uiText = useInterfaceText()
+
   if (!pendingAction) return null
   return (
     <div
@@ -210,10 +213,10 @@ export function ArtifactSignalConfirmationBanner({
       </span>
       <span className="flex shrink-0 items-center gap-1.5">
         <Button size="sm" variant="default" disabled={confirmBusy} onClick={onConfirm}>
-          {confirmBusy ? 'Running…' : 'Confirm'}
+          {confirmBusy ? 'Running…' : uiText('Confirm')}
         </Button>
         <Button size="sm" variant="outline" disabled={confirmBusy} onClick={onCancel}>
-          Cancel
+          {uiText('Cancel')}
         </Button>
       </span>
     </div>

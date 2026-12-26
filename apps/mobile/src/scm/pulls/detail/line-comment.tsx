@@ -323,7 +323,10 @@ export function LineComment({
       <Sheet
         ref={sheet}
         title={uiText('Comment on code')}
-        onClose={onClose}
+        onClose={() => {
+          onClose()
+          onDone()
+        }}
         busy={busy && !storageWait}
       >
         <Text selectable style={styles.muted}>
@@ -341,12 +344,6 @@ export function LineComment({
           label={busy ? uiText('Removing…') : uiText('Retry removing saved copy')}
           disabled={busy}
           onPress={() => void retryCleanup()}
-        />
-        <Action
-          secondary
-          label={uiText('Close')}
-          disabled={busy}
-          onPress={() => sheet.current?.dismiss(onDone)}
         />
       </Sheet>
     )

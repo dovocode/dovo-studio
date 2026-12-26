@@ -557,13 +557,13 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                       size="sm"
                       variant="ghost"
                       data-active={activeFilters > 0 || undefined}
-                      aria-label="Filters"
+                      aria-label={uiText('Filters')}
                       aria-expanded={filtersOpen}
                       aria-controls="pr-list-filters"
                       onClick={() => setFiltersOpen((value) => !value)}
                     >
                       <SlidersHorizontal className="size-3.5" />
-                      <span>Filters</span>
+                      <span>{uiText('Filters')}</span>
                       {!!activeFilters && (
                         <span className="studio-list-filter-count">{activeFilters}</span>
                       )}
@@ -770,7 +770,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                             setAttention(false)
                           }}
                         >
-                          Clear filters
+                          {uiText('Clear filters')}
                         </Button>
                       )}
                     </div>
@@ -987,7 +987,7 @@ export default function PullRequestsView({ entityId, pullTarget, navigationKey }
                         {marked.length} PRs selected
                       </span>
                       <Button size="sm" variant="ghost" onClick={() => setMarked([])}>
-                        Clear selection
+                        {uiText('Clear selection')}
                       </Button>
                     </div>
                   )}

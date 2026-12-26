@@ -149,6 +149,7 @@ stubs.push(
 for (const [path, contents] of [
   ['../runtime/state/app-active', 'export const useForegroundInterval=()=>{};'],
   ['../shell/more-actions', 'export const useMoreActions=()=>[];'],
+  ['../widgets/agent-widgets-panel', 'export const AgentWidgetsPanel=()=>null;'],
   ['./standalone-row', 'export const StandaloneRow=({item})=><p>{item.title}</p>;'],
   ['./resource-actions', 'export const ResourceActions=()=>null;'],
   ['../ui/controls/field', 'export const SearchField=()=>null;'],
@@ -282,7 +283,7 @@ try {
     /running commands alive when the Dovo runtime restarts/,
   )
   await page.getByLabel('Parent terminal', { exact: true }).selectOption('parent-b')
-  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.getByRole('button', { name: 'Close options', exact: true }).click()
   await page.getByLabel('Shell', { exact: true }).selectOption('bash')
   await page.getByRole('button', { name: 'Open terminal', exact: true }).click()
   await page.waitForFunction(() => window.routes.length)
@@ -314,7 +315,7 @@ try {
   })
   await page.getByLabel('Checkout', { exact: true }).selectOption('existing')
   await page.getByLabel('Worktree', { exact: true }).selectOption('/worktree-a')
-  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.getByRole('button', { name: 'Close options', exact: true }).click()
   await page
     .getByRole('textbox', { name: 'Terminal command', exact: true })
     .fill('  codex resume  ')
@@ -406,7 +407,7 @@ try {
   await page.getByLabel('Destination', { exact: true }).selectOption('thread')
   await page.getByRole('button', { name: 'Workspace options', exact: true }).click()
   await page.getByLabel('Thread destination', { exact: true }).selectOption('existing-a')
-  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.getByRole('button', { name: 'Close options', exact: true }).click()
   await request.fill('Continue this')
   await page.getByRole('button', { name: 'Send to thread', exact: true }).click()
   await page.waitForFunction(() => window.routes.length)
@@ -502,7 +503,7 @@ try {
   assert.equal(await page.getByLabel('Browser profile', { exact: true }).inputValue(), 'work')
   assert.equal(await page.getByLabel('Browser computer', { exact: true }).inputValue(), 'b')
   await page.getByLabel('Browser profile', { exact: true }).selectOption('default')
-  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.getByRole('button', { name: 'Close options', exact: true }).click()
   await page.getByRole('button', { name: 'Open browser', exact: true }).click()
   await page.waitForFunction(() => window.routes.length)
   const tab = await page.evaluate(() => window.tabs.at(-1))

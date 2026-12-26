@@ -31,6 +31,7 @@ export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibil
   '../../agents/harness-icon': `export const HarnessIcon=()=>null;`,
   '../../ui/controls/choice': `export const Choice=()=>null;`,
   '../../agents/permission-policy-controls': `export const PermissionPolicyControls=()=>null;`,
+  '../../agents/access-mode-list': `export const AccessModeChoice=()=>null;`,
   '../../agents/harness-model-picker': `export const HarnessModelPicker=()=>null;`,
   '../../agents/model-settings': `export const ModelSettings=()=>null;`,
   '../../agents/use-harness-availability': `export const useHarnessAvailability=()=>({claudeAutoLimits:new Map(),available:new Set(['codex']),loading:false,sandboxNotes:[],error:''});`,

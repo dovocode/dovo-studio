@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { botLayouts, moveNavItem, orderNavItems } from '@dovo/protocol'
+import { botLayouts } from '@dovo/protocol'
 import {
   buildAgentSkinPrompt,
   createCustomSkinFromBuiltin,
@@ -29,8 +29,6 @@ import {
 } from '@dovo/studio-core'
 import {
   Anchor,
-  ArrowDown,
-  ArrowUp,
   Check,
   CircleCheck,
   CircleX,
@@ -75,10 +73,12 @@ import { Button, Disclosure, Input } from '@dovo/studio-ui'
 import { SettingRow, SettingsGroup, SettingsPage, Toggle } from './layout'
 import { SettingsSelect } from './settings-select'
 import { CodeThemeSettings } from './code-theme'
+import { NavigationEntries } from './navigation-entries'
 import { SkinStudioEditor } from './skin-studio'
 import { SafeSkinSvg } from '../safe-skin-svg'
 import { customSkinBadgeIconMap } from '../title-bar'
 import { WorkspaceRowLayoutSettings } from '@dovo/studio-ui/workspace-row-layout'
+import { copyTextToClipboard } from '@dovo/studio-ui/clipboard'
 
 export default function AppearanceSettings() {
   const uiText = useInterfaceText()
@@ -87,8 +87,6 @@ export default function AppearanceSettings() {
     botLayout,
     botsInThreads,
     botsOverviewEnabled,
-    hiddenNavSections,
-    navSectionOrder,
     threadDensity,
     theme,
     themePalette,
@@ -234,9 +232,10 @@ export default function AppearanceSettings() {
   }
 
   function copyCustomSkinJson(custom: CustomStudioSkin) {
-    void navigator.clipboard?.writeText(JSON.stringify(custom, null, 2))
-    setCopiedSkinId(custom.id)
-    setTimeout(() => setCopiedSkinId((current) => (current === custom.id ? null : current)), 1800)
+    void copyTextToClipboard(JSON.stringify(custom, null, 2)).then(() => {
+      setCopiedSkinId(custom.id)
+      setTimeout(() => setCopiedSkinId((current) => (current === custom.id ? null : current)), 1800)
+    })
   }
 
   function exportCustomSkinJson(custom: CustomStudioSkin) {
@@ -289,11 +288,11 @@ export default function AppearanceSettings() {
           description="Choose your scheme and palette, then fine-tune the highlights."
         >
           <SettingRow
-            label="Color scheme"
+            label={uiText('Color scheme')}
             description="System follows your computer’s light or dark mode."
           >
             <SettingsSelect
-              label="Color scheme"
+              label={uiText('Color scheme')}
               value={theme}
               options={[
                 ['dark', 'Dark'],
@@ -304,11 +303,11 @@ export default function AppearanceSettings() {
             />
           </SettingRow>
           <SettingRow
-            label="Surface material"
+            label={uiText('Surface material')}
             description="Control physical surface optics, refraction, bevels, and corner geometry independently of color."
           >
             <SettingsSelect
-              label="Surface material"
+              label={uiText('Surface material')}
               value={materialSkin}
               options={[
                 ['solid', 'Solid Matte'],
@@ -320,11 +319,11 @@ export default function AppearanceSettings() {
             />
           </SettingRow>
           <SettingRow
-            label="Spatial density"
+            label={uiText('Spatial density')}
             description="Scale control heights, module padding, and table row rhythm together."
           >
             <SettingsSelect
-              label="Spatial density"
+              label={uiText('Spatial density')}
               value={density}
               options={[
                 ['compact', 'Compact'],
@@ -335,17 +334,17 @@ export default function AppearanceSettings() {
             />
           </SettingRow>
           <SettingRow
-            label="Sync appearance across devices"
+            label={uiText('Sync appearance across devices')}
             description="Opt in to sync color scheme and density with your paired phone and computers."
           >
             <Toggle
-              label="Sync appearance across devices"
+              label={uiText('Sync appearance across devices')}
               checked={syncAppearanceAcrossDevices}
               onChange={(checked) => updateAppPreferences({ syncAppearanceAcrossDevices: checked })}
             />
           </SettingRow>
           <SettingRow
-            label="Color palette"
+            label={uiText('Color palette')}
             description={`${selectedPalette.name} · ${selectedPalette.description}`}
           >
             <span
@@ -363,7 +362,7 @@ export default function AppearanceSettings() {
             className="pb-3"
           >
             <fieldset className="min-w-0">
-              <legend className="sr-only">Color palette</legend>
+              <legend className="sr-only">{uiText('Color palette')}</legend>
               <p className="mb-3 text-xs text-muted-foreground">
                 Each palette includes light and dark colors.
               </p>
@@ -396,13 +395,13 @@ export default function AppearanceSettings() {
                         <span className="ml-auto inline-flex shrink-0 items-center gap-1.5">
                           {themePalette === id && (
                             <>
-                              <span className="text-[10px] font-normal">Selected</span>
+                              <span className="text-micro font-normal">{uiText('Selected')}</span>
                               <Check className="size-3.5" aria-hidden="true" />
                             </>
                           )}
                         </span>
                       </span>
-                      <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">
+                      <span className="mt-1 block text-micro leading-relaxed text-muted-foreground">
                         {palette.description}
                       </span>
                     </label>
@@ -412,7 +411,7 @@ export default function AppearanceSettings() {
             </fieldset>
           </Disclosure>
           <SettingRow
-            label="Glow"
+            label={uiText('Glow')}
             description="A soft theme-colored glow around highlighted controls. Off removes the glow."
           >
             <div className="flex w-full items-center gap-3">
@@ -430,16 +429,16 @@ export default function AppearanceSettings() {
                 className="h-5 min-w-0 flex-1 cursor-pointer accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               />
               <output className="w-10 shrink-0 text-right text-xs tabular-nums" aria-hidden="true">
-                {themeGlow === 0 ? 'Off' : `${Math.round(themeGlow * 100)}%`}
+                {themeGlow === 0 ? uiText('Off') : `${Math.round(themeGlow * 100)}%`}
               </output>
             </div>
           </SettingRow>
           <SettingRow
-            label="Gradients"
+            label={uiText('Gradients')}
             description="Use gradient highlights on buttons and surfaces."
           >
             <Toggle
-              label="Gradients"
+              label={uiText('Gradients')}
               checked={themeGradients}
               onChange={(themeGradients) => updateAppPreferences({ themeGradients })}
             />
@@ -449,47 +448,47 @@ export default function AppearanceSettings() {
       <div
         className={sectionFilter === 'all' || sectionFilter === 'layout' ? 'space-y-6' : 'hidden'}
       >
-        <SettingsGroup title="Layout">
+        <SettingsGroup title={uiText('Layout')}>
           <SettingRow label={uiText('Workspace rows')}>
             <WorkspaceRowLayoutSettings />
           </SettingRow>
           <SettingRow
-            label="Bots in thread overview"
+            label={uiText('Bots in thread overview')}
             description="Show Bots above thread groups in Threads and Unified."
           >
             <Toggle
-              label="Bots in thread overview"
+              label={uiText('Bots in thread overview')}
               checked={botsInThreads}
               onChange={(botsInThreads) => updateAppPreferences({ botsInThreads })}
             />
           </SettingRow>
           <SettingRow
-            label="Separate Bots overview"
+            label={uiText('Separate Bots overview')}
             description="Show Bots as a separate item in the navigation sidebar."
           >
             <Toggle
-              label="Separate Bots overview"
+              label={uiText('Separate Bots overview')}
               checked={botsOverviewEnabled}
               onChange={(botsOverviewEnabled) => updateAppPreferences({ botsOverviewEnabled })}
             />
           </SettingRow>
           <SettingRow
-            label="Bot layout"
+            label={uiText('Bot layout')}
             description="Show Bots as a horizontal row, a grid, or a list."
           >
             <SettingsSelect
-              label="Bot layout"
+              label={uiText('Bot layout')}
               value={botLayout}
               options={botLayouts.map(({ id, name }) => [id, name] as const)}
               onChange={(botLayout) => updateAppPreferences({ botLayout })}
             />
           </SettingRow>
           <SettingRow
-            label="Thread density"
+            label={uiText('Thread density')}
             description="Minimal uses single-line rows. Compact uses balanced two-line rows. Comfortable adds breathing room and extra context."
           >
             <SettingsSelect
-              label="Thread density"
+              label={uiText('Thread density')}
               value={threadDensity}
               options={[
                 ['minimal', 'Minimal'],
@@ -524,38 +523,41 @@ export default function AppearanceSettings() {
           sectionFilter === 'all' || sectionFilter === 'typography' ? 'space-y-6' : 'hidden'
         }
       >
-        <SettingsGroup title="Text">
+        <SettingsGroup title={uiText('Text')}>
           <SettingRow
-            label="App font"
+            label={uiText('App font')}
             description="Enter an installed font’s family name, or choose a suggestion. Empty uses the default."
           >
             <Input
-              aria-label="App font"
+              aria-label={uiText('App font')}
               className="w-full"
               list="app-fonts"
-              placeholder="Default"
+              placeholder={uiText('Default')}
               value={appFontFamily}
               maxLength={100}
               onChange={(event) => updateAppPreferences({ appFontFamily: event.target.value })}
             />
           </SettingRow>
           <SettingRow
-            label="Code font"
+            label={uiText('Code font')}
             description="For code blocks and diffs. JetBrains Mono Nerd Font is included; other fonts must be installed."
           >
             <Input
-              aria-label="Code font"
+              aria-label={uiText('Code font')}
               className="w-full"
               list="mono-fonts"
-              placeholder="System monospace"
+              placeholder={uiText('System monospace')}
               value={codeFontFamily}
               maxLength={100}
               onChange={(event) => updateAppPreferences({ codeFontFamily: event.target.value })}
             />
           </SettingRow>
-          <SettingRow label="Text size" description="Scales text and spacing across the app.">
+          <SettingRow
+            label={uiText('Text size')}
+            description="Scales text and spacing across the app."
+          >
             <SettingsSelect
-              label="Text size"
+              label={uiText('Text size')}
               value={textSize}
               options={[
                 ['small', 'Small'],
@@ -571,7 +573,7 @@ export default function AppearanceSettings() {
             className="grid min-w-0 gap-3 py-3 sm:grid-cols-2"
           >
             <div className="min-w-0 rounded-lg border bg-background/50 p-3">
-              <p className="mb-2 text-[11px] font-medium text-muted-foreground">App font preview</p>
+              <p className="mb-2 text-micro font-medium text-muted-foreground">App font preview</p>
               <p
                 className="break-words text-sm leading-relaxed"
                 style={{ fontFamily: fontStack(appFontFamily, systemAppFont) }}
@@ -580,9 +582,7 @@ export default function AppearanceSettings() {
               </p>
             </div>
             <div className="min-w-0 rounded-lg border bg-background/50 p-3">
-              <p className="mb-2 text-[11px] font-medium text-muted-foreground">
-                Code font preview
-              </p>
+              <p className="mb-2 text-micro font-medium text-muted-foreground">Code font preview</p>
               <code
                 className="block break-words text-xs leading-relaxed"
                 style={{ fontFamily: fontStack(codeFontFamily, systemMonoFont) }}
@@ -597,21 +597,21 @@ export default function AppearanceSettings() {
           description="Changes apply to open terminals without restarting them."
         >
           <SettingRow
-            label="Terminal font"
+            label={uiText('Terminal font')}
             description="JetBrains Mono Nerd Font includes developer icons. Empty uses system monospace."
           >
             <Input
-              aria-label="Terminal font"
+              aria-label={uiText('Terminal font')}
               className="w-full"
               list="mono-fonts"
-              placeholder="System monospace"
+              placeholder={uiText('System monospace')}
               value={terminalFontFamily}
               maxLength={100}
               onChange={(event) => updateAppPreferences({ terminalFontFamily: event.target.value })}
             />
           </SettingRow>
           <SettingRow
-            label="Terminal font size"
+            label={uiText('Terminal font size')}
             description="Whole pixels, from 8 to 32. Invalid or empty entries revert when you leave the field."
           >
             <div className="w-full space-y-1.5">
@@ -628,7 +628,7 @@ export default function AppearanceSettings() {
                   <Minus className="size-4" aria-hidden="true" />
                 </Button>
                 <Input
-                  aria-label="Terminal font size"
+                  aria-label={uiText('Terminal font size')}
                   aria-invalid={invalidTerminalSize}
                   aria-describedby={invalidTerminalSize ? `${terminalSizeId}-error` : undefined}
                   type="number"
@@ -677,7 +677,7 @@ export default function AppearanceSettings() {
             tabIndex={0}
             aria-label="Terminal font preview"
           >
-            <p className="mb-2 text-[11px] font-medium text-muted-foreground">
+            <p className="mb-2 text-micro font-medium text-muted-foreground">
               Terminal preview · {terminalFontSize} px
             </p>
             <p
@@ -698,13 +698,13 @@ export default function AppearanceSettings() {
       <div
         className={sectionFilter === 'all' || sectionFilter === 'layout' ? 'space-y-6' : 'hidden'}
       >
-        <SettingsGroup title="Conversation">
+        <SettingsGroup title={uiText('Conversation')}>
           <SettingRow
-            label="Chat width"
+            label={uiText('Chat width')}
             description="How wide conversations grow on large screens."
           >
             <SettingsSelect
-              label="Chat width"
+              label={uiText('Chat width')}
               value={chatWidth}
               options={[
                 ['standard', 'Standard'],
@@ -726,33 +726,33 @@ export default function AppearanceSettings() {
           description="Status icons and labels remain visible in every color mode."
         >
           <SettingRow
-            label="Status colors"
+            label={uiText('Status colors')}
             description={
               <>
                 Normal colors or GitHub’s colorblind palette for statuses and diffs.
                 <span
                   role="group"
                   className="mt-2 flex flex-wrap gap-x-4 gap-y-2 text-xs"
-                  aria-label="Status color preview"
+                  aria-label={uiText('Status color preview')}
                 >
                   <span className="inline-flex items-center gap-1 text-status-success">
                     <CircleCheck className="size-3.5" aria-hidden="true" />
-                    Finished
+                    {uiText('Finished')}
                   </span>
                   <span className="inline-flex items-center gap-1 text-status-error">
                     <CircleX className="size-3.5" aria-hidden="true" />
-                    Failed
+                    {uiText('Failed')}
                   </span>
                   <span className="inline-flex items-center gap-1 text-status-warning">
                     <MessageCircleQuestion className="size-3.5" aria-hidden="true" />
-                    Needs input
+                    {uiText('Needs input')}
                   </span>
                 </span>
               </>
             }
           >
             <SettingsSelect
-              label="Status colors"
+              label={uiText('Status colors')}
               value={colorVision}
               options={[
                 ['default', 'Normal'],
@@ -762,21 +762,21 @@ export default function AppearanceSettings() {
             />
           </SettingRow>
           <SettingRow
-            label="Higher contrast"
+            label={uiText('Higher contrast')}
             description="Stronger text, borders, controls and status colors with neutral surfaces."
           >
             <Toggle
-              label="Higher contrast"
+              label={uiText('Higher contrast')}
               checked={highContrast}
               onChange={(highContrast) => updateAppPreferences({ highContrast })}
             />
           </SettingRow>
           <SettingRow
-            label="Animations"
+            label={uiText('Animations')}
             description="System follows your computer’s Reduce motion setting, including conversation scrolling."
           >
             <SettingsSelect
-              label="Animations"
+              label={uiText('Animations')}
               value={motion}
               options={[
                 ['system', 'System'],
@@ -795,102 +795,13 @@ export default function AppearanceSettings() {
       <div
         className={sectionFilter === 'all' || sectionFilter === 'layout' ? 'space-y-6' : 'hidden'}
       >
-        <SettingsGroup
-          advanced
-          title="Navigation entries"
-          description="Hide or reorder navigation entries on this device and restore defaults anytime."
-        >
-          {(() => {
-            const allEntries = orderNavItems(
-              [
-                { id: 'tasks', label: 'Threads', alwaysVisible: true },
-                { id: 'browser', label: 'Browser', alwaysVisible: false },
-                { id: 'terminals', label: 'Terminals', alwaysVisible: false },
-                { id: 'pulls', label: 'Pull requests', alwaysVisible: false },
-                { id: 'issues', label: 'Issues', alwaysVisible: false },
-                { id: 'pipelines', label: 'Pipelines', alwaysVisible: false },
-                { id: 'jobs', label: 'Automations', alwaysVisible: false },
-                { id: 'artifacts', label: 'Artifacts', alwaysVisible: false },
-                { id: 'dashboards', label: 'Dashboards', alwaysVisible: false },
-              ],
-              navSectionOrder,
-            )
-            const currentIds = allEntries.map((entry) => entry.id)
-            return (
-              <>
-                {allEntries.map((entry, index) => {
-                  const visible = entry.alwaysVisible || !hiddenNavSections.includes(entry.id)
-                  return (
-                    <SettingRow key={entry.id} label={entry.label}>
-                      <div className="flex items-center gap-1.5">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-7"
-                          aria-label={`Move ${entry.label} up`}
-                          disabled={index === 0}
-                          onClick={() =>
-                            updateAppPreferences({
-                              navSectionOrder: moveNavItem(currentIds, entry.id, 'up'),
-                            })
-                          }
-                        >
-                          <ArrowUp className="size-3.5" aria-hidden="true" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-7"
-                          aria-label={`Move ${entry.label} down`}
-                          disabled={index === allEntries.length - 1}
-                          onClick={() =>
-                            updateAppPreferences({
-                              navSectionOrder: moveNavItem(currentIds, entry.id, 'down'),
-                            })
-                          }
-                        >
-                          <ArrowDown className="size-3.5" aria-hidden="true" />
-                        </Button>
-                        {!entry.alwaysVisible && (
-                          <Toggle
-                            label={`Show ${entry.label}`}
-                            checked={visible}
-                            onChange={(checked) =>
-                              updateAppPreferences({
-                                hiddenNavSections: checked
-                                  ? hiddenNavSections.filter((item) => item !== entry.id)
-                                  : [...new Set([...hiddenNavSections, entry.id])],
-                              })
-                            }
-                          />
-                        )}
-                      </div>
-                    </SettingRow>
-                  )
-                })}
-                {(navSectionOrder.length > 0 || hiddenNavSections.length > 0) && (
-                  <SettingRow label="Reset navigation">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        updateAppPreferences({ navSectionOrder: [], hiddenNavSections: [] })
-                      }
-                    >
-                      Reset defaults
-                    </Button>
-                  </SettingRow>
-                )}
-              </>
-            )
-          })()}
-        </SettingsGroup>
+        <NavigationEntries />
       </div>
       <div
         className={sectionFilter === 'all' || sectionFilter === 'skins' ? 'space-y-6' : 'hidden'}
       >
         <SettingsGroup
-          title="Skin"
+          title={uiText('Skin')}
           description="Full-app themes with bespoke chrome, atmosphere, motion, optional CC0 sound packs, and deep custom skins with fonts, surfaces, and SVGs. Off by default."
         >
           {resolvedSkin.id !== 'none' && (
@@ -918,11 +829,11 @@ export default function AppearanceSettings() {
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold">
                     <span>{resolvedSkin.skin.name}</span>
-                    <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                      Active
+                    <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-micro font-medium text-primary">
+                      {uiText('Active')}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+                  <p className="mt-0.5 text-micro leading-snug text-muted-foreground">
                     {resolvedSkin.skin.description}
                   </p>
                 </div>
@@ -932,7 +843,7 @@ export default function AppearanceSettings() {
                   type="button"
                   size="sm"
                   variant="outline"
-                  className="h-7 px-2.5 text-[11px]"
+                  className="h-7 px-2.5 text-micro"
                   data-skin-audio-audition="true"
                   aria-label={`Audition active ${resolvedSkin.skin.name} sound`}
                   onClick={() =>
@@ -950,11 +861,11 @@ export default function AppearanceSettings() {
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-7 px-2.5 text-[11px]"
+                  className="h-7 px-2.5 text-micro"
                   onClick={() => updateAppPreferences({ skin: 'none' })}
                 >
                   <RotateCcw className="mr-1 size-3" aria-hidden="true" />
-                  Reset
+                  {uiText('Reset')}
                 </Button>
               </div>
             </div>
@@ -1001,7 +912,7 @@ export default function AppearanceSettings() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setSkinFilter(filterId)}
-                    className={`inline-flex items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1.5 rounded-md border border-transparent px-2.5 py-1 text-micro font-medium transition-colors ${
                       active
                         ? 'bg-primary/15 text-foreground shadow-xs'
                         : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
@@ -1009,7 +920,7 @@ export default function AppearanceSettings() {
                   >
                     <span>{label}</span>
                     <span
-                      className={`rounded-full px-1 text-[9.5px] tabular-nums ${
+                      className={`rounded-full px-1 text-micro tabular-nums ${
                         active
                           ? 'bg-primary/20 text-foreground'
                           : 'bg-muted/80 text-muted-foreground'
@@ -1040,7 +951,7 @@ export default function AppearanceSettings() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => setSkinPreviewMode(modeId)}
-                    className={`inline-flex items-center gap-1 rounded-md border border-transparent px-2.5 py-1 text-[11px] font-medium transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded-md border border-transparent px-2.5 py-1 text-micro font-medium transition-colors ${
                       active
                         ? 'bg-primary/15 text-foreground shadow-xs'
                         : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
@@ -1054,7 +965,7 @@ export default function AppearanceSettings() {
             </div>
           </div>
           <fieldset className="min-w-0 px-4 py-3.5" data-setting-label="Skin">
-            <legend className="sr-only">Skin</legend>
+            <legend className="sr-only">{uiText('Skin')}</legend>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,236px),1fr))] gap-3.5">
               {studioSkinIds
                 .filter((id) => {
@@ -1107,7 +1018,7 @@ export default function AppearanceSettings() {
                           <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
                             {selected ? (
                               <span
-                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shadow-sm"
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-micro font-semibold shadow-sm"
                                 style={{
                                   backgroundColor: cardAccent,
                                   color:
@@ -1118,12 +1029,12 @@ export default function AppearanceSettings() {
                                 }}
                               >
                                 <Check className="size-2.5" aria-hidden="true" />
-                                Active
+                                {uiText('Active')}
                               </span>
                             ) : (
                               categoryLabel && (
                                 <span
-                                  className="rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm"
+                                  className="rounded-full border px-2 py-0.5 text-micro font-medium backdrop-blur-sm"
                                   style={{
                                     borderColor:
                                       'color-mix(in oklch, var(--ink-primary) 18%, transparent)',
@@ -1168,7 +1079,7 @@ export default function AppearanceSettings() {
                               ))}
                             </span>
                           </span>
-                          <span className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                          <span className="mt-1.5 line-clamp-2 text-micro leading-relaxed text-muted-foreground">
                             {option.description}
                           </span>
                         </span>
@@ -1196,7 +1107,7 @@ export default function AppearanceSettings() {
                               type="button"
                               size="sm"
                               variant="ghost"
-                              className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                              className="h-6 px-2 text-micro text-muted-foreground hover:text-foreground"
                               aria-label={`Customize ${option.name}`}
                               onClick={() => {
                                 setImportOpen(false)
@@ -1261,15 +1172,15 @@ export default function AppearanceSettings() {
                           <span className="pointer-events-none absolute top-2 right-2 z-20 flex items-center gap-1">
                             {selected ? (
                               <span
-                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold text-[var(--ink-on-accent)] shadow-sm"
+                                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-micro font-semibold text-[var(--ink-on-accent)] shadow-sm"
                                 style={{ backgroundColor: cardAccent }}
                               >
                                 <Check className="size-2.5" aria-hidden="true" />
-                                Active
+                                {uiText('Active')}
                               </span>
                             ) : (
                               <span
-                                className="rounded-full border px-2 py-0.5 text-[10px] font-medium backdrop-blur-sm"
+                                className="rounded-full border px-2 py-0.5 text-micro font-medium backdrop-blur-sm"
                                 style={{
                                   borderColor:
                                     'color-mix(in oklch, var(--ink-primary) 18%, transparent)',
@@ -1278,7 +1189,7 @@ export default function AppearanceSettings() {
                                   color: 'var(--ink-primary)',
                                 }}
                               >
-                                {custom.createdBy === 'agent' ? 'Agent' : 'Custom'}
+                                {custom.createdBy === 'agent' ? uiText('Agent') : uiText('Custom')}
                               </span>
                             )}
                           </span>
@@ -1329,7 +1240,7 @@ export default function AppearanceSettings() {
                               ))}
                             </span>
                           </span>
-                          <span className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-muted-foreground">
+                          <span className="mt-1.5 line-clamp-2 text-micro leading-relaxed text-muted-foreground">
                             {custom.description}
                           </span>
                           {(custom.fonts?.app ||
@@ -1344,17 +1255,17 @@ export default function AppearanceSettings() {
                               {(custom.fonts?.app ||
                                 custom.fonts?.heading ||
                                 custom.fonts?.fontFaces?.length) && (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
                                   Custom font
                                 </span>
                               )}
                               {custom.svg && (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
                                   Custom SVG
                                 </span>
                               )}
                               {(custom.dark.background || custom.light.background) && (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
                                   Full palette
                                 </span>
                               )}
@@ -1362,7 +1273,7 @@ export default function AppearanceSettings() {
                                 custom.surfaces.buttonStyle !== 'default') ||
                               (custom.surfaces?.windowFrame &&
                                 custom.surfaces.windowFrame !== 'none') ? (
-                                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                <span className="rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
                                   Custom chrome
                                 </span>
                               ) : null}
@@ -1375,7 +1286,7 @@ export default function AppearanceSettings() {
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           data-skin-audio-audition="true"
                           aria-label={`Audition ${custom.name} sound`}
                           onClick={() =>
@@ -1392,7 +1303,7 @@ export default function AppearanceSettings() {
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           aria-label={`Edit ${custom.name}`}
                           onClick={() => {
                             setImportOpen(false)
@@ -1400,13 +1311,13 @@ export default function AppearanceSettings() {
                           }}
                         >
                           <Pencil className="mr-1 size-3" aria-hidden="true" />
-                          Edit
+                          {uiText('Edit')}
                         </Button>
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           aria-label={`Duplicate ${custom.name}`}
                           onClick={() => {
                             setImportOpen(false)
@@ -1422,24 +1333,24 @@ export default function AppearanceSettings() {
                           }}
                         >
                           <Plus className="mr-1 size-3" aria-hidden="true" />
-                          Duplicate
+                          {uiText('Duplicate')}
                         </Button>
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           aria-label={`Copy ${custom.name} JSON`}
                           onClick={() => copyCustomSkinJson(custom)}
                         >
                           <Copy className="mr-1 size-3" aria-hidden="true" />
-                          {copiedSkinId === custom.id ? 'Copied' : 'JSON'}
+                          {copiedSkinId === custom.id ? uiText('Copied') : uiText('JSON')}
                         </Button>
                         <Button
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px]"
+                          className="h-6 px-2 text-micro"
                           aria-label={`Export ${custom.name}`}
                           onClick={() => exportCustomSkinJson(custom)}
                         >
@@ -1450,12 +1361,12 @@ export default function AppearanceSettings() {
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-6 px-2 text-[11px] text-muted-foreground hover:text-destructive"
+                          className="h-6 px-2 text-micro text-muted-foreground hover:text-destructive"
                           aria-label={`Remove ${custom.name}`}
                           onClick={() => removeCustomSkin(custom.id)}
                         >
                           <Trash2 className="mr-1 size-3" aria-hidden="true" />
-                          Remove
+                          {uiText('Remove')}
                         </Button>
                       </div>
                     </div>
@@ -1478,11 +1389,11 @@ export default function AppearanceSettings() {
             </SettingRow>
           )}
           <SettingRow
-            label="Sound effects"
+            label={uiText('Sound effects')}
             description={`Themed interaction, send, and completion sounds (${skinSoundPackLabel(activeSoundPack)}). Quiet by default.`}
           >
             <Toggle
-              label="Sound effects"
+              label={uiText('Sound effects')}
               checked={skinAudio}
               onChange={(nextEnabled) => {
                 updateAppPreferences({ skinAudio: nextEnabled })
@@ -1498,7 +1409,7 @@ export default function AppearanceSettings() {
           {skinAudio && (
             <>
               <SettingRow
-                label="Sound volume"
+                label={uiText('Sound volume')}
                 description="Master level for skin sound effects on this device."
               >
                 <div className="flex w-full items-center gap-3">
@@ -1569,21 +1480,21 @@ export default function AppearanceSettings() {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-medium text-muted-foreground">
-                    Preview {skinSoundPackLabel(activeSoundPack)}
+                    {uiText('Preview')} {skinSoundPackLabel(activeSoundPack)}
                   </span>
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       type="button"
                       size="sm"
                       variant={auditionCue ? 'default' : 'secondary'}
-                      className="h-6 px-2 text-[11px]"
+                      className="h-6 px-2 text-micro"
                       aria-label={auditionCue ? 'Stop sound suite' : 'Play full sound suite'}
                       onClick={toggleAudioSuite}
                     >
                       {auditionCue ? (
                         <>
                           <Square className="mr-1 size-2.5 fill-current" aria-hidden="true" />
-                          Stop
+                          {uiText('Stop')}
                         </>
                       ) : (
                         <>
@@ -1607,7 +1518,7 @@ export default function AppearanceSettings() {
                         type="button"
                         size="sm"
                         variant={auditionCue === cue ? 'default' : 'outline'}
-                        className="h-6 px-2 text-[11px]"
+                        className="h-6 px-2 text-micro"
                         aria-label={`Preview ${label} sound`}
                         onClick={() => {
                           stopAudioSuite()
@@ -1623,7 +1534,7 @@ export default function AppearanceSettings() {
                     ))}
                   </div>
                 </div>
-                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                <p className="mt-2 text-micro leading-relaxed text-muted-foreground">
                   Audio credits: {skinAudioCredits.title} · {skinAudioCredits.license}.{' '}
                   {skinAudioCredits.summary}
                 </p>
@@ -1706,7 +1617,7 @@ export default function AppearanceSettings() {
                   type="button"
                   data-skin-chip="true"
                   onClick={() => setSkinIdea(preset)}
-                  className="rounded-full border border-border/70 bg-background/70 px-2.5 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
+                  className="rounded-full border border-border/70 bg-background/70 px-2.5 py-0.5 text-micro text-muted-foreground transition-colors hover:border-primary/60 hover:text-foreground"
                 >
                   {preset}
                 </button>
@@ -1748,7 +1659,7 @@ export default function AppearanceSettings() {
                       type="button"
                       size="sm"
                       variant="outline"
-                      className="h-7 gap-1 px-2 text-[11px]"
+                      className="h-7 gap-1 px-2 text-micro"
                       onClick={() => skinJsonFileRef.current?.click()}
                     >
                       <Upload className="size-3" aria-hidden="true" />
@@ -1780,7 +1691,7 @@ export default function AppearanceSettings() {
                       setSkinImportError('')
                     }}
                   >
-                    Cancel
+                    {uiText('Cancel')}
                   </Button>
                   <Button
                     type="button"
@@ -1828,9 +1739,9 @@ function skinCategoryLabel(category: (typeof studioSkins)[BuiltinStudioSkinId]['
 function skinTitleClass(id: BuiltinStudioSkinId) {
   if (id === 'terminal' || id === 'blueprint' || id === 'arcade') return 'font-mono tracking-tight'
   if (id === 'warcraft' || id === 'paper' || id === 'obsidian') return 'font-serif tracking-wide'
-  if (id === 'call-of-duty') return 'font-mono uppercase tracking-wider text-[11px]'
+  if (id === 'call-of-duty') return 'font-mono uppercase tracking-wider text-micro'
   if (id === 'gta-6' || id === 'synthwave') return 'italic font-bold tracking-tight'
-  if (id === 'star-trek-tng') return 'uppercase tracking-widest text-[11px]'
+  if (id === 'star-trek-tng') return 'uppercase tracking-widest text-micro'
   return ''
 }
 

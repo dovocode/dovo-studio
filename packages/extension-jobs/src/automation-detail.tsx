@@ -146,33 +146,31 @@ export function AutomationDetail({
                 <Ellipsis className="size-4" />
               </IconButton>
             </DropdownMenu.Trigger>
-            <DropdownMenu.Portal>
-              <DropdownMenu.Content
-                align="end"
-                sideOffset={6}
-                className="z-50 min-w-48 rounded-lg border bg-popover p-1 shadow-lg"
+            <DropdownMenu.Content
+              align="end"
+              sideOffset={6}
+              className="z-50 min-w-48 rounded-lg border bg-popover p-1 shadow-lg"
+            >
+              <DropdownMenu.Item
+                className={menuItem}
+                onSelect={() => {
+                  const issues = validateGraph(flow, workspace)
+                  setMessages(issues.length ? issues : ['Automation is valid.'])
+                }}
               >
-                <DropdownMenu.Item
-                  className={menuItem}
-                  onSelect={() => {
-                    const issues = validateGraph(flow, workspace)
-                    setMessages(issues.length ? issues : ['Automation is valid.'])
-                  }}
-                >
-                  Validate automation
-                </DropdownMenu.Item>
-                <DropdownMenu.Item className={menuItem} onSelect={drafts}>
-                  Create thread drafts
-                </DropdownMenu.Item>
-                <DropdownMenu.Item
-                  className={cn(menuItem, 'text-destructive data-[disabled]:opacity-50')}
-                  disabled={!connected || actions.busy || active}
-                  onSelect={() => setDeleting(true)}
-                >
-                  Delete automation
-                </DropdownMenu.Item>
-              </DropdownMenu.Content>
-            </DropdownMenu.Portal>
+                Validate automation
+              </DropdownMenu.Item>
+              <DropdownMenu.Item className={menuItem} onSelect={drafts}>
+                Create thread drafts
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                className={cn(menuItem, 'text-destructive data-[disabled]:opacity-50')}
+                disabled={!connected || actions.busy || active}
+                onSelect={() => setDeleting(true)}
+              >
+                Delete automation
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
           </DropdownMenu.Root>
         )}
       </PageHeader>
@@ -273,7 +271,7 @@ export function AutomationDetail({
           )}
           <div className="flex min-h-0 min-w-0 flex-1">
             {surface === 'runs' ? (
-              <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-col">
+              <div className="@container/automation-runs mx-auto flex min-h-0 w-full max-w-5xl flex-col">
                 {runId && !run && (
                   <div className="grid justify-items-start gap-3 p-4">
                     <p role="status" className="text-sm text-muted-foreground">
@@ -286,7 +284,7 @@ export function AutomationDetail({
                     </p>
                     {selected.error && connected && (
                       <Button size="sm" variant="outline" onClick={selected.retry}>
-                        Retry
+                        {uiText('Retry')}
                       </Button>
                     )}
                     {runs.length > 0 && (
@@ -338,37 +336,35 @@ export function AutomationDetail({
                         Add step
                       </Button>
                     </DropdownMenu.Trigger>
-                    <DropdownMenu.Portal>
-                      <DropdownMenu.Content
-                        align="start"
-                        sideOffset={6}
-                        className="z-50 min-w-44 rounded-lg border bg-popover p-1 shadow-lg"
-                      >
-                        {(['trigger', 'task', 'review'] as const).map((kind) => (
-                          <DropdownMenu.Item
-                            className={menuItem}
-                            key={kind}
-                            onSelect={() => addStep(kind)}
-                          >
-                            {kind === 'trigger'
-                              ? 'Trigger'
-                              : kind === 'task'
-                                ? 'Agent thread'
-                                : 'Review gate'}
-                          </DropdownMenu.Item>
-                        ))}
-                        {snapshot?.automationPipelineWaitSupported && (
-                          <DropdownMenu.Item
-                            className={menuItem}
-                            onSelect={() => addStep('pipeline-wait')}
-                          >
-                            Wait for CI
-                          </DropdownMenu.Item>
-                        )}
-                      </DropdownMenu.Content>
-                    </DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                      align="start"
+                      sideOffset={6}
+                      className="z-50 min-w-44 rounded-lg border bg-popover p-1 shadow-lg"
+                    >
+                      {(['trigger', 'task', 'review'] as const).map((kind) => (
+                        <DropdownMenu.Item
+                          className={menuItem}
+                          key={kind}
+                          onSelect={() => addStep(kind)}
+                        >
+                          {kind === 'trigger'
+                            ? 'Trigger'
+                            : kind === 'task'
+                              ? 'Agent thread'
+                              : 'Review gate'}
+                        </DropdownMenu.Item>
+                      ))}
+                      {snapshot?.automationPipelineWaitSupported && (
+                        <DropdownMenu.Item
+                          className={menuItem}
+                          onSelect={() => addStep('pipeline-wait')}
+                        >
+                          Wait for CI
+                        </DropdownMenu.Item>
+                      )}
+                    </DropdownMenu.Content>
                   </DropdownMenu.Root>
-                  <span className="ml-auto text-[0.6875rem] text-muted-foreground">
+                  <span className="ml-auto text-micro text-muted-foreground">
                     Connect steps in the order they run
                   </span>
                 </div>
@@ -419,7 +415,7 @@ export function AutomationDetail({
                                       : 'Manual start'}
                           </span>
                         </span>
-                        <span className="text-xs text-muted-foreground">Configure</span>
+                        <span className="text-xs text-muted-foreground">{uiText('Configure')}</span>
                       </button>
                     ))}
                   </div>

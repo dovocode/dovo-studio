@@ -69,7 +69,7 @@ export function JiraIssueList({
                     />
                     <span className="truncate">{status}</span>
                   </span>
-                  <span className="shrink-0 rounded-full bg-surface-l3 px-2 py-0.5 text-[11px] font-medium tabular-nums text-ink-secondary">
+                  <span className="shrink-0 rounded-full bg-surface-l3 px-2 py-0.5 text-micro font-medium tabular-nums text-ink-secondary">
                     {issues.length}
                   </span>
                 </h2>
@@ -106,14 +106,14 @@ export function JiraIssueList({
                           focusStep(issues, key, event.key === 'ArrowDown' ? 1 : -1)
                         }}
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-micro">
                           <div className="flex min-w-0 items-center gap-1.5">
                             <span className="font-mono font-medium text-ink-secondary">
                               {issueLabel(item.id)}
                             </span>
                             {item.type && (
                               <span
-                                className={`inline-flex items-center rounded border px-1.5 py-0 text-[10px] font-medium ${issueTypePillClass(item.type)}`}
+                                className={`inline-flex items-center rounded border px-1.5 py-0 text-micro font-medium ${issueTypePillClass(item.type)}`}
                               >
                                 {item.type}
                               </span>
@@ -121,13 +121,13 @@ export function JiraIssueList({
                           </div>
                           {item.priority && (
                             <span
-                              className={`inline-flex shrink-0 items-center rounded border px-1.5 py-0 text-[10px] font-medium ${issuePriorityPillClass(item.priority)}`}
+                              className={`inline-flex shrink-0 items-center rounded border px-1.5 py-0 text-micro font-medium ${issuePriorityPillClass(item.priority)}`}
                             >
                               {item.priority}
                             </span>
                           )}
                         </div>
-                        <span className="break-words text-[13px] font-medium leading-snug text-ink-primary">
+                        <span className="break-words text-control font-medium leading-snug text-ink-primary">
                           {item.title}
                         </span>
                         {!!item.labels.length && (
@@ -136,14 +136,14 @@ export function JiraIssueList({
                               <span
                                 key={label}
                                 title={label}
-                                className="max-w-36 truncate rounded-full border border-border-hairline bg-surface-l2 px-2 py-0 text-[10px] text-ink-secondary"
+                                className="max-w-36 truncate rounded-full border border-border-hairline bg-surface-l2 px-2 py-0 text-micro text-ink-secondary"
                               >
                                 {label}
                               </span>
                             ))}
                             {item.labels.length > 3 && (
                               <span
-                                className="text-[10px] text-ink-tertiary"
+                                className="text-micro text-ink-tertiary"
                                 title={item.labels.slice(3).join(', ')}
                               >
                                 +{item.labels.length - 3}
@@ -151,7 +151,7 @@ export function JiraIssueList({
                             )}
                           </div>
                         )}
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-hairline/70 pt-2 text-[11px] text-ink-tertiary">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-hairline/70 pt-2 text-micro text-ink-tertiary">
                           <span
                             className={`inline-flex min-w-0 items-center gap-1 truncate ${assigned ? 'text-ink-secondary' : 'text-ink-tertiary'}`}
                           >
@@ -169,7 +169,7 @@ export function JiraIssueList({
                               </span>
                             )}
                             {distinctSources > 1 && !linkedProject && (
-                              <span className="max-w-24 truncate font-mono text-[10px]">
+                              <span className="max-w-24 truncate font-mono text-micro">
                                 {source.jira?.project || source.name}
                               </span>
                             )}
@@ -193,7 +193,7 @@ export function JiraIssueList({
           })}
         </div>
         {!!rows.length && (
-          <p className="text-[11px] text-ink-tertiary">
+          <p className="text-micro text-ink-tertiary">
             ↑ ↓ browse column · Enter to preview · Esc to close
           </p>
         )}
@@ -225,7 +225,7 @@ export function JiraIssueList({
             <h2
               className={
                 compact
-                  ? 'flex items-center justify-between gap-2 px-2 pb-1 pt-1.5 text-[11px] font-medium text-ink-tertiary'
+                  ? 'flex items-center justify-between gap-2 px-2 pb-1 pt-1.5 text-micro font-medium text-ink-tertiary'
                   : 'flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-border-hairline bg-surface-l2/60 px-4 py-2.5 text-xs font-medium text-ink-secondary'
               }
             >
@@ -233,13 +233,13 @@ export function JiraIssueList({
                 <>
                   <span className="flex min-w-0 items-center gap-1.5">
                     {source.jira?.project && (
-                      <span className="shrink-0 rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-primary">
+                      <span className="shrink-0 rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-micro font-semibold text-ink-primary">
                         {source.jira.project}
                       </span>
                     )}
                     <span className="truncate font-semibold text-ink-secondary">{source.name}</span>
                   </span>
-                  <span className="shrink-0 rounded-full bg-surface-l3 px-1.5 py-0.5 text-[10px] font-normal tabular-nums text-ink-tertiary">
+                  <span className="shrink-0 rounded-full bg-surface-l3 px-1.5 py-0.5 text-micro font-normal tabular-nums text-ink-tertiary">
                     {group.length}
                     {!source.connected ? ' · Offline' : stale ? ' · Cached' : ''}
                   </span>
@@ -247,7 +247,7 @@ export function JiraIssueList({
               ) : (
                 <>
                   {source.jira?.project && (
-                    <span className="rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-ink-primary">
+                    <span className="rounded border border-border-hairline bg-surface-l3 px-1.5 py-0.5 font-mono text-micro font-semibold text-ink-primary">
                       {source.jira.project}
                     </span>
                   )}
@@ -258,7 +258,7 @@ export function JiraIssueList({
                     <Monitor aria-hidden="true" className="size-3 shrink-0" />
                     {source.runtimeName}
                   </span>
-                  <span className="rounded-full bg-surface-l3 px-2 py-0.5 text-[11px] font-normal tabular-nums text-ink-secondary">
+                  <span className="rounded-full bg-surface-l3 px-2 py-0.5 text-micro font-normal tabular-nums text-ink-secondary">
                     {group.length} loaded
                     {!source.connected ? ' · Offline' : stale ? ' · Cached' : ''}
                   </span>
@@ -303,7 +303,7 @@ export function JiraIssueList({
                         focusStep(ordered, key, event.key === 'ArrowDown' ? 1 : -1)
                       }}
                     >
-                      <span className="flex min-w-0 items-center justify-between gap-2 text-[11px]">
+                      <span className="flex min-w-0 items-center justify-between gap-2 text-micro">
                         <span className="flex min-w-0 items-center gap-1.5">
                           <span
                             aria-hidden="true"
@@ -316,16 +316,16 @@ export function JiraIssueList({
                         </span>
                         {item.priority && (
                           <span
-                            className={`shrink-0 rounded border px-1.5 py-0 text-[10px] font-medium leading-4 ${issuePriorityPillClass(priority)}`}
+                            className={`shrink-0 rounded border px-1.5 py-0 text-micro font-medium leading-4 ${issuePriorityPillClass(priority)}`}
                           >
                             {priority}
                           </span>
                         )}
                       </span>
-                      <span className="line-clamp-2 break-words text-[13px] font-medium leading-snug text-ink-primary">
+                      <span className="line-clamp-2 break-words text-control font-medium leading-snug text-ink-primary">
                         {item.title}
                       </span>
-                      <span className="flex min-w-0 items-center justify-between gap-2 text-[11px] text-ink-tertiary">
+                      <span className="flex min-w-0 items-center justify-between gap-2 text-micro text-ink-tertiary">
                         <span
                           className={`inline-flex min-w-0 items-center gap-1 truncate ${assigned ? 'text-ink-secondary' : 'text-ink-tertiary'}`}
                         >
@@ -333,9 +333,7 @@ export function JiraIssueList({
                           <span className="truncate">{assignee}</span>
                         </span>
                         {item.type && (
-                          <span className="shrink-0 text-[10px] text-ink-tertiary">
-                            {item.type}
-                          </span>
+                          <span className="shrink-0 text-micro text-ink-tertiary">{item.type}</span>
                         )}
                       </span>
                     </button>
@@ -378,7 +376,7 @@ export function JiraIssueList({
                         </span>
                         {item.type && (
                           <span
-                            className={`inline-flex items-center rounded border px-1.5 py-0 text-[10px] font-medium ${issueTypePillClass(item.type)}`}
+                            className={`inline-flex items-center rounded border px-1.5 py-0 text-micro font-medium ${issueTypePillClass(item.type)}`}
                           >
                             {item.type}
                           </span>
@@ -394,13 +392,13 @@ export function JiraIssueList({
                         </span>
                         {item.priority && (
                           <span
-                            className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none ${issuePriorityPillClass(priority)}`}
+                            className={`inline-flex items-center rounded border px-1.5 py-0.5 text-micro font-medium leading-none ${issuePriorityPillClass(priority)}`}
                           >
                             {priority}
                           </span>
                         )}
                         {linkedProject && (
-                          <span className="inline-flex items-center gap-1 rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-[11px] text-ink-secondary">
+                          <span className="inline-flex items-center gap-1 rounded border border-border-hairline bg-surface-l2 px-1.5 py-0.5 text-micro text-ink-secondary">
                             <FolderGit2 aria-hidden="true" className="size-3 shrink-0" />
                             {linkedProject}
                           </span>
@@ -408,7 +406,7 @@ export function JiraIssueList({
                         {item.labels.slice(0, 3).map((label) => (
                           <span
                             key={label}
-                            className="max-w-44 truncate rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-[11px] leading-none text-ink-secondary"
+                            className="max-w-44 truncate rounded-full border border-border-hairline bg-surface-l2 px-2 py-0.5 text-micro leading-none text-ink-secondary"
                             title={label}
                           >
                             {label}
@@ -441,7 +439,7 @@ export function JiraIssueList({
         )
       })}
       {!!rows.length && (
-        <p className="truncate px-1 pt-1 text-[11px] text-ink-tertiary">
+        <p className="truncate px-1 pt-1 text-micro text-ink-tertiary">
           {compact
             ? '↑ ↓ navigate · Esc to close'
             : '↑ ↓ browse issues · Enter to preview · Esc to close'}

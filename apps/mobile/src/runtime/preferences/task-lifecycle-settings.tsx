@@ -106,7 +106,7 @@ export function TaskLifecycleSettings({
     archiveDays === null
       ? 'Computer policy · loading…'
       : archiveDays
-        ? `Computer policy · ${archiveDays} days of inactivity`
+        ? `Computer policy · ${archiveDays} ${archiveDays === 1 ? 'day' : 'days'} of inactivity`
         : 'Computer policy · Never'
   async function save() {
     if (!loaded || disabled || invalidDays) return

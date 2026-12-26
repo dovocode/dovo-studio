@@ -111,6 +111,7 @@ export default function UsageScreen() {
     selectedComputer,
     view === 'limits' ? 'limits' : 'history',
   )
+  const showTotals = view !== 'limits' && hosts.length > 0
   const [period, setPeriod] = useState<keyof typeof periods>('week')
   const [now, setNow] = useState(Date.now())
   useForegroundInterval(() => setNow(Date.now()), 60000)
@@ -204,7 +205,7 @@ export default function UsageScreen() {
         initialNumToRender={10}
         contentContainerStyle={[styles.content, { paddingTop: 8, gap: 0 }]}
         ListEmptyComponent={
-          view === 'limits' ? undefined : (
+          !showTotals ? undefined : (
             <Text style={[styles.muted, { paddingVertical: 16 }]}>
               <InterfaceText>
                 {'No turns in this period. Try the last 30 days or run a new task.'}
@@ -266,7 +267,7 @@ export default function UsageScreen() {
                   ),
               )}
             </View>
-            {view !== 'limits' && (
+            {showTotals && (
               <>
                 <View style={{ gap: 12 }}>
                   <SettingsGroup>
@@ -583,7 +584,7 @@ export default function UsageScreen() {
                 <UsageStorage computer={selectedComputer} />
               </View>
             )}
-            {view !== 'limits' && (
+            {showTotals && (
               <UsagePrices
                 rows={summary.models}
                 computer={selectedComputer}
@@ -591,7 +592,7 @@ export default function UsageScreen() {
                 onSaved={refresh}
               />
             )}
-            {view !== 'limits' && (
+            {showTotals && (
               <View style={{ gap: 8 }}>
                 <Text style={styles.title}>
                   <InterfaceText>{'Usage breakdown'}</InterfaceText>

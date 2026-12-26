@@ -5,6 +5,7 @@
     "declaration": true,
     "declarationMap": true,
     "noEmit": false,
+    "tsBuildInfoFile": "dist/build.tsbuildinfo",
     "rootDir": "src",
     "outDir": "dist"
   }
