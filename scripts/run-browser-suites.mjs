@@ -1,5 +1,4 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
-import { availableParallelism } from 'node:os'
 import { extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -10,6 +9,7 @@ import {
   runBrowserLanes,
   unregisteredBrowserChecks,
 } from './ci/browser-shards.mjs'
+import { freeCores } from './ci/local-capacity.mjs'
 import { runCheck } from './ci/run-check.mjs'
 
 const { values, positionals } = parseArgs({
@@ -22,7 +22,7 @@ const { values, positionals } = parseArgs({
     prepared: { type: 'boolean' },
   },
 })
-const defaultJobs = Math.max(1, Math.min(4, Math.floor(availableParallelism() / 4)))
+const defaultJobs = Math.max(1, Math.min(4, Math.floor(freeCores() / 4)))
 const [shardText = '0', countText = '1'] = positionals
 const shard = Number(shardText)
 const runAll = positionals.length === 0 && !values.list

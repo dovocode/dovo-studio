@@ -163,15 +163,15 @@ it('does not report success when GitHub has not confirmed the mutation', async (
   ).rejects.toThrow('did not confirm')
 })
 
-it('uses GitHub Update branch with a merge and the expected PR head', async () => {
-  const json = client({
-    ...state,
-    viewerCanUpdateBranch: true,
-    baseRef: { compare: { behindBy: 2 } },
-  }).mockResolvedValueOnce({
-    data: {
-      updatePullRequestBranch: { pullRequest: { id: state.id, headRefOid: 'b'.repeat(40) } },
-    },
+const behindTarget = {
+  ...state,
+  viewerCanUpdateBranch: true,
+  baseRef: { compare: { behindBy: 2 } },
+}
+
+it('accepts GitHub Update branch with a merge while the PR still has its old head', async () => {
+  const json = client(behindTarget).mockResolvedValueOnce({
+    data: { updatePullRequestBranch: { pullRequest: { id: state.id, headRefOid: headSha } } },
   })
   await expect(
     actOnGithubPull(json, repo, { ...scope, action: 'update-branch' }),
@@ -183,6 +183,30 @@ it('uses GitHub Update branch with a merge and the expected PR head', async () =
     ]),
   )
   expect(json.mock.calls.flat().join(' ')).not.toContain('REBASE')
+})
+
+it.each([
+  {
+    reply: { errors: [{ message: 'merge conflict between base and head' }] },
+    error: 'merge conflict between base and head',
+  },
+  {
+    reply: { data: { updatePullRequestBranch: { pullRequest: null } } },
+    error: 'did not confirm the branch update',
+  },
+  {
+    reply: {
+      data: {
+        updatePullRequestBranch: { pullRequest: { id: 'PR_8', headRefOid: 'b'.repeat(40) } },
+      },
+    },
+    error: 'did not confirm the branch update',
+  },
+])('rejects Update branch when GitHub does not accept it: $error', async ({ reply, error }) => {
+  const json = client(behindTarget).mockResolvedValueOnce(reply)
+  await expect(actOnGithubPull(json, repo, { ...scope, action: 'update-branch' })).rejects.toThrow(
+    error,
+  )
 })
 
 it('does not update an already current branch', async () => {
@@ -198,12 +222,7 @@ it.each([
   { viewerCanUpdateBranch: false },
   { baseRef: null },
 ])('rejects unsafe Update branch requests: %j', async (change) => {
-  const json = client({
-    ...state,
-    viewerCanUpdateBranch: true,
-    baseRef: { compare: { behindBy: 2 } },
-    ...change,
-  })
+  const json = client({ ...behindTarget, ...change })
   await expect(actOnGithubPull(json, repo, { ...scope, action: 'update-branch' })).rejects.toThrow(
     /PR|branch|GitHub/,
   )
