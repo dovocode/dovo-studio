@@ -1,14 +1,14 @@
 import { Platform } from 'react-native'
-import { useLowPowerMode } from '../../runtime/state/power'
+import { usePowerConstrained } from '../../runtime/state/power'
 import { useTheme } from '../theme'
 
 export const iosMajor = Platform.OS === 'ios' ? Number.parseInt(String(Platform.Version), 10) : 0
 
-/** iOS bars float over scrolling content unless the person asked for solid surfaces or is saving power. */
+/** iOS bars float over scrolling content unless the person asked for solid surfaces or the device is power/thermally constrained. */
 export function useFloatingChrome() {
   const { highContrast, reduceTransparency } = useTheme()
-  const lowPower = useLowPowerMode()
-  return Platform.OS === 'ios' && !highContrast && !reduceTransparency && !lowPower
+  const powerConstrained = usePowerConstrained()
+  return Platform.OS === 'ios' && !highContrast && !reduceTransparency && !powerConstrained
 }
 
 /**

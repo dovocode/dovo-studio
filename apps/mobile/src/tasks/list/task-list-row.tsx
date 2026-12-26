@@ -64,6 +64,7 @@ import { useTheme } from '../../ui/theme'
 import { taskRowPresentation, workingThreadAge } from './task-row-status'
 import { memo, useCallback, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react'
 import { useScreenActive } from '../../runtime/state/app-active'
+import { usePowerConstrained } from '../../runtime/state/power'
 import type { TaskListOwner } from './task-list-projection'
 import * as mobilePreferences from '../../runtime/preferences/app-preferences'
 import type {
@@ -101,6 +102,8 @@ const statusIcons: Record<string, LucideIcon> = {
   'Saving changes': Save,
 }
 const subscribeSecond = (listener: () => void) => subscribeClock(1000, listener)
+const subscribeFifteenSeconds = (listener: () => void) => subscribeClock(15_000, listener)
+const subscribeMinute = (listener: () => void) => subscribeClock(60_000, listener)
 const subscribeNothing = () => () => {}
 
 export type TaskListRowActions = {
@@ -263,8 +266,17 @@ function TaskListRowView({
     ? { state: 'Paused', age: '', label: 'Paused' }
     : taskRowPresentation(task, needsInput, row.online, now)
   const screenActive = useScreenActive()
+  const powerConstrained = usePowerConstrained()
+  const liveAgeSubscribe =
+    !screenActive || state !== 'Working' || !snapshotAge
+      ? subscribeNothing
+      : snapshotAge.endsWith('s')
+        ? powerConstrained
+          ? subscribeFifteenSeconds
+          : subscribeSecond
+        : subscribeMinute
   const liveAge = useSyncExternalStore(
-    screenActive && state === 'Working' && snapshotAge ? subscribeSecond : subscribeNothing,
+    liveAgeSubscribe,
     () => workingThreadAge(task, state, Date.now()),
     () => '',
   )

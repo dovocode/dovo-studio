@@ -3,6 +3,22 @@ import type { Runtime } from '../runtime/connection/context'
 import type { KeyboardRuntimeCatalog } from './keyboard-store'
 
 const keyboardTaskKeys = new WeakMap<Task, string>()
+const structuralKeys = new WeakMap<object, string>()
+
+function structuralKey(value: object): string {
+  let key = structuralKeys.get(value)
+  if (key === undefined) {
+    key = JSON.stringify(value)
+    structuralKeys.set(value, key)
+  }
+  return key
+}
+
+function sameStructural(a: object | undefined, b: object | undefined): boolean {
+  if (a === b) return true
+  if (!a || !b) return false
+  return structuralKey(a) === structuralKey(b)
+}
 
 /**
  * Only task metadata that affects the keyboard / Watch catalog (project usage, recent thread list,
@@ -103,10 +119,10 @@ function sameKeyboardOverview(a: RuntimeOverview, b: RuntimeOverview): boolean {
     before.dictationModelSelectionSupported !== after.dictationModelSelectionSupported ||
     before.crossRuntimeDictationSupported !== after.crossRuntimeDictationSupported ||
     before.encryptedClipboardSupported !== after.encryptedClipboardSupported ||
-    before.defaults !== after.defaults ||
-    before.acpInstallations !== after.acpInstallations ||
-    before.workspace.repositories !== after.workspace.repositories ||
-    before.workspace.agents !== after.workspace.agents ||
+    !sameStructural(before.defaults, after.defaults) ||
+    !sameStructural(before.acpInstallations, after.acpInstallations) ||
+    !sameStructural(before.workspace.repositories, after.workspace.repositories) ||
+    !sameStructural(before.workspace.agents, after.workspace.agents) ||
     !sameApprovals(before.approvals, after.approvals) ||
     !sameQuestions(before.questions, after.questions)
   )

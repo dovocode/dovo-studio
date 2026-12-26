@@ -1,7 +1,7 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { runtimeComputerName } from '@dovo/protocol'
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState, View } from 'react-native'
 import {
   createRuntimeUpgradeManager,
@@ -67,8 +67,9 @@ export function ComputerUpdates() {
     }),
   )
   const state = useSyncExternalStore(manager.subscribe, manager.getSnapshot)
-  const bindings = JSON.stringify(
-    targets.map((entry) => [entry.profile.id, runtimeUpgradeIdentity(entry)]),
+  const bindings = useMemo(
+    () => targets.map((entry) => `${entry.profile.id}:${runtimeUpgradeIdentity(entry)}`).join('\n'),
+    [targets],
   )
   useLayoutEffect(() => manager.sync(), [manager, bindings])
   const [open, setOpen] = useState(false)
@@ -83,14 +84,47 @@ export function ComputerUpdates() {
   useEffect(() => {
     // A closed sheet still tracks updates the user started, including automatic restarts.
     if (!open && !updating) return
-    const timer = setInterval(() => {
-      if (AppState.currentState === 'active') void manager.poll()
-    }, 3000)
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let unchanged = 0
+    const statusSignature = () => {
+      const snap = manager.getSnapshot()
+      return Object.entries(snap.statuses)
+        .map(([id, value]) => `${id}:${value.status}:${Math.round(value.progress ?? 0)}`)
+        .join('|')
+    }
+    let lastSignature = statusSignature()
+    const schedule = () => {
+      if (!active) return
+      const delay = Math.min(20_000, 3000 * 2 ** unchanged)
+      timer = setTimeout(async () => {
+        if (!active) return
+        if (AppState.currentState === 'active') {
+          await manager.poll()
+          const nextSignature = statusSignature()
+          if (nextSignature === lastSignature) unchanged = Math.min(unchanged + 1, 3)
+          else {
+            unchanged = 0
+            lastSignature = nextSignature
+          }
+        }
+        schedule()
+      }, delay)
+    }
+    schedule()
     const subscription = AppState.addEventListener('change', (next) => {
-      if (next === 'active') void manager.poll()
+      if (next === 'active') {
+        unchanged = 0
+        if (timer) clearTimeout(timer)
+        void manager.poll().finally(() => {
+          lastSignature = statusSignature()
+          schedule()
+        })
+      }
     })
     return () => {
-      clearInterval(timer)
+      active = false
+      if (timer) clearTimeout(timer)
       subscription.remove()
     }
   }, [manager, open, updating])

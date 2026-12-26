@@ -4,6 +4,7 @@ import { ThreadActionCards } from './components/thread-actions'
 import { useMessageReveal, consumeMessageReveal } from './message-reveal'
 import { FailedTaskRetry } from './components/failed-task-retry'
 import { useForegroundInterval } from '../../runtime/state/app-active'
+import { usePowerConstrained } from '../../runtime/state/power'
 import { TaskEmptyState } from '../creation/task-empty-state'
 import { WatchMessageCard } from './components/watch-message'
 import { MessageSource } from './components/message-source'
@@ -47,6 +48,7 @@ import { readingPositionOffset, type ConversationReadingPosition } from '@dovo/p
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Pressable,
   ScrollView,
   View,
@@ -321,10 +323,16 @@ function WorkGroup(props: Parameters<typeof ConversationWorkGroup>[0]) {
 function WorkingIndicator({ turn }: { turn: TaskTurn }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
+  const powerConstrained = usePowerConstrained()
   const startupLabel = useConversationSelector((value) => providerStartupLabel(value.task))
   const [now, setNow] = useApplicationState(Date.now())
-  useForegroundInterval(() => setNow(Date.now()), 1000)
-  const duration = formatTurnDuration(now - Date.parse(turn.startedAt))
+  const startedAtMs = Date.parse(turn.startedAt)
+  const elapsedMs = Number.isFinite(startedAtMs) ? Math.max(0, now - startedAtMs) : 0
+  useForegroundInterval(
+    () => setNow(Date.now()),
+    startupLabel ? null : powerConstrained || elapsedMs >= 60_000 ? 15_000 : 1000,
+  )
+  const duration = formatTurnDuration(now - startedAtMs)
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
       <ActivityIndicator size="small" color={colors.muted} />
@@ -1478,8 +1486,9 @@ export function Conversation({
                 }
                 initialNumToRender={10}
                 maxToRenderPerBatch={3}
-                updateCellsBatchingPeriod={30}
-                windowSize={11}
+                updateCellsBatchingPeriod={60}
+                windowSize={7}
+                removeClippedSubviews={Platform.OS === 'android'}
                 onEndReached={handleEndReached}
                 onEndReachedThreshold={0.5}
                 ref={list}

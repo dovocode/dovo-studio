@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
+import { subscribeClock } from '@dovo/studio-core/clock'
 import * as navigation from '../../shell/navigation'
 
 const navigationModule: {
@@ -28,7 +29,7 @@ export function useScreenActive() {
   return useAppActive() && useNavigationFocused()
 }
 
-/** Runs at once whenever the screen becomes active, so returning to it never shows a stale value. */
+/** Runs at once whenever the screen becomes active, sharing one clock per cadence. */
 export function useForegroundInterval(callback: () => void, interval: number | null) {
   const latest = useRef(callback)
   latest.current = callback
@@ -36,8 +37,7 @@ export function useForegroundInterval(callback: () => void, interval: number | n
   useEffect(() => {
     if (!screenActive || interval === null) return
     latest.current()
-    const timer = setInterval(() => latest.current(), interval)
-    return () => clearInterval(timer)
+    return subscribeClock(interval, () => latest.current())
   }, [screenActive, interval])
 }
 

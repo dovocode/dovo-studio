@@ -147,6 +147,61 @@ describe('sameKeyboardBridgeRuntime', () => {
     }
     expect(sameKeyboardBridgeRuntime(base, withApproval)).toBe(false)
   })
+
+  it('ignores structurally identical defaults, repositories, agents, and ACP installations with new references', () => {
+    const base = makeSlice()
+    const baseSnapshot = base.overviews[0]!.snapshot!
+    const snapshotWithMeta = {
+      ...baseSnapshot,
+      defaults: { model: 'gpt-5', provider: 'codex' },
+      acpInstallations: [{ id: 'acp-1', name: 'Claude' }],
+      workspace: {
+        ...baseSnapshot.workspace,
+        repositories: [{ id: 'repo-1', name: 'dovo-studio', path: '/repo' }],
+        agents: [{ id: 'agent-1', name: 'Codex', provider: 'codex' }],
+      },
+    } as unknown as RuntimeSnapshot
+    const first: Slice = {
+      ...base,
+      overviews: [{ ...base.overviews[0]!, snapshot: snapshotWithMeta }],
+    }
+    const cloned: Slice = {
+      ...base,
+      overviews: [
+        {
+          ...base.overviews[0]!,
+          snapshot: {
+            ...snapshotWithMeta,
+            defaults: { model: 'gpt-5', provider: 'codex' },
+            acpInstallations: [{ id: 'acp-1', name: 'Claude' }],
+            workspace: {
+              ...snapshotWithMeta.workspace,
+              repositories: [{ id: 'repo-1', name: 'dovo-studio', path: '/repo' }],
+              agents: [{ id: 'agent-1', name: 'Codex', provider: 'codex' }],
+            },
+          } as unknown as RuntimeSnapshot,
+        },
+      ],
+    }
+    expect(sameKeyboardBridgeRuntime(first, cloned)).toBe(true)
+
+    const changedRepo: Slice = {
+      ...base,
+      overviews: [
+        {
+          ...base.overviews[0]!,
+          snapshot: {
+            ...snapshotWithMeta,
+            workspace: {
+              ...snapshotWithMeta.workspace,
+              repositories: [{ id: 'repo-2', name: 'other', path: '/other' }],
+            },
+          } as unknown as RuntimeSnapshot,
+        },
+      ],
+    }
+    expect(sameKeyboardBridgeRuntime(first, changedRepo)).toBe(false)
+  })
 })
 
 describe('keyboardCatalogContentKey', () => {

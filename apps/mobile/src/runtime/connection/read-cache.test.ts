@@ -4,6 +4,8 @@ import { Schema } from 'effect'
 const fs = vi.hoisted(() => ({
   files: new Map<string, string>(),
   directories: new Set<string>(),
+  writtenPaths: [] as string[],
+  digestCalls: 0,
   writing: false,
   failWrite: false,
   failPublish: false,
@@ -61,6 +63,7 @@ vi.mock('expo-file-system/legacy', () => ({
   },
   async writeAsStringAsync(uri: string, value: string) {
     fs.writing = true
+    fs.writtenPaths.push(uri)
     await fs.writeGate
     if (fs.failWrite) throw new Error('Storage unavailable')
     fs.files.set(uri, value)
@@ -73,6 +76,7 @@ vi.mock('expo-file-system/legacy', () => ({
 vi.mock('expo-crypto', () => ({
   CryptoDigestAlgorithm: { SHA256: 'SHA256' },
   digestStringAsync: async (_algorithm: string, value: string) => {
+    fs.digestCalls++
     const { createHash } = await import('node:crypto')
     return createHash('sha256').update(value).digest('hex')
   },
@@ -82,6 +86,8 @@ const connection = { address: 'http://host.lan:4310', token: 'device' }
 beforeEach(() => {
   fs.files.clear()
   fs.directories.clear()
+  fs.writtenPaths.length = 0
+  fs.digestCalls = 0
   fs.writing = false
   fs.failWrite = false
   fs.failPublish = false
@@ -167,4 +173,20 @@ it('waits for an in-flight native write before forgetting the computer', async (
   await Promise.all([write, clear])
   expect(fs.files.size).toBe(0)
   expect(cache.closed).toBe(true)
+})
+it('reuses cached digests and skips pending journal writes when no eviction occurs', async () => {
+  const cache = mobileReadCache({ address: 'http://battery.lan:4310', token: 'device-battery' })
+  await cache.write('conversation:c1', 'first')
+  const firstWrites = fs.writtenPaths.length
+  const firstDigests = fs.digestCalls
+  fs.writtenPaths.length = 0
+  fs.digestCalls = 0
+  await cache.write('conversation:c1', 'second')
+  // Only data file + index file (no _index.pending journal when evict.length === 0)
+  expect(firstWrites).toBe(2)
+  expect(fs.writtenPaths.length).toBe(2)
+  expect(firstDigests).toBeGreaterThan(0)
+  expect(fs.digestCalls).toBe(0)
+  expect((await cache.read('conversation:c1', Schema.String))?.value).toBe('second')
+  await cache.clear()
 })

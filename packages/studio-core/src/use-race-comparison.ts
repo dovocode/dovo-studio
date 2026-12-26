@@ -19,6 +19,7 @@ export function useRaceComparison(
   connection: RuntimeConnection | null | undefined,
   snapshot: RuntimeSnapshot | null | undefined,
   raceId: string | undefined,
+  active = true,
 ) {
   const uiText = useInterfaceText()
   const enabled = connection && raceId && snapshot?.modelRaceComparisonSupported
@@ -65,17 +66,22 @@ export function useRaceComparison(
     }
   }
   useEffect(() => {
-    if (expanded) void load('read')
+    if (expanded && active) void load('read')
     return () => {
       controller.current?.abort()
       controller.current = undefined
     }
-  }, [scope, expanded])
+  }, [scope, expanded, active])
   useEffect(() => {
-    if (current?.phase !== 'pending') return
+    if (
+      !active ||
+      current?.phase !== 'pending' ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    )
+      return
     const timer = setTimeout(() => void load('read'), 2000)
     return () => clearTimeout(timer)
-  }, [current])
+  }, [current, active])
   const comparison = current?.phase === 'ready' ? current.comparison : undefined
   const recommended = comparison && firstRaceCandidateToReview(comparison)
   const totals = (row: RaceComparison['baseline']) =>

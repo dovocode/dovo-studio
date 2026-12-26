@@ -76,7 +76,7 @@ import {
   preparePeerConnection,
   preconnectPeerConnection,
 } from './peer-transport'
-import { scheduleInBackground } from '../state/power'
+import { scheduleInBackground, usePowerConstrained } from '../state/power'
 import { mobileMutationStorage } from './mutation-storage'
 import {
   useMobilePreferences,
@@ -251,6 +251,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
   const [registryLoaded, setRegistryLoaded, registryWritable] = useApplicationState(false)
   const [restoreAttempt, setRestoreAttempt] = useApplicationState(0)
   const { computerRefresh } = useMobilePreferences()
+  const powerConstrained = usePowerConstrained()
+  const effectiveComputerRefresh =
+    computerRefresh === 'normal' && powerConstrained ? 'reduced' : computerRefresh
   useEffect(() => {
     setPeerConnectionsAppState(AppState.currentState)
     let backgrounded = AppState.currentState === 'background'
@@ -1838,10 +1841,10 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       return
     }
     // Keep the active computer warm while foregrounded. Extra paired computers only stay warm
-    // in "normal" refresh mode so default "reduced" mode avoids extra idle WebRTC/WebSocket tunnels.
+    // in "normal" refresh mode when the device is not power or thermally constrained.
     const targets: RuntimeProfile[] = []
     if (profile) targets.push(profile)
-    if (computerRefresh === 'normal') {
+    if (effectiveComputerRefresh === 'normal') {
       for (const owner of registry.profiles) {
         if (targets.length >= 4) break
         if (owner.id === profile?.id) continue
@@ -1948,7 +1951,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     profile,
     registry.profiles,
     appForeground,
-    computerRefresh,
+    effectiveComputerRefresh,
     refreshProfileEffect,
     updateEntry,
     mutations,
@@ -1958,7 +1961,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     if (ready) wakeSelectedFallback.current?.()
   }, [ready])
   useEffect(() => {
-    if (!ready || !appForeground || computerRefresh === 'manual') return
+    if (!ready || !appForeground || effectiveComputerRefresh === 'manual') return
     let initial = true
     const polling = startPolling(
       Effect.suspend(() => {
@@ -1973,7 +1976,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
             { concurrency: 3, discard: true },
           ).pipe(Effect.tap(() => Effect.sync(() => setStorageIssue('fleet', null))))
         }
-        if (computerRefresh !== 'reduced')
+        if (effectiveComputerRefresh !== 'reduced')
           return refreshAllEffect(false).pipe(
             Effect.tap(() => Effect.sync(() => setStorageIssue('fleet', null))),
           )
@@ -1992,7 +1995,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         )
       }),
       {
-        interval: computerRefresh === 'reduced' ? 120000 : 30000,
+        interval: effectiveComputerRefresh === 'reduced' ? 120000 : 30000,
         // Fetch each computer at launch so its owned thread list is available promptly.
         immediate: true,
         onError: (error) => setStorageIssue('fleet', String(error)),
@@ -2012,7 +2015,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     registry.profiles,
     refreshAllEffect,
     refreshOverviewEffect,
-    computerRefresh,
+    effectiveComputerRefresh,
     setStorageIssue,
   ])
   const refresh = useCallback(
@@ -2266,7 +2269,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         }),
       error: setSettingsSyncError,
       intervalMs:
-        computerRefresh === 'manual' ? null : computerRefresh === 'reduced' ? 120000 : 30000,
+        effectiveComputerRefresh === 'manual'
+          ? null
+          : effectiveComputerRefresh === 'reduced'
+            ? 120000
+            : 30000,
       request,
       refreshed: (profile) => refreshSharedProfile.current(profile),
     })
@@ -2279,7 +2286,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         .stop()
         .catch((error) => console.error('Shared state cleanup failed', error))
     }
-  }, [computerRefresh, setSettingsSyncError])
+  }, [effectiveComputerRefresh, setSettingsSyncError])
   useEffect(() => {
     sharedStateSync.current?.update(sharedStateTargets, ready && appForeground)
   }, [

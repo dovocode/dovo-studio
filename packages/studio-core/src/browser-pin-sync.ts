@@ -39,6 +39,8 @@ type AutoSyncOptions<T extends PinTab> = {
 
 type Options<T extends PinTab> = {
   enabled: boolean
+  active?: boolean
+  intervalMs?: number
   owner?: string
   runtimeId?: string
   connected: boolean
@@ -61,7 +63,16 @@ type Options<T extends PinTab> = {
 export type PinControls = ReturnType<typeof useBrowserPinSync>
 
 export function useBrowserPinSync<T extends PinTab>(options: Options<T>) {
-  const { enabled, owner, runtimeId, connected, tabs, target } = options
+  const {
+    enabled,
+    active = true,
+    intervalMs = 15000,
+    owner,
+    runtimeId,
+    connected,
+    tabs,
+    target,
+  } = options
   const [session, setSession] = useState<Session>()
   const [retry, setRetry] = useState(0)
   const [autoRetry, setAutoRetry] = useState(0)
@@ -228,12 +239,12 @@ export function useBrowserPinSync<T extends PinTab>(options: Options<T>) {
       }),
     )
   useEffect(() => {
-    if (!session) return
+    if (!session || !active) return
     tick.current()
     if (!session.key || !connected) return
-    const timer = setInterval(() => tick.current(), 15000)
+    const timer = setInterval(() => tick.current(), Math.max(5000, intervalMs))
     return () => clearInterval(timer)
-  }, [session?.profiles, signature, connected, runtimeId, retry])
+  }, [active, intervalMs, session?.profiles, signature, connected, runtimeId, retry])
 
   const autoSync = options.autoSync
   const autoShared = autoSync?.shared ?? emptySharedPinnedTabs()

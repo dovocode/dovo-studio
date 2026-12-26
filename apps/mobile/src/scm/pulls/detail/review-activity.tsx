@@ -4,6 +4,7 @@ import { Animated, Easing, View } from 'react-native'
 import type { PullCodeReview } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useScreenActive } from '../../../runtime/state/app-active'
+import { usePowerConstrained } from '../../../runtime/state/power'
 import { useTheme } from '../../../ui/theme'
 import { Text } from '../../../ui/content/text'
 
@@ -16,7 +17,9 @@ export function ReviewActivity({
 }) {
   const uiText = useInterfaceText()
   const { colors, styles, reduceMotion } = useTheme()
-  const animate = useScreenActive() && !reduceMotion
+  const powerConstrained = usePowerConstrained()
+  const staticMotion = reduceMotion || powerConstrained
+  const animate = useScreenActive() && !staticMotion
   const pulse = useRef(new Animated.Value(0)).current
   useEffect(() => {
     if (!animate) {
@@ -88,12 +91,12 @@ export function ReviewActivity({
             borderColor: colors.accent,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: reduceMotion
+            opacity: staticMotion
               ? 1
               : pulse.interpolate({ inputRange: [0, 1], outputRange: [0.45, 1] }),
             transform: [
               {
-                scale: reduceMotion
+                scale: staticMotion
                   ? 1
                   : pulse.interpolate({ inputRange: [0, 1], outputRange: [0.94, 1.04] }),
               },

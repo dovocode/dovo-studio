@@ -9,6 +9,7 @@ import * as runtimeProvider from '../runtime/connection/provider'
 import { useSelectedRuntime } from '../runtime/connection/selector'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { useAppActive } from '../runtime/state/app-active'
+import { usePowerConstrained } from '../runtime/state/power'
 import { fetchQuickAiOptions } from '../shell/quick-ai-client'
 import { claimLaunchRoute } from '../shell/launch-route'
 import { taskHref } from '../shell/task-route'
@@ -44,6 +45,7 @@ export {
 const cachedModelCatalogSchema = Schema.NullOr(modelCatalogSchema)
 const CATALOG_DEBOUNCE_MS = 750
 const CLIPBOARD_SYNC_INTERVAL_MS = 30_000
+const CLIPBOARD_SYNC_LOW_POWER_INTERVAL_MS = 120_000
 
 type ExpoLinkingNativeModule = {
   addListener?: (
@@ -64,6 +66,7 @@ export function useKeyboardBridge(): void {
   )
 
   const appActive = useAppActive()
+  const powerConstrained = usePowerConstrained()
   const preferences = useMobilePreferences()
   const activeTheme = useTheme()
   const keyboardTheme = useMemo<KeyboardThemePalette>(() => {
@@ -216,16 +219,18 @@ export function useKeyboardBridge(): void {
   const clipboardInFlightRef = useRef(false)
 
   // Periodic foreground-only E2E clipboard sync decoupled from snapshot/overview churn.
+  // Only schedule a recurring timer when encrypted clipboard sync is actually enabled.
   useEffect(() => {
     if (Platform.OS === 'web' || !appActive || !connectedClipboardKey) return
     let active = true
+    let timer: ReturnType<typeof setInterval> | undefined
 
-    const syncClipboardOnce = async () => {
-      if (!active || clipboardInFlightRef.current) return
+    const syncClipboardOnce = async (): Promise<boolean> => {
+      if (!active || clipboardInFlightRef.current) return false
       clipboardInFlightRef.current = true
       try {
         const syncState = await readKeyboardClipboardSyncState()
-        if (!active || !syncState?.enabled || !syncState.runtimeId || !syncState.vault) return
+        if (!active || !syncState?.enabled || !syncState.runtimeId || !syncState.vault) return false
         const {
           profiles: latestProfiles,
           overviews: latestOverviews,
@@ -240,7 +245,7 @@ export function useKeyboardBridge(): void {
             overview.snapshot?.encryptedClipboardSupported === true
           )
         })
-        if (!matched) return
+        if (!matched) return true
         const current = await readKeyboardClipboardHistory()
         const pushEntries = syncState.autoShare
           ? current.filter((item) => item.source === 'local').slice(0, 10)
@@ -251,23 +256,35 @@ export function useKeyboardBridge(): void {
           readRuntime: latestReadRuntime,
           pushEntries,
         })
+        return true
       } catch {
         // Keep local clips intact and retry on next cycle or manual sync.
+        return true
       } finally {
         clipboardInFlightRef.current = false
       }
     }
 
-    void syncClipboardOnce()
-    const timer = setInterval(() => {
-      void syncClipboardOnce()
-    }, CLIPBOARD_SYNC_INTERVAL_MS)
+    const intervalMs = powerConstrained
+      ? CLIPBOARD_SYNC_LOW_POWER_INTERVAL_MS
+      : CLIPBOARD_SYNC_INTERVAL_MS
+    void syncClipboardOnce().then((enabled) => {
+      if (!active || !enabled) return
+      timer = setInterval(() => {
+        void syncClipboardOnce().then((stillEnabled) => {
+          if (!stillEnabled && timer) {
+            clearInterval(timer)
+            timer = undefined
+          }
+        })
+      }, intervalMs)
+    })
 
     return () => {
       active = false
-      clearInterval(timer)
+      if (timer) clearInterval(timer)
     }
-  }, [appActive, connectedClipboardKey])
+  }, [appActive, connectedClipboardKey, powerConstrained])
 
   useEffect(() => {
     let active = true

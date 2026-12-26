@@ -9,6 +9,7 @@ import { Action } from '../../ui/controls/action'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
+import { useScreenActive } from '../../runtime/state/app-active'
 import { useTheme } from '../../ui/theme'
 
 function selectConnectedCall(runtime: Runtime) {
@@ -29,12 +30,14 @@ export function NativeAgentThread({
   const uiText = useInterfaceText()
 
   const { connected, call } = useSelectedRuntime(runtimeProvider, selectConnectedCall)
+  const screenActive = useScreenActive()
   const { colors, styles } = useTheme()
   const { page, error, busy, refresh, loadBefore } = useNativeThreadHistory(
     call,
     connected,
     taskId,
     agent,
+    screenActive,
   )
   return (
     <View style={{ flex: 1 }} accessibilityLabel={uiText('Native agent thread')}>

@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
-import { View } from 'react-native'
+import { useEffect, useRef } from 'react'
+import { Animated, View } from 'react-native'
+import { usePowerConstrained } from '../../runtime/state/power'
 
 const BAR_WEIGHTS = [0.46, 0.72, 0.94, 1, 0.92, 0.7, 0.44] as const
-const NOOP_SUBSCRIBE = () => () => {}
-const ZERO_LEVEL = () => 0
 
 export function DictationWaveform({
   active,
@@ -18,36 +17,69 @@ export function DictationWaveform({
   getLevel?: () => number
   subscribeLevel?: (listener: () => void) => () => void
 }) {
-  const level = useSyncExternalStore(
-    subscribeLevel ?? NOOP_SUBSCRIBE,
-    getLevel ?? ZERO_LEVEL,
-    getLevel ?? ZERO_LEVEL,
-  )
-  const levelRef = useRef(level)
-  levelRef.current = level
-  const [samples, setSamples] = useState<number[]>(() => Array(BAR_WEIGHTS.length).fill(0))
-  const [tick, setTick] = useState(0)
-
-  useEffect(() => {
-    if (!active) {
-      setSamples(Array(BAR_WEIGHTS.length).fill(0))
-      return
-    }
-    const id = setInterval(() => {
-      const current = Math.max(
-        0,
-        Math.min(1, Number.isFinite(levelRef.current) ? levelRef.current : 0),
-      )
-      setTick((value) => (value + 1) % 64)
-      setSamples((prev) => [...prev.slice(1), current])
-    }, 90)
-    return () => clearInterval(id)
-  }, [active])
+  const powerConstrained = usePowerConstrained()
+  const getLevelRef = useRef(getLevel)
+  getLevelRef.current = getLevel
+  const levelRef = useRef(0)
+  const samplesRef = useRef<number[]>(Array(BAR_WEIGHTS.length).fill(0))
+  const tickRef = useRef(0)
 
   const minHeight = size === 'lg' ? 5 : 4
   const maxHeight = size === 'lg' ? 28 : 20
   const barWidth = size === 'lg' ? 3.5 : 3
   const gap = size === 'lg' ? 3.5 : 2.5
+  const minScale = minHeight / maxHeight
+
+  const barScales = useRef(BAR_WEIGHTS.map(() => new Animated.Value(minScale))).current
+
+  useEffect(() => {
+    if (!active || !subscribeLevel) return
+    const syncLevel = () => {
+      const value = getLevelRef.current?.() ?? 0
+      levelRef.current = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0))
+    }
+    syncLevel()
+    return subscribeLevel(syncLevel)
+  }, [active, subscribeLevel])
+
+  useEffect(() => {
+    if (!active) {
+      levelRef.current = 0
+      samplesRef.current = Array(BAR_WEIGHTS.length).fill(0)
+      tickRef.current = 0
+      for (const bar of barScales) bar.setValue(minScale)
+      return
+    }
+    const intervalMs = powerConstrained ? 220 : 120
+    const durationMs = Math.max(80, intervalMs - 20)
+    const id = setInterval(() => {
+      const raw = getLevelRef.current ? getLevelRef.current() : levelRef.current
+      const current = Math.max(0, Math.min(1, Number.isFinite(raw) ? raw : 0))
+      levelRef.current = current
+      tickRef.current = (tickRef.current + 1) % 64
+      const nextSamples = [...samplesRef.current.slice(1), current]
+      samplesRef.current = nextSamples
+      const animations = BAR_WEIGHTS.map((weight, index) => {
+        const sample = nextSamples[index] ?? 0
+        const wave = 0.5 + 0.5 * Math.sin((tickRef.current + index * 1.4) * 0.48)
+        const energy = Math.max(0.16, sample * 0.88 + wave * 0.28)
+        const targetHeight = Math.max(
+          minHeight,
+          Math.min(maxHeight, minHeight + energy * weight * (maxHeight - minHeight)),
+        )
+        return Animated.timing(barScales[index]!, {
+          toValue: targetHeight / maxHeight,
+          duration: durationMs,
+          useNativeDriver: true,
+        })
+      })
+      Animated.parallel(animations).start()
+    }, intervalMs)
+    return () => {
+      clearInterval(id)
+      for (const bar of barScales) bar.stopAnimation()
+    }
+  }, [active, barScales, maxHeight, minHeight, minScale, powerConstrained])
 
   return (
     <View
@@ -62,27 +94,19 @@ export function DictationWaveform({
         gap,
       }}
     >
-      {BAR_WEIGHTS.map((weight, index) => {
-        const sample = samples[index] ?? 0
-        const wave = active ? 0.5 + 0.5 * Math.sin((tick + index * 1.4) * 0.48) : 0
-        const energy = active ? Math.max(0.16, sample * 0.88 + wave * 0.28) : 0
-        const height = Math.max(
-          minHeight,
-          Math.min(maxHeight, Math.round(minHeight + energy * weight * (maxHeight - minHeight))),
-        )
-        return (
-          <View
-            key={index}
-            style={{
-              width: barWidth,
-              height,
-              borderRadius: barWidth,
-              backgroundColor: color,
-              opacity: active ? 0.92 : 0.35,
-            }}
-          />
-        )
-      })}
+      {BAR_WEIGHTS.map((_, index) => (
+        <Animated.View
+          key={index}
+          style={{
+            width: barWidth,
+            height: maxHeight,
+            borderRadius: barWidth,
+            backgroundColor: color,
+            opacity: active ? 0.92 : 0.35,
+            transform: [{ scaleY: barScales[index]! }],
+          }}
+        />
+      ))}
     </View>
   )
 }

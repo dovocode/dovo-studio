@@ -98,6 +98,8 @@ export type BookmarkSource = {
   runtimeId?: string
   connected: boolean
   ready: boolean
+  active?: boolean
+  intervalMs?: number
   store?: BookmarkKeyStore
   check: (
     vault: string,
@@ -117,6 +119,8 @@ export function useBrowserBookmarks({
   runtimeId,
   connected,
   ready,
+  active = true,
+  intervalMs = 15000,
   check,
   exchange,
   read,
@@ -237,11 +241,11 @@ export function useBrowserBookmarks({
   const tick = useRef(synchronize)
   tick.current = synchronize
   useEffect(() => {
-    if (!session || !connected || !runtimeId || conflicts.length) return
+    if (!active || !session || !connected || !runtimeId || conflicts.length) return
     void tick.current(session)
-    const timer = setInterval(() => void tick.current(session), 15000)
+    const timer = setInterval(() => void tick.current(session), Math.max(5000, intervalMs))
     return () => clearInterval(timer)
-  }, [session, connected, runtimeId, conflicts.length])
+  }, [active, intervalMs, session, connected, runtimeId, conflicts.length])
 
   const keyOwner = runtimeId ?? session?.runtimeId
   const identity =

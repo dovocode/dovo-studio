@@ -41,12 +41,46 @@ function taskKey(task: Task) {
   }
   return key
 }
+const widgetTaskKeys = new WeakMap<Task, string>()
+function widgetTaskKey(task: Task) {
+  let key = widgetTaskKeys.get(task)
+  if (key === undefined) {
+    key = JSON.stringify([
+      task.id,
+      task.title,
+      task.status,
+      task.archived,
+      task.archivedAt,
+      task.example,
+      task.pinned,
+      task.createdAt,
+      task.repositoryId,
+      task.delegation?.parentTaskId,
+      task.threadWatches?.map((watch) => [
+        watch.runtimeId,
+        watch.threadId,
+        watch.status,
+        watch.offline,
+        watch.paused,
+        watch.snapshot?.phase,
+        watch.snapshot?.humanInputs?.length,
+        watch.snapshot?.questions?.length,
+      ]),
+    ])
+    widgetTaskKeys.set(task, key)
+  }
+  return key
+}
 function sameInputs(a: readonly { taskId: string }[], b: readonly { taskId: string }[]) {
   return (
     a === b || (a.length === b.length && a.every((item, index) => item.taskId === b[index]?.taskId))
   )
 }
-function sameOverview(a: RuntimeOverview, b: RuntimeOverview) {
+function sameOverviewWith(
+  a: RuntimeOverview,
+  b: RuntimeOverview,
+  keyForTask: (task: Task) => string,
+) {
   if (a === b) return true
   if (a.profile !== b.profile || a.connected !== b.connected) return false
   const before = a.snapshot,
@@ -68,7 +102,7 @@ function sameOverview(a: RuntimeOverview, b: RuntimeOverview) {
     (tasks.length === next.length &&
       tasks.every((task, index) => {
         const other = next[index]
-        return other !== undefined && (task === other || taskKey(task) === taskKey(other))
+        return other !== undefined && (task === other || keyForTask(task) === keyForTask(other))
       }))
   )
 }
@@ -88,7 +122,25 @@ export function sameTaskSurfaces(
       (a.overviews.length === b.overviews.length &&
         a.overviews.every(
           (entry, index) =>
-            b.overviews[index] !== undefined && sameOverview(entry, b.overviews[index]!),
+            b.overviews[index] !== undefined &&
+            sameOverviewWith(entry, b.overviews[index]!, taskKey),
         )))
+  )
+}
+export const selectWidgetSurfaces = (runtime: Runtime) => ({
+  overviews: runtime.overviews,
+})
+export function sameWidgetSurfaces(
+  a: ReturnType<typeof selectWidgetSurfaces>,
+  b: ReturnType<typeof selectWidgetSurfaces>,
+) {
+  return (
+    a.overviews === b.overviews ||
+    (a.overviews.length === b.overviews.length &&
+      a.overviews.every(
+        (entry, index) =>
+          b.overviews[index] !== undefined &&
+          sameOverviewWith(entry, b.overviews[index]!, widgetTaskKey),
+      ))
   )
 }

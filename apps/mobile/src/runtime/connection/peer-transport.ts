@@ -2,11 +2,13 @@ import {
   peerAddress,
   registerPeerTransport,
   PEER_CONNECTION_ERROR,
+  PEER_HEARTBEAT_INTERVAL_MS,
   isPeerAddress,
   selectedRuntimeRoute,
   type PeerConfig,
   type RuntimeConnection,
 } from '@dovo/protocol'
+import { isPowerConstrained, subscribePowerConstrained } from '../state/power'
 
 type Tunnel = Awaited<ReturnType<typeof import('./peer-native').openPeerTunnel>>
 const configs = new Map<string, PeerConfig>()
@@ -27,6 +29,16 @@ let online = true
 let internetReachable: boolean | undefined
 let networkType: string | undefined
 let networkRoute: string | undefined
+const desiredHeartbeatIntervalMs = () => {
+  if (isPowerConstrained()) return 30_000
+  if (networkType?.toLowerCase() === 'cellular') return 15_000
+  return PEER_HEARTBEAT_INTERVAL_MS
+}
+const syncTunnelHeartbeats = () => {
+  const interval = desiredHeartbeatIntervalMs()
+  for (const tunnel of tunnels.values()) tunnel.setHeartbeatInterval?.(interval)
+}
+subscribePowerConstrained(syncTunnelHeartbeats)
 let generation = 0
 let version = 0
 const listeners = new Set<() => void>()
@@ -213,6 +225,7 @@ export function setPeerConnectionNetwork(state: {
   } else if (reconnected || becameReachable) {
     publish()
   }
+  syncTunnelHeartbeats()
   return online && (changed || reconnected || becameReachable)
 }
 export function forgetPeerConnection(address: string) {
@@ -230,10 +243,17 @@ function refreshExpiringTunnel(address: string, expiring: Tunnel) {
   replacing.set(address, controller)
   void import('./peer-native')
     .then(({ openPeerTunnel }) =>
-      openPeerTunnel(selected, publish, controller.signal, publish, () => {
-        const current = tunnels.get(address)
-        if (current) refreshExpiringTunnel(address, current)
-      }),
+      openPeerTunnel(
+        selected,
+        publish,
+        controller.signal,
+        publish,
+        () => {
+          const current = tunnels.get(address)
+          if (current) refreshExpiringTunnel(address, current)
+        },
+        { heartbeatIntervalMs: desiredHeartbeatIntervalMs() },
+      ),
     )
     .then((replacement) => {
       if (
@@ -290,10 +310,17 @@ async function ensure(address: string, options?: { preconnect?: boolean }) {
   consumers.set(address, owner)
   const connecting = import('./peer-native')
     .then(({ openPeerTunnel }) =>
-      openPeerTunnel(selected, publish, attempt.signal, publish, () => {
-        const live = tunnels.get(address)
-        if (live) refreshExpiringTunnel(address, live)
-      }),
+      openPeerTunnel(
+        selected,
+        publish,
+        attempt.signal,
+        publish,
+        () => {
+          const live = tunnels.get(address)
+          if (live) refreshExpiringTunnel(address, live)
+        },
+        { heartbeatIntervalMs: desiredHeartbeatIntervalMs() },
+      ),
     )
     .then((tunnel) => {
       if (

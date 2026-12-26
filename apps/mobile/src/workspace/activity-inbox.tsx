@@ -5,7 +5,7 @@ import {
 } from '../runtime/preferences/app-preferences'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { FlatList, Pressable, ScrollView, View } from 'react-native'
+import { FlatList, Platform, Pressable, ScrollView, View } from 'react-native'
 import {
   attentionDetail,
   inboxStateSyncSchema,
@@ -346,6 +346,11 @@ export function MobileActivityInbox({
       <FlatList
         data={visibleEntries}
         keyExtractor={(item) => item.key}
+        initialNumToRender={12}
+        maxToRenderPerBatch={8}
+        updateCellsBatchingPeriod={60}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={{ paddingBottom: 24 }}
         ListEmptyComponent={
           sources.some((source) => !source.offline) ? (

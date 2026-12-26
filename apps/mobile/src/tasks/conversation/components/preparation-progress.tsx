@@ -1,5 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useForegroundInterval, useScreenActive } from '../../../runtime/state/app-active'
+import { usePowerConstrained } from '../../../runtime/state/power'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Animated, Easing, Platform, StyleSheet, View } from 'react-native'
 import { preparationElapsed, preparationActivity, type TaskPreparation } from '@dovo/protocol'
@@ -31,13 +32,17 @@ export function PreparationProgress({
   const activity = preparationActivity(preparation)
   const activityId = activity?.id
   const screenActive = useScreenActive()
-  const reduceMotion = prefersReducedMotion || failed || !screenActive
+  const powerConstrained = usePowerConstrained()
+  const reduceMotion = prefersReducedMotion || powerConstrained || failed || !screenActive
   const [now, setNow] = useState(() => Date.now())
   const [trackWidth, setTrackWidth] = useState(0)
   const progress = useRef(new Animated.Value(preparation.progress)).current
   const sweep = useRef(new Animated.Value(0)).current
   const pulse = useRef(new Animated.Value(0)).current
-  useForegroundInterval(() => setNow(Date.now()), failed ? null : 1000)
+  const startedAtMs = Date.parse(preparation.startedAt)
+  const elapsedMs = Number.isFinite(startedAtMs) ? Math.max(0, now - startedAtMs) : 0
+  const elapsedInterval = failed ? null : powerConstrained || elapsedMs >= 60_000 ? 15_000 : 1000
+  useForegroundInterval(() => setNow(Date.now()), elapsedInterval)
   useEffect(() => {
     if (reduceMotion) {
       progress.setValue(preparation.progress)
@@ -47,7 +52,7 @@ export function PreparationProgress({
       toValue: preparation.progress,
       duration: 450,
       easing: Easing.out((value) => Easing.cubic(value)),
-      useNativeDriver: false,
+      useNativeDriver: true,
     })
     animation.start()
     return () => animation.stop()
@@ -242,18 +247,32 @@ export function PreparationProgress({
         style={[local.track, failed && local.hidden]}
         onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
       >
-        <Animated.View
-          style={[
-            local.fill,
-            {
-              width: progress.interpolate({
-                inputRange: [0, 1],
-                outputRange: ['4%', '100%'],
-                extrapolate: 'clamp',
-              }),
-            },
-          ]}
-        />
+        {trackWidth > 0 ? (
+          <Animated.View
+            style={[
+              local.fill,
+              {
+                width: trackWidth,
+                transform: [
+                  {
+                    translateX: progress.interpolate({
+                      inputRange: [0, 1],
+                      outputRange: [-trackWidth * 0.96, 0],
+                      extrapolate: 'clamp',
+                    }),
+                  },
+                ],
+              },
+            ]}
+          />
+        ) : (
+          <View
+            style={[
+              local.fill,
+              { width: `${Math.max(4, Math.min(100, Math.round(preparation.progress * 100)))}%` },
+            ]}
+          />
+        )}
         {!reduceMotion && !!trackWidth && (
           <Animated.View
             style={[

@@ -212,9 +212,19 @@ final class BrowserEngine {
   }
 
   func activateTab(_ tabId: String) throws {
-    let tab = try tab(tabId)
-    guard let profile = profiles[tab.profileId] else { return }
-    profile.activeTabId = tab.id
+    let activeTab = try tab(tabId)
+    guard let profile = profiles[activeTab.profileId] else { return }
+    profile.activeTabId = activeTab.id
+    activeTab.webView.setAllMediaPlaybackSuspended(false, completionHandler: nil)
+    for other in tabs where other !== activeTab {
+      let webView = other.webView
+      if webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none { continue }
+      webView.requestMediaPlaybackState { state in
+        if state != .playing {
+          webView.setAllMediaPlaybackSuspended(true, completionHandler: nil)
+        }
+      }
+    }
   }
 
   /// Idempotent: closing a tab that is not open resolves without an event.
@@ -320,6 +330,9 @@ final class BrowserHostView: UIView {
   private weak var observedWebView: WKWebView?
   private var themeObservations: [NSKeyValueObservation] = []
   private var chromeStyle: UIBlurEffect.Style?
+  private var chromeLightweight: Bool?
+  private var chromeDark: Bool?
+  private var systemObservers: [NSObjectProtocol] = []
 
   var tabId: String? {
     didSet { if tabId != oldValue { refresh() } }
@@ -363,7 +376,24 @@ final class BrowserHostView: UIView {
     addSubview(bottomBlurView)
 
     updateChromeAppearance()
+    let center = NotificationCenter.default
+    let notifications: [Notification.Name] = [
+      .NSProcessInfoPowerStateDidChange,
+      ProcessInfo.thermalStateDidChangeNotification,
+      UIAccessibility.reduceTransparencyStatusDidChangeNotification,
+    ]
+    systemObservers = notifications.map { name in
+      center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.updateChromeAppearance() }
+      }
+    }
     if #available(iOS 17.0, *) { BrowserEngine.shared.attach(self) }
+  }
+
+  deinit {
+    for observer in systemObservers {
+      NotificationCenter.default.removeObserver(observer)
+    }
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -419,15 +449,44 @@ final class BrowserHostView: UIView {
     return darkChrome
   }
 
+  private func shouldUseLightweightChrome() -> Bool {
+    let info = ProcessInfo.processInfo
+    return info.isLowPowerModeEnabled
+      || info.thermalState == .serious
+      || info.thermalState == .critical
+      || UIAccessibility.isReduceTransparencyEnabled
+  }
+
   private func updateChromeAppearance() {
-    let style: UIBlurEffect.Style = effectiveDarkChrome()
-      ? .systemThinMaterialDark
-      : .systemThinMaterialLight
-    if chromeStyle != style {
-      chromeStyle = style
-      let effect = UIBlurEffect(style: style)
-      topBlurView.effect = effect
-      bottomBlurView.effect = effect
+    let dark = effectiveDarkChrome()
+    let lightweight = shouldUseLightweightChrome()
+    if lightweight {
+      if chromeLightweight != true || chromeDark != dark {
+        chromeLightweight = true
+        chromeDark = dark
+        chromeStyle = nil
+        topBlurView.effect = nil
+        bottomBlurView.effect = nil
+        let fill = dark
+          ? UIColor(white: 0.08, alpha: 0.92)
+          : UIColor(white: 0.96, alpha: 0.92)
+        topBlurView.backgroundColor = fill
+        bottomBlurView.backgroundColor = fill
+      }
+    } else {
+      let style: UIBlurEffect.Style = dark
+        ? .systemThinMaterialDark
+        : .systemThinMaterialLight
+      if chromeLightweight != false || chromeStyle != style {
+        chromeLightweight = false
+        chromeDark = dark
+        chromeStyle = style
+        topBlurView.backgroundColor = .clear
+        bottomBlurView.backgroundColor = .clear
+        let effect = UIBlurEffect(style: style)
+        topBlurView.effect = effect
+        bottomBlurView.effect = effect
+      }
     }
     layoutChrome()
   }

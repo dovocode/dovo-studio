@@ -1,5 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { usePreviewActive } from '../preview/use-preview-active'
+import { useScreenActive } from '../../runtime/state/app-active'
 import { taskHref } from '../../shell/task-route'
 import { useLinkOrigin } from '../../ui/content/link-origin'
 import { useCallback, useState } from 'react'
@@ -39,7 +39,7 @@ export function TaskWaitingPanel({
 }) {
   const uiText = useInterfaceText()
 
-  const active = usePreviewActive()
+  const active = useScreenActive()
   const origin = useLinkOrigin(taskId)
   const { call, connected, connection, activeId } = useSelectedRuntime(
     runtimeProvider,

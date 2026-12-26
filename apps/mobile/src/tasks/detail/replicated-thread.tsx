@@ -3,6 +3,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   FlatList,
+  Platform,
   View,
   type ListRenderItem,
   type NativeScrollEvent,
@@ -248,8 +249,9 @@ export function ReplicatedThread({ task, onBack }: { task: Task; onBack: () => v
         keyExtractor={messageKey}
         initialNumToRender={12}
         maxToRenderPerBatch={4}
-        updateCellsBatchingPeriod={30}
-        windowSize={11}
+        updateCellsBatchingPeriod={60}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
         // Keep native MVCP active while paused on older messages, but disable during
         // active drag/deceleration so Fabric never kills iOS scroll momentum mid-flick.
         maintainVisibleContentPosition={

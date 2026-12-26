@@ -1,5 +1,6 @@
 import * as Haptics from 'expo-haptics'
 import { readMobilePreferences } from '../runtime/preferences/app-preferences'
+import { isPowerConstrained } from '../runtime/state/power'
 
 function hapticsAllowed(): boolean {
   return readMobilePreferences().hapticsEnabled !== false
@@ -7,13 +8,13 @@ function hapticsAllowed(): boolean {
 
 /** Subtle selection tap (switches, segmented controls, filter chips). */
 export function triggerSelectionHaptic() {
-  if (!hapticsAllowed()) return
+  if (!hapticsAllowed() || isPowerConstrained()) return
   void Haptics.selectionAsync().catch(() => {})
 }
 
 /** Light impact feedback (sending a message, quick-triage button, copy). */
 export function triggerImpactHaptic(style: 'light' | 'medium' = 'light') {
-  if (!hapticsAllowed()) return
+  if (!hapticsAllowed() || isPowerConstrained()) return
   const feedback =
     style === 'medium' ? Haptics.ImpactFeedbackStyle.Medium : Haptics.ImpactFeedbackStyle.Light
   void Haptics.impactAsync(feedback).catch(() => {})

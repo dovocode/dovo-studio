@@ -187,7 +187,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     () => new Set(preferences.collapsedThreadSections),
     [preferences.collapsedThreadSections],
   )
-  useForegroundInterval(() => setNow(Date.now()), focused ? 15000 : null)
+  useForegroundInterval(() => setNow(Date.now()), focused ? 60_000 : null)
   useEffect(() => {
     if (source !== 'all' && !profiles.some((profile) => profile.id === source)) {
       scrollOffset.current = 0
@@ -1097,8 +1097,9 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           }}
           initialNumToRender={12}
           maxToRenderPerBatch={8}
-          updateCellsBatchingPeriod={30}
-          windowSize={11}
+          updateCellsBatchingPeriod={60}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
           keyExtractor={keyExtractor}
           contentContainerStyle={[
             styles.content,

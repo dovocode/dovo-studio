@@ -14,6 +14,7 @@ import {
   subscribePeerConnections,
 } from './peer-transport'
 const native = vi.hoisted(() => ({ open: vi.fn<typeof import('./peer-native').openPeerTunnel>() }))
+vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }))
 vi.mock('./peer-native', () => ({ openPeerTunnel: native.open }))
 const config = { origin: 'https://connect.dovo.studio', secret: 'a'.repeat(64) }
 const address = peerAddress(config)

@@ -221,14 +221,29 @@ class AndroidBrowserTab(
     }
     val script = """
       (() => {
-        const roots = [document];
-        while (roots.length) {
-          const root = roots.pop();
-          for (const el of root.querySelectorAll('audio,video')) {
-            if (el instanceof HTMLMediaElement && !el.paused && !el.ended) return 'true';
+        const hasPlaying = (root) => {
+          const media = root.querySelectorAll('audio,video');
+          for (let i = 0; i < media.length; i++) {
+            const el = media[i];
+            if (el instanceof HTMLMediaElement && !el.paused && !el.ended) return true;
           }
-          for (const node of root.querySelectorAll('*')) {
-            if (node.shadowRoot) roots.push(node.shadowRoot);
+          return false;
+        };
+        if (hasPlaying(document)) return 'true';
+        const roots = [document];
+        let scanned = 0;
+        const limit = 500;
+        while (roots.length && scanned < limit) {
+          const root = roots.pop();
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
+          let node = walker.nextNode();
+          while (node && scanned < limit) {
+            scanned++;
+            if (node.shadowRoot) {
+              if (hasPlaying(node.shadowRoot)) return 'true';
+              roots.push(node.shadowRoot);
+            }
+            node = walker.nextNode();
           }
         }
         return 'false';
@@ -263,6 +278,8 @@ class AndroidBrowserEngine(
   private val profiles = LinkedHashMap<String, AndroidProfileRuntime>()
   private val tabs = ArrayList<AndroidBrowserTab>()
   private val hostContainers = ArrayList<WeakReference<BrowserHostContainer>>()
+  private var activeTabId: String? = null
+  private var appBackgrounded: Boolean = false
 
   fun emit(name: String, body: Map<String, Any?>) {
     if (!enabled) return
@@ -456,9 +473,37 @@ class AndroidBrowserEngine(
 
   fun activateTab(rawTabId: String) {
     val current = tab(rawTabId)
+    activeTabId = current.id
     profiles[current.profileId]?.activeTabId = current.id
-    current.webView.onResume()
+    for (candidate in tabs) {
+      if (candidate !== current && !candidate.closed) {
+        candidate.webView.onPause()
+      }
+    }
+    if (!appBackgrounded) {
+      current.webView.onResume()
+    }
     refreshHostViews()
+  }
+
+  fun pauseAllTabs() {
+    appBackgrounded = true
+    for (candidate in tabs) {
+      if (!candidate.closed) {
+        candidate.webView.onPause()
+      }
+    }
+  }
+
+  fun resumeActiveTab() {
+    appBackgrounded = false
+    val active = activeTabId?.let { id -> tabs.firstOrNull { it.id == id && !it.closed } }
+      ?: tabs.lastOrNull { !it.closed }
+    for (candidate in tabs) {
+      if (candidate.closed) continue
+      if (candidate === active) candidate.webView.onResume()
+      else candidate.webView.onPause()
+    }
   }
 
   fun closeTab(rawTabId: String) {

@@ -1,5 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { usePreviewActive } from '../preview/use-preview-active'
+import { useScreenActive } from '../../runtime/state/app-active'
 import { useCallback, useState } from 'react'
 import { Pressable, View, ActivityIndicator } from 'react-native'
 import { clientScopeKey } from '@dovo/client-runtime'
@@ -26,7 +26,7 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
     runtimeProvider,
     selectTaskPipelineRuntime,
   )
-  const foreground = usePreviewActive()
+  const foreground = useScreenActive()
   const { colors, styles, highContrast, typography } = useTheme()
   const origin = useLinkOrigin(taskId)
   const [linkError, setLinkError] = useState('')

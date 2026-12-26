@@ -249,15 +249,31 @@ export function useConversationHistory<
     }
   }, [scope, readCache, live.id, connected, revision, complete, liveLoaded])
   const currentHistory = useRef(new Map([[scope, { task, cursor, hydrated }]]))
+  const schedulePersistRef = useRef<(() => void) | null>(null)
   useEffect(() => {
     currentHistory.current.set(scope, { task, cursor, hydrated })
+    if (hydrated === scope) schedulePersistRef.current?.()
   }, [scope, task, cursor, hydrated, readCache])
   useEffect(() => {
     if (!readCache) return
     let savedMessages: typeof task.messages | undefined
     let savedTurns: typeof task.turns | undefined
     let savedRevision: number | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const isDirty = () => {
+      const current = currentHistory.current.get(scope)
+      if (!current || current.hydrated !== scope) return false
+      return !(
+        savedMessages === current.task.messages &&
+        savedTurns === current.task.turns &&
+        savedRevision === current.task.historyRevision
+      )
+    }
     const persist = async () => {
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
       const current = currentHistory.current.get(scope)
       if (!current || current.hydrated !== scope) return
       if (
@@ -286,19 +302,28 @@ export function useConversationHistory<
           setCacheError({ scope, error: `Could not save conversation: ${String(cause)}` })
       }
     }
-    let timer: ReturnType<typeof setInterval> | undefined
-    const schedule = () => {
-      clearInterval(timer)
-      timer =
-        AppState.currentState === 'active' ? setInterval(() => void persist(), 30_000) : undefined
+    const schedulePersist = () => {
+      if (timer !== undefined || AppState.currentState !== 'active' || !isDirty()) return
+      timer = setTimeout(() => {
+        timer = undefined
+        void persist()
+      }, 15_000)
     }
-    schedule()
+    schedulePersistRef.current = schedulePersist
+    schedulePersist()
     const subscription = AppState.addEventListener('change', (state) => {
-      schedule()
-      if (state !== 'active') void persist()
+      if (state === 'background') {
+        void persist()
+      } else if (state === 'active') {
+        schedulePersist()
+      }
     })
     return () => {
-      clearInterval(timer)
+      if (schedulePersistRef.current === schedulePersist) schedulePersistRef.current = null
+      if (timer !== undefined) {
+        clearTimeout(timer)
+        timer = undefined
+      }
       subscription.remove()
       void persist()
       currentHistory.current.delete(scope)

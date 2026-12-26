@@ -75,39 +75,54 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
   const [supported] = useApplicationState(
     () => Platform.OS === 'ios' && !!requireOptionalNativeModule('ExpoWidgets'),
   )
-  // Native activity reads only need to follow visible state, not assistant text tokens.
-  const activityRevision = useMemo(
+  const hasRunningTasks = useMemo(
     () =>
-      JSON.stringify(
-        (active && supported && enabled ? overviews : []).map((source) => {
-          const snapshot = source.snapshot
-          const tasks = snapshot?.workspace.tasks ?? []
-          const running = tasks.filter((task) => task.status === 'running' && !task.archived)
-          const needsInput = new Set(
-            [...(snapshot?.questions ?? []), ...(snapshot?.approvals ?? [])].map(
-              (item) => item.taskId,
-            ),
-          )
-          return [
-            source.profile,
-            source.connected,
-            tasks.map((task) => [task.id, task.status, task.archived, task.turns?.at(-1)?.id]),
-            running.map((task) =>
-              liveTaskProps(
-                task,
-                runtimeComputerName(source),
-                snapshot?.workspace.repositories.find(
-                  (repository) => repository.id === task.repositoryId,
-                )?.name ?? '',
-                needsInput.has(task.id),
-                running.length,
-              ),
-            ),
-          ]
-        }),
+      overviews.some(
+        (source) =>
+          source.snapshot?.workspace.tasks.some(
+            (task) => task.status === 'running' && !task.archived,
+          ) ?? false,
       ),
-    [active, supported, enabled, overviews],
+    [overviews],
   )
+  // Native activity reads only need to follow visible state, not assistant text tokens.
+  const activityRevision = useMemo(() => {
+    if (!active || !supported || !enabled) return ''
+    const parts: string[] = []
+    for (const source of overviews) {
+      const snapshot = source.snapshot
+      const tasks = snapshot?.workspace.tasks ?? []
+      const running = tasks.filter((task) => task.status === 'running' && !task.archived)
+      const needsInput = new Set(
+        [...(snapshot?.questions ?? []), ...(snapshot?.approvals ?? [])].map((item) => item.taskId),
+      )
+      const computerName = runtimeComputerName(source)
+      parts.push(
+        `${source.profile.id}:${source.profile.name}:${source.connected ? 1 : 0}:${tasks.length}`,
+      )
+      for (const task of tasks) {
+        parts.push(
+          `${task.id}|${task.status}|${task.archived ? 1 : 0}|${task.turns?.at(-1)?.id ?? ''}`,
+        )
+      }
+      for (const task of running) {
+        const repoName =
+          snapshot?.workspace.repositories.find((repository) => repository.id === task.repositoryId)
+            ?.name ?? ''
+        const props = liveTaskProps(
+          task,
+          computerName,
+          repoName,
+          needsInput.has(task.id),
+          running.length,
+        )
+        parts.push(
+          `R:${props.title}|${props.activity}|${props.prompt ?? ''}|${props.queued}|${props.activeThreads}|${props.project}|${props.device}|${props.status}|${props.startedAt}|${props.runId ?? ''}|${props.approvalId ?? ''}`,
+        )
+      }
+    }
+    return parts.join('\n')
+  }, [active, supported, enabled, overviews])
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const refresh = useRef<() => void>(() => {})
   const latest = useRef({
@@ -115,12 +130,14 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
     readRuntimeEffect,
     delivery,
     ready,
+    hasRunningTasks,
   })
   latest.current = {
     overviews,
     readRuntimeEffect,
     delivery,
     ready,
+    hasRunningTasks,
   }
 
   // Allow, Deny and Stop arrive as `dovo://live-action/*` links, or in the file that
@@ -244,8 +261,13 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
           void stopped.finally(() => stopping.delete(stopped))
         }
         const resume = () => {
-          if (disposed || polling || !enabledRef.current || AppState.currentState !== 'active')
+          if (disposed || !enabledRef.current || AppState.currentState !== 'active') return
+          if (!latest.current.hasRunningTasks) {
+            pause()
+            retireActivities()
             return
+          }
+          if (polling) return
           retryAfter = 0
           polling = startPolling(sync, {
             interval: 30_000,
@@ -262,8 +284,14 @@ export function LiveActivityProvider({ children }: { children: ReactNode }) {
         }
         refresh.current = () => {
           if (enabledRef.current) {
-            resume()
-            polling?.refresh()
+            if (latest.current.hasRunningTasks) {
+              resume()
+              polling?.refresh()
+            } else {
+              pause()
+              // Reconcile once so any completed activities end promptly without keeping an idle 30s timer.
+              retireActivities()
+            }
           } else {
             pause()
             // Retire existing activities once, then own no recurring worker while disabled.

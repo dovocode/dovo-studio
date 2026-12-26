@@ -1,34 +1,25 @@
-import { useId } from 'react'
 import { View } from 'react-native'
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { useTheme } from '../theme'
 import { useChromeInsets } from './chrome-insets'
 import { useLiquidGlass } from './floating-chrome'
 
 const headerRowHeight = 46
+const FADE_STOPS = [0.92, 0.82, 0.68, 0.5, 0.3, 0.12] as const
 
-/** Keeps the clock readable over scrolling text and leaves the glass header row clear. */
+/** Keeps the clock readable over scrolling text without SVG rasterization on every scroll frame. */
 export function StatusBarFade() {
   const { colors } = useTheme()
   const height = useChromeInsets().top - headerRowHeight
   const glass = useLiquidGlass()
-  const id = useId()
   if (!glass || height <= 0) return null
   return (
     <View
       pointerEvents="none"
       style={{ position: 'absolute', top: 0, left: 0, right: 0, height, zIndex: 1 }}
     >
-      <Svg width="100%" height={height}>
-        <Defs>
-          <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={colors.background} stopOpacity={0.92} />
-            <Stop offset="0.55" stopColor={colors.background} stopOpacity={0.62} />
-            <Stop offset="1" stopColor={colors.background} stopOpacity={0} />
-          </LinearGradient>
-        </Defs>
-        <Rect x="0" y="0" width="100%" height={height} fill={`url(#${id})`} />
-      </Svg>
+      {FADE_STOPS.map((opacity, index) => (
+        <View key={index} style={{ flex: 1, backgroundColor: colors.background, opacity }} />
+      ))}
     </View>
   )
 }

@@ -26,6 +26,14 @@ import {
   type PeerRoute,
 } from '@dovo/protocol'
 
+export type PeerTunnel = {
+  address: string
+  close: (cause?: unknown) => void
+  setHeartbeatInterval?: (milliseconds: number) => void
+  alive: () => boolean
+  route: () => 'custom' | PeerRoute | undefined
+}
+
 /** Native loopback keeps the existing HTTP, WebSocket, file and WebView paths on
  * the same encrypted data transport. It is bound only to the phone's loopback;
  * the computer's address/ports are never opened to the internet. */
@@ -35,7 +43,8 @@ export async function openPeerTunnel(
   abort?: AbortSignal,
   onRouteChanged: () => void = () => {},
   onRelayExpiring?: () => void,
-) {
+  options?: { heartbeatIntervalMs?: number },
+): Promise<PeerTunnel> {
   const session = Array.from(await Crypto.getRandomBytesAsync(32), (byte) =>
     byte.toString(16).padStart(2, '0'),
   ).join('')
@@ -69,6 +78,7 @@ export async function openPeerTunnel(
   let relayExpiringNotified = false
   const routeMonitor = monitorPeerRoute({
     getStats: () => pc.getStats(),
+    stopOnStableDirect: true,
     onRoute: (value) => {
       setRoute(value)
       if (value !== 'direct' && relay) {
@@ -149,6 +159,7 @@ export async function openPeerTunnel(
   const heartbeat = createPeerHeartbeat({
     send: (value) => ready.send(value),
     connected: pc.connectionState === 'connected',
+    intervalMs: options?.heartbeatIntervalMs,
     onTimeout: () =>
       close(new Error('Internet connection stopped responding. Reconnect to your computer.')),
   })
@@ -427,6 +438,7 @@ export async function openPeerTunnel(
             },
           },
           send: (value) => {
+            heartbeat.noteActivity()
             if (typeof value === 'string') channel.send(value)
             else channel.send(value)
           },
@@ -440,6 +452,7 @@ export async function openPeerTunnel(
           pipe.stop()
         }
         channel.addEventListener('message', (event) => {
+          heartbeat.noteActivity()
           const data: unknown = event.data
           if (typeof data === 'string') pipe.receive(data)
           else if (data instanceof ArrayBuffer) pipe.receive(new Uint8Array(data))
@@ -488,6 +501,7 @@ export async function openPeerTunnel(
     return {
       address: `http://127.0.0.1:${address.port}`,
       close,
+      setHeartbeatInterval: (milliseconds: number) => heartbeat.setIntervalMs(milliseconds),
       // Keep the shared tunnel during the bounded ICE recovery window.
       alive: () => !stopped && connected,
       route: () =>

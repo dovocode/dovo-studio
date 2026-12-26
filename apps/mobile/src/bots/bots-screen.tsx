@@ -2,7 +2,7 @@ import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMemo, useState } from 'react'
 import { compareBotActivity, taskThreadInputSummary } from '@dovo/protocol'
-import { FlatList, View } from 'react-native'
+import { FlatList, Platform, View } from 'react-native'
 import { RuntimeScope, sameRuntimeFields, useRuntimeSelector } from '../runtime/connection/provider'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
 import { useNavigation } from '../shell/navigation'
@@ -85,6 +85,11 @@ export default function BotsScreen() {
         contentInsetAdjustmentBehavior="automatic"
         data={rows}
         keyExtractor={(item) => item.row.key}
+        initialNumToRender={12}
+        maxToRenderPerBatch={8}
+        updateCellsBatchingPeriod={60}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={{
           ...contentColumn.collection,
           paddingHorizontal: 16,

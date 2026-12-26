@@ -8,6 +8,8 @@ import { deviceSyncKeySchema, isPrivateBrowserProfile } from '@dovo/protocol'
 import { useBrowserBookmarks, type BookmarkKeyStore } from '@dovo/studio-core/browser-bookmarks'
 import * as runtimeProvider from '../runtime/connection/provider'
 import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
+import { useScreenActive } from '../runtime/state/app-active'
+import { usePowerConstrained } from '../runtime/state/power'
 import { Action } from '../ui/controls/action'
 import { Field } from '../ui/controls/field'
 import { Text } from '../ui/content/text'
@@ -44,6 +46,9 @@ export function useMobileBookmarkSync(
     }),
     sameRuntimeSlice,
   )
+  const screenActive = useScreenActive()
+  const powerConstrained = usePowerConstrained()
+  const syncIntervalMs = powerConstrained ? 60_000 : 15_000
   const profile = runtime.profile
   const allowed =
     enabled && tab.kind === 'local' && !tab.previewOf && !isPrivateBrowserProfile(tab.profileId)
@@ -63,6 +68,8 @@ export function useMobileBookmarkSync(
     runtimeId,
     connected: runtime.connected,
     ready: runtime.hasSnapshot,
+    active: screenActive,
+    intervalMs: syncIntervalMs,
     store: deviceStorage,
     check: (vault, schema) =>
       runtime.readRuntime(profile!, '/api/browser/transfer/check', { vault }, schema),
@@ -84,6 +91,8 @@ export function useMobileBookmarkSync(
     runtimeId,
     connected: runtime.connected,
     ready: runtime.hasSnapshot,
+    active: screenActive,
+    intervalMs: syncIntervalMs,
     store: deviceStorage,
     check: (vault, schema) =>
       runtime.readRuntime(profile!, '/api/browser/transfer/check', { vault }, schema),

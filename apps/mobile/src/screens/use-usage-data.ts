@@ -1,5 +1,6 @@
 import { useScreenActive } from '../runtime/state/app-active'
-import { useEffect, useLayoutEffect, useEffectEvent, useRef, useState } from 'react'
+import { usePowerConstrained } from '../runtime/state/power'
+import { useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import {
   mergeUsageNotices,
   refreshUsageEntry,
@@ -58,6 +59,7 @@ function sameUsageHosts(
 /** Synchronize only when hosts change or the usage page's five-minute timer fires. */
 export function useUsageData(selected: string, kind: 'history' | 'limits') {
   const active = useScreenActive()
+  const powerConstrained = usePowerConstrained()
   const { hosts, readRuntime, refreshRuntime, cacheForRuntime } = useSelectedRuntime(
     runtimeProvider,
     (runtime) => ({
@@ -85,10 +87,23 @@ export function useUsageData(selected: string, kind: 'history' | 'limits') {
   const pending = useRef(new Set<string>())
   const requested = useRef(new Set<string>())
   const mounted = useRef(true)
-  const scope = JSON.stringify([
-    kind,
-    hosts.map((entry) => [entry.profile.id, entry.profile.connection, entry.connected]),
-  ])
+  const hostConnectionKeys = useMemo(() => {
+    const keys = new Map<string, string>()
+    for (const entry of hosts) {
+      keys.set(entry.profile.id, JSON.stringify(entry.profile.connection))
+    }
+    return keys
+  }, [hosts])
+  const scope = useMemo(
+    () =>
+      `${kind}\n${hosts
+        .map(
+          (entry) =>
+            `${entry.profile.id}|${hostConnectionKeys.get(entry.profile.id) ?? ''}|${entry.connected ? 1 : 0}`,
+        )
+        .join('\n')}`,
+    [kind, hosts, hostConnectionKeys],
+  )
   const currentScope = useRef(scope)
   useLayoutEffect(() => {
     currentScope.current = scope
@@ -163,18 +178,17 @@ export function useUsageData(selected: string, kind: 'history' | 'limits') {
   useEffect(() => {
     if (!active) return
     automaticRefresh()
-    const timer = setInterval(automaticRefresh, 300000)
+    const timer = setInterval(automaticRefresh, powerConstrained ? 600_000 : 300_000)
     return () => clearInterval(timer)
-  }, [scope, active])
+  }, [scope, active, powerConstrained])
   const hubs: Record<string, UsageHub[]> = {}
   const histories: Record<string, UsageHistoryResult> = {}
   for (const host of hosts) {
+    const connectionKey = hostConnectionKeys.get(host.profile.id)
     const hub = savedHubs[host.profile.id]
-    if (hub?.connection === JSON.stringify(host.profile.connection))
-      hubs[host.profile.id] = hub.hubs
+    if (hub?.connection === connectionKey) hubs[host.profile.id] = hub.hubs
     const value = saved[host.profile.id]
-    if (value?.connection === JSON.stringify(host.profile.connection))
-      histories[host.profile.id] = value.history
+    if (value?.connection === connectionKey) histories[host.profile.id] = value.history
   }
   const notices = mergeUsageNotices(
     hosts.map(({ profile }) => ({

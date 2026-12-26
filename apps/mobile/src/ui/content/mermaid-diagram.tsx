@@ -1,5 +1,6 @@
-import { memo, useEffect, useRef } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { View } from 'react-native'
+import { SvgXml } from 'react-native-svg'
 import { WebView } from 'react-native-webview'
 import { decodeResult, mutableStruct } from '@dovo/protocol'
 import { Schema } from 'effect'
@@ -13,9 +14,13 @@ const response = Schema.Union([
       Schema.check(Schema.isFinite()),
       Schema.check(Schema.isGreaterThanOrEqualTo(0)),
     ),
+    svg: Schema.optionalKey(Schema.String),
   }),
   mutableStruct({ error: Schema.String }),
 ])
+
+const RENDER_DEBOUNCE_MS = 300
+
 export const MermaidDiagram = memo(function MermaidDiagram({ chart }: { chart: string }) {
   const { colors, styles } = useTheme()
 
@@ -23,17 +28,54 @@ export const MermaidDiagram = memo(function MermaidDiagram({ chart }: { chart: s
   const [ready, setReady] = useApplicationState(false)
   const [height, setHeight] = useApplicationState(160)
   const [error, setError] = useApplicationState('')
-  useEffect(() => setError(''), [chart])
+  const [debouncedChart, setDebouncedChart] = useState(chart)
+  const [rendered, setRendered] = useState<{ key: string; svg: string } | null>(null)
+  const [svgFallback, setSvgFallback] = useState(false)
+  const mountedRef = useRef(false)
+
+  useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true
+      setDebouncedChart(chart)
+      return
+    }
+    const timer = setTimeout(() => setDebouncedChart(chart), RENDER_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [chart])
+
+  const renderKey = useMemo(
+    () =>
+      `${debouncedChart}\0${colors.background}|${colors.text}|${colors.muted}|${colors.surface}|${colors.elevated}|${colors.border}|${colors.selection}`,
+    [
+      debouncedChart,
+      colors.background,
+      colors.text,
+      colors.muted,
+      colors.surface,
+      colors.elevated,
+      colors.border,
+      colors.selection,
+    ],
+  )
+  const renderKeyRef = useRef(renderKey)
+  renderKeyRef.current = renderKey
+
+  const staticSvg = !svgFallback && rendered?.key === renderKey ? rendered.svg : null
+
+  useEffect(() => {
+    setError('')
+    setSvgFallback(false)
+  }, [debouncedChart])
   const fail = (message: string) => {
     setReady(false)
     setError(message)
   }
   useEffect(() => {
-    if (ready)
+    if (ready && !staticSvg)
       view.current?.injectJavaScript(
-        `window.renderDiagram(${JSON.stringify(chart)},${JSON.stringify(colors)});true;`,
+        `window.renderDiagram(${JSON.stringify(debouncedChart)},${JSON.stringify(colors)});true;`,
       )
-  }, [chart, colors, ready])
+  }, [debouncedChart, colors, ready, staticSvg])
   return (
     <View
       style={{ borderWidth: 1, borderColor: colors.border, borderRadius: 10, overflow: 'hidden' }}
@@ -44,6 +86,15 @@ export const MermaidDiagram = memo(function MermaidDiagram({ chart }: { chart: s
           <Text selectable style={[styles.text, { fontFamily: 'monospace', fontSize: 13 }]}>
             {chart}
           </Text>
+        </View>
+      ) : staticSvg ? (
+        <View style={{ height, backgroundColor: 'transparent', justifyContent: 'center' }}>
+          <SvgXml
+            xml={staticSvg}
+            width="100%"
+            height={height}
+            onError={() => setSvgFallback(true)}
+          />
         </View>
       ) : (
         <WebView
@@ -75,8 +126,13 @@ export const MermaidDiagram = memo(function MermaidDiagram({ chart }: { chart: s
             const result = decodeResult(response, value)
             if (!result.success) return
             if ('error' in result.data) fail(result.data.error)
-            else if (result.data.height > 0)
+            else if (result.data.height > 0) {
               setHeight(Math.max(80, Math.min(600, result.data.height)))
+              if (result.data.svg && !svgFallback) {
+                setRendered({ key: renderKeyRef.current, svg: result.data.svg })
+                setReady(false)
+              }
+            }
           }}
         />
       )}

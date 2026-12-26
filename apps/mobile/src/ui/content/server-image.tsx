@@ -24,6 +24,25 @@ const selectServerImageRuntime = (runtime: Runtime) => ({
   connected: runtime.connected,
   connection: runtime.connection,
 })
+const MAX_IMAGE_CACHE = 64
+const imageUriCache = new Map<string, string>()
+
+function readCachedImageUri(key: string): string | undefined {
+  const value = imageUriCache.get(key)
+  if (value === undefined) return undefined
+  imageUriCache.delete(key)
+  imageUriCache.set(key, value)
+  return value
+}
+
+function writeCachedImageUri(key: string, uri: string) {
+  if (imageUriCache.has(key)) imageUriCache.delete(key)
+  else if (imageUriCache.size >= MAX_IMAGE_CACHE) {
+    const oldest = imageUriCache.keys().next().value
+    if (oldest !== undefined) imageUriCache.delete(oldest)
+  }
+  imageUriCache.set(key, uri)
+}
 export function ServerImage({
   source,
   label: labelOverride,
@@ -47,9 +66,15 @@ export function ServerImage({
       sameRuntimeSlice,
     ),
     { styles, colors } = useTheme()
+  const maxSize = compact ? 384 : 1024
   const identity = JSON.stringify([connection?.address, connection?.token, source]),
+    cacheKey = JSON.stringify([identity, maxSize]),
+    expandedCacheKey = JSON.stringify([identity, 2048]),
     [revision, setRevision] = useState(0)
-  const [loaded, setLoaded] = useState<{ identity: string; uri: string; error?: string }>(),
+  const [loaded, setLoaded] = useState<{ identity: string; uri: string; error?: string }>(() => {
+      const cached = readCachedImageUri(cacheKey)
+      return cached ? { identity, uri: cached } : { identity: '', uri: '' }
+    }),
     [preview, setPreview] = useState(false)
   const uri = loaded?.identity === identity ? loaded.uri : undefined,
     error = loaded?.identity === identity ? loaded.error : undefined
@@ -67,11 +92,18 @@ export function ServerImage({
     // Keep it visible offline and avoid downloading it again on every reconnect.
     if (loaded?.identity === identity && loaded.uri) return
     let active = true
-    setLoaded(undefined)
     if ('uri' in source) {
       setLoaded({ identity, uri: source.uri })
       return
     }
+    if (revision === 0) {
+      const cached = readCachedImageUri(cacheKey)
+      if (cached) {
+        setLoaded({ identity, uri: cached })
+        return
+      }
+    }
+    setLoaded({ identity: '', uri: '' })
     if (!connected) {
       setLoaded({ identity, uri: '', error: 'Reconnect to the image’s computer to load it.' })
       return
@@ -86,9 +118,10 @@ export function ServerImage({
         : { taskId: source.taskId, path: source.path }
     const requests = clientTaskScope()
     void requests.run(
-      readEffect('/api/tasks/images/read', { ...input, maxSize: 1024 }, taskImageReadSchema).pipe(
+      readEffect('/api/tasks/images/read', { ...input, maxSize }, taskImageReadSchema).pipe(
         Effect.tap((result) =>
           Effect.sync(() => {
+            writeCachedImageUri(cacheKey, result.uri)
             if (active) setLoaded({ identity, uri: result.uri })
           }),
         ),
@@ -103,10 +136,15 @@ export function ServerImage({
       active = false
       void requests.stop()
     }
-  }, [identity, revision, connected, readEffect])
+  }, [identity, cacheKey, maxSize, revision, connected, readEffect])
   useEffect(() => {
     if (!preview || !connected || 'uri' in source) return
     if (expandedImage?.identity === identity && expandedImage.uri) return
+    const cachedExpanded = readCachedImageUri(expandedCacheKey)
+    if (cachedExpanded) {
+      setExpandedImage({ identity, uri: cachedExpanded })
+      return
+    }
     let active = true
     const requests = clientTaskScope()
     setExpandedImage(undefined)
@@ -122,6 +160,7 @@ export function ServerImage({
       readEffect('/api/tasks/images/read', { ...input, maxSize: 2048 }, taskImageReadSchema).pipe(
         Effect.tap((result) =>
           Effect.sync(() => {
+            writeCachedImageUri(expandedCacheKey, result.uri)
             if (active) setExpandedImage({ identity, uri: result.uri })
           }),
         ),
@@ -140,14 +179,16 @@ export function ServerImage({
       active = false
       void requests.stop()
     }
-  }, [preview, identity, connected, readEffect])
+  }, [preview, identity, expandedCacheKey, connected, readEffect])
   const expanded = expandedImage?.identity === identity ? expandedImage : undefined
-  const fail = () =>
+  const fail = () => {
+    imageUriCache.delete(cacheKey)
     setLoaded((current) =>
       current?.identity === identity
         ? { identity, uri: '', error: 'Could not display this image. Retry to load it again.' }
         : current,
     )
+  }
   return (
     <View style={{ width: compact ? 128 : '100%', gap: compact ? 4 : 8 }}>
       {error ? (

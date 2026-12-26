@@ -144,6 +144,20 @@ class DovoWebKitBrowserModule : Module() {
       }
     }
 
+    OnActivityEntersBackground {
+      mainHandler.post {
+        val context = appContext.reactContext ?: appContext.currentActivity ?: return@post
+        SharedAndroidBrowserEngine.get(context).pauseAllTabs()
+      }
+    }
+
+    OnActivityEntersForeground {
+      mainHandler.post {
+        val context = appContext.reactContext ?: appContext.currentActivity ?: return@post
+        SharedAndroidBrowserEngine.get(context).resumeActiveTab()
+      }
+    }
+
     AsyncFunction("setEnabled") { enabled: Boolean, promise: Promise ->
       runOnMain(promise) { engine().setEnabled(enabled) }
     }

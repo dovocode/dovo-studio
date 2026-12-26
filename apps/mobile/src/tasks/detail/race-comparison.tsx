@@ -7,6 +7,7 @@ import { Action } from '../../ui/controls/action'
 import { useTheme } from '../../ui/theme'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
+import { useScreenActive } from '../../runtime/state/app-active'
 import { taskHref } from '../../shell/task-route'
 import { responses, type Task } from '@dovo/protocol'
 import { router } from 'expo-router'
@@ -61,11 +62,17 @@ export function RaceComparison({ raceId }: { raceId: string }) {
             right.snapshot?.modelRaceComparisonSupported &&
           sameRaceTasks(left.snapshot?.workspace.tasks, right.snapshot?.workspace.tasks, raceId))),
   )
+  const screenActive = useScreenActive()
   const uiText = useInterfaceText()
   const { styles } = useTheme()
   const [pickingId, setPickingId] = useState<string | null>(null)
   const [pickError, setPickError] = useState('')
-  const comparison = useRaceComparison(connected ? connection : null, snapshot, raceId)
+  const comparison = useRaceComparison(
+    connected ? connection : null,
+    snapshot,
+    raceId,
+    screenActive,
+  )
   if (!comparison.available) return null
 
   const pickWinner = (winnerId: string, label: string) => {

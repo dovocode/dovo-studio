@@ -333,8 +333,9 @@ export function DiffView({
       getItemLayout={!wrap && annotations.length === 0 ? diffItemLayout : undefined}
       initialNumToRender={35}
       maxToRenderPerBatch={20}
-      updateCellsBatchingPeriod={30}
-      windowSize={11}
+      updateCellsBatchingPeriod={60}
+      windowSize={7}
+      removeClippedSubviews={Platform.OS === 'android'}
       style={{ flex: 1, width: wrap ? '100%' : contentWidth }}
       contentContainerStyle={{ paddingBottom: insets.bottom + 12 }}
       scrollIndicatorInsets={{ bottom: insets.bottom }}

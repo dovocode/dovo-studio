@@ -121,7 +121,7 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
     runtime.readRuntime,
   )
   const previousTree = useRef<ReturnType<typeof mobileThreadTree>['nodes']>(new Map())
-  useForegroundInterval(() => setNow(Date.now()), focused ? 15000 : null)
+  useForegroundInterval(() => setNow(Date.now()), focused ? 60_000 : null)
   const waitingForThreads = runtime.overviews.some(
     (entry) => !entry.snapshot && !entry.error && !entry.unauthorized,
   )
@@ -422,8 +422,13 @@ export function WorkspaceOverview({ unified = false }: { unified?: boolean }) {
         <FlatList
           {...listScroll}
           contentInsetAdjustmentBehavior="automatic"
-          scrollEventThrottle={16}
+          scrollEventThrottle={32}
           keyboardDismissMode="on-drag"
+          initialNumToRender={12}
+          maxToRenderPerBatch={8}
+          updateCellsBatchingPeriod={60}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
           data={rows}
           keyExtractor={(row) =>
             row.kind === 'section'

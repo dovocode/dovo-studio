@@ -7,7 +7,7 @@ import { useApplicationState } from '../runtime/state/application-state'
 import { AutomationRow } from '../jobs/automation-row'
 import { automationRowState } from '../jobs/automation-summary'
 import { useRef } from 'react'
-import { FlatList, Keyboard, View } from 'react-native'
+import { FlatList, Keyboard, Platform, View } from 'react-native'
 import { Chip, chipRow } from '../ui/controls/chip'
 import { router } from 'expo-router'
 import { Text } from '../ui/content/text'
@@ -108,6 +108,11 @@ export default function JobsScreen() {
         refreshing={refreshing}
         onRefresh={refresh}
         scrollEventThrottle={32}
+        initialNumToRender={12}
+        maxToRenderPerBatch={8}
+        updateCellsBatchingPeriod={60}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
         contentContainerStyle={[
           styles.content,
           {

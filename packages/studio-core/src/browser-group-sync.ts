@@ -68,7 +68,15 @@ export function applyGroupLinks<T extends PinTab>(
 export function useBrowserGroups<T extends PinTab>(
   options: Pick<
     BookmarkSource,
-    'scope' | 'runtimeId' | 'ready' | 'connected' | 'store' | 'check' | 'exchange'
+    | 'scope'
+    | 'runtimeId'
+    | 'ready'
+    | 'connected'
+    | 'active'
+    | 'intervalMs'
+    | 'store'
+    | 'check'
+    | 'exchange'
   > & {
     target: T
     current: () => T[]

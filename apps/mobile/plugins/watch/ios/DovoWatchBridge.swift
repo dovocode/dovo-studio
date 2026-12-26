@@ -115,6 +115,15 @@ struct DovoWatchStartResult {
 enum DovoWatchStore {
   static let appGroupId = "group.com.dovo.studio"
 
+  private struct CachedCatalog {
+    let path: String
+    let modifiedAt: Date?
+    let fileSize: Int?
+    let data: Data
+  }
+  private static let cacheLock = NSLock()
+  private static var cachedCatalog: CachedCatalog?
+
   static func catalogURL() -> URL? {
     let groupId =
       (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
@@ -126,32 +135,58 @@ enum DovoWatchStore {
   }
 
   static func loadCatalogData() -> Data? {
-    guard let url = catalogURL(), let raw = try? Data(contentsOf: url) else { return nil }
+    guard let url = catalogURL() else { return nil }
+    let resourceValues = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+    let modifiedAt = resourceValues?.contentModificationDate
+    let fileSize = resourceValues?.fileSize
+    cacheLock.lock()
+    if let cached = cachedCatalog,
+      cached.path == url.path,
+      cached.modifiedAt == modifiedAt,
+      cached.fileSize == fileSize
+    {
+      let data = cached.data
+      cacheLock.unlock()
+      return data
+    }
+    cacheLock.unlock()
+
+    guard let raw = try? Data(contentsOf: url) else { return nil }
     // Hydrate Keychain-backed tokens into Watch sync payload in memory only (#37).
-    guard var obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
+    var result = raw
+    if var obj = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
       var machines = obj["machines"] as? [[String: Any]]
-    else { return raw }
-    let groupId =
-      (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
-      ?? (Bundle.main.object(forInfoDictionaryKey: "ExpoShareIntoAppGroupId") as? String)
-      ?? appGroupId
-    var hydrated = false
-    for idx in machines.indices {
-      let existing = (machines[idx]["token"] as? String) ?? ""
-      if existing.isEmpty, let id = machines[idx]["id"] as? String,
-        let token = DovoBridgeTokenKeychain.load(for: id, accessGroup: groupId)
-      {
-        machines[idx]["token"] = token
-        hydrated = true
+    {
+      let groupId =
+        (Bundle.main.object(forInfoDictionaryKey: "DovoKeyboardAppGroupId") as? String)
+        ?? (Bundle.main.object(forInfoDictionaryKey: "ExpoShareIntoAppGroupId") as? String)
+        ?? appGroupId
+      var hydrated = false
+      for idx in machines.indices {
+        let existing = (machines[idx]["token"] as? String) ?? ""
+        if existing.isEmpty, let id = machines[idx]["id"] as? String,
+          let token = DovoBridgeTokenKeychain.load(for: id, accessGroup: groupId)
+        {
+          machines[idx]["token"] = token
+          hydrated = true
+        }
+      }
+      if hydrated {
+        obj["machines"] = machines
+        if let reencoded = try? JSONSerialization.data(withJSONObject: obj) {
+          result = reencoded
+        }
       }
     }
-    if hydrated {
-      obj["machines"] = machines
-      if let reencoded = try? JSONSerialization.data(withJSONObject: obj) {
-        return reencoded
-      }
-    }
-    return raw
+    cacheLock.lock()
+    cachedCatalog = CachedCatalog(
+      path: url.path,
+      modifiedAt: modifiedAt,
+      fileSize: fileSize,
+      data: result
+    )
+    cacheLock.unlock()
+    return result
   }
 
   fileprivate static func loadCatalog() -> WatchRuntimeCatalog? {

@@ -225,8 +225,9 @@ export function CodeBlock({
         showsVerticalScrollIndicator
         initialNumToRender={35}
         maxToRenderPerBatch={20}
-        updateCellsBatchingPeriod={30}
-        windowSize={11}
+        updateCellsBatchingPeriod={60}
+        windowSize={7}
+        removeClippedSubviews={Platform.OS === 'android'}
         getItemLayout={
           !wrap
             ? (_, index) => ({

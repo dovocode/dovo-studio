@@ -1,6 +1,6 @@
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { usePreviewActive } from '../../tasks/preview/use-preview-active'
+import { useScreenActive } from '../../runtime/state/app-active'
 import { Schema } from 'effect'
 import { useState, type ReactNode } from 'react'
 import { AccessibilityInfo, Alert, Pressable, ScrollView, View } from 'react-native'
@@ -42,7 +42,7 @@ export function SharingPanel({
 
   const account = useMobileAccount(),
     { styles, colors } = useTheme()
-  const active = usePreviewActive()
+  const active = useScreenActive()
   const sharing = useEncryptedSharing({
     client: account.client,
     sourceId,

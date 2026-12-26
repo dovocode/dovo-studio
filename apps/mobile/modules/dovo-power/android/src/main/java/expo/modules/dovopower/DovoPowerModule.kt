@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -13,11 +14,13 @@ import expo.modules.kotlin.modules.ModuleDefinition
 
 class DovoPowerModule : Module() {
   private var receiver: BroadcastReceiver? = null
+  private var thermalListener: Any? = null
 
   override fun definition() = ModuleDefinition {
     Name("DovoPower")
-    Events("onLowPowerModeChange")
+    Events("onLowPowerModeChange", "onThermalStateChange")
     Function("isLowPowerMode") { isPowerSaveMode() }
+    Function("getThermalState") { getThermalStateName() }
     // React Native stops JavaScript timers while the activity is paused, so work that must end
     // in the background needs a native deadline.
     AsyncFunction("waitInBackground") { milliseconds: Double, promise: Promise ->
@@ -33,21 +36,61 @@ class DovoPowerModule : Module() {
     return manager?.isPowerSaveMode == true
   }
 
+  private fun mapThermalStatus(status: Int): String {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "nominal"
+    return when (status) {
+      PowerManager.THERMAL_STATUS_NONE,
+      PowerManager.THERMAL_STATUS_LIGHT -> "nominal"
+      PowerManager.THERMAL_STATUS_MODERATE -> "fair"
+      PowerManager.THERMAL_STATUS_SEVERE -> "serious"
+      PowerManager.THERMAL_STATUS_CRITICAL,
+      PowerManager.THERMAL_STATUS_EMERGENCY,
+      PowerManager.THERMAL_STATUS_SHUTDOWN -> "critical"
+      else -> "nominal"
+    }
+  }
+
+  private fun getThermalStateName(): String {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "nominal"
+    val manager = appContext.reactContext?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    return if (manager != null) mapThermalStatus(manager.currentThermalStatus) else "nominal"
+  }
+
   private fun startObserving() {
-    if (receiver != null) return
     val context = appContext.reactContext?.applicationContext ?: return
-    val next = object : BroadcastReceiver() {
-      override fun onReceive(context: Context, intent: Intent) {
-        sendEvent("onLowPowerModeChange", mapOf("enabled" to isPowerSaveMode()))
+    if (receiver == null) {
+      val next = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+          sendEvent("onLowPowerModeChange", mapOf("enabled" to isPowerSaveMode()))
+        }
+      }
+      // This protected system broadcast needs no export flag.
+      context.registerReceiver(next, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
+      receiver = next
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && thermalListener == null) {
+      val manager = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      if (manager != null) {
+        val listener = PowerManager.OnThermalStatusChangedListener { status ->
+          sendEvent("onThermalStateChange", mapOf("state" to mapThermalStatus(status)))
+        }
+        manager.addThermalStatusListener(listener)
+        thermalListener = listener
       }
     }
-    // This protected system broadcast needs no export flag.
-    context.registerReceiver(next, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED))
-    receiver = next
   }
 
   private fun stopObserving() {
-    receiver?.let { appContext.reactContext?.applicationContext?.unregisterReceiver(it) }
+    val context = appContext.reactContext?.applicationContext
+    receiver?.let { context?.unregisterReceiver(it) }
     receiver = null
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val listener = thermalListener as? PowerManager.OnThermalStatusChangedListener
+      if (listener != null) {
+        val manager = context?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        manager?.removeThermalStatusListener(listener)
+      }
+    }
+    thermalListener = null
   }
 }

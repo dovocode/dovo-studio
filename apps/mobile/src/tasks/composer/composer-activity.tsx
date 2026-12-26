@@ -26,6 +26,7 @@ import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { useForegroundInterval } from '../../runtime/state/app-active'
+import { usePowerConstrained } from '../../runtime/state/power'
 import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
 import { Surface } from '../../ui/layout/surface'
@@ -44,8 +45,13 @@ import { pendingQueue } from './pending-send'
 
 function MobilePillElapsed({ startedAtMs }: { startedAtMs: number }) {
   const { colors, styles } = useTheme()
+  const powerConstrained = usePowerConstrained()
   const [now, setNow] = useState(() => Date.now())
-  useForegroundInterval(() => setNow(Date.now()), 1000)
+  const elapsedMs = Math.max(0, now - startedAtMs)
+  useForegroundInterval(
+    () => setNow(Date.now()),
+    powerConstrained || elapsedMs >= 60_000 ? 15_000 : 1000,
+  )
   return (
     <Text
       numberOfLines={1}

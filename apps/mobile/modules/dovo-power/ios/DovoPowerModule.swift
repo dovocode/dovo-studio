@@ -2,19 +2,29 @@ import ExpoModulesCore
 import Foundation
 
 public class DovoPowerModule: Module {
-  private var observer: NSObjectProtocol?
+  private var powerObserver: NSObjectProtocol?
+  private var thermalObserver: NSObjectProtocol?
 
   public func definition() -> ModuleDefinition {
     Name("DovoPower")
-    Events("onLowPowerModeChange")
+    Events("onLowPowerModeChange", "onThermalStateChange")
     Function("isLowPowerMode") { ProcessInfo.processInfo.isLowPowerModeEnabled }
+    Function("getThermalState") { self.thermalStateName() }
     OnStartObserving {
       self.stopObserving()
-      self.observer = NotificationCenter.default.addObserver(
+      self.powerObserver = NotificationCenter.default.addObserver(
         forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main
       ) { [weak self] _ in
         self?.sendEvent("onLowPowerModeChange", [
           "enabled": ProcessInfo.processInfo.isLowPowerModeEnabled,
+        ])
+      }
+      self.thermalObserver = NotificationCenter.default.addObserver(
+        forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        guard let self else { return }
+        self.sendEvent("onThermalStateChange", [
+          "state": self.thermalStateName(),
         ])
       }
     }
@@ -22,8 +32,25 @@ public class DovoPowerModule: Module {
     OnDestroy { self.stopObserving() }
   }
 
+  private func thermalStateName() -> String {
+    switch ProcessInfo.processInfo.thermalState {
+    case .nominal:
+      return "nominal"
+    case .fair:
+      return "fair"
+    case .serious:
+      return "serious"
+    case .critical:
+      return "critical"
+    @unknown default:
+      return "nominal"
+    }
+  }
+
   private func stopObserving() {
-    if let observer { NotificationCenter.default.removeObserver(observer) }
-    observer = nil
+    if let powerObserver { NotificationCenter.default.removeObserver(powerObserver) }
+    powerObserver = nil
+    if let thermalObserver { NotificationCenter.default.removeObserver(thermalObserver) }
+    thermalObserver = nil
   }
 }

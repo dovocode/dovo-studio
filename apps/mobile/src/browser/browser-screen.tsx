@@ -104,6 +104,8 @@ import {
 } from '../runtime/preferences/app-preferences'
 import { appendRuntimeDraft } from '../tasks/draft/use-draft'
 import { usePreviewActive } from '../tasks/preview/use-preview-active'
+import { useScreenActive } from '../runtime/state/app-active'
+import { usePowerConstrained } from '../runtime/state/power'
 import { RemoteBrowser } from '../tasks/preview/remote-browser'
 import {
   DovoWebKitBrowser,
@@ -222,6 +224,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   )
   const { navigate } = useNavigation()
   const focused = usePreviewActive()
+  const screenActive = useScreenActive()
+  const powerConstrained = usePowerConstrained()
   const { state, current, loaded, writable, storageError, change, resetStorage } =
     useBrowserWorkspace()
   const [pageError, setError] = useState('')
@@ -1150,8 +1154,12 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     if (!loaded || !focused) return
     let stopped = false,
       running = false
+    const configuredSettle = preferences.browserAutoSettleMinutes ?? 0
     const settings = {
-      browserAutoSettleMinutes: preferences.browserAutoSettleMinutes ?? 0,
+      browserAutoSettleMinutes:
+        powerConstrained && configuredSettle > 0
+          ? Math.max(5, Math.floor(configuredSettle / 2))
+          : configuredSettle,
       browserCloseSettledMinutes: preferences.browserCloseSettledMinutes ?? 0,
     }
     const sweep = async () => {
@@ -1422,6 +1430,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   )
   const pins = useBrowserPinSync<BrowserTab>({
     enabled: focused && loaded && writable && !storageError,
+    active: screenActive,
+    intervalMs: powerConstrained ? 60_000 : 15_000,
     owner: runtime.profile?.id,
     runtimeId:
       runtime.profile && runtime.snapshot?.browserPinnedTabsSyncSupported

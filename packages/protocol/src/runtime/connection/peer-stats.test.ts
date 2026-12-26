@@ -44,3 +44,28 @@ it('backs off route stats polling to 30s once a peer route stabilizes', async ()
   monitor.stop()
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it('stops periodic polling once a direct route stabilizes when stopOnStableDirect is enabled', async () => {
+  const getStats = vi.fn<() => Promise<ReadonlyMap<unknown, unknown>>>(async () =>
+    makeDirectStats(),
+  )
+  const onRoute = vi.fn<(route: string) => void>()
+  const monitor = monitorPeerRoute({ getStats, onRoute, stopOnStableDirect: true })
+
+  monitor.setConnected(true)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(getStats).toHaveBeenCalledTimes(1)
+
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(getStats).toHaveBeenCalledTimes(2)
+  expect(vi.getTimerCount()).toBe(0)
+
+  await vi.advanceTimersByTimeAsync(120_000)
+  expect(getStats).toHaveBeenCalledTimes(2)
+
+  await monitor.refresh()
+  expect(getStats).toHaveBeenCalledTimes(3)
+  expect(vi.getTimerCount()).toBe(0)
+
+  monitor.stop()
+})

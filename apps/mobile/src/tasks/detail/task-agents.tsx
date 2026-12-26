@@ -20,7 +20,8 @@ import { NestedThreads } from '../list/nested-threads'
 import { useNavigation } from '../../shell/navigation'
 import { taskHref, type OpenThreadInInspector } from '../../shell/task-route'
 import { Action } from '../../ui/controls/action'
-import { useForegroundInterval } from '../../runtime/state/app-active'
+import { useForegroundInterval, useScreenActive } from '../../runtime/state/app-active'
+import { usePowerConstrained } from '../../runtime/state/power'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Alert, ScrollView, View, Pressable } from 'react-native'
 import {
@@ -302,11 +303,16 @@ export function TaskAgents({
     cancellation.act(() =>
       callEffect('/api/tasks/acknowledge-subagent-failure', { id: task.id, key }, responses.ok),
     )
+  const screenActive = useScreenActive()
+  const powerConstrained = usePowerConstrained()
   const live = connected
   const working =
     activeAgents.size +
     remote.filter((child) => child.online && !child.paused && child.phase === 'running').length
-  useForegroundInterval(() => setNow(Date.now()), working ? 1000 : null)
+  useForegroundInterval(
+    () => setNow(Date.now()),
+    !working || !screenActive ? null : powerConstrained ? 15_000 : 1000,
+  )
   return (
     <View
       style={{
