@@ -715,3 +715,42 @@ it('sends a compact unchanged HTTP response for a large description and returns 
   expect(fresh.pull.body).toBe('Edited description')
   expect(fresh.readVersion).not.toBe(loaded.readVersion)
 })
+
+it('confirms Update branch from the PR menu while GitHub still reports the old head', async () => {
+  const f = await setup('github')
+  const send = vi.spyOn(GithubTransport.prototype, 'send')
+  const reply = send.getMockImplementation()!
+  send.mockImplementation(async (...args) => {
+    const [request] = args
+    if (!request.graphql) return reply(...args)
+    const pullRequest = { id: 'PR_7', headRefOid: sha }
+    return JSON.stringify({
+      data: String(request.fields.query).startsWith('mutation')
+        ? { updatePullRequestBranch: { pullRequest } }
+        : {
+            repository: {
+              pullRequest: {
+                ...pullRequest,
+                state: 'OPEN',
+                isDraft: false,
+                mergeStateStatus: 'BEHIND',
+                isInMergeQueue: false,
+                viewerCanUpdate: true,
+                viewerCanUpdateBranch: true,
+                baseRef: { compare: { behindBy: 1 } },
+                viewerCanEnableAutoMerge: false,
+                viewerCanDisableAutoMerge: false,
+                autoMergeRequest: null,
+              },
+            },
+          },
+    })
+  })
+  const result = await f.call('pulls/action', {
+    repositoryId: 'repo',
+    number: 7,
+    headSha: sha,
+    action: 'update-branch',
+  })
+  expect(result).toMatchObject({ status: 200, data: { number: 7, status: 'updated' } })
+})
