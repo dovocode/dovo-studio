@@ -1,7 +1,9 @@
 import { browserPinVault, browserGroupVault } from '../packages/protocol/dist/browser-transfer.js'
 import { build } from 'esbuild'
 import { chromium } from './browser/harness.mjs'
+import { runBrowserLanes } from './ci/browser-shards.mjs'
 import { fileURLToPath } from 'node:url'
+import { availableParallelism } from 'node:os'
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs'
 import assert from 'node:assert/strict'
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -374,125 +376,121 @@ async function captureBrowserSidebar(browser) {
 }
 
 const browser = await chromium.launch({ headless: true })
-async function checkAddressSelection() {
-  const cases = [
-    ['Tab', 'click', undefined],
-    ['Bookmark', 'click', undefined],
-    ['History', 'click', undefined],
-    ['Bookmark', 'keyboard', undefined],
-    ['Bookmark', 'click', 'Control'],
-    ['History', 'click', 'Meta'],
-    ['Bookmark', 'keyboard', 'Control'],
-    ['History', 'keyboard', 'Meta'],
-    ['Address', 'click', undefined],
-    ['Address', 'keyboard', 'Control'],
-    ['Search', 'keyboard', undefined],
-    ['Search', 'keyboard', 'Meta'],
-    ['AddressSearch', 'click', undefined],
-  ]
-  for (const [source, method, modifier] of cases) {
-    const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
-    try {
-      await page.route('http://localhost/**', (route) =>
-        route.fulfill({
-          contentType: 'text/html',
-          body: '<html class="dark"><body><div id="app" style="height:800px"></div></body></html>',
+const addressCases = [
+  ['Tab', 'click', undefined],
+  ['Bookmark', 'click', undefined],
+  ['History', 'click', undefined],
+  ['Bookmark', 'keyboard', undefined],
+  ['Bookmark', 'click', 'Control'],
+  ['History', 'click', 'Meta'],
+  ['Bookmark', 'keyboard', 'Control'],
+  ['History', 'keyboard', 'Meta'],
+  ['Address', 'click', undefined],
+  ['Address', 'keyboard', 'Control'],
+  ['Search', 'keyboard', undefined],
+  ['Search', 'keyboard', 'Meta'],
+  ['AddressSearch', 'click', undefined],
+]
+async function checkAddressSelection(source, method, modifier) {
+  const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
+  try {
+    await page.route('http://localhost/**', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body: '<html class="dark"><body><div id="app" style="height:800px"></div></body></html>',
+      }),
+    )
+    await page.goto('http://localhost/')
+    await page.evaluate((source) => {
+      const current = {
+        id: 'current',
+        url: 'http://current.test/',
+        title: 'Current',
+        kind: 'web',
+        profileId: 'default',
+        runtimeId: 'runtime',
+      }
+      const target = {
+        id: 'target',
+        url: 'http://destination.test/',
+        title: 'Destination',
+        kind: 'remote',
+        profileId: 'remote-work',
+        runtimeId: 'mac',
+      }
+      localStorage.setItem(
+        'dovo.shared-browser-tabs.v1',
+        JSON.stringify({
+          active: current.id,
+          tabs: source === 'Tab' ? [current, target] : [current],
         }),
       )
-      await page.goto('http://localhost/')
-      await page.evaluate((source) => {
-        const current = {
-          id: 'current',
-          url: 'http://current.test/',
-          title: 'Current',
-          kind: 'web',
-          profileId: 'default',
-          runtimeId: 'runtime',
-        }
-        const target = {
-          id: 'target',
-          url: 'http://destination.test/',
-          title: 'Destination',
-          kind: 'remote',
-          profileId: 'remote-work',
-          runtimeId: 'mac',
-        }
-        localStorage.setItem(
-          'dovo.shared-browser-tabs.v1',
-          JSON.stringify({
-            active: current.id,
-            tabs: source === 'Tab' ? [current, target] : [current],
-          }),
-        )
-        localStorage.setItem(
-          'dovo.shared-browser-library.v1',
-          JSON.stringify({
-            bookmarks: source === 'Bookmark' ? [target] : [],
-            visits: source === 'History' ? [target] : [],
-          }),
-        )
-      }, source)
-      await page.addScriptTag({ content: built.outputFiles[0].text })
-      const input = page.getByLabel('Preview URL', { exact: true })
-      await input.focus()
-      const query = source === 'Search' ? 'what is node.js' : 'destination.test'
-      const targetURL =
-        source === 'Search' || source === 'AddressSearch'
-          ? 'https://www.google.com/search?q=' + encodeURIComponent(query)
-          : 'http://destination.test/'
-      await input.fill(query)
-      const option =
-        source === 'Address' || source === 'Search'
-          ? page.getByRole('listbox').getByRole('option', { selected: true })
-          : source === 'AddressSearch'
-            ? page.getByRole('option').filter({ hasText: 'Search Google for' })
-            : page.getByRole('option', { name: /^Destination http/ })
-      await option.waitFor()
-      const before = await page.evaluate(() =>
-        JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')),
+      localStorage.setItem(
+        'dovo.shared-browser-library.v1',
+        JSON.stringify({
+          bookmarks: source === 'Bookmark' ? [target] : [],
+          visits: source === 'History' ? [target] : [],
+        }),
       )
-      if (method === 'click') await option.click({ modifiers: modifier ? [modifier] : [] })
-      else {
-        if (source !== 'Address' && source !== 'Search') await input.press('ArrowDown')
-        await input.press(modifier ? modifier + '+Enter' : 'Enter')
-      }
-      await page
-        .waitForFunction(
-          ({ count, modifier, targetURL }) => {
-            const state = JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1'))
-            const tab = state.tabs.find((tab) => tab.id === state.active)
-            return state.tabs.length === count + (modifier ? 1 : 0) && tab.url === targetURL
-          },
-          { count: before.tabs.length, modifier, targetURL },
-          { timeout: 5000 },
-        )
-        .catch(async (error) => {
-          console.log(
-            await page.evaluate(() => localStorage.getItem('dovo.shared-browser-tabs.v1')),
-          )
-          throw error
-        })
-      const after = await page.evaluate(() =>
-        JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')),
-      )
-      const active = after.tabs.find((tab) => tab.id === after.active)
-      assert.equal(
-        after.active === before.active,
-        !modifier,
-        `${source} ${method} ${modifier || 'plain'} selection destination`,
-      )
-      assert.equal(active.kind, 'web', 'Address selection keeps current browser kind')
-      assert.equal(active.profileId, 'default', 'Address selection keeps current browser profile')
-      assert.equal(active.runtimeId, 'runtime', 'Address selection keeps current browser runtime')
-      if (modifier) {
-        const original = before.tabs.find((tab) => tab.id === before.active)
-        const retained = after.tabs.find((tab) => tab.id === before.active)
-        for (const key of ['url', 'title', 'kind', 'profileId', 'runtimeId'])
-          assert.equal(retained[key], original[key], `Modifier selection preserves original ${key}`)
-      }
-    } finally {
-      await page.close()
+    }, source)
+    await page.addScriptTag({ content: built.outputFiles[0].text })
+    const input = page.getByLabel('Preview URL', { exact: true })
+    await input.focus()
+    const query = source === 'Search' ? 'what is node.js' : 'destination.test'
+    const targetURL =
+      source === 'Search' || source === 'AddressSearch'
+        ? 'https://www.google.com/search?q=' + encodeURIComponent(query)
+        : 'http://destination.test/'
+    await input.fill(query)
+    const option =
+      source === 'Address' || source === 'Search'
+        ? page.getByRole('listbox').getByRole('option', { selected: true })
+        : source === 'AddressSearch'
+          ? page.getByRole('option').filter({ hasText: 'Search Google for' })
+          : page.getByRole('option', { name: /^Destination http/ })
+    await option.waitFor()
+    const before = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')),
+    )
+    if (method === 'click') await option.click({ modifiers: modifier ? [modifier] : [] })
+    else {
+      if (source !== 'Address' && source !== 'Search') await input.press('ArrowDown')
+      await input.press(modifier ? modifier + '+Enter' : 'Enter')
     }
+    await page
+      .waitForFunction(
+        ({ count, modifier, targetURL }) => {
+          const state = JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1'))
+          const tab = state.tabs.find((tab) => tab.id === state.active)
+          return state.tabs.length === count + (modifier ? 1 : 0) && tab.url === targetURL
+        },
+        { count: before.tabs.length, modifier, targetURL },
+        { timeout: 5000 },
+      )
+      .catch(async (error) => {
+        console.log(await page.evaluate(() => localStorage.getItem('dovo.shared-browser-tabs.v1')))
+        throw error
+      })
+    const after = await page.evaluate(() =>
+      JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')),
+    )
+    const active = after.tabs.find((tab) => tab.id === after.active)
+    assert.equal(
+      after.active === before.active,
+      !modifier,
+      `${source} ${method} ${modifier || 'plain'} selection destination`,
+    )
+    assert.equal(active.kind, 'web', 'Address selection keeps current browser kind')
+    assert.equal(active.profileId, 'default', 'Address selection keeps current browser profile')
+    assert.equal(active.runtimeId, 'runtime', 'Address selection keeps current browser runtime')
+    if (modifier) {
+      const original = before.tabs.find((tab) => tab.id === before.active)
+      const retained = after.tabs.find((tab) => tab.id === before.active)
+      for (const key of ['url', 'title', 'kind', 'profileId', 'runtimeId'])
+        assert.equal(retained[key], original[key], `Modifier selection preserves original ${key}`)
+    }
+  } finally {
+    await page.close()
   }
 }
 async function checkUnifiedBrowserControl() {
@@ -1805,55 +1803,9 @@ async function checkLoopbackForwards() {
     await page.close()
   }
 }
-if (process.argv.includes('--forwards-only')) {
-  try {
-    await checkLoopbackForwards()
-  } finally {
-    await browser.close()
-  }
-  process.exit(0)
-}
-if (process.argv.includes('--preview-cleanup-only')) {
-  try {
-    await checkPreviewCleanupReselection()
-    await checkRemotePreviewCleanup()
-  } finally {
-    await browser.close()
-  }
-  process.exit(0)
-}
-if (process.argv.includes('--thread-profiles-only')) {
-  try {
-    await checkThreadBrowserProfiles()
-  } finally {
-    await browser.close()
-  }
-  process.exit(0)
-}
-if (process.argv.includes('--unified-integration-only')) {
-  try {
-    await checkRealUnifiedBrowserIntegration()
-    console.log('Real UnifiedWorkspace + BrowserPane + Effect state integration passed.')
-  } finally {
-    await browser.close()
-  }
-  process.exit(0)
-}
-try {
-  await checkThreadBrowserProfiles()
-  await checkRealUnifiedBrowserIntegration()
-  await checkControlledBrowserTabs()
-  await checkLoopbackForwards()
-  await checkPreviewCleanupReselection()
-  await checkRemotePreviewCleanup()
-  await checkBackgroundBrowserService()
-  await checkBackgroundRemoteBrowser()
-  await checkUnifiedBrowserControl()
-  await checkAwakeDefaultsAndDetaching()
-  await checkAddressSelection()
-  await captureBrowserSidebar(browser)
+const errors = []
+async function checkBrowserPane() {
   const page = await browser.newPage({ viewport: { width: 1200, height: 800 } })
-  const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
   page.setDefaultTimeout(10000)
   await page.route('http://localhost/**', (route) =>
@@ -4110,6 +4062,30 @@ try {
   await page.getByRole('combobox', { name: 'Open links in', exact: true }).click()
   await page.getByRole('option', { name: 'Link preview', exact: true }).click()
   await page.getByRole('button', { name: 'Browser options', exact: true }).click()
+  await page.evaluate(() => (window.fixtureSelection = 'Remote selection'))
+  await pageAction('Add selection to thread…')
+  await page.evaluate(() => (window.conflict = true))
+  await page.getByRole('button', { name: 'Mac thread', exact: false }).click()
+  if (!(await page.getByRole('alert').filter({ hasText: 'Draft changed elsewhere' }).isVisible()))
+    throw new Error('Draft conflict was hidden')
+  await page.evaluate(() => (window.conflict = false))
+  await page.getByRole('button', { name: 'Mac thread', exact: false }).click()
+  await page.waitForFunction(() => window.remoteDraft().includes('> Remote selection'))
+  if (!(await page.evaluate(() => window.remoteDraft().startsWith('Remote draft\n\n'))))
+    throw new Error('Remote draft replaced')
+  await page
+    .getByRole('dialog', { name: 'Add selection to a thread', exact: true })
+    .waitFor({ state: 'hidden' })
+  assert.equal(
+    await page.evaluate(
+      () => window.calls.filter((call) => call.openThread?.threadId === 'remote-target').length,
+    ),
+    1,
+    'Applied remote save opens the thread once',
+  )
+  assert.equal(extracted.passwordText, '', 'Password selection must be excluded')
+}
+async function checkFeatureGate() {
   // Exercise the real BrowserView gate in a fresh browser context, with reactive preferences.
   const gatePage = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   gatePage.on('pageerror', (error) => errors.push(error.message))
@@ -4176,6 +4152,8 @@ try {
     { index: gateCallIndex, key: gateNativeKey },
   )
   await gatePage.close()
+}
+async function checkThreadWindow() {
   // A pop-out thread without an explicit browser window ID receives its own session UUID.
   const threadPage = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   threadPage.on('pageerror', (error) => errors.push(error.message))
@@ -4243,6 +4221,8 @@ try {
     'http://localhost:3000/thread-only',
   )
   await threadPage.close()
+}
+async function checkSavedPages() {
   // Saved entries must resolve and search profile names on their own computer,
   // even when those profiles share IDs with the active tab's computer.
   const libraryPage = await browser.newPage({ viewport: { width: 1200, height: 800 } })
@@ -4601,28 +4581,8 @@ try {
     console.log('Chrome export → Dovo import preserved the pin, group and color.')
   }
   await libraryPage.close()
-  await page.evaluate(() => (window.fixtureSelection = 'Remote selection'))
-  await pageAction('Add selection to thread…')
-  await page.evaluate(() => (window.conflict = true))
-  await page.getByRole('button', { name: 'Mac thread', exact: false }).click()
-  if (!(await page.getByRole('alert').filter({ hasText: 'Draft changed elsewhere' }).isVisible()))
-    throw new Error('Draft conflict was hidden')
-  await page.evaluate(() => (window.conflict = false))
-  await page.getByRole('button', { name: 'Mac thread', exact: false }).click()
-  await page.waitForFunction(() => window.remoteDraft().includes('> Remote selection'))
-  if (!(await page.evaluate(() => window.remoteDraft().startsWith('Remote draft\n\n'))))
-    throw new Error('Remote draft replaced')
-  await page
-    .getByRole('dialog', { name: 'Add selection to a thread', exact: true })
-    .waitFor({ state: 'hidden' })
-  assert.equal(
-    await page.evaluate(
-      () => window.calls.filter((call) => call.openThread?.threadId === 'remote-target').length,
-    ),
-    1,
-    'Applied remote save opens the thread once',
-  )
-  assert.equal(extracted.passwordText, '', 'Password selection must be excluded')
+}
+async function checkTabLifecycle() {
   // Exercise manual categories and the real sweep with a controlled clock.
   const lifecycle = await browser.newPage({
     viewport: { width: 1200, height: 800 },
@@ -4872,6 +4832,8 @@ try {
     'Snoozing a background tab keeps the selected page',
   )
   await lifecycle.close()
+}
+async function checkCustomization() {
   const custom = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   custom.on('pageerror', (error) => errors.push(error.message))
   await custom.route('http://localhost/**', (route) =>
@@ -4954,7 +4916,8 @@ try {
   assert.ok(threadBounds.x >= 0 && threadBounds.width <= 390, 'Thread panel fits a narrow window')
   await custom.screenshot({ path: root + 'work/shared-browser-thread-panel.png' })
   await custom.close()
-
+}
+async function checkThreadOwnership() {
   // A restored association cannot expose another computer's read-only editor.
   const ownership = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   ownership.on('pageerror', (error) => errors.push(error.message))
@@ -5114,7 +5077,8 @@ try {
     () => JSON.parse(localStorage.getItem('dovo.shared-browser-tabs.v1')).tabs.length === 2,
   )
   await ownership.close()
-
+}
+async function checkSidebarAndSiteControls() {
   // Exercise the compact sidebar and site controls with the production components.
   const controlsPage = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   controlsPage.on('pageerror', (error) => errors.push(error.message))
@@ -6151,7 +6115,8 @@ try {
     )
   })
   await controlsPage.close()
-
+}
+async function checkTabOrder() {
   const orderPage = await browser.newPage({ viewport: { width: 1200, height: 800 } })
   orderPage.on('pageerror', (error) => errors.push(error.message))
   await orderPage.route('http://localhost/**', (route) =>
@@ -6342,7 +6307,8 @@ try {
     beforeLeave,
   )
   await orderPage.close()
-
+}
+async function checkHeader() {
   for (const detached of [false, true]) {
     const headerPage = await browser.newPage({ viewport: { width: 1280, height: 800 } })
     headerPage.on('pageerror', (error) => errors.push(error.message))
@@ -6478,8 +6444,58 @@ try {
     })
     await headerPage.close()
   }
-
+}
+const scenarios = {
+  'browser-pane': checkBrowserPane,
+  'sidebar-and-site-controls': checkSidebarAndSiteControls,
+  'loopback-forwards': checkLoopbackForwards,
+  'tab-order': checkTabOrder,
+  header: checkHeader,
+  'saved-pages': checkSavedPages,
+  'controlled-browser-tabs': checkControlledBrowserTabs,
+  'awake-defaults-and-detaching': checkAwakeDefaultsAndDetaching,
+  'thread-ownership': checkThreadOwnership,
+  'browser-sidebar': () => captureBrowserSidebar(browser),
+  'thread-browser-profiles': checkThreadBrowserProfiles,
+  'tab-lifecycle': checkTabLifecycle,
+  customization: checkCustomization,
+  'background-browser-service': checkBackgroundBrowserService,
+  'unified-integration': checkRealUnifiedBrowserIntegration,
+  'preview-cleanup-reselection': checkPreviewCleanupReselection,
+  'remote-preview-cleanup': checkRemotePreviewCleanup,
+  'background-remote-browser': checkBackgroundRemoteBrowser,
+  'unified-browser-control': checkUnifiedBrowserControl,
+  'feature-gate': checkFeatureGate,
+  'thread-window': checkThreadWindow,
+  ...Object.fromEntries(
+    addressCases.map(([source, method, modifier]) => [
+      `address-${source}-${method}-${modifier ?? 'plain'}`.toLowerCase(),
+      () => checkAddressSelection(source, method, modifier),
+    ]),
+  ),
+}
+const requested = process.argv.slice(2)
+const selected = Object.keys(scenarios).filter(
+  (name) => requested.length === 0 || requested.some((prefix) => name.startsWith(prefix)),
+)
+const failed = []
+try {
+  if (selected.length === 0)
+    throw new Error(`No such scenario. Choose from: ${Object.keys(scenarios).join(', ')}`)
+  const lanes = Math.max(2, Math.min(6, Math.floor(availableParallelism() / 2)))
+  await runBrowserLanes(selected, lanes, async (name) => {
+    try {
+      await scenarios[name]()
+    } catch (error) {
+      failed.push(name)
+      console.error(`Failed scenario: ${name}\n`, error)
+    }
+  })
   if (errors.length) throw new Error(errors.join('\n'))
+  if (failed.length)
+    throw new Error(
+      `Rerun only what failed: node scripts/check-shared-browser-browser.mjs ${failed.join(' ')}`,
+    )
   console.log(
     'Shared browser page utilities (zoom, downloads, print/PDF and private-safe address suggestions), local/remote ownership and profiles, saved pages, private/pinned tabs, temporary link previews, native/remote promotion without page replacement, nested/deferred navigation, bounded cleanup, shortcuts, drafts, feature gate and pop-out isolation passed.',
   )
