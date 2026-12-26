@@ -119,9 +119,14 @@ pnpm prove -- --base origin/main path/to/first.test.ts path/to/second.test.ts
 ```
 
 The script finds the merge-base of `HEAD` and `main`, or of `HEAD` and the `--base` ref. It makes a
-temporary git worktree at that commit and copies only the given files into it. Then it installs the
-base dependencies and runs the tests there. The tests must fail. Last, it runs the same tests on
-your checkout, including uncommitted changes. The tests must pass.
+git worktree at that commit, installs its dependencies and copies only the given files into it. Then
+it runs the tests there. The tests must fail. Last, it runs the same tests on your checkout,
+including uncommitted changes. The tests must pass.
+
+The two most recent base worktrees stay in `~/.cache/dovo-prove` with their dependencies and builds,
+so the next proof on the same commit skips that work. Each proof first resets tracked files and
+removes untracked ones. Two proofs never share a base at the same time: the second one prepares a
+temporary copy. Use `--fresh` to prepare the base again.
 
 - The command exits with 0 when the proof holds and 1 when it does not. Setup errors exit with 2. If
   a test file cannot load on the base, the command exits with 3.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
@@ -35,17 +35,26 @@ async function fixture() {
   git('checkout', '-b', 'fix')
   await writeFile(join(cwd, 'add.mjs'), 'export const add = (a, b) => a + b\n')
   git('commit', '-am', 'Fix add')
+  const proveDirectory = join(cwd, '..', `${basename(cwd)}-worktrees`)
   const state = () => ({
     status: git('status', '--porcelain=v1', '--untracked-files=all'),
-    worktrees: git('worktree', 'list', '--porcelain'),
+    worktrees: git('worktree', 'list', '--porcelain')
+      .split('\n\n')
+      .filter((entry) => !entry.includes(`${basename(proveDirectory)}/base-`)),
     stash: git('stash', 'list'),
   })
-  const proveDirectory = join(cwd, '..', `${basename(cwd)}-worktrees`)
-  const leftovers = async () => readdir(proveDirectory).catch(() => [])
+  const folders = async () =>
+    (await readdir(proveDirectory, { withFileTypes: true }).catch(() => []))
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+  const keptBases = async () => (await folders()).filter((name) => name.startsWith('base-'))
+  const leftovers = async () => (await folders()).filter((name) => !name.startsWith('base-'))
+  const prove = (...args) =>
+    spawnSync(process.execPath, [script, ...args], { cwd, encoding: 'utf8', env })
   const env = { ...process.env, INIT_CWD: cwd, DOVO_PROVE_DIR: proveDirectory }
   const cleanup = () =>
     Promise.all([cwd, proveDirectory].map((path) => rm(path, { recursive: true, force: true })))
-  return { cwd, state, leftovers, env, cleanup }
+  return { cwd, git, state, leftovers, keptBases, proveDirectory, prove, env, cleanup }
 }
 
 const testFile = (assertion) =>
@@ -168,8 +177,8 @@ await test('prove does not count a test that cannot load on the base as proof', 
   }
 })
 
-await test('prove removes the base worktree when it is interrupted', async () => {
-  const { cwd, state, leftovers, env, cleanup } = await fixture()
+await test('prove leaves a clean, reusable base when it is interrupted', async () => {
+  const { cwd, state, leftovers, keptBases, prove, env, cleanup } = await fixture()
   try {
     // The bug makes the base run hang, so the interrupt arrives while tests run there.
     await writeFile(
@@ -189,13 +198,108 @@ await test('prove removes the base worktree when it is interrupted', async () =>
         if (output.includes('running tests on the base')) resolve()
       })
     })
-    assert.equal((await leftovers()).length, 1)
+    assert.equal((await keptBases()).length, 1)
     child.kill('SIGINT')
     assert.equal(await exit, 130)
     assert.match(output, /SIGINT received/)
     assert.deepEqual(state(), before)
     assert.deepEqual(await leftovers(), [])
+
+    await writeFile(join(cwd, 'add.test.mjs'), testFile('assert.equal(add(1, 2), 3)'))
+    const next = prove('add.test.mjs')
+    assert.equal(next.status, 0, next.stdout + next.stderr)
+    assert.match(next.stdout, /reusing the prepared base/)
   } finally {
     await cleanup()
+  }
+})
+
+await test('prove reuses the prepared base without keeping changes from an earlier proof', async () => {
+  const { cwd, git, prove, keptBases, proveDirectory, cleanup } = await fixture()
+  try {
+    // This test repairs the base source and leaves a helper behind, as a careless test could.
+    await writeFile(
+      join(cwd, 'dirty.test.mjs'),
+      testFile(
+        "const { writeFileSync } = await import('node:fs'); assert.equal(add(1, 2), -1); writeFileSync('add.mjs', 'export const add = (a, b) => a + b\\n'); writeFileSync('leftover.mjs', ''); assert.fail('stop')",
+      ),
+    )
+    const first = prove('dirty.test.mjs')
+    assert.match(first.stdout, /installing base dependencies/)
+    assert.match(first.stdout, /failed, as expected/)
+    const [base] = await keptBases()
+    assert.match(await readFile(join(proveDirectory, base, 'add.mjs'), 'utf8'), /a \+ b/)
+    git('checkout', '--', 'add.mjs')
+    await rm(join(cwd, 'leftover.mjs'), { force: true })
+
+    await writeFile(join(cwd, 'add.test.mjs'), testFile('assert.equal(add(1, 2), 3)'))
+    const second = prove('add.test.mjs')
+    assert.equal(second.status, 0, second.stdout + second.stderr)
+    assert.match(second.stdout, /reusing the prepared base/)
+    assert.doesNotMatch(second.stdout, /installing base dependencies/)
+    const files = await readdir(join(proveDirectory, base))
+    assert.ok(!files.includes('leftover.mjs'))
+    assert.ok(!files.includes('dirty.test.mjs'))
+
+    const fresh = prove('--fresh', 'add.test.mjs')
+    assert.equal(fresh.status, 0, fresh.stdout + fresh.stderr)
+    assert.match(fresh.stdout, /installing base dependencies/)
+
+    // A base folder deleted by hand is prepared again.
+    await rm(join(proveDirectory, base), { recursive: true })
+    const recreated = prove('add.test.mjs')
+    assert.equal(recreated.status, 0, recreated.stdout + recreated.stderr)
+    assert.match(recreated.stdout, /installing base dependencies/)
+  } finally {
+    await cleanup()
+  }
+})
+
+await test('a proof prepares its own copy while another proof uses the base', async () => {
+  const { cwd, prove, leftovers, keptBases, proveDirectory, cleanup } = await fixture()
+  try {
+    await writeFile(join(cwd, 'add.test.mjs'), testFile('assert.equal(add(1, 2), 3)'))
+    assert.equal(prove('add.test.mjs').status, 0)
+    const [base] = await keptBases()
+    const { claimBase } = await import('./prove-bases.mjs')
+    const [, repository, commit] = base.split('-')
+    const other = claimBase(proveDirectory, repository, commit)
+    assert.ok(other)
+    try {
+      const result = prove('add.test.mjs')
+      assert.equal(result.status, 0, result.stdout + result.stderr)
+      assert.match(result.stdout, /another proof is using this base/)
+      assert.deepEqual(await leftovers(), [])
+    } finally {
+      other.release()
+    }
+    assert.match(prove('add.test.mjs').stdout, /reusing the prepared base/)
+  } finally {
+    await cleanup()
+  }
+})
+
+await test('prove keeps two bases and leaves other worktrees registered', async () => {
+  const { cwd, git, prove, keptBases, cleanup } = await fixture()
+  const other = `${cwd}-other`
+  try {
+    git('worktree', 'add', '--detach', '--quiet', other)
+    await rm(other, { recursive: true })
+    await writeFile(join(cwd, 'add.test.mjs'), testFile('assert.equal(add(1, 2), 3)'))
+    const seen = []
+    for (const round of [1, 2, 3]) {
+      assert.equal(prove('--base', 'main', 'add.test.mjs').status, 0)
+      seen.push(git('rev-parse', 'main').slice(0, 16))
+      git('checkout', '--quiet', 'main')
+      git('commit', '--quiet', '--allow-empty', '-m', `Round ${round}`)
+      git('checkout', '--quiet', 'fix')
+      git('rebase', '--quiet', 'main')
+    }
+    const kept = (await keptBases()).map((name) => name.split('-')[2])
+    assert.deepEqual(new Set(kept), new Set(seen.slice(1)))
+    assert.ok(git('worktree', 'list', '--porcelain').includes(basename(other)))
+  } finally {
+    await cleanup()
+    await rm(other, { recursive: true, force: true })
   }
 })
