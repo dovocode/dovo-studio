@@ -155,21 +155,18 @@ export async function updateGithubBranch(
     mutableStruct({
       data: mutableStruct({
         updatePullRequestBranch: Schema.NullOr(
-          mutableStruct({
-            pullRequest: Schema.NullOr(
-              mutableStruct({ id: Schema.String, headRefOid: Schema.String }),
-            ),
-          }),
+          mutableStruct({ pullRequest: Schema.NullOr(mutableStruct({ id: Schema.String })) }),
         ),
       }),
     }),
     await githubGraphql(
       json,
       repo,
-      'mutation($id:ID!,$head:GitObjectID!){updatePullRequestBranch(input:{pullRequestId:$id,expectedHeadOid:$head,updateMethod:MERGE}){pullRequest{id headRefOid}}}',
+      'mutation($id:ID!,$head:GitObjectID!){updatePullRequestBranch(input:{pullRequestId:$id,expectedHeadOid:$head,updateMethod:MERGE}){pullRequest{id}}}',
       ['-f', `id=${current.id}`, '-f', `head=${input.headSha}`],
     ),
   ).data.updatePullRequestBranch?.pullRequest
-  if (result?.id !== current.id || !result.headRefOid || result.headRefOid === input.headSha)
+  // GitHub merges after it replies, so the reply cannot prove the new head.
+  if (result?.id !== current.id)
     throw new Error('GitHub did not confirm the branch update. Refresh before retrying.')
 }

@@ -85,6 +85,16 @@ jobs:
               echo "No changes since the last published release; skipping nightly." >> "$GITHUB_STEP_SUMMARY"
               exit 0
             fi
+            # Publication needs a passing Check. A missing or unreadable result still builds.
+            if [[ "$GITHUB_EVENT_SCHEDULE" == '17 5,8,11,14,17,20,23 * * *' ]]; then
+              CHECK_RESULT=$(gh run list --workflow check.yml --event push --commit "$GITHUB_SHA" --json databaseId,conclusion --jq 'max_by(.databaseId).conclusion') || CHECK_RESULT=''
+              if [[ "$CHECK_RESULT" =~ ^(failure|cancelled|timed_out)$ ]]; then
+                echo "build=false" >> "$GITHUB_OUTPUT"
+                echo "include_windows=$INCLUDE_WINDOWS" >> "$GITHUB_OUTPUT"
+                echo "Check ended as $CHECK_RESULT for this commit; skipping nightly." >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
             VERSION="${VERSION}-nightly.${GITHUB_RUN_NUMBER}"
             TAG="v${VERSION}"
             CHANNEL=nightly
@@ -223,6 +233,7 @@ jobs:
         with:
           compression-level: 0
           name: server-macos-26
+          retention-days: 3
           if-no-files-found: error
           path: release/Dovo-Server-*
       - name: Verify Mac signature and notarization
@@ -242,6 +253,7 @@ jobs:
         with:
           compression-level: 0
           name: desktop-macos-26
+          retention-days: 3
           if-no-files-found: error
           path: |
             release/*.dmg
@@ -348,6 +360,7 @@ jobs:
         with:
           compression-level: 0
           name: desktop-${{ matrix.artifact }}
+          retention-days: 3
           if-no-files-found: error
           path: |
             release/*.deb
@@ -360,6 +373,7 @@ jobs:
         with:
           compression-level: 0
           name: server-${{ matrix.artifact }}
+          retention-days: 3
           if-no-files-found: error
           path: release/Dovo-Server-*
   windows-build:
@@ -445,12 +459,14 @@ jobs:
         with:
           compression-level: 0
           name: windows-unpacked-${{ matrix.arch }}
+          retention-days: 3
           if-no-files-found: error
           path: work/windows-unpacked-${{ matrix.arch }}.tar
       - uses: actions/upload-artifact@v7
         with:
           compression-level: 0
           name: server-${{ matrix.artifact }}
+          retention-days: 3
           if-no-files-found: error
           path: release/Dovo-Server-*
   windows-sign:
@@ -620,6 +636,7 @@ jobs:
         with:
           compression-level: 0
           name: desktop-windows-${{ matrix.arch }}
+          retention-days: 3
           if-no-files-found: error
           path: |
             release/*.exe

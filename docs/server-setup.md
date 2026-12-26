@@ -1129,14 +1129,17 @@ or replay a provider action. The public `/health` endpoint remains a simple conn
 LAN/VPN addresses, pairing codes and device tokens continue to work.
 
 Successful runtime Git/GitHub read commands are not persisted in SQLite activity, including their
-start events. Failed reads, mutations and unrecognized commands retain diagnostics. Command logs
-(`command`) and raw provider events (`agent-event`) expire after seven days, independently of the
-activity-history retention setting, even when it is set to Forever. The existing setting still
-controls requests, useful tool results and other activity history; conversation records and artifact
-lifetime are unchanged. Cleanup runs in small, yielding batches, so a large backlog can take several
-upkeep passes. Deleted SQLite pages become reusable but the database file does not automatically
-shrink; returning that space to disk needs a separately scheduled SQLite compaction after a verified
-backup, with the runtime stopped.
+start events. Failed reads, mutations and unrecognized commands retain diagnostics. The pieces of a
+tool's input that Claude streams are not stored either. The finished tool row holds the input, with
+secrets redacted and very large values shortened. If you stop a turn while Claude writes a tool
+call, no copy of the unfinished input stays in Activity. Command logs (`command`) and raw provider
+events (`agent-event`) expire after seven days, independently of the activity-history retention
+setting, even when it is set to Forever. The existing setting still controls requests, useful tool
+results and other activity history; conversation records and artifact lifetime are unchanged.
+Cleanup runs in small, yielding batches, so a large backlog can take several upkeep passes. Deleted
+SQLite pages become reusable but the database file does not automatically shrink; returning that
+space to disk needs a separately scheduled SQLite compaction after a verified backup, with the
+runtime stopped.
 
 The runtime creates a verified SQLite backup on its first upkeep pass and at least daily while it
 runs. Backups live beside the database in `backups/`, retaining up to five copies. The byte budget

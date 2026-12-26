@@ -145,6 +145,7 @@ try {
   await solid(page.locator('.dovo-dialog-overlay'))
   await imageDialog.getByRole('button', { name: 'Actual size', exact: true }).click()
   await imageDialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await imageDialog.waitFor({ state: 'hidden' })
 
   await page.getByRole('button', { name: 'Open commands', exact: true }).click()
   await solid(page.getByRole('dialog'), 'popover')

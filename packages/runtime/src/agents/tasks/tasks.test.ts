@@ -335,6 +335,49 @@ it('starts due follow-ups and chained drafts from the host scheduler', async () 
       s.store.task(source.id).messages.some((message) => message.id === 'later'),
   ).toBe(true)
 })
+it('stores streamed Claude tool input once, in the finished tool row', async () => {
+  const s = await setup()
+  const input = { file_path: 'notes.md', content: 'First line. Second line.' }
+  const streamed = (delta: Record<string, unknown>) => ({
+    type: 'stream_event',
+    event: { type: 'content_block_delta', index: 0, delta },
+  })
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      run.onEvent?.('stream_event', streamed({ type: 'text_delta', text: 'Saving notes' }))
+      run.onText('Saving notes')
+      run.onEvent?.(
+        'stream_event',
+        streamed({ type: 'citations_delta', citation: { cited_text: 'Source' } }),
+      )
+      for (const partial_json of JSON.stringify(input).match(/.{1,12}/g)!)
+        run.onEvent?.('stream_event', streamed({ type: 'input_json_delta', partial_json }))
+      run.onEvent?.('assistant', {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', id: 'write-1', name: 'Write', input }] },
+      })
+    },
+  })
+  const task = s.tasks.create({
+    title: 'Notes',
+    repositoryId: 'repo',
+    agentId: '',
+    objective: 'Save notes',
+    harness: defaultTaskHarness('claude'),
+  })
+  await (
+    await s.tasks.start(task.id)
+  ).done
+
+  const events = (kind: string) =>
+    s.activity.list('', kind, 0, task.id).events.map(({ payload }) => JSON.parse(payload).event)
+  expect(new Set(events('agent-event').map(({ event }) => event.delta.type))).toEqual(
+    new Set(['text_delta', 'citations_delta']),
+  )
+  expect(events('tool').map(({ message }) => message.content[0].input)).toEqual([input])
+  expect(s.store.task(task.id).messages.at(-1)?.text).toBe('Saving notes')
+})
 it('streams, resumes a task and starts a fresh session when its configuration changes', async () => {
   const s = await setup(),
     runs: AgentRun[] = []

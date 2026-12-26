@@ -167,6 +167,13 @@ once-per-night `17 2 * * *` UTC schedule (as well as stable `v*` tags and explic
 verification. Daytime triggers build only when application commits exist since the most recent
 published Stable or Nightly release on `main`; the nightly Windows schedule builds when application
 commits exist since the most recent published release that included Windows assets.
+
+Daytime triggers also skip the build when Check already failed, timed out or was cancelled for that
+exact commit, because publication needs a passing Check. They still build when Check passed, is
+running, or has no readable result. If you rerun Check and it passes, the next scheduled run builds
+the nightly. GitHub can start scheduled runs hours late, so run **Release** with an empty tag to
+build it sooner. The `17 2 * * *` UTC run and manual runs do not look at Check before they build.
+
 Distribution-only commits in `Formula` and `Casks` are ignored; failed drafts do not advance the
 baseline. Pushes to `main` run checks but no longer start release builds. Nightlies publish as
 `vX.Y.Z-nightly.N` after all expected platform artifacts and the Check workflow pass verification.
