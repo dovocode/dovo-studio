@@ -82,8 +82,15 @@ it('registers a watch when a concurrent pipeline refresh verifies the same accou
     host: 'github.com',
     token: 'fixture-credential',
   }))
-  const readingRun = Promise.withResolvers<void>()
-  const finishRead = Promise.withResolvers<void>()
+  const deferred = () => {
+    let resolve!: () => void
+    const promise = new Promise<void>((r) => {
+      resolve = r
+    })
+    return { promise, resolve }
+  }
+  const readingRun = deferred()
+  const finishRead = deferred()
   vi.spyOn(git, 'githubAccount').mockImplementation(async (args) => {
     const path = args[3]
     if (path === 'user') return JSON.stringify({ id: 42, login: 'viewer' })
@@ -1120,4 +1127,18 @@ it('lets spawned children own pipeline watches and rolls counts up without deliv
   expect(f.s.store.taskSummary(f.taskId).queue).toHaveLength(1)
   expect(f.s.store.taskSummary(parent.id).queue ?? []).toHaveLength(0)
   expect(f.s.store.taskSummary(parent.id).watchCounts).toMatchObject({ pipelines: 0, failures: 1 })
+})
+
+it('reports active watches only while a run is watched and watching is enabled', async () => {
+  const f = await setup()
+  const active = () => f.s.pipelineWatch.hasActiveWatches()
+  expect(active()).toBe(false)
+  await f.s.pipelineWatch.command({ taskId: f.taskId, action: 'watch', runIds: ['7'] })
+  expect(active()).toBe(true)
+  f.s.preferences.save({ enablePipelineWatching: false })
+  expect(active()).toBe(false)
+  f.s.preferences.save({ enablePipelineWatching: true })
+  expect(active()).toBe(true)
+  await f.s.pipelineWatch.command({ taskId: f.taskId, action: 'stop' })
+  expect(active()).toBe(false)
 })

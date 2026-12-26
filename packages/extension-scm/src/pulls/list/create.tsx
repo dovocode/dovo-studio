@@ -104,7 +104,6 @@ export function CreatePull({
     let stopped = false
     setOptions(null)
     setOptionsError('')
-    setDraft(readAppPreferences().pullDraft)
     if (connected && repositoryId)
       void readRequest(
         '/api/scm/pulls/options/read',
@@ -385,7 +384,7 @@ export function CreatePull({
                 aria-label="New PR base branch"
                 placeholder="main"
                 value={base}
-                disabled={busy}
+                disabled={busy || parentBusy}
                 onChange={(e) => {
                   setParent(undefined)
                   setBase(e.target.value)

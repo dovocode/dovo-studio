@@ -271,6 +271,7 @@ describe('T3 adoption runtime services', () => {
         mergePull: async (num) => {
           order.push(`merge:${num}`)
         },
+        deleteBranch: async () => {},
       },
     })
     expect(res).toEqual({

@@ -15,7 +15,7 @@ import { defaultWorktreeBase, canChangeTaskCheckout } from '@dovo/protocol'
 import { listBranches } from '../git/branches.js'
 import { fetchPullHead } from '../pulls/pull-head.js'
 import { createPullBranchWorktree, pullSourceBranch } from '../pulls/pull-branch.js'
-import { isPurePackageInstallCommand, lockfilesMatch } from '../git/cow-clone.js'
+import { isPurePackageInstallCommand, lockfileHashes, lockfilesMatch } from '../git/cow-clone.js'
 import {
   linkDovoSharedDirectories,
   resolveTrustedDovoSetup,
@@ -969,7 +969,7 @@ export class TaskCheckout {
       const skipRedundantInstall =
         !!cowCaches?.cloned.includes('node_modules') &&
         isPurePackageInstallCommand(setupCommand) &&
-        (await lockfilesMatch(cowCaches.sourceRoot, cwd)).matched
+        lockfilesMatch(cowCaches.lockfiles, await lockfileHashes(cwd))
       if (!skipRedundantInstall) {
         this.progress(id, steps, 'setup', branch)
         try {

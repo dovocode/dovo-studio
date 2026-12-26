@@ -21,10 +21,15 @@ export function composerRecoveryKey(
   return `dovo.composer-recovery.v1.${runtimeRecoveryScope(owner)}.${encodeURIComponent(taskId)}`
 }
 type StartupRecovery = { repositoryId: string; editedAt: number }
+const COMPOSER_RECOVERY_PREFIX = 'dovo.composer-recovery.v1.'
+const MAX_EMPTY_RETIRED_RECORDS = 32
+const EMPTY_RETIRED_TTL_MS = 24 * 60 * 60 * 1000
+
 function record(key: string): {
   text: string | null
   id: string
   backup?: string
+  retiredAt?: number
   startup?: StartupRecovery
 } | null {
   const raw = localStorage.getItem(key)
@@ -42,10 +47,15 @@ function record(key: string): {
   if ('backup' in value && typeof value.backup !== 'string')
     throw new Error('Saved composer recovery data is invalid. It was preserved.')
   const startup = 'startup' in value ? value.startup : undefined
+  const retiredAt =
+    'retiredAt' in value && typeof value.retiredAt === 'number' && Number.isFinite(value.retiredAt)
+      ? value.retiredAt
+      : undefined
   return {
     text: value.text,
     id: value.id,
     ...('backup' in value && typeof value.backup === 'string' ? { backup: value.backup } : {}),
+    ...(retiredAt !== undefined ? { retiredAt } : {}),
     startup:
       startup &&
       typeof startup === 'object' &&
@@ -57,6 +67,33 @@ function record(key: string): {
         ? { repositoryId: startup.repositoryId, editedAt: startup.editedAt }
         : undefined,
   }
+}
+
+function pruneEmptyRetiredRecords(keepKey?: string, now = Date.now()) {
+  if (typeof localStorage === 'undefined' || typeof localStorage.length !== 'number') return
+  const removable: Array<{ key: string; retiredAt: number }> = []
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index)
+    if (!key?.startsWith(COMPOSER_RECOVERY_PREFIX) || key === keepKey) continue
+    try {
+      const item = record(key)
+      if (!item || item.text !== null || item.backup) continue
+      const retiredAt = item.retiredAt ?? item.startup?.editedAt ?? 0
+      if (retiredAt > 0 && now - retiredAt >= EMPTY_RETIRED_TTL_MS) {
+        localStorage.removeItem(key)
+        index--
+        continue
+      }
+      removable.push({ key, retiredAt })
+    } catch {
+      // Preserve damaged records so recovery errors stay visible.
+    }
+  }
+  const keepBudget = keepKey ? MAX_EMPTY_RETIRED_RECORDS - 1 : MAX_EMPTY_RETIRED_RECORDS
+  if (removable.length <= keepBudget) return
+  removable.sort((a, b) => a.retiredAt - b.retiredAt)
+  for (const entry of removable.slice(0, removable.length - keepBudget))
+    localStorage.removeItem(entry.key)
 }
 
 /** An unsaved startup task has no workspace row by which to find its recovery record. */
@@ -110,28 +147,38 @@ export function createComposerRecovery(key: string, startupRepositoryId?: string
     },
     discardBackup(this: void) {
       const current = record(key)
-      if (current?.id === owned && current.text === null)
-        localStorage.setItem(key, JSON.stringify({ text: null, id: owned, backup: '' }))
+      if (current?.id === owned && current.text === null) {
+        const now = Date.now()
+        localStorage.setItem(
+          key,
+          JSON.stringify({ text: null, id: owned, backup: '', retiredAt: now }),
+        )
+        pruneEmptyRetiredRecords(key, now)
+      }
     },
     checkpoint(this: void) {
       return owned
     },
     retire(this: void, checkpoint: string | null, submitted?: string) {
-      // Keep a small revision marker after sync, so a stale acknowledgement cannot clear
+      // Keep a bounded revision marker after sync, so a stale acknowledgement cannot clear
       // identical text written by a newer composer. Synced text is no longer replayed.
       const current = record(key)
       if (checkpoint === null || current?.id !== checkpoint) return false
       const text = current.text ?? current.backup ?? ''
       if (submitted !== undefined && text.trim() !== submitted.trim()) return false
+      const backup = submitted === undefined ? text : ''
+      const now = Date.now()
       localStorage.setItem(
         key,
         JSON.stringify({
           text: null,
           id: checkpoint,
-          backup: submitted === undefined ? text : '',
+          backup,
+          ...(backup === '' ? { retiredAt: now } : {}),
           startup: current.startup,
         }),
       )
+      if (backup === '') pruneEmptyRetiredRecords(key, now)
       return true
     },
   }

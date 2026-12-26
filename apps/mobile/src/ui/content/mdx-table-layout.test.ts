@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { computeMdxTableLayout, visibleTableCellLength } from './mdx-table-layout'
+import {
+  clampMdxTableContainerWidth,
+  computeMdxTableLayout,
+  visibleTableCellLength,
+} from './mdx-table-layout'
 
 describe('mdx-table-layout', () => {
   it('strips inline markdown syntax when measuring visible cell length', () => {
@@ -83,5 +87,26 @@ describe('mdx-table-layout', () => {
 
     expect(normal.mode).toBe('fit')
     expect(large.mode).toBe('scroll')
+  })
+
+  it('clamps measured container width to windowWidth so wide tables stay horizontally scrollable', () => {
+    const windowWidth = 390
+    const clamped = clampMdxTableContainerWidth(640, windowWidth)
+    expect(clamped).toBe(390)
+
+    const rows = Array.from({ length: 16 }, (_, i) => [
+      `${i + 1}`,
+      'High',
+      `server-uploads-${i + 1}.ts:46`,
+      'Falls back to process.cwd() when DOVO_DATA_ROOT is unset across runtimes.',
+    ])
+    const layout = computeMdxTableLayout({
+      headers: ['#', 'Sev', 'Location', 'Bug'],
+      rows,
+      containerWidth: clamped,
+    })
+
+    expect(layout.mode).toBe('scroll')
+    expect(layout.totalWidth).toBeGreaterThan(clamped)
   })
 })

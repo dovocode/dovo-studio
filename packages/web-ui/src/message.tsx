@@ -10,7 +10,7 @@ export function Message({
   return (
     <div
       className={cn(
-        'group flex w-full flex-col gap-2',
+        'group flex w-full min-w-0 flex-col gap-2',
         from === 'user' ? 'is-user ml-auto max-w-[90%]' : 'is-assistant',
         className,
       )}

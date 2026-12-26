@@ -27,6 +27,16 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
+ * Clamps a measured table container width to the available viewport width so an
+ * unbounded horizontal table child cannot inflate `containerWidth`, flip the layout
+ * back to `fit`, and disable horizontal scrolling.
+ */
+export function clampMdxTableContainerWidth(measured: number, windowWidth: number): number {
+  const maxWidth = Math.max(220, Math.round(windowWidth))
+  return clamp(Math.round(measured), 220, maxWidth)
+}
+
+/**
  * Computes a mobile-native layout decision for an MDX table:
  * - `fit`: all columns fit comfortably inside `containerWidth`, sharing spare width proportionally.
  * - `stack`: too wide to fit, contains prose-length cells (>28 visible chars), and has <= 12 rows;

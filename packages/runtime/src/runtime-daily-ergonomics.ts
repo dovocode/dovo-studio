@@ -583,6 +583,8 @@ export class DailyErgonomicsStore {
   buildWorktreeCompareFiles(
     leftFiles: ReadonlyArray<{ path: string; patch?: string; summary?: string }>,
     rightFiles: ReadonlyArray<{ path: string; patch?: string; summary?: string }>,
+    /** Content comparison for paths whose text is not inline; an empty patch cannot decide them. */
+    sameContent: ReadonlyMap<string, boolean> = new Map(),
   ): WorktreeCompareFile[] {
     const leftMap = new Map(leftFiles.map((f) => [f.path, f]))
     const rightMap = new Map(rightFiles.map((f) => [f.path, f]))
@@ -608,7 +610,7 @@ export class DailyErgonomicsStore {
           overlapLines: 0,
         }
       }
-      const same = (left?.patch ?? '') === (right?.patch ?? '')
+      const same = sameContent.get(path) ?? (left?.patch ?? '') === (right?.patch ?? '')
       const leftLines = new Set((left?.patch ?? '').split('\n').filter((l) => l.startsWith('+')))
       const rightLines = (right?.patch ?? '').split('\n').filter((l) => l.startsWith('+'))
       const overlap = rightLines.filter((l) => leftLines.has(l)).length

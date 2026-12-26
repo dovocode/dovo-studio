@@ -8,8 +8,11 @@ import {
   permissionPolicyCapabilities,
   routineQuietNow,
   SCRATCH_PROJECT_ID,
+  type Agent,
   type BotSignalSnapshot,
   type Task,
+  type TaskHarness,
+  type TaskSummary,
 } from '@dovo/protocol'
 import type { Services } from '../../services.js'
 import { HttpError } from '../../errors.js'
@@ -32,6 +35,42 @@ export function enforceLookAroundCommandBoundary(
   }
 }
 
+function agentHarness(agent: Agent): TaskHarness {
+  const {
+    id: _id,
+    name: _name,
+    icon: _icon,
+    globalPreset: _preset,
+    serverOverride: _override,
+    ...harness
+  } = agent
+  return harness
+}
+
+/** Turns off Look Around for a Bot whose owner rated enough suggestions Not useful. The Bot's
+ * own setting changes, so its owner sees the pause and can turn Look Around on again. */
+function applyRequestedPause(s: Services, botTask: TaskSummary) {
+  if (!s.botSuggestions?.getSavedConfig(botTask.id)?.autoPausedReason) return
+  s.store.transaction(() => {
+    const reason = s.botSuggestions.takePauseRequest(botTask.id)
+    if (!reason || !botTask.bot?.lookAround?.enabled) return
+    s.store.updateTask(botTask.id, (task) =>
+      task.bot?.lookAround
+        ? {
+            ...task,
+            bot: {
+              ...task.bot,
+              lookAround: { ...task.bot.lookAround, enabled: false },
+              revision: randomUUID(),
+              updatedAt: new Date().toISOString(),
+            },
+          }
+        : task,
+    )
+    s.activity.add('task', botTask.id, reason)
+  })
+}
+
 /** Run an isolated, strictly read-only proactive Look Around worker for a Bot. */
 export async function runBotLookAround(
   s: Services,
@@ -46,8 +85,7 @@ export async function runBotLookAround(
     return { started: false, skippedReason: 'Bot is paused.' }
   }
   const config = botTask.bot.lookAround
-  const storedConfig = s.botSuggestions?.getSavedConfig?.(botId)
-  if (!options.manual && (!config?.enabled || storedConfig?.enabled === false)) {
+  if (!options.manual && !config?.enabled) {
     return { started: false, skippedReason: 'Look around is disabled.' }
   }
   if (botTask.spendPause) {
@@ -118,13 +156,15 @@ export async function runBotLookAround(
     ? `[Signal Delta: ${signalDeltaSummary}]\n\n${basePrompt}`
     : basePrompt
   const tierConfig = s.botIntelligence?.getTierConfig(botId)
-  const workerAgentId = tierConfig?.scoutAgentId ?? botTask.agentId
+  const scout = s.store
+    .agentsFor(botTask.repositoryId)
+    .find((agent) => agent.id === tierConfig?.scoutAgentId)
   const targetRepoId =
     botTask.repositoryId && botTask.repositoryId !== SCRATCH_PROJECT_ID
       ? botTask.repositoryId
       : SCRATCH_PROJECT_ID
 
-  const baseHarness = botTask.harness
+  const baseHarness = scout ? agentHarness(scout) : botTask.harness
   const baseCaps = baseHarness ? permissionPolicyCapabilities(baseHarness.provider) : undefined
   const effectiveResources = s.store.taskResources(botTask)
   const readOnlyHarness = baseHarness
@@ -145,7 +185,7 @@ export async function runBotLookAround(
     id: workerId,
     title: `Look around · ${botTask.title}`.slice(0, 120),
     repositoryId: targetRepoId,
-    agentId: workerAgentId,
+    agentId: scout?.id ?? botTask.agentId,
     ...(readOnlyHarness ? { harness: readOnlyHarness } : {}),
     status: 'draft',
     createdAt: now,
@@ -199,6 +239,8 @@ export async function tickScheduledBotLookArounds(
   options: { startWorker?: boolean } = {},
 ): Promise<{ startedBotIds: string[] }> {
   const startedBotIds: string[] = []
+  for (const task of s.store.get().tasks)
+    if (task.bot && !task.archivedAt && !task.replica) applyRequestedPause(s, task)
   const bots = s.store
     .get()
     .tasks.filter((t) => t.bot && !t.archivedAt && !t.replica && t.bot.lookAround?.enabled)

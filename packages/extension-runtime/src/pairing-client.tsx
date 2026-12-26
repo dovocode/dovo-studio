@@ -212,7 +212,11 @@ export function PairingClient({
           setOpen(false)
           setError('')
         })
-        .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
+        .catch((cause: unknown) => {
+          // Restore waiting so claim polling resumes if cancellation failed.
+          if (pairingPhase.current === 'cancelled') pairingPhase.current = 'waiting'
+          setError(cause instanceof Error ? cause.message : String(cause))
+        })
         .finally(() => setBusy(false))
       return
     }
@@ -251,7 +255,14 @@ export function PairingClient({
         yield* Effect.tryPromise({
           try: () => connectRef.current({ address, token }, pending, replaceId),
           catch: (cause) => (cause instanceof Error ? cause : new Error(String(cause))),
-        }).pipe(Effect.uninterruptible)
+        }).pipe(
+          Effect.uninterruptible,
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (!stopped) setBusy(false)
+            }),
+          ),
+        )
         pairingPhase.current = 'waiting'
         if (!stopped) {
           setPending(null)
@@ -263,13 +274,7 @@ export function PairingClient({
         setError('The host declined this device. Generate a new code to try again.')
         setPending(null)
       } else setError('')
-    }).pipe(
-      Effect.ensuring(
-        Effect.sync(() => {
-          if (!stopped) setBusy(false)
-        }),
-      ),
-    )
+    })
     const polling = startPolling(poll, {
       interval: 1500,
       onError: (error) => {

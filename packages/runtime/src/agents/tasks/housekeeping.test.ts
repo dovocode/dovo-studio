@@ -136,6 +136,7 @@ it.each<Partial<Task>>([
   { scheduledMessages: [{ id: 'scheduled', text: 'Follow up', at: '2026-10-30T12:00:00Z' }] },
   { quotaContinuation: { turnId: 'turn', at: '2026-10-30T12:00:00Z', resume: true } },
   { startAfter: { taskId: 'other', messageId: 'chained', text: 'Continue when ready' } },
+  { snoozedUntil: '2026-10-30T12:00:00Z' },
 ])('keeps an inactive family with pending work available: %j', async (pending) => {
   const { s, housekeeping } = await archiveFixture()
   // Keep the original activity time: pending work must outlive the inactivity window.
@@ -662,4 +663,25 @@ it('checks only candidate threads in inactiveTaskIds, settleInactive, and archiv
   expect(archived).toHaveLength(many.length)
   // One full scan plus two single-candidate rechecks per archived task, not O(N^2).
   expect(approvalsSpy.mock.calls.length).toBeLessThanOrEqual(many.length * 6)
+})
+
+it('gives a thread its full inactivity window after its snooze ends', () => {
+  const snoozed = [task('snoozed', { snoozedUntil: daysAgo(1) })].map(summarizeTask)
+  expect(inactiveTaskIds(snoozed, 14, now, () => false)).toEqual([])
+  expect(inactiveTaskIds(snoozed, 14, now + 14 * 86_400_000, () => false)).toEqual(['snoozed'])
+})
+
+it('does not settle a snoozed thread', async () => {
+  const { s, housekeeping } = await archiveFixture()
+  s.store.update((workspace) => ({
+    ...workspace,
+    tasks: ['snoozed', 'inactive'].map((id) =>
+      task(id, {
+        settleBehavior: { settleInactive: true, inactiveDays: 3 },
+        ...(id === 'snoozed' ? { snoozedUntil: '2026-10-30T12:00:00Z' } : {}),
+      }),
+    ),
+  }))
+  expect(await housekeeping.settleInactive(now)).toEqual(['inactive'])
+  expect(s.store.task('snoozed').snoozedUntil).toBe('2026-10-30T12:00:00Z')
 })

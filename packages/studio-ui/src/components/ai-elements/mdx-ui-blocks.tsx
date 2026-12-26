@@ -69,6 +69,48 @@ const MdxUiOpenFileContext = createContext<((path: string) => void) | undefined>
 export const MdxSignalsContext = createContext<MdxSignalsRuntime | undefined>(undefined)
 
 const HAS_INLINE_MARKDOWN_RE = /[*_`~[\]]|<https?:\/\/|mailto:/i
+const MDX_TABLE_LINK_RE = /\[([^\]]+)\]\([^)]+\)/g
+const MDX_TABLE_CODE_RE = /`([^`]+)`/g
+const MDX_TABLE_EMPHASIS_RE = /\*\*([^*]+)\*\*|~~([^~]+)~~/g
+
+function visibleMdxTableCellLength(raw: string): number {
+  return raw
+    .replace(MDX_TABLE_LINK_RE, '$1')
+    .replace(MDX_TABLE_CODE_RE, '$1')
+    .replace(MDX_TABLE_EMPHASIS_RE, '$1$2')
+    .trim().length
+}
+
+type MdxTableColumnTier = 'short' | 'medium' | 'wide' | 'prose'
+
+function computeMdxTableColumnTiers(
+  headers: readonly string[],
+  rows: readonly (readonly string[])[],
+): readonly (MdxTableColumnTier | undefined)[] {
+  const colCount = Math.max(
+    headers.length,
+    rows.reduce((max, row) => Math.max(max, row.length), 0),
+  )
+  if (colCount < 3) {
+    return Array.from({ length: colCount }, () => undefined)
+  }
+  const maxChars = new Array<number>(colCount).fill(0)
+  for (let c = 0; c < colCount; c++) {
+    maxChars[c] = visibleMdxTableCellLength(headers[c] ?? '')
+  }
+  for (const row of rows) {
+    for (let c = 0; c < colCount; c++) {
+      const len = visibleMdxTableCellLength(row[c] ?? '')
+      if (len > maxChars[c]!) maxChars[c] = len
+    }
+  }
+  return maxChars.map((chars): MdxTableColumnTier => {
+    if (chars <= 8) return 'short'
+    if (chars <= 16) return 'medium'
+    if (chars <= 30) return 'wide'
+    return 'prose'
+  })
+}
 
 function MdxInlineMarkdown({
   text,
@@ -695,7 +737,7 @@ function MdxTabsNode({
   if (!current) return null
 
   return (
-    <div className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l2/70">
+    <div className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l2/70">
       <div
         role="tablist"
         className="flex flex-wrap items-center gap-1 border-b border-border-hairline bg-surface-l1/75 px-2 py-1.5"
@@ -732,7 +774,7 @@ function MdxTabsNode({
         role="tabpanel"
         id={`${baseId}-panel-${active}`}
         aria-labelledby={`${baseId}-tab-${active}`}
-        className="space-y-2.5 p-3.5"
+        className="min-w-0 space-y-2.5 p-3.5"
       >
         {current.children.map((child, idx) => (
           <MdxNodeView key={idx} node={child} renderMarkdown={renderMarkdown} />
@@ -751,7 +793,7 @@ function MdxDetailsNode({
 }) {
   const [open, setOpen] = useState(node.open)
   return (
-    <div className="rounded-xl border border-border-hairline bg-surface-l2/60">
+    <div className="min-w-0 max-w-full rounded-xl border border-border-hairline bg-surface-l2/60">
       <button
         type="button"
         aria-expanded={open}
@@ -938,7 +980,7 @@ function MdxNodeView({
 
     case 'card':
       return (
-        <section className="rounded-xl border border-border-hairline bg-surface-l2/75 p-3.5">
+        <section className="min-w-0 max-w-full rounded-xl border border-border-hairline bg-surface-l2/75 p-3.5">
           {(node.title || node.subtitle || node.badge) && (
             <div className="mb-2 flex items-start justify-between gap-2">
               <div className="min-w-0">
@@ -973,7 +1015,7 @@ function MdxNodeView({
             </div>
           )}
           {node.children.length > 0 && (
-            <div className="space-y-2">
+            <div className="min-w-0 space-y-2">
               {node.children.map((child, idx) => (
                 <MdxNodeView key={idx} node={child} renderMarkdown={renderMarkdown} />
               ))}
@@ -1050,7 +1092,7 @@ function MdxNodeView({
 
     case 'grid':
       return (
-        <div className={cn('grid gap-3', gridColsClass[node.cols])}>
+        <div className={cn('grid min-w-0 gap-3 [&>*]:min-w-0', gridColsClass[node.cols])}>
           {node.children.map((child, idx) => (
             <MdxNodeView key={idx} node={child} renderMarkdown={renderMarkdown} />
           ))}
@@ -1059,7 +1101,7 @@ function MdxNodeView({
 
     case 'stack':
       return (
-        <div className={cn('flex flex-col', gapClass[node.gap])}>
+        <div className={cn('flex min-w-0 flex-col', gapClass[node.gap])}>
           {node.children.map((child, idx) => (
             <MdxNodeView key={idx} node={child} renderMarkdown={renderMarkdown} />
           ))}
@@ -1370,7 +1412,7 @@ function MdxNodeView({
             {node.options.map((opt, idx) => (
               <div
                 key={`${opt.title}-${idx}`}
-                className="rounded-xl border border-border-hairline bg-surface-l2/75 p-3.5"
+                className="min-w-0 rounded-xl border border-border-hairline bg-surface-l2/75 p-3.5"
               >
                 <div className="mb-2 flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -1401,21 +1443,28 @@ function MdxNodeView({
         </section>
       )
 
-    case 'table':
+    case 'table': {
+      const colTiers = computeMdxTableColumnTiers(node.headers, node.rows)
       return (
-        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l2/70">
+        <section className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l2/70">
           {node.title && (
             <div className="border-b border-border-hairline bg-surface-l1/75 px-3.5 py-2 text-xs font-semibold text-ink-primary">
               {node.title}
             </div>
           )}
-          <div className="overflow-x-auto">
-            <table className="m-0 w-full border-collapse text-left text-xs">
+          <div
+            data-mdx-table-scroll
+            className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+          >
+            <table className="m-0 w-full min-w-full border-collapse text-left text-xs">
               {node.headers.length > 0 && (
                 <thead>
                   <tr className="border-b border-border-hairline bg-surface-l1/60">
                     {node.headers.map((header, idx) => (
-                      <th key={idx} className="px-3.5 py-2 font-semibold text-ink-secondary">
+                      <th
+                        key={idx}
+                        className="whitespace-nowrap px-3.5 py-2 font-semibold text-ink-secondary"
+                      >
                         {header}
                       </th>
                     ))}
@@ -1428,7 +1477,8 @@ function MdxNodeView({
                     {row.map((cell, cIdx) => (
                       <td
                         key={cIdx}
-                        className="px-3.5 py-2 text-ink-primary first:font-medium tabular-nums"
+                        data-mdx-col={colTiers[cIdx]}
+                        className="px-3.5 py-2 align-top text-ink-primary first:font-medium tabular-nums"
                       >
                         <MdxInlineMarkdown text={cell} renderMarkdown={renderMarkdown} />
                       </td>
@@ -1440,6 +1490,7 @@ function MdxNodeView({
           </div>
         </section>
       )
+    }
 
     case 'finding':
       return <MdxFindingView node={node} renderMarkdown={renderMarkdown} />
@@ -2282,13 +2333,16 @@ function MdxNodeView({
         danger: 'bg-status-danger',
       }
       return (
-        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+        <section className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           {node.title && (
             <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
               {node.title}
             </div>
           )}
-          <div className="overflow-x-auto p-3.5">
+          <div
+            data-mdx-table-scroll
+            className="w-full min-w-0 overflow-x-auto overscroll-x-contain p-3.5"
+          >
             <div className="inline-grid gap-1.5">
               {node.columns.length > 0 && (
                 <div className="flex items-center gap-1.5">
@@ -2747,23 +2801,26 @@ function MdxNodeView({
 
     case 'permission-matrix':
       return (
-        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+        <section className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           {node.title && (
             <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
               {node.title}
             </div>
           )}
-          <div className="overflow-x-auto">
-            <table className="m-0 w-full border-collapse text-xs">
+          <div
+            data-mdx-table-scroll
+            className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+          >
+            <table className="m-0 w-full min-w-full border-collapse text-xs">
               <thead>
                 <tr className="border-b border-border-hairline bg-surface-l2/40">
-                  <th className="px-3 py-2 text-left font-semibold text-ink-secondary">
+                  <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-ink-secondary">
                     {uiText('Role')}
                   </th>
                   {node.columns.map((col, idx) => (
                     <th
                       key={idx}
-                      className="px-3 py-2 text-center font-semibold text-ink-secondary"
+                      className="whitespace-nowrap px-3 py-2 text-center font-semibold text-ink-secondary"
                     >
                       {col}
                     </th>
@@ -3223,21 +3280,24 @@ function MdxNodeView({
 
     case 'matrix':
       return (
-        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+        <section className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           {node.title && (
             <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
               {node.title}
             </div>
           )}
-          <div className="overflow-x-auto">
-            <table className="m-0 w-full border-collapse text-xs">
+          <div
+            data-mdx-table-scroll
+            className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+          >
+            <table className="m-0 w-full min-w-full border-collapse text-xs">
               <thead>
                 <tr className="border-b border-border-hairline bg-surface-l2/40">
-                  <th className="px-3 py-2 text-left font-semibold text-ink-tertiary" />
+                  <th className="whitespace-nowrap px-3 py-2 text-left font-semibold text-ink-tertiary" />
                   {node.cols.map((col, idx) => (
                     <th
                       key={idx}
-                      className="px-3 py-2 text-center font-semibold text-ink-secondary"
+                      className="whitespace-nowrap px-3 py-2 text-center font-semibold text-ink-secondary"
                     >
                       {col}
                     </th>
@@ -4246,7 +4306,7 @@ function MdxNodeView({
     case 'tradeoff-matrix': {
       const hasWeights = node.rows.some((row) => Boolean(row.weight))
       return (
-        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+        <section className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           {node.title && (
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
               <span>{node.title}</span>
@@ -4262,19 +4322,24 @@ function MdxNodeView({
               )}
             </div>
           )}
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
+          <div
+            data-mdx-table-scroll
+            className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+          >
+            <table className="w-full min-w-full border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-border-hairline bg-surface-l2/40 text-micro uppercase tracking-wide text-ink-tertiary">
-                  <th className="px-3 py-2 font-semibold">Criterion</th>
-                  {hasWeights && <th className="px-3 py-2 font-semibold">Weight</th>}
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Criterion</th>
+                  {hasWeights && (
+                    <th className="whitespace-nowrap px-3 py-2 font-semibold">Weight</th>
+                  )}
                   {node.options.map((opt) => {
                     const isRec = node.recommended === opt
                     return (
                       <th
                         key={opt}
                         className={cn(
-                          'px-3 py-2 font-semibold',
+                          'whitespace-nowrap px-3 py-2 font-semibold',
                           isRec && 'bg-status-success/10 text-status-success',
                         )}
                       >
@@ -5290,20 +5355,23 @@ function MdxNodeView({
 
     case 'success-criteria':
       return (
-        <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+        <section className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
           {node.title && (
             <div className="border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs font-semibold text-ink-primary">
               {node.title}
             </div>
           )}
-          <div className="overflow-x-auto">
-            <table className="m-0 w-full border-collapse text-xs">
+          <div
+            data-mdx-table-scroll
+            className="w-full min-w-0 overflow-x-auto overscroll-x-contain"
+          >
+            <table className="m-0 w-full min-w-full border-collapse text-xs">
               <thead>
                 <tr className="border-b border-border-hairline bg-surface-l2/40 text-left text-micro text-ink-tertiary">
-                  <th className="px-3 py-2 font-semibold">{uiText('Metric')}</th>
-                  <th className="px-3 py-2 font-semibold">Baseline</th>
-                  <th className="px-3 py-2 font-semibold">Target</th>
-                  <th className="px-3 py-2 font-semibold">Measurement</th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">{uiText('Metric')}</th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Baseline</th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Target</th>
+                  <th className="whitespace-nowrap px-3 py-2 font-semibold">Measurement</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-hairline">
@@ -5814,10 +5882,10 @@ export function MdxUiBlockView({
   }
 
   return (
-    <div data-mdx-ui-block className={cn('not-prose my-3 min-w-0', className)}>
+    <div data-mdx-ui-block className={cn('not-prose my-3 min-w-0 max-w-full', className)}>
       <MdxSignalsContext.Provider value={effectiveSignals}>
         <MdxUiOpenFileContext.Provider value={onOpenFile}>
-          <div className="space-y-3">
+          <div className="min-w-0 space-y-3">
             {resolvedBlock.nodes.map((node, index) => (
               <MdxNodeView key={index} node={node} renderMarkdown={renderMarkdown} />
             ))}

@@ -23,7 +23,7 @@ import {
   MdxSurfaceDepth,
   useMdxType,
 } from './mdx-primitives'
-import { computeMdxTableLayout } from './mdx-table-layout'
+import { clampMdxTableContainerWidth, computeMdxTableLayout } from './mdx-table-layout'
 import { useMdxTimer } from './use-mdx-timer'
 import { MobileMdxSignalsContext } from './mdx-ui-blocks'
 
@@ -1217,8 +1217,12 @@ function MobileSortableTable({
     [node.headers, node.rows, containerWidth, type.scale],
   )
   const handleLayout = (event: LayoutChangeEvent) => {
-    const measured = Math.round(event.nativeEvent.layout.width)
-    if (measured > 0) setContainerWidth(measured)
+    const rawMeasured = event.nativeEvent.layout.width
+    if (rawMeasured <= 0) return
+    const measured = clampMdxTableContainerWidth(rawMeasured, windowWidth)
+    if (Math.abs(measured - containerWidth) > 4) {
+      setContainerWidth(measured)
+    }
   }
   const sortBy = (idx: number) => {
     if (sortCol === idx) setAsc((v) => !v)
@@ -1237,8 +1241,8 @@ function MobileSortableTable({
     />
   ))
   return (
-    <MdxPanel>
-      <View onLayout={handleLayout}>
+    <MdxPanel style={{ width: '100%', overflow: 'hidden' }}>
+      <View onLayout={handleLayout} style={{ width: '100%' }}>
         {node.title ? (
           <View
             style={{ paddingHorizontal: PANEL_INSET, paddingTop: PANEL_INSET, paddingBottom: 4 }}
@@ -1275,6 +1279,8 @@ function MobileSortableTable({
             {...MDX_HORIZONTAL_SCROLL_PROPS}
             scrollEnabled={layout.mode === 'scroll'}
             showsHorizontalScrollIndicator={layout.mode === 'scroll'}
+            style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
+            contentContainerStyle={{ width: layout.totalWidth }}
           >
             <View style={{ width: layout.totalWidth }}>
               <View style={{ flexDirection: 'row' }}>{sortButtons}</View>

@@ -65,17 +65,14 @@ function getRandomBytes(
 function formatNumber(n: number, precision = 12): string {
   if (!Number.isFinite(n)) return ''
   const normalized = Object.is(n, -0) ? 0 : n
-  if (Math.abs(normalized) < 1e-15 && normalized !== 0) {
-    return normalized.toExponential(6).replace(/\.?0+e/, 'e')
-  }
-  const nearestInt = Math.round(normalized)
-  if (Math.abs(normalized - nearestInt) < 1e-12 && Math.abs(normalized) < 1e15) {
-    return String(nearestInt)
-  }
   if (Math.abs(normalized) >= 1e15 || (Math.abs(normalized) > 0 && Math.abs(normalized) < 1e-6)) {
     return Number(normalized.toPrecision(precision))
       .toExponential()
       .replace(/\.?0+e/, 'e')
+  }
+  const nearestInt = Math.round(normalized)
+  if (Math.abs(normalized - nearestInt) < 1e-12) {
+    return String(nearestInt)
   }
   return String(Number(normalized.toPrecision(precision)))
 }
@@ -835,7 +832,16 @@ function octalChmodToSymbolic(octalStr: string): string | null {
   if (!/^[0-7]{3,4}$/.test(digits)) return null
   const perm = digits.length === 4 ? digits.slice(1) : digits
   const map = ['---', '--x', '-w-', '-wx', 'r--', 'r-x', 'rw-', 'rwx']
-  return `${map[Number(perm[0])]!}${map[Number(perm[1])]!}${map[Number(perm[2])]!}`
+  const special = digits.length === 4 ? Number(digits[0]) : 0
+  return perm
+    .split('')
+    .map((digit, index) => {
+      const permissions = map[Number(digit)]!
+      if (!(special & (4 >> index))) return permissions
+      const flag = index === 2 ? 't' : 's'
+      return permissions.slice(0, 2) + (permissions.endsWith('x') ? flag : flag.toUpperCase())
+    })
+    .join('')
 }
 
 function symbolicChmodToOctal(sym: string): string | null {
@@ -2286,7 +2292,7 @@ function detectDateAndTime(text: string, nowMs: number): LauncherUtilityResult[]
       ms = Number(text)
       unitLabel = 'milliseconds'
     } else if (len === 16) {
-      ms = Math.floor(Number(text) / 1000)
+      ms = Number(BigInt(text) / 1000n)
       unitLabel = 'microseconds'
     } else {
       ms = Number(BigInt(text) / 1_000_000n)
@@ -2461,7 +2467,7 @@ function sortJsonKeysDeep(value: unknown, depth: number, budget: { nodes: number
     return value.map((item) => sortJsonKeysDeep(item, depth + 1, budget))
   }
   if (value !== null && typeof value === 'object') {
-    const out: Record<string, unknown> = {}
+    const out: Record<string, unknown> = Object.create(null)
     const keys = Object.keys(value as Record<string, unknown>).sort()
     for (const k of keys) {
       out[k] = sortJsonKeysDeep((value as Record<string, unknown>)[k], depth + 1, budget)
@@ -2542,10 +2548,14 @@ function inferTypeScriptType(value: unknown, depth: number, budget: { nodes: num
   return 'unknown'
 }
 
-function detectJson(text: string): LauncherUtilityResult[] {
-  const results: LauncherUtilityResult[] = []
-  const seen = new Set<string>()
+function safeJsonValue(value: unknown, depth = 0): boolean {
+  if (typeof value === 'number')
+    return Number.isFinite(value) && (!Number.isInteger(value) || Number.isSafeInteger(value))
+  if (!value || typeof value !== 'object') return true
+  return depth < 64 && Object.values(value).every((child) => safeJsonValue(child, depth + 1))
+}
 
+function detectJson(text: string): LauncherUtilityResult[] {
   const first = text[0]
   const last = text[text.length - 1]
   const isContainer = (first === '{' && last === '}') || (first === '[' && last === ']')
@@ -2553,12 +2563,21 @@ function detectJson(text: string): LauncherUtilityResult[] {
 
   if (!isContainer && !isQuotedString) return []
 
-  let parsed: unknown
   try {
-    parsed = JSON.parse(text)
+    const parsed: unknown = JSON.parse(text)
+    return safeJsonValue(parsed) ? jsonTransforms(text, parsed, isQuotedString) : []
   } catch {
     return []
   }
+}
+
+function jsonTransforms(
+  text: string,
+  parsed: unknown,
+  isQuotedString: boolean,
+): LauncherUtilityResult[] {
+  const results: LauncherUtilityResult[] = []
+  const seen = new Set<string>()
 
   // Handle stringified JSON: "{\"a\":1}"
   if (isQuotedString) {
@@ -2569,6 +2588,7 @@ function detectJson(text: string): LauncherUtilityResult[] {
     if ((innerFirst === '{' && innerLast === '}') || (innerFirst === '[' && innerLast === ']')) {
       try {
         const innerParsed: unknown = JSON.parse(inner)
+        if (!safeJsonValue(innerParsed)) return []
         pushResult(results, seen, {
           id: 'json:unescape-pretty',
           title: 'Unescape & format JSON',
@@ -3815,7 +3835,7 @@ function detectExplicitPrefixCommands(rawText: string): LauncherUtilityResult[] 
       break
     case 'sort': {
       if (!arg.includes('\n')) break
-      const lines = arg.split(/\r?\n/).slice(0, MAX_LINES_TRANSFORM)
+      const lines = arg.split(/\r?\n/)
       pushResult(results, seen, {
         id: 'lines:sort',
         title: 'Sort lines',
@@ -3826,7 +3846,7 @@ function detectExplicitPrefixCommands(rawText: string): LauncherUtilityResult[] 
     case 'unique':
     case 'dedupe': {
       if (!arg.includes('\n')) break
-      const lines = arg.split(/\r?\n/).slice(0, MAX_LINES_TRANSFORM)
+      const lines = arg.split(/\r?\n/)
       pushResult(results, seen, {
         id: 'lines:dedupe',
         title: 'Deduplicate lines',
@@ -3908,12 +3928,13 @@ function detectClipboardTransforms(rawText: string, trimmed: string): LauncherUt
           if (
             header.length >= 2 &&
             header.length <= 20 &&
+            new Set(header).size === header.length &&
             header.every((h) => h.length > 0 && h.length <= 64)
           ) {
             const rows = nonEmptyLines.slice(1).map((l) => parseCsvLine(l, delimiter))
             if (rows.every((r) => r.length === header.length)) {
               const objects = rows.map((row) => {
-                const obj: Record<string, string> = {}
+                const obj: Record<string, string> = Object.create(null)
                 for (let i = 0; i < header.length; i++) {
                   obj[header[i]!] = row[i] ?? ''
                 }

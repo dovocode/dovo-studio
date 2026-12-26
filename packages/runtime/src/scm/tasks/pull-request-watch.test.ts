@@ -583,7 +583,8 @@ it('keeps Waiting for a pipeline after the PR watcher ends, and cancels registra
   f.s.store.updateTask(f.taskId, (task) => ({ ...task, archived: false }))
   complete(detail())
   await expect(registration).rejects.toThrow('replaced or stopped')
-  expect(await f.status()).toEqual({ watches: [] })
+  // The earlier Stop outlives settlement; the cancelled registration adds no watch.
+  expect((await f.status()).watches.map((watch) => watch.status)).toEqual(['stopped'])
 })
 
 it('rolls back watch removal and Waiting together when settlement cannot commit', async () => {
@@ -1100,8 +1101,15 @@ it.each(['account discovery', 'feedback baseline'])(
         checkedAt: new Date().toISOString(),
       },
     }))
-    const started = Promise.withResolvers<void>()
-    const proceed = Promise.withResolvers<void>()
+    const deferred = () => {
+      let resolve!: () => void
+      const promise = new Promise<void>((r) => {
+        resolve = r
+      })
+      return { promise, resolve }
+    }
+    const started = deferred()
+    const proceed = deferred()
     const source = vi.mocked(f.s.pulls.watchSource)
     if (phase === 'account discovery') {
       source.mockImplementationOnce(async () => {
@@ -1396,8 +1404,15 @@ it('discards an automatic unlinked PR registration when the user unlinks it duri
       recordedAt: new Date().toISOString(),
     },
   ])
-  const started = Promise.withResolvers<void>()
-  const proceed = Promise.withResolvers<void>()
+  const deferred = () => {
+    let resolve!: () => void
+    const promise = new Promise<void>((r) => {
+      resolve = r
+    })
+    return { promise, resolve }
+  }
+  const started = deferred()
+  const proceed = deferred()
   f.read.mockImplementationOnce(async () => {
     started.resolve()
     await proceed.promise
@@ -2038,3 +2053,75 @@ it.each(['stopped', 'paused'])(
     expect(f.wokenThreads('Feedback new')).toEqual([])
   },
 )
+
+it('reports active watches only while a PR is watched and watching is enabled', async () => {
+  const f = await setup()
+  const active = () => f.s.pullRequestWatch.hasActiveWatches()
+  expect(active()).toBe(false)
+  await f.watch()
+  expect(active()).toBe(true)
+  f.s.preferences.save({ enablePullRequestWatching: false })
+  expect(active()).toBe(false)
+  f.s.preferences.save({ enablePullRequestWatching: true })
+  await f.s.pullRequestWatch.command({ taskId: f.taskId, action: 'stop' })
+  expect(active()).toBe(false)
+})
+
+const openPull = () => ({
+  status: 'review' as const,
+  queuePaused: false,
+  pullStatus: {
+    number: 7,
+    url,
+    state: 'open' as const,
+    draft: false,
+    checkedAt: new Date().toISOString(),
+  },
+})
+
+it('keeps babysitting stopped after the thread is settled and reopened', async () => {
+  const f = await careFixture()
+  f.s.store.updateTask(f.taskId, (task) => ({ ...task, ...openPull() }))
+  await f.watcher.tick()
+  await f.watcher.command({ taskId: f.taskId, action: 'stop' })
+  const settle = (archived: boolean) => {
+    f.s.store.updateTask(f.taskId, (task) => ({ ...task, archived }))
+    f.watcher.reconcile(f.s.store.get().tasks)
+  }
+  settle(true)
+  settle(false)
+  await f.watcher.tick()
+  const { watches } = await f.watcher.command({ taskId: f.taskId, action: 'status' })
+  expect(watches.map((watch) => watch.status)).toEqual(['stopped'])
+  // Watching again by hand still works.
+  await f.watch()
+  expect(f.watcher.hasActiveWatches()).toBe(true)
+})
+
+it('backs off failed babysitting starts and logs an error once until it changes', async () => {
+  const f = await careFixture()
+  f.s.store.updateTask(f.taskId, (task) => ({ ...task, ...openPull() }))
+  let time = Date.parse('2026-12-01T10:00:00Z')
+  vi.spyOn(Date, 'now').mockImplementation(() => time)
+  const log = vi.spyOn(f.s.activity, 'add')
+  const logged = () =>
+    log.mock.calls.map((call) => call[2]).filter((text) => text.startsWith('Could not start'))
+  const source = vi.mocked(f.s.pulls.watchSource).mockRejectedValue(new Error('Signed out'))
+  source.mockClear()
+  await f.watcher.tick()
+  time += 30_000
+  await f.watcher.tick()
+  expect(source).toHaveBeenCalledTimes(1)
+  time += 31_000
+  await f.watcher.tick()
+  expect(source).toHaveBeenCalledTimes(2)
+  expect(logged()).toEqual(['Could not start PR babysitting: Signed out'])
+  source.mockRejectedValue(new Error('Rate limited'))
+  time += 2 * 60_000
+  await f.watcher.tick()
+  expect(logged()).toHaveLength(2)
+  source.mockResolvedValue({ repositoryId: 'repo' })
+  time += 30 * 60_000
+  await f.watcher.tick()
+  expect(f.watcher.hasActiveWatches()).toBe(true)
+})

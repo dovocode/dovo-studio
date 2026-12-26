@@ -311,26 +311,25 @@ export class ThreadWaitBarrierStore {
     destinationTaskId?: string
   }): ThreadWaitBarrier[] {
     const rows = this.db
-      .prepare('SELECT * FROM thread_wait_barriers ORDER BY created_at DESC LIMIT 200')
-      .all() as BarrierRow[]
-    const out: ThreadWaitBarrier[] = []
-    for (const row of rows) {
-      let barrier = this.rowToBarrier(row)
-      if (filter?.status && barrier.status !== filter.status) continue
-      if (
-        filter?.destinationTaskId &&
-        !(barrier.action.kind === 'send' && barrier.action.taskId === filter.destinationTaskId) &&
-        barrier.createdByTaskId !== filter.destinationTaskId
-      ) {
-        continue
-      }
-      if (barrier.status === 'waiting' && this.hooks) {
-        const evaluated = evaluateThreadWaitBarrier(barrier, this.hooks.lookupTask)
-        barrier = { ...barrier, targets: evaluated.targets }
-      }
-      out.push(barrier)
-    }
-    return out
+      .prepare(
+        `SELECT * FROM thread_wait_barriers
+         WHERE (@status IS NULL OR status = @status)
+           AND (@taskId IS NULL
+             OR created_by_task_id = @taskId
+             OR (json_extract(action_json, '$.kind') = 'send'
+               AND json_extract(action_json, '$.taskId') = @taskId))
+         ORDER BY created_at DESC LIMIT 200`,
+      )
+      .all({
+        status: filter?.status ?? null,
+        taskId: filter?.destinationTaskId ?? null,
+      }) as BarrierRow[]
+    return rows.map((row) => {
+      const barrier = this.rowToBarrier(row)
+      if (barrier.status !== 'waiting' || !this.hooks) return barrier
+      const evaluated = evaluateThreadWaitBarrier(barrier, this.hooks.lookupTask)
+      return { ...barrier, targets: evaluated.targets }
+    })
   }
 
   cancel(id: string): ThreadWaitBarrier {

@@ -48,6 +48,8 @@ import {
   evaluateDraftPrefillConflict,
   launcherDefaultAgent,
   resolveDraftPrefillConflict,
+  resolveRuntimeTarget,
+  type DraftPrefillExisting,
   type DraftPrefillIncoming,
   type LauncherAgent,
   createLauncherTask,
@@ -224,6 +226,10 @@ export function TaskLauncherForm({
   const [openAfterStart, setOpenAfterStart] = useState(false)
   const [blockedPrefill, setBlockedPrefill] = useState('')
   const [prefillConflict, setPrefillConflict] = useState<DraftPrefillIncoming | null>(null)
+  const [savedDrafts, setSavedDrafts] = useState<
+    Array<DraftPrefillExisting & { repositoryId: string; projectMode: typeof projectMode }>
+  >([])
+  const currentDraft = { text, runtimeId, delegate, repositoryId, projectMode }
   const attempt = useRef<LauncherAttempt | null>(null)
   const submitting = useRef(false)
   const manualSelection = useRef(false)
@@ -353,7 +359,10 @@ export function TaskLauncherForm({
       destination.gitIdentityError)
       ? 'Choose a Git project to delegate in a new worktree.'
       : undefined
+  const pairingLost =
+    !!attempt.current && !resolveRuntimeTarget(runtimeRegistry.profiles, attempt.current.profile)
   const dispatch = async () => {
+    if (pairingLost) return
     if (submitting.current || selectionIssue || sizeIssue || destinationIssue) return
     const profile = runtimeRegistry.profiles.find((profile) => profile.id === runtimeId)
     const repository = snapshot?.workspace.repositories.find(
@@ -491,6 +500,46 @@ export function TaskLauncherForm({
         </Button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-surface-l0/35 p-4">
+        {pairingLost && !busy && (
+          <div role="alert" className="text-xs">
+            The original pairing changed. Check whether the thread started before sending again.
+            <Button
+              size="sm"
+              onClick={() => {
+                attempt.current = null
+                manualSelection.current = false
+                setLoadedRuntimeId('')
+                setRepositoryId('')
+                setSnapshot(null)
+                setSelection(null)
+                setRefresh((value) => value + 1)
+              }}
+            >
+              Choose another destination
+            </Button>
+          </div>
+        )}
+        {savedDrafts.map((draft, index) => (
+          <Button
+            key={index}
+            size="sm"
+            variant="outline"
+            disabled={locked}
+            onClick={() => {
+              setSavedDrafts((previous) =>
+                previous.flatMap((item, i) => (i !== index ? [item] : text ? [currentDraft] : [])),
+              )
+              manualSelection.current = false
+              setText(draft.text)
+              setDelegate(draft.delegate)
+              setRuntimeId(draft.runtimeId)
+              setRepositoryId(draft.repositoryId)
+              setProjectMode(draft.projectMode)
+            }}
+          >
+            Restore draft <span className="truncate">{draft.text}</span>
+          </Button>
+        ))}
         {prefillConflict && (
           <div
             role="alert"
@@ -517,6 +566,7 @@ export function TaskLauncherForm({
                     prefillConflict,
                     'separate',
                   )
+                  setSavedDrafts((previous) => [...previous, currentDraft])
                   setText(next.text)
                   setRuntimeId(next.runtimeId)
                   setDelegate(next.delegate)
@@ -638,6 +688,7 @@ export function TaskLauncherForm({
               }
               disabled={
                 busy ||
+                pairingLost ||
                 !!selectionIssue ||
                 !!sizeIssue ||
                 !!destinationIssue ||
@@ -745,10 +796,8 @@ export function TaskLauncherForm({
                         entry.online &&
                         !entry.repository.gitIdentityError,
                     )
-                    if (target) {
-                      setRuntimeId(target.runtimeId)
-                      setRepositoryId(target.repository.id)
-                    }
+                    setRuntimeId(value)
+                    setRepositoryId(target?.repository.id ?? '')
                   }}
                 >
                   <SelectTrigger aria-label={uiText('Server')} className={triggerClass}>
@@ -756,18 +805,7 @@ export function TaskLauncherForm({
                   </SelectTrigger>
                   <SelectContent>
                     {runtimeRegistry.profiles.map((profile) => (
-                      <SelectItem
-                        key={profile.id}
-                        value={profile.id}
-                        disabled={
-                          !selectedGroup?.entries.some(
-                            (entry) =>
-                              entry.runtimeId === profile.id &&
-                              entry.online &&
-                              !entry.repository.gitIdentityError,
-                          )
-                        }
-                      >
+                      <SelectItem key={profile.id} value={profile.id}>
                         {runtimeComputerName({
                           profile,
                           snapshot: (() => {

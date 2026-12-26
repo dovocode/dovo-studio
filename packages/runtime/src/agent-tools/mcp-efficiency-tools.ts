@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { copyFile, mkdir, readFile, stat, unlink } from 'node:fs/promises'
-import { dirname, join, resolve } from 'node:path'
+import { readFile, stat, unlink } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import {
@@ -45,7 +45,12 @@ import {
   runProposeProjectRuleTool,
   runVisualDiffTool,
 } from './intelligence-tools.js'
+import {
+  compactTaskMessages,
+  restoreSelectiveCompactionSnapshotIntoTask,
+} from '../agents/tasks/selective-compaction.js'
 import { refreshTaskChanges } from '../scm/git/task-changes.js'
+import { compareTaskWorktrees, takeWorktreeFile } from '../scm/tasks/worktree-compare.js'
 import { runDiffHunksTool } from './workflow-tools.js'
 import { agentPrimitiveStore } from './operation-store.js'
 import { parseGitPorcelainZ } from './git-porcelain.js'
@@ -503,18 +508,7 @@ export async function runGitContextTool(
     if (!command.otherTaskId) throw new HttpError(400, 'Provide otherTaskId to compare worktrees.')
     const left = s.store.task(taskId)
     const right = s.store.task(command.otherTaskId)
-    const files = s.dailyErgonomics.buildWorktreeCompareFiles(
-      left.files.map((f) => ({
-        path: f.path,
-        patch: f.after,
-        summary: f.before ? 'modified' : 'added',
-      })),
-      right.files.map((f) => ({
-        path: f.path,
-        patch: f.after,
-        summary: f.before ? 'modified' : 'added',
-      })),
-    )
+    const files = await compareTaskWorktrees(s, left, right)
     return {
       leftTaskId: left.id,
       rightTaskId: right.id,
@@ -539,10 +533,7 @@ export async function runGitContextTool(
   const errors: Record<string, string> = {}
   for (const rel of command.paths) {
     try {
-      const src = resolveContainedPath(sourceDir, rel)
-      const dst = resolveContainedPath(cwd, rel)
-      await mkdir(dirname(dst), { recursive: true })
-      await copyFile(src, dst)
+      await takeWorktreeFile(s.git, sourceDir, cwd, rel)
       appliedPaths.push(rel)
     } catch (err) {
       failedPaths.push(rel)
@@ -678,39 +669,17 @@ export function runContextControlTool(s: Services, taskId: string, raw: unknown,
       anchorId = task.messages[defaultIdx]?.id
     }
     if (!anchorId) throw new HttpError(400, 'No messages available to compact.')
-    const idx = task.messages.findIndex((m) => m.id === anchorId)
-    if (idx < 0) throw new HttpError(404, `Message "${anchorId}" not found in thread.`)
-    const compactedSlice =
-      direction === 'up_to_here' ? task.messages.slice(0, idx + 1) : task.messages.slice(idx)
-    const remaining =
-      direction === 'up_to_here' ? task.messages.slice(idx + 1) : task.messages.slice(0, idx)
-    const summaryText =
-      command.summaryText?.trim() ||
-      `[Compacted ${compactedSlice.length} message(s): ${compactedSlice
-        .slice(-3)
-        .map((m) => m.text.slice(0, 120))
-        .join(' | ')}]`
-    const snapshot = s.dailyErgonomics.saveSelectiveCompactionSnapshot({
+    const { snapshot, messages } = compactTaskMessages(s, {
       taskId,
       direction,
       anchorMessageId: anchorId,
-      originalMessages: compactedSlice,
-      summaryText,
+      summaryText: command.summaryText,
     })
-    const summaryMessage = {
-      id: `compact:${snapshot.compactionId}`,
-      role: 'assistant' as const,
-      text: summaryText,
-      createdAt: new Date().toISOString(),
-    }
-    const nextMessages =
-      direction === 'up_to_here' ? [summaryMessage, ...remaining] : [...remaining, summaryMessage]
-    s.store.updateTaskHistory(taskId, (current) => ({ ...current, messages: nextMessages }))
     return {
       ok: true as const,
       compactionId: snapshot.compactionId,
-      replacedCount: compactedSlice.length,
-      remainingCount: nextMessages.length,
+      replacedCount: snapshot.replacedCount,
+      remainingCount: messages.length,
       restorable: true as const,
     }
   }
@@ -719,49 +688,13 @@ export function runContextControlTool(s: Services, taskId: string, raw: unknown,
     if (!command.compactionId) {
       throw new HttpError(400, 'Provide compactionId to restore a compaction snapshot.')
     }
-    const existingTask = s.store.get().tasks.find((item) => item.id === taskId)
-    if (existingTask?.status === 'running') {
-      throw new HttpError(409, 'Cannot restore compacted history while the thread is running.')
-    }
-    const restored = s.dailyErgonomics.restoreSelectiveCompactionSnapshot(
-      command.compactionId,
-      taskId,
-    )
-    if (!restored) {
+    if (!restoreSelectiveCompactionSnapshotIntoTask(s, command.compactionId, taskId)) {
       throw new HttpError(404, 'Compaction snapshot not found for this thread.')
     }
-    const markerIds = new Set([
-      `compact:${restored.compactionId}`,
-      `compact-${restored.compactionId}`,
-    ])
-    const originalMessages = Array.isArray(restored.originalMessages)
-      ? (restored.originalMessages as ReturnType<typeof s.store.task>['messages'])
-      : []
-    let finalCount = originalMessages.length
-    s.store.updateTaskHistory(taskId, (current) => {
-      const pos = current.messages.findIndex((m) => markerIds.has(m.id))
-      if (pos === -1) {
-        finalCount = current.messages.length
-        return current
-      }
-      const existingIds = new Set(current.messages.filter((_, i) => i !== pos).map((m) => m.id))
-      const deduped = originalMessages.filter((m) => !existingIds.has(m.id))
-      const next = [
-        ...current.messages.slice(0, pos),
-        ...deduped,
-        ...current.messages.slice(pos + 1),
-      ]
-      finalCount = next.length
-      return {
-        ...current,
-        messages: next,
-      }
-    })
-    s.competitive?.markSelectiveCompactionRestored(restored.taskId, restored.compactionId)
     return {
       ok: true as const,
       compactionId: command.compactionId,
-      restoredMessages: finalCount,
+      restoredMessages: s.store.task(taskId).messages.length,
     }
   }
 

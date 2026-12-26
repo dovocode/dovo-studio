@@ -42,6 +42,7 @@ export type WorkspaceControls = (access: ReactNode) => ReactNode
 export function ComposerWorkspace({
   task,
   disabled,
+  serverUploadLocked = false,
   onMachineMoving,
   onSelectRemote,
   children,
@@ -55,6 +56,7 @@ export function ComposerWorkspace({
   onCloseDetails?: () => void
   task: Task
   disabled: boolean
+  serverUploadLocked?: boolean
   onMachineMoving: (moving: boolean) => void
   onSelectRemote?: (
     source: TaskSource,
@@ -91,6 +93,7 @@ export function ComposerWorkspace({
       task={task}
       controls="server"
       disabled={disabled}
+      serverUploadLocked={serverUploadLocked}
       onMoving={onMachineMoving}
       onSelectRemote={onSelectRemote}
     />
@@ -155,6 +158,7 @@ export function ComposerWorkspace({
                 task={task}
                 controls="project"
                 disabled={disabled}
+                serverUploadLocked={serverUploadLocked}
                 onMoving={onMachineMoving}
                 onSelectRemote={onSelectRemote}
               />
@@ -191,6 +195,7 @@ export function ComposerWorkspace({
           variant="picker"
           controls="project"
           disabled={disabled}
+          serverUploadLocked={serverUploadLocked}
           onMoving={onMachineMoving}
           onSelectRemote={onSelectRemote}
         />

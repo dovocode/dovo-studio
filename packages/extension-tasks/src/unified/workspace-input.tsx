@@ -38,7 +38,8 @@ import {
   type WorkspaceModelChoice,
   type TaskHarness,
   type BrowserProfile,
-  type Task,
+  taskSchema,
+  taskHarnessSchema,
   type TerminalShell,
 } from '@dovo/protocol'
 import {
@@ -66,18 +67,25 @@ import { browserAddress } from '../browser/shared-browser-tabs'
 import type { WorkspaceTab } from './workspace-tabs'
 
 type Destination = 'browser' | 'terminal' | 'thread'
-type Submission = {
-  key: string
-  text: string
-  messageId: string
-  task?: Task
-  created?: boolean
-  sent?: boolean
-}
+const submissionSchema = Schema.Struct({
+  text: Schema.String,
+  address: Schema.String,
+  repositoryId: Schema.String,
+  threadId: Schema.String,
+  harness: Schema.optional(taskHarnessSchema),
+  messageId: Schema.String,
+  task: Schema.optional(taskSchema),
+  created: Schema.Boolean,
+})
+type Submission = typeof submissionSchema.Type
 
 const draftKey = 'dovo.unified-workspace.home-draft.v1'
-const draftSchema = Schema.Struct({ text: Schema.String, runtimeId: Schema.String })
-type HomeDraft = { text: string; runtimeId: string; error?: string }
+const draftSchema = Schema.Struct({
+  text: Schema.String,
+  runtimeId: Schema.String,
+  submission: Schema.optional(submissionSchema),
+})
+type HomeDraft = typeof draftSchema.Type & { error?: string }
 const emptyDraft: HomeDraft = { text: '', runtimeId: '' }
 function readHomeDraft(): HomeDraft {
   try {
@@ -98,10 +106,15 @@ const subscribeHomeDraft = (listener: () => void) => {
   homeDraftListeners.add(listener)
   return () => homeDraftListeners.delete(listener)
 }
-function saveHomeDraft(text: string, runtimeId: string) {
+function saveHomeDraft(text: string, runtimeId: string, submission?: Submission) {
   const previous = getHomeDraft()
-  if (previous.text === text && previous.runtimeId === runtimeId) return
-  const next: HomeDraft = { text, runtimeId }
+  if (
+    previous.text === text &&
+    previous.runtimeId === runtimeId &&
+    previous.submission === submission
+  )
+    return previous
+  const next: HomeDraft = { text, runtimeId, submission }
   try {
     if (text) sessionStorage.setItem(draftKey, JSON.stringify(next))
     else sessionStorage.removeItem(draftKey)
@@ -110,6 +123,7 @@ function saveHomeDraft(text: string, runtimeId: string) {
   }
   homeDraft = next
   homeDraftListeners.forEach((listener) => listener())
+  return next
 }
 
 // Home unmounts on a mode switch. Keep its request and draft identity in this window.
@@ -137,10 +151,11 @@ export function WorkspaceInput({
   const {
     text,
     runtimeId: draftRuntimeId,
+    submission: restored,
     error: storageError,
   } = useSyncExternalStore(subscribeHomeDraft, getHomeDraft, () => emptyDraft)
   const [editorFocused, setEditorFocused] = useState(false)
-  const [mode, setMode] = useState<Destination | 'auto'>('auto')
+  const [mode, setMode] = useState<Destination | 'auto'>(restored ? 'thread' : 'auto')
   const [suggested, setSuggested] = useState(false)
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
@@ -150,8 +165,8 @@ export function WorkspaceInput({
     active?.runtimeId || store.activeRuntimeId || store.runtimes[0]?.profile.id || '',
   )
   const runtimeId = draftRuntimeId || initialRuntimeId
-  const [repositoryId, setRepositoryId] = useState('')
-  const [threadId, setThreadId] = useState('')
+  const [repositoryId, setRepositoryId] = useState(restored?.repositoryId ?? '')
+  const [threadId, setThreadId] = useState(restored?.threadId ?? '')
   const [profileId, setProfileId] = useState('default')
   const [profiles, setProfiles] = useState<{ ownerId: string; items: BrowserProfile[] }>({
     ownerId: '',
@@ -161,8 +176,10 @@ export function WorkspaceInput({
     key: '',
     items: [],
   })
-  const [model, setModel] = useState<{ key: string; harness: TaskHarness } | null>(null)
   const modelKey = JSON.stringify([runtimeId, repositoryId])
+  const [model, setModel] = useState<{ key: string; harness: TaskHarness } | null>(
+    restored?.harness ? { key: modelKey, harness: restored.harness } : null,
+  )
   const [shellId, setShellId] = useState('default')
   const [parentTerminalId, setParentTerminalId] = useState('')
   const [rememberSession, setRememberSession] = useState(true)
@@ -181,7 +198,6 @@ export function WorkspaceInput({
   >(undefined)
   const routing = useRef(false)
   const mounted = useRef(true)
-  const submission = useRef<Submission | undefined>(undefined)
   const entry = store.runtimes.find((entry) => entry.profile.id === runtimeId)
   const checkout = useTerminalCheckout({ owner: entry, repositoryId, enabled: mode === 'terminal' })
   const connected = runtimeId === store.activeRuntimeId ? store.connected : !!entry?.connected
@@ -352,7 +368,7 @@ export function WorkspaceInput({
     setReason('')
   }
   const submit = async (startAfterSuggestion = false) => {
-    const capturedDraft = getHomeDraft()
+    let capturedDraft = getHomeDraft()
     const original = capturedDraft.text
     if (pending.current || automaticStart.current || (!original.trim() && mode !== 'terminal'))
       return
@@ -444,22 +460,17 @@ export function WorkspaceInput({
         await onBrowser(url, { runtimeId, profileId })
       } else {
         if (!entry) throw new Error('This computer is no longer paired.')
-        const key = JSON.stringify([
-          mode,
-          runtimeId,
-          entry.profile.connection.address,
-          entry.profile.connection.token,
-          mode === 'thread' ? threadId : '',
-          repositoryId,
-          mode === 'terminal' ? shellId : '',
-          mode === 'terminal' ? parentTerminalId : '',
-          mode === 'terminal' ? checkout.input : null,
-          mode === 'thread' && model?.key === modelKey ? model.harness : null,
-          mode === 'terminal'
-            ? rememberSession && snapshot?.terminalRecoverySupported === true
-            : false,
-        ])
         if (mode === 'terminal') {
+          const key = JSON.stringify([
+            runtimeId,
+            entry.profile.connection.address,
+            entry.profile.connection.token,
+            repositoryId,
+            shellId,
+            parentTerminalId,
+            checkout.input,
+            rememberSession && snapshot?.terminalRecoverySupported === true,
+          ])
           if (parentTerminalId && !snapshot?.terminalChildrenSupported)
             throw new Error('Update this computer to launch a child terminal or choose no parent.')
           if (!checkout.ready)
@@ -508,17 +519,32 @@ export function WorkspaceInput({
             onOpen({ kind: 'terminal', runtimeId, id })
           }
         } else {
-          if (submission.current?.key !== key || submission.current.text !== original) {
-            const previous = submission.current
-            submission.current = {
-              key,
-              text: original,
-              messageId: randomUUID(),
-              ...(previous?.key === key ? { task: previous.task, created: previous.created } : {}),
-            }
+          const previous = capturedDraft.submission
+          const harness = model?.key === modelKey ? model.harness : undefined
+          const address = entry.profile.connection.address
+          let receipt: Submission =
+            previous &&
+            previous.address === address &&
+            previous.threadId === threadId &&
+            previous.repositoryId === repositoryId &&
+            previous.harness === harness
+              ? previous.text === original
+                ? previous
+                : { ...previous, text: original, messageId: randomUUID() }
+              : {
+                  text: original,
+                  address,
+                  threadId,
+                  repositoryId,
+                  harness,
+                  messageId: randomUUID(),
+                  created: false,
+                }
+          const persist = () => {
+            submitted = receipt
+            if (getHomeDraft() === capturedDraft)
+              capturedDraft = saveHomeDraft(original, runtimeId, receipt)
           }
-          const receipt = submission.current
-          submitted = receipt
           if (threadId && !thread)
             throw new Error('This thread is no longer available. Choose a new thread.')
           if (!threadId && !receipt.task) {
@@ -543,19 +569,23 @@ export function WorkspaceInput({
                   ? 'This project is no longer available. Choose another project.'
                   : 'General threads are unavailable on this computer. Choose a project.',
               )
-            receipt.task = createTask({
-              title: original.trim().slice(0, 80),
-              objective: '',
-              agentId: '',
-              ...resolveTaskDefaults(defaults, taskRepository),
-              ...(model?.key === modelKey
-                ? { harness: model.harness, harnessCustomized: true, modelSelection: undefined }
-                : {}),
-              repositoryId: taskRepository.id,
-            })
+            receipt = {
+              ...receipt,
+              task: createTask({
+                title: original.trim().slice(0, 80),
+                objective: '',
+                agentId: '',
+                ...resolveTaskDefaults(defaults, taskRepository),
+                ...(model?.key === modelKey
+                  ? { harness: model.harness, harnessCustomized: true, modelSelection: undefined }
+                  : {}),
+                repositoryId: taskRepository.id,
+              }),
+            }
           }
           const id = threadId || receipt.task?.id
           if (!id) throw new Error('Choose a thread before sending.')
+          persist()
           if (receipt.task && !receipt.created) {
             // Stable task/message IDs make retries resume the same submission.
             const result = await readRuntime(
@@ -567,20 +597,22 @@ export function WorkspaceInput({
             )
             if (result.outcome === 'rejected')
               throw new Error(result.reason ?? 'The new thread could not be saved.')
-            receipt.created = true
+            receipt = { ...receipt, created: true }
+            persist()
           }
           // Submission was explicitly authorized. Draft edits or navigation only guard
           // UI updates; they must not abandon a saved task before its first message.
-          if (!receipt.sent) {
-            await readRuntime(
-              entry.profile,
-              '/api/tasks/message',
-              { id, messageId: receipt.messageId, text: original, attachmentIds: [] },
-              responses.ok,
-              'POST',
-            )
-            receipt.sent = true
-          }
+          await readRuntime(
+            entry.profile,
+            '/api/tasks/message',
+            { id, messageId: receipt.messageId, text: original, attachmentIds: [] },
+            responses.ok,
+            'POST',
+          )
+          submitted = undefined
+          const latest = getHomeDraft()
+          if (latest.submission?.messageId === receipt.messageId)
+            saveHomeDraft(latest.text === original ? '' : latest.text, runtimeId)
           if (valid() && stillHere()) onOpen({ kind: 'thread', runtimeId, id })
         }
       }
@@ -589,14 +621,13 @@ export function WorkspaceInput({
         setMode('auto')
         setSuggested(false)
         setReason('')
-        submission.current = undefined
         revision.current++
       }
     } catch (cause: unknown) {
       if (mode === 'auto' ? valid() && stillHere() : mounted.current) {
         const message = cause instanceof Error ? cause.message : String(cause)
         setError(
-          mode === 'thread' && submitted?.created && !submitted.sent
+          mode === 'thread' && submitted?.created
             ? `Thread saved on ${computer}, but its message could not be confirmed. Retry to use the same thread. ${message}`
             : message,
         )
@@ -921,7 +952,11 @@ export function WorkspaceInput({
               onFocus={() => setEditorFocused(true)}
               onChange={(event) => {
                 invalidate(true)
-                saveHomeDraft(event.target.value, runtimeId)
+                saveHomeDraft(
+                  event.target.value,
+                  runtimeId,
+                  event.target.value ? restored : undefined,
+                )
               }}
             />
           </ComposerSurface>

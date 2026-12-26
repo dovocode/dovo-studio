@@ -4,7 +4,7 @@ import { createWriteStream, mkdtempSync, realpathSync } from 'node:fs'
 import { mkdir, readdir, realpath, rename, rm, stat } from 'node:fs/promises'
 import type { IncomingMessage } from 'node:http'
 import { homedir, tmpdir } from 'node:os'
-import { join, resolve, sep } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import {
@@ -33,6 +33,7 @@ export function safeUploadTaskDir(taskId: string) {
 
 export class ServerUploads {
   private readonly ephemeralRoot?: string
+  private readonly dbDataRoot?: string
 
   constructor(
     private readonly db: Database.Database,
@@ -41,11 +42,13 @@ export class ServerUploads {
   ) {
     if (db.name === ':memory:')
       this.ephemeralRoot = realpathSync(mkdtempSync(join(tmpdir(), 'dovo-server-uploads-')))
+    else if (db.name) this.dbDataRoot = dirname(resolve(db.name))
   }
 
   rootDir() {
     if (process.env.DOVO_DATA_ROOT) return join(process.env.DOVO_DATA_ROOT, 'uploads')
     if (this.ephemeralRoot) return this.ephemeralRoot
+    if (this.dbDataRoot) return join(this.dbDataRoot, 'uploads')
     return join(homedir(), '.dovo', 'uploads')
   }
 
@@ -213,9 +216,10 @@ export class ServerUploads {
     for (const id of uploadDirs) {
       const dir = join(taskDirectory, id)
       try {
+        const expectedPart = `.${id}.part`
         const files = await readdir(dir)
         for (const file of files) {
-          if (!file.endsWith('.part')) continue
+          if (file !== expectedPart) continue
           const part = join(dir, file)
           const info = await stat(part)
           if (now - info.mtimeMs >= UNSAVED_UPLOAD_LIFETIME_MS)

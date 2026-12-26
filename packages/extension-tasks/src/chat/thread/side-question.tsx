@@ -101,7 +101,17 @@ const SideQuestionView = memo(function SideQuestionView({
   const [error, setError] = useState('')
   const [askErrors, setAskErrors] = useState<Record<string, string>>({})
   const [savedDraft, setSavedDraft] = useState('')
-  const [dialog, setDialog] = useState<'rename' | 'delete' | null>(null)
+  const [target, setDialog] = useState<{
+    taskId: string
+    chatId: string
+    action: 'rename' | 'delete'
+  } | null>(null)
+  const dialogChat =
+    target?.taskId === taskId ? chats.find((item) => item.id === target.chatId) : undefined
+  const dialog = dialogChat && target?.action
+  useEffect(() => {
+    if (target && !dialogChat) setDialog(null)
+  }, [target, dialogChat])
   const [title, setTitle] = useState('')
   const question = chat ? (drafts[chat.id] ?? chat.draft) : ''
   useEffect(() => {
@@ -231,14 +241,14 @@ const SideQuestionView = memo(function SideQuestionView({
                 className="cursor-default rounded-sm px-2 py-1.5 outline-none focus:bg-accent"
                 onSelect={() => {
                   setTitle(chat.title)
-                  setDialog('rename')
+                  setDialog({ taskId, chatId: chat.id, action: 'rename' })
                 }}
               >
                 Rename chat
               </DropdownMenu.Item>
               <DropdownMenu.Item
                 className="cursor-default rounded-sm px-2 py-1.5 text-destructive outline-none focus:bg-accent"
-                onSelect={() => setDialog('delete')}
+                onSelect={() => setDialog({ taskId, chatId: chat.id, action: 'delete' })}
               >
                 Delete chat
               </DropdownMenu.Item>
@@ -428,28 +438,28 @@ const SideQuestionView = memo(function SideQuestionView({
           </DialogTitle>
           <DialogDescription>
             {dialog === 'delete'
-              ? `“${chat?.title}” and its saved questions and answers will be permanently deleted.`
+              ? `“${dialogChat?.title}” and its saved questions and answers will be permanently deleted.`
               : 'Give this conversation a name you can find later.'}
           </DialogDescription>
           <form
             onSubmit={(event) => {
               event.preventDefault()
-              if (!chat || disabled || (dialog === 'rename' && !title.trim())) return
+              if (!dialogChat || disabled || (dialog === 'rename' && !title.trim())) return
               void perform(async () => {
                 await request(
                   '/api/tasks/side-chat/save',
                   {
                     id: taskId,
-                    chatId: chat.id,
+                    chatId: dialogChat.id,
                     ...(dialog === 'delete' ? { remove: true } : { title: title.trim() }),
                   },
                   savedSchema,
                 )
                 if (dialog === 'delete') {
-                  setSelected(chats.find((item) => item.id !== chat.id)?.id ?? '')
+                  setSelected((current) => (current === dialogChat.id ? '' : current))
                   setDrafts((current) => {
                     const next = { ...current }
-                    delete next[chat.id]
+                    delete next[dialogChat.id]
                     return next
                   })
                 }

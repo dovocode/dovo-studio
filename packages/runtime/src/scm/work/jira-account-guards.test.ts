@@ -1,11 +1,17 @@
 import * as jiraContext from '../forges/providers/jira-context.js'
 import { beforeEach, afterEach, expect, it, vi } from 'vite-plus/test'
-import { decode, commandsSchema, forgeSourceIdentitySchema } from '@dovo/protocol'
+import {
+  decode,
+  commandsSchema,
+  forgeIssuePageSchema,
+  forgeSourceIdentitySchema,
+} from '@dovo/protocol'
 import { openDatabase } from '../../storage/database'
 import { WorkspaceStore } from '../../storage/workspace'
 import { JiraWork } from '../forges/providers/jira'
 import { ForgeWork } from './forge-work'
 import { GitService } from '../git/git'
+import { deferred } from '../../testing/integration'
 import { ForgeConnections } from '../forges/integration/forge-connections'
 import { ForgePullRequests } from '../forges/integration/forge-pulls'
 import type { runForgeCli } from '../forges/integration/forge-cli'
@@ -285,4 +291,44 @@ it('reuses verified project metadata across pure reads without skipping fresh ve
     args.includes('project'),
   ).length
   expect(projectViewsAfterRefresh).toBe(2)
+})
+
+it('loads a full later page when it joins a smaller refresh already in flight', async () => {
+  const f = setup()
+  const smallLoad = deferred<void>()
+  const limits: number[] = []
+  const rows = Array.from({ length: 130 }, (_, index) => ({
+    id: String(index + 1),
+    key: `TEAM-${index + 1}`,
+    self: `https://api.atlassian.com/issue/${index + 1}`,
+    fields: {
+      summary: `Work ${index + 1}`,
+      description: '',
+      status: { name: 'Open' },
+      issuetype: { name: 'Task' },
+      updated: 'same-revision',
+    },
+  }))
+  const run = f.run.getMockImplementation()!
+  f.run.mockImplementation(async (...call) => {
+    const args = call[1]
+    if (!args.includes('search')) return run(...call)
+    const limit = Number(args[args.indexOf('--limit') + 1])
+    limits.push(limit)
+    if (limits.length === 1) await smallLoad.promise
+    return JSON.stringify(rows.slice(0, limit))
+  })
+  const page = (cursor?: string) =>
+    f.work.requestJira('jira', 'issues/list', { state: 'open', ...(cursor ? { cursor } : {}) })
+  const first = page()
+  await vi.waitFor(() => expect(limits).toEqual([61]))
+  const later = page('60')
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(limits).toEqual([61])
+  smallLoad.resolve()
+  expect(await first).toMatchObject({ next: '30' })
+  const result = decode(forgeIssuePageSchema, await later)
+  expect(result.items).toHaveLength(30)
+  expect(result.next).toBe('90')
+  expect(limits).toEqual([61, 91])
 })

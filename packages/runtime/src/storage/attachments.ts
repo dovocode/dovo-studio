@@ -35,11 +35,14 @@ const PENDING_UPLOAD_LIFETIME = 24 * 60 * 60 * 1000
 /** Reduces an uploaded name to the file name that is stored and later written to disk.
  * Validation runs on that normalized value, so `a/..` cannot pass as a raw name and then
  * materialize as a directory reference. */
+const WINDOWS_RESERVED_NAME = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)/i
 export function attachmentFileName(raw: string) {
-  const name = basename(raw).replaceAll('\\', '_')
-  const control = name.split('').some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
-  if (!name || ['.', '..'].includes(name) || control) throw new HttpError(400, 'Invalid file name')
-  return name
+  const base = basename(raw)
+  const control = base.split('').some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
+  if (!base || ['.', '..'].includes(base) || control) throw new HttpError(400, 'Invalid file name')
+  const sanitized = base.replace(/[\\:*?"<>|]/g, '_').replace(/[. ]+$/, '')
+  if (!sanitized || ['.', '..'].includes(sanitized)) throw new HttpError(400, 'Invalid file name')
+  return WINDOWS_RESERVED_NAME.test(sanitized) ? `_${sanitized}` : sanitized
 }
 export class Attachments {
   private root: string

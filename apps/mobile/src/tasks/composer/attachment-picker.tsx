@@ -219,10 +219,12 @@ export function useAttachmentPicker(
       let guard = captured?.guard
       const batch: { file: File; attachment: Attachment }[] = []
       const oversized: AttachmentAsset[] = []
+      const oversizedTemporaryFiles: File[] = []
       const rejected: string[] = []
       for (const asset of unconfirmed) {
         if (
           !replaceId &&
+          !editing &&
           !detached &&
           !asset.mimeType?.startsWith('image/') &&
           serverUpload?.supported
@@ -245,17 +247,20 @@ export function useAttachmentPicker(
             : yield* nativeEffect(() => prepare(asset, !!replaceId, editChatImage))
           if (!prepared) return
           const file = new File(prepared.uri)
-          if (prepared.uri !== asset.uri) temporaryFiles.push(file)
+          const isTemporary = prepared.uri !== asset.uri
           const size = file.size
           if (size > MAX_ATTACHMENT_BYTES) {
-            if (!replaceId && !detached && serverUpload?.supported) {
+            if (!replaceId && !editing && !detached && serverUpload?.supported) {
               oversized.push(prepared)
+              if (isTemporary) oversizedTemporaryFiles.push(file)
               return
             }
+            if (isTemporary) temporaryFiles.push(file)
             throw new Error(
-              `${prepared.name} is larger than 5 MB${serverUpload && !replaceId && !detached ? '. Update this computer’s runtime to upload larger files to the server.' : ''}`,
+              `${prepared.name} is larger than 5 MB${serverUpload && !replaceId && !editing && !detached ? '. Update this computer’s runtime to upload larger files to the server.' : ''}`,
             )
           }
+          if (isTemporary) temporaryFiles.push(file)
           const id = asset.id ?? randomUUID()
           batch.push({
             file,
@@ -275,7 +280,16 @@ export function useAttachmentPicker(
         )
       }
       if (oversized.length && serverUpload?.supported) {
-        void serverUpload.upload(oversized)
+        const tempForUpload = oversizedTemporaryFiles.splice(0)
+        void Promise.resolve(serverUpload.upload(oversized)).finally(() => {
+          for (const file of tempForUpload) {
+            try {
+              if (file.exists) file.delete()
+            } catch {
+              // The OS may already have evicted a temporary cache file.
+            }
+          }
+        })
       }
       if (!owns()) throw new Error('Attachment cancelled because the conversation changed.')
       if (captured?.local && batch.length) {

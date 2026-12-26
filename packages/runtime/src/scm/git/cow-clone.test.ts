@@ -8,6 +8,7 @@ import {
   cloneWorktreeTreeCoW,
   copyFileWithReflink,
   isPurePackageInstallCommand,
+  lockfileHashes,
   lockfilesMatch,
   parseStatusExclusions,
   probeCopyOnWrite,
@@ -53,14 +54,15 @@ it('validates pure package install commands and lockfile SHA-256 matching safely
     await mkdir(a, { recursive: true })
     await mkdir(b, { recursive: true })
 
-    expect((await lockfilesMatch(a, b)).matched).toBe(false)
+    const match = async () => lockfilesMatch(await lockfileHashes(a), await lockfileHashes(b))
+    expect(await match()).toBe(false)
 
     await writeFile(join(a, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n', 'utf8')
     await writeFile(join(b, 'pnpm-lock.yaml'), 'lockfileVersion: 9.0\n', 'utf8')
-    expect(await lockfilesMatch(a, b)).toEqual({ matched: true, lockfiles: ['pnpm-lock.yaml'] })
+    expect(await match()).toBe(true)
 
     await writeFile(join(b, 'pnpm-lock.yaml'), 'lockfileVersion: 9.1\n', 'utf8')
-    expect((await lockfilesMatch(a, b)).matched).toBe(false)
+    expect(await match()).toBe(false)
 
     expect(isPurePackageInstallCommand('pnpm install')).toBe(true)
     expect(isPurePackageInstallCommand('pnpm install --frozen-lockfile')).toBe(true)

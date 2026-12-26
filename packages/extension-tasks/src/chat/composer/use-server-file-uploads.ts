@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   decode,
+  invalidateRuntimeRoute,
   MAX_SERVER_UPLOAD_BYTES,
   randomUUID,
   resolveRuntimeUploadEndpoint,
@@ -20,32 +21,38 @@ export type ServerFileUploadItem = {
   owner: string
 }
 
-async function streamFileToServer(
-  connection: RuntimeConnection,
-  taskId: string,
+class UploadTransportError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'UploadTransportError'
+  }
+}
+
+async function sendFileOnce(
+  url: string,
+  token: string | undefined,
   file: File,
-  id: string,
   onProgress: (loaded: number, total: number) => void,
   signal: AbortSignal,
 ): Promise<ServerFileUploadResult> {
-  const params = new URLSearchParams({ taskId, name: file.name, id })
-  const { url, token } = await resolveRuntimeUploadEndpoint(
-    connection,
-    `/api/tasks/files/upload?${params.toString()}`,
-    signal,
-  )
-  if (signal.aborted) throw new Error('Upload cancelled.')
-
   if (typeof XMLHttpRequest === 'undefined') {
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/octet-stream',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: file,
-      signal,
-    })
+    let response: Response
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: file,
+        signal,
+      })
+    } catch (cause) {
+      if (signal.aborted) throw new Error('Upload cancelled.')
+      throw new UploadTransportError(
+        cause instanceof Error ? cause.message : 'Connection lost while uploading file.',
+      )
+    }
     const text = await response.text()
     if (!response.ok) throw new Error(parseUploadError(text, response.status))
     return decode(serverFileUploadResultSchema, JSON.parse(text))
@@ -70,7 +77,7 @@ async function streamFileToServer(
     }
     xhr.onerror = () => {
       cleanup()
-      reject(new Error('Connection lost while uploading file.'))
+      reject(new UploadTransportError('Connection lost while uploading file.'))
     }
     xhr.onload = () => {
       cleanup()
@@ -86,6 +93,38 @@ async function streamFileToServer(
     }
     xhr.send(file)
   })
+}
+
+async function streamFileToServer(
+  connection: RuntimeConnection,
+  taskId: string,
+  file: File,
+  id: string,
+  onProgress: (loaded: number, total: number) => void,
+  signal: AbortSignal,
+): Promise<ServerFileUploadResult> {
+  const params = new URLSearchParams({ taskId, name: file.name, id })
+  const path = `/api/tasks/files/upload?${params.toString()}`
+  const hasFallbackRoute = !!connection.internet || (connection.alternateAddresses?.length ?? 0) > 0
+  let attemptedOrigin: string | undefined
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { url, token, origin } = await resolveRuntimeUploadEndpoint(connection, path, signal)
+    if (signal.aborted) throw new Error('Upload cancelled.')
+    try {
+      return await sendFileOnce(url, token, file, onProgress, signal)
+    } catch (cause) {
+      if (cause instanceof UploadTransportError && !signal.aborted) {
+        invalidateRuntimeRoute(connection, undefined, origin)
+        if (attempt === 0 && hasFallbackRoute && origin !== attemptedOrigin) {
+          attemptedOrigin = origin
+          onProgress(0, file.size)
+          continue
+        }
+      }
+      throw cause
+    }
+  }
+  throw new Error('Connection lost while uploading file.')
 }
 
 function parseUploadError(text: string, status: number) {

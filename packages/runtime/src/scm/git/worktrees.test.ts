@@ -675,3 +675,43 @@ it('uses the target branch sparse patterns when the source checkout has other ru
   expect(existsSync(join(target, 'source.txt'))).toBe(false)
   expect(existsSync(join(root, 'target.txt'))).toBe(true)
 })
+
+it('refuses to remove a detached worktree whose commits no branch contains', async () => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'detached-test-owner-token-at-least-32-characters',
+    port: 0,
+  })
+  cleanups.push(() => runtime.close())
+  const s = runtime.services
+  s.store.update(() => f.workspace)
+  s.preferences.save({ removeArchivedWorktrees: true })
+  const task = s.tasks.create({
+    title: 'Detached work',
+    agentId: 'agent',
+    repositoryId: 'repo',
+    execution: 'worktree',
+    objective: 'Commit without a branch',
+  })
+  const cwd = await s.checkouts.directory(task.id)
+  cleanups.push(() => rm(cwd, { recursive: true, force: true }))
+  await s.git.command(cwd, ['checkout', '--detach'])
+  await s.git.command(cwd, ['commit', '--allow-empty', '-m', 'Only on detached HEAD'])
+  const commit = (await s.git.command(cwd, ['rev-parse', 'HEAD'])).trim()
+  s.store.updateTask(task.id, (current) => ({ ...current, archivedAt: new Date().toISOString() }))
+
+  await expect(runClientEffect(removeWorktreeEffect(s, cwd))).rejects.toThrow('detached HEAD')
+  expect(await new Housekeeping(s).removeArchivedWorktrees()).toEqual([])
+  expect(existsSync(cwd)).toBe(true)
+
+  await s.git.command(f.directory, ['branch', 'rescued', commit])
+  const removed = vi.spyOn(s.activity, 'add')
+  expect(await new Housekeeping(s).removeArchivedWorktrees()).toEqual([cwd])
+  expect(removed).toHaveBeenCalledWith(
+    'task',
+    task.id,
+    "Removed the archived task's worktree; its commits are on another branch",
+  )
+})

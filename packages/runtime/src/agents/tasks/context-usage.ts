@@ -50,11 +50,11 @@ export function contextUsage(
       return used === undefined ? undefined : { used }
     }
     if (event.type === 'result') {
-      // The main model is the one that read the most input.
+      // The main model is the one that read the most input. Most of a long turn is cached.
+      const totalInput = (usage: Record<string, unknown>) =>
+        sum(usage.inputTokens, usage.cacheReadInputTokens, usage.cacheCreationInputTokens) ?? 0
       const models = Object.values(record(event.modelUsage)).map(record)
-      const main = models.sort(
-        (a, b) => (count(b.inputTokens) ?? 0) - (count(a.inputTokens) ?? 0),
-      )[0]
+      const main = models.sort((a, b) => totalInput(b) - totalInput(a))[0]
       const limit = count(main?.contextWindow)
       return limit === undefined ? undefined : { limit }
     }

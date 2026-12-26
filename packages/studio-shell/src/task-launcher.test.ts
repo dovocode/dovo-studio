@@ -17,7 +17,14 @@ import {
   type TaskLauncherBridge,
 } from '@dovo/protocol'
 import { LauncherWorkspaceProvider, type WorkspaceContextValue } from '@dovo/studio-core'
-import { ComposerSubmit, ComposerSurface, ComposerTextarea } from '@dovo/studio-ui'
+import {
+  Button,
+  Select,
+  SelectItem,
+  ComposerSubmit,
+  ComposerSurface,
+  ComposerTextarea,
+} from '@dovo/studio-ui'
 import { TaskLauncherForm } from './task-launcher'
 import { TaskLauncherControls } from './task-launcher-controls'
 
@@ -163,10 +170,12 @@ afterEach(() => {
 
 function findProps<P extends object>(tree: ReactNode, type: unknown, props?: (props: P) => void) {
   Children.forEach(tree, (child) => {
-    if (!isValidElement<{ children?: ReactNode; controls?: ReactNode }>(child)) return
+    if (!isValidElement<{ children?: ReactNode; controls?: ReactNode; actions?: ReactNode }>(child))
+      return
     if (child.type === type) props?.(child.props as P)
     findProps(child.props.children, type, props)
     findProps(child.props.controls, type, props)
+    findProps(child.props.actions, type, props)
   })
 }
 
@@ -333,4 +342,106 @@ it('starts threads on an older runtime that ignores the summary scope', async ()
   const opened = await openLauncher().ready()
   expect(cachedThreads(opened)).toEqual([{ id: 'thread', messages: history }])
   expect(opened.runtimes[0]?.connected).toBe(true)
+})
+
+function quickThread(request: LauncherRequest, profiles = [profile]) {
+  const bridge = launcherBridge()
+  workspace = {
+    runtimeRegistry: { ...registry, profiles },
+    activeRuntimeId: profile.id,
+    readRuntime: request,
+    runtimes: [],
+  }
+  let prefill: ComponentProps<typeof TaskLauncherForm>['prefill']
+  const render = () => {
+    slot = 0
+    commit = []
+    const tree = TaskLauncherForm({ bridge, prefill })
+    for (const effect of commit) effect()
+    return tree
+  }
+  function props<T extends React.ElementType>(
+    type: T,
+    matches: (item: ComponentProps<T>) => boolean = () => true,
+  ) {
+    let found: ComponentProps<T> | undefined
+    findProps<ComponentProps<T>>(render(), type, (item) => {
+      if (matches(item)) found = item
+    })
+    expect(found).toBeDefined()
+    return found!
+  }
+  return {
+    props,
+    fill: (prompt: string, delegate = false) => {
+      prefill = { prompt, delegate }
+      render()
+    },
+    send: () =>
+      props(ComposerSurface).onSubmit?.({
+        preventDefault() {},
+      } as React.SubmitEvent<HTMLFormElement>),
+  }
+}
+
+it('switches computers without any loaded projects', async () => {
+  const other = runtimeProfile({ address: 'http://other:8787', token: profile.connection.token })
+  const { props } = quickThread(
+    async (target, ...args) => {
+      if (target.id === profile.id) throw new Error('Offline')
+      return readRuntime(target, ...args)
+    },
+    [profile, other],
+  )
+  await vi.waitFor(() => expect(props(ComposerSurface).error).toContain('Offline'))
+  expect(props(SelectItem, (item) => item.value === other.id).disabled).toBeFalsy()
+  props(Select, (item) => item.value === profile.id).onValueChange?.(other.id)
+  await vi.waitFor(() => expect(props(TaskLauncherControls).selection).toBeTruthy())
+})
+
+it('swaps separate drafts without losing either prompt', () => {
+  const { props, fill } = quickThread(readRuntime)
+  fill('Original')
+  fill('Incoming', true)
+  const click = (label: string) =>
+    props(Button, (item) =>
+      Children.toArray(item.children).some(
+        (child) => typeof child === 'string' && child.startsWith(label),
+      ),
+    ).onClick?.({} as React.MouseEvent<HTMLButtonElement>)
+  click('Start separate draft')
+  expect(props(ComposerTextarea).value).toBe('Incoming')
+  click('Restore draft')
+  expect(props(ComposerTextarea).value).toBe('Original')
+  click('Restore draft')
+  expect(props(ComposerTextarea).value).toBe('Incoming')
+})
+
+it('keeps retry IDs until the failed pairing changes and offers explicit recovery', async () => {
+  const messages: unknown[] = []
+  const { props, fill, send } = quickThread(async (target, path, input, schema, method) => {
+    if (path === '/api/tasks/message') {
+      messages.push(input)
+      throw new Error('Unconfirmed')
+    }
+    return readRuntime(target, path, input, schema, method)
+  })
+  fill('Keep this prompt')
+  await vi.waitFor(() => expect(props(ComposerSubmit).disabled).toBe(false))
+  send()
+  await vi.waitFor(() => expect(props(ComposerSurface).error).toContain('Unconfirmed'))
+  send()
+  await vi.waitFor(() => expect(messages).toHaveLength(2))
+  expect(messages[1]).toEqual(messages[0])
+  await vi.waitFor(() => expect(props(ComposerSubmit).busy).toBe(false))
+  workspace.runtimeRegistry = {
+    ...registry,
+    profiles: [{ ...profile, connection: { ...profile.connection, token: 'replacement-token' } }],
+  }
+  expect(props(ComposerSubmit).disabled).toBe(true)
+  props(Button, (item) => item.children === 'Choose another destination').onClick?.(
+    {} as React.MouseEvent<HTMLButtonElement>,
+  )
+  expect(props(ComposerTextarea).value).toBe('Keep this prompt')
+  await vi.waitFor(() => expect(props(ComposerSubmit).disabled).toBe(false))
 })

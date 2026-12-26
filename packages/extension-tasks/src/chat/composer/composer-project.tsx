@@ -108,9 +108,18 @@ function sameComposerProjectSlice(a: ComposerProjectSlice, b: ComposerProjectSli
   return true
 }
 
+export function hasServerUploadInDraft(draft: string | undefined, taskId: string): boolean {
+  if (!draft || !taskId) return false
+  const escaped = taskId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`@file:[^\\s"']*(?:/|\\\\)uploads(?:/|\\\\)${escaped}(?:/|\\\\)`, 'i').test(
+    draft,
+  )
+}
+
 export function ComposerProject({
   task,
   disabled,
+  serverUploadLocked = false,
   onMoving,
   onSelectRemote,
   prominent = false,
@@ -122,6 +131,7 @@ export function ComposerProject({
   variant?: 'default' | 'picker'
   controls?: 'project' | 'server' | 'both'
   disabled: boolean
+  serverUploadLocked?: boolean
   onMoving?: (moving: boolean) => void
   onSelectRemote?: (
     source: TaskSource,
@@ -169,6 +179,7 @@ export function ComposerProject({
     !!task.example ||
     !!task.draftAttachments?.length ||
     (prominent && !connected)
+  const remoteLocked = locked || serverUploadLocked || hasServerUploadInDraft(task.draft, task.id)
   const scratchRepository = repositories.find((item) => item.kind === 'scratch')
   const selectedProject =
     !task.autoProject && repository?.kind !== 'scratch' ? repository : undefined
@@ -201,6 +212,7 @@ export function ComposerProject({
     if (locked || !source.online || target.gitIdentityError) return
     flushTaskComposerDraft(task.id)
     const live = storeRef.current
+    if (source.runtimeId !== live.activeRuntimeId && remoteLocked) return
     if (
       source.runtimeId === live.activeRuntimeId &&
       target.id === task.repositoryId &&
@@ -317,7 +329,9 @@ export function ComposerProject({
         }
         aria-pressed={selected}
         data-selected={selected || undefined}
-        disabled={locked || !preferred}
+        disabled={
+          locked || !preferred || (remoteLocked && preferred.source.runtimeId !== activeRuntimeId)
+        }
         onClick={() => {
           if (preferred) void choose(preferred.source, preferred.repository)
         }}
@@ -368,7 +382,9 @@ export function ComposerProject({
           'No online copy of this project.'
         }
         aria-pressed={selected}
-        disabled={locked || !preferred}
+        disabled={
+          locked || !preferred || (remoteLocked && preferred.source.runtimeId !== activeRuntimeId)
+        }
         onClick={() => {
           if (preferred) void choose(preferred.source, preferred.repository)
         }}
@@ -678,7 +694,7 @@ export function ComposerProject({
         <Button
           type="button"
           variant="ghost"
-          disabled={locked}
+          disabled={remoteLocked}
           aria-label="Thread server"
           className={
             prominent
@@ -720,7 +736,12 @@ export function ComposerProject({
                 type="button"
                 aria-label={source.name}
                 aria-pressed={source.runtimeId === activeRuntimeId}
-                disabled={locked || !source.online || !!target.gitIdentityError}
+                disabled={
+                  locked ||
+                  !source.online ||
+                  !!target.gitIdentityError ||
+                  (remoteLocked && source.runtimeId !== activeRuntimeId)
+                }
                 onClick={() => void choose(source, target, true)}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent disabled:opacity-40"
               >

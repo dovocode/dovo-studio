@@ -736,7 +736,7 @@ export function startRuntimeSync(
       if (publishRaf !== undefined) return
       publishRaf = requestAnimationFrame(() => {
         publishRaf = undefined
-        if (!stopped && snapshot) deliver(snapshot)
+        if (!stopped && snapshot && selectionReady()) deliver(snapshot)
       })
       return
     }

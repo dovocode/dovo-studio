@@ -101,7 +101,7 @@ function Shell({
   children: ReactNode
 }) {
   return (
-    <section className="overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
+    <section className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
       {(title || right) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
           <span className="font-semibold text-ink-primary">{title}</span>
@@ -1274,12 +1274,15 @@ function SortableTableView({
         ) : undefined
       }
     >
-      <div className="overflow-x-auto">
-        <table className="m-0 w-full border-collapse text-xs">
+      <div data-mdx-table-scroll className="w-full min-w-0 overflow-x-auto overscroll-x-contain">
+        <table className="m-0 w-full min-w-full border-collapse text-xs">
           <thead>
             <tr className="border-b border-border-hairline bg-surface-l2/40 text-left">
               {node.headers.map((h, idx) => (
-                <th key={idx} className="px-3 py-2 font-semibold text-ink-secondary">
+                <th
+                  key={idx}
+                  className="whitespace-nowrap px-3 py-2 font-semibold text-ink-secondary"
+                >
                   <button
                     type="button"
                     onClick={() => toggleSort(idx)}
@@ -1298,7 +1301,11 @@ function SortableTableView({
             {rows.map((row, rIdx) => (
               <tr key={rIdx}>
                 {node.headers.map((_, cIdx) => (
-                  <td key={cIdx} className="px-3 py-2 text-ink-primary">
+                  <td
+                    key={cIdx}
+                    data-mdx-col={node.headers.length >= 3 ? 'medium' : undefined}
+                    className="px-3 py-2 align-top text-ink-primary"
+                  >
                     {row[cIdx] ?? '—'}
                   </td>
                 ))}

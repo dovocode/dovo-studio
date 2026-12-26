@@ -285,9 +285,11 @@ export function createRuntimeServer(
   // Mobile clients reuse idle sockets; closing them sooner than the client's pool races new
   // requests into "network connection was lost". TCP keepalive detects peers that left the LAN/VPN.
   server.keepAliveTimeout = 65_000
-  // Bound header arrival and count to reduce slowloris and header-flood exposure without
-  // shortening request timeouts needed by long-running push/install endpoints.
+  // Bound header arrival and count to reduce slowloris and header-flood exposure while
+  // disabling Node's 5-minute default requestTimeout so slow 1 GB uploads and long-running
+  // push/install endpoints are not killed mid-stream.
   server.headersTimeout = 15_000
+  server.requestTimeout = 0
   server.maxHeadersCount = 64
   server.on('error', (error) => console.error('Runtime listener error', error))
   server.on('connection', (socket) => {

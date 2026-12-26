@@ -9,6 +9,7 @@ import { responses } from '@dovo/protocol'
 import { TaskCheckout } from './task-checkout'
 import { PendingCheckouts } from './pending-checkouts'
 import { SshMultiplexer } from '../git/ssh-multiplex'
+import { lockfileHashes } from '../git/cow-clone'
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -1307,4 +1308,42 @@ it('joins an in-flight draft pre-fetch when a worktree checkout starts before pr
   const cwd = await resolving
   cleanups.push(() => rm(cwd, { recursive: true, force: true }))
   expect(calls.mock.calls.filter(([, args]) => args[0] === 'fetch')).toHaveLength(1)
+})
+
+it.each([
+  { name: 'reuses cloned dependencies for the same lockfile', installedFrom: 'same', runs: false },
+  { name: 'installs when the clone predates the lockfile', installedFrom: 'older', runs: true },
+])('$name', async ({ installedFrom, runs }) => {
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({
+    databasePath: ':memory:',
+    ownerToken: 'lockfile-test-owner-token-at-least-32-characters',
+    port: 0,
+  })
+  cleanups.push(() => runtime.close())
+  const s = runtime.services
+  s.store.update(() => f.workspace)
+  // The project already moved to the new lockfile, so comparing with it now would hide the drift.
+  await writeFile(join(f.directory, 'pnpm-lock.yaml'), 'new lockfile\n')
+  await s.git.command(f.directory, ['add', 'pnpm-lock.yaml'])
+  await s.git.command(f.directory, ['commit', '-m', 'Update dependencies'])
+  const current = await lockfileHashes(f.directory)
+  vi.spyOn(s.git, 'takeClonedWorktreeCaches').mockReturnValue({
+    cloned: ['node_modules'],
+    lockfiles: installedFrom === 'same' ? current : { 'pnpm-lock.yaml': 'hash at clone time' },
+  })
+  const setup = vi.spyOn(s.git, 'setupWorktree').mockResolvedValue('')
+  const task = s.tasks.create({
+    title: 'Claimed standby',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    execution: 'worktree',
+    objective: 'Start',
+  })
+  s.store.updateTask(task.id, (value) => ({ ...value, setupCommand: 'pnpm install' }))
+  const cwd = await s.checkouts.directory(task.id)
+  cleanups.push(() => rm(cwd, { recursive: true, force: true }))
+  expect(setup).toHaveBeenCalledTimes(runs ? 1 : 0)
+  expect(s.store.task(task.id).worktreeSetupComplete).toBe(true)
 })

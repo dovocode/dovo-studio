@@ -158,6 +158,8 @@ export function useAttachments(
     retryId?: string,
   ) => {
     if (
+      !editing &&
+      !detached &&
       !replaceId &&
       !retryId &&
       !signal &&
@@ -226,6 +228,8 @@ export function useAttachments(
       const rejected: string[] = []
       for (const original of selected) {
         if (
+          !editing &&
+          !detached &&
           !replaceId &&
           !retryId &&
           !original.type.startsWith('image/') &&
@@ -258,15 +262,17 @@ export function useAttachments(
           continue
         }
         if (file.size > MAX_ATTACHMENT_BYTES) {
-          if (!replaceId && !retryId && serverUpload?.supported) oversized.push(file)
+          if (!editing && !detached && !replaceId && !retryId && serverUpload?.supported)
+            oversized.push(file)
           else
             rejected.push(
-              `${file.name}: must be 5 MB or smaller.${serverUpload && !replaceId && !retryId ? ' Update this computer’s runtime to upload larger files to the server.' : ''}`,
+              `${file.name}: must be 5 MB or smaller.${serverUpload && !editing && !detached && !replaceId && !retryId ? ' Update this computer’s runtime to upload larger files to the server.' : ''}`,
             )
         } else accepted.push(file)
       }
       setError(rejected.join('\n'))
-      if (oversized.length && serverUpload?.supported) void serverUpload.upload(oversized)
+      if (!editing && !detached && oversized.length && serverUpload?.supported)
+        void serverUpload.upload(oversized)
       if (signal?.aborted) throw new Error('Attachment cancelled.')
       if (signal && rejected.length) throw new Error(rejected.join('\n'))
       const batch = accepted.map((file) => {

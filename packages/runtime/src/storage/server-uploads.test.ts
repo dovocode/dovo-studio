@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vite-plus/test'
 import { decode, serverFileUploadResultSchema } from '@dovo/protocol'
 import { randomUUID } from 'node:crypto'
-import { access, mkdtemp, readFile, realpath, rm, symlink } from 'node:fs/promises'
+import { access, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -288,4 +288,64 @@ it('returns canonical paths when uploads live behind a symlinked data root (such
   expect(await sharedTaskFile(runtime.services, task.id, result.path)).toBe(result.path)
   const symlinkedFilePath = join(symlinkRoot, 'uploads', task.id, uploadId, 'archive.tar.gz')
   expect(await sharedTaskFile(runtime.services, task.id, symlinkedFilePath)).toBe(result.path)
+})
+
+it('isolates uploads next to a custom databasePath and preserves user .part uploads during prune', async () => {
+  const customDir = await mkdtemp(join(tmpdir(), 'dovo-upload-custom-db-'))
+  const previousDataRoot = process.env.DOVO_DATA_ROOT
+  delete process.env.DOVO_DATA_ROOT
+  cleanups.push(async () => {
+    if (previousDataRoot !== undefined) process.env.DOVO_DATA_ROOT = previousDataRoot
+    await rm(customDir, { recursive: true, force: true })
+  })
+
+  const f = await fixture()
+  cleanups.push(f.cleanup)
+  const runtime = await startRuntime({
+    databasePath: join(customDir, 'runtime.sqlite'),
+    ownerToken,
+    port: 0,
+  })
+  cleanups.push(runtime.close)
+  runtime.services.store.update(() => f.workspace)
+
+  const task = runtime.services.tasks.create({
+    title: 'Custom data-dir thread',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: '',
+  })
+
+  const uploadId = randomUUID()
+  const params = new URLSearchParams({
+    taskId: task.id,
+    name: 'archive.tar.gz.part',
+    id: uploadId,
+  })
+  const uploadRes = await fetch(
+    `http://127.0.0.1:${runtime.port}/api/tasks/files/upload?${params.toString()}`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${ownerToken}`,
+        'Content-Type': 'application/octet-stream',
+      },
+      body: Buffer.from('user-part-file-content'),
+    },
+  )
+  expect(uploadRes.status).toBe(200)
+  const result = decode(serverFileUploadResultSchema, await uploadRes.json())
+  const canonicalCustomDir = await realpath(customDir)
+  expect(result.path).toBe(
+    join(canonicalCustomDir, 'uploads', task.id, uploadId, 'archive.tar.gz.part'),
+  )
+
+  // Drop an internal stale staging file alongside the completed user .part file.
+  const stalePart = join(canonicalCustomDir, 'uploads', task.id, uploadId, `.${uploadId}.part`)
+  await writeFile(stalePart, 'partial')
+
+  // Prune 48 hours later: stale internal .<id>.part is removed, user archive.tar.gz.part survives.
+  await runtime.services.serverUploads.prune(Date.now() + 48 * 60 * 60 * 1000)
+  expect(await exists(stalePart)).toBe(false)
+  expect(await exists(result.path)).toBe(true)
 })

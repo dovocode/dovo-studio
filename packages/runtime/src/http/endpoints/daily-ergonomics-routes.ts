@@ -1,6 +1,5 @@
 import { Effect } from 'effect'
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import {
   appearanceSyncPayloadSchema,
   canQuickApprovePull,
@@ -43,6 +42,13 @@ import { body } from '../support/body.js'
 import { serviceResult } from '../support/effect.js'
 import { refreshTaskChanges } from '../../scm/git/task-changes.js'
 import { resolveContainedPath } from '../../agent-tools/code-intel-tools.js'
+import {
+  compactTaskMessages,
+  restoreSelectiveCompactionSnapshotIntoTask,
+} from '../../agents/tasks/selective-compaction.js'
+import { compareTaskWorktrees, takeWorktreeFile } from '../../scm/tasks/worktree-compare.js'
+
+export { restoreSelectiveCompactionSnapshotIntoTask }
 
 const DAILY_ERGONOMICS_PREFIXES = [
   '/api/tasks/hunk/',
@@ -374,8 +380,8 @@ export function createDailyErgonomicsRoute(s: Services) {
         if (task.status === 'running') {
           throw new HttpError(409, 'Cannot compact thread history while the thread is running.')
         }
-        const idx = task.messages.findIndex((m) => m.id === input.anchorMessageId)
-        if (idx === -1) throw new HttpError(404, 'Anchor message not found in thread.')
+        if (!task.messages.some((message) => message.id === input.anchorMessageId))
+          throw new HttpError(404, 'Anchor message not found in thread.')
         const stoppedRunningProcesses: string[] = []
         if (input.stopRunningProcesses) {
           for (const term of s.terminals.list().filter((t) => t.taskId === task.id && !t.exited)) {
@@ -383,43 +389,21 @@ export function createDailyErgonomicsRoute(s: Services) {
             stoppedRunningProcesses.push(term.id)
           }
         }
-        const replaced =
-          input.direction === 'up_to_here'
-            ? task.messages.slice(0, idx + 1)
-            : task.messages.slice(idx)
-        const kept =
-          input.direction === 'up_to_here'
-            ? task.messages.slice(idx + 1)
-            : task.messages.slice(0, idx)
-        const summaryText = `Compacted ${replaced.length} messages (${input.direction.replaceAll('_', ' ')})${input.instructions?.trim() ? ` · Focus: ${input.instructions.trim()}` : ''}`
-        const snapshot = s.dailyErgonomics.saveSelectiveCompactionSnapshot({
+        const { snapshot, originalMessageIds } = compactTaskMessages(s, {
           taskId: task.id,
           direction: input.direction,
           anchorMessageId: input.anchorMessageId,
-          originalMessages: replaced,
-          summaryText,
+          instructions: input.instructions,
           stoppedRunningProcesses,
         })
-        const summaryMessage = {
-          id: `compact:${snapshot.compactionId}`,
-          role: 'assistant' as const,
-          text: summaryText,
-          createdAt: new Date().toISOString(),
-        }
-        const nextMessages =
-          input.direction === 'up_to_here' ? [summaryMessage, ...kept] : [...kept, summaryMessage]
-        s.store.updateTaskHistory(task.id, (current) => ({
-          ...current,
-          messages: nextMessages,
-        }))
         const record = s.competitive.createSelectiveCompaction({
           id: snapshot.compactionId,
           taskId: task.id,
           anchorMessageId: input.anchorMessageId,
           direction: input.direction,
-          messageIds: task.messages.map((m) => m.id),
+          messageIds: originalMessageIds,
           instructions: input.instructions,
-          summaryText,
+          summaryText: snapshot.summaryText,
         })
         return { snapshot, record }
       }
@@ -443,18 +427,7 @@ export function createDailyErgonomicsRoute(s: Services) {
         }
         const left = s.store.task(input.leftTaskId)
         const right = s.store.task(input.rightTaskId)
-        const files = s.dailyErgonomics.buildWorktreeCompareFiles(
-          left.files.map((f) => ({
-            path: f.path,
-            patch: f.after,
-            summary: f.before ? 'modified' : 'added',
-          })),
-          right.files.map((f) => ({
-            path: f.path,
-            patch: f.after,
-            summary: f.before ? 'modified' : 'added',
-          })),
-        )
+        const files = yield* serviceResult(compareTaskWorktrees(s, left, right))
         return {
           leftTaskId: left.id,
           rightTaskId: right.id,
@@ -517,10 +490,8 @@ export function createDailyErgonomicsRoute(s: Services) {
                   conflictedPaths.push(relPath)
                 }
               } else {
-                const src = resolveContainedPath(sourceDir, relPath)
                 try {
-                  await mkdir(dirname(dst), { recursive: true })
-                  await copyFile(src, dst)
+                  await takeWorktreeFile(s.git, sourceDir, targetDir, relPath)
                   appliedPaths.push(relPath)
                 } catch {
                   conflictedPaths.push(relPath)
@@ -790,53 +761,4 @@ export function createDailyErgonomicsRoute(s: Services) {
       throw new HttpError(404, `Unknown daily-ergonomics route: ${path}`)
     })
   }
-}
-
-/**
- * Shared restore helper used by `/api/tasks/selective-compact/restore`,
- * `/api/tasks/selective-compact` (`action: 'restore'`), and `context_control` so banner
- * records and persisted thread messages always stay in sync.
- */
-export function restoreSelectiveCompactionSnapshotIntoTask(
-  s: Services,
-  compactionId: string,
-  expectedTaskId?: string,
-) {
-  const targetTaskId = s.dailyErgonomics.peekSelectiveCompactionTaskId(compactionId)
-  if (!targetTaskId) return undefined
-  if (expectedTaskId && targetTaskId !== expectedTaskId) return undefined
-  const existingTask = s.store.get().tasks.find((item) => item.id === targetTaskId)
-  if (existingTask?.status === 'running') {
-    throw new HttpError(409, 'Cannot restore compacted history while the thread is running.')
-  }
-  const restored = s.dailyErgonomics.restoreSelectiveCompactionSnapshot(
-    compactionId,
-    expectedTaskId,
-  )
-  if (!restored) return undefined
-  const markerIds = new Set([
-    `compact:${restored.compactionId}`,
-    `compact-${restored.compactionId}`,
-  ])
-  const originalMessages = Array.isArray(restored.originalMessages)
-    ? (restored.originalMessages as ReturnType<typeof s.store.task>['messages'])
-    : []
-  if (originalMessages.length) {
-    s.store.updateTaskHistory(restored.taskId, (current) => {
-      const pos = current.messages.findIndex((m) => markerIds.has(m.id))
-      if (pos === -1) return current
-      const existingIds = new Set(current.messages.filter((_, i) => i !== pos).map((m) => m.id))
-      const deduped = originalMessages.filter((m) => !existingIds.has(m.id))
-      return {
-        ...current,
-        messages: [
-          ...current.messages.slice(0, pos),
-          ...deduped,
-          ...current.messages.slice(pos + 1),
-        ],
-      }
-    })
-  }
-  s.competitive.markSelectiveCompactionRestored(restored.taskId, restored.compactionId)
-  return restored
 }

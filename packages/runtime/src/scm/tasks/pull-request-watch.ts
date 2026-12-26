@@ -86,6 +86,8 @@ const stateSchema = z.object({
     .optional(),
 })
 type State = z.infer<typeof stateSchema>
+/** Doubles from one minute to half an hour while the same operation keeps failing. */
+const retryDelayMs = (failures: number) => Math.min(60_000 * 2 ** (failures - 1), 30 * 60_000)
 const acceptedUpdateTimeoutMs = 10 * 60_000
 const acceptedUpdateStatus = 'Babysitting PR · waiting for the updated branch'
 const resourceKey = (state: State) => JSON.stringify([state.repositoryId, state.url, state.source])
@@ -154,6 +156,7 @@ export class PullRequestWatch {
   private busy = false
   private stopped = false
   private retryRequested = false
+  private failedStarts = new Map<string, { failures: number; due: number; message: string }>()
   private registrations = new Map<
     string,
     {
@@ -268,8 +271,14 @@ export class PullRequestWatch {
       const streamKeys = new Set<string>()
       for (const state of this.readAll()) {
         const task = available.get(state.taskId)
-        if (!task || task.archived || task.archivedAt) {
+        if (!task) {
           this.db.prepare('DELETE FROM task_pull_watches WHERE task_id=?').run(state.taskId)
+        } else if (task.archived || task.archivedAt) {
+          // Settling ends active watches. A stopped one records that babysitting must not restart.
+          if (state.status !== 'stopped')
+            this.db
+              .prepare('DELETE FROM task_pull_watches WHERE task_id=? AND repository_id=?')
+              .run(state.taskId, state.repositoryId)
         } else if (
           state.status === 'watching' &&
           watchRepositoryError(task, state.repositoryId, state.primaryRepositoryId, state.source)
@@ -319,11 +328,11 @@ export class PullRequestWatch {
     return repository
   }
   hasActiveWatches() {
-    if (this.registrations.size > 0) return true
-    const row = this.db.prepare('SELECT 1 FROM task_pull_watches LIMIT 1').get() as
-      | Record<string, unknown>
-      | undefined
-    return row !== undefined
+    if (!this.s.preferences.get().enablePullRequestWatching) return false
+    return (
+      this.registrations.size > 0 ||
+      [...this.countsByTask().values()].some((count) => count.active > 0)
+    )
   }
   command(input: typeof pullRequestWatchRequestSchema.Type) {
     return this.execute(input, false)
@@ -754,14 +763,22 @@ export class PullRequestWatch {
           )
         )
           continue
+        const startKey = JSON.stringify([task.id, url])
+        const failed = this.failedStarts.get(startKey)
+        if (failed && !this.retryRequested && failed.due > Date.now()) continue
         try {
           await this.execute({ taskId: task.id, action: 'watch', url }, false, true)
+          this.failedStarts.delete(startKey)
         } catch (cause) {
-          this.s.activity.add(
-            'task',
-            task.id,
-            `Could not start PR babysitting: ${errorMessage(cause)}`,
-          )
+          const message = errorMessage(cause)
+          const failures = Math.min((failed?.failures ?? 0) + 1, 10)
+          this.failedStarts.set(startKey, {
+            failures,
+            due: Date.now() + retryDelayMs(failures),
+            message,
+          })
+          if (failed?.message !== message)
+            this.s.activity.add('task', task.id, `Could not start PR babysitting: ${message}`)
         }
       }
     }
@@ -1201,9 +1218,7 @@ export class PullRequestWatch {
               error: message,
               retryFailures: failures || undefined,
               nextRetryAt: failures
-                ? new Date(
-                    Date.now() + Math.min(60_000 * 2 ** (failures - 1), 30 * 60_000),
-                  ).toISOString()
+                ? new Date(Date.now() + retryDelayMs(failures)).toISOString()
                 : undefined,
             })
           }

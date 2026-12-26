@@ -692,24 +692,29 @@ export class ForgeWork {
         query.query,
         ...(hasJiraIssueFilters(query.jiraFilters) ? [filterKey] : []),
       ])
-      const known = this.cache.peek(prefixKey, jiraPrefixSchema)
-      const limit = Math.max(required, known?.value.limit ?? 0)
-      const prefix = await runClientEffect(
-        this.cache.readEffect({
-          key: prefixKey,
-          source,
-          schema: jiraPrefixSchema,
-          retainLoad: () => provider.retain(),
-          refresh: query.refresh || (known?.value.limit ?? 0) < required,
-          load: async (): Promise<typeof jiraPrefixSchema.Type> => ({
-            items: (
-              await provider.issueRows(query.state, query.query, limit, query.jiraFilters)
-            ).map((item) => ({ ...item, destination: identity.destination })),
-            limit,
+      const readPrefix = () => {
+        const known = this.cache.peek(prefixKey, jiraPrefixSchema)
+        const limit = Math.max(required, known?.value.limit ?? 0)
+        return runClientEffect(
+          this.cache.readEffect({
+            key: prefixKey,
+            source,
+            schema: jiraPrefixSchema,
+            retainLoad: () => provider.retain(),
+            refresh: query.refresh || (known?.value.limit ?? 0) < required,
+            load: async (): Promise<typeof jiraPrefixSchema.Type> => ({
+              items: (
+                await provider.issueRows(query.state, query.query, limit, query.jiraFilters)
+              ).map((item) => ({ ...item, destination: identity.destination })),
+              limit,
+            }),
+            validateSource,
           }),
-          validateSource,
-        }),
-      )
+        )
+      }
+      let prefix = await readPrefix()
+      // This read can join a load that an earlier page started with a smaller limit.
+      while (prefix.limit < required && !prefix.refreshError) prefix = await readPrefix()
       return decode(forgeIssuePageSchema, {
         ...jiraIssuePage(prefix.items, offset),
         destination: identity.destination,

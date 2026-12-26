@@ -12,7 +12,8 @@ import type { Services } from '../../services.js'
 const runExecFile = promisify(execFile)
 
 export interface PrStackMergeExecutor {
-  mergePull(number: number, method: PrStackMergeMethod, deleteBranch: boolean): Promise<void>
+  mergePull(number: number, method: PrStackMergeMethod): Promise<void>
+  deleteBranch(branch: string): Promise<void>
   retargetPullBase(number: number, newBaseBranch: string): Promise<void>
 }
 
@@ -33,7 +34,8 @@ const FAILING_CHECK_STATES = new Set([
 /**
  * Execute a verified single-call bottom-up merge of a PR stack.
  * Retargets each remaining upper PR onto the stack's root base before merging it so GitHub/forge
- * never auto-closes dependent PRs when a parent head branch is deleted.
+ * never auto-closes dependent PRs when a parent head branch is deleted. Open members that are not
+ * part of this merge are retargeted after it; a branch one of them still needs is kept.
  */
 export async function executePrStackMerge(input: {
   members: readonly PrStackMember[]
@@ -61,6 +63,7 @@ export async function executePrStackMerge(input: {
   const deleteBranches = input.deleteBranches ?? true
   const mergedNumbers: number[] = []
   const retargetedNumbers: number[] = []
+  const keptBranches: string[] = []
 
   for (let i = 0; i < plan.steps.length; i++) {
     const step = plan.steps[i]
@@ -72,7 +75,7 @@ export async function executePrStackMerge(input: {
         await input.executor.retargetPullBase(nextStep.number, step.retargetTo)
         retargetedNumbers.push(nextStep.number)
       }
-      await input.executor.mergePull(step.number, method, deleteBranches)
+      await input.executor.mergePull(step.number, method)
       mergedNumbers.push(step.number)
     } catch (error) {
       return {
@@ -82,9 +85,34 @@ export async function executePrStackMerge(input: {
         error: error instanceof Error ? error.message : String(error),
       }
     }
+    if (!deleteBranches) continue
+    const dependents = input.members.filter(
+      (member) =>
+        member.state === 'open' &&
+        member.baseBranch === step.headBranch &&
+        member.number !== nextStep?.number,
+    )
+    let branchInUse = false
+    for (const dependent of dependents) {
+      try {
+        await input.executor.retargetPullBase(dependent.number, step.retargetTo)
+        retargetedNumbers.push(dependent.number)
+      } catch (error) {
+        branchInUse = true
+        keptBranches.push(
+          `Kept branch ${step.headBranch} because PR #${dependent.number} could not be retargeted: ${error instanceof Error ? error.message : String(error)}`,
+        )
+      }
+    }
+    // The merge already succeeded, so a leftover branch does not fail the stack.
+    if (!branchInUse) await input.executor.deleteBranch(step.headBranch).catch(() => undefined)
   }
 
-  return { mergedNumbers, retargetedNumbers }
+  return {
+    mergedNumbers,
+    retargetedNumbers,
+    ...(keptBranches.length ? { error: keptBranches.join('\n') } : {}),
+  }
 }
 
 /**
@@ -158,7 +186,7 @@ export async function executeRuntimePrStackMerge(
     method: input.method,
     deleteBranches: input.deleteBranches,
     executor: {
-      mergePull: async (number, method, deleteBranch) => {
+      mergePull: async (number, method) => {
         const detail = await s.pulls.detail(cwd, number)
         if (detail.pull.state !== 'open') {
           throw new Error(`PR #${number} is ${detail.pull.state} and cannot be merged.`)
@@ -170,11 +198,9 @@ export async function executeRuntimePrStackMerge(
           action: 'merge',
           method,
         })
-        if (deleteBranch && detail.pull.head) {
-          await s.git
-            .command(cwd, ['push', 'origin', '--delete', detail.pull.head])
-            .catch(() => undefined)
-        }
+      },
+      deleteBranch: async (branch) => {
+        await s.git.command(cwd, ['push', 'origin', '--delete', branch])
       },
       retargetPullBase: async (number, newBaseBranch) => {
         const ghEnv = await s.pulls.githubEnvironment(cwd).catch(() => ({}))

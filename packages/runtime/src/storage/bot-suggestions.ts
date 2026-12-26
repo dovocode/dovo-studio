@@ -211,7 +211,8 @@ export class BotSuggestionStore {
     return updated
   }
 
-  /** Record Useful / Not useful feedback, update learned proactive rules, and auto-pause noisy Look Around. */
+  /** Record Useful / Not useful feedback and learned rules. The Bot's own `lookAround.enabled`
+   * decides whether Look Around runs, so five Not useful ratings in a row only request a pause. */
   recordFeedback(
     id: string,
     feedback: 'useful' | 'not_useful',
@@ -248,13 +249,12 @@ export class BotSuggestionStore {
       })
     }
     const nextIgnored = feedback === 'useful' ? 0 : (config.consecutiveIgnoredCount ?? 0) + 1
-    const autoPaused = nextIgnored >= 5 && config.enabled
+    const pauseRequested = nextIgnored >= 5
     const validatedConfig = decode(botLookAroundConfigSchema, {
       ...config,
-      enabled: autoPaused ? false : config.enabled,
       proactiveRules: existingRules.slice(-50),
       consecutiveIgnoredCount: nextIgnored,
-      ...(autoPaused
+      ...(pauseRequested
         ? {
             autoPausedReason:
               'Paused after 5 consecutive Not useful suggestions. Re-enable anytime in Look around.',
@@ -269,6 +269,14 @@ export class BotSuggestionStore {
     })()
     this.invalidate()
     return { suggestion: updated, config: validatedConfig }
+  }
+
+  /** Returns the reason for a requested pause once, and starts counting ratings again. */
+  takePauseRequest(botId: string): string | undefined {
+    const { autoPausedReason, ...config } = this.getConfig(botId)
+    if (!autoPausedReason) return undefined
+    this.setConfig(botId, { ...config, consecutiveIgnoredCount: 0 })
+    return autoPausedReason
   }
 
   /** Replace a Bot's editable plain-language proactive rules list. */

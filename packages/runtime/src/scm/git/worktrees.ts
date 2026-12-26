@@ -202,8 +202,20 @@ export function listWorktreesEffect(s: WorktreeServices) {
   )
 }
 
-/** Removes a worktree whose task is archived or deleted. Uncommitted changes, active tasks and
- * live terminal shells are refused; the branch is always kept so no commits are lost. */
+async function hasUnbranchedCommits(git: WorktreeServices['git'], path: string) {
+  const unbranched = await git.command(path, [
+    'rev-list',
+    '--max-count=1',
+    'HEAD',
+    '--not',
+    '--branches',
+    '--remotes',
+  ])
+  return !!unbranched.trim()
+}
+
+/** Removes a worktree whose task is archived or deleted. Uncommitted changes, detached commits
+ * without a branch, active tasks and live terminal shells are refused, so no commits are lost. */
 export function removeWorktreeEffect(
   s: WorktreeServices & Pick<Services, 'tasks'>,
   path: string,
@@ -239,6 +251,11 @@ export function removeWorktreeEffect(
           throw new HttpError(
             409,
             'This worktree has uncommitted changes. Commit or discard them before removing it.',
+          )
+        if (!force && !entry.branch && (await hasUnbranchedCommits(s.git, path)))
+          throw new HttpError(
+            409,
+            'This worktree is on a detached HEAD with commits that no branch contains. Create a branch for them before removing it.',
           )
         const branch = `refs/heads/${entry.branch}`
         // Shell and Git inspection both yield. Check owners after the final await.

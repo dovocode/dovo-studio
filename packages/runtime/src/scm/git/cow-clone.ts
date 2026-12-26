@@ -145,10 +145,12 @@ export async function cloneWorktreeCaches(
   worktreeDir: string,
   signal?: AbortSignal,
   candidates: readonly string[] = COW_CACHE_DIRS,
-): Promise<{ cloned: string[]; capability: CowCapability }> {
+): Promise<{ cloned: string[]; capability: CowCapability; lockfiles: LockfileHashes }> {
   signal?.throwIfAborted()
   const capability = await probeCopyOnWrite(sourceRoot, dirname(worktreeDir))
-  if (!capability.directoryClone) return { cloned: [], capability }
+  if (!capability.directoryClone) return { cloned: [], capability, lockfiles: {} }
+  // Read before cloning: the source can install newer dependencies while a standby worktree waits.
+  const lockfiles = await lockfileHashes(sourceRoot)
 
   const results = await Promise.all(
     candidates.map(async (rel): Promise<string | null> => {
@@ -185,7 +187,11 @@ export async function cloneWorktreeCaches(
       }
     }),
   )
-  return { cloned: results.filter((item): item is string => item !== null), capability }
+  return {
+    cloned: results.filter((item): item is string => item !== null),
+    capability,
+    lockfiles,
+  }
 }
 
 async function fileSha256(path: string): Promise<string | null> {
@@ -198,22 +204,26 @@ async function fileSha256(path: string): Promise<string | null> {
   }
 }
 
-/** Verify whether every JS lockfile present in `sourceRoot` or `worktreeRoot` has identical content. */
-export async function lockfilesMatch(
-  sourceRoot: string,
-  worktreeRoot: string,
-): Promise<{ matched: boolean; lockfiles: string[] }> {
-  const checked: string[] = []
-  for (const name of LOCKFILE_CANDIDATES) {
-    const [srcHash, dstHash] = await Promise.all([
-      fileSha256(join(sourceRoot, name)),
-      fileSha256(join(worktreeRoot, name)),
-    ])
-    if (srcHash === null && dstHash === null) continue
-    if (srcHash !== dstHash) return { matched: false, lockfiles: checked }
-    checked.push(name)
-  }
-  return { matched: checked.length > 0, lockfiles: checked }
+/** SHA-256 per JS lockfile present in a checkout. */
+export type LockfileHashes = Readonly<Record<string, string>>
+
+export async function lockfileHashes(root: string): Promise<LockfileHashes> {
+  const entries = await Promise.all(
+    LOCKFILE_CANDIDATES.map(async (name) => [name, await fileSha256(join(root, name))] as const),
+  )
+  return Object.fromEntries(
+    entries.filter((entry): entry is readonly [(typeof entry)[0], string] => entry[1] !== null),
+  )
+}
+
+/** Whether a checkout has exactly the lockfiles its cloned dependencies were installed from. */
+export function lockfilesMatch(installed: LockfileHashes, checkout: LockfileHashes) {
+  const names = Object.keys(installed)
+  return (
+    names.length > 0 &&
+    names.length === Object.keys(checkout).length &&
+    names.every((name) => installed[name] === checkout[name])
+  )
 }
 
 const PURE_JS_INSTALL_PATTERN =

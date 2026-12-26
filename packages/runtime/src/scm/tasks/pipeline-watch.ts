@@ -330,11 +330,11 @@ export class PipelineWatch {
   }
 
   hasActiveWatches() {
-    if (this.registrations.size > 0) return true
-    const row = this.db.prepare('SELECT 1 FROM task_pipeline_watches LIMIT 1').get() as
-      | Record<string, unknown>
-      | undefined
-    return row !== undefined
+    if (!this.s.preferences.get().enablePipelineWatching) return false
+    return (
+      this.registrations.size > 0 ||
+      [...this.countsByTask().values()].some((count) => count.active > 0)
+    )
   }
   command(input: typeof pipelineWatchRequestSchema.Type) {
     return this.execute(input, false)

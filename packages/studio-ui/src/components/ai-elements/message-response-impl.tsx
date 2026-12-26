@@ -529,7 +529,7 @@ const MessageResponseImpl = memo(function MessageResponseImpl({
             />
           </RichBlockErrorBoundary>
         ) : (
-          <div key={`md-${segment.offset}`}>
+          <div key={`md-${segment.offset}`} className="min-w-0 max-w-full">
             {renderMarkdownBlock(segment.text, isStreaming && index === mdxSegments.length - 1)}
           </div>
         ),

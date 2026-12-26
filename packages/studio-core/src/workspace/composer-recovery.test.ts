@@ -175,3 +175,33 @@ test('caret scope includes the thread and does not expose credential-bearing his
   expect(composerCaretRecoveryKey(scope, 'a')).not.toContain('secret-token')
   expect(composerCaretRecoveryKey(scope, 'a')).not.toBe(composerCaretRecoveryKey(scope, 'b'))
 })
+
+test('retiring many drafts prunes older empty tombstones while preserving active drafts and backups', () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+  const data = disk()
+  const connection = { address: 'http://lan:3000', token: 'paired' }
+
+  const activeKey = composerRecoveryKey(connection, 'active-thread')
+  createComposerRecovery(activeKey).protect('Still editing')
+
+  const backupKey = composerRecoveryKey(connection, 'backup-thread')
+  const withBackup = createComposerRecovery(backupKey)
+  withBackup.protect('Synced backup')
+  withBackup.retire(withBackup.checkpoint())
+
+  for (let i = 0; i < 45; i++) {
+    vi.advanceTimersByTime(1000)
+    const key = composerRecoveryKey(connection, `retired-${i}`)
+    const rec = createComposerRecovery(key)
+    rec.protect(`Message ${i}`)
+    rec.retire(rec.checkpoint(), `Message ${i}`)
+  }
+
+  expect(data.has(activeKey)).toBe(true)
+  expect(data.has(backupKey)).toBe(true)
+  expect(data.size).toBeLessThanOrEqual(34)
+  // Latest retired tombstone is kept so immediate remounts still see its checkpoint.
+  expect(data.has(composerRecoveryKey(connection, 'retired-44'))).toBe(true)
+  expect(data.has(composerRecoveryKey(connection, 'retired-0'))).toBe(false)
+})

@@ -5,9 +5,12 @@ import { File, UploadTask, UploadType } from 'expo-file-system'
 import { randomUUID } from 'expo-crypto'
 import {
   decode,
+  decodeResult,
+  invalidateRuntimeRoute,
   MAX_SERVER_UPLOAD_BYTES,
   resolveRuntimeUploadEndpoint,
   serverFileUploadResultSchema,
+  uuidSchema,
   type ServerFileUploadResult,
 } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
@@ -45,6 +48,26 @@ function parseUploadError(body: string, status: number) {
     // Plain-text error from gateway or runtime.
   }
   return `File upload failed (${status}).`
+}
+
+function validUploadId(candidate: string | undefined) {
+  return candidate && decodeResult(uuidSchema, candidate).success ? candidate : randomUUID()
+}
+
+function safeDeleteCachedFile(file: File | undefined) {
+  if (!file) return
+  try {
+    if (file.exists) file.delete()
+  } catch {
+    // The OS may already have evicted a cached picker copy.
+  }
+}
+
+class MobileUploadTransportError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'MobileUploadTransportError'
+  }
 }
 
 export function useServerFileUploads(
@@ -94,14 +117,30 @@ export function useServerFileUploads(
     setItems((current) => current.filter((item) => item.id !== id))
   }
 
-  const uploadAssets = async (assets: AttachmentAsset[]) => {
+  const uploadAssets = async (
+    assets: AttachmentAsset[],
+    options?: { cleanupCachedFiles?: boolean },
+  ) => {
+    const cleanupCachedFiles = options?.cleanupCachedFiles === true
+    const cleanupAssets = (list: AttachmentAsset[]) => {
+      if (!cleanupCachedFiles) return
+      for (const asset of list) {
+        try {
+          safeDeleteCachedFile(new File(asset.uri))
+        } catch {
+          // Ignore invalid URIs during cleanup.
+        }
+      }
+    }
     if (!assets.length) return
     setError('')
     if (!connected || !profile) {
+      cleanupAssets(assets)
       setError('Connect a computer before uploading files.')
       return
     }
     if (!supported) {
+      cleanupAssets(assets)
       setError('Update this computer’s runtime to upload files to the server.')
       return
     }
@@ -109,15 +148,18 @@ export function useServerFileUploads(
     const accepted: Array<{ id: string; asset: AttachmentAsset; file: File; size: number }> = []
     const rejected: string[] = []
     for (const asset of assets) {
+      let file: File | undefined
       try {
-        const file = new File(asset.uri)
+        file = new File(asset.uri)
         const size = file.size
         if (size > MAX_SERVER_UPLOAD_BYTES) {
+          if (cleanupCachedFiles) safeDeleteCachedFile(file)
           rejected.push(`${asset.name}: must be 1 GB or smaller.`)
           continue
         }
-        accepted.push({ id: asset.id ?? randomUUID(), asset, file, size })
+        accepted.push({ id: validUploadId(asset.id), asset, file, size })
       } catch (cause) {
+        if (cleanupCachedFiles) safeDeleteCachedFile(file)
         rejected.push(
           `${asset.name}: ${cause instanceof Error ? cause.message : 'Could not open file.'}`,
         )
@@ -145,10 +187,13 @@ export function useServerFileUploads(
       })),
     ])
 
+    const hasFallbackRoute =
+      !!profile.connection.internet || (profile.connection.alternateAddresses?.length ?? 0) > 0
     const failures: string[] = []
     for (const { id, asset, file, size } of accepted) {
       const controller = batchControllers.get(id)
       if (!controller || controller.signal.aborted || currentScope.current !== batchOwner) {
+        if (cleanupCachedFiles) safeDeleteCachedFile(file)
         tasks.current.delete(id)
         setItems((current) => current.filter((item) => item.id !== id))
         continue
@@ -156,41 +201,64 @@ export function useServerFileUploads(
       let uploadTask: UploadTask | undefined
       try {
         const params = new URLSearchParams({ taskId, name: asset.name, id })
-        const { url, token } = await resolveRuntimeUploadEndpoint(
-          profile.connection,
-          `/api/tasks/files/upload?${params.toString()}`,
-          controller.signal,
-        )
-        if (controller.signal.aborted || currentScope.current !== batchOwner) continue
+        const path = `/api/tasks/files/upload?${params.toString()}`
+        let attemptedOrigin: string | undefined
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const { url, token, origin } = await resolveRuntimeUploadEndpoint(
+            profile.connection,
+            path,
+            controller.signal,
+          )
+          if (controller.signal.aborted || currentScope.current !== batchOwner) break
 
-        uploadTask = new UploadTask(file, url, {
-          httpMethod: 'POST',
-          uploadType: UploadType.BINARY_CONTENT,
-          headers: {
-            'Content-Type': 'application/octet-stream',
-            ...(token ? { Authorization: `Bearer ${token}` } : {}),
-          },
-          onProgress: ({ bytesSent, totalBytes }) => {
-            if (currentScope.current !== batchOwner) return
-            const total = totalBytes > 0 ? totalBytes : size
-            setItems((current) =>
-              current.map((item) =>
-                item.id === id ? { ...item, loaded: Math.min(bytesSent, total), total } : item,
-              ),
+          uploadTask?.release()
+          uploadTask = new UploadTask(file, url, {
+            httpMethod: 'POST',
+            uploadType: UploadType.BINARY_CONTENT,
+            headers: {
+              'Content-Type': 'application/octet-stream',
+              ...(token ? { Authorization: `Bearer ${token}` } : {}),
+            },
+            onProgress: ({ bytesSent, totalBytes }) => {
+              if (currentScope.current !== batchOwner) return
+              const total = totalBytes > 0 ? totalBytes : size
+              setItems((current) =>
+                current.map((item) =>
+                  item.id === id ? { ...item, loaded: Math.min(bytesSent, total), total } : item,
+                ),
+              )
+            },
+            signal: controller.signal,
+          })
+          const activeEntry = tasks.current.get(id)
+          if (activeEntry) activeEntry.uploadTask = uploadTask
+
+          let response: Awaited<ReturnType<UploadTask['uploadAsync']>>
+          try {
+            response = await uploadTask.uploadAsync()
+          } catch (cause) {
+            if (!controller.signal.aborted) {
+              invalidateRuntimeRoute(profile.connection, undefined, origin)
+              if (attempt === 0 && hasFallbackRoute && origin !== attemptedOrigin) {
+                attemptedOrigin = origin
+                setItems((current) =>
+                  current.map((item) => (item.id === id ? { ...item, loaded: 0 } : item)),
+                )
+                continue
+              }
+            }
+            throw new MobileUploadTransportError(
+              cause instanceof Error ? cause.message : 'Connection lost while uploading file.',
             )
-          },
-          signal: controller.signal,
-        })
-        const activeEntry = tasks.current.get(id)
-        if (activeEntry) activeEntry.uploadTask = uploadTask
-
-        const response = await uploadTask.uploadAsync()
-        if (response.status < 200 || response.status >= 300) {
-          throw new Error(parseUploadError(response.body, response.status))
-        }
-        const parsed = decode(serverFileUploadResultSchema, JSON.parse(response.body))
-        if (currentScope.current === batchOwner && !controller.signal.aborted) {
-          onUploadedRef.current(parsed)
+          }
+          if (response.status < 200 || response.status >= 300) {
+            throw new Error(parseUploadError(response.body, response.status))
+          }
+          const parsed = decode(serverFileUploadResultSchema, JSON.parse(response.body))
+          if (currentScope.current === batchOwner && !controller.signal.aborted) {
+            onUploadedRef.current(parsed)
+          }
+          break
         }
       } catch (cause) {
         if (!controller.signal.aborted && currentScope.current === batchOwner) {
@@ -199,6 +267,7 @@ export function useServerFileUploads(
         }
       } finally {
         uploadTask?.release()
+        if (cleanupCachedFiles) safeDeleteCachedFile(file)
         tasks.current.delete(id)
         setItems((current) => current.filter((item) => item.id !== id))
       }
@@ -220,6 +289,7 @@ export function useServerFileUploads(
             name: asset.name,
             mimeType: asset.mimeType,
           })),
+          { cleanupCachedFiles: true },
         )
       })
       .catch((cause) => {

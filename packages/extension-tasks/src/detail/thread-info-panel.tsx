@@ -20,6 +20,8 @@ export function TaskProjectPanelRoot({
     setContainer(target)
     return () => target.remove()
   }, [])
+  const onOpenChangeRef = useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
   useEffect(() => {
     if (!open) return
     const close = (event: KeyboardEvent) => {
@@ -29,11 +31,11 @@ export function TaskProjectPanelRoot({
       event.preventDefault()
       if (document.getElementById(panelId)?.contains(document.activeElement))
         document.querySelector<HTMLElement>(`[aria-controls="${CSS.escape(panelId)}"]`)?.focus()
-      onOpenChange(false)
+      onOpenChangeRef.current(false)
     }
     document.addEventListener('keydown', close)
     return () => document.removeEventListener('keydown', close)
-  })
+  }, [open, panelId])
   return (
     <ThreadInfoContext.Provider value={{ container, open, panelId }}>
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col">{children}</div>

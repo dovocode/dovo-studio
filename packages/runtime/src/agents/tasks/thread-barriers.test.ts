@@ -195,4 +195,29 @@ describe('ThreadWaitBarrierStore & MCP tool', () => {
     expect(store2.scheduledQueueReleases('task-a').size).toBe(0)
     store2.dispose()
   })
+
+  it('finds an older matching barrier behind 200 newer ones', () => {
+    const db = new Database(':memory:')
+    const store = new ThreadWaitBarrierStore(db)
+    const create = (destination: string, createdByTaskId?: string) =>
+      store.create({
+        targets: [{ taskId: 'target', desiredStates: ['done'] }],
+        action: { kind: 'send', taskId: destination, prompt: 'Continue' },
+        ...(createdByTaskId ? { createdByTaskId } : {}),
+      })
+    const sentTo = create('mine')
+    const createdBy = create('elsewhere', 'mine')
+    db.prepare("UPDATE thread_wait_barriers SET created_at = '2026-01-01T00:00:00Z'").run()
+    for (let index = 0; index < 201; index++) store.cancel(create('other').id)
+    const ids = (filter: Parameters<typeof store.list>[0]) =>
+      store
+        .list(filter)
+        .map((barrier) => barrier.id)
+        .sort()
+    const expected = [sentTo.id, createdBy.id].sort()
+    expect(ids({ status: 'waiting' })).toEqual(expected)
+    expect(ids({ destinationTaskId: 'mine' })).toEqual(expected)
+    expect(ids({ status: 'cancelled', destinationTaskId: 'mine' })).toEqual([])
+    expect(store.list()).toHaveLength(200)
+  })
 })

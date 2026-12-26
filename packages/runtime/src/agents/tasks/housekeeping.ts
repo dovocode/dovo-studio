@@ -14,8 +14,9 @@ import { listWorktreesEffect, removeWorktreeEffect } from '../../scm/git/worktre
 
 const day = 86_400_000
 
-function hasPendingWork(task: TaskSummary) {
+function hasPendingWork(task: TaskSummary, now: number) {
   return (
+    (!!task.snoozedUntil && Date.parse(task.snoozedUntil) > now) ||
     !!task.draft.trim() ||
     !!task.draftAttachments?.length ||
     !!task.queue?.length ||
@@ -25,11 +26,11 @@ function hasPendingWork(task: TaskSummary) {
   )
 }
 
-/** When a task last saw activity: its latest turn, update or creation. */
+/** When a task last saw activity: its latest turn, update, creation or return from snooze. */
 function lastTaskActivity(task: TaskSummary) {
   const turn = task.history.latestTurn
   return Math.max(
-    ...[task.updatedAt, task.createdAt, turn?.finishedAt, turn?.startedAt]
+    ...[task.updatedAt, task.createdAt, turn?.finishedAt, turn?.startedAt, task.snoozedUntil]
       .map((value) => (value ? Date.parse(value) : NaN))
       .filter(Number.isFinite),
     0,
@@ -74,7 +75,7 @@ export function inactiveTaskIds(
             !taskIsWorking(member) &&
             (!task.delegation || member.delegation?.completion !== 'pending') &&
             !member.waitingForFeedback &&
-            !hasPendingWork(member) &&
+            !hasPendingWork(member, now) &&
             !busy(member) &&
             now - lastTaskActivity(member) > days * day),
       )
@@ -331,7 +332,7 @@ export class Housekeeping {
               (!member.pinned &&
                 !taskIsWorking(member) &&
                 !member.waitingForFeedback &&
-                !hasPendingWork(member) &&
+                !hasPendingWork(member, now) &&
                 !taskIsBusy(this.s, member.id)),
           )
         })
@@ -419,7 +420,9 @@ export class Housekeeping {
       this.s.activity.add(
         'task',
         entry.taskId,
-        `Removed the archived task's worktree; branch ${entry.branch} is kept`,
+        entry.branch
+          ? `Removed the archived task's worktree; branch ${entry.branch} is kept`
+          : "Removed the archived task's worktree; its commits are on another branch",
       )
     }
     return removed

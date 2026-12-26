@@ -472,3 +472,35 @@ describe('launcherUtilities', () => {
     })
   })
 })
+
+it('declines lossy JSON conversions even inside quoted JSON', () => {
+  const json = '{"id":9007199254740999}'
+  for (const input of [json, JSON.stringify(json), '['.repeat(7000) + ']'.repeat(7000)]) {
+    expect(launcherUtilities(input).filter((item) => item.id.startsWith('json:'))).toEqual([])
+  }
+})
+
+it('preserves prototype keys when sorting JSON and declines duplicate CSV columns', () => {
+  const sorted = byId(launcherUtilities('{"z":0,"__proto__":{"a":1}}'), 'json:sort')
+  expect(JSON.stringify(JSON.parse(sorted!.value))).toBe('{"__proto__":{"a":1},"z":0}')
+  expect(byId(launcherUtilities('id,id\n1,2\n3,4'), 'clipboard:table-json')).toBeUndefined()
+})
+
+it.each(['sort', 'unique', 'dedupe'])('keeps every line for %s', (command) => {
+  const lines = Array.from({ length: 501 }, (_, i) => String(i).padStart(3, '0'))
+  const result = byId(
+    launcherUtilities(command + ' ' + lines.join('\n')),
+    command === 'sort' ? 'lines:sort' : 'lines:dedupe',
+  )
+  expect(result?.value.split('\n')).toEqual(lines)
+})
+
+it('preserves small products, microsecond boundaries and special permission bits', () => {
+  expect(byId(launcherUtilities('1e-13 * 2'), 'math:result')?.value).toBe('2e-13')
+  expect(byId(launcherUtilities('9007199254740999'), 'time:iso')?.value).toBe(
+    new Date(9007199254740).toISOString(),
+  )
+  expect(byId(launcherUtilities('chmod 4755'), 'chmod:symbolic')?.value).toBe('rwsr-xr-x')
+  expect(byId(launcherUtilities('chmod 7666'), 'chmod:symbolic')?.value).toBe('rwSrwSrwT')
+  expect(byId(launcherUtilities('chmod 7755'), 'chmod:symbolic')?.value).toBe('rwsr-sr-t')
+})

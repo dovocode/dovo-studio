@@ -12,6 +12,7 @@ import {
   copyFileWithReflink,
   parseStatusExclusions,
   probeCopyOnWrite,
+  type LockfileHashes,
 } from './cow-clone.js'
 import { worktreeRecords } from './worktree-records.js'
 import { workingGitStatus } from './working-status.js'
@@ -747,7 +748,7 @@ export class GitService {
   private readonly verifiedGitVersions = new Map<string, Promise<void>>()
   private readonly clonedWorktreeCaches = new Map<
     string,
-    { sourceRoot: string; cloned: string[] }
+    { cloned: string[]; lockfiles: LockfileHashes }
   >()
   private readonly lastDirtySnapshots = new Map<
     string,
@@ -1637,8 +1638,8 @@ export class GitService {
       )
       if (cacheResult.cloned.length) {
         this.clonedWorktreeCaches.set(resolve(checkout), {
-          sourceRoot: root,
           cloned: cacheResult.cloned,
+          lockfiles: cacheResult.lockfiles,
         })
       }
       await this.withSharedConfig(

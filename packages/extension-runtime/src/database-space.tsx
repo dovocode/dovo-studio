@@ -19,6 +19,10 @@ export function DatabaseSpace() {
   const [error, setError] = useState('')
   useEffect(() => {
     let active = true
+    setSpace(undefined)
+    setReview(false)
+    setStatus('')
+    setError('')
     if (connected)
       void request('/api/runtime/storage', {}, databaseSpaceSchema).then(
         (result) => {

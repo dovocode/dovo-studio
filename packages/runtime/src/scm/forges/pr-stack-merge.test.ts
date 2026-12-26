@@ -34,6 +34,9 @@ describe('pr-stack-merge', () => {
         mergePull: async (number) => {
           calls.push(`merge:${number}`)
         },
+        deleteBranch: async (branch) => {
+          calls.push(`delete:${branch}`)
+        },
       },
     })
 
@@ -86,5 +89,71 @@ describe('pr-stack-merge', () => {
     expect(result.mergedNumbers).toEqual([])
     expect(result.failedNumber).toBe(42)
     expect(result.error).toContain('Cannot merge stack')
+  })
+
+  const mergeMiddle = async (options: { deleteBranches?: boolean; failRetarget?: number } = {}) => {
+    const calls: string[] = []
+    const member = (number: number, baseBranch: string, state: 'open' | 'closed' = 'open') => ({
+      number,
+      headBranch: `feat/${number}`,
+      baseBranch,
+      state,
+      checksPassing: true,
+      mergeable: true,
+    })
+    const result = await executePrStackMerge({
+      members: [
+        member(1, 'main'),
+        member(2, 'feat/1'),
+        member(3, 'feat/2'),
+        member(4, 'feat/2', 'closed'),
+        member(5, 'feat/3'),
+        member(6, 'feat/1'),
+      ],
+      targetNumber: 2,
+      defaultBranch: 'main',
+      deleteBranches: options.deleteBranches,
+      executor: {
+        retargetPullBase: async (number, base) => {
+          if (number === options.failRetarget) throw new Error('not allowed')
+          calls.push(`retarget:${number}->${base}`)
+        },
+        mergePull: async (number) => {
+          calls.push(`merge:${number}`)
+        },
+        deleteBranch: async (branch) => {
+          calls.push(`delete:${branch}`)
+        },
+      },
+    })
+    return { calls, result }
+  }
+
+  it('retargets open members above and beside the target before deleting their base', async () => {
+    const { calls, result } = await mergeMiddle()
+    expect(calls).toEqual([
+      'retarget:2->main',
+      'merge:1',
+      'retarget:6->main',
+      'delete:feat/1',
+      'merge:2',
+      'retarget:3->main',
+      'delete:feat/2',
+    ])
+    expect(result).toEqual({ mergedNumbers: [1, 2], retargetedNumbers: [2, 6, 3] })
+  })
+
+  it('keeps a branch that a member still needs and says why', async () => {
+    const { calls, result } = await mergeMiddle({ failRetarget: 3 })
+    expect(calls).toContain('delete:feat/1')
+    expect(calls).not.toContain('delete:feat/2')
+    expect(result.mergedNumbers).toEqual([1, 2])
+    expect(result.failedNumber).toBeUndefined()
+    expect(result.error).toContain('Kept branch feat/2 because PR #3')
+  })
+
+  it('leaves the rest of the stack alone when branches are kept', async () => {
+    const { calls } = await mergeMiddle({ deleteBranches: false })
+    expect(calls).toEqual(['retarget:2->main', 'merge:1', 'merge:2'])
   })
 })

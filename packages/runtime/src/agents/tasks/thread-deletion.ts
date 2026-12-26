@@ -172,7 +172,10 @@ export function removeDeletedThreadFiles(s: Services, deleted: readonly TaskSumm
 export function retryDeletedThreadFiles(s: Services, id: string) {
   return Effect.gen(function* () {
     yield* serviceResult(removeDeletedPiCopy(piSessionStorage(s.db), s.store, id))
-    if (s.store.wasTaskDeleted(id) && !s.store.get().tasks.some((task) => task.id === id))
+    if (s.store.wasTaskDeleted(id) && !s.store.get().tasks.some((task) => task.id === id)) {
       yield* removeThreadSandboxes(s, [id])
+      yield* serviceResult(s.attachments.prune())
+      yield* serviceResult(s.serverUploads.prune())
+    }
   })
 }

@@ -47,7 +47,7 @@ import {
   mdxTint,
   useMdxType,
 } from './mdx-primitives'
-import { computeMdxTableLayout } from './mdx-table-layout'
+import { clampMdxTableContainerWidth, computeMdxTableLayout } from './mdx-table-layout'
 import { openAppLink } from './open-link'
 import { Text } from './text'
 import { useTheme, type MobileTheme } from '../theme'
@@ -958,15 +958,17 @@ function MobileTableNode({ node }: { node: Extract<MdxUiNode, { kind: 'table' }>
   )
 
   const handleLayout = (event: { nativeEvent: { layout: { width: number } } }) => {
-    const measured = Math.round(event.nativeEvent.layout.width)
-    if (measured > 0 && Math.abs(measured - containerWidth) > 4) {
+    const rawMeasured = event.nativeEvent.layout.width
+    if (rawMeasured <= 0) return
+    const measured = clampMdxTableContainerWidth(rawMeasured, windowWidth)
+    if (Math.abs(measured - containerWidth) > 4) {
       setContainerWidth(measured)
     }
   }
 
   return (
-    <MdxPanel>
-      <View onLayout={handleLayout}>
+    <MdxPanel style={{ width: '100%', overflow: 'hidden' }}>
+      <View onLayout={handleLayout} style={{ width: '100%' }}>
         {node.title ? (
           <View style={{ paddingHorizontal: 14, paddingTop: 12, paddingBottom: 8 }}>
             <Text style={[type.title, { color: colors.text }]}>{node.title}</Text>
@@ -1013,7 +1015,8 @@ function MobileTableNode({ node }: { node: Extract<MdxUiNode, { kind: 'table' }>
             {...MDX_HORIZONTAL_SCROLL_PROPS}
             scrollEnabled={layout.mode === 'scroll'}
             showsHorizontalScrollIndicator={layout.mode === 'scroll'}
-            contentContainerStyle={{ minWidth: layout.totalWidth }}
+            style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
+            contentContainerStyle={{ width: layout.totalWidth }}
           >
             <View style={{ width: layout.totalWidth }}>
               {node.headers.length > 0 ? (
@@ -2810,7 +2813,11 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
             </View>
           )}
-          <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS} style={{ padding: 12 }}>
+          <ScrollView
+            {...MDX_HORIZONTAL_SCROLL_PROPS}
+            style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
+            contentContainerStyle={{ padding: 12 }}
+          >
             <View style={{ gap: 6 }}>
               {node.columns.length > 0 && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -3375,7 +3382,10 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
             </View>
           ) : null}
-          <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS}>
+          <ScrollView
+            {...MDX_HORIZONTAL_SCROLL_PROPS}
+            style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
+          >
             <View style={{ padding: 10, gap: 6 }}>
               <View style={{ flexDirection: 'row', gap: 10 }}>
                 <Text style={{ width: 96, fontSize: 11.5, fontWeight: '700', color: colors.muted }}>
@@ -3917,7 +3927,10 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
             </View>
           ) : null}
-          <ScrollView {...MDX_HORIZONTAL_SCROLL_PROPS}>
+          <ScrollView
+            {...MDX_HORIZONTAL_SCROLL_PROPS}
+            style={{ width: '100%', maxWidth: '100%', flexGrow: 0 }}
+          >
             <View style={{ padding: 10, gap: 6 }}>
               <View style={{ flexDirection: 'row', gap: 8 }}>
                 <Text style={{ width: 84 }} />

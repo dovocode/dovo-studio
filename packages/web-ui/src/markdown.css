@@ -390,4 +390,49 @@
     color: var(--ink-primary);
     font-weight: 600;
   }
+
+  /* Declarative MDX tables: share horizontal scroll and word-wrap rules with Markdown tables
+     and override `.studio-markdown` `overflow-wrap: anywhere` inside inline Markdown cells. */
+  [data-mdx-ui-block] [data-mdx-table-scroll] {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+    scrollbar-gutter: auto;
+  }
+  [data-mdx-ui-block] [data-mdx-table-scroll] > table {
+    width: 100%;
+    min-width: 100%;
+    table-layout: auto;
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+  [data-mdx-ui-block] [data-mdx-table-scroll] .studio-markdown {
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+  [data-mdx-ui-block] [data-mdx-table-scroll] th {
+    white-space: nowrap;
+  }
+  [data-mdx-ui-block]
+    [data-mdx-table-scroll]
+    :is(th, td)
+    :is(code, [data-streamdown='inline-code']) {
+    white-space: nowrap;
+  }
+  [data-mdx-ui-block] [data-mdx-table-scroll] [data-mdx-col='short'] {
+    white-space: nowrap;
+  }
+  [data-mdx-ui-block] [data-mdx-table-scroll] [data-mdx-col='medium'] {
+    min-width: 8.5rem;
+  }
+  [data-mdx-ui-block] [data-mdx-table-scroll] [data-mdx-col='wide'] {
+    min-width: 12rem;
+  }
+  [data-mdx-ui-block] [data-mdx-table-scroll] [data-mdx-col='prose'] {
+    min-width: 16rem;
+    max-width: 30rem;
+  }
 }

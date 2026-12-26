@@ -975,7 +975,10 @@ it('keeps queued attachments through restart, supplies content and paths to agen
 it('validates the normalized file name so paths cannot become directory references', async () => {
   expect(attachmentFileName('../picture.png')).toBe('picture.png')
   expect(attachmentFileName('nested/dir/')).toBe('dir')
-  for (const name of ['a/..', 'a/.', '/', '', '.', '..', 'a/b\u0001c', 'x\u007f'])
+  expect(attachmentFileName('report 12:30*.log')).toBe('report 12_30_.log')
+  expect(attachmentFileName('notes. . ')).toBe('notes')
+  expect(attachmentFileName('CON.txt')).toBe('_CON.txt')
+  for (const name of ['a/..', 'a/.', '/', '', '.', '..', '...', '   ', 'a/b\u0001c', 'x\u007f'])
     expect(() => attachmentFileName(name)).toThrow('Invalid file name')
   const f = await fixture()
   cleanups.push(f.cleanup)

@@ -314,6 +314,27 @@ it.each([6, 7])(
         delta: snapshotDelta(a, b, true, true, true),
       }),
     })
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) =>
+      frames.push(callback),
+    )
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'delta',
+        epoch: 'b',
+        base: 1,
+        sequence: 2,
+        tag: 'b2',
+        delta: snapshotDelta(
+          b,
+          { ...b, revision: 3, runtimeHost: 'Other computer' },
+          true,
+          true,
+          true,
+        ),
+      }),
+    })
+    expect(frames).toHaveLength(1)
     stopB()
     stopped.push(watchRuntimeTask(connection, 'a'))
     await vi.waitFor(() =>
@@ -323,6 +344,7 @@ it.each([6, 7])(
     socket.onmessage?.({
       data: JSON.stringify({ type: 'selection-resume', epoch: 'a', sequence: 1, through: 2 }),
     })
+    frames.shift()!(0)
     expect(receive).toHaveBeenCalledTimes(beforeReplay)
     const updatedA = { ...a, revision: 3, runtimeHost: 'Updated remote computer' }
     socket.onmessage?.({
@@ -335,6 +357,7 @@ it.each([6, 7])(
         delta: snapshotDelta(a, updatedA, true, true, true),
       }),
     })
+    frames.shift()!(1)
     expect(receive.mock.lastCall?.[0]).toEqual(updatedA)
     expect(live.online()).toBe(true)
     expect(Socket.instances).toHaveLength(1)

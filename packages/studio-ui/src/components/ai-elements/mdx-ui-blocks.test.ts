@@ -480,4 +480,33 @@ describe('MdxUiBlockView and backtick MDX rendering', () => {
     expect(html).not.toContain('Show MDX source')
     expect(html).not.toContain('>MDX<')
   })
+
+  it('adds horizontal scroll wrappers and readable column width tiers to multi-column MDX tables', async () => {
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const css = readFileSync(
+      resolve(import.meta.dirname, '../../../../web-ui/src/markdown.css'),
+      'utf8',
+    )
+    expect(css).toContain('[data-mdx-ui-block] [data-mdx-table-scroll]')
+    expect(css).toContain('overflow-x: auto;')
+    expect(css).toContain('overflow-wrap: break-word;')
+    expect(css).toContain("[data-mdx-col='prose']")
+
+    const source = `
+<Card title="Audit">
+  <Table columns={["#", "Sev", "Location", "Bug"]}>
+    <TableRow cells={["1", "High", "[server-uploads.ts:46](file:///a)", "ServerUploadStore falls back to process.cwd() when DOVO_DATA_ROOT is unset."]} />
+  </Table>
+</Card>
+`
+    const block = parseMdxUiBlock(source)
+    expect(block).not.toBeNull()
+    const html = renderToStaticMarkup(createElement(MdxUiBlockView, { block: block!, source }))
+    expect(html).toContain('data-mdx-table-scroll="true"')
+    expect(html).toContain('overscroll-x-contain')
+    expect(html).toContain('data-mdx-col="short"')
+    expect(html).toContain('data-mdx-col="wide"')
+    expect(html).toContain('data-mdx-col="prose"')
+  })
 })

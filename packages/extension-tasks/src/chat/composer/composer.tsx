@@ -1840,7 +1840,8 @@ export function Composer({
         <ComposerWorkspace
           task={task}
           showBranch={canChangeTaskCheckout(task)}
-          disabled={sending || !!task.archived}
+          disabled={sending || !!task.archived || serverUploads.busy}
+          serverUploadLocked={serverUploads.busy}
           onMachineMoving={setMachineMoving}
           onSelectRemote={onSelectRemote}
         >
@@ -1966,7 +1967,8 @@ export function Composer({
             <ComposerWorkspace
               task={task}
               layout="picker"
-              disabled={sending || !!task.archived || machineMoving}
+              disabled={sending || !!task.archived || machineMoving || serverUploads.busy}
+              serverUploadLocked={serverUploads.busy}
               onMachineMoving={setMachineMoving}
               onSelectRemote={onSelectRemote}
             />
@@ -2826,7 +2828,8 @@ export function Composer({
         <ComposerWorkspace
           task={task}
           layout="details-card"
-          disabled={sending || !!task.archived || machineMoving}
+          disabled={sending || !!task.archived || machineMoving || serverUploads.busy}
+          serverUploadLocked={serverUploads.busy}
           onMachineMoving={setMachineMoving}
           onSelectRemote={onSelectRemote}
           onCloseDetails={() => toggleStartupDetails(false)}
