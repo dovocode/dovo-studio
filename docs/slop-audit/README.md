@@ -1,29 +1,42 @@
 # Slop audit
 
-This is a work list for the cleanup of unneeded code and the bugs found on the way. An audit reads
-every source and test file against a catalog of common junk: unused code, dead scripts, logic
+This is a work list for the cleanup of unneeded code and the bugs found on the way. An audit read
+source and test files in full against a catalog of common junk: unused code, dead scripts, logic
 written several times, checks for cases that cannot happen, and tests that cannot fail. For each
-finding, a second agent then tries to prove that the code is needed. Only findings that survived
+finding, a second agent then tried to prove that the code is needed. Only findings that survived
 that check are listed here.
 
-- [Code that can go](cleanup.md): 826 findings, 36,653 lines. Each line is counted once, also when
+- [Code that can go](cleanup.md): 866 findings, 37,333 lines. Each line is counted once, also when
   two findings name the same file.
-- [Bugs](bugs.md): 154 confirmed bugs. Each entry says whether an agent reproduced it or only traced
+- [Bugs](bugs.md): 162 confirmed bugs. Each entry says whether an agent reproduced it or only traced
   it in the source.
 
-The audit is not complete. It has read 51 of the 240 parts of the repository so far. An area that is
-missing here has not been checked yet.
+## What the audit covered
+
+The audit was stopped on 2026-12-26. It had read 56 of 240 parts: 363,595 of 1,511,187 lines, or
+24%. A script confirmed that every line of those parts was opened.
+
+- **Read in full:** `apps/desktop`, `apps/api`, `apps/connect-server`, `apps/artifact-server`,
+  `apps/auth-server`, `apps/design-system` and `.github`.
+- **Mostly read:** `apps/mobile`, 80%.
+- **Partly read:** `packages/studio-shell` (16%), `packages/runtime` (3%), `packages/protocol` (5%),
+  `packages/extension-tasks` (5%) and `scripts` (5%). Separate searches for unused files and dead
+  scripts did cover the whole repository.
+- **Not read:** every other app and package. No findings there does not mean that the code is clean.
+
+The comparison of repeated logic across packages did not run. Claims without a second check are not
+in this list.
 
 ## Where the lines are
 
 | Area                         | Findings | Lines  | Low risk | Medium risk | High risk |
 | ---------------------------- | -------- | ------ | -------- | ----------- | --------- |
 | `scripts`                    | 41       | 12,727 | 5,201    | 7,526       | 0         |
-| `apps/mobile`                | 321      | 7,945  | 4,842    | 2,940       | 163       |
+| `apps/mobile`                | 361      | 8,682  | 5,306    | 3,213       | 163       |
 | `apps/desktop`               | 275      | 6,240  | 4,502    | 1,705       | 33        |
 | `packages/runtime`           | 34       | 4,008  | 866      | 3,142       | 0         |
 | `packages/protocol`          | 19       | 1,348  | 354      | 994         | 0         |
-| `packages/client-runtime`    | 3        | 1,022  | 1,022    | 0           | 0         |
+| `packages/client-runtime`    | 3        | 965    | 965      | 0           | 0         |
 | `packages/extension-tasks`   | 17       | 946    | 946      | 0           | 0         |
 | `apps/api`                   | 29       | 596    | 430      | 166         | 0         |
 | `apps/connect-server`        | 23       | 553    | 454      | 69          | 30        |
@@ -39,8 +52,8 @@ missing here has not been checked yet.
 
 ## How to use the list
 
-1. Line numbers refer to commit `5db06e797`. They shift when somebody edits a file. To see the exact
-   lines, run `git show 5db06e797:<path> | sed -n '<first>,<last>p'`.
+1. Line numbers refer to commit `9ab1b0b40`. They shift when somebody edits a file. To see the exact
+   lines, run `git show 9ab1b0b40:<path> | sed -n '<first>,<last>p'`.
 2. Take one area and one risk level at a time. Start with low risk.
 3. Search for new callers before you remove something. Include config, entry points, build scripts
    and dynamic imports, not only imports.
