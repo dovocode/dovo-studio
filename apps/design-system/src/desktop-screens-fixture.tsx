@@ -9,6 +9,7 @@ import {
 } from '@dovo/studio-core'
 import {
   resolveScopedSettings,
+  runtimeSnapshotPath,
   scopedAgentEntries,
   scopedSettingsReadSchema,
   stagingFilePreviewQuerySchema,
@@ -200,7 +201,7 @@ function ScreenWorkspace({
         },
         '/api/memory/list': { entries: [], total: 0 },
         '/api/activity': { events: [] },
-        '/api/snapshot': snapshot,
+        [runtimeSnapshotPath(null)]: snapshot,
         '/api/dashboards/list': {
           dashboards: [
             {

@@ -21,6 +21,7 @@ import {
 import { useSelectedWorkspace, useWorkspaceLiveRef } from './workspace-selector'
 import {
   randomUUID,
+  runtimeSnapshotPath,
   snapshotSchema,
   type Repository,
   type RuntimeSnapshot,
@@ -290,7 +291,7 @@ export function TaskLauncherForm({
     } else {
       setSnapshot(null)
     }
-    void readRuntime(profile, '/api/snapshot', undefined, snapshotSchema, 'GET')
+    void readRuntime(profile, runtimeSnapshotPath(null), undefined, snapshotSchema, 'GET')
       .then(
         (next) => {
           if (!current) return
