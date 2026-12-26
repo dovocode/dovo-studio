@@ -2022,7 +2022,7 @@ export function Composer({
                     (!task.bot ||
                       action ||
                       snapshot?.threadBarriersSupported ||
-                      !task.archivedAt) && (
+                      snapshot?.serverFileUploadsSupported) && (
                       <Popover.Root open={addOpen} onOpenChange={setAddOpen}>
                         <Popover.Trigger asChild>
                           <IconButton
