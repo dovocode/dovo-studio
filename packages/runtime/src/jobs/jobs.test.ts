@@ -771,7 +771,10 @@ it('keeps a later manual answer out of an automation retry and its downstream in
     body: JSON.stringify({ id: original, messageId: 'manual-turn', text: 'Manual question' }),
   })
   expect(manual.status).toBe(200)
-  await waitForJob(() => expect(s.store.taskSummary(original).status).toBe('review'))
+  await waitForJob(() => {
+    expect(s.store.taskSummary(original).status).toBe('review')
+    expect(s.tasks.hasWorkingFamily(original)).toBe(false)
+  })
   s.jobs.retry(id)
   await waitForJob(() => expect(s.jobs.detail(id).waitingNodeId).toBe('review'))
   expect(s.jobs.detail(id).steps?.find(({ nodeId }) => nodeId === 'task')?.taskId).not.toBe(
@@ -2175,7 +2178,10 @@ it('validates a typed result from the exact worker attempt before passing it dow
   })
   expect(manual.status).toBe(200)
   await waitForJob(() => expect(prompts).toHaveLength(2))
-  await waitForJob(() => expect(s.store.taskSummary(original).status).toBe('review'))
+  await waitForJob(() => {
+    expect(s.store.taskSummary(original).status).toBe('review')
+    expect(s.tasks.hasWorkingFamily(original)).toBe(false)
+  })
   s.jobs.retry(id)
   await waitForJob(() => expect(s.jobs.detail(id).error).toContain('Provider stopped'))
   const failedWorker = s.jobs.detail(id).steps?.find(({ nodeId }) => nodeId === 'task')?.taskId
