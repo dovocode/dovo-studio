@@ -2,6 +2,7 @@ import {
   createRuntimeClient,
   decodeResult,
   resolveRuntimeTarget,
+  runtimeSnapshotPath,
   sameRuntimeConnection,
   snapshotSchema,
   type RuntimeRegistry,
@@ -18,6 +19,7 @@ import { createWorkspace } from './seed'
 import { browserReadCache } from './read-cache'
 import { currentRuntimeOverview } from '../runtime/ownership'
 
+const threadSummariesPath = runtimeSnapshotPath(null)
 const unavailable = () => {
   throw new Error('Open Dovo to manage workspace settings')
 }
@@ -77,7 +79,7 @@ export function LauncherWorkspaceProvider({
                 return Effect.fail(
                   new Error('This computer connection changed. Reopen quick thread.'),
                 )
-              if (path === '/api/snapshot') {
+              if (path === threadSummariesPath) {
                 const decoded = decodeResult(snapshotSchema, result)
                 if (decoded.success)
                   setEntries((before) => ({
@@ -105,7 +107,7 @@ export function LauncherWorkspaceProvider({
   )
   const refreshRuntime = useCallback<WorkspaceContextValue['refreshRuntime']>(
     async (profile) => {
-      await readRuntime(profile, '/api/snapshot', undefined, snapshotSchema, 'GET')
+      await readRuntime(profile, threadSummariesPath, undefined, snapshotSchema, 'GET')
     },
     [readRuntime],
   )

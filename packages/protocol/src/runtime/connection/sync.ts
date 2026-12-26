@@ -277,6 +277,24 @@ const snapshotDeltaRawSchema = mutableStruct({
 })
 export type SnapshotDelta = Schema.Schema.Type<typeof snapshotDeltaRawSchema>
 export const snapshotDeltaSchema: Schema.Codec<SnapshotDelta, unknown> = snapshotDeltaRawSchema
+const hasValues = (fields: object) => Object.values(fields).some((value) => value !== undefined)
+/** While a thread that is not open streams text, a client receives only its new activity time. */
+export function changesOnlyBackgroundActivityTimes(
+  delta: SnapshotDelta,
+  openTasks: Pick<ReadonlySet<string>, 'has'>,
+) {
+  const { revision: _revision, workspace, ...state } = delta
+  const { tasks, ...otherWorkspace } = workspace
+  return (
+    !!tasks &&
+    !tasks.order &&
+    !hasValues(state) &&
+    !hasValues(otherWorkspace) &&
+    tasks.changes.every(
+      ({ id, updatedAt: _updatedAt, ...fields }) => !openTasks.has(id) && !hasValues(fields),
+    )
+  )
+}
 const cursor = {
   epoch: Schema.String,
   sequence: Schema.Number.pipe(

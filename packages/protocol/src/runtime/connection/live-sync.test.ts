@@ -11,6 +11,7 @@ import {
   type RuntimeSyncStatus,
 } from './live-sync.js'
 import type { RuntimeSnapshot } from './runtime.js'
+import type { Task } from '../../workspace.js'
 import { snapshotDelta } from './sync.js'
 import { snapshotSchema } from './runtime.js'
 import { decode } from '../../shared/schema.js'
@@ -23,6 +24,20 @@ import { recentClientActions } from '../../shared/client-diagnostics.js'
 const stopped: Array<() => void> = []
 const requestUrl = (input: RequestInfo | URL) =>
   new URL(input instanceof Request ? input.url : input instanceof URL ? input.href : input)
+const at = (seconds: number) => new Date(Date.UTC(2026, 11, 25) + seconds * 1000).toISOString()
+const runningThread = (id: string, updatedAt: string) => ({
+  id,
+  title: id,
+  agentId: '',
+  repositoryId: '',
+  status: 'running',
+  createdAt: at(0),
+  updatedAt,
+  messages: [],
+  files: [],
+  draft: '',
+  example: false,
+})
 afterEach(() => {
   for (const stop of stopped.splice(0)) stop()
   vi.unstubAllGlobals()
@@ -328,6 +343,47 @@ it.each([6, 7])(
     expect(requestUrl(vi.mocked(fetch).mock.calls[0]![0]).searchParams.get('files')).toBe('1')
   },
 )
+it('shows a reopened thread at once when only activity times changed while it was closed', async () => {
+  const address = 'http://reopened-thread.local'
+  const connection = { address, token: 'stalled-socket-test-token' }
+  let release = watchRuntimeTask(connection, 'a')
+  stopped.push(release)
+  const { Socket, frame, receive } = await stalledSocketFixture(address, 6)
+  const socket = Socket.instances[0]!
+  const send = (value: object) => socket.onmessage?.({ data: JSON.stringify(value) })
+  socket.readyState = 1
+  socket.onopen?.()
+  const initial = JSON.parse(frame).snapshot
+  const viewOf = (id: string, revision: number, updatedAt: string) =>
+    decode(snapshotSchema, {
+      ...initial,
+      revision,
+      detailTaskIds: [id],
+      workspace: { ...initial.workspace, tasks: [runningThread('busy', updatedAt)] },
+    })
+  const a = viewOf('a', 1, at(1))
+  send({ type: 'snapshot', snapshot: a, epoch: 'a', sequence: 1, tag: 'a1' })
+  release()
+  release = watchRuntimeTask(connection, 'b')
+  stopped.push(release)
+  await Promise.resolve()
+  send({ type: 'snapshot', snapshot: viewOf('b', 2, at(2)), epoch: 'b', sequence: 1, tag: 'b1' })
+  release()
+  stopped.push(watchRuntimeTask(connection, 'a'))
+  await Promise.resolve()
+  send({ type: 'selection-resume', epoch: 'a', sequence: 1, through: 2 })
+  const before = receive.mock.calls.length
+  const reopened = viewOf('a', 3, at(3))
+  send({
+    type: 'delta',
+    epoch: 'a',
+    base: 1,
+    sequence: 2,
+    delta: snapshotDelta(a, reopened, true, true, true, true, true),
+  })
+  expect(receive).toHaveBeenCalledTimes(before + 1)
+  expect(receive.mock.lastCall?.[0]).toEqual(reopened)
+})
 it('pins a requested cursor until its ordered watch acknowledgment, then expires it', async () => {
   const address = 'http://pinned-selection.local'
   const connection = { address, token: 'stalled-socket-test-token' }
@@ -1234,6 +1290,164 @@ it('discards a mismatched delta and requests a new baseline instead of guessing'
   expect(JSON.parse(second.sent[0]!)).toEqual({ type: 'resume' })
 })
 
+type SnapshotChange = (snapshot: RuntimeSnapshot) => RuntimeSnapshot
+const editTask =
+  (id: string, fields: Partial<Task>): SnapshotChange =>
+  (snapshot) => ({
+    ...snapshot,
+    workspace: {
+      ...snapshot.workspace,
+      tasks: snapshot.workspace.tasks.map((task) =>
+        task.id === id ? { ...task, ...fields } : task,
+      ),
+    },
+  })
+/** A live connection on which only the thread `open` is open. `busy` streams in the background. */
+async function backgroundStreamFixture(id: string) {
+  const { connection, Socket, receive, live, frame } = await routedSocketFixture(id)
+  stopped.push(watchRuntimeTask(connection, 'open'))
+  const connect = () => {
+    const socket = Socket.instances.at(-1)!
+    socket.readyState = 1
+    socket.onopen?.()
+    return socket
+  }
+  await vi.waitFor(() => expect(Socket.instances).toHaveLength(2))
+  const socket = connect()
+  const baseline = JSON.parse(frame)
+  let current = decode(snapshotSchema, {
+    ...baseline.snapshot,
+    detailTaskIds: ['open'],
+    workspace: {
+      ...baseline.snapshot.workspace,
+      tasks: [runningThread('open', at(0)), runningThread('busy', at(1))],
+    },
+  })
+  let sequence = 1
+  socket.onmessage?.({
+    data: JSON.stringify({ ...baseline, epoch: 'stream', sequence, snapshot: current }),
+  })
+  expect(receive).toHaveBeenCalledTimes(1)
+  const change = (edit: SnapshotChange) => {
+    const next = { ...edit(current), revision: current.revision + 1 }
+    socket.onmessage?.({
+      data: JSON.stringify({
+        type: 'delta',
+        epoch: 'stream',
+        base: sequence,
+        sequence: ++sequence,
+        delta: snapshotDelta(current, next, true, true, true, true, true),
+      }),
+    })
+    current = next
+  }
+  const streamText = (seconds: number) => change(editTask('busy', { updatedAt: at(seconds) }))
+  const cursor = () => ({ epoch: 'stream', sequence })
+  const latest = () => current
+  return { connection, Socket, socket, connect, receive, live, change, streamText, cursor, latest }
+}
+it('publishes the activity times of background threads once per second and the last one in time', async () => {
+  const { receive, streamText, latest } = await backgroundStreamFixture('background-stream')
+  for (let index = 1; index <= 40; index++) {
+    streamText(10 + index)
+    await vi.advanceTimersByTimeAsync(50)
+  }
+  expect(receive).toHaveBeenCalledTimes(3)
+
+  streamText(100)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(receive).toHaveBeenCalledTimes(4)
+  expect(receive.mock.lastCall?.[0]).toEqual(latest())
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(receive).toHaveBeenCalledTimes(4)
+})
+it.each<[string, SnapshotChange]>([
+  ['the activity time of the open thread', editTask('open', { updatedAt: at(60) })],
+  ['a title', editTask('busy', { title: 'Renamed', updatedAt: at(60) })],
+  ['a status', editTask('busy', { status: 'review' })],
+  ['a pin', editTask('busy', { pinned: true })],
+  [
+    'a message',
+    editTask('open', { messages: [{ id: 'reply', role: 'assistant', text: 'Hello' }] }),
+  ],
+  [
+    'the thread order',
+    (snapshot) => ({
+      ...snapshot,
+      workspace: { ...snapshot.workspace, tasks: [...snapshot.workspace.tasks].reverse() },
+    }),
+  ],
+  [
+    'an approval',
+    (snapshot) => ({
+      ...snapshot,
+      approvals: [
+        { id: 'approval', taskId: 'busy', title: 'Run tests', detail: '', createdAt: at(60) },
+      ],
+    }),
+  ],
+  ['a setting', (snapshot) => ({ ...snapshot, runtimeHost: 'Renamed computer' })],
+  [
+    'a project',
+    (snapshot) => ({
+      ...snapshot,
+      workspace: {
+        ...snapshot.workspace,
+        repositories: [{ id: 'project', name: 'Project', path: '/project', branch: 'main' }],
+      },
+    }),
+  ],
+])('publishes %s at once together with a waiting activity time', async (name, edit) => {
+  const { receive, change, streamText, latest } = await backgroundStreamFixture(
+    `immediate-${name.replaceAll(' ', '-')}`,
+  )
+  streamText(50)
+  expect(receive).toHaveBeenCalledTimes(1)
+  change(edit)
+  expect(receive).toHaveBeenCalledTimes(2)
+  expect(receive.mock.lastCall?.[0]).toEqual(latest())
+})
+it.each(['closed', 'out of step'])(
+  'delivers a waiting activity time when the connection is %s, before it reconnects',
+  async (reason) => {
+    const { Socket, socket, receive, live, streamText, cursor, latest, connect } =
+      await backgroundStreamFixture(`background-${reason.replaceAll(' ', '-')}`)
+    streamText(50)
+    expect(receive).toHaveBeenCalledTimes(1)
+    if (reason === 'closed') socket.onclose?.()
+    else
+      socket.onmessage?.({
+        data: JSON.stringify({ type: 'heartbeat', epoch: 'stream', sequence: 99 }),
+      })
+    expect(live.online()).toBe(false)
+    expect(receive).toHaveBeenCalledTimes(2)
+    expect(receive.mock.lastCall?.[0]).toEqual(latest())
+
+    await vi.waitFor(() => expect(Socket.instances).toHaveLength(3))
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(receive).toHaveBeenCalledTimes(2)
+    expect(JSON.parse(connect().sent[0]!)).toEqual({
+      type: 'resume',
+      ...(reason === 'closed' ? cursor() : {}),
+    })
+  },
+)
+it('keeps a waiting activity time for the next start when the client stops', async () => {
+  const { connection, Socket, receive, live, streamText, cursor, latest, connect } =
+    await backgroundStreamFixture('background-stop')
+  streamText(50)
+  live.stop()
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(receive).toHaveBeenCalledTimes(1)
+
+  const receiveAgain = vi.fn<(value: RuntimeSnapshot) => void>()
+  stopped.push(startRuntimeSync(connection, { onSnapshot: receiveAgain }).stop)
+  await vi.waitFor(() => expect(Socket.instances).toHaveLength(3))
+  const socket = connect()
+  expect(JSON.parse(socket.sent[0]!)).toEqual({ type: 'resume', ...cursor() })
+  socket.onmessage?.({ data: JSON.stringify({ type: 'heartbeat', ...cursor() }) })
+  expect(receiveAgain.mock.lastCall?.[0]).toEqual(latest())
+})
 it('reference counts thread subscriptions and drops the old cursor when the scope changes', async () => {
   const address = 'http://scoped-runtime.local'
   const connection = { address, token: 'stalled-socket-test-token' }

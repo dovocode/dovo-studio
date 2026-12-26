@@ -39,8 +39,12 @@ export function ThreadInfoCustomization() {
       }}
     >
       <DropdownMenu.Trigger asChild>
-        <IconButton ref={trigger} label="Customize thread info" className="size-7">
-          <SlidersHorizontal size={14} />
+        <IconButton
+          ref={trigger}
+          label="Customize thread info"
+          className="size-6 rounded-[var(--radius-control)] text-muted-foreground hover:text-foreground"
+        >
+          <SlidersHorizontal size={13} />
         </IconButton>
       </DropdownMenu.Trigger>
       <DropdownMenu.Content
@@ -55,10 +59,10 @@ export function ThreadInfoCustomization() {
           minHeight: bounds.minHeight,
           maxHeight: bounds.maxHeight,
         }}
-        className="z-50 flex flex-col overflow-hidden rounded-2xl border bg-popover text-xs text-popover-foreground shadow-lg"
+        className="studio-thread-info-panel z-50 flex flex-col overflow-hidden text-xs outline-none"
       >
-        <div className="z-10 flex h-10 shrink-0 items-center justify-between gap-2 border-b bg-popover px-4">
-          <DropdownMenu.Label className="text-sm font-semibold">
+        <div className="studio-thread-info-header z-10 flex shrink-0 items-center justify-between gap-2 px-4 py-2">
+          <DropdownMenu.Label className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
             Customize thread info
           </DropdownMenu.Label>
           <DropdownMenu.Item

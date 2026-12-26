@@ -173,6 +173,7 @@ await test(
         'run-browser-suites.mjs',
         'retry-browser.mjs',
         'ci/browser-shards.mjs',
+        'ci/local-capacity.mjs',
         'ci/run-check.mjs',
       ])
         copyFileSync(new URL(`../${name}`, import.meta.url), join(root, 'scripts', name))

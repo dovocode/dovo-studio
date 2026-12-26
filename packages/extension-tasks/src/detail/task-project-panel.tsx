@@ -779,7 +779,7 @@ export function TaskProjectPanel({
       <>
         <ThreadInfoUsage task={task} planLimits={planLimits} detailed={details} />
         {chatTerminalHandoffSupported && details && (
-          <div className="studio-project-section border-t border-border/60 pt-2">
+          <div className="studio-project-section pt-2">
             <ChatTerminalHandoffBanner
               owner={threadExecutionOwner ?? { kind: 'structured-chat' }}
               computerName={runtimeHost || 'This computer'}
@@ -804,10 +804,7 @@ export function TaskProjectPanel({
     pulls: (
       <>
         {show('pulls') && (
-          <section
-            aria-label={uiText('Pull requests')}
-            className="studio-project-section border-t border-border-hairline"
-          >
+          <section aria-label={uiText('Pull requests')} className="studio-project-section">
             {!!displayedPulls.length && (
               <div hidden={!details} className="mb-1 flex items-center justify-between gap-2">
                 <h3 className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
@@ -871,7 +868,7 @@ export function TaskProjectPanel({
     projects: (
       <>
         {show('projects') && (
-          <div className="studio-project-section border-t border-border-hairline">
+          <div className="studio-project-section">
             {!!linkedProjects.length && (
               <>
                 <div className="mb-1 flex items-center justify-between gap-2">
@@ -944,7 +941,7 @@ export function TaskProjectPanel({
     git: (
       <>
         {repo && !repo.kind && (
-          <div className="studio-project-section border-t border-border-hairline">
+          <div className="studio-project-section">
             <h3 className="sr-only">Version control</h3>
             {gitActions}
           </div>
@@ -953,7 +950,7 @@ export function TaskProjectPanel({
     ),
     changes: (
       <>
-        <div className="studio-project-section border-t border-border-hairline">
+        <div className="studio-project-section">
           {show('changes') && (
             <Button
               variant="ghost"
@@ -1007,15 +1004,17 @@ export function TaskProjectPanel({
       <BackgroundRefreshIssue label="Git status" error={gitError} retry={retryGit} />
       <div id={contentId} className="studio-thread-info-content" data-expanded={details}>
         {details && releaseDistribution !== 'desktop' && serverUpdate.available && (
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-7 gap-1 px-2 text-micro"
-            title={`Server ${serverUpdate.latest?.version} available. Open Devices & runtime for release notes.`}
-            onClick={() => host.navigate({ viewId: 'runtime' })}
-          >
-            <Download className="size-3.5" /> Server update
-          </Button>
+          <div className="studio-thread-info-section">
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 gap-1 px-2 text-micro"
+              title={`Server ${serverUpdate.latest?.version} available. Open Devices & runtime for release notes.`}
+              onClick={() => host.navigate({ viewId: 'runtime' })}
+            >
+              <Download className="size-3.5" /> Server update
+            </Button>
+          </div>
         )}
         {groups.map((ids) =>
           compactSections.has(ids[0]) || actionSections.has(ids[0]) ? (
@@ -1050,13 +1049,13 @@ export function TaskProjectPanel({
       </div>
       <Button
         variant="ghost"
-        className="studio-thread-info-disclosure mx-2 mb-1.5 mt-0.5 h-7 justify-between border-t border-border-hairline/70 pt-1 text-xs font-normal text-muted-foreground hover:text-foreground"
+        className="studio-thread-info-disclosure h-8 w-full justify-between rounded-none border-t border-border-hairline px-4 text-xs font-normal text-muted-foreground hover:bg-accent/50 hover:text-foreground"
         aria-expanded={details}
         aria-controls={contentId}
         onClick={() => setDetailsScope(details ? undefined : scope)}
       >
         {details ? uiText('Hide details') : uiText('More details')}
-        <ChevronDown className={`size-3.5 ${details ? 'rotate-180' : ''}`} />
+        <ChevronDown className={`size-3.5 transition-transform ${details ? 'rotate-180' : ''}`} />
       </Button>
       {gitOpen && repo && (
         <Dialog open onOpenChange={setGitOpen}>

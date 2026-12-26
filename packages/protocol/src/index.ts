@@ -29,6 +29,7 @@ export {
   runtimeRequest,
   runtimeRequestEffect,
   runtimeRequestTimeout,
+  resolveRuntimeUploadEndpoint,
   RuntimeRequestError,
   clearRuntimeRequestCache,
   getRuntimeSnapshotTag,

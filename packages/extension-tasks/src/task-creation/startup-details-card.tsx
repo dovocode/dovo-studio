@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { SlidersHorizontal } from 'lucide-react'
+import { Info } from 'lucide-react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 
@@ -45,9 +45,10 @@ export function StartupDetailsToggle({
     <Button
       type="button"
       variant="ghost"
-      aria-label={uiText('Thread setup details')}
+      aria-label={uiText('Thread info')}
       aria-pressed={open}
-      title={open ? uiText('Hide thread setup details') : uiText('Show thread setup details')}
+      aria-expanded={open}
+      title={open ? uiText('Hide thread info') : uiText('Show thread info')}
       disabled={disabled}
       onClick={onToggle}
       className={`h-7 gap-1.5 rounded-[var(--radius-control)] px-2 text-xs font-normal transition-colors ${
@@ -56,8 +57,8 @@ export function StartupDetailsToggle({
           : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
       }`}
     >
-      <SlidersHorizontal className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="hidden sm:inline">{uiText('Details')}</span>
+      <Info className="size-3.5 shrink-0" aria-hidden="true" />
+      <span className="hidden sm:inline">{uiText('Thread info')}</span>
     </Button>
   )
 }

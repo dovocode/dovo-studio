@@ -1,5 +1,12 @@
 import { expect, it } from 'vite-plus/test'
-import { explicitFileMentions, insertMention, mentionQuery, rankPaths } from './file-mentions.js'
+import {
+  explicitFileMentions,
+  formatFileMention,
+  insertMention,
+  mentionQuery,
+  rankPaths,
+} from './file-mentions.js'
+import { composerReferences } from './composer-references.js'
 
 it('finds the mention being typed and ignores e-mail addresses', () => {
   expect(mentionQuery('Look at @file:src/ma', 20)).toEqual({ start: 8, query: 'src/ma' })
@@ -58,4 +65,19 @@ it('preserves score and alphabetical ordering across result limits', () => {
     for (const limit of [0, 1, 2, 4, 20])
       expect(rankPaths(paths, query, limit)).toEqual(all.slice(0, limit))
   }
+})
+
+it('formats local upload paths as @file mentions that parse back and render as file chips', () => {
+  const plain = '/home/dominic/.dovo/uploads/task-1/abc/archive.tar.gz'
+  expect(formatFileMention(plain)).toBe(`@file:${plain}`)
+
+  const spaced = '/home/dominic/.dovo/uploads/task-1/abc/my "report" 2026.pdf'
+  const formatted = formatFileMention(spaced)
+  expect(formatted).toBe(`@file:${JSON.stringify(spaced)}`)
+  expect(explicitFileMentions(formatted).map((file) => file.path)).toEqual([spaced])
+
+  const references = composerReferences(`${formatted} `, { skills: [], mcpServers: [] })
+  expect(references).toHaveLength(1)
+  expect(references[0]?.kind).toBe('file')
+  expect(references[0]?.label).toBe('my "report" 2026.pdf')
 })

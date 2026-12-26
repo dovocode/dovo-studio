@@ -75,6 +75,8 @@ export async function sharedTaskFile(s: Services, taskId: string, path: string) 
       }
     }
   }
+  const ownedUpload = await s.serverUploads.resolveOwnedFile(task.id, full)
+  if (ownedUpload) return ownedUpload
   const rel = relative(cwd, full)
   if (isAbsolute(rel) || rel === '..' || rel.startsWith('../') || rel.startsWith('..\\'))
     throw new HttpError(403, 'This file is not shared by the thread')

@@ -22,6 +22,7 @@ import {
   randomUUID,
   decodeResult,
   RuntimeRequestError,
+  runtimeSnapshotPath,
   snapshotSchema,
   runtimeComputerName,
   terminalShellsResponseSchema,
@@ -526,7 +527,7 @@ export function WorkspaceInput({
             if (!taskRepository) {
               const fresh = await readRuntime(
                 entry.profile,
-                '/api/snapshot',
+                runtimeSnapshotPath(null),
                 undefined,
                 snapshotSchema,
                 'GET',

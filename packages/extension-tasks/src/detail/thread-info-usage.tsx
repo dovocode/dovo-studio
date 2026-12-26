@@ -20,10 +20,7 @@ export function ThreadInfoUsage({
   const limits = threadPlanLimits(task, planLimits ?? [])
   if (!meter && !limits.length) return null
   return (
-    <section
-      aria-label="Context usage"
-      className="studio-project-section border-t border-border/60"
-    >
+    <section aria-label="Context usage" className="studio-project-section">
       {limits.length > 0 && (
         <dl className={cn('space-y-1.5 text-xs', meter && 'mb-1.5')} data-thread-plan-limits>
           {limits.map((limit) => (

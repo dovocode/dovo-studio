@@ -17,7 +17,19 @@
   }
 
   .studio-thread-info-panel {
-    background: var(--surface-l1-shell);
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
+    border-radius: var(--radius-card);
+    background-color: color-mix(
+      in oklch,
+      var(--surface-module-effective) 94%,
+      var(--surface-l1-shell)
+    );
+    color: var(--ink-primary);
+    box-shadow: var(--skin-shadow-elevation-2);
+    backdrop-filter: none;
+  }
+  .studio-thread-info-header {
+    border-bottom: 1px solid var(--border-hairline);
   }
   .studio-overview-pane {
     background-color: var(--surface-shell-effective);
@@ -324,9 +336,6 @@
     .studio:has(.studio-page-pane, :where(.studio-side-panel) > .studio-page-surface)
       > .studio-titlebar {
       border-block-end-width: 0;
-    }
-    .studio .studio-thread-info-panel {
-      background: var(--studio-page-background);
     }
     .studio .studio-thread-tools-panel:has(> .studio-pane-header) {
       border-width: 0;

@@ -119,7 +119,7 @@ export function ComposerProject({
 }: {
   task: Task
   prominent?: boolean
-  variant?: 'default' | 'tray' | 'whisper'
+  variant?: 'default' | 'picker'
   controls?: 'project' | 'server' | 'both'
   disabled: boolean
   onMoving?: (moving: boolean) => void
@@ -428,22 +428,12 @@ export function ComposerProject({
       onClose={() => setAdding(null)}
     />
   )
-  const isTray = variant === 'tray'
-  const isWhisper = variant === 'whisper'
+  const isPicker = variant === 'picker'
   const useFlatUsageList = sortBy === 'usage' && (sortExplicit || usageMap.size > 1)
-  const topWhisperProjects = useMemo(
-    () =>
-      sortProjectGroupsByUsage(allProjectGroups, usageMap, (group) =>
-        Boolean(preferredProjectEntry(group.entries, activeRuntimeId)),
-      )
-        .filter((group) => Boolean(preferredProjectEntry(group.entries, activeRuntimeId)))
-        .slice(0, 3),
-    [allProjectGroups, usageMap, activeRuntimeId],
-  )
   const popoverContent = (
     <Popover.Content
-      side={prominent || isWhisper ? 'bottom' : 'top'}
-      align={isWhisper ? 'center' : 'start'}
+      side={prominent ? 'bottom' : 'top'}
+      align="start"
       sideOffset={8}
       aria-label="Choose a project"
       initialFocus={() => search.current}
@@ -515,8 +505,10 @@ export function ComposerProject({
           buttons[next]?.focus()
         }}
       >
-        {!prominent && scratch && <div className="mb-1 border-b pb-1">{projectRow(scratch)}</div>}
-        {autoAvailable && scratchRepository && (
+        {!prominent && !isPicker && scratch && (
+          <div className="mb-1 border-b pb-1">{projectRow(scratch)}</div>
+        )}
+        {!isPicker && autoAvailable && scratchRepository && (
           <button
             type="button"
             aria-label="Scope mode"
@@ -624,9 +616,7 @@ export function ComposerProject({
             className={
               prominent
                 ? 'min-w-9 gap-2 shadow-none'
-                : isTray
-                  ? 'h-7 min-w-0 gap-1.5 rounded-[var(--radius-control)] px-2 text-xs font-normal text-ink-secondary transition-colors hover:bg-control-hover/70 hover:text-ink-primary'
-                  : 'h-6 min-w-0 gap-1.5 rounded-lg px-2 text-micro font-normal'
+                : 'h-6 min-w-0 gap-1.5 rounded-lg px-2 text-micro font-normal'
             }
           >
             {prominent && !autoAvailable && (
@@ -650,11 +640,7 @@ export function ComposerProject({
                 ) : (
                   <ProjectIcon repository={repository} className="size-3.5 shrink-0" />
                 )}
-                <span
-                  className={
-                    isTray ? 'max-w-40 truncate font-medium text-ink-primary' : 'max-w-32 truncate'
-                  }
-                >
+                <span className="max-w-32 truncate">
                   {task.autoProject
                     ? autoAvailable
                       ? 'Scope'
@@ -665,7 +651,7 @@ export function ComposerProject({
                 </span>
               </>
             )}
-            {!isTray && <ChevronDown className="size-3" />}
+            <ChevronDown className="size-3" />
           </Button>
         </Popover.Trigger>
       </div>
@@ -769,74 +755,78 @@ export function ComposerProject({
       </Popover.Content>
     </Popover.Root>
   )
-  const whisperRail =
-    isWhisper &&
-    !task.autoProject &&
-    repository?.kind === 'scratch' &&
-    (topWhisperProjects.length > 0 || (autoAvailable && scratchRepository)) ? (
-      <div role="group" aria-label="Quick project picks" className="startup-whisper-picks">
-        {topWhisperProjects.map((group) => {
-          const preferred = preferredProjectEntry(group.entries, activeRuntimeId)
-          if (!preferred) return null
-          return (
-            <button
-              key={group.key}
-              type="button"
-              disabled={locked}
-              title={preferred.repository.path}
-              onClick={() => void choose(preferred.source, preferred.repository)}
-              className="inline-flex h-7 max-w-40 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-            >
-              <ProjectIcon repository={preferred.repository} className="size-3.5 shrink-0" />
-              <span className="truncate">{group.name}</span>
-            </button>
-          )
-        })}
-        {autoAvailable && scratchRepository && (
+  const pickerControl = (
+    <div role="group" aria-label={uiText('Project scope')} className="startup-scope-picker">
+      <Popover.Root
+        open={open}
+        onOpenChange={(value, details) => {
+          if (busy) return details.cancel()
+          setOpen(value)
+          if (value) {
+            setQuery('')
+            setError('')
+          }
+        }}
+      >
+        <Popover.Trigger asChild>
           <button
             type="button"
-            aria-label="Start in Scope"
-            disabled={locked || !current?.online}
-            title="Find the right projects for your thread"
-            onClick={chooseScope}
-            className="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
+            disabled={locked}
+            aria-label="Thread project"
+            aria-pressed={Boolean(selectedProject)}
+            data-selected={selectedProject ? 'true' : undefined}
+            className="startup-scope-segment"
           >
-            <ScanSearch className="size-3.5 shrink-0" aria-hidden="true" />
-            <span>Auto Scope</span>
+            {selectedProject ? (
+              <ProjectIcon repository={selectedProject} className="size-3.5 shrink-0" />
+            ) : (
+              <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span className="max-w-44 truncate">
+              {selectedProject ? selectedProject.name : uiText('Project')}
+            </span>
+            <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden="true" />
           </button>
-        )}
-        {allProjectGroups.length > 3 && (
-          <Popover.Root
-            open={open}
-            onOpenChange={(value, details) => {
-              if (busy) return details.cancel()
-              setOpen(value)
-              if (value) {
-                setQuery('')
-                setError('')
-              }
-            }}
-          >
-            <Popover.Trigger asChild>
-              <button
-                type="button"
-                disabled={locked}
-                aria-label="All projects"
-                className="inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs text-muted-foreground transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-40"
-              >
-                <span>All · {allProjectGroups.length}</span>
-                <ChevronDown className="size-3 opacity-70" aria-hidden="true" />
-              </button>
-            </Popover.Trigger>
-            {popoverContent}
-          </Popover.Root>
-        )}
-      </div>
-    ) : null
+        </Popover.Trigger>
+        {popoverContent}
+      </Popover.Root>
+      {autoAvailable && scratchRepository && (
+        <button
+          type="button"
+          aria-label="Start in Scope"
+          aria-pressed={!!task.autoProject}
+          data-selected={task.autoProject ? 'true' : undefined}
+          disabled={locked || !current?.online}
+          title="Find the right projects for your thread"
+          onClick={chooseScope}
+          className="startup-scope-segment"
+        >
+          <ScanSearch className="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{uiText('Auto')}</span>
+        </button>
+      )}
+      {scratchRepository && (
+        <button
+          type="button"
+          aria-label="Start without a project"
+          aria-pressed={!task.autoProject && repository?.kind === 'scratch'}
+          data-selected={!task.autoProject && repository?.kind === 'scratch' ? 'true' : undefined}
+          disabled={locked || !current?.online}
+          onClick={() => {
+            if (current && scratchRepository) void choose(current, scratchRepository)
+          }}
+          className="startup-scope-segment"
+        >
+          <MessageCircleDashed className="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{uiText('No project')}</span>
+        </button>
+      )}
+    </div>
+  )
   return (
     <>
-      {isWhisper ? (
-        whisperRail
+      {isPicker ? (
+        pickerControl
       ) : prominent ? (
         <div
           role="group"

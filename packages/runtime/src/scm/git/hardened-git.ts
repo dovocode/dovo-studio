@@ -43,16 +43,34 @@ export function hardenedGitEnvironment(
     GIT_COMMON_DIR: layout.commonDir,
     GIT_WORK_TREE: layout.worktree,
   }
+  return withGitConfig(
+    result,
+    hardenedGitConfig.filter(([key]) => key !== 'core.hooksPath' || !layout.keepHooks),
+  )
+}
+
+/** `core.fsmonitor=true` makes Git start a watcher process that stays alive and holds one file watch
+ * per folder. Dovo reads every open checkout, so its own calls would keep a watcher running for each
+ * and use up the computer's file watches. */
+export function gitEnvironmentWithoutWatcher(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return withGitConfig(env, [['core.fsmonitor', 'false']])
+}
+
+function withGitConfig(
+  env: NodeJS.ProcessEnv,
+  config: ReadonlyArray<readonly [string, string]>,
+): NodeJS.ProcessEnv {
   const existing = Number(env.GIT_CONFIG_COUNT ?? 0)
-  let count = Number.isSafeInteger(existing) && existing > 0 ? existing : 0
-  for (const [key, value] of hardenedGitConfig) {
-    if (key === 'core.hooksPath' && layout.keepHooks) continue
-    result[`GIT_CONFIG_KEY_${count}`] = key
-    result[`GIT_CONFIG_VALUE_${count}`] = value
-    count++
+  const start = Number.isSafeInteger(existing) && existing > 0 ? existing : 0
+  const entries = config.flatMap(([key, value], index) => [
+    [`GIT_CONFIG_KEY_${start + index}`, key],
+    [`GIT_CONFIG_VALUE_${start + index}`, value],
+  ])
+  return {
+    ...env,
+    ...Object.fromEntries(entries),
+    GIT_CONFIG_COUNT: String(start + config.length),
   }
-  result.GIT_CONFIG_COUNT = String(count)
-  return result
 }
 
 /**

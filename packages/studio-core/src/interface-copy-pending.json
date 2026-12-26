@@ -1742,5 +1742,7 @@
   "In use",
   "Default ({value0})",
   "Custom agents",
-  "Use provider default"
+  "Use provider default",
+  "Cancel upload",
+  "Upload file to server"
 ]

@@ -353,7 +353,7 @@
     min-width: 0;
   }
 
-  /* Desktop R4 Start Thread layout: calm composer stage + optional Refurnish Details card */
+  /* Desktop Start Thread layout: calm composer stage + shared inline Thread info card */
   .startup-r4-shell {
     display: flex;
     width: 100%;
@@ -373,34 +373,56 @@
     padding-inline: 0;
     padding-bottom: 0;
   }
-  .startup-r4-details {
+  .startup-r4-shell > .studio-thread-info-panel--inline {
     width: 17.5rem;
     flex: 0 0 17.5rem;
-    border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
-    border-radius: var(--radius-card);
-    background-color: color-mix(
-      in oklch,
-      var(--surface-module-effective) 94%,
-      var(--surface-l1-shell)
-    );
-    box-shadow: var(--skin-shadow-elevation-2);
-    overflow: hidden;
   }
-  .startup-r4-details-section {
-    padding: var(--space-3) var(--space-4);
-    border-top: 1px solid var(--border-hairline);
-  }
-  .startup-r4-details-section:first-child {
-    border-top: 0;
-  }
-  .startup-whisper-picks {
-    display: flex;
+  .startup-scope-picker {
+    display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
-    gap: var(--space-1);
-    max-width: var(--chat-max);
-    margin-top: var(--space-2);
+    gap: 2px;
+    max-width: 100%;
+    padding: 2px;
+    border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
+    border-radius: var(--radius-control);
+    background-color: color-mix(in oklch, var(--surface-l1-shell) 80%, var(--surface-l0-canvas));
+  }
+  .startup-scope-segment {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1_5);
+    height: 1.75rem;
+    min-width: 0;
+    padding-inline: var(--space-2_5);
+    border-radius: calc(var(--radius-control) - 2px);
+    font-size: var(--type-label-control-size);
+    font-weight: 400;
+    color: var(--ink-secondary);
+    background-color: transparent;
+    transition:
+      background-color var(--motion-instant) var(--ease-tactile),
+      color var(--motion-instant) var(--ease-tactile),
+      box-shadow var(--motion-instant) var(--ease-tactile);
+  }
+  .startup-scope-segment:hover:not(:disabled) {
+    color: var(--ink-primary);
+    background-color: color-mix(in oklch, var(--control-bg-hover) 70%, transparent);
+  }
+  .startup-scope-segment[data-selected='true'] {
+    color: var(--ink-primary);
+    font-weight: 500;
+    background-color: var(--surface-module-effective);
+    box-shadow:
+      0 1px 2px oklch(0 0 0 / 0.14),
+      inset 0 0 0 1px var(--border-hairline);
+  }
+  .startup-scope-segment:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--ring);
+  }
+  .startup-scope-segment:disabled {
+    opacity: 0.45;
   }
   @media (max-width: 1023px) {
     .startup-r4-shell {
@@ -410,7 +432,7 @@
     .startup-r4-main {
       width: 100%;
     }
-    .startup-r4-details {
+    .startup-r4-shell > .studio-thread-info-panel--inline {
       width: 100%;
       flex: 0 0 auto;
       max-width: var(--chat-max);

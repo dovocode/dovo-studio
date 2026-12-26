@@ -164,6 +164,7 @@ export function removeDeletedThreadFiles(s: Services, deleted: readonly TaskSumm
   return Effect.gen(function* () {
     yield* serviceResult(removePiSessionCopies(piSessionStorage(s.db), deleted))
     yield* serviceResult(s.attachments.prune())
+    yield* serviceResult(s.serverUploads.prune())
   })
 }
 

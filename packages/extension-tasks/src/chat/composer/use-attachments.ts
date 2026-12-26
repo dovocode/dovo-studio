@@ -33,6 +33,10 @@ export function useAttachments(
     remove: (id: string) => void
   },
   flushDraft?: () => void,
+  serverUpload?: {
+    supported: boolean
+    upload: (files: File[]) => Promise<void>
+  },
 ) {
   const [uploads, setUploads] = useState<(LocalAttachment & { scope?: string; owner: string })[]>(
     [],
@@ -153,6 +157,22 @@ export function useAttachments(
     signal?: AbortSignal,
     retryId?: string,
   ) => {
+    if (
+      !replaceId &&
+      !retryId &&
+      !signal &&
+      selected.length > 0 &&
+      selected.every((file) => !file.type.startsWith('image/') && file.size > MAX_ATTACHMENT_BYTES)
+    ) {
+      if (serverUpload?.supported) {
+        await serverUpload.upload(selected)
+        return
+      }
+      setError(
+        `${selected[0]!.name} is over 5 MB. Update this computer’s runtime to upload large files to the server.`,
+      )
+      return
+    }
     if (lock.current) {
       setError('Wait for the current attachment operation to finish.')
       if (signal) throw new Error('Wait for the current attachment operation to finish.')
@@ -202,8 +222,22 @@ export function useAttachments(
         ]
       }
       const accepted: File[] = []
+      const oversized: File[] = []
       const rejected: string[] = []
       for (const original of selected) {
+        if (
+          !replaceId &&
+          !retryId &&
+          !original.type.startsWith('image/') &&
+          original.size > MAX_ATTACHMENT_BYTES
+        ) {
+          if (serverUpload?.supported) oversized.push(original)
+          else
+            rejected.push(
+              `${original.name}: must be 5 MB or smaller.${serverUpload ? ' Update this computer’s runtime to upload larger files to the server.' : ''}`,
+            )
+          continue
+        }
         if (
           (detached?.count ?? files.length) - (replaceId ? 1 : 0) + accepted.length >=
           MAX_ATTACHMENTS
@@ -223,11 +257,16 @@ export function useAttachments(
           )
           continue
         }
-        if (file.size > MAX_ATTACHMENT_BYTES)
-          rejected.push(`${file.name}: must be 5 MB or smaller.`)
-        else accepted.push(file)
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          if (!replaceId && !retryId && serverUpload?.supported) oversized.push(file)
+          else
+            rejected.push(
+              `${file.name}: must be 5 MB or smaller.${serverUpload && !replaceId && !retryId ? ' Update this computer’s runtime to upload larger files to the server.' : ''}`,
+            )
+        } else accepted.push(file)
       }
       setError(rejected.join('\n'))
+      if (oversized.length && serverUpload?.supported) void serverUpload.upload(oversized)
       if (signal?.aborted) throw new Error('Attachment cancelled.')
       if (signal && rejected.length) throw new Error(rejected.join('\n'))
       const batch = accepted.map((file) => {

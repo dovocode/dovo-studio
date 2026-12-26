@@ -78,7 +78,7 @@ const active=window.computers.find(entry=>entry.profile.id===window.activeRuntim
 const read=useCallback(async(profile,path,input)=>{
  window.calls.push({path,input:input===undefined?undefined:JSON.parse(JSON.stringify(input)),owner:profile.id});
  const owner=window.computers.find(entry=>entry.profile.id===profile.id);
- if(path==='/api/snapshot')return owner.snapshot;
+ if(path.startsWith('/api/snapshot'))return owner.snapshot;
  if(path==='/api/tasks/message'){if(window.messageError)throw Error(window.messageError);return {ok:true}}
  if(path==='/api/tasks/workspace/route'){if(window.routeError)throw Error(window.routeError);if(window.delayRoute)await new Promise(resolve=>window.finishRoute=resolve);return {mode:window.routeMode,reason:'Fixture decision'}}
  if(path==='/api/previews/browser/profiles/read')return {profiles:[{id:'default',name:'Default'},{id:'work',name:'Work'}]};

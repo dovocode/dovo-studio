@@ -439,6 +439,7 @@ function StartupComposer({
           composerInsert={starterInsert}
           onComposerInsertApplied={() => setStarterInsert(null)}
           onStartBackground={onStartBackground}
+          onSelectRemote={temporary ? onSelectRemote : undefined}
           task={task}
           temporary={temporary}
           workspaceMoving={switching}

@@ -75,10 +75,7 @@ export function TaskAgentLineage({
   const showList = (activeRows.length > 0 || showFinished) && lineageRows.length > 0
   const hasOverflow = !!root.nativeAgentOverflow?.total
   return (
-    <section
-      aria-label="Agent lineage"
-      className="mx-2.5 my-3 min-w-0 border-t border-border/60 pt-3"
-    >
+    <section aria-label="Agent lineage" className="studio-project-section min-w-0">
       <div
         className={cn(
           'flex flex-wrap items-center justify-between gap-x-2 gap-y-1',
