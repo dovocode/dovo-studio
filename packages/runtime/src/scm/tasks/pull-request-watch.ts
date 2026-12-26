@@ -735,12 +735,22 @@ export class PullRequestWatch {
         const target = link && gitRemoteIdentity(link.repositoryUrl)
         if (target && this.hasExternalCareCandidate(task, target)) urls.add(pull.url)
       }
+      const sharedCheckoutParentId = task.delegation?.isolatedWorktree
+        ? undefined
+        : task.delegation?.parentTaskId
       for (const url of urls) {
         const status = taskPullStatusFor(task, url)
         if (status && (status.state !== 'open' || status.draft)) continue
         if (task.ignoredPullRequestUrls?.includes(url)) continue
         // Stop remains a user decision, including across restarts and setting changes.
-        if (watches.some((state) => state.taskId === task.id && state.url === url)) continue
+        if (
+          watches.some(
+            (state) =>
+              state.url === url &&
+              (state.taskId === task.id || state.taskId === sharedCheckoutParentId),
+          )
+        )
+          continue
         try {
           await this.execute({ taskId: task.id, action: 'watch', url }, false, true)
         } catch (cause) {
