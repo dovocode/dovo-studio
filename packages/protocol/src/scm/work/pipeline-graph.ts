@@ -53,6 +53,25 @@ export function pipelineGraphColumns(
   return columns.filter(Boolean)
 }
 
+/** True when the workflow graph adds stages, dependencies, grouping, or planned jobs beyond the flat job list. */
+export function hasWorkflowGraphStructure(
+  graph: ForgePipelineGraphNode[] | undefined,
+  jobs: ForgePipelineJob[],
+): boolean {
+  if (!graph?.length) return false
+  const columns = pipelineGraphColumns(graph, jobs)
+  if (columns.length > 1) return true
+  const byId = new Map(jobs.map((job) => [job.id, job]))
+  return columns.some((column) =>
+    column.some((node) => {
+      if (node.needs.length > 0) return true
+      if (node.jobIds.length !== 1) return true
+      const job = byId.get(node.jobIds[0]!)
+      return !job || job.name !== node.name
+    }),
+  )
+}
+
 /** Dependency emphasis uses reported failures; it never assumes dependent jobs are blocked. */
 export function pipelineFailureImpact(
   graph: ForgePipelineGraphNode[] | undefined,

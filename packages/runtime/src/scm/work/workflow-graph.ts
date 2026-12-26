@@ -1,4 +1,4 @@
-import { parseDocument } from 'yaml'
+import { isNode, parseDocument } from 'yaml'
 import { decode, mutableArray, mutableStruct, type ForgePipelineJob } from '@dovo/protocol'
 import { Schema } from 'effect'
 
@@ -16,7 +16,11 @@ const definition = mutableStruct({
 export function workflowGraph(source: string, jobs: ForgePipelineJob[]) {
   const document = parseDocument(source)
   if (document.errors.length) throw new Error('Workflow YAML could not be parsed')
-  const workflow = decode(definition, document.toJS({ maxAliasCount: 0 }))
+  // Convert only the `jobs` subtree so unrelated anchors (e.g. `on.push.paths`) do not fail
+  // alias checks while aliases inside `jobs` remain disabled.
+  const jobsNode = document.get('jobs', true)
+  const rawJobs = isNode(jobsNode) ? jobsNode.toJS(document, { maxAliasCount: 0 }) : jobsNode
+  const workflow = decode(definition, { jobs: rawJobs })
   const definitions = Object.entries(workflow.jobs)
   if (definitions.length > 500) throw new Error('Workflow contains too many jobs')
   const assigned = new Set<string>()

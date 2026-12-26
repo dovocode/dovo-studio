@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, useId } from 'react'
 import {
   pipelineGraphColumns,
+  hasWorkflowGraphStructure,
   pipelineFailureImpact,
   pipelineSignal,
   pipelineDuration,
@@ -20,9 +21,13 @@ export function PipelineGraph({
   onSelect: (id: string) => void
   selectedJob?: string | null
 }) {
-  const columns = useMemo(
-    () => pipelineGraphColumns(detail.graph, detail.jobs),
+  const showGraph = useMemo(
+    () => hasWorkflowGraphStructure(detail.graph, detail.jobs),
     [detail.graph, detail.jobs],
+  )
+  const columns = useMemo(
+    () => (showGraph ? pipelineGraphColumns(detail.graph, detail.jobs) : []),
+    [showGraph, detail.graph, detail.jobs],
   )
   const impact = useMemo(
     () => pipelineFailureImpact(detail.graph, detail.jobs),
@@ -67,7 +72,7 @@ export function PipelineGraph({
     for (const node of element.querySelectorAll('[data-graph-node]')) observer.observe(node)
     return () => observer.disconnect()
   }, [columns])
-  if (!columns.length)
+  if (!showGraph || !columns.length)
     return detail.graphNotice ? (
       <p className="text-xs text-muted-foreground">{detail.graphNotice}</p>
     ) : null
@@ -75,9 +80,6 @@ export function PipelineGraph({
     <section aria-label="Pipeline graph" className="space-y-2.5">
       <h3 className="text-xs font-semibold text-ink-secondary">Workflow</h3>
       {detail.graphNotice && <p className="text-xs text-ink-secondary">{detail.graphNotice}</p>}
-      {!detail.graph && (
-        <p className="text-xs text-ink-tertiary">Jobs · dependencies not provided</p>
-      )}
       <div className="overflow-x-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-inset/50">
         <div ref={surface} className="relative flex w-max min-w-full items-start gap-8 p-4">
           <svg

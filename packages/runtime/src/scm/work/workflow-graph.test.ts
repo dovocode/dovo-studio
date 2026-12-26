@@ -1,6 +1,10 @@
 import { expect, it } from 'vite-plus/test'
 import { workflowGraph } from './workflow-graph'
-import { pipelineGraphColumns, type ForgePipelineJob } from '@dovo/protocol'
+import {
+  hasWorkflowGraphStructure,
+  pipelineGraphColumns,
+  type ForgePipelineJob,
+} from '@dovo/protocol'
 const job = (id: string, name: string): ForgePipelineJob => ({
   id,
   name,
@@ -46,8 +50,83 @@ it('rejects malformed workflow definitions and aliases without executing express
     'jobs: [one, two]',
     'jobs: {a: {needs: 12}}',
     'jobs: {a: &job {}, b: *job}',
+    'x: &jobs\n  a: {}\njobs: *jobs\n',
+    'x: &env\n  A: "1"\njobs:\n  a:\n    env: *env\n',
+    'hello',
   ])
     expect(() => workflowGraph(text, [])).toThrow(Error)
+})
+it('parses workflows that use YAML anchors outside jobs', () => {
+  const jobs = [job('1', 'mobile-native'), job('2', 'android-native')]
+  const graph = workflowGraph(
+    `name: Mobile integration
+on:
+  push:
+    paths: &mobile-paths
+      - apps/mobile/**
+  pull_request:
+    paths: *mobile-paths
+jobs:
+  mobile-native:
+    runs-on: macos-15
+  android-native:
+    runs-on: ubuntu-latest
+`,
+    jobs,
+  )
+  expect(graph).toEqual([
+    { id: 'mobile-native', name: 'mobile-native', needs: [], jobIds: ['1'] },
+    { id: 'android-native', name: 'android-native', needs: [], jobIds: ['2'] },
+  ])
+  expect(hasWorkflowGraphStructure(graph, jobs)).toBe(false)
+})
+it('detects when a workflow graph adds structure beyond a flat job list', () => {
+  const flatJobs = [job('1', 'mobile-native'), job('2', 'android-native')]
+  expect(hasWorkflowGraphStructure(undefined, flatJobs)).toBe(false)
+  expect(hasWorkflowGraphStructure([], flatJobs)).toBe(false)
+  expect(
+    hasWorkflowGraphStructure(
+      [
+        { id: 'mobile-native', name: 'mobile-native', needs: [], jobIds: ['1'] },
+        { id: 'android-native', name: 'android-native', needs: [], jobIds: ['2'] },
+      ],
+      flatJobs,
+    ),
+  ).toBe(false)
+  // Multi-stage dependencies
+  expect(
+    hasWorkflowGraphStructure(
+      [
+        { id: 'build', name: 'build', needs: [], jobIds: ['1'] },
+        { id: 'publish', name: 'publish', needs: ['build'], jobIds: ['2'] },
+      ],
+      [job('1', 'build'), job('2', 'publish')],
+    ),
+  ).toBe(true)
+  // Matrix grouping
+  expect(
+    hasWorkflowGraphStructure(
+      [{ id: 'browser', name: 'browser', needs: [], jobIds: ['1', '2'] }],
+      [job('1', 'browser (0)'), job('2', 'browser (1)')],
+    ),
+  ).toBe(true)
+  // Unreported planned job
+  expect(
+    hasWorkflowGraphStructure(
+      [
+        { id: 'build', name: 'build', needs: [], jobIds: ['1'] },
+        { id: 'deploy', name: 'deploy', needs: [], jobIds: [] },
+      ],
+      [job('1', 'build')],
+    ),
+  ).toBe(true)
+  // Renamed node / single matrix shard
+  expect(
+    hasWorkflowGraphStructure(
+      [{ id: 'browser', name: 'browser', needs: [], jobIds: ['1'] }],
+      [job('1', 'browser (0)')],
+    ),
+  ).toBe(true)
 })
 it('keeps graph status complete after fetching more job pages', () => {
   const graph = workflowGraph('jobs: {browser: {}}', [job('2', 'browser (1)')])

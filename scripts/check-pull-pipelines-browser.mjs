@@ -341,6 +341,11 @@ try {
   ])
     await mobileProgress.getByLabel(name, { exact: true }).waitFor()
   await page.getByText('Loading workflow…', { exact: true }).waitFor()
+  assert.equal(
+    await page.getByLabel('Pipeline graph', { exact: true }).count(),
+    0,
+    'Mobile should not duplicate the flat job list before a structured graph arrives',
+  )
   await page.evaluate(() => window.release('graph'))
   await page.getByRole('button', { name: 'More jobs', exact: true }).click()
   await page.getByText('1. Upload artifact', { exact: true }).waitFor()

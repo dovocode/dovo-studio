@@ -413,7 +413,11 @@ export * from './runtime/connection/request-ordering.js'
 export { projectIconChoices } from './generated/project-icon-choices.js'
 export { taskPullLinks, taskPullStatusFor, pullLinkedTasks } from './tasks/task-pull-links.js'
 
-export { pipelineGraphColumns, pipelineFailureImpact } from './scm/work/pipeline-graph.js'
+export {
+  pipelineGraphColumns,
+  hasWorkflowGraphStructure,
+  pipelineFailureImpact,
+} from './scm/work/pipeline-graph.js'
 
 export * from './scm/forges/source-identity.js'
 

@@ -6,6 +6,7 @@ import { useApplicationState } from '../../../runtime/state/application-state'
 import { Pressable, View } from 'react-native'
 import {
   pipelineGraphColumns,
+  hasWorkflowGraphStructure,
   pipelineFailureImpact,
   type ForgePipelineDetail,
   pipelineDuration,
@@ -552,7 +553,8 @@ export function PipelineJobs({
   const { styles, colors, highContrast } = useTheme()
   const hairline = highContrast ? 1 : 0.5
   const [selected, setSelected] = useApplicationState<string | null>(null)
-  const columns = pipelineGraphColumns(graph, jobs)
+  const showGraph = hasWorkflowGraphStructure(graph, jobs)
+  const columns = showGraph ? pipelineGraphColumns(graph, jobs) : []
   const impact = pipelineFailureImpact(graph, jobs)
 
   const now = usePipelineNow(
@@ -594,18 +596,13 @@ export function PipelineJobs({
           ))}
         </View>
       )}
-      {!!columns.length && (
+      {showGraph && !!columns.length && (
         <View accessibilityLabel={uiText('Pipeline graph')} style={{ gap: 8 }}>
           <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, fontWeight: '600' }]}>
             <InterfaceText>{'Workflow'}</InterfaceText>
           </Text>
           {graphNotice && (
             <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>{graphNotice}</Text>
-          )}
-          {!graph && (
-            <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
-              <InterfaceText>{'Jobs · dependencies not provided'}</InterfaceText>
-            </Text>
           )}
           <View style={{ gap: 12, paddingVertical: 2 }}>
             {columns.map((column, index) => (
@@ -849,7 +846,9 @@ export function PipelineJobs({
           </View>
         </View>
       )}
-      {!columns.length && graphNotice && <Text style={styles.muted}>{graphNotice}</Text>}
+      {!showGraph && graphNotice && (
+        <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>{graphNotice}</Text>
+      )}
       <Text
         accessibilityRole="header"
         style={[
