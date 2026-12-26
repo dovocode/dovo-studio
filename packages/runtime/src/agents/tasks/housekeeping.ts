@@ -226,7 +226,7 @@ export class Housekeeping {
       | 'git'
       | 'agents'
     > &
-      Partial<Pick<Services, 'pullRequestWatch' | 'pipelineWatch'>>,
+      Partial<Pick<Services, 'pullRequestWatch' | 'pipelineWatch' | 'serverUploads'>>,
   ) {}
   start() {
     // Each step is independent: a failed archive pass must not skip pruning or cleanup.
@@ -244,6 +244,7 @@ export class Housekeeping {
           step('prune activity history', () => this.pruneActivity()),
           step('prune expired artifacts', () => this.s.artifacts.prune()),
           step('prune unreferenced attachments', () => this.s.attachments.prune()),
+          step('prune uploaded server files', () => this.s.serverUploads?.prune()),
           step('prune deleted thread review guides', () => this.s.reviewMarks.pruneGuides()),
           step('create and retain verified backups', () => this.s.backups.automatic()),
           step('prune automation runs', () => this.s.jobs.prune()),

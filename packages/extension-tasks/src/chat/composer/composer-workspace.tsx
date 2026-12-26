@@ -6,7 +6,8 @@ import { ComposerProject } from './composer-project'
 import { ComposerSandbox } from './composer-sandbox'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { Schema } from 'effect'
-import { Check, ChevronDown, Folder, GitBranch, GitFork, Link2, ListFilter, X } from 'lucide-react'
+import { Check, ChevronDown, Folder, GitBranch, GitFork, Link2, ListFilter } from 'lucide-react'
+import { ThreadInfoCard } from '../../detail/thread-info-card'
 import {
   branchesSchema,
   defaultWorktreeBase,
@@ -50,7 +51,7 @@ export function ComposerWorkspace({
 }: {
   children?: ReactNode
   showBranch?: boolean
-  layout?: 'bar' | 'tray' | 'details' | 'details-card'
+  layout?: 'bar' | 'picker' | 'details' | 'details-card'
   onCloseDetails?: () => void
   task: Task
   disabled: boolean
@@ -140,149 +141,61 @@ export function ComposerWorkspace({
     const permissionLabel = resolvedAgent ? permissionPolicyLabel(resolvedAgent) : null
     const permissionSummary = resolvedAgent ? permissionPolicySummary(resolvedAgent) : null
     return (
-      <aside
-        aria-label={uiText('Thread setup details')}
-        className="startup-r4-details text-left text-xs text-foreground"
-        inert={disabled || undefined}
+      <ThreadInfoCard
+        placement="inline"
+        title={task.title}
+        onClose={onCloseDetails}
+        inert={disabled}
       >
-        <div className="startup-r4-details-section flex items-center justify-between gap-2 py-2.5">
-          <span className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
-            {uiText('Thread setup')}
-          </span>
-          {onCloseDetails && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-label={uiText('Close thread setup details')}
-              onClick={onCloseDetails}
-              className="size-6 rounded-[var(--radius-control)] p-0 text-muted-foreground hover:text-foreground"
-            >
-              <X className="size-3.5" aria-hidden="true" />
-            </Button>
+        <div className="studio-thread-info-content">
+          <div className="studio-thread-info-section space-y-1.5">
+            <span className="block text-micro text-muted-foreground">{uiText('Scope')}</span>
+            <div className="-mx-1">
+              <ComposerProject
+                task={task}
+                controls="project"
+                disabled={disabled}
+                onMoving={onMachineMoving}
+                onSelectRemote={onSelectRemote}
+              />
+            </div>
+          </div>
+          <div className="studio-thread-info-section">{workspaceBody}</div>
+          {permissionLabel && (
+            <div className="studio-thread-info-section space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-micro text-muted-foreground">{uiText('Permissions')}</span>
+                <span className="truncate font-medium text-foreground">{permissionLabel}</span>
+              </div>
+              {permissionSummary && (
+                <p className="text-micro leading-relaxed text-muted-foreground">
+                  {permissionSummary}
+                </p>
+              )}
+            </div>
           )}
         </div>
-        <div className="startup-r4-details-section space-y-1.5">
-          <span className="block text-micro text-muted-foreground">{uiText('Scope')}</span>
-          <div className="-mx-1">
-            <ComposerProject
-              task={task}
-              controls="project"
-              disabled={disabled}
-              onMoving={onMachineMoving}
-              onSelectRemote={onSelectRemote}
-            />
-          </div>
-        </div>
-        <div className="startup-r4-details-section">{workspaceBody}</div>
-        {permissionLabel && (
-          <div className="startup-r4-details-section space-y-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-micro text-muted-foreground">{uiText('Permissions')}</span>
-              <span className="truncate font-medium text-foreground">{permissionLabel}</span>
-            </div>
-            {permissionSummary && (
-              <p className="text-micro leading-relaxed text-muted-foreground">
-                {permissionSummary}
-              </p>
-            )}
-          </div>
-        )}
-      </aside>
+      </ThreadInfoCard>
     )
   }
-  const trayProject = (
-    <ComposerProject
-      task={task}
-      variant="tray"
-      controls="project"
-      disabled={disabled}
-      onMoving={onMachineMoving}
-      onSelectRemote={onSelectRemote}
-    />
-  )
-  const wrapTray = (content: ReactNode) => (
-    <div
-      role="group"
-      aria-label={uiText('Project and checkout')}
-      data-composer-workspace=""
-      className="contents"
-    >
-      {content}
-    </div>
-  )
-  if (layout === 'tray') {
-    if (task.autoProject && editable && autoProjectSelectionEnabled)
-      return wrapTray(
-        <>
-          {trayProject}
-          <ChoicePicker
-            aria-label="Scope checkout"
-            className="h-7 w-auto gap-1.5 border-0 bg-transparent bg-none px-2 text-xs text-muted-foreground shadow-none hover:bg-accent/60 hover:text-foreground"
-            value={task.autoProjectExecution ?? 'default'}
-            icons={{
-              default: <ListFilter className="size-3.5" />,
-              worktree: <GitFork className="size-3.5" />,
-              main: <Folder className="size-3.5" />,
-            }}
-            disabled={disabled || !connected}
-            onValueChange={(value) => {
-              if (value !== 'default' && value !== 'main' && value !== 'worktree') return
-              setWorkspace((w) =>
-                updateTask(w, task.id, (draft) => ({
-                  ...draft,
-                  autoProjectExecution: value === 'default' ? undefined : value,
-                })),
-              )
-            }}
-          >
-            <option value="default">Project defaults</option>
-            <option value="worktree">New worktrees</option>
-            <option value="main">Local checkouts</option>
-          </ChoicePicker>
-        </>,
-      )
-    if (repository?.kind) {
-      if (repository.kind !== 'scratch' || !editable) return wrapTray(trayProject)
-      return wrapTray(
-        <>
-          {trayProject}
-          <Button
-            type="button"
-            variant="ghost"
-            aria-label="Link projects"
-            className="h-7 gap-1.5 rounded-[var(--radius-control)] px-2 text-xs font-normal text-muted-foreground hover:bg-accent/60 hover:text-foreground"
-            disabled={disabled || !editable || !connected}
-            onClick={() => setLinkingProjects(true)}
-          >
-            <Link2 className="size-3.5" />
-            {task.linkedCheckouts?.length
-              ? `Linked (${task.linkedCheckouts.length})`
-              : 'Link projects'}
-          </Button>
-          <Dialog open={linkingProjects} onOpenChange={setLinkingProjects}>
-            <DialogContent className="max-h-[85vh] overflow-y-auto">
-              <DialogTitle>Linked projects</DialogTitle>
-              <LinkedCheckoutEditor
-                value={task.linkedCheckouts ?? []}
-                disabled={disabled || !editable || !connected}
-                onChange={(links) =>
-                  setWorkspace((workspace) =>
-                    updateTask(workspace, task.id, (current) =>
-                      canChangeTaskCheckout(current)
-                        ? { ...current, linkedCheckouts: links }
-                        : current,
-                    ),
-                  )
-                }
-              />
-              <Button onClick={() => setLinkingProjects(false)}>{uiText('Done')}</Button>
-            </DialogContent>
-          </Dialog>
-        </>,
-      )
-    }
-  }
+  if (layout === 'picker')
+    return (
+      <div
+        role="group"
+        aria-label={uiText('Project and checkout')}
+        data-composer-workspace=""
+        className="contents"
+      >
+        <ComposerProject
+          task={task}
+          variant="picker"
+          controls="project"
+          disabled={disabled}
+          onMoving={onMachineMoving}
+          onSelectRemote={onSelectRemote}
+        />
+      </div>
+    )
   if (task.autoProject && editable && autoProjectSelectionEnabled) {
     const scopeChoice = (
       <ChoicePicker
@@ -555,11 +468,9 @@ export function ComposerWorkspace({
             (task.execution === 'worktree' && !task.checkoutBranch && !choosingBase)
           }
           className={
-            layout === 'tray'
-              ? 'h-7 min-w-0 max-w-44 gap-1 rounded-[var(--radius-control)] px-2 text-xs font-normal text-muted-foreground hover:bg-accent/60 hover:text-foreground'
-              : isDetailsLayout
-                ? 'h-7 w-full justify-between gap-1.5 rounded-[var(--radius-control)] border border-border/70 bg-background/60 px-2.5 text-xs font-normal text-foreground hover:bg-accent'
-                : 'ml-auto h-6 min-w-0 max-w-48 gap-1 px-2 text-micro font-normal'
+            isDetailsLayout
+              ? 'h-7 w-full justify-between gap-1.5 rounded-[var(--radius-control)] border border-border/70 bg-background/60 px-2.5 text-xs font-normal text-foreground hover:bg-accent'
+              : 'ml-auto h-6 min-w-0 max-w-48 gap-1 px-2 text-micro font-normal'
           }
         >
           <span className="inline-flex min-w-0 items-center gap-1.5">
@@ -578,12 +489,12 @@ export function ComposerWorkspace({
                     'Branch')}
             </span>
           </span>
-          {layout !== 'tray' && <ChevronDown className="size-3 shrink-0 opacity-70" />}
+          <ChevronDown className="size-3 shrink-0 opacity-70" />
         </Button>
       </Popover.Trigger>
       <Popover.Content
         side="top"
-        align={layout === 'tray' ? 'start' : 'end'}
+        align="end"
         sideOffset={8}
         className="z-50 max-h-72 w-64 overflow-y-auto rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
         aria-label="Checkout branches"
@@ -747,13 +658,6 @@ export function ComposerWorkspace({
       </DialogContent>
     </Dialog>
   )
-  if (layout === 'tray')
-    return wrapTray(
-      <>
-        {trayProject}
-        {branchControl}
-      </>,
-    )
   if (isDetailsLayout)
     return wrapDetailsCard(
       <div className="space-y-2.5">

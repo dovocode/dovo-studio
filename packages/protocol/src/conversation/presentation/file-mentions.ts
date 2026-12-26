@@ -44,6 +44,12 @@ export function maskFileMentions(text: string) {
   )
 }
 
+/** Formats a local or project path as an explicit `@file:` mention token. */
+export function formatFileMention(path: string) {
+  const token = /[\s"\\]/.test(path) ? JSON.stringify(path) : path
+  return `@file:${token}`
+}
+
 /** Replaces the mention at `start` with trigger + value + space; returns text and caret. */
 export function insertMention(
   text: string,
@@ -52,8 +58,7 @@ export function insertMention(
   value: string,
   trigger: MentionTrigger = '@file:',
 ) {
-  const token = trigger === '@file:' && /[\s"\\]/.test(value) ? JSON.stringify(value) : value
-  const mention = `${trigger}${token} `
+  const mention = `${trigger === '@file:' ? formatFileMention(value) : `${trigger}${value}`} `
   return {
     text: text.slice(0, start) + mention + text.slice(caret),
     caret: start + mention.length,

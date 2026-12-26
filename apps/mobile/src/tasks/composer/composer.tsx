@@ -21,6 +21,7 @@ import { PermissionsSheet } from './permissions-sheet'
 import {
   agentTurnSettings,
   applyTurnSettings,
+  fileSizeLabel,
   permissionPolicyLabel,
   planModeIssue,
   reasoningShortLabel,
@@ -333,6 +334,7 @@ export function Composer({
     attaching,
     setAttaching,
     attachmentPicker,
+    serverUploads,
     agent,
     firstMessage,
     checkoutEditable: engineCheckoutEditable,
@@ -1111,6 +1113,20 @@ export function Composer({
       onPress: () => attachmentPicker.select(source),
     })),
     {
+      title: uiText('Upload file to server'),
+      label: uiText('Upload file to server'),
+      icon: 'attach',
+      botAllowed: true,
+      disabled:
+        !connected ||
+        busy ||
+        attaching ||
+        dictation.active ||
+        !!task.archivedAt ||
+        !snapshot?.serverFileUploadsSupported,
+      onPress: serverUploads.pickFiles,
+    },
+    {
       title: uiText('Paste Image'),
       label: uiText('Paste Image'),
       icon: 'fileImage',
@@ -1761,6 +1777,61 @@ export function Composer({
                   attachments={stagedAttachments}
                   onRetry={retryStageAttachment}
                 />
+              </View>
+            )}
+            {serverUploads.uploads.length > 0 && (
+              <View style={{ gap: 6, paddingHorizontal: 10, paddingBottom: 6 }}>
+                {serverUploads.uploads.map((item) => {
+                  const percent =
+                    item.total > 0 ? Math.min(100, Math.round((item.loaded / item.total) * 100)) : 0
+                  return (
+                    <View
+                      key={item.id}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 8,
+                        paddingHorizontal: 10,
+                        paddingVertical: 8,
+                        borderRadius: 12,
+                        borderWidth: 1,
+                        borderColor: colors.border,
+                        backgroundColor: colors.surface,
+                      }}
+                    >
+                      <View style={{ flex: 1, gap: 4 }}>
+                        <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500' }}>
+                          {item.name}
+                        </Text>
+                        <Text style={{ fontSize: 11, color: colors.muted }}>
+                          {`${fileSizeLabel(item.loaded)} / ${fileSizeLabel(item.total)} · ${percent}%`}
+                        </Text>
+                        <View
+                          style={{
+                            height: 3,
+                            borderRadius: 2,
+                            overflow: 'hidden',
+                            backgroundColor: colors.border,
+                          }}
+                        >
+                          <View
+                            style={{
+                              height: 3,
+                              width: `${percent}%`,
+                              backgroundColor: colors.accent,
+                            }}
+                          />
+                        </View>
+                      </View>
+                      <IconButton
+                        label={uiText('Cancel upload')}
+                        icon="close"
+                        color={colors.muted}
+                        onPress={() => serverUploads.cancel(item.id)}
+                      />
+                    </View>
+                  )
+                })}
               </View>
             )}
             {!task.bot && nextPrompt.text && (
@@ -2640,9 +2711,21 @@ export function Composer({
         </View>
       ))}
       {actions.draftSync?.enabled && <DraftSyncNotice sync={actions.draftSync} />}
-      {!!(error || fork.error || checkoutAction.error || draft.error || attachmentPicker.error) && (
+      {!!(
+        error ||
+        fork.error ||
+        checkoutAction.error ||
+        draft.error ||
+        attachmentPicker.error ||
+        serverUploads.error
+      ) && (
         <Text accessibilityRole="alert" style={styles.error}>
-          {error || fork.error || checkoutAction.error || draft.error || attachmentPicker.error}
+          {error ||
+            fork.error ||
+            checkoutAction.error ||
+            draft.error ||
+            attachmentPicker.error ||
+            serverUploads.error}
         </Text>
       )}
       {attachmentPicker.editor}

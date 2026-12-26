@@ -151,8 +151,8 @@ mocks['../chat/composer/composer-workspace'] = mocks['./composer-workspace'] = `
   import {ComposerProject} from '../extension-tasks/src/chat/composer/composer-project';
   export const ComposerWorkspace=({task,layout,onSelectRemote})=>{
     const store=useWorkspace();
-    if(layout!=='tray')return null;
-    return <div data-composer-project={task.repositoryId} data-auto-project={!!task.autoProject} data-model-selection={task.modelSelection}><ComposerProject task={task} controls="project"/><button onClick={()=>onSelectRemote({runtimeId:store.activeRuntimeId==='mac'?'remote':'mac'}, {id:store.activeRuntimeId==='mac'?'remote-project':'local-project'})}>Switch project server</button></div>;
+    if(layout!=='picker')return null;
+    return <div data-composer-project={task.repositoryId} data-auto-project={!!task.autoProject} data-model-selection={task.modelSelection}><ComposerProject task={task} variant="picker" controls="project"/><button onClick={()=>onSelectRemote({runtimeId:store.activeRuntimeId==='mac'?'remote':'mac'}, {id:store.activeRuntimeId==='mac'?'remote-project':'local-project'})}>Switch project server</button></div>;
   };
 `
 
@@ -278,12 +278,16 @@ try {
     'false',
   )
   assert.equal(await page.evaluate(() => window.saved.length), 1)
-  // Visible start modes and the recessed project picker switch the temporary draft directly, without sending.
+  // Visible start modes and the segmented project picker switch the temporary draft directly, without sending.
   const projectButton = page.getByRole('button', { name: 'Thread project', exact: true })
   const scope = page.getByRole('button', { name: 'Start in Scope', exact: true })
-  assert.match(await projectButton.innerText(), /No Project/i)
+  const noProject = page.getByRole('button', { name: 'Start without a project', exact: true })
+  assert.equal(await noProject.getAttribute('aria-pressed'), 'true')
+  assert.equal(await scope.getAttribute('aria-pressed'), 'false')
+  assert.match(await projectButton.innerText(), /Project/i)
   await scope.click()
-  assert.match(await projectButton.innerText(), /Scope/)
+  assert.equal(await scope.getAttribute('aria-pressed'), 'true')
+  assert.equal(await noProject.getAttribute('aria-pressed'), 'false')
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-auto-project'),
     'true',
@@ -292,15 +296,14 @@ try {
     await page.locator('[data-composer-project]').getAttribute('data-model-selection'),
     'smart',
   )
-  await projectButton.click()
-  await page.getByRole('button', { name: /^No project\b/i }).click()
-  assert.match(await projectButton.innerText(), /No Project/i)
+  await noProject.click()
+  assert.equal(await noProject.getAttribute('aria-pressed'), 'true')
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-auto-project'),
     'false',
   )
   await scope.click()
-  assert.match(await projectButton.innerText(), /Scope/)
+  assert.equal(await scope.getAttribute('aria-pressed'), 'true')
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-model-selection'),
     'smart',

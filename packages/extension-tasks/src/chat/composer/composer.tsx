@@ -84,6 +84,8 @@ import { AttachmentPicker } from './attachment-picker'
 import { QueueTemplates } from './queue-templates'
 import { MessageAttachments } from './message-attachments'
 import { useAttachments } from './use-attachments'
+import { useServerFileUploads } from './use-server-file-uploads'
+import { appendHandoff } from '../../detail/side-threads'
 import {
   useCallback,
   useEffect,
@@ -110,6 +112,8 @@ import {
   composerReferenceStudioItems,
   composerStudioItemsSignature,
   contextMeter,
+  fileSizeLabel,
+  formatFileMention,
   parseBotAvatarSignature,
   parseStudioItemsSignature,
   runtimeComputerName,
@@ -129,6 +133,8 @@ import {
   ChevronDown,
   Info,
   ListChecks,
+  Upload,
+  X,
 } from 'lucide-react'
 import {
   useWorkspaceSelector,
@@ -390,6 +396,15 @@ export function Composer({
     window.addEventListener('dovo:append-draft', onAppend)
     return () => window.removeEventListener('dovo:append-draft', onAppend)
   }, [task.id, temporary, composerDraft.appendOnce])
+  const serverUploadInput = useRef<HTMLInputElement>(null)
+  const serverUploads = useServerFileUploads(task.id, (result) => {
+    const token = `${formatFileMention(result.path)} `
+    if (editing) {
+      composerDraft.update(appendHandoff(composerDraft.controller.text, token))
+    } else {
+      composerDraft.appendOnce(token)
+    }
+  })
   const attachments = useAttachments(
     task,
     editing && snapshot?.fullTurnSettingsSupported
@@ -415,6 +430,10 @@ export function Composer({
       : undefined,
     undefined,
     composerDraft.flush,
+    {
+      supported: snapshot?.serverFileUploadsSupported === true,
+      upload: serverUploads.upload,
+    },
   )
   const stagedFiles = useRef(new Map<string, 'uploading' | 'ready'>())
   useEffect(() => {
@@ -1810,6 +1829,7 @@ export function Composer({
     hasFailedSubmissionAttachments ||
     attachments.failedUploads.length > 0 ||
     (attachments.busy && !attachments.canSubmitWhileUploading) ||
+    serverUploads.busy ||
     !!task.archivedAt ||
     (!!connection && !connected) ||
     (firstMessage && (!connected || !task.repositoryId || !agent))
@@ -1945,7 +1965,7 @@ export function Composer({
           <div className="studio-composer-bar-group" inert={machineMoving || undefined}>
             <ComposerWorkspace
               task={task}
-              layout="tray"
+              layout="picker"
               disabled={sending || !!task.archived || machineMoving}
               onMachineMoving={setMachineMoving}
               onSelectRemote={onSelectRemote}
@@ -1974,13 +1994,35 @@ export function Composer({
             <>
               <div className="composer-add-actions">
                 {attachmentControl}
+                <input
+                  ref={serverUploadInput}
+                  type="file"
+                  multiple
+                  hidden
+                  aria-label="Choose files to upload to server"
+                  disabled={
+                    !connected ||
+                    sending ||
+                    !!awaitingQueuedSubmission ||
+                    !!task.archivedAt ||
+                    !snapshot?.serverFileUploadsSupported
+                  }
+                  onChange={(event) => {
+                    const selected = Array.from(event.target.files ?? [])
+                    event.target.value = ''
+                    void serverUploads.upload(selected)
+                  }}
+                />
                 <QueueTemplates
                   key={`${task.repositoryId}:${task.id}`}
                   task={task}
                   finalFocus={() => addMenuButton.current}
                 >
                   {(action) =>
-                    (!task.bot || action || snapshot?.threadBarriersSupported) && (
+                    (!task.bot ||
+                      action ||
+                      snapshot?.threadBarriersSupported ||
+                      !task.archivedAt) && (
                       <Popover.Root open={addOpen} onOpenChange={setAddOpen}>
                         <Popover.Trigger asChild>
                           <IconButton
@@ -2006,6 +2048,38 @@ export function Composer({
                           className="z-50 w-72 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-xl"
                         >
                           {!task.bot && extraActions}
+                          {!task.archivedAt && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              className="h-auto min-h-10 w-full flex-col items-start justify-center gap-0.5 rounded-md px-3 py-2 text-left text-sm font-normal"
+                              disabled={
+                                !connected ||
+                                sending ||
+                                !!awaitingQueuedSubmission ||
+                                !snapshot?.serverFileUploadsSupported
+                              }
+                              title={
+                                snapshot?.serverFileUploadsSupported
+                                  ? 'Upload files to the server and insert their local @file: path'
+                                  : 'Update this computer’s runtime to upload files to the server'
+                              }
+                              onClick={() => {
+                                setAddOpen(false)
+                                serverUploadInput.current?.click()
+                              }}
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <Upload className="size-3.5 shrink-0" />
+                                {uiText('Upload file to server')}
+                              </span>
+                              <span className="pl-5 text-micro text-muted-foreground">
+                                {snapshot?.serverFileUploadsSupported
+                                  ? uiText('Up to 1 GB · inserts local path')
+                                  : uiText('Update this computer’s runtime to enable')}
+                              </span>
+                            </Button>
+                          )}
                           {!task.archivedAt && (
                             <Button
                               type="button"
@@ -2294,7 +2368,13 @@ export function Composer({
           </>
         }
         error={
-          stopError || error || policyIssue || planIssue || composerDraft.error || attachments.error
+          stopError ||
+          error ||
+          policyIssue ||
+          planIssue ||
+          composerDraft.error ||
+          attachments.error ||
+          serverUploads.error
         }
         onDragOver={(event) => {
           const types = event.dataTransfer.types
@@ -2521,6 +2601,49 @@ export function Composer({
                   </div>
                 ),
               )}
+            </div>
+          )}
+          {!!serverUploads.uploads.length && (
+            <div
+              className="flex flex-wrap items-center gap-2 py-0.5"
+              role="status"
+              aria-label="Uploading files to server"
+            >
+              {serverUploads.uploads.map((item) => {
+                const percent =
+                  item.total > 0 ? Math.min(100, Math.round((item.loaded / item.total) * 100)) : 0
+                return (
+                  <div
+                    key={item.id}
+                    className="flex h-16 w-60 max-w-full shrink-0 items-center gap-2 rounded-xl border border-border/70 bg-card/80 px-2.5 dark:bg-muted/30"
+                    title={`${item.name} · ${fileSizeLabel(item.loaded)} / ${fileSizeLabel(item.total)}`}
+                  >
+                    <Upload className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                    <span className="flex min-w-0 flex-1 flex-col gap-1">
+                      <span className="truncate text-xs font-medium text-foreground">
+                        {item.name}
+                      </span>
+                      <span className="text-micro tabular-nums text-muted-foreground">
+                        {fileSizeLabel(item.loaded)} / {fileSizeLabel(item.total)} · {percent}%
+                      </span>
+                      <span className="h-1 w-full overflow-hidden rounded-full bg-muted">
+                        <span
+                          className="block h-full bg-primary transition-[width] duration-150"
+                          style={{ width: `${percent}%` }}
+                        />
+                      </span>
+                    </span>
+                    <IconButton
+                      type="button"
+                      label={uiText('Cancel upload')}
+                      className="size-6 shrink-0"
+                      onClick={() => serverUploads.cancel(item.id)}
+                    >
+                      <X className="size-3.5" />
+                    </IconButton>
+                  </div>
+                )
+              })}
             </div>
           )}
         </div>

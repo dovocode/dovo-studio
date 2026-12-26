@@ -433,10 +433,43 @@ try {
 
   await dPage.getByRole('textbox', { name: 'Message thread' }).waitFor()
   assert.equal(await dPage.locator('.startup-project-list').count(), 0)
-  await dPage.getByRole('group', { name: 'Quick project picks' }).waitFor()
+  assert.equal(await dPage.getByRole('group', { name: 'Quick project picks' }).count(), 0)
   await dPage.locator('[data-composer-above]').waitFor()
+  const scopePicker = dPage
+    .locator('[data-composer-above]')
+    .getByRole('group', { name: 'Project scope', exact: true })
+  await scopePicker.waitFor()
+  const aboveProjectBtn = scopePicker.getByRole('button', { name: 'Thread project', exact: true })
+  const autoScopeBtn = scopePicker.getByRole('button', { name: 'Start in Scope', exact: true })
+  const noProjectBtn = scopePicker.getByRole('button', {
+    name: 'Start without a project',
+    exact: true,
+  })
+  assert.equal(await noProjectBtn.getAttribute('aria-pressed'), 'true')
+  assert.equal(await autoScopeBtn.getAttribute('aria-pressed'), 'false')
+  assert.equal(await aboveProjectBtn.getAttribute('aria-pressed'), 'false')
   await dPage.locator('[data-composer-below]').waitFor()
-  await dPage.getByRole('complementary', { name: 'Thread setup details' }).waitFor()
+  await dPage.getByRole('complementary', { name: 'Thread info', exact: true }).waitFor()
+  const inlineInfoMaterial = await dPage
+    .getByRole('complementary', { name: 'Thread info', exact: true })
+    .evaluate((panel) => {
+      const style = getComputedStyle(panel)
+      return {
+        isSharedPanel: panel.classList.contains('studio-thread-info-panel'),
+        borderWidth: parseFloat(style.borderTopWidth),
+        headerBorderWidth: parseFloat(
+          getComputedStyle(panel.querySelector('header')).borderBottomWidth,
+        ),
+        filter: style.backdropFilter,
+      }
+    })
+  assert.equal(inlineInfoMaterial.isSharedPanel, true, 'Start thread uses shared ThreadInfoPanel')
+  assert.ok(inlineInfoMaterial.borderWidth > 0, 'Inline Thread info card renders an outer border')
+  assert.ok(
+    inlineInfoMaterial.headerBorderWidth > 0,
+    'Inline Thread info card separates its header with a hairline divider',
+  )
+  assert.equal(inlineInfoMaterial.filter, 'none', 'Inline Thread info does not blur behind')
   const dAboveBox = await dPage.locator('[data-composer-above]').boundingBox()
   const dComposerBox = await dPage.locator('.studio-composer').boundingBox()
   const dBelowBox = await dPage.locator('[data-composer-below]').boundingBox()
@@ -463,6 +496,14 @@ try {
   )
   if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-default-dark.png' })
 
+  await autoScopeBtn.click()
+  assert.equal(await autoScopeBtn.getAttribute('aria-pressed'), 'true')
+  assert.equal(await noProjectBtn.getAttribute('aria-pressed'), 'false')
+  if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-auto-dark.png' })
+
+  await noProjectBtn.click()
+  assert.equal(await noProjectBtn.getAttribute('aria-pressed'), 'true')
+
   const permBtn = dPage
     .locator('[data-composer-below]')
     .getByRole('button', { name: 'Configure thread permissions', exact: true })
@@ -472,9 +513,6 @@ try {
   await dPage.locator('[role=menuitemradio][data-value=full-access]').click()
   assert.match(await permBtn.innerText(), /Full access/i)
 
-  const aboveProjectBtn = dPage
-    .locator('[data-composer-above]')
-    .getByRole('button', { name: 'Thread project', exact: true })
   await aboveProjectBtn.click()
   const dialog = dPage.getByRole('dialog', { name: 'Choose a project', exact: true })
   await dialog.waitFor()
@@ -483,7 +521,8 @@ try {
   await dialog.getByRole('heading', { name: 'Dovo', exact: true }).waitFor()
   await dialog.getByRole('button', { name: 'dovo-studio', exact: true }).click()
   await dialog.waitFor({ state: 'hidden' })
-  assert.equal(await dPage.getByRole('group', { name: 'Quick project picks' }).count(), 0)
+  assert.equal(await aboveProjectBtn.getAttribute('aria-pressed'), 'true')
+  assert.match(await aboveProjectBtn.innerText(), /dovo-studio/)
   if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-project-selected-dark.png' })
 
   await dPage.evaluate(() => {
@@ -494,8 +533,11 @@ try {
   })
   await dPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 350)))
   if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-project-selected-light.png' })
-  await dPage.getByRole('button', { name: 'Thread setup details', exact: true }).click()
-  assert.equal(await dPage.getByRole('complementary', { name: 'Thread setup details' }).count(), 0)
+  await dPage.getByRole('button', { name: 'Thread info', exact: true }).click()
+  assert.equal(
+    await dPage.getByRole('complementary', { name: 'Thread info', exact: true }).count(),
+    0,
+  )
   assert.equal(await dPage.evaluate(() => localStorage.getItem('dovo:startup-details-open')), '0')
 
   assert.deepEqual(dErrors, [])

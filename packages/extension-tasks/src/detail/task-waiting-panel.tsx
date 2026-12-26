@@ -88,7 +88,7 @@ export function TaskWaitingPanel({
       aria-label="Related items and watchers"
       className={
         panel
-          ? 'studio-project-section border-t border-border/60 text-xs'
+          ? 'studio-project-section text-xs'
           : 'flex min-w-0 shrink-0 items-center gap-2 overflow-x-auto px-4 py-2 text-xs'
       }
     >

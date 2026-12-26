@@ -105,10 +105,14 @@ export {
   branchesSchema,
   attachmentResultSchema,
   attachmentReadSchema,
+  serverFileUploadResultSchema,
   MAX_ATTACHMENT_BYTES,
+  MAX_SERVER_UPLOAD_BYTES,
   isImageAttachment,
+  formatFileMention,
+  resolveRuntimeUploadEndpoint,
 } from '@dovo/protocol'
-export type { Attachment } from '@dovo/protocol'
+export type { Attachment, ServerFileUploadResult } from '@dovo/protocol'
 
 export { attachmentUploadResultSchema, attachmentMutationSchema } from '@dovo/protocol'
 

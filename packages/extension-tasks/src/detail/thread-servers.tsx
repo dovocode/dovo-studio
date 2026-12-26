@@ -102,10 +102,7 @@ export function ThreadServers({
     }
   }
   return (
-    <section
-      aria-label="Running servers"
-      className="studio-project-section border-t border-border/60"
-    >
+    <section aria-label="Running servers" className="studio-project-section">
       <h3 className="mb-2 text-micro font-medium uppercase tracking-wider text-muted-foreground">
         Running servers
       </h3>

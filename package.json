@@ -284,6 +284,7 @@
     "test:t3-features:browser": "node scripts/check-t3-features-browser.mjs && node scripts/check-runtime-dictation-browser.mjs",
     "test:launcher-settings:browser": "node scripts/check-launcher-upgrades-browser.mjs && node scripts/check-settings-window-and-launcher-browser.mjs",
     "test:briefs:browser": "node scripts/check-briefs-browser.mjs",
+    "test:server-file-uploads:browser": "pnpm --filter @dovo/desktop build && node scripts/check-server-file-uploads-browser.mjs",
     "test:weekly-features:browser": "node scripts/check-weekly-features-browser.mjs && node scripts/check-response-replies-browser.mjs"
   },
   "devDependencies": {

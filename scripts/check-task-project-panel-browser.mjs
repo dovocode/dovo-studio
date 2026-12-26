@@ -434,24 +434,25 @@ try {
     if (stylesheet) {
       const material = await info.evaluate((panel) => {
         const probe = document.createElement('span')
-        probe.style.background = matchMedia('(min-width: 768px)').matches
-          ? 'var(--studio-page-background)'
-          : 'var(--sidebar)'
+        probe.style.backgroundColor =
+          'color-mix(in oklch, var(--surface-module-effective) 94%, var(--surface-l1-shell))'
         panel.append(probe)
-        const expected = getComputedStyle(probe).background
+        const expected = getComputedStyle(probe).backgroundColor
         probe.remove()
         const style = getComputedStyle(panel)
         return {
-          fill: style.background,
+          fill: style.backgroundColor,
           filter: style.backdropFilter,
-          border: style.borderTopWidth,
-          headerBorder: getComputedStyle(panel.querySelector('header')).borderBottomWidth,
+          border: parseFloat(style.borderTopWidth),
+          headerBorder: parseFloat(
+            getComputedStyle(panel.querySelector('header')).borderBottomWidth,
+          ),
           expected,
         }
       })
-      assert.equal(material.fill, material.expected, 'Thread info uses the sidebar background')
-      assert.equal(material.border, '0px', 'Thread info has no outer border')
-      assert.equal(material.headerBorder, '0px', 'The header has no divider')
+      assert.equal(material.fill, material.expected, 'Thread info uses the elevated card surface')
+      assert.ok(material.border > 0, 'Thread info has a card outer border')
+      assert.ok(material.headerBorder > 0, 'Thread info header has a hairline divider')
       assert.equal(material.filter, 'none', 'Thread Info does not refract the thread behind it')
     }
     assert.equal(

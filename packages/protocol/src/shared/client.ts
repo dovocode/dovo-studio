@@ -546,6 +546,28 @@ function runtimeRequestTransportEffect<T extends Schema.Codec<unknown, unknown>>
   })
 }
 
+/** Resolve the active transport URL and bearer token for a streaming upload request. */
+export async function resolveRuntimeUploadEndpoint(
+  connection: RuntimeConnection,
+  path: string,
+  signal?: AbortSignal,
+): Promise<{ url: string; token: string | undefined }> {
+  const target = runtimeUrl(connection.address, path)
+  const controller = new AbortController()
+  const onAbort = () => controller.abort()
+  if (signal?.aborted) throw new Error('Upload cancelled.')
+  signal?.addEventListener('abort', onAbort, { once: true })
+  try {
+    const resolved = await resolveRuntimeEndpoint(connection, controller.signal)
+    const transportTarget = new URL(resolved.address)
+    transportTarget.pathname = target.pathname
+    transportTarget.search = target.search
+    return { url: transportTarget.toString(), token: resolved.token }
+  } finally {
+    signal?.removeEventListener('abort', onAbort)
+  }
+}
+
 /** Promise boundary for framework callbacks and clients outside the Effect runtime. */
 export async function runtimeRequest<T extends Schema.Codec<unknown, unknown>>(
   connection: RuntimeConnection | null,

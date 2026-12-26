@@ -56,6 +56,8 @@ import {
   type QueueEdit,
 } from '../../draft/queue-edit'
 import { useAttachmentPicker } from '../../composer/attachment-picker'
+import { useServerFileUploads } from '../../composer/use-server-file-uploads'
+import { formatFileMention } from '@dovo/protocol'
 import { useComposerDictation } from '../../composer/use-composer-dictation'
 import { useComposerHistory } from '../../composer/use-composer-history'
 import { createSendAttempts, type SendAttempt } from '../../composer/send-attempts'
@@ -111,6 +113,7 @@ const selectConversationActionRuntime = (runtime: Runtime) => {
     queuePausePreservationSupported: s?.queuePausePreservationSupported === true,
     queueRestoreReceiptsSupported: s?.queueRestoreReceiptsSupported === true,
     queueRestorePlanSupported: s?.queueRestorePlanSupported === true,
+    serverFileUploadsSupported: s?.serverFileUploadsSupported === true,
   }
 }
 
@@ -374,6 +377,16 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
         ),
     update: dictation.update,
   }
+  const serverUploadDraftText = useRef(draft.text)
+  serverUploadDraftText.current = draft.text
+  const serverUploads = useServerFileUploads(task.id, (result) => {
+    const token = `${formatFileMention(result.path)} `
+    const current = serverUploadDraftText.current
+    if (current.includes(token)) return
+    const next = [current.trimEnd(), token].filter(Boolean).join('\n\n')
+    serverUploadDraftText.current = next
+    draft.update(next)
+  })
   const attachmentPicker = useAttachmentPicker(
     task.id,
     editing && snapshot?.fullTurnSettingsSupported
@@ -397,9 +410,14 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
           },
         }
       : undefined,
+    undefined,
+    {
+      supported: snapshot.serverFileUploadsSupported,
+      upload: serverUploads.uploadAssets,
+    },
   )
   const [attachmentPreviewBusy, setAttaching] = useApplicationState(false)
-  const attaching = attachmentPreviewBusy || attachmentPicker.busy
+  const attaching = attachmentPreviewBusy || attachmentPicker.busy || serverUploads.busy
   const submissionFiles = [
     ...new Map(
       [...(task.draftAttachments ?? []), ...attachmentPicker.submissionFiles].map((file) => [
@@ -570,7 +588,10 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
     draft.ready &&
     hasInput &&
     (!editing || !!task.queue?.some((message) => message.id === editing.messageId)) &&
-    (!attaching || (!attachmentPreviewBusy && attachmentPicker.canSubmitWhileUploading)) &&
+    (!attaching ||
+      (!attachmentPreviewBusy &&
+        !serverUploads.busy &&
+        attachmentPicker.canSubmitWhileUploading)) &&
     !attachmentPicker.failedUploads.length &&
     !dictation.active &&
     !task.archivedAt &&
@@ -831,7 +852,10 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
         return yield* Effect.fail(
           new Error('Resolve the pending queued-message restore before sending'),
         )
-      if (attaching && (!attachmentPicker.canSubmitWhileUploading || attachmentPreviewBusy))
+      if (
+        attaching &&
+        (!attachmentPicker.canSubmitWhileUploading || attachmentPreviewBusy || serverUploads.busy)
+      )
         return yield* Effect.fail(new Error('Finish preparing attachments before sending.'))
       if (attachmentPicker.failedUploads.length)
         return yield* Effect.fail(new Error('Retry or remove failed attachments before sending.'))
@@ -1449,6 +1473,7 @@ export function useConversationActions(task: Task, visible = true, historyLoaded
     attaching,
     setAttaching,
     attachmentPicker,
+    serverUploads,
     agent,
     firstMessage,
     checkoutEditable,

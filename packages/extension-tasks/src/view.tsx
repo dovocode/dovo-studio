@@ -1864,42 +1864,44 @@ export default function TasksView({
               )}
             >
               {paneHeader && header}
-              <ThreadInfoPanel title={task.title}>
-                {!temporary && projectPanelOpen && (
-                  <Suspense fallback={null}>
-                    <TaskProjectPanel
-                      active={
-                        !native &&
-                        !listOpen &&
-                        !(fileViewer && viewerExpanded) &&
-                        (!compact || surface === 'chat')
-                      }
-                      key={taskCollectionKey(activeRuntimeId, task.id)}
-                      task={task}
-                      onPullLink={(url) => openPullPreview(task, url)}
-                      onTerminal={(terminalId) => {
-                        setProjectPanelOpen(false)
-                        showTerminal(terminalId)
-                      }}
-                      onBrowser={(url) => {
-                        setProjectPanelOpen(false)
-                        setBrowserLink({
-                          taskId: task.id,
-                          id: randomUUID(),
-                          url,
-                          remote: true,
-                          runtimeId: activeRuntimeId,
-                        })
-                        selectSurface('browser')
-                      }}
-                      onSurface={(next) => {
-                        setProjectPanelOpen(false)
-                        selectSurface(next)
-                      }}
-                    />
-                  </Suspense>
-                )}
-              </ThreadInfoPanel>
+              {!temporary && (
+                <ThreadInfoPanel title={task.title}>
+                  {projectPanelOpen && (
+                    <Suspense fallback={null}>
+                      <TaskProjectPanel
+                        active={
+                          !native &&
+                          !listOpen &&
+                          !(fileViewer && viewerExpanded) &&
+                          (!compact || surface === 'chat')
+                        }
+                        key={taskCollectionKey(activeRuntimeId, task.id)}
+                        task={task}
+                        onPullLink={(url) => openPullPreview(task, url)}
+                        onTerminal={(terminalId) => {
+                          setProjectPanelOpen(false)
+                          showTerminal(terminalId)
+                        }}
+                        onBrowser={(url) => {
+                          setProjectPanelOpen(false)
+                          setBrowserLink({
+                            taskId: task.id,
+                            id: randomUUID(),
+                            url,
+                            remote: true,
+                            runtimeId: activeRuntimeId,
+                          })
+                          selectSurface('browser')
+                        }}
+                        onSurface={(next) => {
+                          setProjectPanelOpen(false)
+                          selectSurface(next)
+                        }}
+                      />
+                    </Suspense>
+                  )}
+                </ThreadInfoPanel>
+              )}
               <p
                 role="status"
                 aria-live="polite"
