@@ -129,6 +129,35 @@ describe('mobile design tokens & hardcoded-color guard (#34)', () => {
     })
   })
 
+  it('keeps Storybook SwiftUI boundary exports in sync with mobile imports', () => {
+    const boundaries = readFileSync(
+      join(SOURCE_DIR, '../../design-system/.storybook/mobile-native-boundaries.ts'),
+      'utf8',
+    )
+    const exported = new Set(
+      [...boundaries.matchAll(/^export const (\w+)\b/gm)].map((match) => match[1]),
+    )
+    const missing = readdirSync(SOURCE_DIR, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .flatMap((file) => {
+        const source = readFileSync(join(SOURCE_DIR, file), 'utf8')
+        return [
+          ...source.matchAll(
+            /^import\s+(?!type\b)\{([^}]+)\}\s+from\s+['"]@expo\/ui\/swift-ui(?:\/modifiers)?['"]/gms,
+          ),
+        ].flatMap((match) =>
+          match[1]!
+            .split(',')
+            .map((specifier) => specifier.trim())
+            .filter((specifier) => specifier && !specifier.startsWith('type '))
+            .map((specifier) => specifier.split(/\s+as\s+/)[0]!.trim())
+            .filter((name) => !exported.has(name))
+            .map((name) => `${file}: ${name}`),
+        )
+      })
+    expect(missing).toEqual([])
+  })
+
   it('uses fill or scale changes instead of opacity fades when pressed', () => {
     const pressOpacityViolations = readdirSync(SOURCE_DIR, { recursive: true, encoding: 'utf8' })
       .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))

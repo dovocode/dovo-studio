@@ -5537,7 +5537,7 @@ function MdxNodeView({
                     <div className="flex items-center gap-1">
                       {isInitial && (
                         <span className="rounded bg-surface-l1 px-1.5 py-px text-micro font-semibold text-ink-secondary">
-                          Start
+                          {uiText('Start')}
                         </span>
                       )}
                       {st.terminal && (
