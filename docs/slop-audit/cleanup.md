@@ -358,12 +358,6 @@ Every line number refers to commit `9ab1b0b40`. Read the [instructions](README.m
 
 361 findings, 8,682 lines.
 
-- **Delete MobilePowerBar and its private waiting-barriers panel** (s-unused-files-1): Unused code,
-  578 lines, low risk
-  - `apps/mobile/src/tasks/mobile-power-bar.tsx`: 1-529
-  - `apps/mobile/src/tasks/daily-ergonomics-mobile.tsx`: 7, 14, 324-370
-  - Check: pnpm --filter @dovo/mobile typecheck and scripts/check-mobile-metro-modules.mjs
-
 - **verify-mobile.mjs --modes-only, its flow and its long-catalog fixture cannot run** (236-9):
   Unused code, 353 lines, low risk
   - `scripts/verify-mobile.mjs`: 26, 28-30, 110, 157-169, 264-265, 607-645, 724-725, 743-746
@@ -378,11 +372,6 @@ Every line number refers to commit `9ab1b0b40`. Read the [instructions](README.m
   - `apps/mobile/plugins/with-app-shortcuts.test.ts`: 25-64, 70-71, 74-76
   - Keep: `apps/mobile/plugins/with-watch-app.test.ts:22`
   - Check: the three plugin test files
-
-- **Delete MobileTriageDeck, which nothing mounts** (s-unused-files-2): Unused code, 164 lines, low
-  risk
-  - `apps/mobile/src/tasks/mobile-triage-deck.tsx`: 1-164
-  - Check: pnpm --filter @dovo/mobile typecheck
 
 - **Pi and Codex import sheets on mobile are one component with other words** (035-5): Repeated
   logic, 141 lines, low risk

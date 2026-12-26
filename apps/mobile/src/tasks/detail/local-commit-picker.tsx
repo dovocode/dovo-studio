@@ -79,6 +79,7 @@ export function LocalCommitPicker({
         accessibilityState={{ disabled: disabled || !connected }}
         disabled={disabled || !connected}
         unstable_pressDelay={0}
+        hitSlop={5}
         onPress={() => {
           setCursor(undefined)
           setRetry((value) => value + 1)
@@ -95,7 +96,7 @@ export function LocalCommitPicker({
           backgroundColor: pressed ? colors.selection : colors.surface,
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: disabled || !connected ? 0.45 : pressed ? 0.8 : 1,
+          opacity: disabled || !connected ? 0.45 : 1,
           transform: [{ scale: !disabled && connected && pressed ? 0.98 : 1 }],
         })}
       >

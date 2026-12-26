@@ -70,10 +70,11 @@ export function CarComposer({ task, onType }: { task: Task; onType: () => void }
           justifyContent: 'center',
           gap: 14,
           paddingHorizontal: 20,
-          backgroundColor: listening ? colors.action : colors.elevated,
+          backgroundColor: listening ? colors.action : pressed ? colors.selection : colors.elevated,
           borderWidth: 1,
           borderColor: listening ? colors.action : colors.border,
-          opacity: pressed ? 0.7 : !listening && !canDictate ? 0.5 : 1,
+          opacity: !listening && !canDictate ? 0.5 : 1,
+          transform: [{ scale: pressed ? 0.98 : 1 }],
         })}
       >
         {finishing ? (
@@ -156,7 +157,10 @@ export function CarComposer({ task, onType }: { task: Task; onType: () => void }
           alignItems: 'center',
           gap: 6,
           minHeight: 36,
-          opacity: pressed ? 0.5 : listening ? 0.3 : 1,
+          paddingHorizontal: 10,
+          borderRadius: 10,
+          backgroundColor: pressed ? colors.selection : 'transparent',
+          opacity: listening ? 0.3 : 1,
         })}
       >
         <Icon name="keyboard" size={15} color={colors.muted} />
@@ -194,10 +198,11 @@ function CarButton({
         borderRadius: 30,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: secondary ? colors.surface : colors.action,
+        backgroundColor: secondary ? (pressed ? colors.selection : colors.surface) : colors.action,
         borderWidth: secondary ? 1 : 0,
         borderColor: colors.border,
-        opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
+        opacity: disabled ? 0.4 : 1,
+        transform: [{ scale: !disabled && pressed ? 0.98 : 1 }],
       })}
     >
       <Text

@@ -171,7 +171,8 @@ export function TaskSwipeActions({
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 6,
-                opacity: action.disabled ? 0.4 : pressed ? 0.6 : 1,
+                backgroundColor: pressed ? colors.selection : 'transparent',
+                opacity: action.disabled ? 0.4 : 1,
               })}
             >
               <Icon name={action.icon} size={22} color={colors.text} />

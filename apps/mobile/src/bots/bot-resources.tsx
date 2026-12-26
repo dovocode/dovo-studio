@@ -168,7 +168,7 @@ export function BotResources({
                   backgroundColor: colors.selection,
                 }}
               >
-                <Text style={[styles.muted, { fontSize: 11 }]}>
+                <Text style={[styles.muted, { fontSize: 12 }]}>
                   {item.source === 'inherited'
                     ? uiText('Inherited')
                     : item.source === 'replaces-inherited'

@@ -196,7 +196,12 @@ export function CreateGithub({
               <Text style={[styles.muted, { flex: 1 }]}>
                 {uiText('Push existing commits to origin right away')}
               </Text>
-              <Switch value={push} disabled={busy} onValueChange={setPush} />
+              <Switch
+                accessibilityLabel={uiText('Push existing commits to origin right away')}
+                value={push}
+                disabled={busy}
+                onValueChange={setPush}
+              />
             </View>
           )}
           {!!error && (

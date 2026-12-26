@@ -1,4 +1,4 @@
-import { build, type Loader } from 'esbuild'
+import { build, type Loader, type PluginBuild } from 'esbuild'
 import { parse, serialize, defaultTreeAdapter as tree, type DefaultTreeAdapterMap } from 'parse5'
 import { parseSrcset, stringifySrcset } from 'srcset'
 import { ARTIFACT_MAX_BYTES, type ArtifactBundleFile } from '@dovo/protocol'
@@ -114,18 +114,27 @@ export function artifactAssetBootstrapScript(
     const uri = Object.prototype.hasOwnProperty.call(assets, path) ? assets[path] : null;
     return uri ? uri + url.hash : null;
   };
-  const rewriteSrcset = (value) =>
-    String(value)
-      .split(',')
-      .map((part) => {
-        const match = part.match(/^(\\s*)(\\S+)([\\s\\S]*)$/);
-        if (!match) return part;
-        const resolved = resolveAsset(match[2]);
-        return resolved ? match[1] + resolved + match[3] : part;
-      })
-      .join(',');
+  const rewriteSrcset = (value) => {
+    // Commas inside a URL belong to it. Only trailing commas or descriptors end a candidate.
+    const input = String(value);
+    const tokens = /[^,\\s]\\S*/g;
+    let output = '';
+    let start = 0;
+    for (let match; (match = tokens.exec(input));) {
+      const ref = match[0].replace(/,+$/, '');
+      output += input.slice(start, match.index) + (resolveAsset(ref) ?? ref);
+      start = match.index + ref.length;
+      if (start === tokens.lastIndex) {
+        const comma = input.indexOf(',', start);
+        if (comma < 0) break;
+        tokens.lastIndex = comma + 1;
+      }
+    }
+    return output + input.slice(start);
+  };
   const rewriteCssUrls = (value) =>
-    String(value).replace(/url\\(\\s*(['"]?)([^)'"]+)\\1\\s*\\)/gi, (full, quote, ref) => {
+    String(value).replace(/\\burl\\(\\s*(?:(['"])(.*?)\\1|([^)'"]+))\\s*\\)/gi, (full, quote, quoted, bare) => {
+      const ref = quoted ?? bare;
       const resolved = resolveAsset(ref);
       return resolved ? 'url(' + (quote || '"') + resolved + (quote || '"') + ')' : full;
     });
@@ -155,7 +164,7 @@ export function artifactAssetBootstrapScript(
   };
   const rewriteElement = (el) => {
     if (!el || el.nodeType !== 1 || !el.attributes) return;
-    if (el.tagName && el.tagName.toLowerCase() === 'style' && el.textContent && el.textContent.includes('url(')) {
+    if (el.tagName && el.tagName.toLowerCase() === 'style' && el.textContent && /url\\(/i.test(el.textContent)) {
       const nextCss = rewriteCssUrls(el.textContent);
       if (nextCss !== el.textContent) el.textContent = nextCss;
     }
@@ -172,7 +181,7 @@ export function artifactAssetBootstrapScript(
     if (!root) return;
     if (root.nodeType === 1) rewriteElement(root);
     if (root.querySelectorAll) {
-      for (const el of root.querySelectorAll('[src],[poster],[srcset],[imagesrcset],[data],[href],[style],style'))
+      for (const el of root.querySelectorAll('[src],[poster],[srcset],[imagesrcset],[data],[*|href],[style],style'))
         rewriteElement(el);
     }
   };
@@ -216,7 +225,7 @@ export function artifactAssetBootstrapScript(
     const origSetProperty = styleProto.setProperty;
     if (origSetProperty) {
       styleProto.setProperty = function (name, value, priority) {
-        const next = typeof value === 'string' && value.includes('url(') ? rewriteCssUrls(value) : value;
+        const next = typeof value === 'string' && /url\\(/i.test(value) ? rewriteCssUrls(value) : value;
         return origSetProperty.call(this, name, next, priority);
       };
     }
@@ -227,7 +236,7 @@ export function artifactAssetBootstrapScript(
         enumerable: cssTextDesc.enumerable,
         get: cssTextDesc.get,
         set(value) {
-          const next = typeof value === 'string' && value.includes('url(') ? rewriteCssUrls(value) : value;
+          const next = typeof value === 'string' && /url\\(/i.test(value) ? rewriteCssUrls(value) : value;
           cssTextDesc.set.call(this, next);
         },
       });
@@ -309,6 +318,7 @@ export function artifactAssetBootstrapScript(
     const observer = new MutationObserver((records) => {
       for (const record of records) {
         if (record.type === 'attributes') rewriteElement(record.target);
+        else if (record.target.nodeName.toLowerCase() === 'style') rewriteElement(record.target);
         else for (const node of record.addedNodes) rewriteTree(node);
       }
     });
@@ -316,7 +326,7 @@ export function artifactAssetBootstrapScript(
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['src', 'poster', 'srcset', 'imagesrcset', 'data', 'href', 'style'],
+      attributeFilter: ['src', 'poster', 'srcset', 'imagesrcset', 'data', 'href', 'xlink:href', 'style'],
     });
   }
   if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
@@ -360,6 +370,12 @@ export function artifactFileBytes(file: ArtifactBundleFile) {
   if (bytes.toString('base64') !== file.content)
     throw new HttpError(400, `Invalid base64 asset: ${file.path}`)
   return bytes
+}
+
+export function preserveInlineCssUrls(builder: PluginBuild) {
+  builder.onResolve({ filter: /^(#|data:)/i }, ({ kind, path }) =>
+    kind === 'url-token' ? { path, external: true } : undefined,
+  )
 }
 
 /** Compile a virtual folder only: no filesystem resolver, packages, credentials or network. */
@@ -432,6 +448,7 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
           {
             name: 'artifact-folder',
             setup(builder) {
+              preserveInlineCssUrls(builder)
               builder.onResolve({ filter: /.*/ }, (args) => {
                 if (
                   !/^(?:\.{1,2}\/|\/)/.test(args.path) &&

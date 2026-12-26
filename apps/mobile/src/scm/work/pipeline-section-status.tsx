@@ -78,7 +78,7 @@ export function PipelineSectionStatus({
             justifyContent: 'center',
             alignItems: 'center',
             flexShrink: 0,
-            opacity: refreshDisabled ? 0.4 : pressed ? 0.8 : 1,
+            opacity: refreshDisabled ? 0.4 : 1,
           })}
         >
           <Text style={{ fontSize: 13, lineHeight: 16, fontWeight: '600', color: colors.accent }}>

@@ -5,6 +5,7 @@ import { Platform, Pressable, View, useWindowDimensions } from 'react-native'
 import { Choice, type ChoiceProps } from '../ui/controls/choice'
 import { SearchField } from '../ui/controls/field'
 import { Action } from '../ui/controls/action'
+import { flushPressFill } from '../ui/controls/press-fill'
 import { Text } from '../ui/content/text'
 import { MobileThemeContext, useTheme } from '../ui/theme'
 import { useInsideSettings } from './settings-theme'
@@ -97,6 +98,7 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
   const variant = props.variant ?? (props.secondary ? 'ghost' : 'default')
   const filled = variant === 'default'
   const danger = props.destructive === true
+  const flush = variant === 'ghost' && !props.wide
   return (
     <Pressable
       testID={props.label}
@@ -107,7 +109,9 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
       unstable_pressDelay={0}
       hitSlop={4}
       android_ripple={
-        Platform.OS === 'android' ? { color: colors.selection, borderless: false } : undefined
+        Platform.OS === 'android' && !flush
+          ? { color: colors.selection, borderless: false }
+          : undefined
       }
       onPress={props.onPress}
       style={({ pressed }) => ({
@@ -116,9 +120,9 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
         flexShrink: 1,
         alignSelf: props.wide ? 'stretch' : 'flex-start',
         justifyContent: 'center',
-        paddingHorizontal: variant === 'ghost' && !props.wide ? 0 : 16,
+        paddingHorizontal: flush ? 0 : 16,
         paddingVertical: 8,
-        borderRadius: 999,
+        borderRadius: flush ? 12 : 999,
         borderWidth: variant === 'outline' ? 1 : 0,
         borderColor: colors.border,
         backgroundColor: filled
@@ -129,8 +133,11 @@ export function SettingsAction(props: ComponentProps<typeof Action>) {
             ? pressed
               ? colors.selection
               : colors.background
-            : 'transparent',
-        opacity: props.disabled ? 0.4 : pressed ? 0.78 : 1,
+            : pressed && !flush
+              ? colors.selection
+              : 'transparent',
+        opacity: props.disabled ? 0.4 : 1,
+        ...(flush && pressed ? flushPressFill(colors.selection) : {}),
         transform: [{ scale: !props.disabled && pressed ? 0.98 : 1 }],
       })}
     >

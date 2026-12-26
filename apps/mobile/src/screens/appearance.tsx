@@ -845,6 +845,7 @@ export default function AppearanceScreen() {
                       accessibilityRole="button"
                       accessibilityLabel={uiText('Text size {value0} pt', { value0: String(size) })}
                       accessibilityState={{ selected: current }}
+                      hitSlop={{ top: 6, bottom: 6 }}
                       onPress={() => updateMobilePreferences({ uiTextSize: size })}
                       style={{
                         flex: 1,

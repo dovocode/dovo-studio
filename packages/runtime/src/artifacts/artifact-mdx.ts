@@ -4,7 +4,11 @@ import { createRequire } from 'node:module'
 import remarkGfm from 'remark-gfm'
 import { ARTIFACT_MAX_BYTES, type ArtifactBundleFile } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
-import { artifactAssetBootstrapScript, artifactFileBytes } from './artifact-bundle.js'
+import {
+  artifactAssetBootstrapScript,
+  artifactFileBytes,
+  preserveInlineCssUrls,
+} from './artifact-bundle.js'
 import { DOVO_UI_DYNAMIC_EXPORTS, DOVO_UI_DYNAMIC_MODULE } from './artifact-mdx-dynamic.js'
 
 const runtimeRequire = createRequire(import.meta.url)
@@ -3960,6 +3964,7 @@ export async function compileMdxArtifact(
         {
           name: 'dovo-mdx-artifact',
           setup(builder) {
+            preserveInlineCssUrls(builder)
             builder.onResolve({ filter: /^dovo\/ui$/ }, () => ({
               path: 'dovo/ui',
               namespace: 'dovo-ui',
@@ -3985,13 +3990,18 @@ export async function compileMdxArtifact(
                   }
                 }
               }
-              if (/^(?:\.{1,2}\/|\/)/.test(args.path)) {
+              if (
+                args.kind === 'url-token' ||
+                args.kind === 'import-rule' ||
+                /^(?:\.{1,2}\/|\/)/.test(args.path)
+              ) {
                 const from = args.namespace === 'artifact' ? args.importer : entrypoint
                 const file = resolveVirtualFile(args.path, from)
                 consumed.add(file.path)
                 return {
                   path: file.path,
                   namespace: 'artifact',
+                  suffix: new URL(args.path, 'https://artifact.invalid/').hash,
                   pluginData: { asset: args.kind === 'url-token' },
                 }
               }

@@ -106,12 +106,12 @@ export function ThreadSandboxChoice({
         style={({ pressed }) => ({
           minHeight: 44,
           borderRadius: 12,
-          backgroundColor: colors.surface,
+          backgroundColor: pressed ? colors.selection : colors.surface,
           paddingHorizontal: 12,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
-          opacity: pressed || disabled ? 0.5 : 1,
+          opacity: disabled ? 0.5 : 1,
         })}
       >
         <Icon name={enabled ? 'stack' : 'device'} size={14} color={colors.muted} />

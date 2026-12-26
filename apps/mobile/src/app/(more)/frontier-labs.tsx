@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import {
   modelScorecardResponseSchema as scorecardResponseSchema,
@@ -13,6 +13,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRuntime } from '../../runtime/connection/provider'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
+import { Chip } from '../../ui/controls/chip'
 import { IconButton } from '../../ui/controls/icon-button'
 import { useTheme } from '../../ui/theme'
 
@@ -132,56 +133,19 @@ export default function FrontierLabsScreen() {
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={{ gap: 8 }}
               >
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: !selectedRepositoryId }}
+                <Chip
+                  label={uiText('All projects')}
+                  selected={!selectedRepositoryId}
                   onPress={() => setSelectedRepositoryId(undefined)}
-                  style={{
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                    borderRadius: 999,
-                    borderWidth: 1,
-                    borderColor: !selectedRepositoryId ? colors.accent : colors.border,
-                  }}
-                >
-                  <Text
-                    style={{
-                      fontSize: 12,
-                      fontWeight: !selectedRepositoryId ? '600' : '400',
-                      color: !selectedRepositoryId ? colors.accent : colors.muted,
-                    }}
-                  >
-                    {uiText('All projects')}
-                  </Text>
-                </Pressable>
-                {repositories.map((repo) => {
-                  const selected = selectedRepositoryId === repo.id
-                  return (
-                    <Pressable
-                      key={repo.id}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      onPress={() => setSelectedRepositoryId(repo.id)}
-                      style={{
-                        paddingHorizontal: 10,
-                        paddingVertical: 6,
-                        borderRadius: 999,
-                        borderWidth: 1,
-                        borderColor: selected ? colors.accent : colors.border,
-                      }}
-                    >
-                      <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: selected ? '600' : '400',
-                          color: selected ? colors.accent : colors.muted,
-                        }}
-                      >
-                        {repo.name}
-                      </Text>
-                    </Pressable>
-                  )
-                })}
+                />
+                {repositories.map((repo) => (
+                  <Chip
+                    key={repo.id}
+                    label={repo.name}
+                    selected={selectedRepositoryId === repo.id}
+                    onPress={() => setSelectedRepositoryId(repo.id)}
+                  />
+                ))}
               </ScrollView>
             )}
 

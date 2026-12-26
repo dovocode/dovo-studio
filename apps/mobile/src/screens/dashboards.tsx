@@ -281,7 +281,7 @@ function Board({
                     disabled={state.pending || fileBusy}
                     onPress={() => state.select(item.id)}
                     style={({ pressed }) => ({
-                      minHeight: 36,
+                      minHeight: 44,
                       paddingHorizontal: 14,
                       borderRadius: 999,
                       justifyContent: 'center',

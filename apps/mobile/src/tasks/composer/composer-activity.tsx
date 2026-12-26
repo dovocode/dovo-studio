@@ -445,7 +445,7 @@ export function ComposerActivity({
                       style={[
                         styles.muted,
                         {
-                          fontSize: 11,
+                          fontSize: 12,
                           fontVariant: ['tabular-nums'],
                           color: colors.muted,
                         },

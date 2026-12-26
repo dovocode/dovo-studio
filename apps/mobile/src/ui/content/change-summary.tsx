@@ -321,7 +321,7 @@ export function ChangeSummary({
                   {categoryCount}
                 </Text>
                 {expanded && categoryPartial && (
-                  <Text style={{ color: colors.muted, fontSize: 11 }}>
+                  <Text style={{ color: colors.muted, fontSize: 12 }}>
                     <InterfaceText>{' · available'}</InterfaceText>
                   </Text>
                 )}
@@ -385,7 +385,7 @@ export function ChangeSummary({
         </View>
       )}
       {total != null && total > files.length && (
-        <Text style={[styles.muted, { fontSize: 11, paddingHorizontal: 12, paddingBottom: 8 }]}>
+        <Text style={[styles.muted, { fontSize: 12, paddingHorizontal: 12, paddingBottom: 8 }]}>
           <InterfaceText values={{ value0: files.length, value1: total }}>
             {'{value0} of {value1} files loaded'}
           </InterfaceText>

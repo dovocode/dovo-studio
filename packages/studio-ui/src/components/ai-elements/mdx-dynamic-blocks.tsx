@@ -1,3 +1,4 @@
+import { badgeLabel } from './mdx-badge-label'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { MdxUiDynamicNode, MdxUiNode, MdxUiTone } from '@dovo/protocol'
@@ -26,6 +27,11 @@ const toneBarClass: Record<MdxUiTone, string> = {
 function useSignalEmit(signal?: string, event?: string) {
   const runtime = useContext(MdxSignalsContext)
   const [status, setStatus] = useState<string | null>(null)
+  useEffect(() => {
+    if (status !== 'Synced') return
+    const timer = window.setTimeout(() => setStatus(null), 1800)
+    return () => window.clearTimeout(timer)
+  }, [status])
   const [pendingConfirm, setPendingConfirm] = useState<{
     event: string
     payload: unknown
@@ -56,7 +62,6 @@ function useSignalEmit(signal?: string, event?: string) {
         if (res.ok) {
           onConfirmed?.()
           setStatus('Synced')
-          window.setTimeout(() => setStatus(null), 1800)
           return true
         }
         setStatus('Sync failed')
@@ -104,8 +109,10 @@ function Shell({
     <section className="min-w-0 max-w-full overflow-hidden rounded-xl border border-border-hairline bg-surface-l1">
       {(title || right) && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2 text-xs">
-          <span className="font-semibold text-ink-primary">{title}</span>
-          {right && <div className="flex items-center gap-1.5">{right}</div>}
+          <span className="min-w-0 wrap-anywhere font-semibold text-ink-primary">{title}</span>
+          {right && (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 wrap-anywhere">{right}</div>
+          )}
         </div>
       )}
       {children}
@@ -209,7 +216,7 @@ function RankerView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ranker'
     next[idx] = next[target]!
     next[target] = tmp
     setItems(next)
-    emit({ order: next })
+    void emit({ order: next })
   }
   return (
     <Shell
@@ -408,7 +415,7 @@ function ConfidenceSliderView({
           onChange={(e) => {
             const next = Number(e.target.value)
             setVal(next)
-            emit({ value: next })
+            void emit({ value: next })
           }}
           className="w-full accent-primary"
         />
@@ -565,15 +572,16 @@ function EffortSizerView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ef
       <div className="divide-y divide-border-hairline text-xs">
         {node.tasks.map((task, idx) => (
           <div key={idx} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2">
-            <span className="font-medium text-ink-primary">{task}</span>
+            <span className="min-w-0 wrap-anywhere font-medium text-ink-primary">{task}</span>
             <div className="flex items-center gap-1">
               {SIZES.map((sz) => (
                 <button
                   key={sz}
                   type="button"
+                  aria-pressed={sizes[idx] === sz}
                   onClick={() => setSizes((prev) => prev.map((v, i) => (i === idx ? sz : v)))}
                   className={cn(
-                    'rounded border px-1.5 py-0.5 font-mono text-micro uppercase',
+                    'rounded border hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring px-1.5 py-0.5 font-mono text-micro uppercase',
                     sizes[idx] === sz
                       ? toneBadgeClass.info
                       : 'border-border-hairline bg-surface-l2/40 text-ink-tertiary',
@@ -950,9 +958,10 @@ function RolloutDialView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'ro
             <button
               key={p}
               type="button"
+              aria-pressed={pct === p}
               onClick={() => {
                 setPct(p)
-                emit({ percent: p })
+                void emit({ percent: p })
               }}
               className={cn(
                 'rounded-full border px-2.5 py-0.5 font-mono text-micro font-semibold',
@@ -1933,7 +1942,7 @@ function PlaybookRunnerView({
         {node.steps.map((step, idx) => (
           <div key={idx} className="space-y-1.5 px-3.5 py-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-semibold text-ink-primary">
+              <span className="min-w-0 wrap-anywhere font-semibold text-ink-primary">
                 {idx + 1}. {step.title}
               </span>
               <div className="flex gap-1">
@@ -1941,9 +1950,10 @@ function PlaybookRunnerView({
                   <button
                     key={s}
                     type="button"
+                    aria-pressed={states[idx] === s}
                     onClick={() => setStates((p) => p.map((v, i) => (i === idx ? s : v)))}
                     className={cn(
-                      'rounded border px-2 py-0.5 text-micro uppercase',
+                      'rounded border hover:bg-control-hover focus-visible:ring-2 focus-visible:ring-ring px-2 py-0.5 text-micro',
                       states[idx] === s
                         ? s === 'done'
                           ? toneBadgeClass.success
@@ -1953,7 +1963,7 @@ function PlaybookRunnerView({
                         : 'border-border-hairline text-ink-tertiary',
                     )}
                   >
-                    {s}
+                    {s === 'todo' ? 'To do' : badgeLabel(s)}
                   </button>
                 ))}
               </div>
@@ -1986,7 +1996,7 @@ function LiveCounterView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'li
       Math.max(node.min ?? Number.NEGATIVE_INFINITY, next),
     )
     setVal(clamped)
-    emit({ value: clamped })
+    void emit({ value: clamped })
   }
   return (
     <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-border-hairline bg-surface-l1 px-3 py-2 text-xs">
@@ -2116,11 +2126,12 @@ function LiveToggleView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'liv
       <button
         type="button"
         role="switch"
+        aria-label={node.label}
         aria-checked={on}
         onClick={() => {
           const next = !on
           setOn(next)
-          emit({ checked: next })
+          void emit({ checked: next })
         }}
         className={cn(
           'rounded-full border px-3 py-1 font-semibold',
@@ -2145,9 +2156,10 @@ function LiveSelectView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'liv
           <button
             key={opt}
             type="button"
+            aria-pressed={val === opt}
             onClick={() => {
               setVal(opt)
-              emit({ value: opt })
+              void emit({ value: opt })
             }}
             className={cn(
               'rounded-full border px-2.5 py-0.5 font-medium',
@@ -2193,7 +2205,7 @@ function LiveRangeView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'live
           onChange={(e) => {
             const next = Number(e.target.value)
             setVal(next)
-            emit({ value: next })
+            void emit({ value: next })
           }}
           className="w-full"
         />
@@ -2295,11 +2307,11 @@ function ApprovalGateView({
       right={
         <span
           className={cn(
-            'rounded-full border px-2 py-px text-micro font-semibold uppercase',
+            'rounded-full border px-2 py-px text-micro font-semibold',
             toneBadgeClass[tone],
           )}
         >
-          {decision}
+          {badgeLabel(decision)}
           {status ? ` · ${status}` : ''}
         </span>
       }
@@ -2376,7 +2388,7 @@ function QuickFormView({ node }: { node: Extract<MdxUiDynamicNode, { kind: 'quic
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
     setSubmitted(true)
-    emit(values)
+    void emit(values)
   }
   return (
     <Shell

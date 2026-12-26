@@ -1,15 +1,9 @@
 import { ScrollView, View } from 'react-native'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
-import { useTheme } from '../ui/theme'
 import { useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import {
-  THREAD_DESIRED_STATE_LABELS,
-  canQuickApprovePull,
-  shouldAcceptSuggestedPromptOnSpace,
-  type ThreadWaitBarrier,
-} from '@dovo/protocol'
+import { canQuickApprovePull } from '@dovo/protocol'
 
 /** 2-tap head-SHA-guarded Pull Request approval button on shared 44pt Action controls (#33). */
 export function MobileQuickApprovePullButton({
@@ -115,74 +109,6 @@ export function MobileHunkStageBar({
           ))}
         </View>
       </ScrollView>
-    </View>
-  )
-}
-
-export function applyMobileSpacePromptSuggestion(input: {
-  nextText: string
-  previousText: string
-  suggestion?: string
-  enabled: boolean
-}): string {
-  if (
-    input.nextText === ' ' &&
-    shouldAcceptSuggestedPromptOnSpace({
-      draft: input.previousText,
-      suggestion: input.suggestion,
-      enabled: input.enabled,
-    })
-  ) {
-    return input.suggestion!.trim()
-  }
-  return input.nextText
-}
-
-const runNowLabel: string = 'Run now'
-
-/** Mobile waiting-barriers list with 1-tap Run now and Cancel actions. */
-export function MobileThreadBarriersPanel({
-  barriers,
-  onTriggerNow,
-  onCancel,
-}: {
-  barriers: readonly ThreadWaitBarrier[]
-  onTriggerNow: (barrierId: string) => void
-  onCancel: (barrierId: string) => void
-}) {
-  const uiText = useInterfaceText()
-  const { styles } = useTheme()
-  const waiting = barriers.filter((b) => b.status === 'waiting')
-  if (waiting.length === 0) return null
-  return (
-    <View style={{ gap: 4 }}>
-      {waiting.map((barrier) => {
-        const doneCount = barrier.targets.filter((target) => target.satisfied).length
-        const progress = `${doneCount}/${barrier.targets.length} · ${barrier.targets
-          .map(
-            (target) =>
-              `${target.title || target.taskId.slice(0, 8)} → ${target.desiredStates.map((state) => THREAD_DESIRED_STATE_LABELS[state]).join('/')}`,
-          )
-          .join(', ')}`
-        return (
-          <View key={barrier.id} style={{ paddingVertical: 8, gap: 2 }}>
-            <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: '600' }} numberOfLines={2}>
-              {barrier.action.prompt}
-            </Text>
-            <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]} numberOfLines={2}>
-              {progress}
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 20 }}>
-              <Action
-                secondary
-                label={uiText(runNowLabel)}
-                onPress={() => onTriggerNow(barrier.id)}
-              />
-              <Action secondary label={uiText('Cancel')} onPress={() => onCancel(barrier.id)} />
-            </View>
-          </View>
-        )
-      })}
     </View>
   )
 }

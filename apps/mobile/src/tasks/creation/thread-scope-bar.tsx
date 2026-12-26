@@ -49,8 +49,9 @@ function ScopeSegment({
         gap: 5,
         paddingHorizontal: 6,
         borderRadius: designTokens.radius.control,
-        backgroundColor: selected ? colors.selection : 'transparent',
-        opacity: disabled ? 0.45 : pressed ? 0.65 : 1,
+        backgroundColor: selected || pressed ? colors.selection : 'transparent',
+        opacity: disabled ? 0.45 : 1,
+        transform: [{ scale: pressed ? 0.98 : 1 }],
       })}
     >
       <Icon name={icon} size={14} color={selected ? colors.accent : colors.muted} />

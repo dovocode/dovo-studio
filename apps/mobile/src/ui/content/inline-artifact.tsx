@@ -88,7 +88,7 @@ export function InlineArtifact({
           backgroundColor: colors.surface,
         }}
       >
-        <Text style={[styles.muted, { flex: 1, fontSize: 11 }]}>
+        <Text style={[styles.muted, { flex: 1, fontSize: 12 }]}>
           <InterfaceText
             values={{
               value0: reference.fileCount

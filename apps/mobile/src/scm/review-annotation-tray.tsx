@@ -58,11 +58,16 @@ export function MobileReviewAnnotationTray({
               gap: 4,
             }}
           >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
-              <Text style={[styles.muted, { fontSize: 11 }]}>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12 }}>
+              <Text style={[styles.muted, { flexShrink: 1, minWidth: 0, fontSize: 12 }]}>
                 {`${ann.path}:L${ann.startLine}${ann.endLine > ann.startLine ? `-L${ann.endLine}` : ''}`}
               </Text>
-              <Pressable onPress={() => onRemove(ann.id)}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${uiText('Remove')} ${ann.path}:L${ann.startLine}`}
+                hitSlop={14}
+                onPress={() => onRemove(ann.id)}
+              >
                 <Text style={styles.muted}>{uiText('Remove')}</Text>
               </Pressable>
             </View>

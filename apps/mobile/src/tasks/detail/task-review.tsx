@@ -634,9 +634,7 @@ export function TaskReview({
                 opacity:
                   !connected || busy || task.example || !!edit || !!checkpoint || !!commit
                     ? 0.4
-                    : pressed
-                      ? 0.78
-                      : 1,
+                    : 1,
               })}
             >
               <Icon name="refresh" size={15} color={colors.text} />
@@ -658,7 +656,7 @@ export function TaskReview({
                 backgroundColor: pressed ? colors.selection : colors.surface,
                 alignItems: 'center',
                 justifyContent: 'center',
-                opacity: edit ? 0.4 : pressed ? 0.78 : 1,
+                opacity: edit ? 0.4 : 1,
               })}
             >
               <Icon name="more" size={15} color={colors.text} />
@@ -681,6 +679,7 @@ export function TaskReview({
                 accessibilityState={{ disabled: !!edit, selected: hideTests }}
                 disabled={!!edit}
                 unstable_pressDelay={0}
+                hitSlop={7}
                 onPress={() => setHideTests((value) => !value)}
                 style={({ pressed }) => ({
                   minHeight: 30,
@@ -692,7 +691,7 @@ export function TaskReview({
                   backgroundColor: hideTests || pressed ? colors.selection : colors.surface,
                   alignItems: 'center',
                   justifyContent: 'center',
-                  opacity: edit ? 0.45 : pressed ? 0.8 : 1,
+                  opacity: edit ? 0.45 : 1,
                   transform: [{ scale: !edit && pressed ? 0.98 : 1 }],
                 })}
               >
@@ -1039,7 +1038,7 @@ export function TaskReview({
                     onUnstageHunk={(idx) => stageHunk(idx, 'unstage')}
                   />
                   {!!hunkStatus && (
-                    <Text style={[styles.muted, { fontSize: 11, paddingBottom: 4 }]}>
+                    <Text style={[styles.muted, { fontSize: 12, paddingBottom: 4 }]}>
                       {hunkStatus}
                     </Text>
                   )}

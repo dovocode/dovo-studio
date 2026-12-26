@@ -124,7 +124,7 @@ export function ArtifactSnapshot({
             bottom: 4,
             right: 8,
             left: 8,
-            fontSize: 11,
+            fontSize: 12,
             color: colors.muted,
             textAlign: 'right',
             backgroundColor: colors.elevated,

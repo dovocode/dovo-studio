@@ -1524,13 +1524,13 @@ export function Composer({
                       minWidth: 44,
                       minHeight: 44,
                       borderRadius: 12,
-                      backgroundColor: colors.surface,
+                      backgroundColor: pressed ? colors.selection : colors.surface,
                       flexWrap: 'nowrap',
                       paddingHorizontal: 12,
                       flexDirection: 'row',
                       alignItems: 'center',
                       gap: 8,
-                      opacity: pressed || busy ? 0.5 : 1,
+                      opacity: busy ? 0.5 : 1,
                     })}
                   >
                     <Icon
@@ -1690,35 +1690,38 @@ export function Composer({
           accessibilityHint={meter.label}
           accessibilityState={{ disabled: compactDisabled }}
           disabled={compactDisabled}
-          style={({ pressed }) => ({
+          style={{
             alignSelf: 'flex-end',
             minHeight: 44,
             justifyContent: 'center',
-            opacity: compactDisabled ? 0.4 : pressed ? 0.6 : 1,
-          })}
+            opacity: compactDisabled ? 0.4 : 1,
+          }}
           onPress={() => runCommand('compact')}
         >
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-              borderRadius: 14,
-              borderWidth: 1,
-              borderColor: colors.border,
-            }}
-          >
-            {commandAction.busy ? (
-              <ActivityIndicator size="small" color={colors.muted} />
-            ) : (
-              <Icon name="collapse" size={12} color={colors.muted} />
-            )}
-            <Text style={{ color: colors.muted, fontSize: 12 }}>
-              {commandAction.busy ? uiText('Compacting…') : uiText('Compact context')}
-            </Text>
-          </View>
+          {({ pressed }) => (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: colors.border,
+                backgroundColor: pressed ? colors.selection : 'transparent',
+              }}
+            >
+              {commandAction.busy ? (
+                <ActivityIndicator size="small" color={colors.muted} />
+              ) : (
+                <Icon name="collapse" size={12} color={colors.muted} />
+              )}
+              <Text style={{ color: colors.muted, fontSize: 12 }}>
+                {commandAction.busy ? uiText('Compacting…') : uiText('Compact context')}
+              </Text>
+            </View>
+          )}
         </Pressable>
       )}
       {!renderAbove && setup}
@@ -1950,7 +1953,7 @@ export function Composer({
                         ? uiText('Current draft')
                         : uiText('Message history')}
                     </Text>
-                    <Text style={[styles.muted, { fontSize: 11 }]}>
+                    <Text style={[styles.muted, { fontSize: 12 }]}>
                       <InterfaceText>{'← Newer · Older →'}</InterfaceText>
                     </Text>
                   </View>
@@ -2131,8 +2134,10 @@ export function Composer({
                       style={({ pressed }) => ({
                         width: 44,
                         height: 44,
+                        borderRadius: 22,
                         alignItems: 'center',
                         justifyContent: 'center',
+                        backgroundColor: pressed ? colors.selection : 'transparent',
                         opacity:
                           busy ||
                           dictation.active ||
@@ -2140,9 +2145,7 @@ export function Composer({
                           task.archived ||
                           task.example
                             ? 0.4
-                            : pressed
-                              ? 0.6
-                              : 1,
+                            : 1,
                       })}
                     >
                       <Icon
@@ -2223,11 +2226,14 @@ export function Composer({
                           style={({ pressed }) => ({
                             minWidth: 44,
                             minHeight: 44,
+                            paddingHorizontal: 6,
+                            borderRadius: 10,
                             flexDirection: 'row',
                             alignItems: 'center',
                             justifyContent: 'center',
                             gap: 3,
-                            opacity: pressed || busy || (!plan && !!planModeIssue(agent)) ? 0.5 : 1,
+                            backgroundColor: pressed ? colors.selection : 'transparent',
+                            opacity: busy || (!plan && !!planModeIssue(agent)) ? 0.5 : 1,
                           })}
                         >
                           <Icon

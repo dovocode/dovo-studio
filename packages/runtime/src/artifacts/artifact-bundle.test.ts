@@ -1,3 +1,4 @@
+import { chromium } from 'playwright'
 import { expect, it } from 'vite-plus/test'
 import { decode, artifactCreateSchema } from '@dovo/protocol'
 import { compileArtifactBundle } from './artifact-bundle.js'
@@ -216,4 +217,58 @@ it('injects a runtime asset resolver only when scripts need dynamic or unreferen
   expect(dynamic.indexOf('resolveAsset')).toBeLessThan(
     dynamic.indexOf('fetch("../data/stats.json")'),
   )
+})
+
+it('rewrites dynamic asset references in a browser without splitting URL commas', async () => {
+  const html = await compileArtifactBundle(
+    [
+      { path: 'pages/index.html', content: '<script>window.ready = true</script>' },
+      { path: 'images/a,b.png', content: 'AAAA', encoding: 'base64' },
+      { path: 'images/icon(2).svg', content: '<svg/>' },
+      { path: 'images/icon.svg', content: '<svg/>' },
+    ],
+    'pages/index.html',
+  )
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage()
+    await page.setContent(html)
+    const result = await page.evaluate(() => {
+      const img = new Image()
+      img.srcset = 'data:image/png;base64,BBBB 1x, ../images/a,b.png 2x'
+      const host = document.createElement('div')
+      host.innerHTML = '<svg><use xlink:href="../images/icon.svg#tick"/></svg>'
+      const style = document.createElement('style')
+      document.head.append(style)
+      style.textContent = '.icon { mask: URL("../images/icon(2).svg#check") }'
+      return Promise.resolve().then(() => ({
+        srcset: img.srcset,
+        href: host.querySelector('use')?.getAttribute('xlink:href'),
+        css: style.textContent,
+      }))
+    })
+    expect(result.srcset).toBe('data:image/png;base64,BBBB 1x, data:image/png;base64,AAAA 2x')
+    expect(result.href).toMatch(/^data:image\/svg\+xml.*#tick$/)
+    expect(result.css).toMatch(/data:image\/svg\+xml.*#check/)
+  } finally {
+    await browser.close()
+  }
+})
+
+it('preserves local CSS fragments and inline data while bundling SVG references', async () => {
+  const html = await compileArtifactBundle(
+    [
+      {
+        path: 'index.html',
+        content:
+          '<style>.icon { filter: url(#blur); background: url(data:image/png;base64,AAAA) }</style><svg><use href="icons.svg#one"/><use xlink:href="icons.svg#two"/></svg>',
+      },
+      { path: 'icons.svg', content: '<svg/>' },
+    ],
+    'index.html',
+  )
+  expect(html).toContain('#blur')
+  expect(html).toContain('data:image/png;base64,AAAA')
+  expect(html).toMatch(/href="data:image\/svg\+xml;base64,[^"]+#one"/i)
+  expect(html).toMatch(/xlink:href="data:image\/svg\+xml;base64,[^"]+#two"/i)
 })

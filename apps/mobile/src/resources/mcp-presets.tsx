@@ -149,7 +149,7 @@ export function McpPresetPicker({
                       paddingVertical: 2,
                     }}
                   >
-                    <Text style={[styles.muted, { fontSize: 11, color: colors.text }]}>
+                    <Text style={[styles.muted, { fontSize: 12, color: colors.text }]}>
                       {authLabels[preset.authMode]}
                     </Text>
                   </View>

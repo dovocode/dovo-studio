@@ -458,8 +458,8 @@ export function FileMentions({
               paddingHorizontal: 10,
               paddingVertical: 6,
               borderRadius: 14,
-              backgroundColor: colors.elevated,
-              opacity: pressed ? 0.6 : item.muted ? 0.75 : 1,
+              backgroundColor: pressed ? colors.selection : colors.elevated,
+              opacity: item.muted ? 0.75 : 1,
             })}
           >
             {item.kind === 'bot' && (
@@ -482,7 +482,7 @@ export function FileMentions({
               </Text>
             </View>
             {!!item.detail && (
-              <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 11 }}>
+              <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
                 {item.detail}
               </Text>
             )}

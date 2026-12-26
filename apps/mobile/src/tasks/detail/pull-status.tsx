@@ -90,6 +90,7 @@ function PrimaryPullStatus({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uiText('Ask the agent to fix the failing checks')}
+            hitSlop={7}
             disabled={!connected || busy}
             onPress={() =>
               act(() =>
@@ -104,8 +105,8 @@ function PrimaryPullStatus({
               paddingHorizontal: 12,
               paddingVertical: 6,
               borderRadius: 14,
-              backgroundColor: colors.elevated,
-              opacity: pressed || !connected || busy ? 0.55 : 1,
+              backgroundColor: pressed ? colors.selection : colors.elevated,
+              opacity: !connected || busy ? 0.55 : 1,
             })}
           >
             <Text style={{ color: colors.text, fontSize: 13, fontWeight: '600' }}>
@@ -220,7 +221,7 @@ export function PullStatus({
             accessibilityRole="button"
             accessibilityState={{ expanded }}
             onPress={() => setExpanded(!expanded)}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36 }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 }}
           >
             <Icon name="pulls" size={14} color={colors.muted} />
             <Text style={{ color: colors.muted, fontSize: 13 }}>

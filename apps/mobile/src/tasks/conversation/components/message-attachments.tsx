@@ -212,7 +212,9 @@ export function MessageAttachments({
                     style={({ pressed }) => ({
                       width: '100%',
                       height: '100%',
-                      opacity: !connected || busy || disabled ? 0.4 : pressed ? 0.7 : 1,
+                      backgroundColor: pressed ? colors.selection : 'transparent',
+                      opacity: !connected || busy || disabled ? 0.4 : 1,
+                      transform: [{ scale: pressed ? 0.98 : 1 }],
                     })}
                     onPress={() => openAttachment(file)}
                   >
@@ -327,7 +329,9 @@ export function MessageAttachments({
                 alignItems: 'center',
                 gap: 8,
                 paddingHorizontal: 10,
-                opacity: !connected || busy || disabled ? 0.4 : pressed ? 0.6 : 1,
+                borderRadius: 10,
+                backgroundColor: pressed ? colors.selection : 'transparent',
+                opacity: !connected || busy || disabled ? 0.4 : 1,
               })}
               onPress={() => openAttachment(file)}
             >
@@ -344,7 +348,7 @@ export function MessageAttachments({
                 </Text>
                 <Text
                   numberOfLines={1}
-                  style={{ flexShrink: 0, color: colors.muted, fontSize: 11 }}
+                  style={{ flexShrink: 0, color: colors.muted, fontSize: 12 }}
                 >
                   {fileSizeLabel(file.size)}
                 </Text>

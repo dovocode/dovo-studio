@@ -219,7 +219,7 @@ export function PullExample({
               borderColor: colors.border,
               borderRadius: 12,
               paddingHorizontal: 12,
-              opacity: pressed ? 0.6 : 1,
+              backgroundColor: pressed ? colors.selection : colors.surface,
             },
           ]}
         >

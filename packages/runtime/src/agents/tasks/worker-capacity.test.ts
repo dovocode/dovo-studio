@@ -90,3 +90,22 @@ it('rejects a throwing grant and still retries the remaining queue', async () =>
     vi.useRealTimers()
   }
 })
+
+it('drops failed position updates without leaking a retry or granting a rejected worker', async () => {
+  vi.useFakeTimers()
+  try {
+    let available = false
+    const queue = new WorkerCapacity(() => available)
+    const granted = vi.fn<() => void>()
+    const failed = queue.acquire(new AbortController().signal, granted, () => {
+      throw new Error('Task removed')
+    })
+    await expect(failed).rejects.toThrow('Task removed')
+    expect(vi.getTimerCount()).toBe(0)
+    available = true
+    queue.drain()
+    expect(granted).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})

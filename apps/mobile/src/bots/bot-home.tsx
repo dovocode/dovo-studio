@@ -335,6 +335,7 @@ export function MobileBotHome({
             <TextInput
               value={title}
               onChangeText={(value) => newItem.setField('title', value)}
+              accessibilityLabel={uiText('Add a work item for this Bot…')}
               placeholder={uiText('Add a work item for this Bot…')}
               placeholderTextColor={colors.muted}
               style={{
@@ -349,6 +350,7 @@ export function MobileBotHome({
             <TextInput
               value={doneMeans}
               onChangeText={(value) => newItem.setField('doneMeans', value)}
+              accessibilityLabel={uiText('Done means (optional completion bar)…')}
               placeholder={uiText('Done means (optional completion bar)…')}
               placeholderTextColor={colors.muted}
               style={{
@@ -434,15 +436,18 @@ export function MobileBotHome({
                 .map((entry) => (
                   <Pressable
                     key={entry.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !entry.taskId }}
+                    disabled={!entry.taskId}
                     onPress={() => entry.taskId && onOpenTask?.(entry.taskId)}
-                    style={{
+                    style={({ pressed }) => ({
                       padding: 12,
                       borderRadius: 12,
                       borderWidth: 1,
                       borderColor: colors.accent,
-                      backgroundColor: colors.surface,
+                      backgroundColor: pressed ? colors.selection : colors.surface,
                       gap: 4,
-                    }}
+                    })}
                   >
                     <Text style={{ fontWeight: '600' }}>{entry.title}</Text>
                     <Text style={styles.muted}>{entry.subtitle}</Text>
@@ -485,7 +490,12 @@ export function MobileBotHome({
 
           {grouped.closed.length > 0 && (
             <View style={{ gap: 8 }}>
-              <Pressable onPress={() => setShowClosed((prev) => !prev)}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showClosed }}
+                onPress={() => setShowClosed((prev) => !prev)}
+                style={{ minHeight: 44, justifyContent: 'center' }}
+              >
                 <Text style={styles.muted}>
                   {`${showClosed ? uiText('Hide closed') : uiText('Closed')} (${grouped.closed.length})`}
                 </Text>

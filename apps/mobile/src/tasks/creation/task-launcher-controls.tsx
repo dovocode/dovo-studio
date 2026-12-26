@@ -126,7 +126,7 @@ export function TaskLauncherPicker(
             {displayLabel}
           </Text>
         )}
-        {props.compact && <Text style={{ color: colors.muted, fontSize: 11 }}>{effort}</Text>}
+        {props.compact && <Text style={{ color: colors.muted, fontSize: 12 }}>{effort}</Text>}
         <Icon name="down" size={10} color={colors.muted} />
       </Pressable>
       {open && (

@@ -59,64 +59,67 @@ export function Chip({
       accessibilityState={{ selected, expanded, disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => ({
+      style={{
         minHeight: designTokens.touchTarget,
         minWidth: designTokens.touchTarget,
         maxWidth: '100%',
         flexShrink: 1,
         justifyContent: 'center',
-        opacity: disabled ? 0.45 : pressed ? 0.65 : 1,
-      })}
+        opacity: disabled ? 0.45 : 1,
+      }}
     >
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 6,
-          minHeight: capsuleHeight,
-          paddingHorizontal: 12,
-          paddingVertical: 4,
-          borderRadius: designTokens.touchTarget / 2,
-          borderWidth: highContrast ? 1 : 0.5,
-          borderColor:
-            tone === 'warning' || tone === 'danger'
-              ? ink
-              : selected
-                ? colors.accent
-                : colors.border,
-          backgroundColor: selected ? colors.selection : colors.surface,
-        }}
-      >
-        {leading}
-        {icon && <Icon name={icon} size={13} color={ink} />}
-        <Text
-          numberOfLines={1}
+      {({ pressed }) => (
+        <View
           style={{
-            flexShrink: 1,
-            color: ink,
-            fontSize: 13,
-            lineHeight: 18,
-            fontWeight: '500',
-            fontVariant: ['tabular-nums'],
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 6,
+            minHeight: capsuleHeight,
+            paddingHorizontal: 12,
+            paddingVertical: 4,
+            borderRadius: designTokens.touchTarget / 2,
+            borderWidth: highContrast ? 1 : 0.5,
+            borderColor:
+              tone === 'warning' || tone === 'danger'
+                ? ink
+                : selected
+                  ? colors.accent
+                  : colors.border,
+            backgroundColor: selected || pressed ? colors.selection : colors.surface,
+            transform: [{ scale: pressed ? 0.98 : 1 }],
           }}
         >
-          {label}
-        </Text>
-        {count !== undefined && (
+          {leading}
+          {icon && <Icon name={icon} size={13} color={ink} />}
           <Text
+            numberOfLines={1}
             style={{
-              color: colors.muted,
-              fontSize: 12,
+              flexShrink: 1,
+              color: ink,
+              fontSize: 13,
               lineHeight: 18,
+              fontWeight: '500',
               fontVariant: ['tabular-nums'],
             }}
           >
-            {count}
+            {label}
           </Text>
-        )}
-        {trailingIcon && <Icon name={trailingIcon} size={11} color={ink} />}
-      </View>
+          {count !== undefined && (
+            <Text
+              style={{
+                color: colors.muted,
+                fontSize: 12,
+                lineHeight: 18,
+                fontVariant: ['tabular-nums'],
+              }}
+            >
+              {count}
+            </Text>
+          )}
+          {trailingIcon && <Icon name={trailingIcon} size={11} color={ink} />}
+        </View>
+      )}
     </Pressable>
   )
 }

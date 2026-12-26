@@ -275,7 +275,7 @@ export function InteractiveJupyterViewer({
                     : 'border-border bg-card'
             }`}
           >
-            <div className="mb-1 text-micro font-semibold uppercase text-muted-foreground">
+            <div className="mb-1 text-micro font-semibold text-muted-foreground">
               Cell {idx + 1} · {entry.status}
             </div>
             {entry.before && entry.status !== 'unchanged' && (
@@ -302,7 +302,7 @@ export function InteractiveJupyterViewer({
       {notebook.cells.map((cell) => (
         <div key={cell.id} className="rounded-lg border border-border bg-card p-3">
           <div className="mb-1 flex items-center justify-between text-micro text-muted-foreground">
-            <span className="uppercase">{cell.cellType}</span>
+            <span className="first-letter:uppercase">{cell.cellType}</span>
             {cell.executionCount !== null && (
               <span className="font-mono">[{cell.executionCount}]</span>
             )}

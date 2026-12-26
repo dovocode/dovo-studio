@@ -109,6 +109,7 @@ export function PermissionPolicyControls({
             <Pressable
               accessibilityRole="button"
               disabled={disabled || !supported}
+              style={{ minHeight: 44, justifyContent: 'center' }}
               onPress={() =>
                 onReset
                   ? onReset()

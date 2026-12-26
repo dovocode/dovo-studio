@@ -20,12 +20,20 @@ export default createWidget<Props>(
   'DovoTasks',
   (props: Props, environment: WidgetEnvironment) => {
     'widget'
+    // Babel ships this function to the widget as source text, so imports are not available here.
+    // `design-tokens-guard.test.ts` keeps these values equal to the Dovo dark theme.
+    const palette = {
+      background: '#131518',
+      text: '#e7eaec',
+      muted: '#b5b8bc',
+      accent: '#76bee9',
+    }
     const family = environment.widgetFamily
     const top = props.items[0]
     const rootModifiers = [
       widgetURL(top?.url ?? 'dovo://launch'),
-      foregroundStyle('#f5f5f5'),
-      containerBackground('#171717', 'widget'),
+      foregroundStyle(palette.text),
+      containerBackground(palette.background, 'widget'),
     ]
     // Lock Screen accessory widgets showing waiting count (#47).
     if (family === 'accessoryCircular') {
@@ -59,7 +67,7 @@ export default createWidget<Props>(
             {top ? top.title : 'Open Dovo Studio'}
           </Text>
           {top && (top.project || top.computer) && (
-            <Text modifiers={[font({ size: 10 }), lineLimit(1)]}>
+            <Text modifiers={[font({ size: 11 }), lineLimit(1)]}>
               {[top.project, top.computer].filter(Boolean).join(' · ')}
             </Text>
           )}
@@ -73,7 +81,7 @@ export default createWidget<Props>(
         <HStack spacing={6}>
           <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
           {!!props.updatedLabel && (
-            <Text modifiers={[font({ size: 10 }), foregroundStyle('#a3a3a3')]}>
+            <Text modifiers={[font({ size: 11 }), foregroundStyle(palette.muted)]}>
               {props.updatedLabel}
             </Text>
           )}
@@ -84,7 +92,10 @@ export default createWidget<Props>(
           {!small && (
             <Link destination="dovo://quick-ai">
               <Text
-                modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#93c5fd')]}
+                modifiers={[
+                  font({ weight: 'semibold', size: 12 }),
+                  foregroundStyle(palette.accent),
+                ]}
               >
                 Quick AI
               </Text>
@@ -93,7 +104,7 @@ export default createWidget<Props>(
           {!small && (
             <Link destination="dovo://search">
               <Text
-                modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#d4d4d8')]}
+                modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle(palette.text)]}
               >
                 Search
               </Text>
@@ -106,7 +117,7 @@ export default createWidget<Props>(
               <Text modifiers={[font({ weight: 'semibold', size: 13 }), lineLimit(1)]}>
                 {item.title}
               </Text>
-              <Text modifiers={[font({ size: 11 }), foregroundStyle('#a3a3a3'), lineLimit(1)]}>
+              <Text modifiers={[font({ size: 11 }), foregroundStyle(palette.muted), lineLimit(1)]}>
                 {[item.status, item.project, item.computer].filter(Boolean).join(' · ')}
               </Text>
             </VStack>
@@ -114,7 +125,7 @@ export default createWidget<Props>(
         ))}
         {!rows.length && (
           <Link destination="dovo://launch">
-            <Text modifiers={[font({ size: 12 }), foregroundStyle('#a3a3a3')]}>
+            <Text modifiers={[font({ size: 12 }), foregroundStyle(palette.muted)]}>
               Open Dovo · New thread
             </Text>
           </Link>

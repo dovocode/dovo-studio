@@ -74,16 +74,17 @@ export function MobileBotTemplateGallery({
         {matches.slice(0, 6).map((template) => (
           <Pressable
             key={template.id}
+            accessibilityRole="button"
             onPress={() => onSelectTemplate(template)}
-            style={{
+            style={({ pressed }) => ({
               width: 168,
               padding: 10,
               borderRadius: 10,
               borderWidth: 1,
               borderColor: colors.border,
-              backgroundColor: colors.surface,
+              backgroundColor: pressed ? colors.selection : colors.surface,
               gap: 4,
-            }}
+            })}
           >
             <Text style={{ fontWeight: '600', fontSize: 13 }} numberOfLines={1}>
               {template.name}

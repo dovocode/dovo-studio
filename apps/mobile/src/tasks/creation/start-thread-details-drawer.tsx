@@ -133,7 +133,9 @@ export function StartThreadDetailsDrawer({
           gap: 6,
           minHeight: designTokens.touchTarget,
           paddingHorizontal: 12,
-          opacity: busy ? 0.45 : pressed ? 0.65 : 1,
+          borderRadius: 10,
+          backgroundColor: pressed ? colors.selection : 'transparent',
+          opacity: busy ? 0.45 : 1,
         })}
       >
         {isAuto ? (
@@ -244,12 +246,12 @@ export function StartThreadDetailsDrawer({
                   style={({ pressed }) => ({
                     minHeight: designTokens.touchTarget,
                     borderRadius: 12,
-                    backgroundColor: colors.surface,
+                    backgroundColor: pressed ? colors.selection : colors.surface,
                     padding: 12,
                     flexDirection: 'row',
                     alignItems: 'center',
                     gap: 8,
-                    opacity: pressed || busy ? 0.55 : 1,
+                    opacity: busy ? 0.55 : 1,
                   })}
                 >
                   <Icon
@@ -292,9 +294,9 @@ export function StartThreadDetailsDrawer({
                   gap: 8,
                   minHeight: designTokens.touchTarget,
                   borderRadius: 12,
-                  backgroundColor: colors.surface,
+                  backgroundColor: pressed ? colors.selection : colors.surface,
                   padding: 12,
-                  opacity: pressed || busy ? 0.55 : 1,
+                  opacity: busy ? 0.55 : 1,
                 })}
               >
                 <Text style={[styles.text, { flex: 1 }]}>

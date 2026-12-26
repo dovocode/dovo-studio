@@ -281,16 +281,25 @@ export function IconButton(props: IconButtonProps) {
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor:
-          selected && variant === 'plain'
+          (selected || pressed) && variant === 'plain'
             ? colors.selection
-            : variant !== 'bordered'
-              ? 'transparent'
-              : prominent && !disabled
-                ? colors.action
-                : colors.surface,
+            : variant === 'filled'
+              ? pressed
+                ? colors.selection
+                : 'transparent'
+              : variant !== 'bordered'
+                ? 'transparent'
+                : prominent && !disabled
+                  ? colors.action
+                  : pressed
+                    ? colors.selection
+                    : colors.surface,
         borderWidth: variant === 'bordered' ? 1 : 0,
         borderColor: colors.border,
-        opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+        opacity: disabled ? 0.4 : 1,
+        transform: [
+          { scale: pressed && (selected || prominent || variant === 'filled') ? 0.96 : 1 },
+        ],
       })}
     >
       <View

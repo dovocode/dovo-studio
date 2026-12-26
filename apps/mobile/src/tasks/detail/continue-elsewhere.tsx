@@ -173,7 +173,8 @@ export function ContinueElsewhere({
         borderRadius: 12,
         borderWidth: StyleSheet.hairlineWidth,
         borderColor: colors.border,
-        opacity: disabled ? 0.5 : pressed ? 0.7 : 1,
+        backgroundColor: pressed ? colors.selection : 'transparent',
+        opacity: disabled ? 0.5 : 1,
       })}
     >
       <Text style={[styles.text, { fontWeight: '600' }]}>{title}</Text>

@@ -52,6 +52,7 @@ export function NativeTodos({
             value1: summary.total,
             value2: summary.unfinished ? uiText(', unfinished') : '',
           })}
+          hitSlop={6}
           onPress={() => setOpen((value) => !value)}
           style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 32 }}
         >

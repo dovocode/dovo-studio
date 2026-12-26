@@ -91,7 +91,7 @@ export function CodeReviewReport({
             : colors.surface,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
-    opacity: isDisabled ? 0.45 : pressed ? 0.8 : 1,
+    opacity: isDisabled ? 0.45 : 1,
     transform: [{ scale: !isDisabled && pressed ? 0.98 : 1 }],
   })
   const controls = (
@@ -125,6 +125,7 @@ export function CodeReviewReport({
               accessibilityState={{ selected: active, disabled: editing }}
               disabled={editing}
               unstable_pressDelay={0}
+              hitSlop={{ top: 6, bottom: 6 }}
               android_ripple={Platform.OS === 'android' ? { color: colors.selection } : undefined}
               onPress={() => onTab(value)}
               style={({ pressed }) => ({
@@ -160,7 +161,14 @@ export function CodeReviewReport({
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+        // The scroll view clips touches, so its bounds include the 44pt target of each chip.
+        style={{ marginVertical: -7 }}
+        contentContainerStyle={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          paddingVertical: 7,
+        }}
       >
         {onScope && (
           <Pressable
@@ -172,6 +180,7 @@ export function CodeReviewReport({
             accessibilityState={{ disabled: editing || review.busy, selected: scope === 'branch' }}
             disabled={editing || review.busy}
             unstable_pressDelay={0}
+            hitSlop={{ top: 7, bottom: 7 }}
             onPress={() => onScope(scope === 'working' ? 'branch' : 'working')}
             style={({ pressed }) =>
               chipStyle(pressed, scope === 'branch', 'default', editing || review.busy)
@@ -201,6 +210,7 @@ export function CodeReviewReport({
           accessibilityState={{ disabled: disabled || (scope === 'working' && !task.files.length) }}
           disabled={disabled || (scope === 'working' && !task.files.length)}
           unstable_pressDelay={0}
+          hitSlop={{ top: 7, bottom: 7 }}
           onPress={() => {
             onTab('findings')
             void review.run('start', {
@@ -234,6 +244,7 @@ export function CodeReviewReport({
           }
           accessibilityState={{ expanded: optionsOpen }}
           unstable_pressDelay={0}
+          hitSlop={{ top: 7, bottom: 7 }}
           onPress={() => setOptionsOpen(!optionsOpen)}
           style={({ pressed }) => chipStyle(pressed, optionsOpen, 'default', false)}
         >
@@ -249,6 +260,7 @@ export function CodeReviewReport({
             accessibilityState={{ disabled: review.busy || !connected }}
             disabled={review.busy || !connected}
             unstable_pressDelay={0}
+            hitSlop={{ top: 7, bottom: 7 }}
             onPress={() => void review.run('stop', { reviewId: latest.id })}
             style={({ pressed }) => chipStyle(pressed, false, 'default', review.busy || !connected)}
           >
@@ -270,6 +282,7 @@ export function CodeReviewReport({
             accessibilityState={{ disabled: editing || review.busy }}
             disabled={editing || review.busy}
             unstable_pressDelay={0}
+            hitSlop={{ top: 7, bottom: 7 }}
             onPress={() => onSince(selected.id)}
             style={({ pressed }) => chipStyle(pressed, false, 'default', editing || review.busy)}
           >
@@ -287,6 +300,7 @@ export function CodeReviewReport({
               accessibilityState={{ disabled: review.busy || !connected || editing }}
               disabled={review.busy || !connected || editing}
               unstable_pressDelay={0}
+              hitSlop={{ top: 7, bottom: 7 }}
               onPress={() => void review.run('approve', { reviewId: selected.id, approved: false })}
               style={({ pressed }) =>
                 chipStyle(pressed, true, 'default', review.busy || !connected || editing)
@@ -320,6 +334,7 @@ export function CodeReviewReport({
                 !(selected === latest && review.report?.current)
               }
               unstable_pressDelay={0}
+              hitSlop={{ top: 7, bottom: 7 }}
               onPress={() => void review.run('approve', { reviewId: selected.id, approved: true })}
               style={({ pressed }) =>
                 chipStyle(

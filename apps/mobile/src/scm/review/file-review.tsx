@@ -94,7 +94,7 @@ export function MobileFileReview({
         alignItems: 'center',
         justifyContent: 'center',
         backgroundColor: pressed ? colors.selection : 'transparent',
-        opacity: isDisabled ? 0.35 : pressed ? 0.75 : 1,
+        opacity: isDisabled ? 0.35 : 1,
       })}
     >
       <Icon name={icon} size={15} color={colors.text} />
@@ -183,8 +183,8 @@ export function MobileFileReview({
             numberOfLines={1}
             style={{
               color: colors.muted,
-              fontSize: 11,
-              lineHeight: 14,
+              fontSize: 12,
+              lineHeight: 16,
               fontVariant: ['tabular-nums'],
             }}
           >
@@ -221,7 +221,10 @@ export function MobileFileReview({
             alignItems: 'center',
             gap: 6,
             minHeight: 44,
-            opacity: disabled || busy || !file ? 0.45 : pressed ? 0.6 : 1,
+            paddingHorizontal: 6,
+            borderRadius: 10,
+            backgroundColor: pressed ? colors.selection : 'transparent',
+            opacity: disabled || busy || !file ? 0.45 : 1,
           })}
         >
           <Icon

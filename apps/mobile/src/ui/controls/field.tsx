@@ -99,9 +99,10 @@ export function SearchField({
               style={({ pressed }) => ({
                 width: designTokens.touchTarget,
                 minHeight: designTokens.touchTarget,
+                borderRadius: designTokens.touchTarget / 2,
                 alignItems: 'center',
                 justifyContent: 'center',
-                opacity: pressed ? 0.6 : 1,
+                backgroundColor: pressed ? colors.selection : 'transparent',
               })}
             >
               <Icon name="close" size={15} color={colors.muted} />
@@ -119,7 +120,7 @@ export function SearchField({
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: designTokens.touchTarget / 2,
-              opacity: pressed ? 0.65 : 1,
+              backgroundColor: pressed ? colors.selection : 'transparent',
             })}
           >
             <Icon
@@ -148,9 +149,10 @@ export function SearchField({
               style={({ pressed }) => ({
                 width: designTokens.touchTarget,
                 minHeight: designTokens.touchTarget,
+                borderRadius: designTokens.touchTarget / 2,
                 alignItems: 'center',
                 justifyContent: 'center',
-                opacity: pressed ? 0.6 : 1,
+                backgroundColor: pressed ? colors.selection : 'transparent',
               })}
             >
               <Icon name="close" size={15} color={colors.muted} />

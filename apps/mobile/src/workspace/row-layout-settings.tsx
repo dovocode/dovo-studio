@@ -196,6 +196,7 @@ export function WorkspaceRowLayoutSheet({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uiText('Randomize')}
+            hitSlop={10}
             onPress={() => setShuffleSeed((n) => n + 1)}
             style={({ pressed }) => ({
               flexDirection: 'row',
@@ -230,7 +231,7 @@ export function WorkspaceRowLayoutSheet({
                 onPress={() => setPreviewMode(id)}
                 style={{
                   flex: 1,
-                  minHeight: 34,
+                  minHeight: 44,
                   borderRadius: 999,
                   alignItems: 'center',
                   justifyContent: 'center',

@@ -293,8 +293,6 @@ export function ModelRow({
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        paddingLeft: 12,
-        paddingRight: children ? 0 : 12,
         borderRadius: designTokens.radius.control,
         borderWidth: highContrast && selected ? 1 : 0,
         borderColor: colors.text,
@@ -311,10 +309,15 @@ export function ModelRow({
           flex: 1,
           minWidth: 0,
           minHeight: 46,
+          paddingLeft: 12,
+          paddingRight: children ? 0 : 12,
+          borderRadius: designTokens.radius.control,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
-          opacity: disabled ? 0.45 : pressed ? 0.6 : 1,
+          backgroundColor: pressed ? colors.selection : 'transparent',
+          opacity: disabled ? 0.45 : 1,
+          transform: [{ scale: selected && pressed ? 0.98 : 1 }],
         })}
       >
         {icon}
@@ -358,6 +361,7 @@ function RowIconButton({
   onPress: () => void
   children: ReactNode
 }) {
+  const { colors } = useTheme()
   return (
     <Pressable
       accessibilityRole="button"
@@ -368,9 +372,12 @@ function RowIconButton({
       style={({ pressed }) => ({
         width: designTokens.touchTarget,
         minHeight: designTokens.touchTarget,
+        borderRadius: 10,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: disabled ? 0.45 : pressed ? 0.6 : 1,
+        backgroundColor: pressed ? colors.selection : 'transparent',
+        opacity: disabled ? 0.45 : 1,
+        transform: [{ scale: pressed ? 0.96 : 1 }],
       })}
     >
       {children}

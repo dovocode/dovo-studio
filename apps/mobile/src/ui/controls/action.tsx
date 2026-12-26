@@ -3,6 +3,7 @@ import { Platform, Pressable } from 'react-native'
 import { Text } from '../content/text'
 import { IconButton } from './icon-button'
 import { buttonBevel } from './button-bevel'
+import { flushPressFill } from './press-fill'
 import type { IconName } from './icon'
 import { useTheme } from '../theme'
 type ActionProps = {
@@ -60,6 +61,7 @@ function TextAction({
 
   const danger = dangerous
   const filled = variant === 'default'
+  const flush = variant === 'ghost' && !wide
   const raised = variant !== 'ghost' && !disabled && !highContrast
   return (
     <Pressable
@@ -71,7 +73,9 @@ function TextAction({
       unstable_pressDelay={0}
       hitSlop={4}
       android_ripple={
-        Platform.OS === 'android' ? { color: colors.selection, borderless: false } : undefined
+        Platform.OS === 'android' && !flush
+          ? { color: colors.selection, borderless: false }
+          : undefined
       }
       onPress={onPress}
       style={({ pressed }) => ({
@@ -81,11 +85,11 @@ function TextAction({
         alignSelf: wide ? 'stretch' : 'flex-start',
         minHeight: compact ? 42 : wide ? 50 : 44,
         // Text-only actions align with the content they belong to; the hit area stays 44pt.
-        paddingHorizontal: variant === 'ghost' && !wide ? 0 : compact ? 14 : 16,
+        paddingHorizontal: flush ? 0 : compact ? 14 : 16,
         paddingVertical: compact ? 9 : 10,
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: compact ? 12 : 999,
+        borderRadius: compact || flush ? 12 : 999,
         borderWidth: variant === 'outline' ? 1 : 0,
         borderColor: colors.border,
         backgroundColor: filled
@@ -96,10 +100,13 @@ function TextAction({
             ? pressed
               ? colors.selection
               : colors.elevated
-            : 'transparent',
+            : pressed && !flush
+              ? colors.selection
+              : 'transparent',
         boxShadow: !raised || pressed ? 'none' : buttonBevel(mode, filled ? 'solid' : 'neutral'),
-        opacity: disabled ? 0.4 : pressed && !raised ? 0.78 : 1,
-        transform: [{ translateY: raised && pressed ? 1 : 0 }],
+        opacity: disabled ? 0.4 : 1,
+        ...(flush && pressed ? flushPressFill(colors.selection) : {}),
+        transform: [{ translateY: (raised || filled) && !disabled && pressed ? 1 : 0 }],
       })}
     >
       <Text

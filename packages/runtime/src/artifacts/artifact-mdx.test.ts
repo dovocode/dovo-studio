@@ -613,3 +613,21 @@ export function Simulator() {
     expect(html.indexOf('resolveAsset')).toBeLessThan(html.indexOf('<div id="root"></div>'))
   })
 })
+
+it('resolves bare CSS assets relative to the importing MDX stylesheet and retains fragments', async () => {
+  const html = await compileMdxArtifact({
+    entrypoint: 'pages/index.mdx',
+    files: [
+      { path: 'pages/index.mdx', content: "import '../styles/theme.css'\n\n# Icons" },
+      {
+        path: 'styles/theme.css',
+        content:
+          '.icon { mask: url(icons.svg#check); filter: url(#blur); background: url(data:image/png;base64,AAAA) }',
+      },
+      { path: 'styles/icons.svg', content: '<svg/>' },
+    ],
+  })
+  expect(html).toContain('#blur')
+  expect(html).toContain('data:image/png;base64,AAAA')
+  expect(html).toMatch(/data:image\/svg\+xml[^)]*#check/)
+})

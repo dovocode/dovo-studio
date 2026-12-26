@@ -340,9 +340,9 @@ describe('MdxUiBlockView and backtick MDX rendering', () => {
     expect(html).toContain('MdxUiBlock')
     expect(html).toContain('Revert MDX commits')
     expect(html).toContain('protocol build')
-    expect(html).toContain('must-have')
+    expect(html).toContain('Must-have')
     expect(html).toContain('mdx-ideation-v2')
-    expect(html).toContain('high confidence')
+    expect(html).toContain('High confidence')
     expect(html).toContain('Proposal lifecycle')
   })
 
@@ -413,6 +413,8 @@ describe('MdxUiBlockView and backtick MDX rendering', () => {
     expect(html).toContain('PR lifecycle')
     expect(html).toContain('Auto-resume')
     expect(html).toContain('Ship v1.2')
+    expect(html).toContain('>Pending<')
+    expect(html).toMatch(/aria-pressed="true"[^>]*>To do</)
     expect(html).toContain('Feedback')
   })
 

@@ -244,7 +244,7 @@ export function ServerImage({
         </View>
       )}
       {compact && !error && (
-        <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+        <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
           {label}
         </Text>
       )}

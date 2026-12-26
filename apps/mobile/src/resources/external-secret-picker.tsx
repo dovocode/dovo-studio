@@ -45,18 +45,22 @@ export function MobileExternalSecretPicker({
 
   return (
     <View style={{ gap: 8 }}>
-      <View style={{ flexDirection: 'row', gap: 6 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
         {(['keychain', '1password', 'aws-sm'] as const).map((kind) => (
           <Pressable
             key={kind}
+            accessibilityRole="button"
+            accessibilityState={{ selected: provider === kind }}
             onPress={() => setProvider(kind)}
-            style={{
-              paddingHorizontal: 10,
-              paddingVertical: 6,
-              borderRadius: 14,
+            style={({ pressed }) => ({
+              minHeight: 44,
+              justifyContent: 'center',
+              paddingHorizontal: 12,
+              borderRadius: 22,
               borderWidth: 1,
               borderColor: provider === kind ? colors.accent : colors.border,
-            }}
+              backgroundColor: provider === kind || pressed ? colors.selection : 'transparent',
+            })}
           >
             <Text style={{ fontSize: 12 }}>
               {kind === 'keychain'
@@ -74,6 +78,7 @@ export function MobileExternalSecretPicker({
           <TextInput
             value={service}
             onChangeText={setService}
+            accessibilityLabel={uiText('Keychain service')}
             placeholder={uiText('Keychain service')}
             placeholderTextColor={colors.muted}
             style={inputStyle}
@@ -81,6 +86,7 @@ export function MobileExternalSecretPicker({
           <TextInput
             value={account}
             onChangeText={setAccount}
+            accessibilityLabel={uiText('Account name')}
             placeholder={uiText('Account name')}
             placeholderTextColor={colors.muted}
             style={inputStyle}
@@ -91,6 +97,7 @@ export function MobileExternalSecretPicker({
         <TextInput
           value={opRef}
           onChangeText={setOpRef}
+          accessibilityLabel={uiText('Secret reference')}
           placeholder={uiText('op://Vault/Item/field')}
           placeholderTextColor={colors.muted}
           style={inputStyle}
@@ -101,6 +108,7 @@ export function MobileExternalSecretPicker({
           <TextInput
             value={region}
             onChangeText={setRegion}
+            accessibilityLabel={`${uiText('AWS SM')} ${uiText('us-east-1')}`}
             placeholder={uiText('us-east-1')}
             placeholderTextColor={colors.muted}
             style={inputStyle}
@@ -108,6 +116,7 @@ export function MobileExternalSecretPicker({
           <TextInput
             value={secretId}
             onChangeText={setSecretId}
+            accessibilityLabel={uiText('Secret name')}
             placeholder={uiText('prod/api/key')}
             placeholderTextColor={colors.muted}
             style={inputStyle}

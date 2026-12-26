@@ -241,8 +241,9 @@ export function NativeImageEditor({
         paddingHorizontal: 12,
         justifyContent: 'center',
         borderRadius: 12,
-        backgroundColor: selected ? colors.selection : 'transparent',
-        opacity: disabled ? 0.35 : pressed ? 0.6 : 1,
+        backgroundColor: selected || pressed ? colors.selection : 'transparent',
+        opacity: disabled ? 0.35 : 1,
+        transform: [{ scale: pressed ? 0.98 : 1 }],
       })}
     >
       {Glyph ? (

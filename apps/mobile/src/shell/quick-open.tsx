@@ -523,7 +523,7 @@ function QuickOpenContent({
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 6,
-                  minHeight: 38,
+                  minHeight: 44,
                   borderRadius: 9,
                   backgroundColor: selected ? colors.background : 'transparent',
                   opacity: sheetBusy && !selected ? 0.45 : 1,

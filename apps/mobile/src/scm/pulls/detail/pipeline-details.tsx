@@ -283,7 +283,7 @@ export function PipelineRunDetails({ run }: { run: ForgePipeline }) {
         style={({ pressed }) => [
           styles.row,
           {
-            minHeight: 40,
+            minHeight: 44,
             flexWrap: 'nowrap',
             borderRadius: 8,
             backgroundColor: pressed ? colors.selection : 'transparent',

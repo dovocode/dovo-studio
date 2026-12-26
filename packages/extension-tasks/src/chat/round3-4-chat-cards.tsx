@@ -80,10 +80,10 @@ export function PluginConnectCard({
       className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-xs"
     >
       <div className="min-w-0 space-y-0.5">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 wrap-anywhere">
           <span className="font-medium text-foreground">{entry.name}</span>
-          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro uppercase text-muted-foreground">
-            {entry.kind}
+          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-micro first-letter:uppercase text-muted-foreground">
+            {entry.kind === 'mcp' ? 'MCP' : entry.kind}
           </span>
           {entry.marketplace && (
             <span className="text-micro text-muted-foreground">from {entry.marketplace}</span>
@@ -184,10 +184,10 @@ export function TurnMetadataToolCardsStrip({
       {cards.map((card) => (
         <span
           key={card.id}
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-muted/30 px-2 py-0.5 text-foreground"
+          className="inline-flex max-w-full flex-wrap items-center gap-1.5 wrap-anywhere rounded-md border border-border-hairline bg-muted/30 px-2 py-0.5 text-foreground"
         >
-          <span className="rounded bg-muted px-1 py-0.25 font-mono text-micro uppercase text-muted-foreground">
-            {card.kind}
+          <span className="rounded bg-muted px-1 py-0.25 font-mono text-micro first-letter:uppercase text-muted-foreground">
+            {card.kind === 'mcp' ? 'MCP' : card.kind}
           </span>
           <span className="font-medium">{card.title}</span>
           {card.subtitle && <span className="text-muted-foreground">{card.subtitle}</span>}

@@ -100,14 +100,11 @@ export function ArtifactSnapshot({
       aria-hidden="true"
     >
       {preview?.image ? (
-        <>
-          <img
-            src={preview.image}
-            alt=""
-            className="h-full w-full object-cover object-top motion-safe:transition-transform motion-safe:duration-300 group-hover:scale-[1.02]"
-          />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-8 bg-gradient-to-t from-surface-l3/40 to-transparent" />
-        </>
+        <img
+          src={preview.image}
+          alt=""
+          className="h-full w-full object-cover object-top motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.02]"
+        />
       ) : preview?.excerpt ? (
         <div className="relative h-full w-full bg-surface-l2/80 px-3.5 pt-3.5">
           <div className="relative h-full overflow-hidden rounded-t-[var(--radius-sm)] border border-b-0 border-border-hairline bg-surface-l3 px-3.5 py-3 shadow-2xs">
@@ -120,7 +117,6 @@ export function ArtifactSnapshot({
             >
               {preview.excerpt}
             </pre>
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-surface-l3 via-surface-l3/75 to-transparent" />
           </div>
         </div>
       ) : (

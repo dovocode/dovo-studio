@@ -257,6 +257,7 @@ export function DiffView({
                   accessibilityLabel={uiText('Discard hunk #{value0}', {
                     value0: item.hunkIndex + 1,
                   })}
+                  hitSlop={12}
                   onPress={() => onDiscardHunk(parsedHunks[item.hunkIndex!]!)}
                   style={({ pressed }) => ({
                     paddingHorizontal: 8,
@@ -266,7 +267,7 @@ export function DiffView({
                     backgroundColor: pressed ? colors.selection : 'transparent',
                   })}
                 >
-                  <Text style={{ color: colors.error, fontSize: 11, fontWeight: '600' }}>
+                  <Text style={{ color: colors.error, fontSize: 12, fontWeight: '600' }}>
                     {uiText('Discard')}
                   </Text>
                 </Pressable>

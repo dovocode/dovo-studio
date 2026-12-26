@@ -401,7 +401,11 @@ export function SettingSource({
           onPress={onReset}
           style={({ pressed }) => [
             sourceButtonStyle,
-            { opacity: disabled ? 0.4 : pressed ? 0.6 : 1 },
+            {
+              borderRadius: 10,
+              backgroundColor: pressed ? colors.selection : 'transparent',
+              opacity: disabled ? 0.4 : 1,
+            },
           ]}
         >
           <Icon name="reopen" size={16} color={colors.muted} />

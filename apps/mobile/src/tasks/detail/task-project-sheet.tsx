@@ -546,6 +546,7 @@ export function TaskProjectSheet({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityState={{ expanded: showFinished }}
+                    hitSlop={{ top: 6, bottom: 6 }}
                     onPress={() => setFinishedScope(showFinished ? undefined : scope)}
                     style={({ pressed }) => ({
                       flexDirection: 'row',
@@ -569,6 +570,7 @@ export function TaskProjectSheet({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={uiText('Agents')}
+                    hitSlop={{ top: 6, bottom: 6 }}
                     onPress={() => dismissThen(onAgents)}
                     style={({ pressed }) => ({
                       minHeight: 32,

@@ -12,6 +12,7 @@ import { useApplicationState } from '../../runtime/state/application-state'
 import type { IconName } from '../controls/icon'
 import { iconAssets } from '../controls/icon-assets'
 import { IconButton } from '../controls/icon-button'
+import { flushPressFill } from '../controls/press-fill'
 import { Text } from '../content/text'
 import { useTheme } from '../theme'
 import { useChromeInsets } from './chrome-insets'
@@ -119,7 +120,9 @@ export function ScreenHeader({
           gap: 6,
           minHeight: designTokens.touchTarget,
           paddingHorizontal: titlePadding,
-          opacity: pressed ? 0.72 : 1,
+          borderRadius: 10,
+          // Interactive glass draws its own press feedback.
+          ...(!glass && pressed ? flushPressFill(colors.selection, 8) : {}),
         })}
       >
         <View style={{ flex: 1, minWidth: 0 }}>

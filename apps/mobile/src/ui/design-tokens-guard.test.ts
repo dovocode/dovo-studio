@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vite-plus/test'
-import { designTokens } from '@dovo/design'
+import { compiledThemes, designTokens, semanticColors } from '@dovo/design'
 import { mobileRadii, mobileTypeScale } from './design-tokens'
 
 const SOURCE_DIR = join(import.meta.dirname, '..')
@@ -72,5 +72,75 @@ describe('mobile design tokens & hardcoded-color guard (#34)', () => {
         'workspace/standalone-row.tsx',
       ]),
     ).toEqual([])
+  })
+
+  it('reserves 11px text for fixed-size graphics', () => {
+    expect(
+      violations(/fontSize: (?:11\b|[^,}]*\? 11\b|[^,}]*: 11\b)/, [
+        // Monograms and counts inside a fixed badge.
+        'browser/browser-navigation.tsx',
+        'scm/pulls/author-avatar.tsx',
+        'scm/pulls/detail/pull-comments.tsx',
+        'screens/repositories.tsx',
+        'tasks/list/task-list-row.tsx',
+        // The 44px captions, document thumbnail, diff line numbers and chart labels.
+        'ui/content/artifacts.tsx',
+        'ui/content/artifact-snapshot.tsx',
+        'tasks/preview/interactive-diff-view.tsx',
+        'ui/content/mdx-ui-blocks.tsx',
+      ]),
+    ).toEqual([])
+  })
+
+  describe.each([
+    'widgets/tasks-widget.tsx',
+    'widgets/launcher-widget.tsx',
+    'live-activities/task-activity.tsx',
+  ])('%s', (file) => {
+    const source = readFileSync(join(SOURCE_DIR, file), 'utf8')
+    const paletteSource = /const palette = \{([^}]*)\}/.exec(source)?.[1] ?? ''
+
+    it('takes its palette from the Dovo dark theme', () => {
+      const { hex } = compiledThemes.dovo.dark
+      const theme: Record<string, string> = {
+        background: hex.card,
+        text: hex.foreground,
+        muted: hex['muted-foreground'],
+        accent: hex.primary,
+        success: semanticColors.dark.success,
+        warning: semanticColors.dark.warning,
+        error: semanticColors.dark.error,
+      }
+      const palette = [...paletteSource.matchAll(/(\w+): '(#[0-9a-f]{6})'/g)]
+      expect(palette.length).toBeGreaterThan(0)
+      for (const [, name, color] of palette)
+        expect({ [name!]: color }).toEqual({ [name!]: theme[name!] })
+      expect(source.replace(paletteSource, '')).not.toMatch(/['"]#[0-9a-fA-F]{3,8}['"]/)
+    })
+
+    it('uses only SwiftUI imports, because the widget runs without this module', () => {
+      const imports = [...source.matchAll(/^import (?!type ).*?from '([^']+)'/gms)]
+      expect(imports.map((match) => match[1]).toSorted()).toEqual([
+        '@expo/ui/swift-ui',
+        '@expo/ui/swift-ui/modifiers',
+        'expo-widgets',
+      ])
+      expect(source).not.toMatch(/^(?:const|let|function) /m)
+    })
+  })
+
+  it('uses fill or scale changes instead of opacity fades when pressed', () => {
+    const pressOpacityViolations = readdirSync(SOURCE_DIR, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .flatMap((file) => {
+        const source = readFileSync(join(SOURCE_DIR, file), 'utf8')
+        return [...source.matchAll(/opacity:\s*[^,}]*\bpressed\b|\bactiveOpacity\b/g)].map(
+          (match) => {
+            const line = source.slice(0, match.index).split('\n').length
+            return `${file}:${line}`
+          },
+        )
+      })
+    expect(pressOpacityViolations).toEqual([])
   })
 })

@@ -164,7 +164,7 @@ function LinearList({
                     borderColor: colors.border,
                   }}
                 >
-                  <Text style={[styles.muted, { fontSize: 11, fontWeight: '500' }]}>
+                  <Text style={[styles.muted, { fontSize: 12, fontWeight: '500' }]}>
                     {issue.status}
                   </Text>
                 </View>

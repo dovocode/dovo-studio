@@ -48,7 +48,17 @@ export class WorkerCapacity {
           entry.reject(error)
         }
       }
-      this.waiting.forEach((entry, index) => entry.position(index + 1))
+      for (let index = 0; index < this.waiting.length;) {
+        const entry = this.waiting[index]!
+        try {
+          entry.position(index + 1)
+          index++
+        } catch (error) {
+          this.waiting.splice(index, 1)
+          entry.signal.removeEventListener('abort', entry.abort)
+          entry.reject(error)
+        }
+      }
     } finally {
       if (this.waiting.length && !this.timer) {
         this.timer = setTimeout(() => {

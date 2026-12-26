@@ -122,9 +122,9 @@ export function AgentFeedbackApprovalCard({
       aria-label="Agent feedback approval"
       className="space-y-2 rounded-lg border border-border p-3 text-xs"
     >
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 wrap-anywhere">
         <span className="font-medium text-foreground">{card.title}</span>
-        <span className="rounded border border-border px-1.5 py-0.5 text-micro uppercase text-muted-foreground">
+        <span className="rounded border border-border px-1.5 py-0.5 text-micro first-letter:uppercase text-muted-foreground">
           {card.kind.replace('_', ' ')}
         </span>
       </div>

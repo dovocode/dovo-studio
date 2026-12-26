@@ -428,7 +428,8 @@ export function QuickAiPanel({
                     if (next.context) setShowContextField(true)
                   }}
                   style={({ pressed }) => ({
-                    minHeight: 36,
+                    minHeight: 44,
+                    justifyContent: 'center',
                     paddingHorizontal: 12,
                     paddingVertical: 7,
                     borderRadius: 999,
@@ -471,6 +472,7 @@ export function QuickAiPanel({
                       onClearRecent()
                       selectChat(createQuickAiChat(profile, randomUUID()))
                     }}
+                    hitSlop={6}
                     style={{ minHeight: 32, justifyContent: 'center', paddingHorizontal: 6 }}
                   >
                     <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accent }}>
@@ -492,7 +494,7 @@ export function QuickAiPanel({
                         flexDirection: 'row',
                         alignItems: 'center',
                         gap: 8,
-                        minHeight: 40,
+                        minHeight: 44,
                         paddingHorizontal: 10,
                         paddingVertical: 8,
                         borderRadius: 10,
@@ -542,6 +544,7 @@ export function QuickAiPanel({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityState={{ expanded: contextExpanded }}
+                  hitSlop={{ top: 7, bottom: 7 }}
                   onPress={() =>
                     setExpandedTurns((current) => ({ ...current, [index]: !current[index] }))
                   }
@@ -612,6 +615,7 @@ export function QuickAiPanel({
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={uiText('Copy')}
+                    hitSlop={6}
                     onPress={() => void copyAnswer(turn.answer, index)}
                     style={{
                       flexDirection: 'row',
@@ -754,6 +758,7 @@ export function QuickAiPanel({
                   setShowContextField(false)
                   commitChat({ ...resolvedChat, context: '' })
                 }}
+                hitSlop={8}
                 style={{ minHeight: 28, justifyContent: 'center', paddingHorizontal: 4 }}
               >
                 <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accent }}>

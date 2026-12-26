@@ -1696,7 +1696,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                     setEditingBookmarkKey(key)
                     setEditingBookmarkFolder(tab.folder ?? '')
                   }}
-                  style={{ minHeight: 36, justifyContent: 'center', paddingVertical: 4 }}
+                  style={{ minHeight: 44, justifyContent: 'center' }}
                 >
                   <Text style={{ color: colors.accent, fontWeight: '600', fontSize: 14 }}>
                     {browserCopy.moveBookmark}
@@ -3161,7 +3161,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                     style={[
                                       styles.muted,
                                       {
-                                        fontSize: 11,
+                                        fontSize: 12,
                                         fontWeight: '600',
                                         fontVariant: ['tabular-nums'],
                                       },
@@ -3224,7 +3224,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                   style={[
                                     styles.muted,
                                     {
-                                      fontSize: 11,
+                                      fontSize: 12,
                                       fontWeight: '600',
                                       fontVariant: ['tabular-nums'],
                                     },
@@ -3367,7 +3367,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                                   style={[
                                                     styles.muted,
                                                     {
-                                                      fontSize: comfortable ? 12 : 11,
+                                                      fontSize: 12,
                                                       lineHeight: comfortable ? 16 : 14,
                                                       flex: 1,
                                                     },

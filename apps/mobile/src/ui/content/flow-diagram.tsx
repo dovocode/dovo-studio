@@ -211,7 +211,7 @@ const styles: {
     fontWeight: '500',
   },
   connectorLabel: {
-    fontSize: 11,
+    fontSize: 12,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
@@ -240,7 +240,7 @@ const styles: {
     marginBottom: 4,
   },
   badgeText: {
-    fontSize: 11,
+    fontSize: 12,
     lineHeight: 16,
     fontWeight: '600',
   },

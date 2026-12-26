@@ -53,7 +53,7 @@ export function QuestionField({
         </Text>
       </View>
       {q.multiple && (
-        <Text style={[styles.muted, { fontSize: 11 }]}>
+        <Text style={[styles.muted, { fontSize: 12 }]}>
           <InterfaceText>{'Select all that apply'}</InterfaceText>
         </Text>
       )}

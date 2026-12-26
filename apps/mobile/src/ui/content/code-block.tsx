@@ -364,7 +364,7 @@ export function CodeBlock({
               <Text
                 style={{
                   color: colors.accent ?? syntaxTheme.fg,
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: '600',
                   fontVariant: ['tabular-nums'],
                 }}
@@ -380,7 +380,7 @@ export function CodeBlock({
               accessibilityRole="button"
               accessibilityLabel={copied ? uiText('Copied') : uiText('Copy code')}
               onPress={onCopy}
-              style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 8 }}
+              style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
             >
               <Text
                 style={{
@@ -399,7 +399,7 @@ export function CodeBlock({
               wrap ? uiText('Scroll code horizontally') : uiText('Wrap code lines')
             }
             onPress={() => setWrap((value) => !value)}
-            style={{ minHeight: 36, justifyContent: 'center', paddingHorizontal: 8 }}
+            style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: 8 }}
           >
             <Text style={{ color: syntaxTheme.fg, fontSize: 12, fontWeight: '500' }}>
               {wrap ? uiText('Scroll') : uiText('Wrap')}

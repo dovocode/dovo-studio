@@ -80,7 +80,7 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
         {pipelines.length > 1 && (
           <Text
             style={{
-              fontSize: 11,
+              fontSize: 12,
               lineHeight: 15,
               color: colors.muted,
               fontVariant: ['tabular-nums'],

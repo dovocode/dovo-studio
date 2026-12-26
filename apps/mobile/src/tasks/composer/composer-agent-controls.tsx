@@ -124,7 +124,7 @@ function SummaryText({
             numberOfLines={1}
             style={{
               flexShrink: 1,
-              fontSize: small ? 11 : 13,
+              fontSize: small ? 12 : 13,
               fontWeight: '500',
               color: small ? colors.muted : colors.text,
             }}
@@ -137,10 +137,7 @@ function SummaryText({
       {!summary.automatic && summary.ultra && (
         <Icon name="ultra" size={small ? 10 : 12} color={colors.muted} />
       )}
-      <Text
-        numberOfLines={1}
-        style={{ flexShrink: 0, fontSize: small ? 11 : 12, color: colors.muted }}
-      >
+      <Text numberOfLines={1} style={{ flexShrink: 0, fontSize: 12, color: colors.muted }}>
         {summary.reasoning}
       </Text>
     </>
@@ -201,7 +198,7 @@ export function ComposerAgentLine({
         }}
       >
         {nextTurn && (
-          <Text style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}>
+          <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
             {uiText('Next')}
           </Text>
         )}

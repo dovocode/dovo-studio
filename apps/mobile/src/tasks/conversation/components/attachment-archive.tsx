@@ -405,13 +405,13 @@ export function AttachmentArchive({
                     {entry.path.slice(folder.length).replace(/\/$/, '')}
                   </Text>
                   {entry.modifiedAt && (
-                    <Text style={{ color: colors.muted, fontSize: 11 }}>
+                    <Text style={{ color: colors.muted, fontSize: 12 }}>
                       {formatArchiveDateTime(entry.modifiedAt)}
                     </Text>
                   )}
                 </View>
                 {!entry.directory && (
-                  <Text style={{ color: colors.muted, fontSize: 11 }}>
+                  <Text style={{ color: colors.muted, fontSize: 12 }}>
                     {fileSizeLabel(entry.size)}
                   </Text>
                 )}

@@ -1,10 +1,26 @@
 import { Image, Link, Text, VStack, HStack, Spacer } from '@expo/ui/swift-ui'
-import { font, foregroundStyle, padding, lineLimit } from '@expo/ui/swift-ui/modifiers'
+import {
+  activityBackgroundTint,
+  font,
+  foregroundStyle,
+  padding,
+  lineLimit,
+} from '@expo/ui/swift-ui/modifiers'
 import { createLiveActivity } from 'expo-widgets'
 import type { LiveTaskProps } from '@dovo/protocol'
 
 export default createLiveActivity('DovoTask', (props: LiveTaskProps) => {
   'widget'
+  // Babel ships this function to the widget as source text, so imports are not available here.
+  // `design-tokens-guard.test.ts` keeps these values equal to the Dovo dark theme.
+  const palette = {
+    background: '#131518',
+    text: '#e7eaec',
+    muted: '#b5b8bc',
+    success: '#71d29d',
+    warning: '#e2b254',
+    error: '#ff98a5',
+  }
   const working = props.status === 'Working'
   const symbol =
     props.status === 'Needs input'
@@ -15,12 +31,21 @@ export default createLiveActivity('DovoTask', (props: LiveTaskProps) => {
           ? 'checkmark.circle'
           : 'exclamationmark.circle'
   const detail = (
-    <VStack alignment="leading" spacing={5} modifiers={[padding({ all: 14 })]}>
+    <VStack
+      alignment="leading"
+      spacing={5}
+      modifiers={[
+        padding({ all: 14 }),
+        foregroundStyle(palette.text),
+        // Without a tint the Lock Screen banner turns light in light mode and hides these colors.
+        activityBackgroundTint(palette.background),
+      ]}
+    >
       <HStack>
         <Image systemName={symbol} />
         <Text modifiers={[font({ weight: 'semibold', size: 13 })]}>{props.status}</Text>
         {(props.activeThreads ?? 0) > 1 && (working || props.status === 'Needs input') && (
-          <Text modifiers={[font({ size: 11 }), foregroundStyle('#a3a3a3')]}>
+          <Text modifiers={[font({ size: 11 }), foregroundStyle(palette.muted)]}>
             {props.activeThreads} active threads
           </Text>
         )}
@@ -43,7 +68,7 @@ export default createLiveActivity('DovoTask', (props: LiveTaskProps) => {
           <Text modifiers={[font({ size: 11 })]}>{props.queued} queued</Text>
         </HStack>
       )}
-      <Text modifiers={[font({ size: 12 }), foregroundStyle('#a3a3a3'), lineLimit(1)]}>
+      <Text modifiers={[font({ size: 12 }), foregroundStyle(palette.muted), lineLimit(1)]}>
         {props.project ? `${props.project} · ${props.device}` : props.device}
       </Text>
       {props.status === 'Needs input' && props.approvalId && (
@@ -51,14 +76,18 @@ export default createLiveActivity('DovoTask', (props: LiveTaskProps) => {
           <Link
             destination={`dovo://live-action/allow?runtimeId=${encodeURIComponent(props.runtimeId ?? '')}&taskId=${encodeURIComponent(props.taskId ?? '')}&targetId=${encodeURIComponent(props.approvalId)}`}
           >
-            <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#4ade80')]}>
+            <Text
+              modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle(palette.success)]}
+            >
               Allow once
             </Text>
           </Link>
           <Link
             destination={`dovo://live-action/deny?runtimeId=${encodeURIComponent(props.runtimeId ?? '')}&taskId=${encodeURIComponent(props.taskId ?? '')}&targetId=${encodeURIComponent(props.approvalId)}`}
           >
-            <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#f87171')]}>
+            <Text
+              modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle(palette.error)]}
+            >
               Deny
             </Text>
           </Link>
@@ -69,7 +98,9 @@ export default createLiveActivity('DovoTask', (props: LiveTaskProps) => {
           <Link
             destination={`dovo://live-action/stop?runtimeId=${encodeURIComponent(props.runtimeId ?? '')}&taskId=${encodeURIComponent(props.taskId)}&targetId=${encodeURIComponent(props.taskId)}${props.runId ? `&runId=${encodeURIComponent(props.runId)}` : ''}`}
           >
-            <Text modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle('#fbbf24')]}>
+            <Text
+              modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle(palette.warning)]}
+            >
               Stop
             </Text>
           </Link>

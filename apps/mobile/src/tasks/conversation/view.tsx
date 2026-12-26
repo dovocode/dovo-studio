@@ -222,7 +222,7 @@ function CheckpointRow({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uiText('Open turn diff')}
-            hitSlop={6}
+            hitSlop={8}
             onPress={() => openCheckpoint(checkpoint.turnId)}
             style={({ pressed }) => ({
               flexDirection: 'row',
@@ -234,7 +234,6 @@ function CheckpointRow({
               borderWidth: highContrast ? 1 : 0.5,
               borderColor: colors.border,
               backgroundColor: pressed ? colors.selection : colors.elevated,
-              opacity: pressed ? 0.8 : 1,
             })}
           >
             <Text style={{ fontSize: 12, lineHeight: 15, fontWeight: '600', color: colors.text }}>
@@ -605,7 +604,7 @@ const Message = memo(function Message() {
           }
         >
           {childResult && (
-            <Text style={[styles.muted, { fontSize: 11 }]}>
+            <Text style={[styles.muted, { fontSize: 12 }]}>
               <InterfaceText>{'Dovo child result'}</InterfaceText>
             </Text>
           )}

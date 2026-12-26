@@ -494,9 +494,11 @@ export function MessageActions({
           style={({ pressed }) => ({
             width: 44,
             minHeight: 44,
+            borderRadius: 10,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: pressed || !connected ? 0.5 : 1,
+            backgroundColor: pressed ? colors.selection : 'transparent',
+            opacity: !connected ? 0.5 : 1,
           })}
         >
           <Icon name="star" size={14} color={colors.accent} filled />
@@ -514,9 +516,11 @@ export function MessageActions({
           style={({ pressed }) => ({
             width: 44,
             minHeight: 44,
+            borderRadius: 10,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: pressed || !connected || retrying ? 0.5 : 1,
+            backgroundColor: pressed ? colors.selection : 'transparent',
+            opacity: !connected || retrying ? 0.5 : 1,
           })}
         >
           <Icon name="refresh" size={14} color={colors.muted} />
@@ -532,9 +536,10 @@ export function MessageActions({
           style={({ pressed }) => ({
             width: 44,
             minHeight: 44,
+            borderRadius: 10,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: pressed ? 0.5 : 1,
+            backgroundColor: pressed ? colors.selection : 'transparent',
           })}
         >
           <Icon name="more" size={15} color={colors.muted} />
@@ -734,7 +739,8 @@ function OverflowRow(props: {
         flexDirection: 'row',
         alignItems: 'center',
         gap: 10,
-        opacity: pressed || props.disabled ? 0.5 : 1,
+        backgroundColor: pressed ? colors.selection : 'transparent',
+        opacity: props.disabled ? 0.5 : 1,
       })}
     >
       <Icon name={props.icon} size={16} color={colors.text} />
@@ -764,9 +770,10 @@ function ActionButton(props: {
       style={({ pressed }) => ({
         width: 44,
         minHeight: 44,
+        borderRadius: 10,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: pressed ? 0.5 : 1,
+        backgroundColor: pressed ? colors.selection : 'transparent',
       })}
     >
       <Icon

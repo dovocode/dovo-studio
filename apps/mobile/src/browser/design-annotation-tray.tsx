@@ -59,20 +59,30 @@ export function MobileDesignAnnotationTray({
                 flexDirection: 'row',
                 justifyContent: 'space-between',
                 alignItems: 'center',
+                gap: 12,
               }}
             >
-              <Text style={{ fontWeight: '600', fontSize: 13 }}>
+              <Text
+                numberOfLines={2}
+                style={{ flexShrink: 1, minWidth: 0, fontWeight: '600', fontSize: 13 }}
+              >
                 {item.kind === 'element'
                   ? `#${idx + 1} ${item.element.selector}`
                   : `#${idx + 1} ${uiText('Screenshot drawing')}`}
               </Text>
-              <Pressable onPress={() => onRemoveItem(item.id)}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${uiText('Remove')} ${idx + 1}`}
+                hitSlop={14}
+                onPress={() => onRemoveItem(item.id)}
+              >
                 <Text style={styles.muted}>{uiText('Remove')}</Text>
               </Pressable>
             </View>
             <TextInput
               value={item.note}
               onChangeText={(value) => onUpdateNote(item.id, value)}
+              accessibilityLabel={uiText('Add feedback note…')}
               placeholder={uiText('Add feedback note…')}
               placeholderTextColor={colors.muted}
               style={{

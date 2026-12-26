@@ -348,7 +348,7 @@ export function ShareInboxSheet({
               onPress={() => setDestination(tab.id)}
               style={{
                 flex: 1,
-                minHeight: 36,
+                minHeight: 44,
                 borderRadius: designTokens.radius.control - 2,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -446,6 +446,11 @@ export function ShareInboxSheet({
           onChangeText={setNote}
           editable={!busyIntent}
           multiline
+          accessibilityLabel={
+            files.length > 0
+              ? uiText('Add a note for the agent (optional)…')
+              : uiText('Message or link to send…')
+          }
           placeholder={
             files.length > 0
               ? uiText('Add a note for the agent (optional)…')

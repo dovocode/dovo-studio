@@ -440,7 +440,7 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
                           overflow: 'hidden',
                           backgroundColor: colors.selection,
                           textAlign: 'center',
-                          fontSize: 11,
+                          fontSize: 12,
                         },
                       ]}
                     >
@@ -585,7 +585,7 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
                         <Icon name="checklist" size={11} color={colors.accent} />
                         <Text
                           numberOfLines={1}
-                          style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}
+                          style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}
                         >
                           {uiText('Plan')}
                         </Text>
@@ -620,7 +620,7 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
                               ellipsizeMode="tail"
                               style={{
                                 flexShrink: 1,
-                                fontSize: 11,
+                                fontSize: 12,
                                 fontWeight: '500',
                                 color: colors.text,
                               }}

@@ -112,11 +112,10 @@ export const BotStrip = memo(function BotStrip({
                   style={[
                     styles.muted,
                     {
-                      fontSize: 11,
-                      lineHeight: 14,
+                      fontSize: 12,
+                      lineHeight: 16,
                       fontWeight: '500',
                       textAlign: 'center',
-                      opacity: highContrast ? 1 : 0.78,
                     },
                   ]}
                 >
@@ -390,7 +389,7 @@ const BotTile = memo(function BotTile({
             <Text
               testID={`Bot attention ${row.key}`}
               style={{
-                fontSize: capsule ? 11 : 13,
+                fontSize: capsule ? 12 : 13,
                 lineHeight: capsule ? 14 : 17,
                 fontWeight: '600',
                 color: attentionColor,

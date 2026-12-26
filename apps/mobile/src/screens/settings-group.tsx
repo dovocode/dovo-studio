@@ -338,6 +338,8 @@ function SettingsSwitchControl({
   const grouped = useContext(GroupContext)
   return (
     <Pressable
+      // The labeled switch is the control. Grouping the row would hide its on or off state.
+      accessible={false}
       disabled={disabled}
       unstable_pressDelay={0}
       android_ripple={Platform.OS === 'android' ? { color: colors.selection } : undefined}

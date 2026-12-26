@@ -130,8 +130,7 @@ function BotWorkControls({
           justifyContent: 'center',
           gap: 4,
           paddingHorizontal: 6,
-          backgroundColor: !glass && pressed ? colors.elevated : 'transparent',
-          opacity: glass && pressed ? 0.6 : 1,
+          backgroundColor: pressed ? (glass ? colors.selection : colors.elevated) : 'transparent',
         })}
       >
         <Icon name={name} size={14} color={tone === 'default' ? colors.muted : accentColor} />
@@ -154,7 +153,6 @@ function BotWorkControls({
             color: accentColor,
             fontWeight: '600',
             fontVariant: ['tabular-nums'],
-            opacity: active ? 1 : 0.6,
           }}
         >
           {count}
@@ -272,11 +270,15 @@ function BotWorkControls({
             style={({ pressed }) => ({
               width: 44,
               height: 44,
-              backgroundColor: !glass && pressed ? colors.elevated : 'transparent',
+              backgroundColor: pressed
+                ? glass
+                  ? colors.selection
+                  : colors.elevated
+                : 'transparent',
               alignItems: 'center',
               justifyContent: 'center',
               // Fade the icon, not the glass around it. UIKit cannot draw glass in a faded view.
-              opacity: archiveDisabled ? 0.45 : glass && pressed ? 0.6 : 1,
+              opacity: archiveDisabled ? 0.45 : 1,
             })}
           >
             <Icon name="newChat" size={16} color={glass ? colors.text : colors.muted} />

@@ -21,7 +21,7 @@ export function PipelineStepProgress({ job }: { job: ForgePipelineJob }) {
       accessibilityLabel={uiText('{value0} step progress', { value0: job.name })}
       style={{ gap: 5 }}
     >
-      <Text style={[styles.muted, { fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] }]}>
+      <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] }]}>
         <InterfaceText values={{ value0: completed, value1: steps.length }}>
           {'{value0}/{value1} steps complete'}
         </InterfaceText>

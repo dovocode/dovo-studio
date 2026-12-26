@@ -386,7 +386,6 @@ export function MobileActivityInbox({
                 borderBottomWidth: highContrast ? 1 : 0.5,
                 borderBottomColor: colors.border,
                 backgroundColor: selected ? colors.selection : 'transparent',
-                opacity: item.read && !selected ? 0.65 : 1,
               }}
             >
               <Pressable
@@ -454,7 +453,7 @@ export function MobileActivityInbox({
                       <Text
                         style={[
                           styles.muted,
-                          { fontSize: 11, flexShrink: 0, fontVariant: ['tabular-nums'] },
+                          { fontSize: 12, flexShrink: 0, fontVariant: ['tabular-nums'] },
                         ]}
                       >
                         {dateLabel}
@@ -490,11 +489,12 @@ export function MobileActivityInbox({
                     )
                   }
                   style={({ pressed }) => ({
-                    width: 40,
+                    width: 44,
                     minHeight: 44,
+                    borderRadius: 10,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    opacity: pressed ? 0.5 : 0.65,
+                    backgroundColor: pressed ? colors.selection : 'transparent',
                   })}
                 >
                   <Icon name="close" size={14} color={colors.muted} />

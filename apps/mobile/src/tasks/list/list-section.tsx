@@ -35,7 +35,7 @@ export function ListSectionHeader({
   spaced: boolean
   onPress: () => void
 }) {
-  const { colors, styles, highContrast } = useTheme()
+  const { colors, styles } = useTheme()
   const dot = statusColor(section, colors)
   return (
     <View style={{ marginTop: spaced ? 16 : 4 }}>
@@ -64,7 +64,6 @@ export function ListSectionHeader({
             styles.caption,
             {
               fontWeight: '500',
-              opacity: highContrast ? 1 : 0.72,
               fontVariant: ['tabular-nums'],
             },
           ]}

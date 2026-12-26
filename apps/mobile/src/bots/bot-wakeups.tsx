@@ -311,19 +311,15 @@ export function BotWakeupsSection({ task }: { task: Task }) {
       `${task.id}:${key}:${Date.now().toString(36)}:${Math.random().toString(36).slice(2, 10)}`
     pendingTriggerRef.current.set(key, requestId)
     act(async () => {
-      try {
-        await runClientEffect(
-          callEffect(
-            '/api/bots/wakeup/trigger',
-            { id: task.id, ...(wakeupId ? { wakeupId } : {}), requestId },
-            botResultSchema,
-          ),
-        )
-        pendingTriggerRef.current.delete(key)
-        setNotice(uiText('Wake-up sent to Bot.'))
-      } catch (error) {
-        throw error
-      }
+      await runClientEffect(
+        callEffect(
+          '/api/bots/wakeup/trigger',
+          { id: task.id, ...(wakeupId ? { wakeupId } : {}), requestId },
+          botResultSchema,
+        ),
+      )
+      pendingTriggerRef.current.delete(key)
+      setNotice(uiText('Wake-up sent to Bot.'))
     })
   }
 
@@ -399,7 +395,7 @@ export function BotWakeupsSection({ task }: { task: Task }) {
                     setAdding(true)
                   }}
                   style={{
-                    minHeight: 36,
+                    minHeight: 44,
                     paddingHorizontal: 12,
                     borderRadius: 999,
                     borderWidth: 1,

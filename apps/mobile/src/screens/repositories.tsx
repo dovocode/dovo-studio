@@ -516,7 +516,7 @@ export function AddProject({
                   onPress={() => setSource(item.id)}
                   style={({ pressed }) => ({
                     flexGrow: 1,
-                    minHeight: 38,
+                    minHeight: 44,
                     paddingHorizontal: 10,
                     paddingVertical: 8,
                     borderRadius: 9,
@@ -604,7 +604,7 @@ export function AddProject({
                           onPress={() => setLocationMode(option.id)}
                           style={({ pressed }) => ({
                             flex: 1,
-                            minHeight: 36,
+                            minHeight: 44,
                             paddingHorizontal: 10,
                             borderRadius: 9,
                             alignItems: 'center',
@@ -687,6 +687,7 @@ export function AddProject({
                         {uiText('Initialize Git repository (main)')}
                       </Text>
                       <Switch
+                        accessibilityLabel={uiText('Initialize Git repository (main)')}
                         value={initGit || alsoCreateGithub}
                         disabled={busy || alsoCreateGithub}
                         onValueChange={setInitGit}
@@ -713,6 +714,7 @@ export function AddProject({
                         {uiText('Create starter README.md')}
                       </Text>
                       <Switch
+                        accessibilityLabel={uiText('Create starter README.md')}
                         value={createReadme}
                         disabled={busy}
                         onValueChange={setCreateReadme}
@@ -739,6 +741,7 @@ export function AddProject({
                         {uiText('Also create on GitHub')}
                       </Text>
                       <Switch
+                        accessibilityLabel={uiText('Also create on GitHub')}
                         value={alsoCreateGithub}
                         disabled={busy}
                         onValueChange={(enabled) => {
@@ -816,7 +819,12 @@ export function AddProject({
                         <Text style={[styles.muted, { flex: 1 }]}>
                           {uiText('Create initial commit and push to origin')}
                         </Text>
-                        <Switch value={githubPush} disabled={busy} onValueChange={setGithubPush} />
+                        <Switch
+                          accessibilityLabel={uiText('Create initial commit and push to origin')}
+                          value={githubPush}
+                          disabled={busy}
+                          onValueChange={setGithubPush}
+                        />
                       </View>
                     </View>
                   )}

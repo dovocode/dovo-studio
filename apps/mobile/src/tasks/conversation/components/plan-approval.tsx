@@ -68,7 +68,12 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
             return (
               <View key={step.index} style={{ gap: 4 }}>
                 <Pressable
-                  accessibilityRole="button"
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: !skipped }}
+                  accessibilityActions={[{ name: 'addNote', label: uiText('Note for this step…') }]}
+                  onAccessibilityAction={(event) => {
+                    if (event.nativeEvent.actionName === 'addNote') setNoteStep(step.index)
+                  }}
                   onPress={() =>
                     setEdits((prev) => ({
                       ...prev,
@@ -78,7 +83,7 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
                   onLongPress={() =>
                     setNoteStep((curr) => (curr === step.index ? null : step.index))
                   }
-                  style={{ flexDirection: 'row', gap: 6, alignItems: 'flex-start' }}
+                  style={{ flexDirection: 'row', gap: 6, alignItems: 'center', minHeight: 44 }}
                 >
                   <Text style={styles.muted}>{`${step.index}.`}</Text>
                   <Text
@@ -103,6 +108,7 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
                         [step.index]: { ...prev[step.index], note: text, skip: false },
                       }))
                     }
+                    accessibilityLabel={uiText('Note for this step…')}
                     placeholder={uiText('Note for this step…')}
                     placeholderTextColor={colors.muted}
                     style={{
