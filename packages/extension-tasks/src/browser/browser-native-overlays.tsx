@@ -111,7 +111,7 @@ export function BrowserLoadErrorPage({
       className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-background p-6"
       role="alert"
     >
-      <div className="w-full max-w-lg space-y-4 rounded-2xl border bg-card p-6 shadow-sm">
+      <div className="w-full max-w-lg space-y-4 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-6 shadow-[var(--skin-shadow-elevation-3)]">
         <div className="flex items-start gap-3">
           <div className="rounded-xl bg-destructive/10 p-2.5 text-destructive">
             <Icon size={20} />
@@ -217,7 +217,7 @@ export function BrowserClientCertDialog({
       aria-modal="true"
       aria-label="Select client certificate"
     >
-      <div className="w-full max-w-lg space-y-4 rounded-2xl border bg-card p-6 shadow-md">
+      <div className="w-full max-w-lg space-y-4 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-6 shadow-[var(--skin-shadow-elevation-3)]">
         <div className="space-y-1">
           <h2 className="text-base font-semibold">Select a client certificate</h2>
           <p className="text-xs text-muted-foreground">

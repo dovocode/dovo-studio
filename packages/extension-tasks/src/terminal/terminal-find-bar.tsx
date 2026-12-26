@@ -98,7 +98,7 @@ export function TerminalFindBar({
     <div
       role="search"
       aria-label="Find in terminal"
-      className="absolute right-3 top-2 z-20 flex max-w-md flex-col gap-1 rounded-lg border bg-popover/95 p-1.5 text-xs text-popover-foreground shadow-lg backdrop-blur"
+      className="absolute right-3 top-2 z-20 flex max-w-md flex-col gap-1 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 text-ink-primary shadow-[var(--skin-shadow-elevation-2)] p-1.5 text-xs"
     >
       <div className="flex items-center gap-1">
         <input

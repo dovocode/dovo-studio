@@ -530,7 +530,7 @@ export function ConversationRail({
                   side="right"
                   sideOffset={10}
                   collisionPadding={12}
-                  className="pointer-events-none w-80 max-w-[calc(100vw-5rem)] rounded-xl bg-popover px-3 py-3 text-left text-sm leading-5 shadow-lg"
+                  className="studio-menu-surface pointer-events-none w-80 max-w-[calc(100vw-5rem)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] px-3 py-3 text-left text-sm leading-5"
                 >
                   <p className="line-clamp-2 break-words font-medium">{item.label}</p>
                   {item.preview && (

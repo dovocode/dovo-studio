@@ -2,6 +2,8 @@ import { Fragment, useState } from 'react'
 import { Pressable, View, type TextStyle, type ViewStyle } from 'react-native'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { FlowCard, FlowDiagram, FlowNodeTone } from '@dovo/protocol'
+import { designTokens } from '@dovo/design'
+import { CodeText, CodeWell } from './code-well'
 import { Text } from './text'
 import { useTheme, type MobileColors } from '../theme'
 
@@ -32,15 +34,22 @@ function FlowStepCard({ card }: { card: FlowCard }) {
       style={[
         styles.card,
         {
-          backgroundColor: colors.elevated,
+          backgroundColor: colors.background,
           borderColor: colors.border,
-          borderWidth: highContrast ? 1 : 0.5,
+          borderWidth: highContrast ? 1 : 0,
         },
       ]}
     >
       {card.badge ? (
         <View
-          style={[styles.badge, { backgroundColor: colors.surface, borderColor: colors.border }]}
+          style={[
+            styles.badge,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: highContrast ? 1 : 0,
+            },
+          ]}
         >
           <Text style={[styles.badgeText, { color: colors.muted }]}>{card.badge}</Text>
         </View>
@@ -57,7 +66,7 @@ function FlowStepCard({ card }: { card: FlowCard }) {
 
 export function MobileFlowDiagram({ diagram, source }: { diagram: FlowDiagram; source: string }) {
   const uiText = useInterfaceText()
-  const { colors, highContrast, typography } = useTheme()
+  const { colors, highContrast } = useTheme()
   const [showSource, setShowSource] = useState(false)
 
   return (
@@ -69,7 +78,7 @@ export function MobileFlowDiagram({ diagram, source }: { diagram: FlowDiagram; s
         {
           backgroundColor: colors.surface,
           borderColor: colors.border,
-          borderWidth: highContrast ? 1 : 0.5,
+          borderWidth: highContrast ? 1 : 0,
         },
       ]}
     >
@@ -83,8 +92,10 @@ export function MobileFlowDiagram({ diagram, source }: { diagram: FlowDiagram; s
           accessibilityRole="button"
           accessibilityLabel={showSource ? uiText('Show diagram') : uiText('Show diagram source')}
           onPress={() => setShowSource((prev) => !prev)}
-          hitSlop={8}
-          style={styles.toggleBtn}
+          style={({ pressed }) => [
+            styles.toggleBtn,
+            { backgroundColor: pressed ? colors.selection : 'transparent' },
+          ]}
         >
           <Text style={[styles.toggleText, { color: colors.muted }]}>
             {showSource ? uiText('Diagram') : uiText('Source')}
@@ -93,22 +104,9 @@ export function MobileFlowDiagram({ diagram, source }: { diagram: FlowDiagram; s
       </View>
 
       {showSource ? (
-        <View
-          style={[
-            styles.sourceBox,
-            { backgroundColor: colors.elevated, borderColor: colors.border },
-          ]}
-        >
-          <Text
-            selectable
-            style={[
-              styles.sourceText,
-              { color: colors.muted, fontFamily: typography?.monospaceFontFamily },
-            ]}
-          >
-            {source}
-          </Text>
-        </View>
+        <CodeWell on="card">
+          <CodeText color={colors.muted}>{source}</CodeText>
+        </CodeWell>
       ) : (
         <View style={styles.steps}>
           {diagram.steps.map((step, index) => (
@@ -122,8 +120,9 @@ export function MobileFlowDiagram({ diagram, source }: { diagram: FlowDiagram; s
                         styles.connectorLabel,
                         {
                           color: colors.muted,
-                          backgroundColor: colors.elevated,
+                          backgroundColor: colors.background,
                           borderColor: colors.border,
+                          borderWidth: highContrast ? 1 : 0,
                         },
                       ]}
                     >
@@ -168,11 +167,9 @@ const styles: {
   badgeText: TextStyle
   cardTitle: TextStyle
   cardSubtitle: TextStyle
-  sourceBox: ViewStyle
-  sourceText: TextStyle
 } = {
   container: {
-    borderRadius: 16,
+    borderRadius: designTokens.radius.card,
     padding: 12,
     marginVertical: 8,
   },
@@ -188,11 +185,15 @@ const styles: {
     fontWeight: '600',
   },
   toggleBtn: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
+    minWidth: designTokens.touchTarget,
+    minHeight: designTokens.touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRadius: designTokens.radius.control,
   },
   toggleText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '500',
   },
   steps: {
@@ -214,7 +215,6 @@ const styles: {
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 999,
-    borderWidth: 0.5,
     overflow: 'hidden',
   },
   branchRow: {
@@ -227,7 +227,7 @@ const styles: {
     flexBasis: 130,
   },
   card: {
-    borderRadius: 12,
+    borderRadius: designTokens.radius.control,
     paddingHorizontal: 14,
     paddingVertical: 12,
     alignItems: 'center',
@@ -235,7 +235,6 @@ const styles: {
   },
   badge: {
     borderRadius: 999,
-    borderWidth: 0.5,
     paddingHorizontal: 8,
     paddingVertical: 1,
     marginBottom: 4,
@@ -256,14 +255,5 @@ const styles: {
     textAlign: 'center',
     lineHeight: 18,
     marginTop: 3,
-  },
-  sourceBox: {
-    borderRadius: 10,
-    borderWidth: 0.5,
-    padding: 10,
-  },
-  sourceText: {
-    fontSize: 12,
-    lineHeight: 18,
   },
 }

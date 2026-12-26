@@ -162,7 +162,7 @@ export function ProjectIconSettings({ repository }: { repository: Repository }) 
             align="end"
             sideOffset={8}
             aria-label="Choose project icon"
-            className="z-50 w-80 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3 shadow-lg"
+            className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-2rem)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3"
           >
             {(['icon', 'emoji'] as const).map((kind) => (
               <div key={kind} className="mb-3 last:mb-0">

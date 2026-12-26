@@ -46,6 +46,7 @@ import {
 import { nerdFontFamily } from '@dovo/studio-core/fonts'
 import { SettingsChoice as Choice } from './settings-controls'
 import { Icon } from '../ui/controls/icon'
+import { designTokens } from '@dovo/design'
 import { Text } from '../ui/content/text'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
@@ -443,10 +444,13 @@ export default function AppearanceScreen() {
                     borderRadius: 16,
                     padding: 12,
                     gap: 10,
-                    backgroundColor: selected ? colors.selection : colors.background,
-                    borderWidth: selected ? 1.5 : 1,
-                    borderColor: selected ? colors.accent : colors.border,
-                    opacity: pressed ? 0.78 : 1,
+                    backgroundColor: pressed || selected ? colors.selection : colors.background,
+                    borderWidth: 1,
+                    borderColor: selected
+                      ? colors.accent
+                      : highContrast
+                        ? colors.border
+                        : 'transparent',
                   })}
                 >
                   <View
@@ -525,10 +529,13 @@ export default function AppearanceScreen() {
                     minWidth: 140,
                     borderRadius: 16,
                     overflow: 'hidden',
-                    backgroundColor: selected ? colors.selection : colors.background,
-                    borderWidth: selected ? 1.5 : 1,
-                    borderColor: selected ? stageColors.accent : colors.border,
-                    opacity: pressed ? 0.78 : 1,
+                    backgroundColor: pressed || selected ? colors.selection : colors.background,
+                    borderWidth: 1,
+                    borderColor: selected
+                      ? stageColors.accent
+                      : highContrast
+                        ? colors.border
+                        : 'transparent',
                   })}
                 >
                   <SkinCardBanner id={id} colors={stageColors} />
@@ -591,8 +598,12 @@ export default function AppearanceScreen() {
                     borderRadius: 16,
                     overflow: 'hidden',
                     backgroundColor: selected ? colors.selection : colors.background,
-                    borderWidth: selected ? 1.5 : 1,
-                    borderColor: selected ? stageColors.accent : colors.border,
+                    borderWidth: 1,
+                    borderColor: selected
+                      ? stageColors.accent
+                      : highContrast
+                        ? colors.border
+                        : 'transparent',
                   }}
                 >
                   <Pressable
@@ -612,7 +623,7 @@ export default function AppearanceScreen() {
                       }
                     }}
                     style={({ pressed }) => ({
-                      opacity: pressed ? 0.78 : 1,
+                      backgroundColor: pressed ? colors.selection : 'transparent',
                     })}
                   >
                     <SkinCardBanner
@@ -653,7 +664,16 @@ export default function AppearanceScreen() {
                         ...(skin === custom.id ? { skin: 'none' } : {}),
                       })
                     }
-                    style={{ alignSelf: 'flex-end', paddingHorizontal: 10, paddingVertical: 6 }}
+                    style={({ pressed }) => ({
+                      alignSelf: 'flex-end',
+                      minWidth: designTokens.touchTarget,
+                      minHeight: designTokens.touchTarget,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      paddingHorizontal: 10,
+                      borderRadius: designTokens.radius.control,
+                      backgroundColor: pressed ? colors.selection : 'transparent',
+                    })}
                   >
                     <Text style={[styles.muted, { fontSize: 12, color: colors.error }]}>
                       {uiText('Remove')}
@@ -735,21 +755,20 @@ export default function AppearanceScreen() {
                   }
                   style={({ pressed }) => ({
                     alignSelf: 'flex-start',
-                    minHeight: 36,
+                    minHeight: designTokens.touchTarget,
                     paddingHorizontal: 12,
-                    borderRadius: 10,
-                    borderWidth: 1,
+                    borderRadius: designTokens.radius.control,
+                    borderWidth: highContrast ? 1 : 0,
                     borderColor: colors.border,
-                    backgroundColor: colors.background,
+                    backgroundColor: pressed ? colors.selection : colors.background,
                     justifyContent: 'center',
-                    opacity: pressed ? 0.72 : 1,
                   })}
                 >
                   <Text style={[styles.text, { fontSize: 13, fontWeight: '600' }]}>
                     {`${uiText('Preview sound')} · ${skinSoundPackLabel(resolveSkinSoundPack(skin, customSkins))}`}
                   </Text>
                 </Pressable>
-                <Text style={[styles.muted, { fontSize: 11, lineHeight: 15 }]}>
+                <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
                   {`${skinAudioCredits.title} · ${skinAudioCredits.license}`}
                 </Text>
               </View>

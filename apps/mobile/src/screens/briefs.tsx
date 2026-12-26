@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
@@ -240,7 +240,9 @@ export default function BriefsScreen() {
 
       {error ? (
         <View style={{ paddingHorizontal: 16, paddingVertical: 8 }}>
-          <Text style={{ color: colors.error }}>{error}</Text>
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
+          </Text>
         </View>
       ) : null}
 
@@ -257,7 +259,11 @@ export default function BriefsScreen() {
           )}
         />
       ) : (
-        <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={styles.content}
+          keyboardShouldPersistTaps="handled"
+        >
           <Choice
             label={uiText('Brief')}
             value={selectedId}
@@ -302,13 +308,7 @@ export default function BriefsScreen() {
                 detail.decisions.map((decision) => (
                   <View
                     key={`${decision.source ?? 'local'}:${decision.decisionKey}`}
-                    style={{
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      borderRadius: 10,
-                      padding: 12,
-                      gap: 6,
-                    }}
+                    style={styles.card}
                   >
                     <Text style={{ fontWeight: '600' }}>
                       {`#${decision.decisionKey} · ${decision.title} (${decision.status})`}
@@ -338,16 +338,7 @@ export default function BriefsScreen() {
 
               {tab === 'pages' &&
                 detail.pages.map((page) => (
-                  <View
-                    key={`${page.source ?? 'local'}:${page.slug}`}
-                    style={{
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      borderRadius: 10,
-                      padding: 12,
-                      gap: 6,
-                    }}
-                  >
+                  <View key={`${page.source ?? 'local'}:${page.slug}`} style={styles.card}>
                     <Text style={{ fontWeight: '600' }}>{page.title}</Text>
                     <Text style={{ color: colors.muted }}>{page.body}</Text>
                   </View>
@@ -355,17 +346,10 @@ export default function BriefsScreen() {
 
               {tab === 'work' &&
                 detail.workItems.map((item) => (
-                  <View
-                    key={item.id}
-                    style={{
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      borderRadius: 10,
-                      padding: 12,
-                      gap: 6,
-                    }}
-                  >
-                    <Text style={{ fontWeight: '600' }}>{`${item.title} · ${item.status}`}</Text>
+                  <View key={item.id} style={styles.card}>
+                    <Text
+                      style={{ fontWeight: '600' }}
+                    >{`${item.title} · ${item.status.replace('_', ' ')}`}</Text>
                     {item.staleDecisionKeys.length > 0 ? (
                       <Text style={{ color: colors.error }}>
                         {uiText('Stale decisions: {ids}', {
@@ -385,20 +369,13 @@ export default function BriefsScreen() {
                             next !== item.status && canTransitionBriefWorkStatus(item.status, next),
                         )
                         .map((next) => (
-                          <Pressable
+                          <Action
                             key={next}
+                            variant="outline"
+                            label={uiText('Mark {status}', { status: next.replace('_', ' ') })}
                             disabled={busy}
                             onPress={() => void transitionWork(item.id, next, item.revision)}
-                            style={{
-                              borderWidth: 1,
-                              borderColor: colors.border,
-                              borderRadius: 8,
-                              paddingHorizontal: 10,
-                              paddingVertical: 6,
-                            }}
-                          >
-                            <Text>{uiText('Mark {status}', { status: next })}</Text>
-                          </Pressable>
+                          />
                         ))}
                     </View>
                   </View>
@@ -406,16 +383,7 @@ export default function BriefsScreen() {
 
               {tab === 'prototypes' &&
                 detail.prototypes.map((proto) => (
-                  <View
-                    key={proto.id}
-                    style={{
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      borderRadius: 10,
-                      padding: 12,
-                      gap: 6,
-                    }}
-                  >
+                  <View key={proto.id} style={styles.card}>
                     <Text style={{ fontWeight: '600' }}>
                       {`${proto.title} · v${proto.version} (${proto.status})`}
                     </Text>
@@ -435,15 +403,7 @@ export default function BriefsScreen() {
                   </View>
                 ))}
 
-              <View
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: 10,
-                  padding: 12,
-                  gap: 8,
-                }}
-              >
+              <View style={styles.card}>
                 <Text style={{ fontWeight: '600' }}>
                   {`${uiText('Comment')} (${detail.comments.length})`}
                 </Text>

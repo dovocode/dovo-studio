@@ -133,7 +133,7 @@ export function BotStrip({
                     </span>
                   </button>
                 </ContextMenu.Trigger>
-                <ContextMenu.Content className="z-50 min-w-40 rounded-lg border bg-popover p-1 shadow-lg">
+                <ContextMenu.Content className="studio-menu-surface z-50 min-w-40 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
                   <ContextMenu.Item
                     disabled={busy || !entry.source.online}
                     onSelect={() => onPin(entry)}

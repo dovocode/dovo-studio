@@ -339,7 +339,7 @@ export const McpAppView = memo(function McpAppView({
     <div
       className={
         full
-          ? 'fixed inset-4 z-50 flex flex-col rounded-lg border bg-background p-3 shadow-xl'
+          ? 'fixed inset-4 z-50 flex flex-col rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l3 p-3 shadow-[var(--skin-shadow-elevation-3)]'
           : embedded
             ? 'flex min-h-0 flex-1 flex-col'
             : inline

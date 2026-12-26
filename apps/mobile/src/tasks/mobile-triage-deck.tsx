@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { Pressable, TextInput, View } from 'react-native'
+import { TextInput, View } from 'react-native'
 import { Text } from '../ui/content/text'
+import { Action } from '../ui/controls/action'
+import { useTheme } from '../ui/theme'
 import { parseVoiceTriageCommand, type AttentionEntry, type TriageDeckItem } from '@dovo/protocol'
 
 /** Project unified `AttentionEntry` items into triage-deck cards so one attention model drives every surface (#23). */
@@ -48,24 +50,25 @@ export function MobileTriageDeck({
   onAction: (item: TriageDeckItem, action: 'approve' | 'reject' | 'defer' | 'open') => void
   onVoiceIntent?: (item: TriageDeckItem, transcript: string) => void
 }) {
+  const { colors, styles } = useTheme()
   const [index, setIndex] = useState(0)
   const [voiceInput, setVoiceInput] = useState('')
   const clampedIndex = items.length > 0 ? Math.min(index, items.length - 1) : 0
   const current = items[clampedIndex]
 
-  const emptyText = 'All caught up — no pending decisions.'
-  const headerPrefix = 'Triage Deck'
+  const emptyText = 'All caught up. No pending decisions.'
+  const headerPrefix = 'Triage'
   const approveLabel = 'Approve'
   const rejectLabel = 'Reject'
   const deferLabel = 'Later'
   const openLabel = 'Open'
-  const sendVoiceLabel = 'Run Voice'
+  const sendVoiceLabel = 'Run voice'
   const voicePlaceholder = 'Dictate: approve hunk 1, ask codex to add a test'
 
   if (!current) {
     return (
-      <View style={{ padding: 14, borderWidth: 1, borderRadius: 12 }}>
-        <Text style={{ fontSize: 13 }}>{emptyText}</Text>
+      <View style={styles.card}>
+        <Text style={styles.muted}>{emptyText}</Text>
       </View>
     )
   }
@@ -81,52 +84,44 @@ export function MobileTriageDeck({
     })
 
   return (
-    <View style={{ gap: 10, padding: 14, borderWidth: 1, borderRadius: 14 }}>
-      <Text style={{ fontSize: 11, fontWeight: '600' }}>{counterText}</Text>
-      <Text style={{ fontSize: 15, fontWeight: '700' }}>{current.title}</Text>
-      <Text style={{ fontSize: 13 }}>{current.summary}</Text>
+    <View style={styles.card}>
+      <Text style={styles.caption}>{counterText}</Text>
+      <Text style={{ fontSize: 15, lineHeight: 20, fontWeight: '600' }}>{current.title}</Text>
+      <Text style={styles.muted}>{current.summary}</Text>
 
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
         {current.actions.includes('approve') && (
-          <Pressable
+          <Action
+            label={approveLabel}
             onPress={() => {
               onAction(current, 'approve')
               setIndex(clampedIndex)
             }}
-            style={{ borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '600' }}>{approveLabel}</Text>
-          </Pressable>
+          />
         )}
         {current.actions.includes('reject') && (
-          <Pressable
+          <Action
+            secondary
+            destructive
+            label={rejectLabel}
             onPress={() => {
               onAction(current, 'reject')
               setIndex(clampedIndex)
             }}
-            style={{ borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '600' }}>{rejectLabel}</Text>
-          </Pressable>
+          />
         )}
         {current.actions.includes('defer') && (
-          <Pressable
+          <Action
+            secondary
+            label={deferLabel}
             onPress={() => {
               onAction(current, 'defer')
               advance()
             }}
-            style={{ borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}
-          >
-            <Text style={{ fontSize: 12 }}>{deferLabel}</Text>
-          </Pressable>
+          />
         )}
         {current.actions.includes('open') && (
-          <Pressable
-            onPress={() => onAction(current, 'open')}
-            style={{ borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 8 }}
-          >
-            <Text style={{ fontSize: 12 }}>{openLabel}</Text>
-          </Pressable>
+          <Action secondary label={openLabel} onPress={() => onAction(current, 'open')} />
         )}
       </View>
 
@@ -137,26 +132,22 @@ export function MobileTriageDeck({
               value={voiceInput}
               onChangeText={setVoiceInput}
               placeholder={voicePlaceholder}
-              style={{
-                flex: 1,
-                borderWidth: 1,
-                borderRadius: 8,
-                paddingHorizontal: 10,
-                paddingVertical: 6,
-              }}
+              placeholderTextColor={colors.muted}
+              accessibilityLabel={voicePlaceholder}
+              style={[styles.input, { flex: 1 }]}
             />
-            <Pressable
+            <Action
+              secondary
+              label={sendVoiceLabel}
+              disabled={!voiceInput.trim()}
               onPress={() => {
                 if (!voiceInput.trim()) return
                 onVoiceIntent(current, voiceInput.trim())
                 setVoiceInput('')
               }}
-              style={{ borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 8 }}
-            >
-              <Text style={{ fontSize: 12, fontWeight: '600' }}>{sendVoiceLabel}</Text>
-            </Pressable>
+            />
           </View>
-          {previewLabel ? <Text style={{ fontSize: 11 }}>{previewLabel}</Text> : null}
+          {previewLabel ? <Text style={styles.muted}>{previewLabel}</Text> : null}
         </View>
       )}
     </View>

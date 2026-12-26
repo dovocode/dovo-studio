@@ -20,7 +20,8 @@ export interface WorkspaceResourceMenuProps {
   onSnooze: (until: string | null) => void
 }
 
-const menuClass = 'z-50 min-w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-md'
+const menuClass =
+  'studio-menu-surface z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground'
 const itemClass =
   'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-xs outline-none data-[highlighted]:bg-accent/55 data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [&_svg]:size-3.5 [&_svg]:shrink-0'
 

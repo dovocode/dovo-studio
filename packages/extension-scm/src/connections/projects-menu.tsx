@@ -331,7 +331,7 @@ export function ProjectsMenu({
               </Button>
             </DropdownMenu.Trigger>
             {group.entries.length > 1 && (
-              <DropdownMenu.Content className="z-50 max-w-80 rounded-lg border bg-popover p-1 shadow-xl">
+              <DropdownMenu.Content className="studio-menu-surface z-50 max-w-80 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
                 <DropdownMenu.Label className="px-2 py-1 text-xs text-muted-foreground">
                   Project settings on…
                 </DropdownMenu.Label>
@@ -401,7 +401,7 @@ export function ProjectsMenu({
           align="start"
           sideOffset={6}
           collisionPadding={8}
-          className="z-50 w-80 max-w-[calc(100vw-24px)] rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
+          className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-24px)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5"
         >
           <div className="flex items-center gap-2 border-b px-2 pb-2 pt-1">
             <Search className="size-4 shrink-0 text-muted-foreground" />
@@ -483,7 +483,7 @@ export function ProjectsMenu({
                     Add project
                   </Button>
                 </DropdownMenu.Trigger>
-                <DropdownMenu.Content className="z-50 rounded-lg border bg-popover p-1 shadow-xl">
+                <DropdownMenu.Content className="studio-menu-surface z-50 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
                   {sources.map((source) => (
                     <DropdownMenu.Item
                       key={source.runtimeId ?? 'local'}

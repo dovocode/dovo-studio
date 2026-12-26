@@ -25,7 +25,7 @@ export const settingsInset = 16
 const settingsIconSlot = 24
 const settingsIconGap = 12
 /** Where row text starts, so separators line up with it. */
-const settingsTextInset = settingsInset + settingsIconSlot + settingsIconGap
+export const settingsTextInset = settingsInset + settingsIconSlot + settingsIconGap
 
 /** Explanatory text inside a settings card, aligned with the rows around it. */
 export function SettingsNote({

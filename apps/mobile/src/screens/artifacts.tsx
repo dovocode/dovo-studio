@@ -28,6 +28,7 @@ import { ArtifactBrowser } from '../ui/content/artifacts'
 import { ArtifactSnapshot } from '../ui/content/artifact-snapshot'
 import { ArtifactLibraryActions } from '../ui/content/artifact-library-actions'
 import { ArtifactFormatIcon } from '../ui/content/artifact-presentation'
+import { sentenceCase } from '../ui/content/sentence-case'
 import { Text } from '../ui/content/text'
 import { SearchField } from '../ui/controls/field'
 import { EmptyState } from '../ui/content/empty-state'
@@ -415,7 +416,6 @@ export default function ArtifactsScreen() {
               style={({ pressed }) => ({
                 flexDirection: 'column',
                 gap: 10,
-                borderRadius: 8,
                 backgroundColor: pressed ? colors.selection : 'transparent',
               })}
             >
@@ -438,21 +438,7 @@ export default function ArtifactsScreen() {
                   paddingBottom: 10,
                 }}
               >
-                {layout === 'list' && (
-                  <View
-                    style={{
-                      width: 34,
-                      height: 34,
-                      borderRadius: 9,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      backgroundColor: colors.elevated,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <ArtifactFormatIcon format={item.artifact.format} />
-                  </View>
-                )}
+                {layout === 'list' && <ArtifactFormatIcon format={item.artifact.format} />}
                 <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
                   <Text
                     numberOfLines={2}
@@ -468,28 +454,18 @@ export default function ArtifactsScreen() {
                   <View
                     style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}
                   >
-                    <View
-                      style={{
-                        paddingHorizontal: 7,
-                        paddingVertical: 2,
-                        borderRadius: 999,
-                        backgroundColor: colors.elevated,
-                      }}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: '500', color: colors.muted }}>
-                        {artifactLabel(item.artifact)} · v{item.artifact.revision}
-                      </Text>
-                    </View>
-                    <Text style={{ fontSize: 11, color: colors.muted }}>
+                    <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
+                      {artifactLabel(item.artifact)} · v{item.artifact.revision}
+                    </Text>
+                    <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
+                      ·{' '}
                       {new Date(item.artifact.updatedAt).toLocaleDateString(undefined, {
                         month: 'short',
                         day: 'numeric',
                       })}
                     </Text>
-                    <Text
-                      style={{ fontSize: 11, color: colors.muted, textTransform: 'capitalize' }}
-                    >
-                      · {item.artifact.threadState}
+                    <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
+                      · {sentenceCase(item.artifact.threadState)}
                     </Text>
                     <ArtifactSharedBadge artifact={item.artifact} />
                   </View>

@@ -218,7 +218,11 @@ export function ServerImage({
           accessibilityRole="button"
           accessibilityLabel={uiText('Open {value0}', { value0: label })}
           onPress={() => setPreview(true)}
-          style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+          style={({ pressed }) => ({
+            borderRadius: 10,
+            overflow: 'hidden',
+            backgroundColor: pressed ? colors.selection : colors.surface,
+          })}
         >
           <Image
             source={{ uri }}
@@ -226,8 +230,6 @@ export function ServerImage({
             style={{
               width: '100%',
               height: compact ? 96 : 280,
-              borderRadius: 10,
-              backgroundColor: colors.surface,
             }}
             resizeMode="contain"
             onError={fail}

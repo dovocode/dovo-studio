@@ -282,7 +282,7 @@ function MdxFindingView({
       <div className="flex flex-wrap items-center gap-2">
         <span
           className={cn(
-            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-micro font-semibold uppercase tracking-wide leading-none',
+            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-micro font-semibold leading-none',
             severityBadgeClass[node.severity],
           )}
         >
@@ -538,11 +538,7 @@ function MdxSparklineNode({ node }: { node: Extract<MdxUiNode, { kind: 'sparklin
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-hairline bg-surface-l2/75 px-3.5 py-2.5">
       <div className="min-w-0">
-        {node.label && (
-          <div className="text-micro font-medium uppercase tracking-wide text-ink-tertiary">
-            {node.label}
-          </div>
-        )}
+        {node.label && <div className="text-micro font-medium text-ink-tertiary">{node.label}</div>}
         <div className="mt-0.5 flex items-baseline gap-2">
           <span className="text-lg font-semibold tabular-nums text-ink-primary">{latest}</span>
           {node.delta && (
@@ -1027,9 +1023,7 @@ function MdxNodeView({
     case 'metric':
       return (
         <div className="rounded-xl border border-border-hairline bg-surface-l2/75 px-3.5 py-3">
-          <div className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
-            {node.label}
-          </div>
+          <div className="text-micro font-medium text-ink-tertiary">{node.label}</div>
           <div className="mt-1 flex flex-wrap items-baseline gap-2">
             <span className="text-xl font-bold tabular-nums tracking-tight text-ink-primary">
               {node.value}
@@ -1908,7 +1902,7 @@ function MdxNodeView({
           {node.label && (
             <span
               className={cn(
-                'shrink-0 text-micro font-medium uppercase tracking-wider',
+                'shrink-0 text-micro font-medium',
                 node.tone === 'neutral' ? 'text-ink-tertiary' : toneTextClass[node.tone],
               )}
             >
@@ -3917,7 +3911,7 @@ function MdxNodeView({
               </div>
               <span
                 className={cn(
-                  'shrink-0 rounded-full border px-2 py-0.5 text-micro font-semibold uppercase tracking-wide',
+                  'shrink-0 rounded-full border px-2 py-0.5 text-micro font-semibold',
                   toneBadgeClass[stageTone[node.stage]],
                 )}
               >
@@ -3993,7 +3987,7 @@ function MdxNodeView({
               )}
               <span
                 className={cn(
-                  'rounded-full border px-2 py-0.5 text-micro font-semibold uppercase tracking-wide',
+                  'rounded-full border px-2 py-0.5 text-micro font-semibold',
                   toneBadgeClass[verdictTone[node.verdict]],
                 )}
               >
@@ -4069,12 +4063,7 @@ function MdxNodeView({
             {cols.map((col) => (
               <div key={col.label} className="space-y-2 p-3.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span
-                    className={cn(
-                      'text-micro font-semibold uppercase tracking-wide',
-                      toneTextClass[col.tone],
-                    )}
-                  >
+                  <span className={cn('text-micro font-semibold', toneTextClass[col.tone])}>
                     {col.label}
                   </span>
                   <span className="text-micro tabular-nums text-ink-tertiary">
@@ -4202,9 +4191,7 @@ function MdxNodeView({
           <div className="space-y-2 p-3.5 text-xs">
             {rows.map((row) => (
               <div key={row.label} className="grid grid-cols-1 gap-1 sm:grid-cols-[96px_1fr]">
-                <span className="text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
-                  {row.label}
-                </span>
+                <span className="text-micro font-semibold text-ink-tertiary">{row.label}</span>
                 <span className="leading-relaxed text-ink-primary">{row.text}</span>
               </div>
             ))}
@@ -4328,7 +4315,7 @@ function MdxNodeView({
           >
             <table className="w-full min-w-full border-collapse text-left text-xs">
               <thead>
-                <tr className="border-b border-border-hairline bg-surface-l2/40 text-micro uppercase tracking-wide text-ink-tertiary">
+                <tr className="border-b border-border-hairline bg-surface-l2/40 text-micro text-ink-tertiary">
                   <th className="whitespace-nowrap px-3 py-2 font-semibold">Criterion</th>
                   {hasWeights && (
                     <th className="whitespace-nowrap px-3 py-2 font-semibold">Weight</th>
@@ -4553,13 +4540,13 @@ function MdxNodeView({
                 {item.area && <div className="font-semibold text-ink-primary">{item.area}</div>}
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div className="rounded-lg border border-border-hairline border-l-[3px] border-l-status-warning bg-surface-l2/40 p-2.5">
-                    <div className="mb-1 text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
+                    <div className="mb-1 text-micro font-semibold text-ink-tertiary">
                       {node.beforeLabel}
                     </div>
                     <div className="leading-relaxed text-ink-secondary">{item.before}</div>
                   </div>
                   <div className="rounded-lg border border-border-hairline border-l-[3px] border-l-status-success bg-status-success/5 p-2.5">
-                    <div className="mb-1 text-micro font-semibold uppercase tracking-wide text-status-success">
+                    <div className="mb-1 text-micro font-semibold text-status-success">
                       {node.afterLabel}
                     </div>
                     <div className="leading-relaxed text-ink-primary">{item.after}</div>
@@ -4714,23 +4701,19 @@ function MdxNodeView({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {node.who && (
                 <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
-                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
-                    Affected
-                  </div>
+                  <div className="mb-0.5 text-micro font-semibold text-ink-tertiary">Affected</div>
                   <div className="text-ink-primary">{node.who}</div>
                 </div>
               )}
               {node.problem && (
                 <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
-                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
-                    Problem
-                  </div>
+                  <div className="mb-0.5 text-micro font-semibold text-ink-tertiary">Problem</div>
                   <div className="text-ink-primary">{node.problem}</div>
                 </div>
               )}
               {node.rootCause && (
                 <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
-                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
+                  <div className="mb-0.5 text-micro font-semibold text-ink-tertiary">
                     Root cause
                   </div>
                   <div className="text-ink-primary">{node.rootCause}</div>
@@ -4738,7 +4721,7 @@ function MdxNodeView({
               )}
               {node.costOfInaction && (
                 <div className="rounded-lg border border-status-warning/25 bg-status-warning/10 p-2.5">
-                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-status-warning">
+                  <div className="mb-0.5 text-micro font-semibold text-status-warning">
                     Cost of inaction
                   </div>
                   <div className="text-ink-primary">{node.costOfInaction}</div>
@@ -4792,7 +4775,7 @@ function MdxNodeView({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {node.goal && (
                 <div className="rounded-lg border border-status-success/25 bg-status-success/5 p-2.5">
-                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-status-success">
+                  <div className="mb-0.5 text-micro font-semibold text-status-success">
                     {uiText('Goal')}
                   </div>
                   <div className="text-ink-primary">{node.goal}</div>
@@ -4800,7 +4783,7 @@ function MdxNodeView({
               )}
               {node.pain && (
                 <div className="rounded-lg border border-status-warning/25 bg-status-warning/10 p-2.5">
-                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-status-warning">
+                  <div className="mb-0.5 text-micro font-semibold text-status-warning">
                     Friction
                   </div>
                   <div className="text-ink-primary">{node.pain}</div>
@@ -4809,7 +4792,7 @@ function MdxNodeView({
             </div>
             {node.needs.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
+                <span className="text-micro font-semibold text-ink-tertiary">
                   {uiText('Needs:')}
                 </span>
                 {node.needs.map((need, idx) => (
@@ -5061,9 +5044,7 @@ function MdxNodeView({
             {node.goal && <div className="text-control text-ink-primary">{node.goal}</div>}
             {node.layers.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
-                  Path:
-                </span>
+                <span className="text-micro font-semibold text-ink-tertiary">Path:</span>
                 {node.layers.map((layer, idx) => (
                   <span key={idx} className="inline-flex items-center gap-1.5">
                     <span className="rounded-md border border-status-info/30 bg-status-info/10 px-2 py-0.5 font-mono text-micro font-medium text-ink-primary">
@@ -5081,26 +5062,20 @@ function MdxNodeView({
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {node.proves && (
                 <div className="rounded-lg border border-status-success/25 bg-status-success/5 p-2.5">
-                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-status-success">
-                    Proves
-                  </div>
+                  <div className="mb-0.5 text-micro font-semibold text-status-success">Proves</div>
                   <div className="text-ink-primary">{node.proves}</div>
                 </div>
               )}
               {node.demo && (
                 <div className="rounded-lg border border-border-hairline bg-surface-l2/40 p-2.5">
-                  <div className="mb-0.5 text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
-                    Demo
-                  </div>
+                  <div className="mb-0.5 text-micro font-semibold text-ink-tertiary">Demo</div>
                   <div className="text-ink-primary">{node.demo}</div>
                 </div>
               )}
             </div>
             {node.cuts.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-micro font-semibold uppercase tracking-wide text-ink-tertiary">
-                  Stubbed / cut:
-                </span>
+                <span className="text-micro font-semibold text-ink-tertiary">Stubbed / cut:</span>
                 {node.cuts.map((cut, idx) => (
                   <span
                     key={idx}

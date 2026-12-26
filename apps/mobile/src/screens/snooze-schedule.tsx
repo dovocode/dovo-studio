@@ -19,6 +19,7 @@ import { Switch } from '../ui/controls/switch'
 import { Text } from '../ui/content/text'
 import { useSettingsTheme } from './settings-theme'
 import { SettingsChoice, SettingsAction } from './settings-controls'
+import { settingsInset } from './settings-group'
 
 export function SnoozeSchedule({
   schedule,
@@ -42,7 +43,7 @@ export function SnoozeSchedule({
     ...taskSnoozeCalendarPresets.map(([id]) => id).filter((id) => !draft.presets.includes(id)),
   ]
   return (
-    <View style={{ gap: 8, padding: 12 }}>
+    <View style={{ gap: 8, paddingHorizontal: settingsInset, paddingVertical: 12 }}>
       <Field
         label={uiText('Morning time')}
         placeholder="09:00"
@@ -61,18 +62,20 @@ export function SnoozeSchedule({
         autoCorrect={false}
         onChangeText={(eveningTime) => setDraft({ ...draft, eveningTime })}
       />
-      <SettingsChoice
-        label={uiText('Next week starts on')}
-        value={String(draft.weekStartsOn)}
-        items={taskSnoozeWeekdays.map((day, index) => ({
-          ...day,
-          name: new Date(2024, 0, 7 + index).toLocaleDateString(
-            language === 'auto' ? undefined : language,
-            { weekday: 'long' },
-          ),
-        }))}
-        onChange={(day) => setDraft({ ...draft, weekStartsOn: Number(day) })}
-      />
+      <View style={{ marginHorizontal: -settingsInset }}>
+        <SettingsChoice
+          label={uiText('Next week starts on')}
+          value={String(draft.weekStartsOn)}
+          items={taskSnoozeWeekdays.map((day, index) => ({
+            ...day,
+            name: new Date(2024, 0, 7 + index).toLocaleDateString(
+              language === 'auto' ? undefined : language,
+              { weekday: 'long' },
+            ),
+          }))}
+          onChange={(day) => setDraft({ ...draft, weekStartsOn: Number(day) })}
+        />
+      </View>
       <Text style={styles.muted}>
         <InterfaceText>
           {

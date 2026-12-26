@@ -54,6 +54,16 @@ describe('mobile design tokens & hardcoded-color guard (#34)', () => {
     expect(violations(/fontFamily: ['"](Menlo|Courier|monospace)/)).toEqual([])
   })
 
+  it('separates surfaces with fills, not drop shadows', () => {
+    expect(
+      violations(/shadowColor:|shadowRadius:|shadowOffset:|shadowOpacity: [^0]|elevation: /),
+    ).toEqual([])
+  })
+
+  it('takes tints from theme colors', () => {
+    expect(violations(/['"`]rgba?\(/)).toEqual([])
+  })
+
   it('keeps text at whole sizes of 11px or more', () => {
     // Thread titles use half sizes to match the platform list text.
     expect(

@@ -131,7 +131,7 @@ export function ComposerActivity({
   secureInputActive?: boolean
 }) {
   const uiText = useInterfaceText()
-  const { colors, mode, styles, highContrast } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const { height: windowHeight } = useWindowDimensions()
   const { actions } = useTaskConversation()
   const route = useLocalSearchParams<{ approvalId?: string }>()
@@ -388,11 +388,6 @@ export function ComposerActivity({
           borderWidth: hairline,
           borderColor: colors.border,
           overflow: 'hidden',
-          shadowColor: '#000000',
-          shadowOpacity: mode === 'dark' ? 0.28 : 0.08,
-          shadowRadius: open ? 14 : 6,
-          shadowOffset: { width: 0, height: open ? 4 : 2 },
-          elevation: open ? 4 : 2,
         }}
       >
         {open && expandableEntries.length > 1 && (

@@ -944,7 +944,7 @@ export function WorkContent({
           <DropdownMenu.Content
             align="end"
             sideOffset={6}
-            className="z-50 min-w-44 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-xl"
+            className="studio-menu-surface z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
           >
             {issue && (
               <>

@@ -317,7 +317,7 @@ export function DirectoryPicker({
           <DropdownMenu.Content
             align="end"
             sideOffset={6}
-            className="z-50 min-w-48 rounded-lg border bg-popover p-1 shadow-xl"
+            className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
           >
             <DropdownMenu.CheckboxItem
               checked={location.hidden}

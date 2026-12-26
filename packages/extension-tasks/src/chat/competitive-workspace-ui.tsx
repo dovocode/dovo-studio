@@ -45,7 +45,7 @@ export function FloatingMiniComposer({
     <div
       role="region"
       aria-label="Floating composer"
-      className="fixed bottom-4 right-4 z-40 flex w-96 max-w-[92vw] items-center gap-1.5 rounded-xl border bg-popover/95 p-2 shadow-xl backdrop-blur"
+      className="fixed bottom-4 right-4 z-40 flex w-96 max-w-[92vw] items-center gap-1.5 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 text-ink-primary shadow-[var(--skin-shadow-elevation-2)] p-2"
     >
       {pendingQuestionsCount > 0 && (
         <StatusPill className="shrink-0 text-micro">{pendingQuestionsCount} waiting</StatusPill>

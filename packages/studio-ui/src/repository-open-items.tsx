@@ -131,7 +131,7 @@ export function RepositoryOpenItems({
           <DropdownMenu.SubContent
             sideOffset={4}
             collisionPadding={8}
-            className="z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+            className="studio-menu-surface z-50 max-h-[var(--available-height)] min-w-48 overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
           >
             {jetbrains.map(item)}
           </DropdownMenu.SubContent>

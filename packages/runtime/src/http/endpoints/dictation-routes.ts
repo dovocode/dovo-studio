@@ -43,6 +43,7 @@ export function dictationRoute(request: IncomingMessage, path: string, token: st
           controller.abort()
         }
       }, 1000)
+      timer.unref()
       try {
         if (path === '/api/dictation/cancel') {
           const input = decode(sessionSchema, yield* serviceResult(body(request)))

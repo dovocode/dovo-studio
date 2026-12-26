@@ -596,4 +596,20 @@ export function Simulator() {
     expect(html).toContain('Production deploy')
     expect(html).toContain('Quick form')
   })
+
+  it('injects the runtime asset resolver for relative Markdown images in MDX folders', async () => {
+    const html = await compileMdxArtifact({
+      entrypoint: 'index.mdx',
+      files: [
+        {
+          path: 'index.mdx',
+          content: '# Visual report\n\n![After screenshot](images/after.webp)\n',
+        },
+        { path: 'images/after.webp', content: 'BBBB', encoding: 'base64' },
+      ],
+    })
+    expect(html).toContain('resolveAsset')
+    expect(html).toContain('"images/after.webp":"data:image/webp;base64,BBBB"')
+    expect(html.indexOf('resolveAsset')).toBeLessThan(html.indexOf('<div id="root"></div>'))
+  })
 })

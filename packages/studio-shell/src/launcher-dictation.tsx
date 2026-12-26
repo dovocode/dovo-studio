@@ -441,7 +441,7 @@ export function LauncherDictation({
           data-dictation-hud-controls=""
           aria-hidden={!hudHovered}
           className={
-            'absolute inset-x-0 bottom-0 flex h-8 items-center justify-between gap-1 border-t border-border-hairline/80 bg-[var(--surface-overlay-effective)]/95 px-2.5 backdrop-blur-md transition-opacity duration-150 ' +
+            'absolute inset-x-0 bottom-0 flex h-8 items-center justify-between gap-1 border-t border-border-hairline bg-surface-l3 px-2.5 transition-opacity duration-150 ' +
             (hudHovered
               ? 'pointer-events-auto opacity-100'
               : 'pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100')
@@ -640,7 +640,7 @@ export function LauncherDictation({
           <div
             className={`flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center ${LAUNCHER_MODULE_CARD}`}
           >
-            <span className="flex size-12 items-center justify-center rounded-[var(--radius-card)] border border-status-danger-border bg-status-danger-soft text-status-danger">
+            <span className="flex size-12 items-center justify-center rounded-[var(--radius-card)] bg-status-danger-soft text-status-danger">
               <Mic size={22} />
             </span>
             <div className="space-y-1">

@@ -161,7 +161,7 @@ export function MessageAttachments({
             return (
               <div
                 key={file.id}
-                className="group relative size-16 shrink-0 rounded-xl border border-border/70 bg-muted/40 shadow-xs transition-colors hover:border-border"
+                className="group relative size-16 shrink-0 rounded-[var(--radius-card)] border border-border-hairline bg-surface-inset shadow-xs transition-colors hover:border-border"
               >
                 <button
                   type="button"
@@ -225,7 +225,7 @@ export function MessageAttachments({
             return (
               <div
                 key={file.id}
-                className="group relative flex h-16 max-w-52 shrink-0 items-center rounded-xl border border-border/70 bg-card/80 transition-colors hover:border-border hover:bg-accent/40 dark:bg-muted/30 dark:hover:bg-muted/45"
+                className="group relative flex h-16 max-w-52 shrink-0 items-center rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 transition-colors hover:border-border-default hover:bg-control-hover"
               >
                 <button
                   type="button"
@@ -235,7 +235,7 @@ export function MessageAttachments({
                   aria-label={`Preview ${file.name}`}
                   title={`${file.name} · ${fileSizeLabel(file.size)}`}
                 >
-                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/50 bg-muted/70 text-muted-foreground">
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-inset text-muted-foreground">
                     <File className="size-4" />
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
@@ -265,7 +265,7 @@ export function MessageAttachments({
           return (
             <div
               key={file.id}
-              className="flex w-full min-w-0 shrink-0 items-center rounded-lg border border-border/60 bg-muted/30 px-1"
+              className="flex w-full min-w-0 shrink-0 items-center rounded-lg border border-border-hairline bg-surface-inset px-1"
             >
               <button
                 type="button"
@@ -280,7 +280,7 @@ export function MessageAttachments({
                     <img
                       src={previews.get(file.id)}
                       alt={file.name}
-                      className="size-7 shrink-0 rounded-md border border-border object-cover"
+                      className="size-7 shrink-0 rounded-md object-cover"
                     />
                   ) : (
                     <AttachmentThumbnail taskId={taskId} file={file} compact={false} />
@@ -518,7 +518,7 @@ function AttachmentThumbnail({
       className={
         compact
           ? 'flex size-full items-center justify-center overflow-hidden bg-muted text-muted-foreground'
-          : 'flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md border border-border bg-muted text-muted-foreground'
+          : 'flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface-inset text-ink-secondary'
       }
     >
       {src ? (

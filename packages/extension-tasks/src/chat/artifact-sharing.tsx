@@ -45,7 +45,7 @@ function SignedInArtifactSharing({
         {uiText('Share')}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l4 shadow-2xl">
+        <DialogContent className="max-h-[85vh] overflow-y-auto rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l4 shadow-[var(--skin-shadow-elevation-3)]">
           <DialogTitle>Share artifact</DialogTitle>
           <DialogDescription>
             Manage encrypted sharing for “{artifact.title}”, version {artifact.revision}.

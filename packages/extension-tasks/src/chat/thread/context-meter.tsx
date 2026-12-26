@@ -215,7 +215,7 @@ export function ContextMeter({ task }: { task: Task }) {
         </button>
       )}
       {expanded && canBreakdown && (
-        <div className="absolute right-0 top-6 z-40 w-80 space-y-2 rounded-lg border bg-popover p-2.5 shadow-lg">
+        <div className="studio-menu-surface absolute right-0 top-6 z-40 w-80 space-y-2 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2.5">
           {loading && !breakdown ? (
             <p className="text-xs text-muted-foreground">Measuring context slices…</p>
           ) : breakdown ? (

@@ -393,7 +393,7 @@ export function DeviceDeployment({
       <Popover.Content
         align="end"
         sideOffset={8}
-        className="z-[70] max-h-[75vh] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-lg border bg-popover p-4 text-popover-foreground shadow-xl"
+        className="studio-menu-surface z-[70] max-h-[75vh] w-80 max-w-[calc(100vw-24px)] overflow-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-4"
       >
         {content}
       </Popover.Content>

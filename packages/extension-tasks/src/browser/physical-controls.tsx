@@ -108,7 +108,7 @@ export function PhysicalControls({ taskId, device }: { taskId: string; device: P
       <Popover.Content
         align="end"
         sideOffset={8}
-        className="z-[70] flex max-h-[70vh] w-80 max-w-[calc(100vw-24px)] flex-col gap-3 overflow-auto rounded-xl border bg-popover p-4 text-popover-foreground shadow-xl"
+        className="studio-menu-surface z-[70] flex max-h-[70vh] w-80 max-w-[calc(100vw-24px)] flex-col gap-3 overflow-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-4"
       >
         <h3 className="text-sm font-medium">Device settings</h3>
         <p className="text-xs text-muted-foreground">

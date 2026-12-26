@@ -11,6 +11,7 @@ import {
   taskWaitingSchema,
   type taskWaitingRequestSchema,
 } from '@dovo/protocol'
+import { designTokens } from '@dovo/design'
 import { clientScopeKey } from '@dovo/client-runtime'
 import { router } from 'expo-router'
 import { issueHref, jiraIssueHref, pipelineHref } from '../../shell/source-route'
@@ -23,6 +24,13 @@ import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
 import { openAppLink } from '../../ui/content/open-link'
 import { useTheme } from '../../ui/theme'
+
+const iconTarget = {
+  minWidth: designTokens.touchTarget,
+  minHeight: designTokens.touchTarget,
+  alignItems: 'center',
+  justifyContent: 'center',
+} as const
 
 const selectTaskWaitingRuntime = (runtime: Runtime) => ({
   call: runtime.call,
@@ -46,7 +54,7 @@ export function TaskWaitingPanel({
     selectTaskWaitingRuntime,
   )
   const runtimeRef = useRuntimeLiveRef(runtimeProvider)
-  const { styles, colors } = useTheme()
+  const { styles, colors, highContrast } = useTheme()
   const [linkError, setLinkError] = useState('')
   const navigateAfterSheet = useSheetNavigation()
   const open = (
@@ -127,17 +135,17 @@ export function TaskWaitingPanel({
         </Text>
       )}
       {linkError && (
-        <Text accessibilityRole="alert" style={{ color: colors.error }}>
+        <Text accessibilityRole="alert" style={[styles.error, { width: '100%' }]}>
           {linkError}
         </Text>
       )}
       {error && (
-        <Text accessibilityRole="alert" style={{ color: colors.error }}>
+        <Text accessibilityRole="alert" style={[styles.error, { width: '100%' }]}>
           {error}
         </Text>
       )}
       {!!related.length && (
-        <Text style={[styles.muted, { width: '100%' }]}>
+        <Text style={[styles.caption, { width: '100%' }]}>
           <InterfaceText>{'Related to this thread'}</InterfaceText>
         </Text>
       )}
@@ -147,22 +155,25 @@ export function TaskWaitingPanel({
           accessibilityRole="link"
           accessibilityLabel={uiText('Open {value0}', { value0: item.label })}
           onPress={() => open(item.url)}
-          style={{
-            borderWidth: 1,
-            borderColor: colors.muted,
-            borderRadius: 24,
+          style={({ pressed }) => ({
+            minHeight: designTokens.touchTarget,
+            justifyContent: 'center',
+            borderWidth: highContrast ? 1 : 0,
+            borderColor: colors.border,
+            borderRadius: designTokens.radius.card,
+            backgroundColor: pressed ? colors.selection : colors.surface,
             maxWidth: '100%',
             paddingHorizontal: 12,
             paddingVertical: 8,
-          }}
+          })}
         >
-          <Text numberOfLines={1} style={styles.text}>
+          <Text numberOfLines={1} style={[styles.text, { fontSize: 14, lineHeight: 20 }]}>
             {item.project} · {item.label}
           </Text>
         </Pressable>
       ))}
       {!!data?.dependencies.length && (
-        <Text style={[styles.muted, { width: '100%' }]}>
+        <Text style={[styles.caption, { width: '100%' }]}>
           <InterfaceText>{'Watching · Dovo monitors these for updates'}</InterfaceText>
         </Text>
       )}
@@ -172,9 +183,11 @@ export function TaskWaitingPanel({
           style={{
             flexDirection: 'row',
             alignItems: 'center',
-            borderWidth: 1,
-            borderColor: colors.muted,
-            borderRadius: 24,
+            borderWidth: highContrast ? 1 : 0,
+            borderColor: colors.border,
+            borderRadius: designTokens.radius.card,
+            backgroundColor: colors.surface,
+            overflow: 'hidden',
             maxWidth: '100%',
           }}
         >
@@ -221,23 +234,26 @@ export function TaskWaitingPanel({
                 ),
               )
             }}
-            style={{
+            style={({ pressed }) => ({
+              minHeight: designTokens.touchTarget,
               flexShrink: 1,
-              paddingLeft: 10,
+              paddingLeft: 12,
+              paddingRight: 8,
               paddingVertical: 8,
               flexDirection: 'row',
               alignItems: 'center',
-              gap: 4,
-            }}
+              gap: 8,
+              backgroundColor: pressed ? colors.selection : 'transparent',
+            })}
           >
             <Icon name="preview" size={16} color={colors.muted} />
             <View style={{ flexShrink: 1 }}>
-              <Text numberOfLines={1} style={styles.text}>
+              <Text numberOfLines={1} style={[styles.text, { fontSize: 14, lineHeight: 20 }]}>
                 {item.project} · {item.label}
               </Text>
               {item.kind === 'thread' && <Text style={styles.muted}>{item.status}</Text>}
               {item.kind === 'pipeline' && (
-                <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+                <Text numberOfLines={1} style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
                   {item.lastSuccessAt
                     ? uiText('Last successful poll {value0}', {
                         value0: new Date(item.lastSuccessAt).toLocaleString(),
@@ -251,7 +267,12 @@ export function TaskWaitingPanel({
             accessibilityRole="button"
             accessibilityLabel={uiText('Stop watching {value0}', { value0: item.label })}
             disabled={!connected || busy}
-            style={{ padding: 12, opacity: busy || !connected ? 0.4 : 1 }}
+            accessibilityState={{ disabled: !connected || busy }}
+            style={({ pressed }) => ({
+              ...iconTarget,
+              backgroundColor: pressed ? colors.selection : 'transparent',
+              opacity: busy || !connected ? 0.4 : 1,
+            })}
             onPress={() =>
               Alert.alert(
                 uiText('Stop watching {value0}?', { value0: item.label }),
@@ -273,15 +294,18 @@ export function TaskWaitingPanel({
               )
             }
           >
-            <Icon name="close" size={12} color={colors.muted} />
+            <Icon name="close" size={14} color={colors.muted} />
           </Pressable>
           {item.pausedReason && (
-            <Text accessibilityLabel={item.pausedReason} style={styles.muted}>
+            <Text
+              accessibilityLabel={item.pausedReason}
+              style={[styles.muted, { paddingRight: 12 }]}
+            >
               <InterfaceText>{'Paused'}</InterfaceText>
             </Text>
           )}
           {item.error && (
-            <Text numberOfLines={2} style={{ color: colors.error, flexShrink: 1 }}>
+            <Text numberOfLines={2} style={[styles.error, { flexShrink: 1, paddingRight: 12 }]}>
               {item.error}
             </Text>
           )}
@@ -292,9 +316,15 @@ export function TaskWaitingPanel({
         accessibilityLabel={uiText('Refresh waiting items')}
         disabled={!connected || busy}
         onPress={() => void refresh()}
-        style={{ padding: 10 }}
+        accessibilityState={{ disabled: !connected || busy }}
+        style={({ pressed }) => ({
+          ...iconTarget,
+          borderRadius: designTokens.radius.card,
+          backgroundColor: pressed ? colors.selection : 'transparent',
+          opacity: busy || !connected ? 0.4 : 1,
+        })}
       >
-        <Text style={styles.muted}>↻</Text>
+        <Icon name="refresh" size={16} color={colors.muted} />
       </Pressable>
     </View>
   )

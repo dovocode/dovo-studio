@@ -165,3 +165,55 @@ it('embeds media with a playable type', async () => {
   expect(content).toContain('data:audio/mp4;base64,AAAA')
   expect(content).toContain('data:video/quicktime;base64,AAAA')
 })
+
+it('rewrites object data and download links, and escapes closing script and style tags', async () => {
+  const content = await compileArtifactBundle(
+    [
+      {
+        path: 'index.html',
+        content:
+          '<link rel="stylesheet" href="theme.css"><object data="diagram.svg"></object><a href="report.csv" download="report.csv">CSV</a><script src="app.js"></script>',
+      },
+      {
+        path: 'diagram.svg',
+        content: '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"></svg>',
+      },
+      { path: 'report.csv', content: 'name,value\na,1\n' },
+      { path: 'theme.css', content: '/* </style> */ body { color: black; }' },
+      { path: 'app.js', content: 'const closing = "</script>"; console.log(closing);' },
+    ],
+    'index.html',
+  )
+  expect(content).toContain('data="data:image/svg+xml;base64,')
+  expect(content).toContain('href="data:text/csv;base64,')
+  expect(content).toContain('<\\/script>')
+  expect(content).not.toContain('const closing = "</script>"')
+  expect(content).not.toContain('/* </style> */')
+})
+
+it('injects a runtime asset resolver only when scripts need dynamic or unreferenced bundled files', async () => {
+  const staticOnly = await compileArtifactBundle(bundleFiles, 'pages/index.html')
+  expect(staticOnly).not.toContain('resolveAsset')
+
+  const dynamic = await compileArtifactBundle(
+    [
+      {
+        path: 'pages/index.html',
+        content:
+          '<div id="app"></div><img id="hero" src="../images/before.png"><script>document.getElementById("app").innerHTML = `<img src="../images/after.webp">`; fetch("../data/stats.json"); document.getElementById("hero").src = "../images/before.png";</script>',
+      },
+      { path: 'images/before.png', content: 'AAAA', encoding: 'base64' },
+      { path: 'images/after.webp', content: 'BBBB', encoding: 'base64' },
+      { path: 'data/stats.json', content: '{"ok":true}' },
+    ],
+    'pages/index.html',
+  )
+  expect(dynamic).toContain('resolveAsset')
+  expect(dynamic).toContain('"images/after.webp":"data:image/webp;base64,BBBB"')
+  expect(dynamic).toContain('"images/before.png":"data:image/png;base64,AAAA"')
+  expect(dynamic).toContain('"data/stats.json":"data:application/json;base64,')
+  // Bootstrap script must run before user scripts in head.
+  expect(dynamic.indexOf('resolveAsset')).toBeLessThan(
+    dynamic.indexOf('fetch("../data/stats.json")'),
+  )
+})

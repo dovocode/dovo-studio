@@ -3417,7 +3417,7 @@ function BrowserContent({
           finalFocus={() =>
             activeTabRef.current !== newTabMenuSource.current ? starterAddressField.current : null
           }
-          className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-sm"
+          className="studio-menu-surface studio-row-menu studio-browser-tab-menu z-50 max-h-[var(--available-height)] min-w-44 overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-sm"
         >
           <DropdownMenu.Label className="px-2 py-1 text-micro text-muted-foreground">
             New tab
@@ -3573,7 +3573,7 @@ function BrowserContent({
         collisionPadding={8}
         aria-label="Browser settings"
         finalFocus={findOpen ? 'none' : () => starterAddressField.current}
-        className="studio-browser-settings studio-menu-surface z-50 flex max-h-[var(--available-height)] w-96 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-default bg-[var(--surface-overlay-effective)] p-0 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]"
+        className="studio-menu-surface studio-browser-settings z-50 flex max-h-[var(--available-height)] w-96 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-[var(--radius-overlay)] border border-border-default bg-[var(--surface-overlay-effective)] p-0 shadow-[var(--skin-shadow-elevation-4)]"
       >
         <div className="studio-browser-settings-heading flex shrink-0 items-center justify-between gap-2 border-b border-border-hairline bg-surface-l2/60 px-3.5 py-2.5">
           <h2 className="text-xs font-semibold tracking-tight text-ink-primary">
@@ -5544,7 +5544,7 @@ function BrowserContent({
                 if (!open) cancelCreatedWindow()
               }}
             >
-              <DialogContent className="studio-menu-surface flex max-h-[85dvh] max-w-md min-w-0 flex-col gap-0 overflow-hidden rounded-[var(--radius-overlay)] border-border-default bg-[var(--surface-overlay-effective)] p-0 text-ink-primary shadow-[var(--skin-shadow-elevation-4)]">
+              <DialogContent className="studio-menu-surface flex max-h-[85dvh] max-w-md min-w-0 flex-col gap-0 overflow-hidden rounded-[var(--radius-overlay)] border-border-default bg-[var(--surface-overlay-effective)] p-0 shadow-[var(--skin-shadow-elevation-4)]">
                 <header className="flex shrink-0 items-center gap-3 border-b border-border-hairline bg-surface-l2/60 px-5 py-4 pr-16">
                   <span className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l3 text-ink-accent">
                     <AppWindow size={15} aria-hidden="true" />

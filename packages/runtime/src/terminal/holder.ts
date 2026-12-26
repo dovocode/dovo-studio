@@ -802,32 +802,40 @@ try {
 }
 startup.close()
 
+let pollScheduled = false
 setInterval(() => {
-  if (stopping || !socketIdentity) return
-  // A deleted or replaced socket means no runtime can reach these programs again. A long data
-  // path keeps the socket in a temporary folder, so a removed data folder counts too.
-  if (identity(socketPath) !== socketIdentity) {
-    void shutdown('its socket was removed', true)
-    return
-  }
-  if (directoryIdentity() !== ownDirectory) {
-    void shutdown('its data folder was removed', true)
-    return
-  }
-  const now = Date.now()
-  for (const held of terminals.values()) {
-    if (held.exited) {
-      // An exit status waits for a runtime. Without one for a day, it is no longer useful.
-      if (!client && now - Math.max(held.exitedAt ?? now, lastClientAt) > 86_400_000) {
-        held.screen.dispose()
-        terminals.delete(held.id)
-      }
-      continue
+  if (stopping || !socketIdentity || pollScheduled) return
+  pollScheduled = true
+  // Run in the check phase after poll so buffered PTY output reads and pairs
+  // hook activity before a timer tick that expired during a stall consumes it alone.
+  setImmediate(() => {
+    pollScheduled = false
+    if (stopping || !socketIdentity) return
+    // A deleted or replaced socket means no runtime can reach these programs again. A long data
+    // path keeps the socket in a temporary folder, so a removed data folder counts too.
+    if (identity(socketPath) !== socketIdentity) {
+      void shutdown('its socket was removed', true)
+      return
     }
-    sampleForeground(held)
-    sampleHookActivity(held)
-  }
-  // The runtime disconnects once it holds nothing. A connected runtime keeps the holder ready.
-  if (terminals.size || client) idleSince = now
-  else if (now - idleSince > 10_000) void shutdown('no terminals remain', false)
+    if (directoryIdentity() !== ownDirectory) {
+      void shutdown('its data folder was removed', true)
+      return
+    }
+    const now = Date.now()
+    for (const held of terminals.values()) {
+      if (held.exited) {
+        // An exit status waits for a runtime. Without one for a day, it is no longer useful.
+        if (!client && now - Math.max(held.exitedAt ?? now, lastClientAt) > 86_400_000) {
+          held.screen.dispose()
+          terminals.delete(held.id)
+        }
+        continue
+      }
+      sampleForeground(held)
+      sampleHookActivity(held)
+    }
+    // The runtime disconnects once it holds nothing. A connected runtime keeps the holder ready.
+    if (terminals.size || client) idleSince = now
+    else if (now - idleSince > 10_000) void shutdown('no terminals remain', false)
+  })
 }, 500)

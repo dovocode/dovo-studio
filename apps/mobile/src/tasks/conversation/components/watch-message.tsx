@@ -8,6 +8,7 @@ import {
   type PipelineSignal,
   type WatchMessage,
 } from '@dovo/protocol'
+import { designTokens } from '@dovo/design'
 import { Icon } from '../../../ui/controls/icon'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
@@ -16,6 +17,48 @@ import { useLinkOrigin } from '../../../ui/content/link-origin'
 
 function formatSubstatus(value: string) {
   return value ? value[0]!.toUpperCase() + value.slice(1) : value
+}
+
+/** One quiet fact about the watched item. Only a failure carries color. */
+function WatchChip({
+  label,
+  color,
+  mono = false,
+}: {
+  label: string
+  color?: string
+  mono?: boolean
+}) {
+  const { colors, styles, highContrast, typography } = useTheme()
+  return (
+    <View
+      style={{
+        maxWidth: '100%',
+        paddingHorizontal: 8,
+        paddingVertical: 3,
+        borderRadius: 6,
+        borderWidth: highContrast ? 1 : 0,
+        borderColor: color ?? colors.border,
+        backgroundColor: colors.background,
+      }}
+    >
+      <Text
+        numberOfLines={1}
+        style={[
+          styles.muted,
+          {
+            fontSize: 12,
+            lineHeight: 16,
+            fontWeight: color ? '600' : '500',
+            color: color ?? colors.muted,
+            ...(mono ? { fontFamily: typography?.monospaceFontFamily } : {}),
+          },
+        ]}
+      >
+        {label}
+      </Text>
+    </View>
+  )
 }
 
 export const WatchMessageCard = memo(function WatchMessageCard({
@@ -31,6 +74,14 @@ export const WatchMessageCard = memo(function WatchMessageCard({
 
   const { colors, styles, highContrast, typography } = useTheme()
   const hairline = highContrast ? 1 : 0.5
+  const inset = {
+    borderRadius: designTokens.radius.control,
+    borderWidth: highContrast ? 1 : 0,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  }
   const [expanded, setExpanded] = useState(false)
   const origin = useLinkOrigin(taskId)
   const tone: PipelineSignal['tone'] =
@@ -65,13 +116,26 @@ export const WatchMessageCard = memo(function WatchMessageCard({
     expanded && update.details && update.kind === 'pipeline'
       ? parsePipelineDetailBlocks(update.details, update.title)
       : []
-  const insetBg = colors.elevated ?? colors.background ?? colors.surface
   const headerTone = toneColor(tone)
+  const title = (
+    <Text
+      numberOfLines={2}
+      style={[styles.text, { flexShrink: 1, fontSize: 14, lineHeight: 20, fontWeight: '600' }]}
+    >
+      {update.title}
+    </Text>
+  )
+  const linkedTitle = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>{title}</View>
+      <Icon name="external" size={14} color={colors.muted} />
+    </View>
+  )
   return (
     <View
       accessibilityLabel={update.label}
       style={{
-        borderRadius: 14,
+        borderRadius: designTokens.radius.card,
         borderWidth: highContrast ? 1 : 0,
         borderColor: colors.border,
         backgroundColor: colors.surface,
@@ -113,30 +177,9 @@ export const WatchMessageCard = memo(function WatchMessageCard({
               {update.label}
             </Text>
           </View>
-          <View
-            style={{
-              paddingHorizontal: 8,
-              paddingVertical: 2,
-              borderRadius: 999,
-              borderWidth: hairline,
-              borderColor: update.watching ? colors.accent : colors.border,
-              backgroundColor: update.watching ? (colors.selection ?? insetBg) : insetBg,
-              flexShrink: 0,
-            }}
-          >
-            <Text
-              style={[
-                styles.muted,
-                {
-                  fontSize: 11,
-                  fontWeight: '500',
-                  color: update.watching ? colors.accent : colors.muted,
-                },
-              ]}
-            >
-              {update.watching ? uiText('Watching') : uiText('Watch ended')}
-            </Text>
-          </View>
+          <Text style={[styles.muted, { flexShrink: 0, fontSize: 12, lineHeight: 16 }]}>
+            {update.watching ? uiText('Watching') : uiText('Watch ended')}
+          </Text>
         </View>
         {update.url ? (
           <Pressable
@@ -144,89 +187,18 @@ export const WatchMessageCard = memo(function WatchMessageCard({
             accessibilityLabel={uiText('Open {value0}', { value0: update.title })}
             onPress={() => open(update.url!)}
             style={({ pressed }) => ({
-              minHeight: 36,
-              flexDirection: 'row',
-              alignItems: 'flex-start',
-              justifyContent: 'space-between',
-              gap: 8,
-              borderRadius: 8,
+              minHeight: designTokens.touchTarget,
+              justifyContent: 'center',
+              borderRadius: designTokens.radius.control,
               backgroundColor: pressed ? colors.selection : 'transparent',
             })}
           >
-            <Text
-              numberOfLines={2}
-              style={[
-                styles.text,
-                {
-                  flex: 1,
-                  fontSize: 14,
-                  lineHeight: 19,
-                  fontWeight: '600',
-                  color: colors.text ?? colors.accent,
-                },
-              ]}
-            >
-              {update.title}
-            </Text>
-            <Text
-              style={[
-                styles.muted,
-                { fontSize: 13, lineHeight: 19, color: colors.muted, flexShrink: 0 },
-              ]}
-            >
-              ↗
-            </Text>
+            {linkedTitle}
           </Pressable>
         ) : renderTitle ? (
-          renderTitle(
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'flex-start',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <Text
-                numberOfLines={2}
-                style={[
-                  styles.text,
-                  {
-                    flex: 1,
-                    fontSize: 14,
-                    lineHeight: 19,
-                    fontWeight: '600',
-                    color: colors.text ?? colors.accent,
-                  },
-                ]}
-              >
-                {update.title}
-              </Text>
-              <Text
-                style={[
-                  styles.muted,
-                  { fontSize: 13, lineHeight: 19, color: colors.muted, flexShrink: 0 },
-                ]}
-              >
-                ↗
-              </Text>
-            </View>,
-          )
+          renderTitle(linkedTitle)
         ) : (
-          <Text
-            numberOfLines={2}
-            style={[
-              styles.text,
-              {
-                fontSize: 14,
-                lineHeight: 19,
-                fontWeight: '600',
-                color: colors.text ?? colors.accent,
-              },
-            ]}
-          >
-            {update.title}
-          </Text>
+          title
         )}
         {thread &&
           (thread.computerName ||
@@ -236,172 +208,52 @@ export const WatchMessageCard = memo(function WatchMessageCard({
             thread.activePipelines > 0 ||
             thread.activePullRequests > 0) && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
-              {thread.computerName && (
-                <View
-                  style={{
-                    paddingHorizontal: 8,
-                    paddingVertical: 3,
-                    borderRadius: 6,
-                    backgroundColor: insetBg,
-                    borderWidth: hairline,
-                    borderColor: colors.border,
-                  }}
-                >
-                  <Text
-                    numberOfLines={1}
-                    style={[
-                      styles.text,
-                      { fontSize: 12, fontWeight: '500', color: colors.text ?? colors.muted },
-                    ]}
-                  >
-                    {thread.computerName}
-                  </Text>
-                </View>
-              )}
+              {thread.computerName && <WatchChip label={thread.computerName} />}
               {showSubstatus && thread.substatus && (
-                <View
-                  style={{
-                    paddingHorizontal: 7,
-                    paddingVertical: 3,
-                    borderRadius: 6,
-                    backgroundColor: insetBg,
-                    borderWidth: hairline,
-                    borderColor: colors.border,
-                  }}
-                >
-                  <Text style={[styles.muted, { fontSize: 11 }]}>
-                    {formatSubstatus(thread.substatus)}
-                  </Text>
-                </View>
+                <WatchChip label={formatSubstatus(thread.substatus)} />
               )}
-              {thread.model && (
-                <View
-                  style={{
-                    paddingHorizontal: 7,
-                    paddingVertical: 3,
-                    borderRadius: 6,
-                    backgroundColor: insetBg,
-                    borderWidth: hairline,
-                    borderColor: colors.border,
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.muted,
-                      { fontSize: 11, fontFamily: typography?.monospaceFontFamily },
-                    ]}
-                  >
-                    {thread.model}
-                  </Text>
-                </View>
-              )}
+              {thread.model && <WatchChip label={thread.model} mono />}
               {thread.failedChecks > 0 && (
-                <View
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                    paddingHorizontal: 8,
-                    paddingVertical: 3,
-                    borderRadius: 6,
-                    backgroundColor: insetBg,
-                    borderWidth: hairline,
-                    borderColor: colors.error,
-                  }}
-                >
-                  <View
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: 3,
-                      backgroundColor: colors.error,
-                    }}
-                  />
-                  <Text
-                    style={[styles.muted, { fontSize: 11, fontWeight: '600', color: colors.error }]}
-                  >
-                    {thread.failedChecks === 1
+                <WatchChip
+                  color={colors.error}
+                  label={
+                    thread.failedChecks === 1
                       ? uiText('{value0} failed check', { value0: thread.failedChecks })
-                      : uiText('{value0} failed checks', { value0: thread.failedChecks })}
-                  </Text>
-                </View>
+                      : uiText('{value0} failed checks', { value0: thread.failedChecks })
+                  }
+                />
               )}
               {thread.activePipelines > 0 && (
-                <View
-                  style={{
-                    paddingHorizontal: 8,
-                    paddingVertical: 3,
-                    borderRadius: 6,
-                    backgroundColor: colors.selection ?? insetBg,
-                    borderWidth: hairline,
-                    borderColor: colors.accent,
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.muted,
-                      { fontSize: 11, fontWeight: '500', color: colors.accent },
-                    ]}
-                  >
-                    {thread.activePipelines === 1
+                <WatchChip
+                  label={
+                    thread.activePipelines === 1
                       ? uiText('{value0} pipeline watch', { value0: thread.activePipelines })
-                      : uiText('{value0} pipeline watches', { value0: thread.activePipelines })}
-                  </Text>
-                </View>
+                      : uiText('{value0} pipeline watches', { value0: thread.activePipelines })
+                  }
+                />
               )}
               {thread.activePullRequests > 0 && (
-                <View
-                  style={{
-                    paddingHorizontal: 8,
-                    paddingVertical: 3,
-                    borderRadius: 6,
-                    backgroundColor: colors.selection ?? insetBg,
-                    borderWidth: hairline,
-                    borderColor: colors.accent,
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.muted,
-                      { fontSize: 11, fontWeight: '500', color: colors.accent },
-                    ]}
-                  >
-                    {thread.activePullRequests === 1
+                <WatchChip
+                  label={
+                    thread.activePullRequests === 1
                       ? uiText('{value0} PR watch', { value0: thread.activePullRequests })
-                      : uiText('{value0} PR watches', { value0: thread.activePullRequests })}
-                  </Text>
-                </View>
+                      : uiText('{value0} PR watches', { value0: thread.activePullRequests })
+                  }
+                />
               )}
             </View>
           )}
         {(update.commit || update.attempt) && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             {update.commit && (
-              <View
-                style={{
-                  paddingHorizontal: 7,
-                  paddingVertical: 2,
-                  borderRadius: 6,
-                  backgroundColor: insetBg,
-                  borderWidth: hairline,
-                  borderColor: colors.border,
-                }}
-              >
-                <Text
-                  style={[
-                    styles.muted,
-                    {
-                      fontSize: 11,
-                      fontFamily: typography?.monospaceFontFamily,
-                      fontVariant: ['tabular-nums'],
-                    },
-                  ]}
-                >
-                  {update.kind === 'pipeline'
+              <WatchChip
+                mono
+                label={
+                  update.kind === 'pipeline'
                     ? uiText('Commit {value0}', { value0: update.commit.slice(0, 8) })
-                    : update.commit.slice(0, 8)}
-                </Text>
-              </View>
+                    : update.commit.slice(0, 8)
+                }
+              />
             )}
             {update.attempt && (
               <Text style={[styles.muted, { fontSize: 12, fontVariant: ['tabular-nums'] }]}>
@@ -416,16 +268,12 @@ export const WatchMessageCard = memo(function WatchMessageCard({
             accessibilityLabel={uiText('Open failed step: {value0}', { value0: failedStep.name })}
             onPress={() => open(failedStep.url)}
             style={({ pressed }) => ({
-              minHeight: 40,
+              ...inset,
+              minHeight: designTokens.touchTarget,
               flexDirection: 'row',
               alignItems: 'center',
               gap: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 7,
-              borderRadius: 10,
-              borderWidth: hairline,
-              borderColor: colors.error,
-              backgroundColor: pressed ? colors.selection : insetBg,
+              backgroundColor: pressed ? colors.selection : colors.background,
             })}
           >
             <View
@@ -446,18 +294,15 @@ export const WatchMessageCard = memo(function WatchMessageCard({
             >
               {uiText('Open failed step: {value0}', { value0: failedStep.name })}
             </Text>
-            <Text style={[styles.muted, { fontSize: 12, color: colors.error, flexShrink: 0 }]}>
-              ↗
-            </Text>
+            <Icon name="external" size={14} color={colors.error} />
           </Pressable>
         )}
         {showJobList ? (
           <View
             style={{
-              borderRadius: 10,
-              borderWidth: hairline,
-              borderColor: colors.border,
-              backgroundColor: insetBg,
+              ...inset,
+              paddingHorizontal: 0,
+              paddingVertical: 0,
               overflow: 'hidden',
             }}
           >
@@ -513,12 +358,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
         ) : visibleHighlights.length > 0 ? (
           <View
             style={{
-              borderRadius: 10,
-              borderWidth: hairline,
-              borderColor: colors.border,
-              backgroundColor: insetBg,
-              paddingHorizontal: 10,
-              paddingVertical: 7,
+              ...inset,
               gap: 5,
             }}
           >
@@ -544,12 +384,11 @@ export const WatchMessageCard = memo(function WatchMessageCard({
             accessibilityState={{ expanded }}
             onPress={() => setExpanded(!expanded)}
             style={({ pressed }) => ({
-              minHeight: 40,
+              minHeight: designTokens.touchTarget,
               flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
               paddingHorizontal: 14,
-              borderRadius: 8,
               backgroundColor: pressed ? colors.selection : 'transparent',
             })}
           >
@@ -581,12 +420,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
                     <View
                       key={index}
                       style={{
-                        borderRadius: 10,
-                        borderWidth: hairline,
-                        borderColor: colors.border,
-                        backgroundColor: insetBg,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
+                        ...inset,
                         gap: 4,
                       }}
                     >
@@ -610,7 +444,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
                           style={[
                             styles.muted,
                             {
-                              fontSize: 11,
+                              fontSize: 12,
                               fontWeight: '600',
                               color: toneColor(block.job.signal.tone),
                             },

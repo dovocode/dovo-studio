@@ -251,7 +251,7 @@ function Node({ id, state }: { id: string; state: ExtensionViewState }) {
               {node.label}
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content className="z-50 rounded-md border bg-popover p-1 shadow-lg">
+          <DropdownMenu.Content className="studio-menu-surface z-50 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
             {node.items.map((item, index) => (
               <DropdownMenu.Item
                 key={index}

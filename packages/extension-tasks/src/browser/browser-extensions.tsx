@@ -176,7 +176,7 @@ export function BrowserExtensions({
         <DropdownMenu.Content
           align="end"
           sideOffset={8}
-          className="z-50 w-72 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl"
+          className="studio-menu-surface z-50 w-72 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
           finalFocus={'none'}
         >
           <div className="px-2 py-2">

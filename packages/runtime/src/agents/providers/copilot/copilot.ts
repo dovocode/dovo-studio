@@ -363,6 +363,7 @@ export function createCopilotAdapter(): AgentAdapter {
               checking = false
             })
         }, 5000)
+        heartbeat.unref()
         active = true
         run.onNativeSession?.(
           {

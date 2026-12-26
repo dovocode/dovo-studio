@@ -651,7 +651,7 @@ function PrimaryReviewPane({
           <DropdownMenu.Content
             align="start"
             sideOffset={6}
-            className="z-50 min-w-52 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1.5 text-xs text-ink-primary shadow-xl"
+            className="studio-menu-surface z-50 min-w-52 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5 text-xs"
           >
             <DropdownMenu.Item
               className="flex cursor-default items-center rounded-[var(--radius-sm)] px-2.5 py-2 outline-none focus:bg-control-hover"
@@ -684,7 +684,7 @@ function PrimaryReviewPane({
               </DropdownMenu.SubTrigger>
               <DropdownMenu.SubContent
                 sideOffset={4}
-                className="z-50 max-h-72 min-w-40 overflow-y-auto rounded-[var(--radius-card)] border border-border-hairline bg-surface-l4 p-1.5 text-xs text-ink-primary shadow-xl"
+                className="studio-menu-surface z-50 max-h-72 min-w-40 overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5 text-xs"
               >
                 {[...turns].reverse().map((turn) => (
                   <DropdownMenu.Item

@@ -14,7 +14,12 @@ import {
   TerminalHolder,
   launchHolder,
 } from './holder-client'
-import { HOLDER_PROTOCOL, HOLDER_STATE_FILE, holderSocketPath } from './holder-protocol'
+import {
+  HOLDER_PROTOCOL,
+  HOLDER_STATE_FILE,
+  type HolderTerminalState,
+  holderSocketPath,
+} from './holder-protocol'
 import { HttpError } from '../errors'
 import { waitForTerminalActivity } from './activity-wait'
 import { runtimeIntegration, waitForRuntime } from '../testing/integration'
@@ -330,6 +335,7 @@ it.skipIf(process.platform === 'win32')(
   'counts overlapping OSC and hook work once and keeps independent turns during a restart',
   async () => {
     const f = await fixture()
+    const holderDirectory = join(f.recoveryDirectory, 'holder')
     await writeFile(
       join(f.directory, 'mixed-turns.cjs'),
       String.raw`
@@ -339,29 +345,34 @@ it.skipIf(process.platform === 'win32')(
         const hook = state => status('codex', 'fixture', { state });
         const osc = state => process.stdout.write('\x1b]7501;state=' + state + '\x07');
         const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+        const gate = async (name) => {
+          while (!fs.existsSync(name)) await wait(10);
+        };
         (async () => {
           hook('working');
           osc('working');
-          while (!fs.existsSync('continue-turns')) await wait(20);
+          await gate('turn-1-osc-done');
           osc('done');
-          await wait(150);
+          await gate('turn-1-hook-done');
           hook('done');
-          await wait(150);
 
+          await gate('turn-2-start');
           hook('working');
           osc('working');
-          await wait(150);
+          await gate('turn-2-hook-done');
           hook('done');
-          await wait(150);
+          await gate('turn-2-osc-done');
           osc('done');
-          await wait(150);
 
+          await gate('turn-3-osc');
           osc('working');
           osc('done');
-          await wait(150);
+
+          await gate('turn-4-hook');
           hook('working');
           hook('done');
-          await wait(650);
+
+          await gate('turn-5-batch');
           // Both sources complete two more turns before the PTY delivers one
           // read. A third OSC-only completion in that read must still count.
           hook('working');
@@ -376,14 +387,95 @@ it.skipIf(process.platform === 'win32')(
     )
     const first = f.create()
     const { id } = f.open(first)
+    const heldState = async () =>
+      (await holderTerminals(holderDirectory)).find((entry) => entry.id === id)
     await waitForRuntime(() => expect(first.get(id).process?.pid).toBeGreaterThan(0))
     first.input(id, `exec "${process.execPath}" mixed-turns.cjs\r`)
     await waitForRuntime(() =>
       expect(first.get(id).info).toMatchObject({ turn: 0, activity: { state: 'working' } }),
     )
+    const pid = await f.holderPid()
     await first.dispose()
-    await writeFile(join(f.directory, 'continue-turns'), '')
-    await f.marker('turns-finished')
+
+    // Turn 1: OSC finishes first, then hook finishes later without double-counting.
+    await waitForRuntime(async () =>
+      expect((await heldState())?.rootActivity).toMatchObject({
+        turn: 0,
+        activity: { state: 'working' },
+        merged: { turn: 0, activity: { state: 'working' } },
+      }),
+    )
+    await writeFile(join(f.directory, 'turn-1-osc-done'), '')
+    await waitForRuntime(async () =>
+      expect((await heldState())?.rootActivity).toMatchObject({
+        turn: 1,
+        activity: { state: 'done' },
+        merged: { turn: 1, activity: { state: 'done' } },
+      }),
+    )
+    await writeFile(join(f.directory, 'turn-1-hook-done'), '')
+
+    // Turn 2: hook finishes first, then OSC finishes later without double-counting.
+    await writeFile(join(f.directory, 'turn-2-start'), '')
+    await waitForRuntime(async () =>
+      expect((await heldState())?.rootActivity).toMatchObject({
+        turn: 1,
+        activity: { state: 'working' },
+        merged: { turn: 1, activity: { state: 'working' } },
+      }),
+    )
+    await writeFile(join(f.directory, 'turn-2-hook-done'), '')
+    await waitForRuntime(async () =>
+      expect((await heldState())?.rootActivity?.merged).toMatchObject({
+        turn: 2,
+        activity: { state: 'done' },
+      }),
+    )
+    await writeFile(join(f.directory, 'turn-2-osc-done'), '')
+    await waitForRuntime(async () =>
+      expect((await heldState())?.rootActivity).toMatchObject({
+        turn: 2,
+        activity: { state: 'done' },
+        merged: { turn: 2, activity: { state: 'done' } },
+      }),
+    )
+
+    // Turn 3: independent OSC-only turn.
+    await writeFile(join(f.directory, 'turn-3-osc'), '')
+    await waitForRuntime(async () =>
+      expect((await heldState())?.rootActivity).toMatchObject({
+        turn: 3,
+        activity: { state: 'done' },
+        merged: { turn: 3, activity: { state: 'done' } },
+      }),
+    )
+
+    // Turn 4: independent hook-only turn sampled by the periodic poll.
+    await writeFile(join(f.directory, 'turn-4-hook'), '')
+    await waitForRuntime(async () =>
+      expect((await heldState())?.rootActivity?.merged).toMatchObject({
+        turn: 4,
+        activity: { state: 'done' },
+      }),
+    )
+
+    // Turns 5-7: pause the holder past one poll interval so both hook turns and
+    // all three OSC turns are ready together when the holder resumes.
+    process.kill(pid, 'SIGSTOP')
+    try {
+      await writeFile(join(f.directory, 'turn-5-batch'), '')
+      await f.marker('turns-finished')
+      await new Promise((resolve) => setTimeout(resolve, 550))
+    } finally {
+      process.kill(pid, 'SIGCONT')
+    }
+    await waitForRuntime(async () =>
+      expect((await heldState())?.rootActivity).toMatchObject({
+        turn: 6,
+        activity: { state: 'done' },
+        merged: { turn: 7, activity: { state: 'done' } },
+      }),
+    )
 
     const second = f.create()
     await waitForRuntime(() => {
@@ -689,7 +781,8 @@ async function holderTerminals(directory: string) {
   socket.write(JSON.stringify({ t: 'hello', v: HOLDER_PROTOCOL, key }) + '\n')
   const [chunk] = (await once(socket, 'data')) as [Buffer]
   socket.destroy()
-  return (JSON.parse(chunk.toString().split('\n')[0]!) as { terminals: { id: string }[] }).terminals
+  return (JSON.parse(chunk.toString().split('\n')[0]!) as { terminals: HolderTerminalState[] })
+    .terminals
 }
 
 it.skipIf(process.platform === 'win32')(

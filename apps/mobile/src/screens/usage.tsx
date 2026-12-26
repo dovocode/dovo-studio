@@ -1,6 +1,7 @@
 import { UsageStorage } from './usage-storage'
 import { InterfaceText } from '@dovo/studio-core/interface-language'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { designTokens } from '@dovo/design'
 import { hubPlanLimitSources } from '@dovo/protocol'
 import { UsageHubs } from './usage-hubs'
 import { UsagePool } from './usage-pool'
@@ -33,7 +34,7 @@ import { SettingsChoice as Choice } from './settings-controls'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import { Text } from '../ui/content/text'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
-import { SettingsGroup } from './settings-group'
+import { SettingsGroup, settingsInset } from './settings-group'
 
 const periods = { day: 1, week: 7, month: 30, quarter: 90 } as const
 
@@ -193,10 +194,12 @@ export default function UsageScreen() {
             style={{
               backgroundColor: colors.surface,
               paddingHorizontal: 4,
-              borderTopLeftRadius: index === 0 ? 24 : 0,
-              borderTopRightRadius: index === 0 ? 24 : 0,
-              borderBottomLeftRadius: index === summary[breakdown].length - 1 ? 24 : 0,
-              borderBottomRightRadius: index === summary[breakdown].length - 1 ? 24 : 0,
+              borderTopLeftRadius: index === 0 ? designTokens.radius.card : 0,
+              borderTopRightRadius: index === 0 ? designTokens.radius.card : 0,
+              borderBottomLeftRadius:
+                index === summary[breakdown].length - 1 ? designTokens.radius.card : 0,
+              borderBottomRightRadius:
+                index === summary[breakdown].length - 1 ? designTokens.radius.card : 0,
             }}
           >
             <Row row={item} first={index === 0} />
@@ -460,7 +463,13 @@ export default function UsageScreen() {
                   )}
                 >
                   {!limits.length && (
-                    <Text accessibilityLiveRegion="polite" style={[styles.muted, { padding: 12 }]}>
+                    <Text
+                      accessibilityLiveRegion="polite"
+                      style={[
+                        styles.muted,
+                        { paddingHorizontal: settingsInset, paddingVertical: 12 },
+                      ]}
+                    >
                       <InterfaceText>
                         {
                           'No account limits reported. Refresh to check connected computers. API-key accounts may not have subscription limits.'
@@ -471,7 +480,10 @@ export default function UsageScreen() {
                   {accountLimitGroups(limits).map((group) => {
                     const { provider, windows } = group
                     return (
-                      <View key={group.key} style={{ padding: 12, gap: 12 }}>
+                      <View
+                        key={group.key}
+                        style={{ paddingHorizontal: settingsInset, paddingVertical: 12, gap: 12 }}
+                      >
                         <Text style={[styles.text, { fontWeight: '600' }]}>
                           {provider === 'codex'
                             ? 'Codex'

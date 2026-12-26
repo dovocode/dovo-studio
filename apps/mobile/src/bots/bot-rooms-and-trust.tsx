@@ -44,7 +44,7 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
       ? undefined
       : (runtime.snapshot?.workspace.tasks.find((t) => t.bot && !t.archivedAt)?.id ?? ''),
   }))
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const rooms: readonly BotRoom[] = botRooms ?? []
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
@@ -116,7 +116,7 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
 
   return (
     <ScrollView contentContainerStyle={{ padding: 16, gap: 12 }}>
-      <Text style={{ fontWeight: '700', fontSize: 16 }}>
+      <Text style={{ fontWeight: '600', fontSize: 16 }}>
         {`${uiText('Bot Rooms')} (${rooms.length})`}
       </Text>
       <TextInput
@@ -124,14 +124,7 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
         onChangeText={setTitle}
         placeholder={uiText('New Bot Room name…')}
         placeholderTextColor={colors.muted}
-        style={{
-          borderWidth: 1,
-          borderColor: colors.border,
-          borderRadius: 8,
-          paddingHorizontal: 10,
-          paddingVertical: 8,
-          color: colors.text,
-        }}
+        style={styles.input}
       />
       <Action
         label={uiText('Create room')}
@@ -139,15 +132,7 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
         onPress={() => void createRoom()}
       />
       {!!activeRoom && (
-        <View
-          style={{
-            padding: 12,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: colors.border,
-            gap: 8,
-          }}
-        >
+        <View style={styles.card}>
           <Text style={{ fontWeight: '600' }}>{activeRoom.title}</Text>
           <Text style={styles.muted}>
             {activeRoom.members.map((m) => `@${m.displayName}`).join(' · ')}
@@ -157,14 +142,7 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
             onChangeText={setMessage}
             placeholder={uiText('Post to room and mention Bots…')}
             placeholderTextColor={colors.muted}
-            style={{
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              color: colors.text,
-            }}
+            style={styles.input}
           />
           <Action
             label={uiText('Send')}
@@ -174,16 +152,8 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
         </View>
       )}
       {localConnectorsSupported && !!resolvedBotId && (
-        <View
-          style={{
-            padding: 12,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: colors.border,
-            gap: 8,
-          }}
-        >
-          <Text style={{ fontWeight: '700', fontSize: 14 }}>
+        <View style={styles.card}>
+          <Text style={{ fontWeight: '600', fontSize: 14 }}>
             {`${uiText('Local connectors')} (${connectors.length})`}
           </Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -203,14 +173,7 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
             onChangeText={setConnectorLabel}
             placeholder={uiText('Connector label…')}
             placeholderTextColor={colors.muted}
-            style={{
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 8,
-              color: colors.text,
-            }}
+            style={styles.input}
           />
           {connectorKind !== 'slack-socket' && connectorKind !== 'telegram-local' && (
             <TextInput
@@ -219,14 +182,7 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
               onChangeText={setConnectorTarget}
               placeholder={uiText('API endpoint URL')}
               placeholderTextColor={colors.muted}
-              style={{
-                borderWidth: 1,
-                borderColor: colors.border,
-                borderRadius: 8,
-                paddingHorizontal: 10,
-                paddingVertical: 8,
-                color: colors.text,
-              }}
+              style={styles.input}
             />
           )}
 
@@ -319,10 +275,9 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
             <View
               key={c.id}
               style={{
-                padding: 8,
-                borderRadius: 8,
-                borderWidth: 1,
-                borderColor: colors.border,
+                paddingTop: 12,
+                borderTopWidth: highContrast ? 1 : 0.5,
+                borderTopColor: colors.border,
                 gap: 6,
               }}
             >
@@ -376,13 +331,13 @@ export function MobileBotRoomsPanel({ botId }: { botId?: string } = {}) {
         </View>
       )}
       <View style={{ gap: 6, marginTop: 8 }}>
-        <Text style={{ fontWeight: '700', fontSize: 14 }}>
+        <Text style={{ fontWeight: '600', fontSize: 14 }}>
           {uiText('Enforced by Dovo runtime')}
         </Text>
         {BOT_SECURITY_BOUNDARIES.enforcedByRuntime.map((line, i) => (
           <Text key={i} style={styles.muted}>{`• ${line}`}</Text>
         ))}
-        <Text style={{ fontWeight: '700', fontSize: 14, marginTop: 6 }}>
+        <Text style={{ fontWeight: '600', fontSize: 14, marginTop: 6 }}>
           {uiText('Guidance to the model (not a hard boundary)')}
         </Text>
         {BOT_SECURITY_BOUNDARIES.guidanceToModel.map((line, i) => (

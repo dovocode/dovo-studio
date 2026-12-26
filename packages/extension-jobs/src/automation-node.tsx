@@ -23,7 +23,7 @@ export function AutomationNodeView({ data, selected }: NodeProps<FlowNode>) {
   return (
     <div
       className={cn(
-        'w-60 rounded-lg border bg-card p-4 shadow-lg',
+        'w-60 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-4 shadow-xs',
         selected && 'border-primary ring-1 ring-primary',
       )}
     >

@@ -617,6 +617,7 @@ export class Tasks {
         })
     }
     this.scheduleTimer = setInterval(tick, 5000)
+    this.scheduleTimer.unref()
     tick()
   }
   runScheduled() {

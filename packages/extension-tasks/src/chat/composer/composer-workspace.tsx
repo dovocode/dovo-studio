@@ -374,7 +374,7 @@ export function ComposerWorkspace({
         side="top"
         align="start"
         sideOffset={8}
-        className="z-50 w-80 rounded-xl border bg-popover p-1.5 text-popover-foreground shadow-xl"
+        className="studio-menu-surface z-50 w-80 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1.5"
       >
         <DropdownMenu.RadioGroup
           value={task.existingWorktreePath ? 'existing' : (task.execution ?? 'main')}
@@ -514,7 +514,7 @@ export function ComposerWorkspace({
         side="top"
         align="end"
         sideOffset={8}
-        className="z-50 max-h-72 w-64 overflow-y-auto rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
+        className="studio-menu-surface z-50 max-h-72 w-64 overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
         aria-label="Checkout branches"
       >
         <p className="px-2 py-1 text-xs text-muted-foreground">

@@ -235,7 +235,7 @@ const SideQuestionView = memo(function SideQuestionView({
             </DropdownMenu.Trigger>
             <DropdownMenu.Content
               align="end"
-              className="z-50 min-w-36 rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md"
+              className="studio-menu-surface z-50 min-w-36 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-sm text-popover-foreground"
             >
               <DropdownMenu.Item
                 className="cursor-default rounded-sm px-2 py-1.5 outline-none focus:bg-accent"

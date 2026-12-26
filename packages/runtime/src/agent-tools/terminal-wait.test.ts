@@ -135,7 +135,7 @@ it.skipIf(!['linux', 'darwin'].includes(process.platform))(
       // A report that arrives during the wait ends it.
       started = Date.now()
       const blocked = read({ id, until: ['blocked'], waitMs: 15000 })
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await waitForRuntime(() => expect(observers()).toBe(1))
       const sent = await send(id)
       expect(sent.status).toBe(200)
       expect(await sent.json()).toEqual({ turn: 0 })
@@ -181,7 +181,7 @@ it.skipIf(!['linux', 'darwin'].includes(process.platform))(
       // Program exit ends a wait for a state that never arrives, with its real exit code.
       started = Date.now()
       const exited = read({ id, until: ['blocked'], waitMs: 15000 })
-      await new Promise((resolve) => setTimeout(resolve, 200))
+      await waitForRuntime(() => expect(observers()).toBe(1))
       expect((await call('terminal_input', { id, data: '', submit: true })).error).toBe(false)
       expect(await exited).toMatchObject({ running: false, exitCode: 3, waitResult: 'exit' })
       expect(Date.now() - started).toBeLessThan(10000)

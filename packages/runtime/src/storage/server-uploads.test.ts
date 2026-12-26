@@ -231,8 +231,7 @@ it('enforces auth, task status, validation, size limits, and cleans up aborted u
       resolve()
     }, 50)
   })
-  await new Promise((resolve) => setTimeout(resolve, 100))
-  expect(await exists(join(serverUploads.taskDir(task.id), abortId))).toBe(false)
+  await expect.poll(() => exists(join(serverUploads.taskDir(task.id), abortId))).toBe(false)
 })
 
 it('returns canonical paths when uploads live behind a symlinked data root (such as macOS /var -> /private/var)', async () => {

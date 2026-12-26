@@ -1057,7 +1057,7 @@ export function TaskList({
               >
                 Snooze
               </ContextMenu.SubTrigger>
-              <ContextMenu.SubContent className="z-50 min-w-40 rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
+              <ContextMenu.SubContent className="studio-menu-surface z-50 min-w-40 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground">
                 {taskSnoozeMenuChoices(
                   preferences.taskSnoozeMinutes,
                   preferences.taskSnoozeSchedule,

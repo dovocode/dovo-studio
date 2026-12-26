@@ -71,7 +71,7 @@ function ComputerResources({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { styles } = useTheme()
 
   const { snapshot, connected, activeId } = useRuntime()
   const [selected, setSelected] = useApplicationState('')
@@ -204,7 +204,7 @@ function OrganizationNameEditor(
   ),
 ) {
   const uiText = useInterfaceText()
-  const { colors, styles } = useTheme()
+  const { styles } = useTheme()
   const { connected, callEffect, refresh, snapshot } = useRuntime()
   const { act, busy, error } = useAction()
   const [draft, setDraft] = useApplicationState<string | null>(null)
@@ -493,7 +493,7 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
           )}
           <View style={styles.card}>
             <Text style={styles.title}>{uiText('MCP servers')}</Text>
-            <View style={styles.row}>
+            <View style={[styles.row, { columnGap: 16 }]}>
               <Action
                 label={uiText('Presets')}
                 secondary
@@ -570,16 +570,16 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
                 )}
                 {testHealth[server.name] && (
                   <Text
-                    style={{
-                      fontSize: 12,
-                      color: testHealth[server.name]!.ok ? colors.success : colors.error,
-                    }}
+                    style={[
+                      styles.muted,
+                      { color: testHealth[server.name]!.ok ? colors.success : colors.error },
+                    ]}
                   >
                     {testHealth[server.name]!.ok ? uiText('Healthy') : uiText('Error')}:{' '}
                     {testHealth[server.name]!.label}
                   </Text>
                 )}
-                <View style={styles.row}>
+                <View style={[styles.row, { columnGap: 16 }]}>
                   <Action
                     label={
                       testingName === server.name
@@ -679,7 +679,7 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
           )}
           <View style={styles.card}>
             <Text style={styles.title}>{uiText('Skills')}</Text>
-            <View style={styles.row}>
+            <View style={[styles.row, { columnGap: 16 }]}>
               <Action
                 label={uiText('Add skill')}
                 disabled={!connected || busy}
@@ -746,7 +746,7 @@ function ResourceScopeScreen({ scopeId }: { scopeId: string }) {
                 {scope.scope && (
                   <SettingSource label={skill.name} source={scope.scope} overridden />
                 )}
-                <View style={styles.row}>
+                <View style={[styles.row, { columnGap: 16 }]}>
                   <Action
                     label={uiText('Edit skill {value0}', { value0: skill.name })}
                     secondary

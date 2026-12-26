@@ -12,6 +12,8 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { Runtime } from '../../runtime/connection/context'
 import { Action } from '../controls/action'
 import { Field } from '../controls/field'
+import { designTokens } from '@dovo/design'
+import { CodeWell, DiffText } from './code-well'
 import { Text } from './text'
 import { useTheme } from '../theme'
 
@@ -28,7 +30,7 @@ export function ArtifactExtras({
   connected: boolean
 }) {
   const uiText = useInterfaceText()
-  const { colors, styles, typography } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const [showDiff, setShowDiff] = useState(false)
   const [prevContent, setPrevContent] = useState<string | null>(null)
   const [prevRevision, setPrevRevision] = useState<number | null>(null)
@@ -147,29 +149,26 @@ export function ArtifactExtras({
           />
         )}
       </View>
-      {!!error && <Text style={styles.error}>{error}</Text>}
+      {!!error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {error}
+        </Text>
+      )}
       {diff && (
         <ScrollView style={{ maxHeight: 180 }} nestedScrollEnabled>
           <Text style={[styles.muted, { fontSize: 12, marginBottom: 4 }]}>
             {`v${prevRevision} → v${artifact.revision} (+${diff.added} / -${diff.removed})`}
           </Text>
-          {diff.lines.map((entry, idx) => (
-            <Text
-              key={idx}
-              style={{
-                fontFamily: typography?.monospaceFontFamily,
-                fontSize: 11,
-                color:
-                  entry.kind === 'add'
-                    ? colors.done
-                    : entry.kind === 'remove'
-                      ? colors.error
-                      : colors.muted,
-              }}
-            >
-              {`${entry.kind === 'add' ? '+' : entry.kind === 'remove' ? '-' : ' '} ${entry.line}`}
-            </Text>
-          ))}
+          <CodeWell on="card">
+            <DiffText>
+              {diff.lines
+                .map(
+                  (entry) =>
+                    `${entry.kind === 'add' ? '+' : entry.kind === 'remove' ? '-' : ' '} ${entry.line}`,
+                )
+                .join('\n')}
+            </DiffText>
+          </CodeWell>
         </ScrollView>
       )}
       {showAnnotations && isHtml && (
@@ -178,15 +177,19 @@ export function ArtifactExtras({
             <View
               key={item.id}
               style={{
-                padding: 8,
-                borderRadius: 8,
-                borderWidth: 0.5,
+                paddingHorizontal: 12,
+                paddingVertical: 10,
+                borderRadius: designTokens.radius.control,
+                borderWidth: highContrast ? 1 : 0,
                 borderColor: colors.border,
+                backgroundColor: colors.background,
                 gap: 2,
               }}
             >
               {!!item.selectedText && (
-                <Text style={[styles.muted, { fontSize: 11 }]}>{`"${item.selectedText}"`}</Text>
+                <Text
+                  style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}
+                >{`"${item.selectedText}"`}</Text>
               )}
               <Text style={styles.text}>{item.comment}</Text>
             </View>

@@ -68,7 +68,7 @@ export function MobileFileTree({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const [expanded, setExpanded] = useState(new Map<string, boolean>())
   const [searchClosed, setSearchClosed] = useState({ query: '', paths: new Set<string>() })
   useEffect(() => {
@@ -156,7 +156,7 @@ export function MobileFileTree({
             })
           else setExpanded((previous) => new Map(previous).set(node.path, !open))
         }}
-        style={{
+        style={({ pressed }) => ({
           minHeight: 44,
           flexDirection: 'row',
           alignItems: 'center',
@@ -165,11 +165,11 @@ export function MobileFileTree({
           paddingRight: 10,
           paddingLeft: 8 + Math.min(depth, 4) * 12,
           borderRadius: 8,
-          backgroundColor: active ? colors.selection : 'transparent',
+          backgroundColor: active || pressed ? colors.selection : 'transparent',
           opacity: !folder && disabled ? 0.5 : 1,
-          borderLeftWidth: 2,
-          borderLeftColor: active ? colors.accent : 'transparent',
-        }}
+          borderWidth: highContrast ? 1 : 0,
+          borderColor: active ? colors.accent : 'transparent',
+        })}
       >
         {folder ? (
           <Icon name={open ? 'down' : 'next'} size={12} color={colors.muted} />
@@ -177,7 +177,7 @@ export function MobileFileTree({
           <View style={{ width: 12 }} />
         )}
         {folder ? (
-          <Icon name="folder" size={16} color={colors.warning} />
+          <Icon name="folder" size={16} color={colors.muted} />
         ) : (
           <MobileFileTypeIcon path={node.path} />
         )}
@@ -186,45 +186,49 @@ export function MobileFileTree({
           <Text
             numberOfLines={1}
             style={{
-              color: folder ? colors.muted : colors.text,
+              color: colors.text,
               fontSize: 13,
-              fontWeight: active || folder ? '600' : '400',
+              fontWeight: active ? '600' : folder ? '500' : '400',
             }}
           >
             {node.name}
           </Text>
           {!folder && node.changedSinceViewed && (
-            <Text style={{ color: colors.warning, fontSize: 11 }}>
+            <Text style={{ color: colors.warning, fontSize: 12 }}>
               <InterfaceText>{'Changed since viewed'}</InterfaceText>
             </Text>
           )}
           {flat && node.path.includes('/') && (
-            <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+            <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
               {node.path.slice(0, node.path.lastIndexOf('/'))}
             </Text>
           )}
         </View>
         {folder && showChangeBars ? (
           <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
-            <Text style={[styles.muted, { fontSize: 11 }]}>
+            <Text style={[styles.muted, { fontSize: 12 }]}>
               {node.count} {node.count === 1 ? uiText('file') : uiText('files')}
             </Text>
             {hasLineStat(node, 'additions') && (
-              <Text style={{ color: colors.success, fontSize: 11 }}>+{node.additions}</Text>
+              <Text style={{ color: colors.success, fontSize: 12, fontVariant: ['tabular-nums'] }}>
+                +{node.additions}
+              </Text>
             )}
             {hasLineStat(node, 'deletions') && (
-              <Text style={{ color: colors.error, fontSize: 11 }}>−{node.deletions}</Text>
+              <Text style={{ color: colors.error, fontSize: 12, fontVariant: ['tabular-nums'] }}>
+                −{node.deletions}
+              </Text>
             )}
           </View>
         ) : !folder ? (
           <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
             {(showChangeBars ? node.additions !== undefined : !!node.additions) && (
-              <Text style={{ color: colors.success, fontSize: 11, fontVariant: ['tabular-nums'] }}>
+              <Text style={{ color: colors.success, fontSize: 12, fontVariant: ['tabular-nums'] }}>
                 +{node.additions?.toLocaleString()}
               </Text>
             )}
             {(showChangeBars ? node.deletions !== undefined : !!node.deletions) && (
-              <Text style={{ color: colors.error, fontSize: 11, fontVariant: ['tabular-nums'] }}>
+              <Text style={{ color: colors.error, fontSize: 12, fontVariant: ['tabular-nums'] }}>
                 −{node.deletions?.toLocaleString()}
               </Text>
             )}
@@ -247,7 +251,7 @@ export function MobileFileTree({
               </View>
             )}
             {!!node.label && (
-              <Text numberOfLines={1} style={[styles.muted, { fontSize: 11, maxWidth: 72 }]}>
+              <Text numberOfLines={1} style={[styles.muted, { fontSize: 12, maxWidth: 80 }]}>
                 {node.label}
               </Text>
             )}

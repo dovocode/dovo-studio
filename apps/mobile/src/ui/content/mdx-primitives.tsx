@@ -227,9 +227,9 @@ export function MdxPressable({
       onPress={onPress}
       style={({ pressed }) => [
         { minHeight, justifyContent: 'center' },
-        pressed && !disabled ? { backgroundColor: colors.selection } : null,
         disabled ? { opacity: 0.45 } : null,
         style,
+        pressed && !disabled ? { backgroundColor: colors.selection } : null,
       ]}
     >
       {children}

@@ -142,7 +142,7 @@ export function ArtifactLibraryActions({
             align="end"
             sideOffset={6}
             finalFocus={action ? 'none' : 'trigger'}
-            className="z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-lg"
+            className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
           >
             {onOpenSource && (
               <DropdownMenu.Item
@@ -204,7 +204,7 @@ export function ArtifactLibraryActions({
         }}
       >
         <DialogContent
-          className="rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l4 shadow-2xl"
+          className="rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l4 shadow-[var(--skin-shadow-elevation-3)]"
           finalFocus={() => menuButton.current}
         >
           <DialogTitle>

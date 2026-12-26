@@ -51,7 +51,7 @@ function SnoozeDurations({ minutes }: { minutes: number[] }) {
     setError('')
   }, [saved])
   return (
-    <View style={{ gap: 8, padding: 12 }}>
+    <View style={{ gap: 8, paddingHorizontal: settingsInset, paddingVertical: 12 }}>
       <Field
         label={uiText('Snooze durations')}
         value={text}

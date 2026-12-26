@@ -159,7 +159,7 @@ export function ChangeSummary({
           style={({ pressed }) => ({
             flex: 1,
             minWidth: 0,
-            minHeight: 38,
+            minHeight: designTokens.touchTarget,
             flexDirection: 'row',
             alignItems: 'center',
             gap: 9,
@@ -167,21 +167,7 @@ export function ChangeSummary({
             backgroundColor: pressed ? colors.selection : 'transparent',
           })}
         >
-          <View
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: 8,
-              backgroundColor: colors.elevated,
-              borderWidth: hairline,
-              borderColor: colors.border,
-              alignItems: 'center',
-              justifyContent: 'center',
-              flexShrink: 0,
-            }}
-          >
-            <Icon name="fileText" size={14} color={colors.muted} />
-          </View>
+          <Icon name="fileText" size={16} color={colors.muted} />
           <View style={{ flex: 1, minWidth: 0, gap: 1 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Text
@@ -269,7 +255,7 @@ export function ChangeSummary({
                   height: 28,
                   paddingHorizontal: 10,
                   borderRadius: 999,
-                  borderWidth: hairline,
+                  borderWidth: highContrast ? 1 : 0,
                   borderColor: !value ? colors.accent : colors.border,
                   backgroundColor: !value ? colors.selection : colors.elevated,
                   flexDirection: 'row',
@@ -364,7 +350,7 @@ export function ChangeSummary({
                     height: 28,
                     paddingHorizontal: 10,
                     borderRadius: 999,
-                    borderWidth: hairline,
+                    borderWidth: highContrast ? 1 : 0,
                     borderColor: selected ? colors.accent : colors.border,
                     backgroundColor: selected ? colors.selection : colors.elevated,
                     flexDirection: 'row',
@@ -388,7 +374,7 @@ export function ChangeSummary({
                   paddingHorizontal: 8,
                   paddingVertical: 3,
                   backgroundColor: colors.elevated,
-                  borderWidth: hairline,
+                  borderWidth: highContrast ? 1 : 0,
                   borderColor: colors.border,
                 }}
               >

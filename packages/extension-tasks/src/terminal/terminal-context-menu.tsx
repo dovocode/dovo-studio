@@ -62,7 +62,7 @@ export function TerminalContextMenu({
         <ContextMenu.Root>
           <ContextMenu.Trigger asChild>{children}</ContextMenu.Trigger>
           <ContextMenu.Content
-            className="studio-menu-surface studio-row-menu z-50 min-w-56 rounded-2xl border bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
+            className="studio-menu-surface studio-row-menu z-50 min-w-56 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
             collisionPadding={8}
           >
             <ContextMenu.Label className="max-w-64 truncate px-2.5 py-1.5 text-xs text-muted-foreground">

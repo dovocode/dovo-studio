@@ -119,6 +119,7 @@ import { Icon } from '../ui/controls/icon'
 import { IconButton } from '../ui/controls/icon-button'
 import { Choice } from '../ui/controls/choice'
 import { Field, SearchField } from '../ui/controls/field'
+import { designTokens } from '@dovo/design'
 import { Text } from '../ui/content/text'
 import { Sheet, type SheetHandle } from '../ui/layout/sheet'
 import { useTheme } from '../ui/theme'
@@ -163,7 +164,7 @@ import {
 export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const uiText = useInterfaceText()
 
-  const { styles, colors, mode } = useTheme()
+  const { styles, colors, mode, highContrast } = useTheme()
   const insets = useSafeAreaInsets()
   const keyboard = useSoftwareKeyboard()
   const { width } = useWindowDimensions()
@@ -1604,7 +1605,12 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
       return (
         <View
           key={tab.id + key}
-          style={{ gap: 6, borderBottomWidth: 1, borderColor: colors.border, paddingVertical: 8 }}
+          style={{
+            gap: 6,
+            borderBottomWidth: highContrast ? 1 : 0.5,
+            borderColor: colors.border,
+            paddingVertical: 8,
+          }}
         >
           <Pressable
             accessibilityRole="button"
@@ -1612,6 +1618,12 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               value0: tab.title || tab.url || 'New tab',
             })}
             onPress={() => (kind === 'tabs' ? open(tab) : openSaved(tab))}
+            style={({ pressed }) => ({
+              minHeight: designTokens.touchTarget,
+              justifyContent: 'center',
+              borderRadius: designTokens.radius.control,
+              backgroundColor: pressed ? colors.selection : 'transparent',
+            })}
           >
             {rowLayout ? (
               customTabRow(tab)
@@ -2961,9 +2973,9 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                 <View
                   style={{
                     gap: 6,
-                    padding: 10,
-                    borderRadius: 12,
-                    borderWidth: 1,
+                    padding: 12,
+                    borderRadius: designTokens.radius.card,
+                    borderWidth: highContrast ? 1 : 0,
                     borderColor: colors.border,
                     backgroundColor: colors.surface,
                   }}
@@ -3086,7 +3098,6 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                     : []),
                 ]
                 const badgeSize = minimal ? 20 : comfortable ? 28 : 26
-                const badgeRadius = minimal ? 5 : comfortable ? 8 : 7
                 return (
                   <View style={{ gap: 12 }}>
                     {groups.map((group) => {
@@ -3111,13 +3122,15 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                   )}
                                   accessibilityState={{ expanded: !collapsed }}
                                   onPress={() => toggleGroupCollapsed(group.groupName!)}
-                                  style={{
+                                  style={({ pressed }) => ({
                                     flex: 1,
                                     flexDirection: 'row',
                                     alignItems: 'center',
                                     gap: 6,
-                                    minHeight: 32,
-                                  }}
+                                    minHeight: designTokens.touchTarget,
+                                    borderRadius: designTokens.radius.control,
+                                    backgroundColor: pressed ? colors.selection : 'transparent',
+                                  })}
                                 >
                                   <Icon
                                     name={collapsed ? 'next' : 'down'}
@@ -3163,11 +3176,15 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                     group.groupName,
                                   )}
                                   onPress={() => handleRemoveGroup(group.groupName!)}
-                                  style={{
-                                    minHeight: 32,
+                                  style={({ pressed }) => ({
+                                    minWidth: designTokens.touchTarget,
+                                    minHeight: designTokens.touchTarget,
                                     paddingHorizontal: 6,
+                                    alignItems: 'center',
                                     justifyContent: 'center',
-                                  }}
+                                    borderRadius: designTokens.radius.control,
+                                    backgroundColor: pressed ? colors.selection : 'transparent',
+                                  })}
                                 >
                                   <Text
                                     style={{
@@ -3221,8 +3238,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                           {!collapsed && (
                             <View
                               style={{
-                                borderRadius: 16,
-                                borderWidth: 1,
+                                borderRadius: designTokens.radius.card,
+                                borderWidth: highContrast ? 1 : 0,
                                 borderColor: colors.border,
                                 backgroundColor: colors.surface,
                                 overflow: 'hidden',
@@ -3237,7 +3254,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                     style={{
                                       flexDirection: 'row',
                                       alignItems: 'center',
-                                      borderTopWidth: index > 0 ? 1 : 0,
+                                      borderTopWidth: index > 0 ? (highContrast ? 1 : 0.5) : 0,
                                       borderTopColor: colors.border,
                                       backgroundColor: selected ? colors.selection : colors.surface,
                                     }}
@@ -3252,7 +3269,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                         .join(' · ')}
                                       accessibilityState={{ selected }}
                                       onPress={() => open(tab)}
-                                      style={{
+                                      style={({ pressed }) => ({
+                                        backgroundColor: pressed ? colors.selection : 'transparent',
                                         flex: 1,
                                         minWidth: 0,
                                         minHeight: minimal ? 44 : comfortable ? 62 : 52,
@@ -3262,7 +3280,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                         paddingLeft: comfortable ? 13 : 12,
                                         paddingRight: 12,
                                         paddingVertical: minimal ? 7 : comfortable ? 10 : 8,
-                                      }}
+                                      })}
                                     >
                                       {rowLayout ? (
                                         customTabRow(tab)
@@ -3272,18 +3290,14 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                             style={{
                                               width: badgeSize,
                                               height: badgeSize,
-                                              borderRadius: badgeRadius,
-                                              borderWidth: 1,
-                                              borderColor: selected ? colors.accent : colors.border,
                                               alignItems: 'center',
                                               justifyContent: 'center',
-                                              backgroundColor: colors.elevated,
                                               marginTop: comfortable ? 1 : 0,
                                             }}
                                           >
                                             <Icon
                                               name={tab.pinned ? 'pin' : 'web'}
-                                              size={minimal ? 12 : comfortable ? 15 : 14}
+                                              size={minimal ? 14 : 16}
                                               color={
                                                 tab.pinned || selected
                                                   ? colors.accent
@@ -3449,9 +3463,9 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                         <View
                           style={{
                             gap: 8,
-                            padding: 10,
-                            borderRadius: 12,
-                            borderWidth: 1,
+                            padding: 12,
+                            borderRadius: designTokens.radius.card,
+                            borderWidth: highContrast ? 1 : 0,
                             borderColor: colors.border,
                             backgroundColor: colors.surface,
                           }}

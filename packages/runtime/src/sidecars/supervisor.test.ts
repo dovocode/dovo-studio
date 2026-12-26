@@ -90,8 +90,7 @@ describe('live Orchestrator, Dynamic Workflow executor & Sidecar OS supervisor',
       trusted: true,
     })
     expect(running.state).toBe('running')
-    await new Promise((r) => setTimeout(r, 150))
-    expect(sup.getLogs('sc-live').join('\n')).toContain('sidecar-ready')
+    await expect.poll(() => sup.getLogs('sc-live').join('\n')).toContain('sidecar-ready')
 
     sup.stop('sc-live')
     expect(sup.getStatus('sc-live')?.state).toBe('stopped')

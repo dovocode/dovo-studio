@@ -2,10 +2,45 @@ import { useCallback, useEffect, useState } from 'react'
 import { Pressable, ScrollView, TextInput, View } from 'react-native'
 import { Effect, Schema } from 'effect'
 import type { HarnessSwitchRecord, RuntimeSnapshot, Task, ThreadWaitBarrier } from '@dovo/protocol'
+import { designTokens } from '@dovo/design'
 import { Text } from '../ui/content/text'
+import { Action } from '../ui/controls/action'
 import { useTheme } from '../ui/theme'
 import type { Runtime } from '../runtime/connection/provider'
 import { MobileThreadBarriersPanel } from './daily-ergonomics-mobile'
+
+function ChoiceChip({
+  label,
+  selected,
+  onPress,
+}: {
+  label: string
+  selected: boolean
+  onPress: () => void
+}) {
+  const { colors, styles, highContrast } = useTheme()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        minHeight: designTokens.touchTarget,
+        maxWidth: 240,
+        justifyContent: 'center',
+        paddingHorizontal: 12,
+        borderRadius: designTokens.radius.control,
+        borderWidth: highContrast ? 1 : 0,
+        borderColor: selected ? colors.accent : colors.border,
+        backgroundColor: selected || pressed ? colors.selection : colors.background,
+      })}
+    >
+      <Text numberOfLines={1} style={[styles.muted, { color: colors.text }]}>
+        {label}
+      </Text>
+    </Pressable>
+  )
+}
 
 export function MobilePowerBar({
   task,
@@ -18,7 +53,7 @@ export function MobilePowerBar({
   connected: boolean
   callEffect: Runtime['callEffect']
 }) {
-  const { colors } = useTheme()
+  const { colors, styles } = useTheme()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
@@ -98,12 +133,12 @@ export function MobilePowerBar({
   const revertSwitchLabel = 'Revert switch'
   const groupHeading = 'Group under parent'
   const groupBtnLabel = 'Link'
-  const visualHeading = 'Point & Fix'
+  const visualHeading = 'Point & fix'
   const visualPlaceholder = 'Describe visual fix or element selector…'
   const visualBtnLabel = 'Queue fix'
-  const saveEvalLabel = 'Save as Local Eval'
-  const mergeTrainLabel = `Land Merge Train (${subthreads.length})`
-  const rollbackTrainLabel = 'Rollback Merge Train'
+  const saveEvalLabel = 'Save as local eval'
+  const mergeTrainLabel = `Land merge train (${subthreads.length})`
+  const rollbackTrainLabel = 'Roll back merge train'
 
   const runAction = async (fn: () => Promise<string>) => {
     if (!connected || busy) return
@@ -130,20 +165,11 @@ export function MobilePowerBar({
         }}
       >
         {smartBots && !!task.botJob && (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 8,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 10,
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-            }}
-          >
-            <Text style={{ fontSize: 12, color: colors.muted }}>{botPillLabel}</Text>
-            <Pressable
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16 }}>
+            <Text style={styles.muted}>{botPillLabel}</Text>
+            <Action
+              secondary
+              label={adoptLabel}
               disabled={!connected || busy}
               onPress={() =>
                 void runAction(async () => {
@@ -157,12 +183,10 @@ export function MobilePowerBar({
                   return 'Adopted as regular thread.'
                 })
               }
-            >
-              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
-                {adoptLabel}
-              </Text>
-            </Pressable>
-            <Pressable
+            />
+            <Action
+              secondary
+              label={escalateLabel}
               disabled={!connected || busy}
               onPress={() =>
                 void runAction(async () => {
@@ -173,48 +197,23 @@ export function MobilePowerBar({
                   return 'Escalated to Closer model.'
                 })
               }
-            >
-              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
-                {escalateLabel}
-              </Text>
-            </Pressable>
+            />
           </View>
         )}
 
         {(leapfrog || barriersSupported || parentLinking) && (
-          <Pressable
-            onPress={() => setOpen((prev) => !prev)}
-            style={{
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: 10,
-              paddingHorizontal: 10,
-              paddingVertical: 5,
-            }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.muted }}>
-              {toolsToggleLabel}
-            </Text>
-          </Pressable>
+          <Action secondary label={toolsToggleLabel} onPress={() => setOpen((prev) => !prev)} />
         )}
       </View>
 
       {!!status && (
-        <Text style={{ fontSize: 11, color: colors.muted }} numberOfLines={2}>
+        <Text accessibilityLiveRegion="polite" style={styles.muted} numberOfLines={2}>
           {status}
         </Text>
       )}
 
       {open && (
-        <View
-          style={{
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 12,
-            padding: 10,
-            gap: 10,
-          }}
-        >
+        <View style={styles.card}>
           {barriersSupported && barriers.length > 0 && (
             <MobileThreadBarriersPanel
               barriers={barriers}
@@ -237,41 +236,26 @@ export function MobilePowerBar({
 
           {parentLinking && !task.groupedParent && parentCandidates.length > 0 && (
             <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 11, fontWeight: '600', color: colors.muted }}>
-                {groupHeading}
-              </Text>
+              <Text style={styles.caption}>{groupHeading}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
                   {parentCandidates.slice(0, 8).map((candidate) => {
                     const active = selectedParentId === candidate.id
                     return (
-                      <Pressable
+                      <ChoiceChip
                         key={candidate.id}
+                        label={candidate.title}
+                        selected={active}
                         onPress={() => setSelectedParentId(active ? '' : candidate.id)}
-                        style={{
-                          borderWidth: 1,
-                          borderColor: active ? colors.accent : colors.border,
-                          borderRadius: 8,
-                          paddingHorizontal: 8,
-                          paddingVertical: 4,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            color: active ? colors.accent : colors.text,
-                          }}
-                          numberOfLines={1}
-                        >
-                          {candidate.title}
-                        </Text>
-                      </Pressable>
+                      />
                     )
                   })}
                 </View>
               </ScrollView>
               {!!selectedParentId && (
-                <Pressable
+                <Action
+                  secondary
+                  label={groupBtnLabel}
                   disabled={!connected || busy}
                   onPress={() =>
                     void runAction(async () => {
@@ -283,62 +267,35 @@ export function MobilePowerBar({
                       return 'Linked under parent thread.'
                     })
                   }
-                  style={{
-                    alignSelf: 'flex-start',
-                    borderWidth: 1,
-                    borderColor: colors.accent,
-                    borderRadius: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
-                  }}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
-                    {groupBtnLabel}
-                  </Text>
-                </Pressable>
+                />
               )}
             </View>
           )}
 
           {leapfrog && agents.length > 0 && (
             <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 11, fontWeight: '600', color: colors.muted }}>
-                {switchHeading}
-              </Text>
+              <Text style={styles.caption}>{switchHeading}</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <View style={{ flexDirection: 'row', gap: 6 }}>
                   {agents.slice(0, 8).map((agent) => {
                     const active = selectedAgentId === agent.id
                     const label = `${agent.name} · ${agent.model}`
                     return (
-                      <Pressable
+                      <ChoiceChip
                         key={agent.id}
+                        label={label}
+                        selected={active}
                         onPress={() => setSelectedAgentId(active ? '' : agent.id)}
-                        style={{
-                          borderWidth: 1,
-                          borderColor: active ? colors.accent : colors.border,
-                          borderRadius: 8,
-                          paddingHorizontal: 8,
-                          paddingVertical: 4,
-                        }}
-                      >
-                        <Text
-                          style={{
-                            fontSize: 11,
-                            color: active ? colors.accent : colors.text,
-                          }}
-                          numberOfLines={1}
-                        >
-                          {label}
-                        </Text>
-                      </Pressable>
+                      />
                     )
                   })}
                 </View>
               </ScrollView>
               <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
                 {!!selectedAgentId && (
-                  <Pressable
+                  <Action
+                    secondary
+                    label={switchBtnLabel}
                     disabled={!connected || busy}
                     onPress={() =>
                       void runAction(async () => {
@@ -352,21 +309,12 @@ export function MobilePowerBar({
                         return 'Switched harness with context brief.'
                       })
                     }
-                    style={{
-                      borderWidth: 1,
-                      borderColor: colors.accent,
-                      borderRadius: 8,
-                      paddingHorizontal: 10,
-                      paddingVertical: 5,
-                    }}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
-                      {switchBtnLabel}
-                    </Text>
-                  </Pressable>
+                  />
                 )}
                 {lastSwitch && (
-                  <Pressable
+                  <Action
+                    secondary
+                    label={revertSwitchLabel}
                     disabled={!connected || busy}
                     onPress={() =>
                       void runAction(async () => {
@@ -377,16 +325,7 @@ export function MobilePowerBar({
                         return 'Reverted harness switch.'
                       })
                     }
-                    style={{
-                      borderWidth: 1,
-                      borderColor: colors.border,
-                      borderRadius: 8,
-                      paddingHorizontal: 10,
-                      paddingVertical: 5,
-                    }}
-                  >
-                    <Text style={{ fontSize: 12, color: colors.text }}>{revertSwitchLabel}</Text>
-                  </Pressable>
+                  />
                 )}
               </View>
             </View>
@@ -394,27 +333,19 @@ export function MobilePowerBar({
 
           {leapfrog && (
             <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 11, fontWeight: '600', color: colors.muted }}>
-                {visualHeading}
-              </Text>
+              <Text style={styles.caption}>{visualHeading}</Text>
               <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                 <TextInput
                   value={visualNote}
                   onChangeText={setVisualNote}
                   placeholder={visualPlaceholder}
                   placeholderTextColor={colors.muted}
-                  style={{
-                    flex: 1,
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                    borderRadius: 8,
-                    paddingHorizontal: 8,
-                    paddingVertical: 6,
-                    color: colors.text,
-                    fontSize: 12,
-                  }}
+                  accessibilityLabel={visualHeading}
+                  style={[styles.input, { flex: 1 }]}
                 />
-                <Pressable
+                <Action
+                  secondary
+                  label={visualBtnLabel}
                   disabled={!connected || busy || !visualNote.trim()}
                   onPress={() =>
                     void runAction(async () => {
@@ -427,25 +358,16 @@ export function MobilePowerBar({
                       return 'Staged Point & Fix note into thread.'
                     })
                   }
-                  style={{
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                    borderRadius: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 6,
-                  }}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
-                    {visualBtnLabel}
-                  </Text>
-                </Pressable>
+                />
               </View>
             </View>
           )}
 
           {leapfrog && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-              <Pressable
+              <Action
+                secondary
+                label={saveEvalLabel}
                 disabled={!connected || busy}
                 onPress={() =>
                   void runAction(async () => {
@@ -457,21 +379,12 @@ export function MobilePowerBar({
                     return 'Saved thread as Local Eval.'
                   })
                 }
-                style={{
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  borderRadius: 8,
-                  paddingHorizontal: 10,
-                  paddingVertical: 5,
-                }}
-              >
-                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>
-                  {saveEvalLabel}
-                </Text>
-              </Pressable>
+              />
 
               {subthreads.length > 0 && (
-                <Pressable
+                <Action
+                  secondary
+                  label={mergeTrainLabel}
                   disabled={!connected || busy}
                   onPress={() =>
                     void runAction(async () => {
@@ -483,22 +396,13 @@ export function MobilePowerBar({
                       return `Merge train finished (${res.status ?? 'ok'}).`
                     })
                   }
-                  style={{
-                    borderWidth: 1,
-                    borderColor: colors.accent,
-                    borderRadius: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
-                  }}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
-                    {mergeTrainLabel}
-                  </Text>
-                </Pressable>
+                />
               )}
 
               {lastTrainId && (
-                <Pressable
+                <Action
+                  secondary
+                  label={rollbackTrainLabel}
                   disabled={!connected || busy}
                   onPress={() =>
                     void runAction(async () => {
@@ -509,16 +413,7 @@ export function MobilePowerBar({
                       return 'Rolled back merge train.'
                     })
                   }
-                  style={{
-                    borderWidth: 1,
-                    borderColor: colors.border,
-                    borderRadius: 8,
-                    paddingHorizontal: 10,
-                    paddingVertical: 5,
-                  }}
-                >
-                  <Text style={{ fontSize: 12, color: colors.text }}>{rollbackTrainLabel}</Text>
-                </Pressable>
+                />
               )}
             </View>
           )}

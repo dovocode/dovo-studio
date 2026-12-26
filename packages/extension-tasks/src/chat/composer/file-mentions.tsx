@@ -766,7 +766,7 @@ export function useFileMentions({
                   ? 'Saved prompts'
                   : 'Skills'
       }
-      className="absolute bottom-full left-2 right-2 z-20 mb-1 max-h-64 overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+      className="studio-menu-surface absolute bottom-full left-2 right-2 z-20 mb-1 max-h-64 overflow-y-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
     >
       {suggestions.map((item, index) => {
         const Icon = icons[item.kind]

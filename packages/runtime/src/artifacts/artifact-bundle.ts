@@ -33,6 +33,14 @@ const mime: Record<string, string> = {
   ogv: 'video/ogg',
   webm: 'video/webm',
   vtt: 'text/vtt',
+  json: 'application/json',
+  txt: 'text/plain',
+  csv: 'text/csv',
+  xml: 'application/xml',
+  html: 'text/html',
+  htm: 'text/html',
+  pdf: 'application/pdf',
+  wasm: 'application/wasm',
 }
 const extension = (path: string) => path.split('.').at(-1)?.toLowerCase() ?? ''
 const sourceLoaders: Record<string, Loader> = {
@@ -47,6 +55,295 @@ const sourceLoaders: Record<string, Loader> = {
 const scriptLoader = (path: string): Loader => {
   const loader = sourceLoaders[extension(path)]
   return loader === 'ts' || loader === 'tsx' || loader === 'jsx' ? loader : 'js'
+}
+const escapeScriptText = (value: string) => value.replace(/<\/script/gi, '<\\/script')
+const escapeStyleText = (value: string) => value.replace(/<\/style/gi, '\\3c /style')
+const serializeInlineJson = (value: unknown) =>
+  JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+const artifactDataUri = (file: ArtifactBundleFile) =>
+  `data:${mime[extension(file.path)] ?? 'application/octet-stream'};base64,${artifactFileBytes(file).toString('base64')}`
+
+/** Injects a zero-network runtime resolver for bundled folder assets referenced from JS or MDX. */
+export function artifactAssetBootstrapScript(
+  files: ArtifactBundleFile[],
+  entrypoint: string,
+  consumed: ReadonlySet<string>,
+  scriptTexts: readonly string[],
+) {
+  const joinedScripts = scriptTexts.join('\n')
+  const assetMap: Record<string, string> = {}
+  let count = 0
+  for (const file of files) {
+    if (file.path === entrypoint) continue
+    const ext = extension(file.path)
+    const isCodeSource = ext in sourceLoaders || ext === 'mdx'
+    if (consumed.has(file.path)) {
+      if (isCodeSource && ext !== 'json') continue
+      const basename = file.path.split('/').at(-1) ?? file.path
+      if (!joinedScripts.includes(file.path) && !joinedScripts.includes(basename)) continue
+    }
+    assetMap[file.path] = artifactDataUri(file)
+    count++
+  }
+  if (count === 0) return undefined
+  const base = `https://artifact.invalid/${entrypoint}`
+  return `(() => {
+  const assets = ${serializeInlineJson(assetMap)};
+  const base = ${serializeInlineJson(base)};
+  const resolveAsset = (ref) => {
+    if (typeof ref !== 'string') return null;
+    const trimmed = ref.trim();
+    if (!trimmed || /^(?:data:|blob:|#|javascript:|mailto:|tel:)/i.test(trimmed)) return null;
+    let url;
+    try {
+      url = new URL(trimmed, base);
+    } catch {
+      return null;
+    }
+    if (url.origin !== 'https://artifact.invalid') return null;
+    let path;
+    try {
+      path = decodeURIComponent(url.pathname).slice(1);
+    } catch {
+      return null;
+    }
+    const uri = Object.prototype.hasOwnProperty.call(assets, path) ? assets[path] : null;
+    return uri ? uri + url.hash : null;
+  };
+  const rewriteSrcset = (value) =>
+    String(value)
+      .split(',')
+      .map((part) => {
+        const match = part.match(/^(\\s*)(\\S+)([\\s\\S]*)$/);
+        if (!match) return part;
+        const resolved = resolveAsset(match[2]);
+        return resolved ? match[1] + resolved + match[3] : part;
+      })
+      .join(',');
+  const rewriteCssUrls = (value) =>
+    String(value).replace(/url\\(\\s*(['"]?)([^)'"]+)\\1\\s*\\)/gi, (full, quote, ref) => {
+      const resolved = resolveAsset(ref);
+      return resolved ? 'url(' + (quote || '"') + resolved + (quote || '"') + ')' : full;
+    });
+  const origSetAttr = Element.prototype.setAttribute;
+  const origSetAttrNS = Element.prototype.setAttributeNS;
+  const shouldRewriteAttr = (el, name) => {
+    const lower = name.toLowerCase();
+    if (
+      lower === 'src' ||
+      lower === 'poster' ||
+      lower === 'srcset' ||
+      lower === 'imagesrcset' ||
+      lower === 'style'
+    )
+      return true;
+    const tag = el.tagName ? el.tagName.toLowerCase() : '';
+    if (lower === 'data') return tag === 'object';
+    if (lower === 'href' || lower === 'xlink:href')
+      return tag === 'image' || tag === 'use' || tag === 'link' || (tag === 'a' && el.hasAttribute('download'));
+    return false;
+  };
+  const rewriteAttrValue = (name, value) => {
+    const lower = name.toLowerCase();
+    if (lower === 'srcset' || lower === 'imagesrcset') return rewriteSrcset(value);
+    if (lower === 'style') return rewriteCssUrls(value);
+    return resolveAsset(String(value)) ?? value;
+  };
+  const rewriteElement = (el) => {
+    if (!el || el.nodeType !== 1 || !el.attributes) return;
+    if (el.tagName && el.tagName.toLowerCase() === 'style' && el.textContent && el.textContent.includes('url(')) {
+      const nextCss = rewriteCssUrls(el.textContent);
+      if (nextCss !== el.textContent) el.textContent = nextCss;
+    }
+    for (const attr of Array.from(el.attributes)) {
+      if (!shouldRewriteAttr(el, attr.name)) continue;
+      const next = rewriteAttrValue(attr.name, attr.value);
+      if (next !== attr.value) {
+        if (attr.namespaceURI) origSetAttrNS.call(el, attr.namespaceURI, attr.name, next);
+        else origSetAttr.call(el, attr.name, next);
+      }
+    }
+  };
+  const rewriteTree = (root) => {
+    if (!root) return;
+    if (root.nodeType === 1) rewriteElement(root);
+    if (root.querySelectorAll) {
+      for (const el of root.querySelectorAll('[src],[poster],[srcset],[imagesrcset],[data],[href],[style],style'))
+        rewriteElement(el);
+    }
+  };
+  Element.prototype.setAttribute = function (name, value) {
+    const next = shouldRewriteAttr(this, String(name)) ? rewriteAttrValue(String(name), value) : value;
+    return origSetAttr.call(this, name, next);
+  };
+  if (origSetAttrNS) {
+    Element.prototype.setAttributeNS = function (ns, name, value) {
+      const next = shouldRewriteAttr(this, String(name)) ? rewriteAttrValue(String(name), value) : value;
+      return origSetAttrNS.call(this, ns, name, next);
+    };
+  }
+  const patchProp = (proto, prop, attrName) => {
+    if (!proto) return;
+    const desc = Object.getOwnPropertyDescriptor(proto, prop);
+    if (!desc || !desc.set) return;
+    Object.defineProperty(proto, prop, {
+      configurable: true,
+      enumerable: desc.enumerable,
+      get: desc.get,
+      set(value) {
+        desc.set.call(this, rewriteAttrValue(attrName, value));
+      },
+    });
+  };
+  patchProp(typeof HTMLImageElement !== 'undefined' ? HTMLImageElement.prototype : null, 'src', 'src');
+  patchProp(typeof HTMLImageElement !== 'undefined' ? HTMLImageElement.prototype : null, 'srcset', 'srcset');
+  patchProp(typeof HTMLSourceElement !== 'undefined' ? HTMLSourceElement.prototype : null, 'src', 'src');
+  patchProp(typeof HTMLSourceElement !== 'undefined' ? HTMLSourceElement.prototype : null, 'srcset', 'srcset');
+  patchProp(typeof HTMLMediaElement !== 'undefined' ? HTMLMediaElement.prototype : null, 'src', 'src');
+  patchProp(typeof HTMLTrackElement !== 'undefined' ? HTMLTrackElement.prototype : null, 'src', 'src');
+  patchProp(typeof HTMLVideoElement !== 'undefined' ? HTMLVideoElement.prototype : null, 'poster', 'poster');
+  patchProp(typeof HTMLObjectElement !== 'undefined' ? HTMLObjectElement.prototype : null, 'data', 'data');
+  patchProp(typeof HTMLIFrameElement !== 'undefined' ? HTMLIFrameElement.prototype : null, 'src', 'src');
+  patchProp(typeof HTMLEmbedElement !== 'undefined' ? HTMLEmbedElement.prototype : null, 'src', 'src');
+  patchProp(typeof HTMLLinkElement !== 'undefined' ? HTMLLinkElement.prototype : null, 'href', 'href');
+  patchProp(typeof HTMLLinkElement !== 'undefined' ? HTMLLinkElement.prototype : null, 'imageSrcset', 'imagesrcset');
+  if (typeof CSSStyleDeclaration !== 'undefined') {
+    const styleProto = CSSStyleDeclaration.prototype;
+    const origSetProperty = styleProto.setProperty;
+    if (origSetProperty) {
+      styleProto.setProperty = function (name, value, priority) {
+        const next = typeof value === 'string' && value.includes('url(') ? rewriteCssUrls(value) : value;
+        return origSetProperty.call(this, name, next, priority);
+      };
+    }
+    const cssTextDesc = Object.getOwnPropertyDescriptor(styleProto, 'cssText');
+    if (cssTextDesc && cssTextDesc.set) {
+      Object.defineProperty(styleProto, 'cssText', {
+        configurable: true,
+        enumerable: cssTextDesc.enumerable,
+        get: cssTextDesc.get,
+        set(value) {
+          const next = typeof value === 'string' && value.includes('url(') ? rewriteCssUrls(value) : value;
+          cssTextDesc.set.call(this, next);
+        },
+      });
+    }
+  }
+  const innerDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'innerHTML');
+  if (innerDesc && innerDesc.set) {
+    Object.defineProperty(Element.prototype, 'innerHTML', {
+      configurable: true,
+      enumerable: innerDesc.enumerable,
+      get: innerDesc.get,
+      set(value) {
+        const text = String(value);
+        if (
+          this.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+          text.includes('<') &&
+          !/^(?:SCRIPT|STYLE|TEXTAREA|TITLE|NOSCRIPT)$/i.test(this.tagName)
+        ) {
+          const tpl = document.createElement('template');
+          innerDesc.set.call(tpl, text);
+          rewriteTree(tpl.content);
+          this.replaceChildren(tpl.content);
+          return;
+        }
+        innerDesc.set.call(this, value);
+        rewriteTree(this);
+      },
+    });
+  }
+  const outerDesc = Object.getOwnPropertyDescriptor(Element.prototype, 'outerHTML');
+  if (outerDesc && outerDesc.set && innerDesc && innerDesc.set) {
+    Object.defineProperty(Element.prototype, 'outerHTML', {
+      configurable: true,
+      enumerable: outerDesc.enumerable,
+      get: outerDesc.get,
+      set(value) {
+        const text = String(value);
+        if (this.parentNode && this.namespaceURI === 'http://www.w3.org/1999/xhtml' && text.includes('<')) {
+          const tpl = document.createElement('template');
+          innerDesc.set.call(tpl, text);
+          rewriteTree(tpl.content);
+          this.replaceWith(tpl.content);
+          return;
+        }
+        outerDesc.set.call(this, value);
+      },
+    });
+  }
+  const origInsertAdjacentHTML = Element.prototype.insertAdjacentHTML;
+  if (origInsertAdjacentHTML && innerDesc && innerDesc.set) {
+    Element.prototype.insertAdjacentHTML = function (position, value) {
+      const text = String(value);
+      const pos = String(position).toLowerCase();
+      if (this.namespaceURI === 'http://www.w3.org/1999/xhtml' && text.includes('<')) {
+        const tpl = document.createElement('template');
+        innerDesc.set.call(tpl, text);
+        rewriteTree(tpl.content);
+        if (pos === 'beforebegin' && this.parentNode) {
+          this.parentNode.insertBefore(tpl.content, this);
+          return;
+        }
+        if (pos === 'afterbegin') {
+          this.insertBefore(tpl.content, this.firstChild);
+          return;
+        }
+        if (pos === 'beforeend') {
+          this.appendChild(tpl.content);
+          return;
+        }
+        if (pos === 'afterend' && this.parentNode) {
+          this.parentNode.insertBefore(tpl.content, this.nextSibling);
+          return;
+        }
+      }
+      return origInsertAdjacentHTML.call(this, position, value);
+    };
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === 'attributes') rewriteElement(record.target);
+        else for (const node of record.addedNodes) rewriteTree(node);
+      }
+    });
+    observer.observe(document, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['src', 'poster', 'srcset', 'imagesrcset', 'data', 'href', 'style'],
+    });
+  }
+  if (typeof window !== 'undefined' && typeof window.fetch === 'function') {
+    const origFetch = window.fetch.bind(window);
+    window.fetch = function (input, init) {
+      const raw =
+        typeof input === 'string'
+          ? input
+          : input instanceof URL
+            ? input.href
+            : input && typeof input.url === 'string'
+              ? input.url
+              : '';
+      const uri = resolveAsset(raw);
+      if (uri) {
+        const match = uri.match(/^data:([^;]+);base64,([^#]*)/);
+        if (match) {
+          const bin = atob(match[2]);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return Promise.resolve(new Response(bytes, { status: 200, headers: { 'Content-Type': match[1] } }));
+        }
+      }
+      return origFetch(input, init);
+    };
+  }
+})();`
 }
 const importCandidates = (path: string) => [
   path,
@@ -78,6 +375,7 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
   const entry = entries.get(entrypoint)
   if (!entry || entry.encoding === 'base64' || !/\.html?$/i.test(entrypoint))
     throw new HttpError(400, 'Choose an HTML entry file inside the artifact folder')
+  const consumed = new Set<string>([entrypoint])
   const resolve = (reference: string, from: string, imports = false) => {
     if (/^(?:data:|blob:|#)/i.test(reference)) return undefined
     let url: URL
@@ -96,7 +394,10 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
     }
     const candidates = imports ? importCandidates(path) : [path]
     const file = candidates.map((path) => entries.get(path)).find((file) => file !== undefined)
-    if (file) return file
+    if (file) {
+      consumed.add(file.path)
+      return file
+    }
     const names = new Set(candidates.map((candidate) => candidate.toLowerCase()))
     const similar = files.find((file) => names.has(file.path.toLowerCase()))
     throw new HttpError(
@@ -109,7 +410,7 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
   const asset = (reference: string, from: string) => {
     const file = resolve(reference, from)
     return file
-      ? `data:${mime[extension(file.path)] ?? 'application/octet-stream'};base64,${artifactFileBytes(file).toString('base64')}${new URL(reference, 'https://artifact.invalid/').hash}`
+      ? `${artifactDataUri(file)}${new URL(reference, 'https://artifact.invalid/').hash}`
       : reference
   }
   const styles: string[] = []
@@ -202,6 +503,7 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
     element.childNodes = []
     tree.insertText(element, value)
   }
+  const scriptTexts: string[] = []
   for (const element of elements) {
     if (element.tagName === 'script') {
       const type = attribute(element, 'type')?.value
@@ -218,10 +520,11 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
         file?.path ?? entrypoint,
         file ? scriptLoader(file.path) : 'js',
       )
+      scriptTexts.push(code)
       element.attrs = element.attrs.filter(
         (attr) => !['src', 'integrity', 'crossorigin', 'async', 'defer'].includes(attr.name),
       )
-      replaceText(element, code)
+      replaceText(element, escapeScriptText(code))
       if (defer) deferred.push(element)
     } else if (
       element.tagName === 'link' &&
@@ -232,15 +535,21 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
       element.tagName = 'style'
       element.nodeName = 'style'
       element.attrs = element.attrs.filter((attr) => ['media', 'title'].includes(attr.name))
-      replaceText(element, await bundle(artifactFileBytes(file).toString('utf8'), file.path, 'css'))
+      replaceText(
+        element,
+        escapeStyleText(await bundle(artifactFileBytes(file).toString('utf8'), file.path, 'css')),
+      )
     } else if (element.tagName === 'style') {
-      replaceText(element, await bundle(text(element), entrypoint, 'css'))
+      replaceText(element, escapeStyleText(await bundle(text(element), entrypoint, 'css')))
     } else {
       for (const attr of element.attrs) {
         if (
           attr.name === 'src' ||
           attr.name === 'poster' ||
-          (attr.name === 'href' && ['image', 'use', 'link'].includes(element.tagName))
+          (attr.name === 'data' && element.tagName === 'object') ||
+          (attr.name === 'href' &&
+            (['image', 'use', 'link'].includes(element.tagName) ||
+              (element.tagName === 'a' && !!attribute(element, 'download'))))
         )
           attr.value = asset(attr.value, entrypoint)
       }
@@ -266,12 +575,22 @@ export async function compileArtifactBundle(files: ArtifactBundleFile[], entrypo
       tree.appendChild(body, script)
     }
   const head = elements.find((element) => element.tagName === 'head')
-  if (head)
+  if (head) {
+    if (scriptTexts.length > 0) {
+      const bootstrap = artifactAssetBootstrapScript(files, entrypoint, consumed, scriptTexts)
+      if (bootstrap) {
+        const script = tree.createElement('script', head.namespaceURI, [])
+        tree.insertText(script, escapeScriptText(bootstrap))
+        if (head.childNodes[0]) tree.insertBefore(head, script, head.childNodes[0])
+        else tree.appendChild(head, script)
+      }
+    }
     for (const css of styles) {
       const style = tree.createElement('style', head.namespaceURI, [])
-      tree.insertText(style, css)
+      tree.insertText(style, escapeStyleText(css))
       tree.appendChild(head, style)
     }
+  }
   const content = serialize(document)
   if (Buffer.byteLength(content, 'utf8') > ARTIFACT_MAX_BYTES)
     throw new HttpError(413, 'Artifact preview exceeds the 100 MB limit')

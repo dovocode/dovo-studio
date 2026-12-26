@@ -49,7 +49,7 @@ import { SettingsAction as Action } from './settings-controls'
 import { SettingsField as Field } from './settings-controls'
 import { useSettingsTheme as useTheme, SettingsPage } from './settings-theme'
 import { useAction } from '../ui/controls/use-action'
-import { SettingsGroup, SettingsRow, settingsInset } from './settings-group'
+import { SettingsGroup, SettingsRow, settingsInset, settingsTextInset } from './settings-group'
 import { ScreenHeader } from '../ui/layout/screen-header'
 export default function DevicesScreen() {
   const uiText = useInterfaceText()
@@ -274,7 +274,14 @@ export default function DevicesScreen() {
                   last={index === overviews.length - 1 && !computer.links.length}
                 />
                 {computer.links.map((link) => (
-                  <View key={link.id} style={{ paddingLeft: 20, paddingVertical: 8 }}>
+                  <View
+                    key={link.id}
+                    style={{
+                      paddingLeft: settingsTextInset,
+                      paddingRight: settingsInset,
+                      paddingVertical: 8,
+                    }}
+                  >
                     <Text style={styles.text}>{link.name}</Text>
                     <Text style={styles.muted}>
                       {uiText(link.count === 1 ? 'Linked thread' : '{count} linked threads', {

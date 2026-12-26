@@ -2131,7 +2131,7 @@ export function Composer({
                           align="start"
                           sideOffset={12}
                           finalFocus={action?.open ? 'none' : 'trigger'}
-                          className="z-50 w-72 rounded-2xl border bg-popover p-2 text-popover-foreground shadow-xl"
+                          className="studio-menu-surface z-50 w-72 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
                         >
                           {!task.bot && extraActions}
                           {!task.archivedAt && (
@@ -2231,7 +2231,7 @@ export function Composer({
                     align="start"
                     sideOffset={8}
                     aria-label="Thread info"
-                    className="z-40 w-72 max-w-[calc(100vw-24px)] rounded-2xl border bg-popover text-popover-foreground shadow-xl"
+                    className="studio-menu-surface z-40 w-72 max-w-[calc(100vw-24px)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)]"
                   >
                     <div ref={setInfoContainer} />
                   </Popover.Content>
@@ -2339,7 +2339,7 @@ export function Composer({
                       side="top"
                       align="end"
                       sideOffset={6}
-                      className="z-50 min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg"
+                      className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
                     >
                       {hasBackgroundAction && (
                         <DropdownMenu.Item
@@ -2590,7 +2590,7 @@ export function Composer({
         {fileDrag && (
           <div
             role="status"
-            className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-2xl border-2 border-primary bg-card/95 text-sm"
+            className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-[var(--radius-card)] border border-border-focus bg-surface-l3/95 text-sm"
           >
             Drop files to attach
           </div>
@@ -2656,7 +2656,7 @@ export function Composer({
                 url ? (
                   <div
                     key={attachment.id}
-                    className="relative size-16 shrink-0 overflow-hidden rounded-xl border border-border/70 bg-muted/40"
+                    className="relative size-16 shrink-0 overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-inset"
                     title={`${attachment.name} · Uploading…`}
                   >
                     <img
@@ -2673,7 +2673,7 @@ export function Composer({
                 ) : (
                   <div
                     key={attachment.id}
-                    className="flex h-16 max-w-52 shrink-0 items-center gap-2.5 rounded-xl border border-border/70 bg-card/80 px-2.5 dark:bg-muted/30"
+                    className="flex h-16 max-w-52 shrink-0 items-center gap-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-2.5"
                     title={attachment.name}
                   >
                     <span className="flex min-w-0 flex-1 flex-col">
@@ -2701,7 +2701,7 @@ export function Composer({
                 return (
                   <div
                     key={item.id}
-                    className="flex h-16 w-60 max-w-full shrink-0 items-center gap-2 rounded-xl border border-border/70 bg-card/80 px-2.5 dark:bg-muted/30"
+                    className="flex h-16 w-60 max-w-full shrink-0 items-center gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 px-2.5"
                     title={`${item.name} · ${fileSizeLabel(item.loaded)} / ${fileSizeLabel(item.total)}`}
                   >
                     <Upload className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

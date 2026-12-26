@@ -95,7 +95,7 @@ export function WorkScreen({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
 
   const { overviews, activeId } = useSelectedRuntime(
     runtimeProvider,
@@ -459,7 +459,7 @@ export function WorkScreen({
                           paddingHorizontal: 10,
                           borderRadius: 12,
                           backgroundColor: pressed || selected ? colors.selection : colors.surface,
-                          borderWidth: 1,
+                          borderWidth: highContrast ? 1 : 0,
                           borderColor: selected ? colors.accent : colors.border,
                         })}
                       >
@@ -660,7 +660,7 @@ export function WorkScreen({
                 gap: 5,
                 paddingVertical: 11,
                 paddingHorizontal: 10,
-                borderBottomWidth: 0.5,
+                borderBottomWidth: highContrast ? 1 : 0.5,
                 borderColor: colors.border,
                 backgroundColor: pressed ? colors.selection : 'transparent',
               })}
@@ -700,7 +700,7 @@ export function WorkScreen({
                     styles.muted,
                     {
                       flexShrink: 0,
-                      fontSize: 11,
+                      fontSize: 12,
                     },
                   ]}
                 >
@@ -768,19 +768,22 @@ export function WorkScreen({
                           style={{
                             borderRadius: 999,
                             backgroundColor: colors.surface,
-                            borderWidth: 0.5,
+                            borderWidth: highContrast ? 1 : 0,
                             borderColor: colors.border,
                             paddingHorizontal: 7,
                             paddingVertical: 2,
                           }}
                         >
-                          <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}
+                          >
                             {label}
                           </Text>
                         </View>
                       ))}
                       {row.labels.length > 3 && (
-                        <Text style={[styles.muted, { fontSize: 11 }]}>
+                        <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
                           +{row.labels.length - 3}
                         </Text>
                       )}

@@ -4,24 +4,28 @@ import {
   type ThreadGroup,
   type ThreadGroupMemberUrgency,
 } from '@dovo/protocol'
-import { designTokens } from '@dovo/design'
+import { designTokens, oklchToHex } from '@dovo/design'
 import { Text } from '../ui/content/text'
 import { Icon } from '../ui/controls/icon'
-import { useTheme } from '../ui/theme'
+import { mdxTint } from '../ui/content/mdx-primitives'
+import { useTheme, type MobileColors } from '../ui/theme'
 import {
   updateMobilePreferences,
   useMobilePreferences,
 } from '../runtime/preferences/app-preferences'
 
-const COLOR_TINTS: Record<NonNullable<ThreadGroup['color']>, string> = {
-  default: 'rgba(128,128,128,0.08)',
-  blue: 'rgba(59,130,246,0.12)',
-  green: 'rgba(34,197,94,0.12)',
-  amber: 'rgba(245,158,11,0.12)',
-  rose: 'rgba(244,63,94,0.12)',
-  purple: 'rgba(168,85,247,0.12)',
-  teal: 'rgba(20,184,166,0.12)',
-}
+// No theme token is teal, and a syntax color can match the accent.
+const TEAL = oklchToHex({ l: 0.68, c: 0.13, h: 180 })
+
+const groupColors = (colors: MobileColors): Record<NonNullable<ThreadGroup['color']>, string> => ({
+  default: colors.muted,
+  blue: colors.accent,
+  green: colors.success,
+  amber: colors.warning,
+  rose: colors.error,
+  purple: colors.done,
+  teal: TEAL,
+})
 
 const URGENCY_LABELS: Record<ThreadGroupMemberUrgency, string> = {
   'needs-input': 'Needs you',
@@ -47,8 +51,10 @@ export function MobileThreadGroupSection({
   const collapsed = collapsedThreadGroups.includes(group.id)
   const urgency = mostUrgentThreadGroupStatus(memberStatuses)
   const urgencyLabel = URGENCY_LABELS[urgency]
-  const { colors } = useTheme()
-  const tintColor = group.tint ? COLOR_TINTS[group.color ?? 'default'] : undefined
+  const { colors, styles: themeStyles } = useTheme()
+  const tintColor = group.tint
+    ? mdxTint(groupColors(colors)[group.color ?? 'default'], '1c')
+    : undefined
 
   const toggle = () => {
     const next = collapsed
@@ -65,13 +71,13 @@ export function MobileThreadGroupSection({
         accessibilityState={{ expanded: !collapsed }}
         style={({ pressed }) => [styles.header, pressed && { backgroundColor: colors.selection }]}
       >
-        <Text style={styles.title}>
+        <Text numberOfLines={1} style={[themeStyles.caption, styles.title, { color: colors.text }]}>
           {group.icon ? `${group.icon} ` : ''}
           {group.name}
         </Text>
         <View style={styles.meta}>
-          {collapsed && !!urgencyLabel && <Text style={styles.urgency}>{urgencyLabel}</Text>}
-          <Text style={styles.count}>{group.members.length}</Text>
+          {collapsed && !!urgencyLabel && <Text style={themeStyles.caption}>{urgencyLabel}</Text>}
+          <Text style={[themeStyles.muted, styles.count]}>{group.members.length}</Text>
           <Icon name={collapsed ? 'next' : 'down'} size={14} color={colors.muted} />
         </View>
       </Pressable>
@@ -82,7 +88,7 @@ export function MobileThreadGroupSection({
 
 const styles = StyleSheet.create({
   container: {
-    borderRadius: 10,
+    borderRadius: designTokens.radius.card,
     marginBottom: 8,
     overflow: 'hidden',
   },
@@ -93,9 +99,8 @@ const styles = StyleSheet.create({
     minHeight: designTokens.touchTarget,
     paddingHorizontal: 10,
   },
-  title: { fontSize: 13, fontWeight: '600' },
+  title: { flex: 1, minWidth: 0 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  urgency: { fontSize: 11, fontWeight: '600' },
-  count: { fontSize: 11, opacity: 0.7 },
+  count: { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
   body: { paddingHorizontal: 4, paddingBottom: 6 },
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Pressable, View } from 'react-native'
+import { View } from 'react-native'
 import { Schema } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import type {
@@ -49,7 +49,7 @@ export function BotIntelligenceCard({ botId }: { botId: string }) {
       agents: runtime.snapshot?.workspace.agents,
     }),
   )
-  const { colors } = useTheme()
+  const { styles } = useTheme()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
@@ -108,21 +108,13 @@ export function BotIntelligenceCard({ botId }: { botId: string }) {
     <View style={{ gap: 8 }}>
       <Action secondary label={toggleLabel} onPress={() => setOpen((prev) => !prev)} />
       {open && (
-        <View
-          style={{
-            borderWidth: 1,
-            borderColor: colors.border,
-            borderRadius: 12,
-            padding: 12,
-            gap: 10,
-          }}
-        >
+        <View style={styles.card}>
           {overview && (
             <>
-              <Text style={{ fontSize: 12, color: colors.text }}>
+              <Text style={{ fontSize: 13, lineHeight: 18 }}>
                 {`Signal gate: ${overview.signalGate.quietSkips} quiet skips (0 tokens) · ${overview.signalGate.wakesAllowed} wakes`}
               </Text>
-              <Text style={{ fontSize: 12, color: colors.muted }}>
+              <Text style={styles.muted}>
                 {`Calibration: ${Math.round(overview.scorecard.acceptanceRate * 100)}% accepted · $${overview.scorecard.totalCostUsd.toFixed(2)} spent${overview.scorecard.autoThrottleRecommended ? ' · throttle suggested' : ''}`}
               </Text>
               {overview.quietRollup.quietCount > 0 && (
@@ -200,9 +192,11 @@ export function BotIntelligenceCard({ botId }: { botId: string }) {
                           gap: 8,
                         }}
                       >
-                        <Text style={{ fontSize: 12, color: colors.text, flex: 1 }}>{rowText}</Text>
+                        <Text style={{ fontSize: 13, lineHeight: 18, flex: 1 }}>{rowText}</Text>
                         {promo && (
-                          <Pressable
+                          <Action
+                            secondary
+                            label={`${promoteLabel} → ${promo.recommendedLevel}`}
                             disabled={!connected || busy}
                             onPress={() =>
                               void runAction(async () => {
@@ -220,18 +214,7 @@ export function BotIntelligenceCard({ botId }: { botId: string }) {
                                 return `Promoted ${policy.actionKind} to ${promo.recommendedLevel}.`
                               })
                             }
-                            style={{
-                              borderWidth: 1,
-                              borderColor: colors.accent,
-                              borderRadius: 8,
-                              paddingHorizontal: 8,
-                              paddingVertical: 4,
-                            }}
-                          >
-                            <Text style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}>
-                              {`${promoteLabel} → ${promo.recommendedLevel}`}
-                            </Text>
-                          </Pressable>
+                          />
                         )}
                       </View>
                     )
@@ -257,12 +240,16 @@ export function BotIntelligenceCard({ botId }: { botId: string }) {
           />
 
           {simulation && (
-            <Text style={{ fontSize: 11, color: colors.muted }}>
+            <Text style={styles.muted}>
               {`24h simulation: ${simulation.wouldWake} wakes / ${simulation.quietPollsSkipped} skips · est. $${simulation.estimatedCostUsd.toFixed(3)}`}
             </Text>
           )}
 
-          {!!status && <Text style={{ fontSize: 11, color: colors.muted }}>{status}</Text>}
+          {!!status && (
+            <Text accessibilityLiveRegion="polite" style={styles.muted}>
+              {status}
+            </Text>
+          )}
         </View>
       )}
     </View>

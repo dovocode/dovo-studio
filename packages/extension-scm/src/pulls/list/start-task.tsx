@@ -160,7 +160,7 @@ export function StartPullTask({
           align="end"
           sideOffset={6}
           aria-label="PR worktree branch"
-          className="z-50 min-w-56 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl"
+          className="studio-menu-surface z-50 min-w-56 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-popover-foreground"
         >
           {computers.length > 1 && (
             <>
@@ -250,7 +250,7 @@ export function StartPullTask({
       {error && (
         <p
           role="alert"
-          className="absolute right-0 top-full z-40 mt-2 w-72 rounded-lg border bg-popover p-3 text-xs text-destructive shadow-lg"
+          className="studio-menu-surface absolute right-0 top-full z-40 mt-2 w-72 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs text-destructive"
         >
           {error}
         </p>

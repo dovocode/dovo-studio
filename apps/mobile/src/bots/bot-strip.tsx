@@ -72,7 +72,9 @@ export const BotStrip = memo(function BotStrip({
                   alignItems: 'center',
                   gap: 5,
                   paddingVertical: 3,
-                  opacity: createDisabled ? 0.5 : pressed ? 0.7 : 1,
+                  borderRadius: 12,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
+                  opacity: createDisabled ? 0.5 : 1,
                 }
               : {
                   width,
@@ -82,7 +84,8 @@ export const BotStrip = memo(function BotStrip({
                   paddingVertical: 6,
                   borderRadius: 10,
                   alignItems: 'center',
-                  opacity: createDisabled ? 0.5 : pressed ? 0.7 : 1,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
+                  opacity: createDisabled ? 0.5 : 1,
                 }
           }
         >
@@ -246,8 +249,11 @@ const BotTile = memo(function BotTile({
                 paddingVertical: 3,
                 paddingHorizontal: attention ? 3 : 0,
                 borderRadius: 12,
-                backgroundColor: attention ? colors.surface : 'transparent',
-                opacity: pressed ? 0.75 : 1,
+                backgroundColor: pressed
+                  ? colors.selection
+                  : attention
+                    ? colors.surface
+                    : 'transparent',
               }
             : {
                 gap: 8,
@@ -256,7 +262,11 @@ const BotTile = memo(function BotTile({
                 paddingVertical: 6,
                 borderRadius: 10,
                 alignItems: 'center',
-                backgroundColor: pressed || attention ? colors.surface : undefined,
+                backgroundColor: pressed
+                  ? colors.selection
+                  : attention
+                    ? colors.surface
+                    : undefined,
               }
         }
       >
@@ -392,7 +402,11 @@ const BotTile = memo(function BotTile({
           )}
         </View>
       </Pressable>
-      {!!lifecycle.error && <Text accessibilityRole="alert">{lifecycle.error}</Text>}
+      {!!lifecycle.error && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {lifecycle.error}
+        </Text>
+      )}
     </View>
   )
 })

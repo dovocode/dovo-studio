@@ -195,7 +195,7 @@ export function ActivityBar({
             return view.id === 'browser' && onDetachBrowser ? (
               <ContextMenu.Root key={view.id}>
                 {button}
-                <ContextMenu.Content className="z-50 min-w-44 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl">
+                <ContextMenu.Content className="studio-menu-surface z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1">
                   <ContextMenu.Item
                     className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm outline-none focus:bg-accent"
                     onSelect={onDetachBrowser}
@@ -263,7 +263,7 @@ export function ActivityBar({
             <Popover.Content
               side="right"
               sideOffset={10}
-              className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-4rem)] rounded-2xl border bg-[var(--studio-floating-fill)] p-4 text-popover-foreground"
+              className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-4rem)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-4"
               aria-label="Desktop update"
               initialFocus={
                 update?.status === 'downloading' || update?.status === 'restarting'

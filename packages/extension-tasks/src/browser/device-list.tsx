@@ -148,7 +148,7 @@ export function DeviceList({
                       <DropdownMenu.Content
                         align="end"
                         sideOffset={4}
-                        className="z-[70] min-w-40 rounded-lg border bg-popover p-1 text-popover-foreground shadow-xl"
+                        className="studio-menu-surface z-[70] min-w-40 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
                       >
                         {onDeploy && (
                           <DropdownMenu.Item

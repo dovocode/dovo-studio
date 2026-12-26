@@ -729,7 +729,7 @@ export function ArtifactBrowser({
             <DropdownMenu.Content
               align="end"
               sideOffset={6}
-              className="z-50 min-w-60 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-1 text-ink-primary shadow-lg"
+              className="studio-menu-surface z-50 min-w-60 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
             >
               <DropdownMenu.Item
                 className="cursor-pointer rounded-[var(--radius-sm)] px-2.5 py-2 text-xs outline-none focus:bg-control-hover"
@@ -875,7 +875,7 @@ export function ArtifactBrowser({
         {link && (
           <div className="flex h-full items-center justify-center p-6">
             <div className="flex w-full max-w-md flex-col items-center gap-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 p-7 text-center shadow-xs">
-              <span className="flex size-12 items-center justify-center rounded-2xl border border-status-info/20 bg-status-info/10 text-status-info">
+              <span className="flex size-12 items-center justify-center rounded-[var(--radius-card)] bg-status-info/10 text-status-info">
                 <ArrowUpRight className="size-5" />
               </span>
               <div className="space-y-1">
@@ -1006,7 +1006,7 @@ export function ArtifactBrowser({
         }
       }}
     >
-      <DialogContent className="flex h-[88dvh] w-[min(1120px,96vw)] max-w-none flex-col gap-0 overflow-hidden rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l2 p-0 shadow-2xl">
+      <DialogContent className="flex h-[88dvh] w-[min(1120px,96vw)] max-w-none flex-col gap-0 overflow-hidden rounded-[var(--radius-overlay)] border-border-hairline bg-surface-l2 p-0 shadow-[var(--skin-shadow-elevation-3)]">
         {content}
       </DialogContent>
     </Dialog>

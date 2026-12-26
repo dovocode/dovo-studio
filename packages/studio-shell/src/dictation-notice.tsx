@@ -37,7 +37,7 @@ export function DictationNotice() {
   return (
     <aside
       aria-label="Dictation"
-      className="fixed bottom-4 right-4 z-50 w-80 space-y-2 rounded-lg border bg-popover p-3 text-xs text-popover-foreground shadow-lg"
+      className="studio-menu-surface fixed bottom-4 right-4 z-50 w-80 space-y-2 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-3 text-xs text-popover-foreground"
     >
       <div className="flex items-center justify-between gap-2">
         <p className="truncate font-medium">Dictation · {session.title}</p>

@@ -133,7 +133,7 @@ export function ArtifactThumbnail({ format }: { format: ArtifactReference['forma
           </div>
         </div>
       ) : format === 'svg' ? (
-        <div className="relative flex size-24 items-center justify-center rounded-2xl border border-border-hairline bg-surface-l3 shadow-sm motion-safe:transition-transform motion-safe:duration-200 group-hover:scale-105">
+        <div className="relative flex size-24 items-center justify-center rounded-[var(--radius-card)] bg-surface-inset motion-safe:transition-transform motion-safe:duration-200 group-hover:scale-105">
           <Shapes
             className="size-12 motion-safe:transition-transform motion-safe:duration-200 group-hover:rotate-6"
             strokeWidth={1.2}

@@ -807,7 +807,7 @@ export default function AppearanceSettings() {
           {resolvedSkin.id !== 'none' && (
             <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--studio-selected-fill)] px-4 py-3">
               <div className="flex min-w-[200px] flex-1 items-center gap-2.5">
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-card shadow-xs">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-inset">
                   {resolvedSkin.kind === 'custom' ? (
                     resolvedSkin.skin.svg?.brandIcon ? (
                       <SafeSkinSvg
@@ -985,7 +985,7 @@ export default function AppearanceSettings() {
                       className={`group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-all duration-150 focus-within:ring-2 focus-within:ring-ring ${
                         selected
                           ? 'bg-[var(--studio-selected-fill)] shadow-sm'
-                          : 'border-border/70 bg-background/50 hover:-translate-y-0.5 hover:border-muted-foreground/60 hover:shadow-sm'
+                          : 'border-border-hairline bg-surface-l2 hover:border-border-default hover:bg-surface-l3'
                       }`}
                       style={
                         selected
@@ -1052,7 +1052,7 @@ export default function AppearanceSettings() {
                         <span className="flex flex-1 flex-col p-3">
                           <span className="flex items-center justify-between gap-2">
                             <span className="inline-flex min-w-0 items-center gap-2">
-                              <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-card">
+                              <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-surface-inset">
                                 <BuiltinSkinBadgeIcon id={id} />
                               </span>
                               <span
@@ -1138,7 +1138,7 @@ export default function AppearanceSettings() {
                       className={`group relative flex min-w-0 flex-col overflow-hidden rounded-xl border transition-all duration-150 focus-within:ring-2 focus-within:ring-ring ${
                         selected
                           ? 'bg-[var(--studio-selected-fill)] [background-image:var(--studio-selected-gradient)] shadow-md'
-                          : 'border-border/70 bg-background/65 hover:-translate-y-0.5 hover:border-muted-foreground/70 hover:shadow-md'
+                          : 'border-border-hairline bg-surface-l2 hover:border-border-default hover:bg-surface-l3'
                       }`}
                       style={
                         selected
@@ -1208,7 +1208,7 @@ export default function AppearanceSettings() {
                                 } as React.CSSProperties
                               }
                             >
-                              <span className="flex size-6 shrink-0 items-center justify-center rounded-md border border-border/70 bg-card/90">
+                              <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-surface-inset">
                                 {custom.svg?.brandIcon ? (
                                   <SafeSkinSvg
                                     markup={custom.svg.brandIcon}
@@ -1739,9 +1739,9 @@ function skinCategoryLabel(category: (typeof studioSkins)[BuiltinStudioSkinId]['
 function skinTitleClass(id: BuiltinStudioSkinId) {
   if (id === 'terminal' || id === 'blueprint' || id === 'arcade') return 'font-mono tracking-tight'
   if (id === 'warcraft' || id === 'paper' || id === 'obsidian') return 'font-serif tracking-wide'
-  if (id === 'call-of-duty') return 'font-mono uppercase tracking-wider text-micro'
+  if (id === 'call-of-duty') return 'font-mono text-micro'
   if (id === 'gta-6' || id === 'synthwave') return 'italic font-bold tracking-tight'
-  if (id === 'star-trek-tng') return 'uppercase tracking-widest text-micro'
+  if (id === 'star-trek-tng') return 'font-medium text-micro'
   return ''
 }
 

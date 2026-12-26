@@ -175,14 +175,17 @@ it('fans out Bot Room @mentions to local Bots and posts replies back into the Ro
   }
   expect(posted.dispatches.some((d) => d.memberBotId === botId)).toBe(true)
 
-  // Wait briefly for the mock adapter turn to complete and post its reply back into the room
-  await new Promise((resolve) => setTimeout(resolve, 250))
-  const listRes = await f.request('/api/bot-rooms/messages', { roomId: room.id })
-  expect(listRes.status).toBe(200)
-  const { messages } = (await listRes.json()) as {
-    messages: { authorKind: string; text: string }[]
-  }
-  expect(messages.some((m) => m.authorKind === 'bot' && m.text.includes('Done'))).toBe(true)
+  // Wait for the mock adapter turn to complete and post its reply back into the room.
+  await expect
+    .poll(async () => {
+      const listRes = await f.request('/api/bot-rooms/messages', { roomId: room.id })
+      if (listRes.status !== 200) return false
+      const { messages } = (await listRes.json()) as {
+        messages: { authorKind: string; text: string }[]
+      }
+      return messages.some((m) => m.authorKind === 'bot' && m.text.includes('Done'))
+    })
+    .toBe(true)
 })
 
 it('enforces HMAC verification, replay protection, and fail-closed external trust on inbound webhooks', async () => {

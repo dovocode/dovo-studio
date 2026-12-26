@@ -16,20 +16,13 @@ export function MobileUsageRoster({
   const { colors, styles } = useTheme()
   return (
     <View style={{ gap: 10 }}>
-      <Text style={{ fontWeight: '700', fontSize: 15 }}>
+      <Text style={{ fontWeight: '600', fontSize: 15 }}>
         {`${uiText('Usage Roster')} (${entries.length})`}
       </Text>
       {entries.map((entry) => (
         <View
           key={entry.accountId}
-          style={{
-            padding: 12,
-            borderRadius: 12,
-            borderWidth: 1,
-            borderColor: entry.isActiveAccount ? colors.accent : colors.border,
-            backgroundColor: colors.surface,
-            gap: 6,
-          }}
+          style={[styles.card, entry.isActiveAccount && { backgroundColor: colors.selection }]}
         >
           <Text style={{ fontWeight: '600' }}>{`${entry.provider} · ${entry.label}`}</Text>
           <Text style={styles.muted}>
@@ -61,24 +54,14 @@ export function MobileTerminalHandoffBanner({
   onReturnToChat: () => void
 }) {
   const uiText = useInterfaceText()
-  const { colors } = useTheme()
+  const { styles } = useTheme()
   if (owner.kind !== 'interactive-pty') return null
   return (
-    <View
-      style={{
-        margin: 12,
-        padding: 12,
-        borderRadius: 12,
-        borderWidth: 1,
-        borderColor: colors.accent,
-        backgroundColor: colors.surface,
-        gap: 8,
-      }}
-    >
+    <View style={[styles.card, { margin: 12 }]}>
       <Text style={{ fontWeight: '600' }}>
         {uiText('Active in interactive terminal on {value0}', { value0: computerName })}
       </Text>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
         <Action
           secondary
           label={uiText('Open terminal')}

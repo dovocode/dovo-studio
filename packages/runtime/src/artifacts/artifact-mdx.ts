@@ -4,7 +4,7 @@ import { createRequire } from 'node:module'
 import remarkGfm from 'remark-gfm'
 import { ARTIFACT_MAX_BYTES, type ArtifactBundleFile } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
-import { artifactFileBytes } from './artifact-bundle.js'
+import { artifactAssetBootstrapScript, artifactFileBytes } from './artifact-bundle.js'
 import { DOVO_UI_DYNAMIC_EXPORTS, DOVO_UI_DYNAMIC_MODULE } from './artifact-mdx-dynamic.js'
 
 const runtimeRequire = createRequire(import.meta.url)
@@ -3893,6 +3893,7 @@ export async function compileMdxArtifact(
   const entrypoint = 'files' in input ? input.entrypoint : 'index.mdx'
 
   const entries = new Map(files.map((file) => [file.path, file]))
+  const consumed = new Set<string>([entrypoint])
   let totalBytes = 0
   for (const file of files) {
     totalBytes += Buffer.byteLength(file.content, 'utf8')
@@ -3987,6 +3988,7 @@ export async function compileMdxArtifact(
               if (/^(?:\.{1,2}\/|\/)/.test(args.path)) {
                 const from = args.namespace === 'artifact' ? args.importer : entrypoint
                 const file = resolveVirtualFile(args.path, from)
+                consumed.add(file.path)
                 return {
                   path: file.path,
                   namespace: 'artifact',
@@ -4049,9 +4051,13 @@ export async function compileMdxArtifact(
     )
   }
 
-  const safeCss = `${DOVO_MDX_UI_CSS}\n${extraCss}`.replace(/<\/style/gi, '<\\/style')
+  const safeCss = `${DOVO_MDX_UI_CSS}\n${extraCss}`.replace(/<\/style/gi, '\\3c /style')
   const safeJs = outputJs.replace(/<\/script/gi, '<\\/script')
-  const html = `<style>${safeCss}</style><div id="root"></div><script>${safeJs}</script>`
+  const bootstrap = artifactAssetBootstrapScript(files, entrypoint, consumed, [outputJs])
+  const bootstrapTag = bootstrap
+    ? `<script>${bootstrap.replace(/<\/script/gi, '<\\/script')}</script>`
+    : ''
+  const html = `<style>${safeCss}</style>${bootstrapTag}<div id="root"></div><script>${safeJs}</script>`
 
   if (Buffer.byteLength(html, 'utf8') > ARTIFACT_MAX_BYTES) {
     throw new HttpError(413, 'Artifact preview exceeds the 100 MB limit')

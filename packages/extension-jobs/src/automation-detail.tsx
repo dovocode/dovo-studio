@@ -149,7 +149,7 @@ export function AutomationDetail({
             <DropdownMenu.Content
               align="end"
               sideOffset={6}
-              className="z-50 min-w-48 rounded-lg border bg-popover p-1 shadow-lg"
+              className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
             >
               <DropdownMenu.Item
                 className={menuItem}
@@ -339,7 +339,7 @@ export function AutomationDetail({
                     <DropdownMenu.Content
                       align="start"
                       sideOffset={6}
-                      className="z-50 min-w-44 rounded-lg border bg-popover p-1 shadow-lg"
+                      className="studio-menu-surface z-50 min-w-44 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
                     >
                       {(['trigger', 'task', 'review'] as const).map((kind) => (
                         <DropdownMenu.Item

@@ -81,7 +81,7 @@ export function MruThreadSwitcherOverlay({
     <div
       role="dialog"
       aria-label="Recent threads switcher"
-      className="fixed left-1/2 top-20 z-50 w-[26rem] max-w-[92vw] -translate-x-1/2 rounded-xl border border-border bg-popover/95 p-2 shadow-2xl backdrop-blur"
+      className="fixed left-1/2 top-20 z-50 w-[26rem] max-w-[92vw] -translate-x-1/2 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 text-ink-primary shadow-[var(--skin-shadow-elevation-2)] p-2"
     >
       <div className="mb-1.5 flex items-center justify-between px-2 text-micro text-muted-foreground">
         <span>Recent threads (MRU)</span>
@@ -300,7 +300,7 @@ export function ThreadMediaFilmstripDrawer({
   return (
     <section
       aria-label="Thread media filmstrip"
-      className="space-y-2 rounded-xl border border-border bg-card p-3 text-xs shadow-sm"
+      className="space-y-2 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2 p-3 text-xs"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-foreground">
@@ -547,7 +547,7 @@ export function ThreadErgonomicsToolbar({
       <Popover.Content
         align="end"
         sideOffset={6}
-        className="studio-menu-surface z-50 w-56 max-h-[var(--available-height)] overflow-auto rounded-xl border bg-popover p-1"
+        className="studio-menu-surface z-50 w-56 max-h-[var(--available-height)] overflow-auto rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
       >
         <div className="flex flex-col gap-0.5" role="group" aria-label="Thread workspace actions">
           <Button

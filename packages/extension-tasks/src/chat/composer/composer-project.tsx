@@ -454,7 +454,7 @@ export function ComposerProject({
       aria-label="Choose a project"
       initialFocus={() => search.current}
 
-      className="z-50 w-80 max-w-[calc(100vw-24px)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
+      className="studio-menu-surface z-50 w-80 max-w-[calc(100vw-24px)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
     >
       <div className="mb-2 flex items-center gap-1.5">
         <Input
@@ -715,7 +715,7 @@ export function ComposerProject({
         sideOffset={8}
         aria-label="Choose a server"
 
-        className="z-50 w-72 max-w-[calc(100vw-24px)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-xl"
+        className="studio-menu-surface z-50 w-72 max-w-[calc(100vw-24px)] rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-2"
       >
         <p className="px-2 pb-2 text-xs text-muted-foreground">
           {task.autoProject ? (

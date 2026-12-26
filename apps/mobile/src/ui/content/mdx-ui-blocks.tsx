@@ -1737,7 +1737,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                     {event.title}
                   </Text>
                   {event.time ? (
-                    <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                    <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                       {event.time}
                     </Text>
                   ) : null}
@@ -1989,14 +1989,14 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 }}
               >
                 {entry.time ? (
-                  <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                  <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                     {entry.time}
                   </Text>
                 ) : null}
                 <Text
                   style={{
                     fontFamily: monoFont,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: '700',
                     color: levelClr,
                   }}
@@ -2004,7 +2004,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   {sentenceCase(entry.level)}
                 </Text>
                 {entry.source ? (
-                  <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                  <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                     {entry.source}
                   </Text>
                 ) : null}
@@ -2047,7 +2047,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               {idx > 0 && <Text style={[styles.captionText, { color: colors.muted }]}>+</Text>}
               <View
                 style={{
-                  borderWidth: 1,
+                  borderWidth,
                   borderColor: colors.border,
                   backgroundColor: colors.elevated,
                   borderRadius: 6,
@@ -2167,7 +2167,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             alignItems: 'center',
             gap: 8,
             alignSelf: 'flex-start',
-            borderWidth: 0.5,
+            borderWidth,
             borderColor: colors.border,
             backgroundColor: colors.surface,
             borderRadius: 999,
@@ -2181,8 +2181,6 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               width: 26,
               height: 26,
               borderRadius: 999,
-              borderWidth: 1,
-              borderColor: accent,
               backgroundColor: colors.elevated,
               alignItems: 'center',
               justifyContent: 'center',
@@ -2199,7 +2197,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           </View>
           <View>
             <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>{node.name}</Text>
-            {node.role && <Text style={{ fontSize: 11, color: colors.muted }}>{node.role}</Text>}
+            {node.role && <Text style={{ fontSize: 12, color: colors.muted }}>{node.role}</Text>}
           </View>
         </View>
       )
@@ -2208,7 +2206,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
     case 'link-card': {
       const accent = toneColor(colors, node.tone)
       return (
-        <Pressable
+        <MdxPressable
           accessibilityRole="link"
           onPress={() => void openAppLink(node.href, false)}
           style={[
@@ -2216,72 +2214,51 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
-              borderWidth: 0.5,
+              borderWidth,
               gap: 4,
             },
           ]}
         >
           <View style={styles.cardHeader}>
-            <Text style={[styles.cardTitle, { color: colors.accent, flex: 1 }]}>
-              {node.title} ↗
-            </Text>
-            {node.badge && (
-              <View
-                style={[
-                  styles.badgePill,
-                  {
-                    borderColor: node.tone === 'neutral' ? colors.border : accent,
-                    backgroundColor: colors.elevated,
-                  },
-                ]}
-              >
-                <Text style={[styles.badgeText, { color: accent }]}>{node.badge}</Text>
-              </View>
-            )}
+            <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>{node.title}</Text>
+            {node.badge && <MdxBadge label={node.badge} color={accent} />}
+            <Icon name="external" size={16} color={colors.muted} />
           </View>
           {node.description && (
             <Text style={[styles.captionText, { color: colors.muted }]}>{node.description}</Text>
           )}
           {node.domain && (
-            <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+            <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
               {node.domain}
             </Text>
           )}
-        </Pressable>
+        </MdxPressable>
       )
     }
 
     case 'banner': {
       const accent = toneColor(colors, node.tone)
       const body = (
-        <View
-          style={[
-            styles.cardBox,
-            {
-              backgroundColor: colors.elevated,
-              borderColor: accent,
-              borderWidth: 1,
-              gap: 6,
-            },
-          ]}
+        <MdxPanel
+          padded
+          tintedColor={accent}
+          style={{ gap: 6, borderWidth: highContrast ? 1 : 0, borderColor: accent }}
         >
           <View style={styles.cardHeader}>
             <Text style={[styles.cardTitle, { color: accent, flex: 1 }]}>{node.title}</Text>
-            {node.badge && (
-              <View
-                style={[styles.badgePill, { borderColor: accent, backgroundColor: colors.surface }]}
-              >
-                <Text style={[styles.badgeText, { color: accent }]}>{node.badge}</Text>
-              </View>
-            )}
+            {node.badge && <MdxBadge label={node.badge} color={accent} />}
           </View>
           {node.children.length > 0 && <MobileChildren nodes={node.children} />}
-        </View>
+        </MdxPanel>
       )
       return node.href ? (
-        <Pressable accessibilityRole="link" onPress={() => void openAppLink(node.href!, false)}>
+        <MdxPressable
+          accessibilityRole="link"
+          onPress={() => void openAppLink(node.href!, false)}
+          style={{ borderRadius: theme.styles.card.borderRadius }}
+        >
           {body}
-        </Pressable>
+        </MdxPressable>
       ) : (
         body
       )
@@ -2299,8 +2276,8 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
-              borderWidth: 0.5,
-              borderLeftWidth: 3,
+              borderWidth,
+              borderLeftWidth: 2,
               borderLeftColor: node.tone === 'neutral' ? colors.muted : accent,
               gap: 6,
             },
@@ -2326,7 +2303,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           {node.label && (
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: '600',
                 color: accent,
               }}
@@ -2442,13 +2419,10 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
     case 'env-vars':
       return (
         <View
-          style={{
-            borderRadius: 12,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            overflow: 'hidden',
-          }}
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
         >
           <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
             <Text style={[styles.cardTitle, { color: colors.text }]}>
@@ -2479,12 +2453,12 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   {item.name}
                 </Text>
                 {item.required && (
-                  <Text style={{ fontSize: 11, fontWeight: '600', color: colors.warning }}>
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.warning }}>
                     {uiText('required')}
                   </Text>
                 )}
                 {item.secret && (
-                  <Text style={{ fontSize: 11, fontWeight: '600', color: colors.muted }}>
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.muted }}>
                     {uiText('secret')}
                   </Text>
                 )}
@@ -2507,13 +2481,10 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
     case 'schema':
       return (
         <View
-          style={{
-            borderRadius: 12,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            overflow: 'hidden',
-          }}
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
         >
           {(node.title || node.kindLabel) && (
             <View
@@ -2526,7 +2497,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 {node.title ?? 'Schema'}
               </Text>
               {node.kindLabel && (
-                <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                   {node.kindLabel}
                 </Text>
               )}
@@ -2590,13 +2561,10 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
       }
       return (
         <View
-          style={{
-            borderRadius: 12,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            overflow: 'hidden',
-          }}
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
         >
           {(node.title || node.date) && (
             <View
@@ -2609,7 +2577,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 {node.title ?? 'Changelog'}
               </Text>
               {node.date && (
-                <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                   {node.date}
                 </Text>
               )}
@@ -2632,7 +2600,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               >
                 <Text
                   style={{
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: '700',
                     color: accent,
                     minWidth: 56,
@@ -2678,7 +2646,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             {
               backgroundColor: colors.surface,
               borderColor: colors.border,
-              borderWidth: 0.5,
+              borderWidth,
               gap: 6,
             },
           ]}
@@ -2736,7 +2704,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               gap: 12,
               backgroundColor: colors.surface,
               borderColor: colors.border,
-              borderWidth: 0.5,
+              borderWidth,
             },
           ]}
         >
@@ -2795,13 +2763,10 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
       const accent = toneColor(colors, node.tone)
       return (
         <View
-          style={{
-            borderRadius: 12,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            overflow: 'hidden',
-          }}
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
         >
           {node.title && (
             <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
@@ -2888,13 +2853,10 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
       }
       return (
         <View
-          style={{
-            borderRadius: 12,
-            borderWidth: 0.5,
-            borderColor: colors.border,
-            backgroundColor: colors.surface,
-            overflow: 'hidden',
-          }}
+          style={[
+            styles.panel,
+            { backgroundColor: colors.surface, borderColor: colors.border, borderWidth },
+          ]}
         >
           {node.title && (
             <View style={[styles.panelHeader, { borderBottomColor: colors.border }]}>
@@ -3026,7 +2988,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             {node.value}
           </Text>
           {node.timezone ? (
-            <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+            <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
               {node.timezone}
             </Text>
           ) : null}
@@ -3057,7 +3019,12 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               <View key={idx} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 {idx > 0 ? <Text style={{ fontSize: 12, color: colors.muted }}>/</Text> : null}
                 {item.href && !isLast ? (
-                  <Pressable onPress={() => void openAppLink(item.href!)}>{labelNode}</Pressable>
+                  <MdxPressable
+                    accessibilityRole="link"
+                    onPress={() => void openAppLink(item.href!)}
+                  >
+                    {labelNode}
+                  </MdxPressable>
                 ) : (
                   labelNode
                 )}
@@ -3235,7 +3202,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   {svc.name}
                 </Text>
                 {svc.region || svc.latency || svc.uptime ? (
-                  <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                  <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                     {[svc.region, svc.latency, svc.uptime].filter(Boolean).join(' · ')}
                   </Text>
                 ) : null}
@@ -3271,8 +3238,8 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             ]}
           >
             <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>{node.name}</Text>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: accent }}>
-              {node.severity.toUpperCase()} · {node.status.toUpperCase()}
+            <Text style={{ fontSize: 12, fontWeight: '700', color: accent }}>
+              {sentenceCase(node.severity)} · {sentenceCase(node.status)}
             </Text>
           </View>
           <View style={{ padding: 12, gap: 8 }}>
@@ -3295,11 +3262,14 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               </Text>
             ) : null}
             {node.runbookHref ? (
-              <Pressable onPress={() => void openAppLink(node.runbookHref!)}>
+              <MdxPressable
+                accessibilityRole="link"
+                onPress={() => void openAppLink(node.runbookHref!)}
+              >
                 <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
                   {uiText('Runbook')}
                 </Text>
-              </Pressable>
+              </MdxPressable>
             ) : null}
           </View>
         </View>
@@ -3345,7 +3315,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 >
                   {dep.name}
                 </Text>
-                <Text style={{ fontSize: 11, color: colors.muted }}>
+                <Text style={{ fontSize: 12, color: colors.muted }}>
                   {[dep.kind, dep.license].filter(Boolean).join(' · ')}
                 </Text>
               </View>
@@ -3354,7 +3324,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   {dep.version}
                   {dep.latest && dep.latest !== dep.version ? ` → ${dep.latest}` : ''}
                 </Text>
-                <Text style={{ fontSize: 11, fontWeight: '600', color: depColor(dep.status) }}>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: depColor(dep.status) }}>
                   {dep.status}
                 </Text>
               </View>
@@ -3627,7 +3597,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             ]}
           >
             <Text style={{ fontFamily: monoFont, fontSize: 13, fontWeight: '700', color: accent }}>
-              {node.severity.toUpperCase()} · {node.id}
+              {sentenceCase(node.severity)} · {node.id}
             </Text>
             {node.cvss !== undefined ? (
               <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
@@ -3646,11 +3616,11 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             ) : null}
             {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
             {node.href ? (
-              <Pressable onPress={() => void openAppLink(node.href!)}>
+              <MdxPressable accessibilityRole="link" onPress={() => void openAppLink(node.href!)}>
                 <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
                   {uiText('Advisory')}
                 </Text>
-              </Pressable>
+              </MdxPressable>
             ) : null}
           </View>
         </View>
@@ -3698,7 +3668,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 </Text>
               </View>
               {!step.reversible ? (
-                <Text style={{ fontSize: 11, fontWeight: '600', color: colors.warning }}>
+                <Text style={{ fontSize: 12, fontWeight: '600', color: colors.warning }}>
                   {uiText('irreversible')}
                 </Text>
               ) : null}
@@ -3725,14 +3695,14 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', padding: 10, gap: 12 }}>
             {node.items.map((item, idx) => (
               <View key={idx} style={{ minWidth: 96, flex: 1 }}>
-                <Text style={{ fontSize: 11, color: colors.muted }}>{item.label}</Text>
+                <Text style={{ fontSize: 12, color: colors.muted }}>{item.label}</Text>
                 <Text
                   style={{ fontSize: 16, fontWeight: '700', color: toneColor(colors, item.tone) }}
                 >
                   {item.value}
                 </Text>
                 {item.delta ? (
-                  <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                  <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                     {item.delta}
                   </Text>
                 ) : null}
@@ -3832,7 +3802,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                     />
                   </View>
                   {step.note ? (
-                    <Text style={{ fontSize: 11, color: colors.muted }}>{step.note}</Text>
+                    <Text style={{ fontSize: 12, color: colors.muted }}>{step.note}</Text>
                   ) : null}
                 </View>
               )
@@ -4014,7 +3984,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                       </View>
                     ) : null}
                     {card.tag || card.priority || card.assignee ? (
-                      <Text style={{ fontSize: 11, color: colors.muted }}>
+                      <Text style={{ fontSize: 12, color: colors.muted }}>
                         {[card.tag, card.priority, card.assignee ? `@${card.assignee}` : undefined]
                           .filter(Boolean)
                           .join(' · ')}
@@ -4106,7 +4076,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             {node.items.map((item, idx) => (
               <View key={idx} style={{ gap: 2 }}>
                 <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
-                  [{item.kind.toUpperCase()}] {item.title}
+                  {sentenceCase(item.kind)}: {item.title}
                   {item.pr ? ` (${item.pr})` : ''}
                 </Text>
                 {item.children && item.children.length > 0 ? (
@@ -4160,11 +4130,11 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             </Text>
           ) : null}
           {node.href ? (
-            <Pressable onPress={() => void openAppLink(node.href!)}>
+            <MdxPressable accessibilityRole="link" onPress={() => void openAppLink(node.href!)}>
               <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
                 {uiText('Open issue')}
               </Text>
-            </Pressable>
+            </MdxPressable>
           ) : null}
         </View>
       )
@@ -4203,17 +4173,17 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           </View>
           <Text style={[styles.cardTitle, { color: colors.text }]}>{node.title}</Text>
           {node.sourceBranch || node.targetBranch ? (
-            <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+            <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
               {node.sourceBranch ?? 'head'} → {node.targetBranch ?? 'main'}
             </Text>
           ) : null}
           {node.children.length > 0 ? <MobileChildren nodes={node.children} /> : null}
           {node.href ? (
-            <Pressable onPress={() => void openAppLink(node.href!)}>
+            <MdxPressable accessibilityRole="link" onPress={() => void openAppLink(node.href!)}>
               <Text style={{ fontSize: 12, fontWeight: '600', color: colors.accent }}>
                 {uiText('Open pull request')}
               </Text>
-            </Pressable>
+            </MdxPressable>
           ) : null}
         </View>
       )
@@ -4223,7 +4193,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
         <View
           style={{
             borderRadius: 12,
-            borderWidth: 1,
+            borderWidth,
             borderStyle: 'dashed',
             borderColor: colors.border,
             backgroundColor: colors.surface,
@@ -4233,7 +4203,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
           }}
         >
           {node.badge ? (
-            <Text style={{ fontSize: 11, fontWeight: '700', color: toneColor(colors, node.tone) }}>
+            <Text style={{ fontSize: 12, fontWeight: '700', color: toneColor(colors, node.tone) }}>
               {node.badge}
             </Text>
           ) : null}
@@ -4251,11 +4221,11 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             />
           ) : null}
           {node.actionLabel && node.href ? (
-            <Pressable onPress={() => void openAppLink(node.href!)}>
+            <MdxPressable accessibilityRole="link" onPress={() => void openAppLink(node.href!)}>
               <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accent }}>
                 {node.actionLabel}
               </Text>
-            </Pressable>
+            </MdxPressable>
           ) : null}
         </View>
       )
@@ -4286,7 +4256,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 </Text>
                 {item.badge ? (
                   <Text
-                    style={{ fontSize: 11, fontWeight: '600', color: toneColor(colors, item.tone) }}
+                    style={{ fontSize: 12, fontWeight: '600', color: toneColor(colors, item.tone) }}
                   >
                     {item.badge}
                   </Text>
@@ -4321,7 +4291,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8 }}>
                 <Text style={[styles.cardTitle, { color: colors.text }]}>{plan.name}</Text>
                 {plan.badge ? (
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: colors.accent }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: colors.accent }}>
                     {plan.badge}
                   </Text>
                 ) : null}
@@ -4380,12 +4350,12 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   {param.type}
                 </Text>
                 {param.location ? (
-                  <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+                  <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                     {param.location}
                   </Text>
                 ) : null}
                 {param.required ? (
-                  <Text style={{ fontSize: 11, fontWeight: '600', color: colors.warning }}>
+                  <Text style={{ fontSize: 12, fontWeight: '600', color: colors.warning }}>
                     {uiText('required')}
                   </Text>
                 ) : null}
@@ -4620,7 +4590,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   </Text>
                   <Text
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: '700',
                       color: c,
                     }}
@@ -4740,18 +4710,18 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                   <Text
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: '700',
                       color: statusColor,
                     }}
                   >
                     {sentenceCase(item.status)}
                   </Text>
-                  <Text style={{ fontSize: 11, color: colors.muted }}>
+                  <Text style={{ fontSize: 12, color: colors.muted }}>
                     {uiText('{level} risk', { level: item.risk })}
                   </Text>
                   {item.owner ? (
-                    <Text style={{ fontSize: 11, color: colors.muted }}>{item.owner}</Text>
+                    <Text style={{ fontSize: 12, color: colors.muted }}>{item.owner}</Text>
                   ) : null}
                 </View>
                 <Text style={{ fontSize: 13, fontWeight: '600', color: colors.text }}>
@@ -4801,7 +4771,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             </Text>
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: '700',
                 color: statusColor,
               }}
@@ -4854,7 +4824,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 {item.blocking ? (
                   <Text
                     style={{
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: '700',
                       color: colors.error,
                     }}
@@ -4864,7 +4834,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 ) : null}
                 <Text
                   style={{
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: '600',
                     color: item.status === 'answered' ? colors.success : colors.accent,
                   }}
@@ -4872,7 +4842,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   {sentenceCase(item.status)}
                 </Text>
                 {item.owner ? (
-                  <Text style={{ fontSize: 11, color: colors.muted }}>{item.owner}</Text>
+                  <Text style={{ fontSize: 12, color: colors.muted }}>{item.owner}</Text>
                 ) : null}
               </View>
               <Text style={{ fontSize: 14, fontWeight: '600', color: colors.text }}>
@@ -4888,9 +4858,9 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                         key={oIdx}
                         style={{
                           borderRadius: 6,
-                          borderWidth: 0.5,
+                          borderWidth: highContrast ? 1 : 0,
                           borderColor: isDef ? colors.accent : colors.border,
-                          backgroundColor: colors.elevated,
+                          backgroundColor: isDef ? colors.selection : colors.elevated,
                           paddingHorizontal: 8,
                           paddingVertical: 3,
                         }}
@@ -5227,7 +5197,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             <Text
               style={{
                 fontFamily: monoFont,
-                fontSize: 11,
+                fontSize: 12,
                 color: colors.muted,
               }}
             >
@@ -5263,7 +5233,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                   <Text
                     style={{
                       fontFamily: monoFont,
-                      fontSize: 11,
+                      fontSize: 12,
                       color: colors.muted,
                     }}
                   >
@@ -5319,7 +5289,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>{node.title}</Text>
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: '700',
                 color: urgencyColor,
               }}
@@ -5390,7 +5360,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               {node.role ? ` · ${node.role}` : ''}
             </Text>
             {node.context ? (
-              <Text style={{ fontSize: 11, color: colors.muted }}>{node.context}</Text>
+              <Text style={{ fontSize: 12, color: colors.muted }}>{node.context}</Text>
             ) : null}
           </View>
           <View style={{ padding: 12, gap: 6 }}>
@@ -5439,7 +5409,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             <Text style={[styles.cardTitle, { color: colors.text, flex: 1 }]}>{node.title}</Text>
             {node.outcome ? (
               <Text
-                style={{ fontSize: 11, fontWeight: '700', color: toneColor(colors, node.tone) }}
+                style={{ fontSize: 12, fontWeight: '700', color: toneColor(colors, node.tone) }}
               >
                 {node.outcome}
               </Text>
@@ -5588,7 +5558,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 <Text
                   style={{
                     fontFamily: monoFont,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: '700',
                     color: item.impact === 'high' ? colors.error : colors.warning,
                   }}
@@ -5635,7 +5605,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               <Text
                 style={{
                   fontFamily: monoFont,
-                  fontSize: 11,
+                  fontSize: 12,
                   color: colors.muted,
                 }}
               >
@@ -5710,7 +5680,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 <Text
                   style={{
                     fontFamily: monoFont,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: '700',
                     color:
                       slice.status === 'now'
@@ -5805,7 +5775,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
             </Text>
             <Text
               style={{
-                fontSize: 11,
+                fontSize: 12,
                 fontWeight: '700',
                 color: riskColor,
               }}
@@ -5830,7 +5800,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 <Text
                   style={{
                     fontFamily: monoFont,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: '700',
                     color: surface.impact === 'high' ? colors.error : colors.warning,
                   }}
@@ -5892,7 +5862,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 <Text
                   style={{
                     fontFamily: monoFont,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: '700',
                     color:
                       link.status === 'ready'
@@ -5980,7 +5950,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               {node.title ?? uiText('Rollout plan')}
             </Text>
             {node.flag ? (
-              <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+              <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                 {node.flag}
               </Text>
             ) : null}
@@ -6003,7 +5973,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
                 <Text
                   style={{
                     fontFamily: monoFont,
-                    fontSize: 11,
+                    fontSize: 12,
                     fontWeight: '700',
                     color:
                       phase.status === 'active'
@@ -6059,7 +6029,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               {node.title ?? uiText('Effort breakdown')}
             </Text>
             {node.total || node.confidence ? (
-              <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+              <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                 {[node.total, node.confidence].filter(Boolean).join(' · ')}
               </Text>
             ) : null}
@@ -6110,7 +6080,7 @@ function MobileMdxNode({ node }: { node: MdxUiNode }) {
               {node.title ?? uiText('State flow')}
             </Text>
             {node.initial ? (
-              <Text style={{ fontFamily: monoFont, fontSize: 11, color: colors.muted }}>
+              <Text style={{ fontFamily: monoFont, fontSize: 12, color: colors.muted }}>
                 {node.initial}
               </Text>
             ) : null}

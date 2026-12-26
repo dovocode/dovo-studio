@@ -247,14 +247,16 @@ export function FloatingPreview({
       className={cn(
         'flex min-h-0 min-w-0 flex-col',
         hideInlineHeader && placement === 'inline' ? 'bg-transparent' : 'bg-background',
+        placement !== 'inline' &&
+          'rounded-[var(--radius-overlay)] border border-border-hairline shadow-[var(--skin-shadow-elevation-3)]',
         placement === 'inline'
           ? inlineClassName
           : placement === 'expanded'
             ? cn(
                 contained ? 'absolute inset-2' : 'studio-preview-expanded fixed inset-x-2 bottom-2',
-                'z-50 rounded-xl border shadow-2xl',
+                'z-50',
               )
-            : cn(contained ? 'absolute' : 'fixed', 'z-40 rounded-xl border shadow-2xl'),
+            : cn(contained ? 'absolute' : 'fixed', 'z-40'),
       )}
       style={{
         ...(detachedLayer && {

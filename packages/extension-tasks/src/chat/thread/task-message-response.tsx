@@ -436,7 +436,7 @@ export const TaskMessageResponse = memo(function TaskMessageResponse({
               Open in…
             </Button>
           </DropdownMenu.Trigger>
-          <DropdownMenu.Content className="z-50 min-w-48 rounded-md border bg-popover p-1 text-xs shadow-md">
+          <DropdownMenu.Content className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1 text-xs">
             <DropdownMenu.Item
               className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 outline-none focus:bg-accent"
               onSelect={() => {
