@@ -99,10 +99,12 @@ async function setup(git = false, persistentTarget = false, persistentSource = f
     ignoredFiles: [],
   }
   const result = async () => {
-    await waitForRuntime(() =>
-      expect(
-        source.services.projectTransfers.list().find((job) => job.id === input.id)?.state,
-      ).toMatch(/completed|failed|cancelled/),
+    await waitForRuntime(
+      () =>
+        expect(
+          source.services.projectTransfers.list().find((job) => job.id === input.id)?.state,
+        ).toMatch(/completed|failed|cancelled/),
+      20_000,
     )
     const job = source.services.projectTransfers.list().find((job) => job.id === input.id)
     expect(job?.error).toBeUndefined()

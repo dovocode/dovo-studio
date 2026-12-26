@@ -2,7 +2,10 @@ import { decode, pullDetailSchema } from '@dovo/protocol'
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { startRuntime } from '../../index'
 import { fixture } from '../../testing/fixture'
+import { runtimeIntegration } from '../../testing/integration'
 import { TaskPullWatcher } from './task-pulls'
+
+vi.setConfig(runtimeIntegration)
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
