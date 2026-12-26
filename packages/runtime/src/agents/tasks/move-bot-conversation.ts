@@ -19,8 +19,12 @@ export function moveConversationToBot(
   )
   if (!targetBot) throw new HttpError(404, 'Target Bot not found.')
 
-  const previousBotId = task.botJob?.botId
-  if (previousBotId === input.targetBotId) {
+  // An archived Bot conversation belongs to `botConversation`, which decides its parent.
+  const previousBotId = task.botConversation?.botId ?? task.botJob?.botId
+  if (
+    previousBotId === input.targetBotId &&
+    (!task.botJob || task.botJob.botId === input.targetBotId)
+  ) {
     return { ok: true, taskId: input.taskId, previousBotId, targetBotId: input.targetBotId }
   }
 
@@ -34,6 +38,9 @@ export function moveConversationToBot(
       ...(current.botJob ?? { runId: current.id }),
       botId: targetBot.id,
     },
+    ...(current.botConversation
+      ? { botConversation: { ...current.botConversation, botId: targetBot.id } }
+      : {}),
     messages: [
       ...current.messages,
       {

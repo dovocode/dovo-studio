@@ -54,6 +54,29 @@ export type TerminalPaneCommand = {
   action: 'split-columns' | 'split-rows' | 'close'
 }
 
+const TERMINAL_QUOTE_MAX_CHARS = 8000
+
+/** Build a terminal quote preserving the tail (errors/stack traces) and accurately reporting any truncation. */
+export function formatTerminalOutputQuote(
+  text: string,
+  options?: { maxChars?: number; bufferTruncated?: boolean },
+): string {
+  const maxChars = options?.maxChars ?? TERMINAL_QUOTE_MAX_CHARS
+  const totalLines = classifyTerminalPasteRisk(text, true).lineCount
+  if (text.length <= maxChars) {
+    const notice = options?.bufferTruncated ? ', replay buffer truncated' : ''
+    return `Terminal output (${totalLines} lines${notice}):\n\`\`\`text\n${text}\n\`\`\``
+  }
+  let tail = text.slice(-maxChars)
+  const firstNewline = tail.indexOf('\n')
+  if (firstNewline >= 0 && firstNewline < tail.length - 1) {
+    tail = tail.slice(firstNewline + 1)
+  }
+  const includedLines = classifyTerminalPasteRisk(tail, true).lineCount
+  const replayNote = options?.bufferTruncated ? '; replay buffer also truncated' : ''
+  return `Terminal output (last ${includedLines} of ${totalLines} lines, truncated to ${maxChars.toLocaleString()} chars${replayNote}):\n\`\`\`text\n${tail}\n\`\`\``
+}
+
 export function TerminalPane({
   taskId,
   onClose,
@@ -179,6 +202,7 @@ export function TerminalPane({
     title: string
     text: string
     query: string
+    truncated?: boolean
   } | null>(null)
   useEffect(() => {
     if (!visible || !connected) {
@@ -732,10 +756,13 @@ export function TerminalPane({
                               { terminalId: session.id },
                               Schema.Unknown,
                             ).then((res) => {
-                              const data = res as { export?: { text?: string; title?: string } }
+                              const data = res as {
+                                export?: { text?: string; title?: string; truncated?: boolean }
+                              }
                               return {
                                 title: data.export?.title ?? session.title,
                                 text: data.export?.text ?? '',
+                                truncated: data.export?.truncated === true,
                               }
                             })
                           : request(
@@ -745,10 +772,16 @@ export function TerminalPane({
                             ).then((screen) => ({
                               title: session.title,
                               text: screen.text,
+                              truncated: false,
                             }))
                         void loadBuffer
                           .then((buf) =>
-                            setBufferViewer({ title: buf.title, text: buf.text, query: '' }),
+                            setBufferViewer({
+                              title: buf.title,
+                              text: buf.text,
+                              query: '',
+                              truncated: buf.truncated,
+                            }),
                           )
                           .catch(() => {})
                       }}
@@ -848,11 +881,12 @@ export function TerminalPane({
                         .filter((l) => l.toLowerCase().includes(bufferViewer.query.toLowerCase()))
                         .join('\n')
                     : bufferViewer.text
-                  const risk = classifyTerminalPasteRisk(filtered, true)
                   if (filtered.trim()) {
                     onAddSelection(
                       taskId,
-                      `Terminal output (${risk.lineCount} lines):\n\`\`\`text\n${filtered.slice(0, 8000)}\n\`\`\``,
+                      formatTerminalOutputQuote(filtered, {
+                        bufferTruncated: bufferViewer.truncated === true,
+                      }),
                     )
                   }
                 }}
@@ -870,6 +904,11 @@ export function TerminalPane({
               {uiText('Close')}
             </Button>
           </div>
+          {bufferViewer.truncated && (
+            <p role="status" className="text-micro text-status-warning">
+              {uiText('Earlier scrollback was truncated by the terminal replay buffer limit.')}
+            </p>
+          )}
           <pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-micro">
             {(bufferViewer.query.trim()
               ? bufferViewer.text

@@ -3,17 +3,114 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
 import {
   botImportPlanSchema,
+  BOT_WAKEUP_MAX_PER_BOT,
   classifyBotImportPath,
   decode,
+  emptyBotResources,
+  resolveWakeupTime,
   scrubBotImportSecrets,
   type BotImportItem,
   type BotImportPlan,
   type BotImportRefusal,
   type BotImportSourceKind,
+  type BotResources,
 } from '@dovo/protocol'
-import { HttpError } from '../../errors.js'
+import { errorMessage, HttpError } from '../../errors.js'
+import type { BotWakeups } from '../../jobs/bot-wakeups.js'
 
 const MAX_SCAN_FILES = 200
+/** Matches the per-Bot skill size limit in `botResourcesSchema`. */
+const MAX_SKILL_CHARS = 200_000
+const BOT_MANIFESTS = new Set(['bot.json', 'openbot.json'])
+const BOT_INSTRUCTIONS = new Set(['agents.md', 'claude.md', 'role.md', 'instructions.md'])
+
+/** The skills an imported Bot starts with. */
+export function importedBotResources(plan: Pick<BotImportPlan, 'skills'>): BotResources {
+  return {
+    ...emptyBotResources(),
+    skills: plan.skills.map((skill) => ({ ...skill, enabled: true })),
+  }
+}
+
+const routineWakeup = (routine: BotImportPlan['routines'][number]) => ({
+  label: routine.name.slice(0, 100),
+  prompt: routine.objective,
+  kind: 'recurring' as const,
+  schedule: routine.schedule,
+  timezone: 'UTC',
+  enabled: false,
+})
+
+/** Reject unusable schedules before anything is saved, so a failed import leaves nothing behind. */
+export function requireImportableRoutines(plan: Pick<BotImportPlan, 'suggestedName' | 'routines'>) {
+  for (const routine of plan.routines) {
+    try {
+      resolveWakeupTime(routineWakeup(routine))
+    } catch (error) {
+      throw new HttpError(
+        400,
+        `Routine "${routine.name}" of Bot "${plan.suggestedName}" has an invalid schedule "${routine.schedule}": ${errorMessage(error)} Correct it in the source folder, then import again.`,
+      )
+    }
+  }
+}
+
+/** Create paused wake-ups for routines the Bot does not have yet, up to its wake-up limit. */
+export function importBotRoutines(
+  s: { botWakeups: Pick<BotWakeups, 'list' | 'upsert'> },
+  botId: string,
+  plan: Pick<BotImportPlan, 'routines'>,
+): number {
+  const existing = s.botWakeups.list(botId)
+  const labels = new Set(existing.map((wakeup) => wakeup.label))
+  const added = plan.routines
+    .map(routineWakeup)
+    .filter((wakeup) => !labels.has(wakeup.label))
+    .slice(0, BOT_WAKEUP_MAX_PER_BOT - existing.length)
+  for (const wakeup of added) s.botWakeups.upsert(botId, wakeup, 'human')
+  return added.length
+}
+
+/** Skill files are often all named SKILL.md, so their folder names them. */
+function skillNameFor(rel: string, taken: ReadonlySet<string>): string {
+  const segments = rel.replace(/\.md$/i, '').split('/')
+  const file = segments.at(-1)!
+  const source = file.toLowerCase() === 'skill' && segments.length > 1 ? segments.at(-2)! : file
+  const base =
+    source
+      .replace(/[^A-Za-z0-9_-]+/g, '-')
+      .replace(/^[^A-Za-z0-9]+/, '')
+      .slice(0, 76) || 'imported-skill'
+  let name = base
+  for (let suffix = 2; taken.has(name); suffix++) name = `${base}-${suffix}`
+  return name
+}
+
+/** Find independent Bot folders below a `bots/` directory. A Bot's own subfolders belong to it. */
+export function findBotFolders(botsDir: string): string[] {
+  const filesIn = (dir: string) =>
+    readdirSync(dir, { withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => entry.name.toLowerCase())
+  // Next to a root manifest, a folder with only instructions is documentation of that Bot.
+  const rootIsBot = filesIn(botsDir).some((name) => BOT_MANIFESTS.has(name))
+  const isBot = (dir: string) =>
+    filesIn(dir).some(
+      (name) => BOT_MANIFESTS.has(name) || (!rootIsBot && BOT_INSTRUCTIONS.has(name)),
+    )
+  const visit = (dir: string): string[] =>
+    readdirSync(dir, { withFileTypes: true })
+      .filter(
+        (entry) =>
+          entry.isDirectory() &&
+          classifyBotImportPath(`${relative(botsDir, join(dir, entry.name))}/`, 0).allowed,
+      )
+      .map((entry) => join(dir, entry.name))
+      .sort()
+      .flatMap((folder) => (isBot(folder) ? [folder] : visit(folder)))
+  const folders = visit(botsDir)
+  return rootIsBot ? [botsDir, ...folders] : folders
+}
 
 function detectSourceKind(dir: string, files: readonly string[]): BotImportSourceKind {
   const lower = new Set(files.map((f) => f.toLowerCase()))
@@ -27,8 +124,12 @@ function detectSourceKind(dir: string, files: readonly string[]): BotImportSourc
 
 /** Scan a user-selected local directory and produce a 3-bucket safe Bot Import plan.
  * Strictly refuses private keys, .env, keychains, credential JSONs, and SQLite DBs. */
-export function scanLocalBotImport(directoryPath: string): BotImportPlan {
+export function scanLocalBotImport(
+  directoryPath: string,
+  options: { excludeFolders?: readonly string[] } = {},
+): BotImportPlan {
   const root = resolve(directoryPath)
+  const excluded = new Set(options.excludeFolders)
   if (!existsSync(root) || !statSync(root).isDirectory()) {
     throw new HttpError(400, 'Choose an existing local folder to scan for Bot import.')
   }
@@ -51,6 +152,7 @@ export function scanLocalBotImport(directoryPath: string): BotImportPlan {
       if (discoveredRelPaths.length >= MAX_SCAN_FILES) break
       const full = join(dir, entry.name)
       const rel = relative(root, full).replace(/\\/g, '/')
+      if (excluded.has(full)) continue
       if (entry.isSymbolicLink()) {
         staysBehind.push({ sourcePath: rel, reason: 'Symbolic links are skipped during import.' })
         continue
@@ -91,7 +193,7 @@ export function scanLocalBotImport(directoryPath: string): BotImportPlan {
       }
 
       const lowerName = entry.name.toLowerCase()
-      if (lowerName === 'bot.json' || lowerName === 'openbot.json') {
+      if (BOT_MANIFESTS.has(lowerName)) {
         try {
           const parsed = JSON.parse(text) as Record<string, unknown>
           if (typeof parsed.name === 'string' && parsed.name.trim())
@@ -149,12 +251,7 @@ export function scanLocalBotImport(directoryPath: string): BotImportPlan {
         } catch {
           staysBehind.push({ sourcePath: rel, reason: 'Invalid JSON syntax.' })
         }
-      } else if (
-        lowerName === 'agents.md' ||
-        lowerName === 'claude.md' ||
-        lowerName === 'role.md' ||
-        lowerName === 'instructions.md'
-      ) {
+      } else if (BOT_INSTRUCTIONS.has(lowerName)) {
         responsibilityParts.push(text.trim())
         comesOver.push({
           kind: 'identity',
@@ -167,15 +264,23 @@ export function scanLocalBotImport(directoryPath: string): BotImportPlan {
         lowerName.endsWith('.md') &&
         skills.length < 20
       ) {
-        const skillName =
-          entry.name
-            .replace(/\.md$/i, '')
-            .replace(/[^A-Za-z0-9_-]+/g, '-')
-            .slice(0, 80) || 'imported-skill'
+        const content = text.trim().slice(0, 16000)
+        if (!content) {
+          staysBehind.push({ sourcePath: rel, reason: 'Empty skill file skipped.' })
+          continue
+        }
+        if (
+          skills.reduce((size, skill) => size + skill.content.length, content.length) >
+          MAX_SKILL_CHARS
+        ) {
+          staysBehind.push({ sourcePath: rel, reason: 'Skills exceed the 200 KB limit for a Bot.' })
+          continue
+        }
+        const skillName = skillNameFor(rel, new Set(skills.map((skill) => skill.name)))
         skills.push({
           name: skillName,
-          description: `Imported from ${rel}`,
-          content: text.slice(0, 16000),
+          description: `Imported from ${rel}`.slice(0, 400),
+          content,
         })
         comesOver.push({
           kind: 'skill',

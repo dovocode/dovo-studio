@@ -16,6 +16,7 @@ import {
   taskIsWorking,
   taskSubagents,
   botLifecycleSchema,
+  botImportPlanSchema,
   botUpdateSchema,
   botWakeupDeleteSchema,
   botWakeupSnoozeSchema,
@@ -27,6 +28,7 @@ import {
   uuidSchema,
   type Bot,
   type BotLookAroundConfig,
+  type BotTemplateV2,
   type BotResources,
   type BotResult,
   type Task,
@@ -39,7 +41,12 @@ import { body } from '../support/body.js'
 import { routeProgram, serviceResult } from '../support/effect.js'
 import { startThreadEffect, threadStartAcknowledgement } from './thread-start.js'
 import { botAvatarPreview } from '../../agents/tasks/bot-avatar.js'
-import { scanLocalBotImport } from '../../agents/tasks/bot-import.js'
+import {
+  importBotRoutines,
+  importedBotResources,
+  requireImportableRoutines,
+  scanLocalBotImport,
+} from '../../agents/tasks/bot-import.js'
 import { runBotLookAround } from '../../agents/tasks/bot-look-around-runner.js'
 import { startActiveBotMentionHandoff } from '../../agents/tasks/bot-room-fanout.js'
 import { Schema } from 'effect'
@@ -123,6 +130,119 @@ function change(
           : 'Bot MCP servers and skills updated',
     )
   })
+}
+
+/** Runs inside the transaction that creates the Bot, and once only. A replayed request must
+ * never apply initial settings again over the owner's later edits. */
+function initializeOnce(s: Services, botId: string, initialize: () => void) {
+  const { changes } = s.db
+    .prepare('INSERT OR IGNORE INTO documents (id, value) VALUES (?, ?)')
+    .run(`bot-initialized:${botId}`, JSON.stringify({ at: new Date().toISOString() }))
+  if (changes) initialize()
+}
+
+/** Skills chosen for this Bot win over template skills with the same name. */
+function applyInitialResources(
+  s: Services,
+  botId: string,
+  resources: BotResources,
+  template?: BotTemplateV2,
+) {
+  const names = new Set(resources.skills.map((skill) => skill.name))
+  const merged = {
+    ...resources,
+    skills: [
+      ...resources.skills,
+      ...(template?.starterSkills ?? [])
+        .filter((skill) => !names.has(skill.name))
+        .map((skill) => ({ ...skill, enabled: true })),
+    ],
+  }
+  if (isEmpty(merged)) return
+  s.store.updateTask(botId, (task) => ({
+    ...task,
+    bot: task.bot && { ...task.bot, resources: merged },
+  }))
+}
+
+function applyTemplate(s: Services, botId: string, template: BotTemplateV2) {
+  s.store.updateTask(botId, (task) => ({
+    ...task,
+    draft: task.draft.trim() ? task.draft : template.firstChatPrompt,
+    bot: task.bot && {
+      ...task.bot,
+      ...(template.lookAroundPreset
+        ? {
+            lookAround: {
+              ...defaultBotLookAroundConfig('UTC'),
+              enabled: false,
+              schedule: template.lookAroundPreset.schedule,
+              focus: template.lookAroundPreset.focus,
+            },
+          }
+        : {}),
+    },
+  }))
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  // Starter routines check pull requests, deploys and other outside state. The signal gate of
+  // `onlyOnChange` sees only local threads and Bot items, so it would skip real changes.
+  for (const routine of template.starterRoutines)
+    s.botWakeups.upsert(
+      botId,
+      {
+        label: routine.name,
+        prompt: routine.objective,
+        kind: 'recurring',
+        schedule: routine.schedule,
+        timezone,
+        enabled: false,
+        skipIfBusy: true,
+      },
+      'human',
+    )
+  s.activity.add('task', botId, `Applied starter template: ${template.name}`)
+}
+
+const botImportRequestSchema = mutableStruct({
+  botId: Schema.String,
+  createdAt: Schema.String,
+  directoryPath: Schema.String,
+  name: Schema.optional(Schema.String),
+  plan: botImportPlanSchema,
+})
+
+/** Fix the Bot ID and reviewed plan of an import request before the Bot is created. A retry then
+ * repeats the exact same creation, also after a restart or when the source folder is gone. */
+function reserveBotImport(
+  s: Services,
+  input: { requestId?: string | undefined; directoryPath: string; name?: string | undefined },
+) {
+  const key = `bot-import-request:${input.requestId}`
+  const saved = input.requestId
+    ? s.db.prepare('SELECT value FROM documents WHERE id = ?').pluck().get(key)
+    : undefined
+  if (typeof saved === 'string') {
+    const reserved = decode(botImportRequestSchema, JSON.parse(saved))
+    if (reserved.directoryPath !== input.directoryPath || reserved.name !== input.name)
+      throw new HttpError(409, 'This import request already belongs to another Bot source.', {
+        mutationRejected: true,
+      })
+    return reserved
+  }
+  const plan = scanLocalBotImport(input.directoryPath)
+  requireImportableRoutines(plan)
+  const reserved = {
+    botId: randomUUID(),
+    createdAt: new Date().toISOString(),
+    directoryPath: input.directoryPath,
+    ...(input.name === undefined ? {} : { name: input.name }),
+    plan,
+  }
+  if (input.requestId)
+    s.db
+      .prepare('INSERT INTO documents (id, value) VALUES (?, ?)')
+      .run(key, JSON.stringify(reserved))
+  return reserved
 }
 
 /** Human-only Bot identity changes. Harness and permission settings stay ordinary thread
@@ -366,91 +486,23 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
           throw new HttpError(400, 'A Bot is standalone. Create it without a project.', {
             mutationRejected: true,
           })
+        const botId = task.id
+        const template = CURATED_BOT_TEMPLATES.find((entry) => entry.id === input.templateId)
+        // Bots from earlier versions have no record of their initial settings.
+        const alreadyCreated = s.store.get().tasks.some((entry) => entry.id === botId)
         yield* startThreadEffect(s, {
           messageId: input.requestId,
-          createTask: input.createTask,
+          createTask: task,
           bot: { role: input.role, responsibilities: input.responsibilities },
-        })
-        if (input.templateId) {
-          const template = CURATED_BOT_TEMPLATES.find((t) => t.id === input.templateId)
-          if (template) {
-            yield* runtimeOperation(() => {
-              const botId = input.createTask.id
-              s.store.transaction(() => {
-                const currentTask = s.store.task(botId)
-                const currentBot = currentTask.bot
-                if (!currentBot) return
-                const starterSkills = template.starterSkills.map((sk) => ({
-                  name: sk.name,
-                  description: sk.description,
-                  content: sk.content,
-                  enabled: true,
-                }))
-                const nextResources: BotResources = currentBot.resources
-                  ? {
-                      ...currentBot.resources,
-                      skills: [
-                        ...currentBot.resources.skills,
-                        ...starterSkills.filter(
-                          (sk) => !currentBot.resources!.skills.some((e) => e.name === sk.name),
-                        ),
-                      ],
-                    }
-                  : { ...emptyBotResources(), skills: starterSkills }
-                const lookAround = template.lookAroundPreset
-                  ? {
-                      ...defaultBotLookAroundConfig('UTC'),
-                      enabled: false,
-                      schedule: template.lookAroundPreset.schedule,
-                      focus: template.lookAroundPreset.focus,
-                    }
-                  : currentBot.lookAround
-                const nowIso = new Date().toISOString()
-                s.store.updateTask(botId, (existing) => ({
-                  ...existing,
-                  draft: existing.draft.trim() ? existing.draft : template.firstChatPrompt,
-                  bot: {
-                    ...currentBot,
-                    resources: isEmpty(nextResources) ? undefined : nextResources,
-                    lookAround,
-                    revision: randomUUID(),
-                    updatedAt: nowIso,
-                  },
-                }))
-              })
-              const defaultTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-              for (const routine of template.starterRoutines) {
-                const existingWakeups = s.botWakeups.list(botId)
-                if (existingWakeups.some((w) => w.label === routine.name)) continue
-                const isMonitor =
-                  template.id === 'mcp-watcher' ||
-                  /\b(watch|poll|suppress|no-change|monitor)\b/i.test(
-                    `${routine.name} ${routine.objective}`,
-                  )
-                try {
-                  s.botWakeups.upsert(
-                    botId,
-                    {
-                      label: routine.name,
-                      prompt: routine.objective,
-                      kind: 'recurring',
-                      schedule: routine.schedule,
-                      timezone: defaultTimezone,
-                      enabled: false,
-                      skipIfBusy: true,
-                      ...(isMonitor ? { onlyOnChange: true } : {}),
-                    },
-                    'human',
-                  )
-                } catch {
-                  // Ignore invalid/duplicate starter routine schedule without aborting Bot creation.
-                }
-              }
-              s.activity.add('task', botId, `Applied starter template: ${template.name}`)
+          commit: () => {
+            if (alreadyCreated) return
+            initializeOnce(s, botId, () => {
+              applyInitialResources(s, botId, input.resources ?? emptyBotResources(), template)
+              if (template) applyTemplate(s, botId, template)
             })
-          }
-        }
-        return yield* runtimeOperation(() => result(s, input.createTask.id))
+          },
+        })
+        return yield* runtimeOperation(() => result(s, botId))
       }
       if (path === '/api/bots/update') {
         const input = decode(botUpdateSchema, s.store.restoreSecrets(value))
@@ -607,9 +659,10 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
           }),
           value,
         )
-        const plan = scanLocalBotImport(input.directoryPath)
         if (input.existingBotId) {
           return yield* runtimeOperation(() => {
+            const plan = scanLocalBotImport(input.directoryPath)
+            requireImportableRoutines(plan)
             const botId = input.existingBotId!
             const task = s.store.task(botId)
             const currentBot = task.bot
@@ -636,26 +689,7 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
               avatar: bot.avatar,
             }))
             // Imported routines always arrive paused (`enabled: false`).
-            for (const item of plan.comesOver.filter((entry) => entry.kind === 'routine')) {
-              const existingWakeups = s.botWakeups.list(botId)
-              if (existingWakeups.some((w) => w.label === item.label)) continue
-              try {
-                s.botWakeups.upsert(
-                  botId,
-                  {
-                    label: item.label.slice(0, 100),
-                    prompt: item.detail,
-                    kind: 'recurring',
-                    schedule: '0 9 * * 1-5',
-                    timezone: 'UTC',
-                    enabled: false,
-                  },
-                  'human',
-                )
-              } catch {
-                // Skip if wakeup limit reached.
-              }
-            }
+            importBotRoutines(s, botId, plan)
             s.db
               .prepare(
                 'INSERT INTO documents VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value',
@@ -675,18 +709,16 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
             return { ...result(s, botId), plan, merged }
           })
         }
-        const botId = randomUUID()
-        const now = new Date().toISOString()
-        const requestId = input.requestId ?? randomUUID()
+        const { botId, createdAt, plan } = yield* runtimeOperation(() => reserveBotImport(s, input))
         yield* startThreadEffect(s, {
-          messageId: requestId,
+          messageId: input.requestId ?? randomUUID(),
           createTask: {
             id: botId,
             title: (input.name?.trim() || plan.suggestedName).slice(0, 200),
             repositoryId: SCRATCH_PROJECT_ID,
             agentId: '',
             status: 'draft',
-            createdAt: now,
+            createdAt,
             messages: [],
             files: [],
             draft: '',
@@ -696,43 +728,28 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
             role: plan.suggestedRole,
             responsibilities: plan.suggestedResponsibilities,
           },
+          commit: () =>
+            initializeOnce(s, botId, () => {
+              applyInitialResources(s, botId, importedBotResources(plan))
+              importBotRoutines(s, botId, plan)
+              s.db
+                .prepare(
+                  'INSERT INTO documents VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value',
+                )
+                .run(
+                  `bot-import-baseline:${botId}`,
+                  JSON.stringify({
+                    role: plan.suggestedRole,
+                    responsibilities: plan.suggestedResponsibilities,
+                    sourceFingerprint: plan.sourceFingerprint,
+                  }),
+                )
+              s.activity.add('task', botId, `Imported Bot from ${plan.sourceKind} source`, {
+                staysBehindCount: plan.staysBehind.length,
+              })
+            }),
         })
-        return yield* runtimeOperation(() => {
-          for (const item of plan.comesOver.filter((entry) => entry.kind === 'routine')) {
-            try {
-              s.botWakeups.upsert(
-                botId,
-                {
-                  label: item.label.slice(0, 100),
-                  prompt: item.detail,
-                  kind: 'recurring',
-                  schedule: '0 9 * * 1-5',
-                  timezone: 'UTC',
-                  enabled: false,
-                },
-                'human',
-              )
-            } catch {
-              // Skip if wakeup limit reached.
-            }
-          }
-          s.db
-            .prepare(
-              'INSERT INTO documents VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value = excluded.value',
-            )
-            .run(
-              `bot-import-baseline:${botId}`,
-              JSON.stringify({
-                role: plan.suggestedRole,
-                responsibilities: plan.suggestedResponsibilities,
-                sourceFingerprint: plan.sourceFingerprint,
-              }),
-            )
-          s.activity.add('task', botId, `Imported Bot from ${plan.sourceKind} source`, {
-            staysBehindCount: plan.staysBehind.length,
-          })
-          return { ...result(s, botId), plan }
-        })
+        return yield* runtimeOperation(() => ({ ...result(s, botId), plan }))
       }
       throw new HttpError(404, 'Unknown Bot action')
     }),

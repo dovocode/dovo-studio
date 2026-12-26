@@ -153,6 +153,45 @@ export function readLocalChromiumCookies(cookieDbPath: string): {
   }
 }
 
+export interface PlaywrightImportCookie {
+  name: string
+  value: string
+  domain: string
+  path: string
+  secure: boolean
+  httpOnly: boolean
+  sameSite: 'Lax'
+  expires: number
+}
+
+/** Convert stored imported cookie records into Playwright `context.addCookies` entries, skipping already-expired cookies. */
+export function toPlaywrightCookies(
+  records: readonly ImportedCookieRecord[],
+  nowMs = Date.now(),
+): PlaywrightImportCookie[] {
+  const result: PlaywrightImportCookie[] = []
+  for (const record of records) {
+    if (!record.name || !record.domain) continue
+    let expires = -1
+    if (record.expiresAt) {
+      const parsedMs = Date.parse(record.expiresAt)
+      if (!Number.isFinite(parsedMs) || parsedMs <= nowMs) continue
+      expires = Math.floor(parsedMs / 1000)
+    }
+    result.push({
+      name: record.name,
+      value: record.value,
+      domain: record.domain.trim(),
+      path: record.path || '/',
+      secure: Boolean(record.secure),
+      httpOnly: Boolean(record.httpOnly),
+      sameSite: 'Lax',
+      expires,
+    })
+  }
+  return result
+}
+
 /** Host-only isolated cookie import ledger with reversible per-batch rollback.
  * Never replicates cookies to paired clients and never imports into private profiles. */
 export class BrowserCookieImportStore {
@@ -177,7 +216,12 @@ export class BrowserCookieImportStore {
     sourceBrowser: string
     domains?: readonly string[]
     cookies: readonly ImportedCookieRecord[]
-  }): { batchId: string; importedCount: number; skippedCount: number } {
+  }): {
+    batchId: string
+    importedCount: number
+    skippedCount: number
+    importedCookies: ImportedCookieRecord[]
+  } {
     if (input.dovoProfileId.toLowerCase().includes('private')) {
       throw new HttpError(400, 'Private browser tabs never accept imported cookies.')
     }
@@ -189,6 +233,7 @@ export class BrowserCookieImportStore {
     const now = new Date().toISOString()
     let importedCount = 0
     let skippedCount = 0
+    const importedCookies: ImportedCookieRecord[] = []
 
     const insert = this.db.prepare(
       `INSERT INTO browser_imported_cookies
@@ -217,10 +262,34 @@ export class BrowserCookieImportStore {
         JSON.stringify(cookie),
         now,
       )
+      importedCookies.push(cookie)
       importedCount++
     }
 
-    return { batchId, importedCount, skippedCount }
+    return { batchId, importedCount, skippedCount, importedCookies }
+  }
+
+  listCookies(dovoProfileId: string): ImportedCookieRecord[] {
+    if (dovoProfileId.toLowerCase().includes('private')) return []
+    const rows = this.db
+      .prepare<[string], { payload: string }>(
+        `SELECT payload FROM browser_imported_cookies
+         WHERE dovo_profile_id = ?
+         ORDER BY imported_at ASC`,
+      )
+      .all(dovoProfileId)
+    const cookies: ImportedCookieRecord[] = []
+    for (const row of rows) {
+      try {
+        const parsed = JSON.parse(row.payload) as ImportedCookieRecord
+        if (parsed && typeof parsed.name === 'string' && typeof parsed.domain === 'string') {
+          cookies.push(parsed)
+        }
+      } catch {
+        // Ignore corrupt rows without breaking other cookies.
+      }
+    }
+    return cookies
   }
 
   listBatches(dovoProfileId: string): {
@@ -243,7 +312,32 @@ export class BrowserCookieImportStore {
       .all(dovoProfileId)
   }
 
-  clearBatch(dovoProfileId: string, batchId?: string): { removedCount: number } {
+  clearBatch(
+    dovoProfileId: string,
+    batchId?: string,
+  ): { removedCount: number; removedCookies: ImportedCookieRecord[] } {
+    const existingRows = batchId
+      ? this.db
+          .prepare<[string, string], { payload: string }>(
+            'SELECT payload FROM browser_imported_cookies WHERE dovo_profile_id = ? AND batch_id = ?',
+          )
+          .all(dovoProfileId, batchId)
+      : this.db
+          .prepare<[string], { payload: string }>(
+            'SELECT payload FROM browser_imported_cookies WHERE dovo_profile_id = ?',
+          )
+          .all(dovoProfileId)
+    const removedCookies: ImportedCookieRecord[] = []
+    for (const row of existingRows) {
+      try {
+        const parsed = JSON.parse(row.payload) as ImportedCookieRecord
+        if (parsed && typeof parsed.name === 'string' && typeof parsed.domain === 'string') {
+          removedCookies.push(parsed)
+        }
+      } catch {
+        // Ignore corrupt rows.
+      }
+    }
     const info = batchId
       ? this.db
           .prepare(
@@ -253,6 +347,6 @@ export class BrowserCookieImportStore {
       : this.db
           .prepare('DELETE FROM browser_imported_cookies WHERE dovo_profile_id = ?')
           .run(dovoProfileId)
-    return { removedCount: info.changes }
+    return { removedCount: info.changes, removedCookies }
   }
 }

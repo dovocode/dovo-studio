@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import {
   applyTableCellEdit,
+  delimiterForPath,
   diffJupyterNotebooks,
   parseDelimitedTable,
   parseJupyterNotebook,
@@ -22,6 +23,30 @@ describe('Rich data viewers (CSV/TSV editor + Jupyter notebook viewer)', () => {
     const serialized = serializeDelimitedTable(sorted)
     expect(serialized).toContain('"Alice, A",10')
     expect(serialized).toContain('\r\n')
+  })
+
+  it('ignores commas inside quoted TSV headers and infers delimiter from file path', () => {
+    const tsv = '"Last, First, Middle"\tScore\n"Doe, Jane, A"\t42'
+    const parsed = parseDelimitedTable(tsv)
+    expect(parsed.delimiter).toBe('\t')
+    expect(parsed.headers).toEqual(['Last, First, Middle', 'Score'])
+    expect(parsed.rows).toEqual([['Doe, Jane, A', '42']])
+
+    expect(delimiterForPath('report.tsv')).toBe('\t')
+    expect(delimiterForPath('report.CSV')).toBe(',')
+    expect(delimiterForPath('notes.txt')).toBeUndefined()
+  })
+
+  it('preserves a trailing single-column quoted empty string record without trailing newline', () => {
+    const csv = 'h\nx\n""'
+    const parsed = parseDelimitedTable(csv)
+    expect(parsed.headers).toEqual(['h'])
+    expect(parsed.rows).toEqual([['x'], ['']])
+
+    const edited = applyTableCellEdit(parsed, 0, 0, 'y')
+    const serialized = serializeDelimitedTable(edited)
+    expect(serialized).toBe('h\ny\n""')
+    expect(parseDelimitedTable(serialized).rows).toEqual([['y'], ['']])
   })
 
   it('parses Jupyter cells, strips XSS scripts, and computes semantic cell diffs', () => {

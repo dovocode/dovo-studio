@@ -1,6 +1,10 @@
 import type { IncomingMessage } from 'node:http'
 import { Effect } from 'effect'
-import { parseVoiceTriageCommand } from '@dovo/protocol'
+import {
+  decodeResult,
+  studioLeapfrogToolInputSchema,
+  parseVoiceTriageCommand,
+} from '@dovo/protocol'
 import { RuntimeServices } from '../../runtime-services.js'
 import { HttpError } from '../../errors.js'
 import { body } from '../support/body.js'
@@ -92,18 +96,17 @@ export function leapfrogRoute(request: IncomingMessage, path: string, agentAcces
       }
       if (path === '/api/leapfrog/triage/act') {
         requireHuman()
-        if (typeof raw.taskId !== 'string' || typeof raw.triageAction !== 'string') {
+        const action = decodeResult(studioLeapfrogToolInputSchema, {
+          action: 'triage_act',
+          triageAction: raw.triageAction,
+        })
+        if (typeof raw.taskId !== 'string' || !action.success || !action.data.triageAction) {
           throw new HttpError(400, 'Provide taskId and triageAction.')
         }
         return yield* serviceResult(
           s.leapfrog.executeTriageAction(s, {
             taskId: raw.taskId,
-            triageAction: raw.triageAction as
-              | 'settle'
-              | 'unsettle'
-              | 'snooze'
-              | 'unsnooze'
-              | 'start_agent',
+            triageAction: action.data.triageAction,
             snoozePreset:
               typeof raw.snoozePreset === 'string'
                 ? (raw.snoozePreset as '15m' | '1h' | '4h' | 'tomorrow')

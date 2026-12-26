@@ -284,6 +284,24 @@ describe('BotIntelligenceStore — Smart Bots & Smart Bot-Started Threads', () =
     expect(sim.quietPollsSkipped + sim.wouldWake).toBe(24)
   })
 
+  it('keeps the adoption record when reverting fails, so a retry succeeds', () => {
+    const { s, store, botIntelligence } = createBotHarness()
+    const { taskId } = botIntelligence.startOrReuseBotThread(s, {
+      botId: 'bot-ci',
+      title: 'Triage',
+      prompt: 'Check logs',
+    })
+    botIntelligence.adoptBotThread(s, taskId)
+    const updateTask = store.updateTask.bind(store)
+    store.updateTask = () => {
+      throw new Error('disk full')
+    }
+    expect(() => botIntelligence.revertAdoptBotThread(s, taskId)).toThrow('disk full')
+    store.updateTask = updateTask
+    expect(botIntelligence.revertAdoptBotThread(s, taskId).reverted).toBe(true)
+    expect(store.task(taskId).botJob?.botId).toBe('bot-ci')
+  })
+
   it('9. enforces Bot Room membership, cross-Bot write isolation, world_state summary fallback, and target Bot validation in runMcpTool', () => {
     const { s, botIntelligence } = createBotHarness()
     const rooms = new Map([

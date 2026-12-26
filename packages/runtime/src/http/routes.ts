@@ -1635,7 +1635,19 @@ export function route(
           domains: parsed.domains,
           cookies,
         })
-        return yield* serviceResult({ ...result, encryptedSkipped })
+        s.browsers.setImportedCookiesProvider((profileId) =>
+          s.browserCookieImports.listCookies(profileId),
+        )
+        const appliedContexts = yield* serviceResult(
+          s.browsers.applyImportedCookies(parsed.dovoProfileId, result.importedCookies),
+        )
+        return yield* serviceResult({
+          batchId: result.batchId,
+          importedCount: result.importedCount,
+          skippedCount: result.skippedCount,
+          appliedContexts,
+          encryptedSkipped,
+        })
       }
       if (method === 'POST' && path === '/api/browser/cookies/batches') {
         if (agentDeviceAccess)
@@ -1654,9 +1666,11 @@ export function route(
           dovoProfileId: string
           batchId?: string
         }
-        return yield* serviceResult(
-          s.browserCookieImports.clearBatch(input.dovoProfileId, input.batchId),
+        const cleared = s.browserCookieImports.clearBatch(input.dovoProfileId, input.batchId)
+        yield* serviceResult(
+          s.browsers.removeImportedCookies(input.dovoProfileId, cleared.removedCookies),
         )
+        return yield* serviceResult({ removedCount: cleared.removedCount })
       }
       if (method === 'POST' && path === '/api/migration/scan') {
         if (agentDeviceAccess)

@@ -10,9 +10,12 @@ import {
   SlidersHorizontal,
   Workflow,
 } from 'lucide-react'
+import { Schema } from 'effect'
 import {
   botCreateSchema,
   botTemplateTextLimit,
+  botUpdateSchema,
+  emptyBotResources,
   fillFromBotTemplate,
   botResultSchema,
   decode,
@@ -21,6 +24,8 @@ import {
   sameRuntimeConnection,
   taskHarnessSchema,
   type BotCreate,
+  type BotImportPlan,
+  type BotResources,
   type RuntimeProfile,
   type TaskHarness,
 } from '@dovo/protocol'
@@ -50,6 +55,8 @@ type AgentDraft = { harness: TaskHarness }
 type Pending = {
   profile: RuntimeProfile
   body: BotCreate
+  /** Fallback resources to apply via `/api/bots/update` on runtimes without `botCreateResourcesSupported`. */
+  fallbackResources?: BotResources
   createdId?: string
   refreshError?: string
 }
@@ -61,8 +68,30 @@ type Draft = {
   responsibilities: string
   firstTask: string
   templateId?: string
+  importedResources?: BotResources
   pairing?: number
   pending?: Pending
+}
+
+export function botResourcesFromImportPlan(plan: BotImportPlan): BotResources | undefined {
+  if (!plan.skills.length) return undefined
+  const seen = new Set<string>()
+  const skills = []
+  for (const skill of plan.skills) {
+    if (seen.has(skill.name)) continue
+    seen.add(skill.name)
+    skills.push({
+      name: skill.name,
+      description: skill.description,
+      content: skill.content,
+      enabled: true,
+    })
+  }
+  if (!skills.length) return undefined
+  return {
+    ...emptyBotResources(),
+    skills,
+  }
 }
 // Text follows the human. Agent choices and request identities belong to one exact pairing.
 const emptyDraft = (): Draft => ({
@@ -237,8 +266,13 @@ export function BotCreateForm({
                     host.snapshot?.permissionPolicySupported === true,
                   )
                   if (issue) throw Error(issue)
+                  const supportsCreateResources =
+                    host.snapshot?.botCreateResourcesSupported === true
                   request = {
                     profile: host.profile,
+                    ...(draft.importedResources && !supportsCreateResources
+                      ? { fallbackResources: draft.importedResources }
+                      : {}),
                     body: decode(botCreateSchema, {
                       requestId: randomUUID(),
                       createTask: {
@@ -263,6 +297,9 @@ export function BotCreateForm({
                       ...(draft.templateId && host.snapshot?.botTemplatesV2Supported
                         ? { templateId: draft.templateId }
                         : {}),
+                      ...(draft.importedResources && supportsCreateResources
+                        ? { resources: draft.importedResources }
+                        : {}),
                     }),
                   }
                   change({ pending: request })
@@ -279,7 +316,28 @@ export function BotCreateForm({
                   request.body,
                   botResultSchema,
                 )
-                request = { ...request, createdId: result.id }
+                let resourcesWarning: string | undefined
+                if (request.fallbackResources) {
+                  try {
+                    await store.readRuntime(
+                      request.profile,
+                      '/api/bots/update',
+                      decode(botUpdateSchema, {
+                        id: result.id,
+                        expectedRevision: result.bot.revision,
+                        resources: request.fallbackResources,
+                      }),
+                      botResultSchema,
+                    )
+                  } catch (cause) {
+                    resourcesWarning = `Bot created, but imported skills could not be applied on this older runtime: ${cause instanceof Error ? cause.message : String(cause)}`
+                  }
+                }
+                request = {
+                  ...request,
+                  createdId: result.id,
+                  ...(resourcesWarning ? { refreshError: resourcesWarning } : {}),
+                }
                 if (!updateRequest(request, { pending: request })) return
                 try {
                   await store.refreshRuntime(request.profile)
@@ -336,6 +394,22 @@ export function BotCreateForm({
             <details className="space-y-2 text-sm">
               <summary className="cursor-pointer">{uiText('Use a Bot template')}</summary>
               <BotTemplateGalleryAndImport
+                targetHostKey={host ? `${host.pairing}:${host.profile.id}` : undefined}
+                targetConnected={Boolean(host?.online)}
+                targetBotImportSupported={host?.snapshot?.botImportSupported === true}
+                scanImport={
+                  host
+                    ? async (directoryPath) => {
+                        const res = (await store.readRuntime(
+                          host.profile,
+                          '/api/bots/import/scan',
+                          { directoryPath },
+                          Schema.Unknown,
+                        )) as { plan: BotImportPlan }
+                        return res.plan
+                      }
+                    : undefined
+                }
                 onSelectTemplate={(selectedTemplate) => {
                   change({
                     name: session.draft.name.trim() ? session.draft.name : selectedTemplate.name,
@@ -347,6 +421,7 @@ export function BotCreateForm({
                       ? session.draft.firstTask
                       : selectedTemplate.firstChatPrompt,
                     templateId: selectedTemplate.id,
+                    importedResources: undefined,
                   })
                 }}
                 onSelectImportPlan={(plan) => {
@@ -356,9 +431,28 @@ export function BotCreateForm({
                     responsibilities: session.draft.responsibilities.trim()
                       ? session.draft.responsibilities
                       : plan.suggestedResponsibilities,
+                    templateId: undefined,
+                    importedResources: botResourcesFromImportPlan(plan),
                   })
                 }}
               />
+              {draft.importedResources?.skills.length ? (
+                <div className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-1.5 text-xs">
+                  <span>
+                    {draft.importedResources.skills.length} imported skill
+                    {draft.importedResources.skills.length === 1 ? '' : 's'} will be attached
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 px-2 text-xs"
+                    onClick={() => change({ importedResources: undefined })}
+                  >
+                    {uiText('Clear')}
+                  </Button>
+                </div>
+              ) : null}
               <Textarea
                 aria-label={uiText('Bot template')}
                 rows={3}

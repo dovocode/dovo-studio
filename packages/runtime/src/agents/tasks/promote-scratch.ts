@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
+import { statSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { SCRATCH_PROJECT_ID } from '@dovo/protocol'
 import { HttpError } from '../../errors.js'
@@ -31,7 +31,7 @@ export function promoteScratchThreadToProject(
     if (!existing) throw new HttpError(404, 'Target project not found.')
   } else if (input.projectPath?.trim()) {
     const absPath = resolve(input.projectPath.trim())
-    if (!existsSync(absPath)) {
+    if (!statSync(absPath, { throwIfNoEntry: false })?.isDirectory()) {
       throw new HttpError(400, `Project folder does not exist: ${absPath}`)
     }
     const existingByPath = workspace.repositories.find((r) => resolve(r.path) === absPath)
@@ -49,7 +49,9 @@ export function promoteScratchThreadToProject(
             id: targetRepoId!,
             name,
             path: absPath,
-            branch: 'main',
+            ...(statSync(resolve(absPath, '.git'), { throwIfNoEntry: false })
+              ? { branch: 'main' }
+              : { kind: 'folder' as const, branch: '' }),
           },
         ],
       }))

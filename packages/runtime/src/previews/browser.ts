@@ -4,6 +4,7 @@ import {
   clearBrowserSessionCookies,
   saveBrowserSessionCookies,
 } from './browser-session-cookies.js'
+import { toPlaywrightCookies, type ImportedCookieRecord } from './browser-cookie-import.js'
 import {
   createBrowserFaviconLoader,
   fetchRemoteFavicon,
@@ -328,6 +329,7 @@ export class RemoteBrowsers {
   private closingProfiles = new Map<string, Promise<void>>()
   private sessionEnds: BrowserSessionEnd[]
   private disposed = false
+  private importedCookiesProvider?: (profileId: string) => readonly ImportedCookieRecord[]
   private installation = new ChromiumInstallation()
   private downloadDirectories = new WeakMap<BrowserContext, Promise<string>>()
   constructor(
@@ -338,8 +340,80 @@ export class RemoteBrowsers {
       read(): BrowserSessionEnd[]
       save(history: BrowserSessionEnd[]): void
     },
+    importedCookiesProvider?: (profileId: string) => readonly ImportedCookieRecord[],
   ) {
     this.sessionEnds = sessionHistory?.read().slice(-32) ?? []
+    this.importedCookiesProvider = importedCookiesProvider
+  }
+  setImportedCookiesProvider(provider: (profileId: string) => readonly ImportedCookieRecord[]) {
+    this.importedCookiesProvider = provider
+  }
+  private async applyCookiesToContext(
+    context: BrowserContext,
+    records: readonly ImportedCookieRecord[],
+  ): Promise<number> {
+    const cookies = toPlaywrightCookies(records)
+    if (!cookies.length || context.isClosed()) return 0
+    await context.addCookies(cookies)
+    return cookies.length
+  }
+  /** Apply newly imported cookies to all open non-private, non-isolated contexts for this profile. */
+  async applyImportedCookies(
+    profileId: string,
+    records: readonly ImportedCookieRecord[],
+  ): Promise<number> {
+    if (
+      !records.length ||
+      isPrivateBrowserProfile(profileId) ||
+      profileId.toLowerCase().includes('private')
+    )
+      return 0
+    const cookies = toPlaywrightCookies(records)
+    if (!cookies.length) return 0
+    let applied = 0
+    for (const [key, entry] of this.profiles) {
+      if (key.startsWith('isolated:') || entry.profileId !== profileId) continue
+      try {
+        const context = await entry.context
+        if (context.isClosed()) continue
+        await context.addCookies(cookies)
+        applied++
+      } catch {
+        // Ignore contexts that closed while applying cookies.
+      }
+    }
+    return applied
+  }
+  /** Evict cleared imported cookies from all open non-private, non-isolated contexts for this profile. */
+  async removeImportedCookies(
+    profileId: string,
+    records: readonly ImportedCookieRecord[],
+  ): Promise<number> {
+    if (
+      !records.length ||
+      isPrivateBrowserProfile(profileId) ||
+      profileId.toLowerCase().includes('private')
+    )
+      return 0
+    let updated = 0
+    for (const [key, entry] of this.profiles) {
+      if (key.startsWith('isolated:') || entry.profileId !== profileId) continue
+      try {
+        const context = await entry.context
+        if (context.isClosed()) continue
+        for (const record of records) {
+          await context.clearCookies({
+            name: record.name,
+            domain: record.domain,
+            path: record.path || '/',
+          })
+        }
+        updated++
+      } catch {
+        // Ignore contexts that closed while clearing cookies.
+      }
+    }
+    return updated
   }
   prepare() {
     void this.installation.ensure().catch((error) => {
@@ -748,6 +822,10 @@ export class RemoteBrowsers {
               await restoreBrowserSessionCookies(context, directory)
             else await clearBrowserSessionCookies(directory)
             this.cookieDirectories.set(context, directory)
+          }
+          if (!isolated && !isPrivateBrowserProfile(profileId) && this.importedCookiesProvider) {
+            const imported = this.importedCookiesProvider(profileId)
+            if (imported.length) await this.applyCookiesToContext(context, imported)
           }
           // No runtime credentials, personal browser profile, file access or native permissions
           // are exposed to the preview. Local HTTP services are intentionally reachable.

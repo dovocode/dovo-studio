@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ArrowDownUp, Plus, Save, RotateCcw } from 'lucide-react'
 import {
   applyTableCellEdit,
+  delimiterForPath,
   diffJupyterNotebooks,
   parseDelimitedTable,
   parseJupyterNotebook,
@@ -12,19 +13,53 @@ import {
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 
+export interface CsvDraftState {
+  table: DelimitedTable
+  dirty: boolean
+}
+
+export function isMultilineCsvCell(value: string): boolean {
+  return value.includes('\n') || value.includes('\r')
+}
+
 export function EditableCsvViewer({
   initialText,
+  filePath,
+  forcedDelimiter,
+  draft,
+  onDraftChange,
   onSave,
 }: {
   initialText: string
+  filePath?: string
+  forcedDelimiter?: ',' | '\t'
+  draft?: CsvDraftState
+  onDraftChange?: (next: CsvDraftState | undefined) => void
   onSave?: (nextText: string) => Promise<void>
 }) {
   const uiText = useInterfaceText()
-  const [table, setTable] = useState<DelimitedTable>(() => parseDelimitedTable(initialText))
+  const resolvedDelimiter = forcedDelimiter ?? delimiterForPath(filePath)
+  const [localTable, setLocalTable] = useState<DelimitedTable>(
+    () => draft?.table ?? parseDelimitedTable(initialText, resolvedDelimiter),
+  )
+  const [localDirty, setLocalDirty] = useState(draft?.dirty ?? false)
   const [filter, setFilter] = useState('')
   const [sortCol, setSortCol] = useState<{ col: number; dir: 'asc' | 'desc' }>()
-  const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const editVersionRef = useRef(0)
+
+  const table = draft ? draft.table : localTable
+  const dirty = draft ? draft.dirty : localDirty
+
+  const commitTable = (updater: (prev: DelimitedTable) => DelimitedTable, nextDirty = true) => {
+    editVersionRef.current += 1
+    setSaveError('')
+    const nextTable = updater(table)
+    setLocalTable(nextTable)
+    setLocalDirty(nextDirty)
+    onDraftChange?.(nextDirty ? { table: nextTable, dirty: true } : undefined)
+  }
 
   const filteredIndices = useMemo(() => {
     const q = filter.trim().toLowerCase()
@@ -34,10 +69,10 @@ export function EditableCsvViewer({
   }, [table.rows, filter])
 
   const handleSort = (col: number) => {
+    if (saving) return
     const dir = sortCol?.col === col && sortCol.dir === 'asc' ? 'desc' : 'asc'
     setSortCol({ col, dir })
-    setTable((prev) => sortDelimitedTable(prev, col, dir))
-    setDirty(true)
+    commitTable((prev) => sortDelimitedTable(prev, col, dir), true)
   }
 
   return (
@@ -52,14 +87,18 @@ export function EditableCsvViewer({
         <div className="flex items-center gap-1.5">
           {table.editable && (
             <Button
+              type="button"
               size="sm"
               variant="outline"
+              disabled={saving}
               onClick={() => {
-                setTable((prev) => ({
-                  ...prev,
-                  rows: [...prev.rows, prev.headers.map(() => '')],
-                }))
-                setDirty(true)
+                commitTable(
+                  (prev) => ({
+                    ...prev,
+                    rows: [...prev.rows, prev.headers.map(() => '')],
+                  }),
+                  true,
+                )
               }}
             >
               <Plus className="mr-1 size-3.5" />
@@ -68,11 +107,12 @@ export function EditableCsvViewer({
           )}
           {dirty && (
             <Button
+              type="button"
               size="sm"
               variant="ghost"
+              disabled={saving}
               onClick={() => {
-                setTable(parseDelimitedTable(initialText))
-                setDirty(false)
+                commitTable(() => parseDelimitedTable(initialText, resolvedDelimiter), false)
               }}
             >
               <RotateCcw className="mr-1 size-3.5" />
@@ -81,13 +121,22 @@ export function EditableCsvViewer({
           )}
           {onSave && table.editable && (
             <Button
+              type="button"
               size="sm"
               disabled={!dirty || saving}
               onClick={async () => {
+                const versionAtSave = editVersionRef.current
+                const payload = serializeDelimitedTable(table)
                 setSaving(true)
+                setSaveError('')
                 try {
-                  await onSave(serializeDelimitedTable(table))
-                  setDirty(false)
+                  await onSave(payload)
+                  if (editVersionRef.current === versionAtSave) {
+                    setLocalDirty(false)
+                    onDraftChange?.(undefined)
+                  }
+                } catch (cause) {
+                  setSaveError(cause instanceof Error ? cause.message : String(cause))
                 } finally {
                   setSaving(false)
                 }
@@ -99,6 +148,15 @@ export function EditableCsvViewer({
           )}
         </div>
       </div>
+
+      {saveError && (
+        <div
+          role="alert"
+          className="rounded border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-destructive"
+        >
+          {saveError}
+        </div>
+      )}
 
       {table.readOnlyReason && (
         <div className="rounded border border-status-warning-border bg-status-warning-soft px-2.5 py-1.5 text-status-warning">
@@ -117,7 +175,8 @@ export function EditableCsvViewer({
                 >
                   <button
                     type="button"
-                    className="flex items-center gap-1 hover:text-primary"
+                    disabled={saving}
+                    className="flex items-center gap-1 hover:text-primary disabled:opacity-50"
                     onClick={() => handleSort(colIdx)}
                   >
                     <span>{h || `Col ${colIdx + 1}`}</span>
@@ -130,22 +189,46 @@ export function EditableCsvViewer({
           <tbody>
             {filteredIndices.slice(0, 500).map(({ row, idx }) => (
               <tr key={idx} className="border-b border-border odd:bg-card even:bg-muted/20">
-                {table.headers.map((_, colIdx) => (
-                  <td key={colIdx} className="border-r border-border p-0.5">
-                    {table.editable ? (
-                      <input
-                        value={row[colIdx] ?? ''}
-                        onChange={(e) => {
-                          setTable((prev) => applyTableCellEdit(prev, idx, colIdx, e.target.value))
-                          setDirty(true)
-                        }}
-                        className="w-full bg-transparent px-1.5 py-1 focus:bg-background focus:outline-none"
-                      />
-                    ) : (
-                      <span className="block px-1.5 py-1">{row[colIdx] ?? ''}</span>
-                    )}
-                  </td>
-                ))}
+                {table.headers.map((_, colIdx) => {
+                  const cellValue = row[colIdx] ?? ''
+                  const multiline = isMultilineCsvCell(cellValue)
+                  return (
+                    <td key={colIdx} className="border-r border-border p-0.5 align-top">
+                      {table.editable ? (
+                        multiline ? (
+                          <textarea
+                            value={cellValue}
+                            disabled={saving}
+                            rows={Math.min(6, Math.max(2, cellValue.split(/\r?\n/).length))}
+                            onChange={(e) => {
+                              const nextValue = e.target.value
+                              commitTable(
+                                (prev) => applyTableCellEdit(prev, idx, colIdx, nextValue),
+                                true,
+                              )
+                            }}
+                            className="w-full resize-y whitespace-pre-wrap bg-transparent px-1.5 py-1 focus:bg-background focus:outline-none disabled:opacity-60"
+                          />
+                        ) : (
+                          <input
+                            value={cellValue}
+                            disabled={saving}
+                            onChange={(e) => {
+                              const nextValue = e.target.value
+                              commitTable(
+                                (prev) => applyTableCellEdit(prev, idx, colIdx, nextValue),
+                                true,
+                              )
+                            }}
+                            className="w-full bg-transparent px-1.5 py-1 focus:bg-background focus:outline-none disabled:opacity-60"
+                          />
+                        )
+                      ) : (
+                        <span className="block whitespace-pre-wrap px-1.5 py-1">{cellValue}</span>
+                      )}
+                    </td>
+                  )
+                })}
               </tr>
             ))}
           </tbody>

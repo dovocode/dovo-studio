@@ -556,17 +556,21 @@ export function createRound34Route(s: Services) {
       }
       if (path === '/api/connectors/lark/outbox') {
         const input = (yield* serviceResult(body(request, 16 * 1024))) as {
-          action: 'enqueue' | 'drain' | 'deliver'
-          chatId?: string
-          text?: string
+          action?: unknown
+          chatId?: unknown
+          text?: unknown
         }
-        if (input.action === 'enqueue' && input.chatId && input.text) {
+        if (input.action === 'enqueue') {
+          if (typeof input.chatId !== 'string' || typeof input.text !== 'string')
+            throw new HttpError(400, 'Provide a chatId and text to queue a Lark reply.')
           return { entry: s.round34.enqueueLarkReply(input.chatId, input.text) }
         }
         if (input.action === 'deliver') {
           return yield* serviceResult(s.round34.deliverLarkOutbox())
         }
-        return { drained: s.round34.drainLarkOutbox() }
+        // Draining removes every queued reply, so it is never a fallback.
+        if (input.action === 'drain') return { drained: s.round34.drainLarkOutbox() }
+        throw new HttpError(400, 'Choose the enqueue, deliver or drain action.')
       }
 
       // #28 WebFetch allow-list skip-ask policy & per-model skill catalog layout

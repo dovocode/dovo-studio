@@ -1089,15 +1089,47 @@ export class Jobs {
     })
     this.launch(id)
   }
+  withdrawQuestion(input: { runId: string; nodeId: string; actor?: string; reason?: string }) {
+    const run = this.runs.get(input.runId)
+    if (!run) throw new HttpError(404, 'Automation run not found.')
+    if (run.status !== 'waiting' || run.waitingNodeId !== input.nodeId)
+      throw new HttpError(409, 'This workflow step is no longer waiting for a response.')
+    const withdrawnAt = new Date().toISOString()
+    this.decideReview(run.id, true, {
+      nodeId: input.nodeId,
+      attempt: runSteps(run).find((step) => step.nodeId === input.nodeId)?.attempt,
+      reason: input.reason,
+      answeredBy: input.actor,
+      withdrawnAt,
+    })
+    return { automationId: run.automationId, withdrawnAt }
+  }
   approve(
     id: string,
     allow: boolean,
     expected?: { nodeId?: string; attempt?: number; reason?: string; answeredBy?: string },
   ) {
+    this.decideReview(id, allow, expected)
+  }
+  private decideReview(
+    id: string,
+    allow: boolean,
+    expected?: {
+      nodeId?: string
+      attempt?: number
+      reason?: string
+      answeredBy?: string
+      withdrawnAt?: string
+    },
+  ) {
     if (this.stopping) throw new HttpError(503, 'Runtime is shutting down')
     const run = this.runs.get(id)
     const reason = expected?.reason?.trim() || undefined
-    if (expected?.nodeId !== undefined && expected.attempt !== undefined) {
+    if (
+      !expected?.withdrawnAt &&
+      expected?.nodeId !== undefined &&
+      expected.attempt !== undefined
+    ) {
       const recorded = run?.reviewDecisions?.find(
         (choice) => choice.nodeId === expected.nodeId && choice.attempt === expected.attempt,
       )
@@ -1122,12 +1154,21 @@ export class Jobs {
           : step.nodeId !== expected.nodeId || step.attempt !== expected.attempt))
     )
       throw new HttpError(409, 'This review changed. Refresh the run and review the current step.')
-    if (step.reviewPrompt?.requireReason && !reason)
+    if (!expected?.withdrawnAt && step.reviewPrompt?.requireReason && !reason)
       throw new HttpError(400, 'Enter a reason for this review decision.')
     if (allow && run.deliveryKey?.startsWith('webhook:')) this.policy?.require('webhookTasks')
     const nodeId = run.waitingNodeId
     const reviewed = {
       ...run,
+      ...(expected?.withdrawnAt
+        ? {
+            questionMeta: {
+              ...(run.questionMeta ?? { kind: 'review' as const }),
+              withdrawnAt: expected.withdrawnAt,
+              withdrawnBy: expected.answeredBy,
+            },
+          }
+        : {}),
       reviewDecisions: [
         ...(run.reviewDecisions ?? []),
         {
@@ -1135,7 +1176,8 @@ export class Jobs {
           attempt: step.attempt,
           allow,
           reason,
-          answeredAt: new Date().toISOString(),
+          answeredAt: expected?.withdrawnAt ?? new Date().toISOString(),
+          ...(expected?.withdrawnAt ? { withdrawn: true } : {}),
           answeredBy: expected?.answeredBy,
         },
       ],
@@ -1731,7 +1773,19 @@ export class Jobs {
     if (node.data.resultSchema !== undefined) return undefined
     if (node.data.inputFiles) return undefined
     const target = node.data.botId ? this.botTarget(node.data.botId) : undefined
-    const expectedTitle = target ? `${target.bot.title} · ${node.data.label}` : node.data.label
+    // Persisted step assignments survive title generation. Skip ambiguous legacy workers.
+    const origins = new Map<string, string | null>()
+    for (const previous of this.runs.values()) {
+      if (previous.automationId !== run.automationId) continue
+      for (const step of previous.steps ?? []) {
+        if (!step.taskId) continue
+        const prior = origins.get(step.taskId)
+        origins.set(step.taskId, prior === undefined || prior === step.nodeId ? step.nodeId : null)
+      }
+    }
+    const sortedLinks = (links: TaskSummary['linkedCheckouts']) =>
+      [...(links ?? [])].sort((a, b) => a.id.localeCompare(b.id))
+    const expectedLinks = sortedLinks(target ? undefined : node.data.linkedCheckouts)
     const expectedRepo = target ? SCRATCH_PROJECT_ID : node.data.repositoryId
     const expectedExecution = target ? 'main' : (node.data.execution ?? 'main')
     const candidates = this.store
@@ -1742,7 +1796,8 @@ export class Jobs {
         if (!item.sessionId) return false
         if (node.data.botId ? item.botJob?.botId !== node.data.botId : Boolean(item.botJob))
           return false
-        if (item.title !== expectedTitle) return false
+        if (origins.get(item.id) !== node.id || item.pendingLinkedCheckouts) return false
+        if (!isDeepStrictEqual(sortedLinks(item.linkedCheckouts), expectedLinks)) return false
         if (expectedRepo !== undefined && item.repositoryId !== expectedRepo) return false
         if ((item.execution ?? 'main') !== expectedExecution) return false
         if (!target && node.data.agentId && item.agentId !== node.data.agentId) return false
@@ -2460,7 +2515,8 @@ export class Jobs {
       for (const id of ids) {
         const task = this.store.get().tasks.find((item) => item.id === id)
         if (!task) continue
-        for (const turn of this.store.task(id).turns ?? []) countTurn(task, turn)
+        for (const turn of this.store.task(id).turns ?? [])
+          if (turn.startedAt >= run.createdAt) countTurn(task, turn)
       }
       // Recovered legacy routines may still execute in a shared Bot. Count only the
       // turn which consumed the saved step message, never the Bot's other turns.

@@ -727,6 +727,7 @@ export function runtimeSnapshot(
       attentionInboxSupported: true,
       botItemsSupported: true,
       botTemplatesV2Supported: true,
+      botCreateResourcesSupported: true,
       botImportSupported: true,
       botLookAroundSupported: true,
       ...(botSuggestions.length ? { botSuggestions } : {}),

@@ -505,6 +505,8 @@ export const snapshotSchema = mutableStruct({
   botItemsSupported: Schema.optional(Schema.Literal(true)),
   /** v2 Bot templates (27 curated report-first templates with starter skills & paused routines). */
   botTemplatesV2Supported: Schema.optional(Schema.Literal(true)),
+  /** `/api/bots/create` accepts optional initial `resources` (such as imported skills). */
+  botCreateResourcesSupported: Schema.optional(Schema.Literal(true)),
   /** `/api/bots/import/*` safe local Bot importer with secret refusal and incremental update. */
   botImportSupported: Schema.optional(Schema.Literal(true)),
   /** Runtime-enforced read-only Look Around mode, `bot_suggest`, and Suggestions in Bot Home. */

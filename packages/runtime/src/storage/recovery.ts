@@ -5,6 +5,7 @@ import {
   mutableArray,
   messageSchema,
   turnSchema,
+  taskSchema,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
 import Database from 'better-sqlite3'
@@ -15,6 +16,7 @@ import { join } from 'node:path'
 import { backupRuntimeDatabase } from './backup.js'
 
 const countsSchema = mutableStruct({ messages: Schema.Number, turns: Schema.Number })
+const taskRowSchema = mutableStruct({ ...countsSchema.fields, value: Schema.String })
 /** Version 2 embeds history counts in the workspace document; version 3 keeps them on task rows. */
 function historyManifest(db: Database.Database, document: unknown, issues: string[]) {
   const tasks = decodeResult(
@@ -23,11 +25,20 @@ function historyManifest(db: Database.Database, document: unknown, issues: strin
   )
   if (tasks.success) {
     const counts: Record<string, Schema.Schema.Type<typeof countsSchema>> = {}
-    const read = db.prepare('SELECT messages, turns FROM workspace_tasks WHERE task_id=?')
+    const read = db.prepare('SELECT value, messages, turns FROM workspace_tasks WHERE task_id=?')
     for (const taskId of tasks.data.taskIds) {
-      const row = decodeResult(countsSchema, read.get(taskId))
-      if (row.success) counts[taskId] = row.data
-      else issues.push(`${taskId}: task metadata record is missing or invalid`)
+      const row = decodeResult(taskRowSchema, read.get(taskId))
+      if (!row.success) {
+        issues.push(`${taskId}: task metadata record is missing or invalid`)
+        continue
+      }
+      counts[taskId] = { messages: row.data.messages, turns: row.data.turns }
+      try {
+        const task = decode(taskSchema, JSON.parse(row.data.value))
+        if (task.id !== taskId) issues.push(`${taskId}: task ID mismatch`)
+      } catch {
+        issues.push(`${taskId}: invalid workspace task`)
+      }
     }
     return counts
   }

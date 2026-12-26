@@ -2168,6 +2168,18 @@ export class GitService {
     this.pendingChanges.set(key, scan)
     return scan
   }
+  private async checkoutHead(root: string) {
+    try {
+      return (await this.command(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])).trim()
+    } catch (error) {
+      if (!(error instanceof ProcessError) || error.code !== 1) throw error
+      const ref = (await this.command(root, ['symbolic-ref', '-q', 'HEAD'])).trim()
+      // Only an absent branch is unborn. Do not hide corrupt refs or Git read errors.
+      if ((await this.command(root, ['for-each-ref', '--format=%(refname)', ref])).trim())
+        throw error
+      return undefined
+    }
+  }
   private async scanChanges(
     path: string,
     loadPreviews: boolean,
@@ -2181,10 +2193,7 @@ export class GitService {
         ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames'],
         { ...processEnvironment(), GIT_OPTIONAL_LOCKS: '0' },
       ),
-      this.command(root, ['rev-parse', '--verify', 'HEAD']).then(
-        () => undefined,
-        (error: unknown) => ({ error }),
-      ),
+      this.checkoutHead(root),
     ])
     const changed = new Map(
       status
@@ -2192,22 +2201,12 @@ export class GitService {
         .filter(Boolean)
         .map((line) => [line.slice(3), workingGitStatus(line.slice(0, 2))] as const),
     )
-    let hasHead = true
-    if (head) {
-      // Only a checkout without tracked files or without any commit is unborn.
-      if (
-        !(await this.command(root, ['ls-files', '-z'])).split('\0').some(Boolean) ||
-        (await this.command(root, ['rev-list', '--all', '--count'])).trim() === '0'
-      )
-        hasHead = false
-      else throw head.error
-    }
     const allEntries = [...changed.entries()]
     if (!allEntries.length) return []
     const statCount = Math.min(allEntries.length, MAX_WORKING_STAT_FILES)
     const statEntries = allEntries.slice(0, statCount)
     const names = statEntries.map(([name]) => name)
-    const old = hasHead
+    const old = head
       ? await this.treeFiles(root, 'HEAD', names)
       : new Map<string, NonNullable<FilePreviewMetadata['before']>>()
     const parentRealpaths = new Map<string, Promise<string>>()
@@ -2609,19 +2608,7 @@ export class GitService {
       this.readCommand(root, ['--literal-pathspecs', 'ls-files', '--stage', '-z', '--', name], {
         maxBuffer: 64 * 1024,
       })
-    const head = async () => {
-      try {
-        return (await this.command(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])).trim()
-      } catch (error) {
-        if (!(error instanceof ProcessError) || error.code !== 1) throw error
-        const ref = (await this.command(root, ['symbolic-ref', '-q', 'HEAD'])).trim()
-        // Only an absent branch is unborn. Do not hide corrupt refs or Git read errors.
-        if ((await this.command(root, ['for-each-ref', '--format=%(refname)', ref])).trim())
-          throw error
-        return undefined
-      }
-    }
-    const [entries, revision] = await Promise.all([indexEntries(), head()])
+    const [entries, revision] = await Promise.all([indexEntries(), this.checkoutHead(root)])
     let indexed: FilePreviewMetadata['before']
     for (const entry of entries.split('\0').filter(Boolean)) {
       const tab = entry.indexOf('\t')
@@ -2666,7 +2653,10 @@ export class GitService {
             undefined,
             'index',
           )
-    const [currentEntries, currentHead] = await Promise.all([indexEntries(), head()])
+    const [currentEntries, currentHead] = await Promise.all([
+      indexEntries(),
+      this.checkoutHead(root),
+    ])
     if (entries !== currentEntries || revision !== currentHead)
       throw new HttpError(
         409,

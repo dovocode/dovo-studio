@@ -9,18 +9,61 @@ export interface DelimitedTable {
   readOnlyReason?: string
 }
 
+/** Infer CSV vs TSV delimiter from a file path when the extension is known. */
+export function delimiterForPath(filePath?: string): ',' | '\t' | undefined {
+  if (!filePath) return undefined
+  const lower = filePath.toLowerCase()
+  if (lower.endsWith('.tsv')) return '\t'
+  if (lower.endsWith('.csv')) return ','
+  return undefined
+}
+
+/** Count unquoted delimiter candidates on the first logical RFC 4180 record. */
+function detectDelimiter(text: string): ',' | '\t' {
+  let inQuotes = false
+  let commas = 0
+  let tabs = 0
+  let atCellStart = true
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          i++
+        } else {
+          inQuotes = false
+        }
+      }
+      continue
+    }
+    if (ch === '"' && atCellStart) {
+      inQuotes = true
+      atCellStart = false
+    } else if (ch === ',') {
+      commas++
+      atCellStart = true
+    } else if (ch === '\t') {
+      tabs++
+      atCellStart = true
+    } else if (ch === '\r' || ch === '\n') {
+      break
+    } else {
+      atCellStart = false
+    }
+  }
+  return tabs > commas ? '\t' : ','
+}
+
 /** RFC 4180 compliant CSV/TSV parser preserving delimiter and line ending for lossless round-trip edits. */
 export function parseDelimitedTable(text: string, forcedDelimiter?: ',' | '\t'): DelimitedTable {
   const lineEnding: '\r\n' | '\n' = text.includes('\r\n') ? '\r\n' : '\n'
-  const firstLine = text.split(/\r?\n/, 1)[0] ?? ''
-  const delimiter: ',' | '\t' =
-    forcedDelimiter ??
-    ((firstLine.match(/\t/g)?.length ?? 0) > (firstLine.match(/,/g)?.length ?? 0) ? '\t' : ',')
+  const delimiter: ',' | '\t' = forcedDelimiter ?? detectDelimiter(text)
 
   const parsed: string[][] = []
   let row: string[] = []
   let cell = ''
   let inQuotes = false
+  let cellTouched = false
 
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]!
@@ -37,27 +80,32 @@ export function parseDelimitedTable(text: string, forcedDelimiter?: ',' | '\t'):
       }
       continue
     }
-    if (ch === '"' && cell.length === 0) {
+    if (ch === '"' && cell.length === 0 && !cellTouched) {
       inQuotes = true
+      cellTouched = true
     } else if (ch === delimiter) {
       row.push(cell)
       cell = ''
+      cellTouched = false
     } else if (ch === '\r') {
       if (text[i + 1] === '\n') i++
       row.push(cell)
       parsed.push(row)
       row = []
       cell = ''
+      cellTouched = false
     } else if (ch === '\n') {
       row.push(cell)
       parsed.push(row)
       row = []
       cell = ''
+      cellTouched = false
     } else {
       cell += ch
+      cellTouched = true
     }
   }
-  if (cell.length > 0 || row.length > 0) {
+  if (cell.length > 0 || row.length > 0 || cellTouched) {
     row.push(cell)
     parsed.push(row)
   }
@@ -94,7 +142,10 @@ function escapeCsvCell(value: string, delimiter: ',' | '\t'): string {
 export function serializeDelimitedTable(table: DelimitedTable): string {
   const allRows = [table.headers, ...table.rows]
   return allRows
-    .map((r) => r.map((cell) => escapeCsvCell(cell, table.delimiter)).join(table.delimiter))
+    .map((r) => {
+      if (r.length === 1 && r[0] === '') return '""'
+      return r.map((cell) => escapeCsvCell(cell, table.delimiter)).join(table.delimiter)
+    })
     .join(table.lineEnding)
 }
 

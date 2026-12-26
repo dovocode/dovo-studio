@@ -1,11 +1,45 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 import { CheckpointDiff, HighlightedCodeExcerpt } from './saved-file-diff'
-import { EditableCsvViewer, InteractiveJupyterViewer } from './rich-data-viewers'
+import {
+  EditableCsvViewer,
+  InteractiveJupyterViewer,
+  type CsvDraftState,
+} from './rich-data-viewers'
 import { HtmlArtifactSearchAndCommentBar } from '../chat/competitive-workspace-ui'
 import type { HtmlArtifactAnnotation } from '@dovo/protocol'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Schema } from 'effect'
+
+function hashScopeKey(input: string): string {
+  let hash = 2166136261
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  return (hash >>> 0).toString(36)
+}
+
+/** Scope HTML artifact annotations to the active repository/task/checkout so unrelated projects with `index.html` never collide, while staying within the 200-char protocol limit. */
+export function scopedHtmlArtifactId(scope: {
+  repositoryId?: string
+  taskId?: string
+  checkoutId?: string
+  path: string
+}): string {
+  const prefix = scope.repositoryId
+    ? `repo:${scope.repositoryId}`
+    : scope.taskId
+      ? scope.checkoutId
+        ? `task:${scope.taskId}:${scope.checkoutId}`
+        : `task:${scope.taskId}`
+      : ''
+  const raw = prefix ? `${prefix}:${scope.path}` : scope.path
+  if (raw.length <= 200) return raw
+  const digest = hashScopeKey(raw)
+  const suffix = scope.path.slice(-Math.min(scope.path.length, 120))
+  return `scoped:${digest}:${suffix}`.slice(0, 200)
+}
 import {
   AUTO_HIGHLIGHT_DIFF_LIMIT,
   canAutoHighlightPreview,
@@ -80,9 +114,20 @@ export function SavedFilePreview({
   const [attempt, setAttempt] = useState(0)
   const [addedToDraft, setAddedToDraft] = useState(false)
   const [richView, setRichView] = useState(false)
+  const [csvDrafts, setCsvDrafts] = useState<Record<string, CsvDraftState>>({})
   const [htmlAnnotations, setHtmlAnnotations] = useState<HtmlArtifactAnnotation[]>([])
   const [selectedHtmlText, setSelectedHtmlText] = useState('')
   const isHtmlPreview = /\.html?$/i.test(file.path)
+  const htmlArtifactId = useMemo(
+    () =>
+      scopedHtmlArtifactId({
+        repositoryId,
+        taskId,
+        checkoutId,
+        path: file.path,
+      }),
+    [repositoryId, taskId, checkoutId, file.path],
+  )
   useEffect(() => {
     setAddedToDraft(false)
     setRichView(false)
@@ -91,9 +136,10 @@ export function SavedFilePreview({
   useEffect(() => {
     if (!isHtmlPreview || !connected) return
     let active = true
+    setHtmlAnnotations([])
     void request(
       '/api/artifacts/annotations',
-      { action: 'list', artifactId: file.path },
+      { action: 'list', artifactId: htmlArtifactId },
       Schema.Unknown,
     )
       .then((res) => {
@@ -105,7 +151,7 @@ export function SavedFilePreview({
     return () => {
       active = false
     }
-  }, [isHtmlPreview, connected, file.path, request])
+  }, [isHtmlPreview, connected, htmlArtifactId, request])
 
   const ownerKey = JSON.stringify([
     activeRuntimeId,
@@ -395,6 +441,22 @@ export function SavedFilePreview({
     </Button>
   ) : null
 
+  const activeCsvDraft = csvDrafts[ownerKey]
+  const updateCsvDraft = useCallback(
+    (next: CsvDraftState | undefined) => {
+      setCsvDrafts((prev) => {
+        if (!next) {
+          if (!(ownerKey in prev)) return prev
+          const copy = { ...prev }
+          delete copy[ownerKey]
+          return copy
+        }
+        return { ...prev, [ownerKey]: next }
+      })
+    },
+    [ownerKey],
+  )
+
   if (diff && current?.preview && (hasPatchDiff || hasFullText)) {
     if (canRichView && richView && hasFullText) {
       return (
@@ -403,7 +465,7 @@ export function SavedFilePreview({
             <span className="font-medium text-foreground">
               {isNotebook ? 'Notebook view' : 'Table view'} · {file.path}
             </span>
-            <Button size="sm" variant="outline" onClick={() => setRichView(false)}>
+            <Button type="button" size="sm" variant="outline" onClick={() => setRichView(false)}>
               Show diff view
             </Button>
           </div>
@@ -414,7 +476,11 @@ export function SavedFilePreview({
             />
           ) : (
             <EditableCsvViewer
+              key={ownerKey}
               initialText={diff.after}
+              filePath={file.path}
+              draft={activeCsvDraft}
+              onDraftChange={updateCsvDraft}
               onSave={
                 working && taskId && connected
                   ? async (nextText) => {
@@ -441,6 +507,7 @@ export function SavedFilePreview({
 
     const richViewAction = canRichView ? (
       <Button
+        type="button"
         size="sm"
         variant="ghost"
         className="h-6 px-2 text-micro"
@@ -449,7 +516,11 @@ export function SavedFilePreview({
           setRichView(true)
         }}
       >
-        {isNotebook ? 'Open notebook view' : 'Open table view'}
+        {isNotebook
+          ? 'Open notebook view'
+          : activeCsvDraft?.dirty
+            ? 'Open table view (unsaved edits)'
+            : 'Open table view'}
       </Button>
     ) : null
 
@@ -599,19 +670,27 @@ export function SavedFilePreview({
             artifactText={preview?.after?.text ?? file.after ?? ''}
             selectedText={selectedHtmlText || undefined}
             annotations={htmlAnnotations}
-            onAddAnnotation={(comment) => {
+            onAddAnnotation={async (comment) => {
               const snippet = selectedHtmlText || file.path
-              void request(
+              const res = await request(
                 '/api/artifacts/annotations',
-                { action: 'add', artifactId: file.path, selectedText: snippet, comment },
+                { action: 'add', artifactId: htmlArtifactId, selectedText: snippet, comment },
                 Schema.Unknown,
               )
-                .then((res) => {
-                  const created = (res as { annotation?: HtmlArtifactAnnotation })?.annotation
-                  if (created) setHtmlAnnotations((prev) => [...prev, created])
-                  setSelectedHtmlText('')
-                })
-                .catch(() => {})
+              const created = (res as { annotation?: HtmlArtifactAnnotation })?.annotation
+              if (created) setHtmlAnnotations((prev) => [...prev, created])
+              if (taskId) {
+                const quote = selectedHtmlText ? `> ${selectedHtmlText}\n` : ''
+                window.dispatchEvent(
+                  new CustomEvent('dovo:append-draft', {
+                    detail: {
+                      taskId,
+                      text: `@${file.path}\n${quote}${comment}`,
+                    },
+                  }),
+                )
+              }
+              setSelectedHtmlText('')
             }}
           />
         )}

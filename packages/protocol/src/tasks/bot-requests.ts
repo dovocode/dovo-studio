@@ -31,6 +31,8 @@ export const botCreateSchema = refine(
     responsibilities: botResponsibilitiesSchema,
     /** Optional starter template ID from `CURATED_BOT_TEMPLATES` (v2 atomic instantiation). */
     templateId: Schema.optional(maxValue(minValue(Schema.String, 1), 160)),
+    /** Optional initial Bot resources (for example, imported skills). */
+    resources: Schema.optional(botResourcesSchema),
   }),
   (input) => startsCleanDraft(input.createTask),
   'A Bot starts from a new empty draft without runtime state',

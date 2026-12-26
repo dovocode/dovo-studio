@@ -6,48 +6,14 @@ export function withdrawWorkflowQuestion(
   s: Services,
   input: { runId: string; nodeId: string; reason?: string; actor?: string },
 ): { ok: boolean; runId: string; nodeId: string; withdrawnAt: string } {
-  const runs = s.jobs.list()
-  const run = runs.find((r) => r.id === input.runId)
-  if (!run) throw new HttpError(404, 'Automation run not found.')
-  if (run.status !== 'waiting' || (run.waitingNodeId && run.waitingNodeId !== input.nodeId)) {
-    throw new HttpError(409, 'This workflow step is no longer waiting for a response.')
-  }
-  const withdrawnAt = new Date().toISOString()
-  const updated = {
-    ...run,
-    waitingNodeId: undefined,
-    status: 'running' as const,
-    questionMeta: {
-      ...(run.questionMeta ?? { kind: 'review' as const }),
-      withdrawnAt,
-      ...(input.actor ? { withdrawnBy: input.actor } : {}),
-    },
-    reviewDecisions: [
-      ...(run.reviewDecisions ?? []),
-      {
-        nodeId: input.nodeId,
-        attempt: run.attempt ?? 1,
-        allow: true,
-        ...(input.reason ? { reason: input.reason.slice(0, 4000) } : {}),
-        answeredAt: withdrawnAt,
-        ...(input.actor ? { answeredBy: input.actor } : {}),
-        withdrawn: true,
-      },
-    ],
-  }
-  s.db.prepare('UPDATE job_runs SET value = ? WHERE id = ?').run(JSON.stringify(updated), run.id)
-  s.activity.add(
-    'automation',
-    run.automationId,
-    'Withdrew workflow question without cancelling run',
-    {
-      runId: run.id,
-      nodeId: input.nodeId,
-      reason: input.reason ?? null,
-    },
-  )
+  const { automationId, withdrawnAt } = s.jobs.withdrawQuestion(input)
+  s.activity.add('automation', automationId, 'Withdrew workflow question without cancelling run', {
+    runId: input.runId,
+    nodeId: input.nodeId,
+    reason: input.reason ?? null,
+  })
   s.store.bumpRevision()
-  return { ok: true, runId: run.id, nodeId: input.nodeId, withdrawnAt }
+  return { ok: true, runId: input.runId, nodeId: input.nodeId, withdrawnAt }
 }
 
 /** Move a scheduled automation/routine to target another Bot or repository thread without
@@ -87,7 +53,9 @@ export function moveAutomationTarget(
           data: {
             ...node.data,
             ...(input.targetBotId ? { botId: input.targetBotId } : {}),
-            ...(input.targetRepositoryId ? { repositoryId: input.targetRepositoryId } : {}),
+            ...(input.targetRepositoryId
+              ? { repositoryId: input.targetRepositoryId, botId: undefined }
+              : {}),
           },
         }
       })

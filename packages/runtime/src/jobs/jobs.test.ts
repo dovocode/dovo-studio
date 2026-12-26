@@ -1,3 +1,5 @@
+import { withdrawWorkflowQuestion, moveAutomationTarget } from './workflow-question-ops.js'
+import { storedRunSchema } from './run-state.js'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { GithubTriggers } from './github-triggers.js'
@@ -2438,4 +2440,102 @@ it('prepares one worktree draft for an opted-in failed worker and keeps the fail
     expect(await readFile(join(cwd, 'sum.js'), 'utf8')).toBe('module.exports=3')
   }
   if (triage) await checkOfflineResult()
+})
+
+it('withdraws a review through the scheduler and retains restartable step outputs', async () => {
+  const { s, id } = await pricingRun('free')
+  const read = () => {
+    const row = s.db.prepare('SELECT value FROM job_runs WHERE id=?').get(id) as { value: string }
+    return decode(storedRunSchema, JSON.parse(row.value))
+  }
+  const before = read()
+  expect(before.outputs?.task).toBeDefined()
+  const { withdrawnAt } = withdrawWorkflowQuestion(s, {
+    runId: id,
+    nodeId: 'review',
+    actor: 'owner',
+  })
+  expect(s.jobs.detail(id).status).not.toBe('waiting')
+  await waitForJob(() => expect(s.jobs.detail(id).status).toBe('completed'))
+  expect(read()).toMatchObject({
+    flow: before.flow,
+    outputs: before.outputs,
+    questionMeta: { withdrawnAt, withdrawnBy: 'owner' },
+    reviewDecisions: [{ withdrawn: true }],
+  })
+  const recovered = new Jobs(s.db, s.store, s.tasks)
+  try {
+    expect(recovered.detail(id).status).toBe('completed')
+  } finally {
+    await recovered.shutdown()
+  }
+})
+
+it('reuses a renamed worker without charging its previous turns', async () => {
+  const { s, id } = await pricingRun('free')
+  const [worker] = s.jobs.detail(id).taskIds
+  s.jobs.approve(id, true)
+  await waitForJob(() => expect(s.jobs.detail(id).status).toBe('completed'))
+  s.store.updateTask(worker, (t) => ({ ...t, title: 'Generated automation title' }))
+  s.store.update((w) => ({
+    ...w,
+    automations: w.automations.map((flow) => ({
+      ...flow,
+      policy: { tokens: 20, sessionReuse: 'reuse-until-compact' as const },
+    })),
+  }))
+  const next = s.jobs.start('flow')
+  await waitForJob(() => expect(s.jobs.detail(next).status).toBe('waiting'))
+  expect(s.jobs.detail(next).taskIds).toEqual([worker])
+  s.jobs.enforceBudgets()
+  expect(s.jobs.detail(next).status).toBe('waiting')
+  expect(s.jobs.audit(next).tokens).toBe(12)
+})
+
+it.each(['links', 'node'] as const)(
+  'avoids a same-label worker with different %s',
+  async (change) => {
+    const { s, id } = await pricingRun('free')
+    const [worker] = s.jobs.detail(id).taskIds
+    s.jobs.approve(id, true)
+    await waitForJob(() => expect(s.jobs.detail(id).status).toBe('completed'))
+    const flow = createFlow()
+    flow.policy = { sessionReuse: 'reuse-until-compact' }
+    if (change === 'node') {
+      flow.nodes[1].id = 'other'
+      flow.edges[0].target = 'other'
+      flow.edges[1].source = 'other'
+    }
+    s.store.update((w) => ({ ...w, automations: [flow] }))
+    s.store.updateTask(worker, (t) => ({
+      ...t,
+      title: 'Trigger',
+      ...(change === 'links'
+        ? {
+            linkedCheckouts: [
+              {
+                id: 'extra',
+                repositoryId: 'repo',
+                execution: 'main' as const,
+                access: 'edit' as const,
+              },
+            ],
+          }
+        : {}),
+    }))
+    const next = s.jobs.start('flow')
+    await waitForJob(() => expect(s.jobs.detail(next).status).toBe('waiting'))
+    expect(s.jobs.detail(next).taskIds).not.toContain(worker)
+  },
+)
+
+it('removes Bot targeting when moving a routine to a repository', async () => {
+  const { s } = await pricingRun('free')
+  const flow = createFlow()
+  flow.nodes[1].data.botId = 'old-bot'
+  s.store.update((w) => ({ ...w, automations: [flow] }))
+  moveAutomationTarget(s, { automationId: 'flow', targetRepositoryId: 'repo' })
+  const target = s.store.get().automations[0].nodes[1].data
+  expect(target.botId).toBeUndefined()
+  expect(target.repositoryId).toBe('repo')
 })

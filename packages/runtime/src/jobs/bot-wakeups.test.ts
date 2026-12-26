@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vite-plus/test'
 import { randomUUID } from 'node:crypto'
-import { SCRATCH_PROJECT_ID } from '@dovo/protocol'
+import { CURATED_BOT_TEMPLATES, SCRATCH_PROJECT_ID } from '@dovo/protocol'
 import { openDatabase } from '../storage/database.js'
 import { WorkspaceStore } from '../storage/workspace.js'
 import { Activity } from '../storage/activity.js'
@@ -482,6 +482,116 @@ it('fires a re-enabled completed one-time wake-up even when its earlier message 
     await wakeups.tick(t0 + 60_000)
     expect(sent).toHaveLength(2)
     expect(sent[1]!.messageId).not.toBe(sent[0]!.messageId)
+  } finally {
+    wakeups.dispose()
+    db.close()
+  }
+})
+
+it('completes a dispatch that was snoozed in flight without sending the work again', async () => {
+  const { db, store, wakeups, botId, sent } = setup()
+  try {
+    const nowMs = Date.parse('2026-12-07T09:00:30.000Z')
+    const { id } = wakeups.upsert(
+      botId,
+      {
+        label: 'Hourly',
+        prompt: 'Check',
+        kind: 'recurring',
+        schedule: '0 * * * *',
+        timezone: 'UTC',
+      },
+      'human',
+    )
+    store.updateTask(botId, (t) => ({
+      ...t,
+      bot: t.bot && {
+        ...t.bot,
+        wakeups: t.bot.wakeups?.map((w) => ({ ...w, wakeAt: '2026-12-07T09:00:00.000Z' })),
+      },
+    }))
+    const tasksMock = (
+      wakeups as unknown as { deps: { tasks: { send: ReturnType<typeof vi.fn> } } }
+    ).deps.tasks
+    const snoozedUntil = '2026-12-07T09:30:00.000Z'
+    tasksMock.send.mockImplementationOnce(
+      async (taskId: string, messageId: string, text: string) => {
+        sent.push({ taskId, messageId, text })
+        wakeups.snooze(botId, id, snoozedUntil)
+      },
+    )
+    await wakeups.tick(nowMs)
+    expect(wakeups.list(botId)[0]).toMatchObject({
+      lastOutcome: 'fired',
+      wakeAt: '2026-12-07T10:00:00.000Z',
+      snoozedUntil,
+    })
+    await wakeups.tick(Date.parse('2026-12-07T09:31:00.000Z'))
+    expect(sent).toHaveLength(1)
+    await wakeups.tick(Date.parse('2026-12-07T10:00:01.000Z'))
+    expect(sent).toHaveLength(2)
+  } finally {
+    wakeups.dispose()
+    db.close()
+  }
+})
+
+it('runs a saved Deploy Watch routine although no local signal changed', async () => {
+  const { db, store, wakeups, botId, sent } = setup({ withIntelligence: true })
+  try {
+    const routine = CURATED_BOT_TEMPLATES.find((template) => template.id === 'deploy-watch')!
+      .starterRoutines[0]!
+    wakeups.upsert(
+      botId,
+      {
+        label: routine.name,
+        prompt: routine.objective,
+        kind: 'recurring',
+        schedule: '0 * * * *',
+        timezone: 'UTC',
+        onlyOnChange: true,
+      },
+      'human',
+    )
+    for (let run = 1; run <= 2; run++) {
+      const wakeAt = store.taskSummary(botId).bot!.wakeups![0]!.wakeAt
+      await wakeups.tick(Date.parse(wakeAt) + 1000)
+      expect(sent).toHaveLength(run)
+    }
+  } finally {
+    wakeups.dispose()
+    db.close()
+  }
+})
+
+it('leaves the first Look Around check pending when a wake-up records its signals', async () => {
+  const { db, store, wakeups, botId, botIntelligence, items } = setup({ withIntelligence: true })
+  try {
+    items.push({ id: 'item-1', status: 'open' })
+    wakeups.upsert(
+      botId,
+      {
+        label: 'Item watcher',
+        prompt: 'Report new work',
+        kind: 'recurring',
+        schedule: '0 * * * *',
+        timezone: 'UTC',
+        onlyOnChange: true,
+      },
+      'human',
+    )
+    const tickNext = () =>
+      wakeups.tick(Date.parse(store.taskSummary(botId).bot!.wakeups![0]!.wakeAt) + 1000)
+    await tickNext()
+    const snapshot = { dueBotItemIds: ['item-1'], openPrStates: {} }
+    expect(botIntelligence!.peekSignalGate(botId, snapshot).changed).toBe(true)
+    botIntelligence!.ackSignalGate(botId, snapshot, true)
+    await tickNext()
+    expect(botIntelligence!.peekSignalGate(botId, snapshot).changed).toBe(false)
+    expect(botIntelligence!.getSignalGateStats(botId)).toMatchObject({
+      wakesAllowed: 2,
+      quietSkips: 1,
+    })
   } finally {
     wakeups.dispose()
     db.close()

@@ -140,6 +140,7 @@ export function deleteThreadRecords(s: Services, ids: ReadonlySet<string>) {
     s.localConnectors.deleteByBot(taskId)
     s.revisionChecks.deleteByTask(taskId)
     s.mcpActionReceipts.deleteByTask(taskId)
+    s.guestShares.deleteByTask(taskId)
     forgetThreadActions(s, taskId)
   }
   s.store.update((workspace) => ({

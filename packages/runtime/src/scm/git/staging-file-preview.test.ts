@@ -43,6 +43,8 @@ it('handles unborn HEAD, literal paths, additions, deletions, symlinks, binary a
     // stage() follows a symlink for its existing mutation guard; use literal Git in the fixture.
     await git.command(f.directory, ['add', '--', 'link'])
     const index = await readFile(join(f.directory, '.git/index'))
+    const changes = await git.changes(f.directory)
+    expect(changes.map((file) => file.path)).toEqual(expect.arrayContaining(['a[1].txt', 'a1.txt']))
     const added = await git.stagingFilePreview(f.directory, 'a[1].txt', 'staged')
     expect(added.before).toBeUndefined()
     expect(added.after?.text).toBe('index special\n')

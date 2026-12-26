@@ -1,13 +1,18 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vite-plus/test'
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { parseVoiceTriageCommand } from '@dovo/protocol'
 import { openDatabase } from './storage/database.js'
 import { WorkspaceStore } from './storage/workspace.js'
 import { LeapfrogStore } from './runtime-leapfrog.js'
 import type { Services } from './services.js'
 
+vi.mock(import('node:fs/promises'), async (original) => {
+  const actual = await original()
+  return { ...actual, unlink: vi.fn<typeof actual.unlink>(actual.unlink) }
+})
 const tempDirs: string[] = []
 
 afterEach(() => {
@@ -428,4 +433,81 @@ describe('LeapfrogStore — all 6 competitive differentiators', () => {
     expect(existsSync(join(parentDir, 'obsolete.ts'))).toBe(true)
     expect(childDir).toBeTruthy()
   })
+})
+
+it('restores embedded harness settings and rejects superseded switches', () => {
+  const { s, leapfrog } = createLeapfrogHarness()
+  const taskId = 'parent-1'
+  s.store.updateTask(taskId, (t) => ({
+    ...t,
+    agentId: '',
+    harness: { ...s.store.get().agents[0]!, instructions: 'custom' },
+  }))
+  const first = leapfrog.switchThreadHarness(s, { taskId, targetAgentId: 'agent-codex' })
+  expect(s.store.task(taskId).harness).toBeUndefined()
+  const next = leapfrog.switchThreadHarness(s, { taskId, targetAgentId: 'agent-claude' })
+  expect(() => leapfrog.revertThreadHarnessSwitch(s, first.record.id)).toThrow(/latest/)
+  leapfrog.revertThreadHarnessSwitch(s, next.record.id)
+  leapfrog.revertThreadHarnessSwitch(s, first.record.id)
+  expect(s.store.task(taskId).harness?.instructions).toBe('custom')
+  vi.spyOn(s.store, 'updateTaskHistory').mockImplementationOnce(() => {
+    throw new Error('write failed')
+  })
+  expect(() => leapfrog.switchThreadHarness(s, { taskId, targetAgentId: 'agent-codex' })).toThrow(
+    'write failed',
+  )
+  expect(leapfrog.listHarnessSwitches(taskId)).toHaveLength(2)
+})
+
+it('rejects unknown triage actions and retains the draft on send failure', async () => {
+  const { s, leapfrog } = createLeapfrogHarness()
+  const taskId = 'parent-1'
+  s.store.updateTask(taskId, (t) => ({ ...t, draft: 'keep' }))
+  const send = vi.spyOn(s.tasks, 'send').mockRejectedValueOnce(new Error('offline'))
+  await expect(
+    leapfrog.executeTriageAction(s, { taskId, triageAction: 'typo' as never }),
+  ).rejects.toThrow(/triage/)
+  expect(send).not.toHaveBeenCalled()
+  await expect(
+    leapfrog.executeTriageAction(s, { taskId, triageAction: 'start_agent' }),
+  ).rejects.toThrow('offline')
+  expect(s.store.task(taskId).draft).toBe('keep')
+})
+
+it('detects overlapping children before copying any files', async () => {
+  const { s, leapfrog, parentDir } = createLeapfrogHarness()
+  const path = join(parentDir, 'CheckoutButton.tsx')
+  const before = readFileSync(path)
+  const child = s.store.task('sub-1')
+  s.store.update((w) => ({ ...w, tasks: [...w.tasks, { ...child, id: 'sub-2', messages: [] }] }))
+  await expect(
+    leapfrog.runMergeTrain(s, { parentTaskId: 'parent-1', subthreadIds: ['sub-1', 'sub-2'] }),
+  ).rejects.toThrow(/conflict.*CheckoutButton/)
+  expect(readFileSync(path)).toEqual(before)
+})
+
+it('protects post-merge edits and permits retry after unlink failure', async () => {
+  const { s, leapfrog, parentDir, childDir } = createLeapfrogHarness()
+  const path = join(parentDir, 'new.ts')
+  writeFileSync(join(childDir, 'new.ts'), 'merged')
+  s.store.updateTask('sub-1', (t) => ({
+    ...t,
+    files: [...t.files, { path: 'new.ts', before: '', after: 'merged', viewed: false }],
+  }))
+  const train = await leapfrog.runMergeTrain(s, { parentTaskId: 'parent-1' })
+  writeFileSync(path, 'edited')
+  await expect(leapfrog.rollbackMergeTrain(s, train.id)).rejects.toThrow(/conflict.*new.ts/)
+  expect(readFileSync(path, 'utf8')).toBe('edited')
+  expect(readFileSync(join(parentDir, 'CheckoutButton.tsx'), 'utf8')).toContain('New')
+  writeFileSync(path, 'merged')
+  const unlink = vi
+    .mocked(fs.unlink)
+    .mockRejectedValueOnce(Object.assign(new Error('locked'), { code: 'EPERM' }))
+  try {
+    await expect(leapfrog.rollbackMergeTrain(s, train.id)).rejects.toThrow('locked')
+    expect(existsSync(path)).toBe(true)
+  } finally {
+    unlink.mockRestore()
+  }
+  expect((await leapfrog.rollbackMergeTrain(s, train.id)).removedFiles).toEqual(['new.ts'])
 })

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { basename, join, relative, resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   classifyBotImportPath,
   decode,
@@ -9,6 +9,7 @@ import {
   SCRATCH_PROJECT_ID,
   validateSharedDirectoryPath,
   workspaceMigrationPlanSchema,
+  type BotImportPlan,
   type DovoRepoConfig,
   type Repository,
   type WorkspaceMigrationPlan,
@@ -16,8 +17,69 @@ import {
 } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
 import { parseSimpleDovoYaml } from '../scm/repositories/repo-config-store.js'
-import { scanLocalBotImport } from '../agents/tasks/bot-import.js'
+import {
+  findBotFolders,
+  importBotRoutines,
+  importedBotResources,
+  requireImportableRoutines,
+  scanLocalBotImport,
+} from '../agents/tasks/bot-import.js'
 import type { Services } from '../services.js'
+
+type BotSource = { folder: string; plan: BotImportPlan }
+
+/** Scan every Bot in the workspace on its own, so Bots never share identity or instructions. */
+function scanWorkspaceBots(root: string): {
+  bots: BotSource[]
+  fingerprint?: string
+  leftBehind: { path: string; reason: string }[]
+} {
+  const botsDir = join(root, 'bots')
+  const single = (dir: string) => {
+    const plan = scanLocalBotImport(dir)
+    return {
+      bots: [{ folder: relative(root, dir), plan }],
+      fingerprint: plan.sourceFingerprint,
+      leftBehind: plan.staysBehind.map((item) => ({ path: item.sourcePath, reason: item.reason })),
+    }
+  }
+  if (!existsSync(botsDir) || !statSync(botsDir).isDirectory())
+    return existsSync(join(root, 'bot.json')) ? single(root) : { bots: [], leftBehind: [] }
+  const folders = findBotFolders(botsDir)
+  // One Bot owns everything in `bots/`, which also keeps receipts of earlier imports valid.
+  if (folders.length <= 1) return single(botsDir)
+
+  const inBots = (dir: string, path: string) => join(relative(root, dir), path).replace(/\\/g, '/')
+  const bots = folders.map((dir) => ({
+    folder: relative(root, dir),
+    plan: scanLocalBotImport(dir, { excludeFolders: folders.filter((other) => other !== dir) }),
+  }))
+  const shared = folders.includes(botsDir)
+    ? undefined
+    : scanLocalBotImport(botsDir, { excludeFolders: folders })
+  const hash = createHash('sha256')
+  for (const { folder, plan } of bots) hash.update(`${folder}\0${plan.sourceFingerprint}\n`)
+  return {
+    bots,
+    fingerprint: hash.digest('hex'),
+    leftBehind: [
+      ...folders.flatMap((dir, index) =>
+        bots[index]!.plan.staysBehind.map((item) => ({
+          path: inBots(dir, item.sourcePath),
+          reason: item.reason,
+        })),
+      ),
+      ...(shared?.staysBehind ?? []).map((item) => ({
+        path: inBots(botsDir, item.sourcePath),
+        reason: item.reason,
+      })),
+      ...(shared?.comesOver ?? []).map((item) => ({
+        path: inBots(botsDir, item.sourcePath ?? item.label),
+        reason: 'Shared file outside a Bot folder. Copy it into each Bot that needs it.',
+      })),
+    ],
+  }
+}
 
 /** Guided workspace migration scanner for Orca (`orca.yaml`, bots, automations) and Conductor.
  * Hard-refuses credentials/keys/.env/auth DBs, maps `orca.yaml` -> untrusted `dovo.yaml`,
@@ -26,6 +88,13 @@ export function scanWorkspaceMigration(
   directoryPath: string,
   preferredSource?: WorkspaceMigrationSource,
 ): WorkspaceMigrationPlan {
+  return scanWorkspace(directoryPath, preferredSource).plan
+}
+
+function scanWorkspace(
+  directoryPath: string,
+  preferredSource?: WorkspaceMigrationSource,
+): { plan: WorkspaceMigrationPlan; bots: BotSource[] } {
   const root = resolve(directoryPath)
   if (!existsSync(root) || !statSync(root).isDirectory()) {
     throw new HttpError(400, 'Choose an existing local workspace directory to scan.')
@@ -48,7 +117,6 @@ export function scanWorkspaceMigration(
   const staysBehind: { path: string; reason: string }[] = []
   const hash = createHash('sha256')
   let convertedDovoConfig: DovoRepoConfig | undefined
-  let pausedRoutinesCount = 0
 
   if (existsSync(join(root, '.git'))) {
     comesOver.push('Existing Git repository linked in place (files stay untouched on disk).')
@@ -107,30 +175,22 @@ export function scanWorkspaceMigration(
     }
   }
 
-  // Also inspect nested bots/ or root bot.json using Safe Bot Import
-  const botScanDir =
-    existsSync(join(root, 'bots')) && statSync(join(root, 'bots')).isDirectory()
-      ? join(root, 'bots')
-      : existsSync(join(root, 'bot.json'))
-        ? root
-        : undefined
-  if (botScanDir) {
-    const botPlan = scanLocalBotImport(botScanDir)
-    hash.update(botPlan.sourceFingerprint)
-    pausedRoutinesCount = botPlan.routines.length
-    comesOver.push(`Bot "${botPlan.suggestedName}" (${botPlan.skills.length} skill(s))`)
-    if (pausedRoutinesCount > 0) {
-      converted.push(`${pausedRoutinesCount} routine(s) imported paused (enabled: false).`)
-    }
-    for (const refused of botPlan.staysBehind) {
-      staysBehind.push({ path: refused.sourcePath, reason: refused.reason })
-    }
-  }
+  const { bots, fingerprint: botFingerprint, leftBehind } = scanWorkspaceBots(root)
+  staysBehind.push(...leftBehind)
+  if (botFingerprint) hash.update(botFingerprint)
+  for (const { plan } of bots)
+    comesOver.push(`Bot "${plan.suggestedName}" (${plan.skills.length} skill(s))`)
+  const pausedRoutinesCount = bots.reduce((count, { plan }) => count + plan.routines.length, 0)
+  if (pausedRoutinesCount > 0)
+    converted.push(`${pausedRoutinesCount} routine(s) imported paused (enabled: false).`)
+  // Without content to identify it, a workspace is identified by its location.
+  if (!orcaYamlPath && !conductorConfigPath && !botFingerprint)
+    hash.update(`path\0${realpathSync(root)}`)
 
-  return decode(workspaceMigrationPlanSchema, {
+  const plan = decode(workspaceMigrationPlanSchema, {
     source,
     sourcePath: root,
-    sourceFingerprint: hash.digest('hex') || createHash('sha256').update(root).digest('hex'),
+    sourceFingerprint: hash.digest('hex'),
     ...(convertedDovoConfig ? { convertedDovoConfig } : {}),
     scriptsUntrustedUntilReviewed: convertedDovoConfig
       ? hasExecutableRepoScripts(convertedDovoConfig)
@@ -140,6 +200,7 @@ export function scanWorkspaceMigration(
     staysBehind: staysBehind.slice(0, 200),
     pausedRoutinesCount,
   })
+  return { plan, bots }
 }
 
 export interface WorkspaceMigrationCommitResult {
@@ -147,16 +208,56 @@ export interface WorkspaceMigrationCommitResult {
   alreadyImported: boolean
   repositoryId?: string
   repositoryName?: string
+  /** The first imported Bot. */
   botId?: string
+  botIds: string[]
   pausedRoutinesCreated: number
   scriptsUntrustedUntilReviewed: boolean
+}
+
+type MigrationReceipt = {
+  repositoryId?: string
+  repositoryName?: string
+  /** Receipts written before multi-Bot imports hold one `botId`. */
+  botId?: string
+  bots?: { folder: string; botId: string }[]
+  pausedRoutinesCreated?: number
+}
+
+/** Read this workspace's receipt. Copies of one configuration share a fingerprint, so receipts
+ * are kept per path. Older receipts have no path and count only for their own repository. */
+function readReceipt(
+  s: Services,
+  receiptKey: string,
+  plan: WorkspaceMigrationPlan,
+): MigrationReceipt | undefined {
+  const read = (id: string) => {
+    const row = s.db.prepare('SELECT value FROM documents WHERE id = ?').pluck().get(id) as
+      | string
+      | undefined
+    if (!row) return undefined
+    try {
+      return JSON.parse(row) as MigrationReceipt
+    } catch {
+      // Corrupt receipt: import again.
+      return undefined
+    }
+  }
+  const saved = read(receiptKey)
+  if (saved) return saved
+  const legacy = read(`workspace-migration:${plan.sourceFingerprint}`)
+  if (!legacy?.repositoryId) return legacy
+  const repository = s.store.get().repositories.find((repo) => repo.id === legacy.repositoryId)
+  if (!repository || !existsSync(repository.path)) return undefined
+  const inside = relative(realpathSync(repository.path), realpathSync(plan.sourcePath))
+  return inside.split(/[\\/]/)[0] === '..' || isAbsolute(inside) ? undefined : legacy
 }
 
 /** Idempotently commit a reviewed Orca / Conductor workspace migration:
  * - Registers existing local Git checkouts in place (preserving worktrees and files untouched)
  * - Imports discovered Bots with skills and strictly paused routines (`enabled: false`)
  * - Never auto-trusts converted `dovo.yaml` scripts (human review stays mandatory)
- * - Persists a migration receipt keyed by `sourceFingerprint` so reruns are idempotent. */
+ * - Persists a migration receipt per fingerprint and path so reruns are idempotent. */
 export async function commitWorkspaceMigration(
   s: Services,
   input: {
@@ -165,173 +266,146 @@ export async function commitWorkspaceMigration(
     repositoryName?: string
   },
 ): Promise<WorkspaceMigrationCommitResult> {
-  const plan = scanWorkspaceMigration(input.directoryPath, input.source)
-  const receiptKey = `workspace-migration:${plan.sourceFingerprint}`
-  const existingReceiptRow = s.db
-    .prepare('SELECT value FROM documents WHERE id = ?')
-    .pluck()
-    .get(receiptKey) as string | undefined
-  if (existingReceiptRow) {
-    try {
-      const saved = JSON.parse(existingReceiptRow) as {
-        repositoryId?: string
-        repositoryName?: string
-        botId?: string
-        pausedRoutinesCreated?: number
-      }
-      const ws = s.store.get()
-      const repoStillPresent =
-        !saved.repositoryId || ws.repositories.some((r) => r.id === saved.repositoryId)
-      const botStillPresent = !saved.botId || ws.tasks.some((t) => t.id === saved.botId)
-      if (repoStillPresent && botStillPresent) {
-        return {
-          plan,
-          alreadyImported: true,
-          ...(saved.repositoryId ? { repositoryId: saved.repositoryId } : {}),
-          ...(saved.repositoryName ? { repositoryName: saved.repositoryName } : {}),
-          ...(saved.botId ? { botId: saved.botId } : {}),
-          pausedRoutinesCreated: saved.pausedRoutinesCreated ?? 0,
-          scriptsUntrustedUntilReviewed: plan.scriptsUntrustedUntilReviewed,
-        }
-      }
-    } catch {
-      // Corrupt legacy receipt: fall through and re-commit cleanly.
-    }
-  }
+  const { plan, bots } = scanWorkspace(input.directoryPath, input.source)
+  for (const bot of bots) requireImportableRoutines(bot.plan)
 
-  let repositoryId: string | undefined
-  let repositoryName: string | undefined
-  const existingRepo = s.store.get().repositories.find((r) => r.path === plan.sourcePath)
-  if (existingRepo) {
-    repositoryId = existingRepo.id
-    repositoryName = existingRepo.name
-  } else if (existsSync(join(plan.sourcePath, '.git')) || plan.convertedDovoConfig) {
+  let inspected: Pick<Repository, 'path' | 'branch' | 'kind'> | undefined
+  if (
+    !s.store.get().repositories.some((repo) => repo.path === plan.sourcePath) &&
+    (existsSync(join(plan.sourcePath, '.git')) || plan.convertedDovoConfig)
+  ) {
     const isGit = await s.git.isRepository(plan.sourcePath).catch(() => false)
-    const inspected = isGit
-      ? await s.git.inspect(plan.sourcePath).catch(() => ({
-          path: plan.sourcePath,
-          branch: 'main',
-          kind: undefined,
-        }))
-      : { path: plan.sourcePath, branch: '', kind: 'folder' as const }
-    const repo: Repository = {
-      id: randomUUID(),
-      name: (
-        input.repositoryName?.trim() ||
-        basename(plan.sourcePath) ||
-        'Imported workspace'
-      ).slice(0, 120),
-      path: inspected.path,
-      branch: inspected.branch,
-      ...('kind' in inspected && inspected.kind ? { kind: inspected.kind } : {}),
-    }
-    s.store.update((ws) => ({
-      ...ws,
-      repositories: ws.repositories.some((r) => r.path === repo.path)
-        ? ws.repositories
-        : [...ws.repositories, repo],
-    }))
-    repositoryId = repo.id
-    repositoryName = repo.name
+    inspected = isGit
+      ? await s.git
+          .inspect(plan.sourcePath)
+          .catch(() => ({ path: plan.sourcePath, branch: 'main' }))
+      : { path: plan.sourcePath, branch: '', kind: 'folder' }
   }
 
-  let botId: string | undefined
-  let pausedRoutinesCreated = 0
-  const botScanDir =
-    existsSync(join(plan.sourcePath, 'bots')) &&
-    statSync(join(plan.sourcePath, 'bots')).isDirectory()
-      ? join(plan.sourcePath, 'bots')
-      : existsSync(join(plan.sourcePath, 'bot.json'))
-        ? plan.sourcePath
-        : undefined
-  if (botScanDir) {
-    const botPlan = scanLocalBotImport(botScanDir)
-    const now = new Date().toISOString()
-    const createdBotId = randomUUID()
-    const defaultAgent = s.store.get().agents[0]
-    s.store.patch(
-      {
-        collection: 'tasks',
-        id: createdBotId,
-        create: {
-          id: createdBotId,
-          title: botPlan.suggestedName.slice(0, 200),
-          repositoryId: repositoryId ?? SCRATCH_PROJECT_ID,
-          agentId: defaultAgent?.id ?? '',
-          status: 'draft',
-          createdAt: now,
-          messages: [],
-          files: [],
-          draft: '',
-          example: false,
-        },
-        changes: {},
-      },
-      {
-        bot: {
-          role: botPlan.suggestedRole,
-          responsibilities: botPlan.suggestedResponsibilities,
-          state: 'active',
-          revision: randomUUID(),
-          createdAt: now,
-          updatedAt: now,
-          resources: {
-            mcpServers: [],
-            skills: botPlan.skills.map((skill) => ({
-              name: skill.name,
-              description: skill.description,
-              content: skill.content,
-              enabled: true,
-            })),
-            disabledMcpServers: [],
-            disabledSkills: [],
-          },
-        },
-      },
+  const pathHash = createHash('sha256').update(realpathSync(plan.sourcePath)).digest('hex')
+  const receiptKey = `workspace-migration:${plan.sourceFingerprint}:${pathHash}`
+  // The project, its Bots and the receipt commit together, so a failure leaves nothing to clean up.
+  return s.store.transaction(() => {
+    const receipt = readReceipt(s, receiptKey, plan)
+    const workspace = s.store.get()
+    const savedBots = new Map(
+      receipt?.bots?.map((bot) => [bot.folder, bot.botId]) ??
+        (receipt?.botId && bots[0] ? [[bots[0].folder, receipt.botId]] : []),
     )
-    botId = createdBotId
-    for (const routine of botPlan.routines) {
-      s.botWakeups.upsert(
-        createdBotId,
-        {
-          label: routine.name.slice(0, 100),
-          prompt: routine.objective,
-          kind: 'recurring',
-          schedule: routine.schedule || '0 9 * * 1-5',
-          timezone: 'UTC',
-          enabled: false,
-        },
-        'human',
-      )
-      pausedRoutinesCreated++
+    const presentBotId = (folder: string) => {
+      const botId = savedBots.get(folder)
+      return workspace.tasks.some((task) => task.id === botId) ? botId : undefined
     }
-  }
+    if (
+      receipt &&
+      (!receipt.repositoryId ||
+        workspace.repositories.some((repo) => repo.id === receipt.repositoryId)) &&
+      bots.every((bot) => presentBotId(bot.folder))
+    ) {
+      const botIds = bots.map((bot) => presentBotId(bot.folder)!)
+      return {
+        plan,
+        alreadyImported: true,
+        ...(receipt.repositoryId ? { repositoryId: receipt.repositoryId } : {}),
+        ...(receipt.repositoryName ? { repositoryName: receipt.repositoryName } : {}),
+        ...(botIds[0] ? { botId: botIds[0] } : {}),
+        botIds,
+        pausedRoutinesCreated: receipt.pausedRoutinesCreated ?? 0,
+        scriptsUntrustedUntilReviewed: plan.scriptsUntrustedUntilReviewed,
+      }
+    }
 
-  s.db.prepare('INSERT OR REPLACE INTO documents (id, value) VALUES (?, ?)').run(
-    receiptKey,
-    JSON.stringify({
-      repositoryId,
-      repositoryName,
-      botId,
+    let repository = workspace.repositories.find(
+      (repo) => repo.path === plan.sourcePath || repo.path === inspected?.path,
+    )
+    if (!repository && inspected) {
+      const created: Repository = {
+        id: randomUUID(),
+        name: (
+          input.repositoryName?.trim() ||
+          basename(plan.sourcePath) ||
+          'Imported workspace'
+        ).slice(0, 120),
+        path: inspected.path,
+        branch: inspected.branch,
+        ...(inspected.kind ? { kind: inspected.kind } : {}),
+      }
+      s.store.update((ws) => ({ ...ws, repositories: [...ws.repositories, created] }))
+      repository = created
+    }
+
+    let pausedRoutinesCreated = 0
+    const importedBots = bots.map(({ folder, plan: botPlan }) => {
+      const present = presentBotId(folder)
+      if (present) return { folder, botId: present }
+      const botId = createImportedBot(s, botPlan, repository?.id ?? SCRATCH_PROJECT_ID)
+      pausedRoutinesCreated += importBotRoutines(s, botId, botPlan)
+      return { folder, botId }
+    })
+    const botIds = importedBots.map((bot) => bot.botId)
+    const saved = {
+      ...(repository ? { repositoryId: repository.id, repositoryName: repository.name } : {}),
+      ...(botIds[0] ? { botId: botIds[0] } : {}),
+    }
+    s.db.prepare('INSERT OR REPLACE INTO documents (id, value) VALUES (?, ?)').run(
+      receiptKey,
+      JSON.stringify({
+        ...saved,
+        bots: importedBots,
+        pausedRoutinesCreated,
+        committedAt: new Date().toISOString(),
+      }),
+    )
+    s.activity.add('workspace', plan.sourcePath, `Migrated ${plan.source} workspace`, {
+      repositoryId: repository?.id,
+      botIds,
       pausedRoutinesCreated,
-      committedAt: new Date().toISOString(),
-    }),
-  )
-  s.activity.add('workspace', plan.sourcePath, `Migrated ${plan.source} workspace`, {
-    repositoryId,
-    botId,
-    pausedRoutinesCreated,
-    scriptsUntrustedUntilReviewed: plan.scriptsUntrustedUntilReviewed,
+      scriptsUntrustedUntilReviewed: plan.scriptsUntrustedUntilReviewed,
+    })
+    s.store.bumpRevision()
+    return {
+      plan,
+      alreadyImported: false,
+      ...saved,
+      botIds,
+      pausedRoutinesCreated,
+      scriptsUntrustedUntilReviewed: plan.scriptsUntrustedUntilReviewed,
+    }
   })
-  s.store.bumpRevision()
+}
 
-  return {
-    plan,
-    alreadyImported: false,
-    ...(repositoryId ? { repositoryId } : {}),
-    ...(repositoryName ? { repositoryName } : {}),
-    ...(botId ? { botId } : {}),
-    pausedRoutinesCreated,
-    scriptsUntrustedUntilReviewed: plan.scriptsUntrustedUntilReviewed,
-  }
+function createImportedBot(s: Services, plan: BotImportPlan, repositoryId: string): string {
+  const id = randomUUID()
+  const now = new Date().toISOString()
+  s.store.patch(
+    {
+      collection: 'tasks',
+      id,
+      create: {
+        id,
+        title: plan.suggestedName.slice(0, 200),
+        repositoryId,
+        agentId: s.store.get().agents[0]?.id ?? '',
+        status: 'draft',
+        createdAt: now,
+        messages: [],
+        files: [],
+        draft: '',
+        example: false,
+      },
+      changes: {},
+    },
+    {
+      bot: {
+        role: plan.suggestedRole,
+        responsibilities: plan.suggestedResponsibilities,
+        state: 'active',
+        revision: randomUUID(),
+        createdAt: now,
+        updatedAt: now,
+        resources: importedBotResources(plan),
+      },
+    },
+  )
+  return id
 }

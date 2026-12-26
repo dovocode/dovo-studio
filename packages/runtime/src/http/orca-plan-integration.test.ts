@@ -118,7 +118,9 @@ it('instantiates report-first Bot templates v2 with starter skills, paused routi
     }
     expect(committed.plan.staysBehind.some((item) => item.sourcePath.includes('.env'))).toBe(true)
     const importedWakeups = s.botWakeups.list(committed.id)
-    expect(importedWakeups.every((w) => w.enabled === false)).toBe(true)
+    expect(importedWakeups).toMatchObject([
+      { label: 'Weekly check', schedule: '0 9 * * 1', prompt: 'Check tags', enabled: false },
+    ])
   } finally {
     rmSync(importDir, { recursive: true, force: true })
   }
@@ -605,7 +607,9 @@ it('enforces single-writer Chat<->PTY handoff lock, MCP Skills Discovery 2026-07
     expect(firstBody.botId).toBeTruthy()
     expect(firstBody.pausedRoutinesCreated).toBe(1)
     expect(firstBody.scriptsUntrustedUntilReviewed).toBe(true)
-    expect(s.botWakeups.list(firstBody.botId!).every((w) => w.enabled === false)).toBe(true)
+    expect(s.botWakeups.list(firstBody.botId!)).toMatchObject([
+      { label: 'Morning sweep', schedule: '0 9 * * 1-5', prompt: 'Check CI', enabled: false },
+    ])
 
     // Second commit must be completely idempotent (no duplicate repos or bots)
     const secondCommit = await f.request('/api/migration/commit', { directoryPath: migrateRepo })

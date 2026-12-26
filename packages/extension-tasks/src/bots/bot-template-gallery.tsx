@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Schema } from 'effect'
 import { FolderInput, ShieldAlert, Sparkles } from 'lucide-react'
 import {
@@ -12,14 +12,24 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button, Input } from '@dovo/studio-ui'
 
 export function BotTemplateGalleryAndImport({
+  targetHostKey,
+  targetConnected,
+  targetBotImportSupported,
+  scanImport,
   onSelectTemplate,
   onSelectImportPlan,
 }: {
+  targetHostKey?: string
+  targetConnected?: boolean
+  targetBotImportSupported?: boolean
+  scanImport?: (directoryPath: string) => Promise<BotImportPlan>
   onSelectTemplate: (template: BotTemplateV2) => void
   onSelectImportPlan: (plan: BotImportPlan) => void
 }) {
   const uiText = useInterfaceText()
-  const { snapshot, connected, request } = useWorkspace()
+  const { snapshot, connected: workspaceConnected, request } = useWorkspace()
+  const connected = targetConnected ?? workspaceConnected
+  const botImportSupported = targetBotImportSupported ?? snapshot?.botImportSupported === true
   const [mode, setMode] = useState<'templates' | 'import'>('templates')
   const [category, setCategory] = useState<'all' | BotTemplateCategory>('all')
   const [search, setSearch] = useState('')
@@ -27,6 +37,12 @@ export function BotTemplateGalleryAndImport({
   const [importPlan, setImportPlan] = useState<BotImportPlan>()
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState('')
+
+  useEffect(() => {
+    setImportPlan(undefined)
+    setScanError('')
+    if (!botImportSupported && mode === 'import') setMode('templates')
+  }, [targetHostKey, botImportSupported, mode])
 
   const filtered = useMemo(
     () =>
@@ -39,16 +55,21 @@ export function BotTemplateGalleryAndImport({
   )
 
   const runScan = async () => {
-    if (!importPath.trim() || !connected) return
+    const trimmed = importPath.trim()
+    if (!trimmed || !connected) return
     setScanning(true)
     setScanError('')
     try {
-      const res = (await request(
-        '/api/bots/import/scan',
-        { directoryPath: importPath.trim() },
-        Schema.Unknown,
-      )) as { plan: BotImportPlan }
-      setImportPlan(res.plan)
+      const plan = scanImport
+        ? await scanImport(trimmed)
+        : (
+            (await request(
+              '/api/bots/import/scan',
+              { directoryPath: trimmed },
+              Schema.Unknown,
+            )) as { plan: BotImportPlan }
+          ).plan
+      setImportPlan(plan)
     } catch (cause) {
       setScanError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -61,6 +82,7 @@ export function BotTemplateGalleryAndImport({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5">
           <Button
+            type="button"
             size="sm"
             variant={mode === 'templates' ? 'default' : 'outline'}
             onClick={() => setMode('templates')}
@@ -68,8 +90,9 @@ export function BotTemplateGalleryAndImport({
             <Sparkles className="mr-1 size-3.5" />
             {uiText('Starter Templates')} ({CURATED_BOT_TEMPLATES.length})
           </Button>
-          {snapshot?.botImportSupported && (
+          {botImportSupported && (
             <Button
+              type="button"
               size="sm"
               variant={mode === 'import' ? 'default' : 'outline'}
               onClick={() => setMode('import')}
@@ -97,6 +120,7 @@ export function BotTemplateGalleryAndImport({
               (cat) => (
                 <Button
                   key={cat}
+                  type="button"
                   size="sm"
                   variant={category === cat ? 'default' : 'ghost'}
                   onClick={() => setCategory(cat)}
@@ -131,6 +155,7 @@ export function BotTemplateGalleryAndImport({
               disabled={!connected || scanning}
             />
             <Button
+              type="button"
               size="sm"
               disabled={!connected || scanning || !importPath.trim()}
               onClick={() => void runScan()}
@@ -149,7 +174,7 @@ export function BotTemplateGalleryAndImport({
                 <span className="font-semibold">
                   {importPlan.suggestedName} ({importPlan.sourceKind})
                 </span>
-                <Button size="sm" onClick={() => onSelectImportPlan(importPlan)}>
+                <Button type="button" size="sm" onClick={() => onSelectImportPlan(importPlan)}>
                   {uiText('Use imported plan')}
                 </Button>
               </div>

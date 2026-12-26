@@ -1374,6 +1374,7 @@ export function createServices(
           ).run('browser-session-ends', JSON.stringify(history))
         },
       },
+      (profileId) => browserCookieImports.listCookies(profileId),
     ),
     browserTickets: new SocketTickets(),
     desktopBrowsers: new DesktopBrowserStream(),
@@ -1449,6 +1450,7 @@ export function createServices(
     }
   }, 15_000)
   lifecycleTimer.unref()
+  let larkFlush: Promise<void> | undefined
   services.acpController.signal.addEventListener(
     'abort',
     () => {
@@ -1459,12 +1461,15 @@ export function createServices(
       if (otlpCfg.enabled && otlpCfg.endpointUrl && competitive.otlp.peekSpans().length > 0) {
         void competitive.otlp.flush().catch(() => {})
       }
-      if (round34.hasLarkOutboxPending()) {
-        void round34.deliverLarkOutbox().catch(() => {})
-      }
+      larkFlush = round34.flushLarkOutboxForShutdown()
     },
     { once: true },
   )
+  // The host waits for this disposer before it closes SQLite, so it also waits for the last replies.
+  const disposePushNotifications = pushNotifications.dispose.bind(pushNotifications)
+  pushNotifications.dispose = async () => {
+    await Promise.all([disposePushNotifications(), larkFlush])
+  }
   services.peers.internet.registerRemoteMcp(
     (claim, authorize) => remoteMcpTool(services, claim, authorize),
     () => enabledStudioTools(preferences.get()).automations,

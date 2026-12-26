@@ -437,24 +437,27 @@ export function createRound2Route(s: Services) {
           messageId: string
           decision: 'sent' | 'dismissed'
         }
-        const message = s.guestShares.decideMessage(input.messageId, input.decision)
-        if (message.status === 'sent') {
-          const now = new Date().toISOString()
-          s.store.updateTaskHistory(message.taskId, (current) => ({
-            ...current,
-            updatedAt: now,
-            messages: [
-              ...current.messages,
-              {
-                id: message.id,
-                role: 'user' as const,
-                text: `[Guest: ${message.guestName}] ${message.text}`,
-                createdAt: now,
-              },
-            ],
-          }))
-        }
-        return { message }
+        // The decision and the message commit together, so a failed send stays pending.
+        return s.store.transaction(() => {
+          const message = s.guestShares.decideMessage(input.messageId, input.decision)
+          if (message.status === 'sent') {
+            const now = new Date().toISOString()
+            s.store.updateTaskHistory(message.taskId, (current) => ({
+              ...current,
+              updatedAt: now,
+              messages: [
+                ...current.messages,
+                {
+                  id: message.id,
+                  role: 'user' as const,
+                  text: `[Guest: ${message.guestName}] ${message.text}`,
+                  createdAt: now,
+                },
+              ],
+            }))
+          }
+          return { message }
+        })
       }
 
       // 14. Shared Local Speech Models Discovery

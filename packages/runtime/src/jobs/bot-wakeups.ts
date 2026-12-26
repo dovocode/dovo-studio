@@ -8,6 +8,7 @@ import {
   botWakeupMessageText,
   buildBotAutoWakePrompt,
   commitBotWakeupDispatch,
+  CURATED_BOT_TEMPLATES,
   evaluateBotWakeupAdmission,
   inferBotAutoWakeChecks,
   nextWakeupTime,
@@ -31,6 +32,22 @@ import type { BotIntelligenceStore } from '../runtime-bot-intelligence.js'
 import { errorMessage, HttpError } from '../errors.js'
 
 const WAKEUP_POLL_MS = 15_000
+
+/** The signal gate sees only local Bot items and threads. These starter routines check deploys,
+ * other computers and MCP resources, so an unchanged local snapshot says nothing about them.
+ * Bots created by earlier versions still have `onlyOnChange` saved on these routines. */
+const EXTERNAL_CHECK_TEMPLATES = new Set([
+  'deploy-watch',
+  'cross-computer-fleet-health',
+  'mcp-resource-watcher',
+])
+const externalCheckPrompts = new Set(
+  CURATED_BOT_TEMPLATES.filter((template) => EXTERNAL_CHECK_TEMPLATES.has(template.id)).flatMap(
+    (template) => template.starterRoutines.map((routine) => routine.objective),
+  ),
+)
+const usesLocalSignalGate = (wakeup: BotWakeup) =>
+  Boolean(wakeup.onlyOnChange) && !externalCheckPrompts.has(wakeup.prompt)
 
 export class BotWakeups {
   private poller?: ReturnType<typeof startPolling>
@@ -271,9 +288,10 @@ export class BotWakeups {
       const current = task.bot.wakeups ?? []
       const existing = current.find((item) => item.id === wakeupId)
       if (!existing) throw new HttpError(404, 'Wake-up not found')
+      // Snoozing keeps the revision: it does not change the work, so a dispatch already in
+      // flight still completes this occurrence instead of running again after the snooze.
       saved = {
         ...existing,
-        revision: (existing.revision ?? 0) + 1,
         snoozedUntil: snoozedUntil ?? undefined,
         updatedAt: nowIso,
       }
@@ -394,11 +412,11 @@ export class BotWakeups {
 
   private commitOutcome(
     botId: string,
-    wakeupId: string,
-    expectedRevision: number,
+    claimed: BotWakeup,
     outcome: BotWakeupDispatchOutcome,
     nowMs: number,
   ) {
+    const expectedRevision = claimed.revision ?? 0
     const nowIso = new Date(nowMs).toISOString()
     this.deps.store.transaction(() => {
       const task = this.deps.store.get().tasks.find((item) => item.id === botId)
@@ -406,10 +424,14 @@ export class BotWakeups {
       const current = task.bot.wakeups ?? []
       let changed = false
       const nextWakeups = current.map((item) => {
-        if (item.id !== wakeupId) return item
+        if (item.id !== claimed.id) return item
         const next = commitBotWakeupDispatch(item, { expectedRevision }, outcome, nowMs)
-        if (next !== item) changed = true
-        return next
+        if (next === item) return item
+        changed = true
+        // A snooze chosen during the dispatch applies to the next occurrence.
+        return next.enabled && item.snoozedUntil !== claimed.snoozedUntil
+          ? { ...next, snoozedUntil: item.snoozedUntil }
+          : next
       })
       if (!changed) return
       this.deps.store.updateTask(botId, (t) => ({
@@ -469,8 +491,7 @@ export class BotWakeups {
         if (admission.kind === 'defer') {
           this.commitOutcome(
             botId,
-            wakeup.id,
-            expectedRevision,
+            wakeup,
             { deferred: true, outcome: admission.outcome, reason: admission.reason },
             nowMs,
           )
@@ -481,7 +502,7 @@ export class BotWakeups {
         // acknowledge a changed snapshot after dispatch succeeds.
         let signalDeltaSummary: string | undefined
         let pendingSignalAck: { scopeKey: string; snapshot: BotSignalSnapshot } | undefined
-        if (wakeup.onlyOnChange && this.deps.botIntelligence) {
+        if (usesLocalSignalGate(wakeup) && this.deps.botIntelligence) {
           const scopeKey = `wakeup:${botId}:${wakeup.id}`
           const snapshot = this.collectSignalSnapshot(liveTask)
           const gate = this.deps.botIntelligence.peekSignalGate(scopeKey, snapshot)
@@ -490,8 +511,7 @@ export class BotWakeups {
             this.deps.botIntelligence.ackSignalGate(scopeKey, snapshot, false, botId)
             this.commitOutcome(
               botId,
-              wakeup.id,
-              expectedRevision,
+              wakeup,
               {
                 skippedNoChange: true,
                 nextWakeAt,
@@ -531,13 +551,7 @@ export class BotWakeups {
         }
 
         if (nextError) {
-          this.commitOutcome(
-            botId,
-            wakeup.id,
-            expectedRevision,
-            { ok: false, error: nextError },
-            nowMs,
-          )
+          this.commitOutcome(botId, wakeup, { ok: false, error: nextError }, nowMs)
           continue
         }
 
@@ -552,8 +566,7 @@ export class BotWakeups {
         const { nextWakeAt, scheduleError } = this.computeNextRecurring(wakeup, now)
         this.commitOutcome(
           botId,
-          wakeup.id,
-          expectedRevision,
+          wakeup,
           {
             ok: true,
             nextWakeAt,

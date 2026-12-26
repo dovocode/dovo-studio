@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { copyFile, mkdir, readFile, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { promisify } from 'node:util'
@@ -26,6 +26,7 @@ import {
   type MergeTrainRecord,
   type MergeTrainStep,
   type ThreadResumeRecap,
+  type TaskHarness,
   type TriageDeckItem,
   type TriageSnoozePreset,
 } from '@dovo/protocol'
@@ -39,6 +40,37 @@ import {
 } from './agent-tools/code-intel-tools.js'
 import { refreshTaskChanges } from './scm/git/task-changes.js'
 import { studioPeers } from './studio/peers.js'
+
+type StoredSwitch = HarnessSwitchRecord & { previousHarness?: TaskHarness }
+
+function readSwitch(payload: string) {
+  const { previousHarness, ...record } = JSON.parse(payload) as StoredSwitch
+  return { previousHarness, record }
+}
+
+type MergeBackup = { before: string | null; mergedHash: string | null }
+type MergeBackups = Record<string, MergeBackup>
+
+async function readOptionalFile(path: string) {
+  try {
+    return await readFile(path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+    throw error
+  }
+}
+
+function fileHash(bytes: Buffer | null) {
+  return bytes === null ? null : createHash('sha256').update(bytes).digest('hex')
+}
+
+async function removeIfPresent(path: string) {
+  try {
+    await unlink(path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+}
 
 const runExec = promisify(execFile)
 
@@ -158,45 +190,47 @@ export class LeapfrogStore {
       createdAt: now,
     }
 
-    this.db
-      .prepare(
-        `INSERT INTO leapfrog_harness_switches (id, task_id, payload, created_at)
-         VALUES (?, ?, ?, ?)`,
-      )
-      .run(record.id, task.id, JSON.stringify(record), now)
-
-    s.store.updateTaskHistory(task.id, (current) => ({
-      ...current,
-      agentId: targetAgent.id,
-      ...(applyModelOverride
-        ? {
-            agentOverrides: {
-              ...current.agentOverrides,
-              model: input.targetModel,
-            },
-          }
-        : {}),
-      sessionId: undefined,
-      providerLock: targetAgent.provider,
-      harnessHandoff: {
-        id: record.id,
-        provider: targetAgent.provider,
-        harnessLabel: applyModelOverride
-          ? `${targetAgent.name} (${input.targetModel})`
-          : targetAgent.name,
-        createdAt: now,
-      },
-      updatedAt: now,
-      messages: [
-        ...current.messages,
-        {
-          id: `handoff-${record.id}`,
-          role: 'assistant' as const,
-          text: packet.handoffPrompt,
+    s.store.transaction(() => {
+      s.store.updateTaskHistory(task.id, (current) => ({
+        ...current,
+        agentId: targetAgent.id,
+        harness: undefined,
+        ...(applyModelOverride
+          ? {
+              agentOverrides: {
+                ...current.agentOverrides,
+                model: input.targetModel,
+              },
+            }
+          : {}),
+        sessionId: undefined,
+        providerLock: targetAgent.provider,
+        harnessHandoff: {
+          id: record.id,
+          provider: targetAgent.provider,
+          harnessLabel: applyModelOverride
+            ? `${targetAgent.name} (${input.targetModel})`
+            : targetAgent.name,
           createdAt: now,
         },
-      ],
-    }))
+        updatedAt: now,
+        messages: [
+          ...current.messages,
+          {
+            id: `handoff-${record.id}`,
+            role: 'assistant' as const,
+            text: packet.handoffPrompt,
+            createdAt: now,
+          },
+        ],
+      }))
+      this.db
+        .prepare(
+          `INSERT INTO leapfrog_harness_switches (id, task_id, payload, created_at)
+         VALUES (?, ?, ?, ?)`,
+        )
+        .run(record.id, task.id, JSON.stringify({ ...record, previousHarness: task.harness }), now)
+    })
     return { record, handoffPrompt: packet.handoffPrompt }
   }
 
@@ -209,7 +243,7 @@ export class LeapfrogStore {
       .prepare('SELECT payload FROM leapfrog_harness_switches WHERE id = ?')
       .get(switchId) as { payload: string } | undefined
     if (!row) throw new HttpError(404, 'Harness switch record not found.')
-    const record = JSON.parse(row.payload) as HarnessSwitchRecord
+    const { record, previousHarness } = readSwitch(row.payload)
     if (expectedTaskId && record.taskId !== expectedTaskId) {
       throw new HttpError(403, '[OUTSIDE_SCOPE] Harness switch record belongs to another thread.')
     }
@@ -219,41 +253,53 @@ export class LeapfrogStore {
     const now = new Date().toISOString()
     const updated: HarnessSwitchRecord = { ...record, reverted: true }
 
-    this.db
-      .prepare('UPDATE leapfrog_harness_switches SET payload = ? WHERE id = ?')
-      .run(JSON.stringify(updated), switchId)
-
-    const fromAgent = s.store.get().agents.find((agent) => agent.id === record.fromAgentId)
-    s.store.updateTaskHistory(record.taskId, (current) => {
-      let nextOverrides = current.agentOverrides
-      if (record.targetModel !== undefined) {
-        if (record.hadModelOverride) {
-          nextOverrides = { ...current.agentOverrides, model: record.previousModelOverride }
-        } else if (current.agentOverrides) {
-          const { model: _removed, ...rest } = current.agentOverrides
-          nextOverrides = Object.keys(rest).length > 0 ? rest : undefined
+    const latest = this.db
+      .prepare(
+        "SELECT id FROM leapfrog_harness_switches WHERE task_id = ? AND json_extract(payload, '$.reverted') = 0 ORDER BY rowid DESC LIMIT 1",
+      )
+      .get(record.taskId) as { id: string } | undefined
+    if (latest?.id !== switchId || s.store.task(record.taskId).agentId !== record.toAgentId)
+      throw new HttpError(409, 'Only the latest active harness switch can be reverted.')
+    s.store.transaction(() => {
+      const preset = s.store.get().agents.find((agent) => agent.id === record.fromAgentId)
+      const fromAgent = previousHarness
+        ? { provider: previousHarness.provider, name: preset?.name ?? previousHarness.provider }
+        : preset
+      s.store.updateTaskHistory(record.taskId, (current) => {
+        let nextOverrides = current.agentOverrides
+        if (record.targetModel !== undefined) {
+          if (record.hadModelOverride) {
+            nextOverrides = { ...current.agentOverrides, model: record.previousModelOverride }
+          } else if (current.agentOverrides) {
+            const { model: _removed, ...rest } = current.agentOverrides
+            nextOverrides = Object.keys(rest).length > 0 ? rest : undefined
+          }
         }
-      }
-      return {
-        ...current,
-        agentId: record.fromAgentId,
-        agentOverrides: nextOverrides,
-        sessionId: record.previousSessionId,
-        providerLock:
-          (record.previousProviderLock as typeof current.providerLock) ?? fromAgent?.provider,
-        ...(fromAgent
-          ? {
-              harnessHandoff: {
-                id: `revert-${record.id}`,
-                provider: fromAgent.provider,
-                harnessLabel: fromAgent.name,
-                createdAt: now,
-              },
-            }
-          : {}),
-        updatedAt: now,
-        messages: current.messages.filter((m) => m.id !== `handoff-${record.id}`),
-      }
+        return {
+          ...current,
+          agentId: record.fromAgentId,
+          harness: previousHarness,
+          agentOverrides: nextOverrides,
+          sessionId: record.previousSessionId,
+          providerLock:
+            (record.previousProviderLock as typeof current.providerLock) ?? fromAgent?.provider,
+          ...(fromAgent
+            ? {
+                harnessHandoff: {
+                  id: `revert-${record.id}`,
+                  provider: fromAgent.provider,
+                  harnessLabel: fromAgent.name,
+                  createdAt: now,
+                },
+              }
+            : {}),
+          updatedAt: now,
+          messages: current.messages.filter((m) => m.id !== `handoff-${record.id}`),
+        }
+      })
+      this.db
+        .prepare('UPDATE leapfrog_harness_switches SET payload = ? WHERE id = ?')
+        .run(JSON.stringify(updated), switchId)
     })
     return { ok: true, record: updated }
   }
@@ -261,10 +307,10 @@ export class LeapfrogStore {
   listHarnessSwitches(taskId: string): HarnessSwitchRecord[] {
     const rows = this.db
       .prepare(
-        'SELECT payload FROM leapfrog_harness_switches WHERE task_id = ? ORDER BY created_at DESC LIMIT 20',
+        'SELECT payload FROM leapfrog_harness_switches WHERE task_id = ? ORDER BY rowid DESC LIMIT 20',
       )
       .all(taskId) as Array<{ payload: string }>
-    return rows.map((r) => JSON.parse(r.payload) as HarnessSwitchRecord)
+    return rows.map((r) => readSwitch(r.payload).record)
   }
 
   // -------------------------------------------------------------------------
@@ -713,6 +759,7 @@ export class LeapfrogStore {
       return { ok: true, taskId: task.id, action: input.triageAction, snoozedUntil }
     }
 
+    if (input.triageAction !== 'start_agent') throw new HttpError(400, 'Unknown triage action.')
     // start_agent: send explicit follow-up prompt or rescue the thread's unsent draft.
     const text = input.prompt?.trim() || task.draft?.trim() || ''
     if (!text) {
@@ -720,10 +767,12 @@ export class LeapfrogStore {
     }
     const usedDraft = !input.prompt?.trim() && Boolean(task.draft?.trim())
     const messageId = `triage-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-    if (usedDraft) {
-      s.store.updateTask(task.id, (current) => ({ ...current, draft: '', updatedAt: now }))
-    }
     await s.tasks.send(task.id, messageId, text)
+    if (usedDraft) {
+      s.store.updateTask(task.id, (current) =>
+        current.draft === task.draft ? { ...current, draft: '' } : current,
+      )
+    }
     return {
       ok: true,
       taskId: task.id,
@@ -897,24 +946,31 @@ export class LeapfrogStore {
 
   private async restoreMergeTrainBackups(
     parentDir: string,
-    backups: Record<string, { encoding: 'base64'; data: string } | string | null>,
+    backups: MergeBackups,
   ): Promise<{ restoredFiles: string[]; removedFiles: string[] }> {
     const restoredFiles: string[] = []
     const removedFiles: string[] = []
-    for (const [rel, previous] of Object.entries(backups)) {
+    const pending = []
+    for (const [rel, backup] of Object.entries(backups)) {
+      if (!backup || typeof backup !== 'object' || !('mergedHash' in backup))
+        throw new HttpError(409, `Cannot verify legacy merge contents for ${rel}.`)
       const dst = resolveContainedPath(parentDir, rel)
-      if (previous === null) {
-        await unlink(dst).catch(() => undefined)
+      const current = await readOptionalFile(dst)
+      const before = backup.before === null ? null : Buffer.from(backup.before, 'base64')
+      if (current === null ? before === null : before && current.equals(before)) continue
+      if (fileHash(current) !== backup.mergedHash)
+        throw new HttpError(409, `Rollback conflict: ${rel} changed after merge.`)
+      pending.push({ rel, dst, before })
+    }
+    for (const { rel, dst, before } of pending) {
+      if (before === null) {
+        await removeIfPresent(dst)
         removedFiles.push(rel)
-        continue
-      }
-      await mkdir(dirname(dst), { recursive: true })
-      if (typeof previous === 'string') {
-        await writeFile(dst, previous, 'utf8')
       } else {
-        await writeFile(dst, Buffer.from(previous.data, 'base64'))
+        await mkdir(dirname(dst), { recursive: true })
+        await writeFile(dst, before)
+        restoredFiles.push(rel)
       }
-      restoredFiles.push(rel)
     }
     return { restoredFiles, removedFiles }
   }
@@ -974,8 +1030,21 @@ export class LeapfrogStore {
       resolvedChildren.push({ child, dir })
     }
 
+    const owners = new Map<string, string>()
+    for (const { child } of resolvedChildren) {
+      for (const { path } of child.files) {
+        const dst = resolveContainedPath(parentDir, path)
+        const owner = owners.get(dst)
+        if (owner)
+          throw new HttpError(
+            409,
+            `Merge conflict: ${path} is changed by ${owner} and ${child.id}.`,
+          )
+        owners.set(dst, child.id)
+      }
+    }
     const trainId = randomUUID()
-    const backups: Record<string, { encoding: 'base64'; data: string } | string | null> = {}
+    const backups: MergeBackups = Object.create(null)
     const steps: MergeTrainStep[] = []
     let overallStatus: MergeTrainRecord['status'] = 'completed'
 
@@ -994,28 +1063,17 @@ export class LeapfrogStore {
       try {
         for (const rel of childFiles) {
           const dst = resolveContainedPath(parentDir, rel)
-          if (!(rel in backups)) {
-            try {
-              const buf = await readFile(dst)
-              backups[rel] = { encoding: 'base64', data: buf.toString('base64') }
-            } catch (readErr) {
-              if ((readErr as NodeJS.ErrnoException)?.code === 'ENOENT') {
-                backups[rel] = null
-              } else {
-                throw readErr
-              }
-            }
-          }
+          const before = await readOptionalFile(dst)
           const src = resolveContainedPath(childDir, rel)
-          try {
+          const merged = await readOptionalFile(src)
+          backups[rel] = {
+            before: before?.toString('base64') ?? null,
+            mergedHash: fileHash(merged),
+          }
+          if (merged === null) await removeIfPresent(dst)
+          else {
             await mkdir(dirname(dst), { recursive: true })
             await copyFile(src, dst)
-          } catch (copyErr) {
-            if ((copyErr as NodeJS.ErrnoException)?.code === 'ENOENT') {
-              await unlink(dst).catch(() => undefined)
-            } else {
-              throw copyErr
-            }
           }
         }
         step.status = 'applied'
@@ -1056,11 +1114,16 @@ export class LeapfrogStore {
     }
 
     if (overallStatus === 'failed' && Object.keys(backups).length > 0) {
-      await this.restoreMergeTrainBackups(parentDir, backups).catch(() => undefined)
-      for (const step of steps) {
-        if (step.status === 'applied' || step.status === 'verified') {
-          step.status = 'rolled-back'
+      try {
+        await this.restoreMergeTrainBackups(parentDir, backups)
+        for (const step of steps) {
+          if (step.status === 'applied' || step.status === 'verified') {
+            step.status = 'rolled-back'
+          }
         }
+      } catch (error) {
+        const failed = steps.at(-1)!
+        failed.error = `${failed.error}. Rollback failed: ${String(error)}`
       }
     }
 
@@ -1105,10 +1168,7 @@ export class LeapfrogStore {
     if (record.status === 'rolled-back') {
       throw new HttpError(409, `Merge train "${trainId}" was already rolled back.`)
     }
-    const backups = JSON.parse(row.backups_json) as Record<
-      string,
-      { encoding: 'base64'; data: string } | string | null
-    >
+    const backups = JSON.parse(row.backups_json) as MergeBackups
     const parentDir = await resolveToolCheckoutDir(s, record.parentTaskId)
     const { restoredFiles, removedFiles } = await this.restoreMergeTrainBackups(parentDir, backups)
     await refreshTaskChanges(s.store, s.git, record.parentTaskId, parentDir).catch(() => undefined)

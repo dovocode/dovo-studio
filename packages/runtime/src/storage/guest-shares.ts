@@ -199,6 +199,12 @@ export class GuestShareStore {
       .map((r) => decode(guestMessageSchema, JSON.parse(r.payload)))
   }
 
+  /** Links and proposals of a deleted thread have nowhere to go. */
+  deleteByTask(taskId: string): void {
+    this.db.prepare('DELETE FROM guest_messages WHERE task_id = ?').run(taskId)
+    this.db.prepare('DELETE FROM guest_shares WHERE task_id = ?').run(taskId)
+  }
+
   decideMessage(messageId: string, decision: 'sent' | 'dismissed'): GuestMessage {
     return this.db.transaction(() => {
       const row = this.getMessageByIdStmt.get(messageId)

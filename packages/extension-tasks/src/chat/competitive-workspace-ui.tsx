@@ -222,10 +222,12 @@ export function HtmlArtifactSearchAndCommentBar({
   artifactText: string
   selectedText?: string
   annotations: readonly HtmlArtifactAnnotation[]
-  onAddAnnotation: (comment: string) => void
+  onAddAnnotation: (comment: string) => void | Promise<void>
 }) {
   const [query, setQuery] = useState('')
   const [comment, setComment] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState('')
   const matches = searchHtmlArtifactText(artifactText, query)
   return (
     <div className="space-y-2 border-b bg-muted/20 p-2 text-xs">
@@ -244,25 +246,48 @@ export function HtmlArtifactSearchAndCommentBar({
         </span>
       </div>
       {selectedText && (
-        <div className="flex items-center gap-1.5">
-          <Input
-            aria-label="Comment on selected artifact text"
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            placeholder={`Comment on "${selectedText.slice(0, 40)}"…`}
-            className="h-7 flex-1 text-xs"
-          />
-          <Button
-            type="button"
-            size="sm"
-            disabled={!comment.trim()}
-            onClick={() => {
-              onAddAnnotation(comment.trim())
-              setComment('')
-            }}
-          >
-            Add to chat
-          </Button>
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5">
+            <Input
+              aria-label="Comment on selected artifact text"
+              value={comment}
+              disabled={submitting}
+              onChange={(e) => {
+                setComment(e.target.value)
+                if (submitError) setSubmitError('')
+              }}
+              placeholder={`Comment on "${selectedText.slice(0, 40)}"…`}
+              className="h-7 flex-1 text-xs"
+            />
+            <Button
+              type="button"
+              size="sm"
+              disabled={!comment.trim() || submitting}
+              onClick={async () => {
+                const trimmed = comment.trim()
+                if (!trimmed || submitting) return
+                setSubmitting(true)
+                setSubmitError('')
+                try {
+                  await onAddAnnotation(trimmed)
+                  setComment('')
+                } catch (cause) {
+                  setSubmitError(
+                    cause instanceof Error ? cause.message : 'Could not save annotation.',
+                  )
+                } finally {
+                  setSubmitting(false)
+                }
+              }}
+            >
+              {submitting ? 'Adding…' : 'Add to chat'}
+            </Button>
+          </div>
+          {submitError && (
+            <p role="alert" className="text-micro text-destructive">
+              {submitError}
+            </p>
+          )}
         </div>
       )}
     </div>

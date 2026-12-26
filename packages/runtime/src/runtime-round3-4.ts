@@ -244,6 +244,9 @@ export class CustomHeadersHelperRunner {
   }
 }
 
+type LarkReply = { id: string; chatId: string; text: string; createdAt: string }
+type LarkDeliveryResult = { sent: number; failed: number; pending: number; skippedReason?: string }
+
 /** Unified SQLite-backed store for Round 3-4 runtime enhancements. */
 export class Round34RuntimeStore {
   readonly ptyReplay = new PtyReplayStore()
@@ -252,12 +255,9 @@ export class Round34RuntimeStore {
   private readonly elicitationRequesters = new Map<string, VerifiedElicitationRequester>()
   private readonly promptCancelReasons = new Map<string, PromptCancelReason>()
   private readonly turnMetadataCards = new Map<string, TurnMetadataToolCard[]>()
-  private readonly larkOutbox: Array<{
-    id: string
-    chatId: string
-    text: string
-    createdAt: string
-  }> = []
+  private larkDelivery?: Promise<LarkDeliveryResult>
+  private larkSendingIds: ReadonlySet<string> = new Set()
+  private readonly larkStop = new AbortController()
 
   constructor(private readonly db: Database.Database) {
     this.db.exec(`
@@ -275,6 +275,13 @@ export class Round34RuntimeStore {
         key TEXT PRIMARY KEY,
         payload TEXT NOT NULL,
         updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS lark_outbox (
+        position INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        chat_id TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL
       );
     `)
     this.ensureBuiltinMarketplace()
@@ -537,80 +544,111 @@ export class Round34RuntimeStore {
     return valid
   }
 
-  enqueueLarkReply(chatId: string, rawText: string) {
+  private larkReplies(): LarkReply[] {
+    return this.db
+      .prepare(
+        'SELECT id, chat_id AS chatId, text, created_at AS createdAt FROM lark_outbox ORDER BY position',
+      )
+      .all() as LarkReply[]
+  }
+
+  private removeLarkReply(id: string) {
+    this.db.prepare('DELETE FROM lark_outbox WHERE id = ?').run(id)
+  }
+
+  /** Queue a reply. It stays in SQLite until Lark accepts it or a caller drains it. */
+  enqueueLarkReply(chatId: string, rawText: string): LarkReply {
     const item = {
       id: randomUUID(),
-      chatId,
+      chatId: chatId.trim(),
       text: normalizeLarkMessageText(rawText),
       createdAt: new Date().toISOString(),
     }
-    this.larkOutbox.push(item)
+    if (!item.chatId || !item.text)
+      throw new HttpError(400, 'Provide a chatId and text to queue a Lark reply.')
+    this.db
+      .prepare('INSERT INTO lark_outbox (id, chat_id, text, created_at) VALUES (?, ?, ?, ?)')
+      .run(item.id, item.chatId, item.text, item.createdAt)
     return item
   }
 
-  drainLarkOutbox() {
-    return this.larkOutbox.splice(0, this.larkOutbox.length)
+  /** Take every queued reply that is not being delivered now. */
+  drainLarkOutbox(): LarkReply[] {
+    return this.db.transaction(() => {
+      const drained = this.larkReplies().filter((item) => !this.larkSendingIds.has(item.id))
+      for (const item of drained) this.removeLarkReply(item.id)
+      return drained
+    })()
   }
 
   hasLarkOutboxPending(): boolean {
-    return this.larkOutbox.length > 0
+    return this.db.prepare('SELECT 1 FROM lark_outbox LIMIT 1').get() !== undefined
   }
 
-  /** Deliver queued Lark/Feishu replies via the configured OpenAPI app credentials. */
-  async deliverLarkOutbox(
+  private larkPendingCount(): number {
+    return this.db.prepare('SELECT COUNT(*) FROM lark_outbox').pluck().get() as number
+  }
+
+  /** Deliver queued Lark/Feishu replies via the configured OpenAPI app credentials. Callers
+   * share one delivery, so a timer and a request never send the same reply twice. */
+  deliverLarkOutbox(fetchImpl: typeof fetch = fetch): Promise<LarkDeliveryResult> {
+    this.larkDelivery ??= this.runLarkDelivery(fetchImpl).finally(() => {
+      this.larkDelivery = undefined
+      this.larkSendingIds = new Set()
+    })
+    return this.larkDelivery
+  }
+
+  /** Try a last delivery before SQLite closes. Replies that miss the deadline stay queued. */
+  async flushLarkOutboxForShutdown(
+    deadlineMs = 5_000,
     fetchImpl: typeof fetch = fetch,
-  ): Promise<{ sent: number; failed: number; pending: number; skippedReason?: string }> {
-    if (this.larkOutbox.length === 0) {
-      return { sent: 0, failed: 0, pending: 0, skippedReason: 'empty' }
+  ): Promise<void> {
+    const deadline = setTimeout(() => this.larkStop.abort(), deadlineMs)
+    try {
+      await this.deliverLarkOutbox(fetchImpl)
+    } catch {
+      // The replies are still in SQLite and go out after the next start.
+    } finally {
+      clearTimeout(deadline)
+      this.larkStop.abort()
     }
+  }
+
+  private larkSignal() {
+    return AbortSignal.any([this.larkStop.signal, AbortSignal.timeout(10_000)])
+  }
+
+  private async runLarkDelivery(fetchImpl: typeof fetch): Promise<LarkDeliveryResult> {
+    const pending = this.larkPendingCount()
+    if (pending === 0) return { sent: 0, failed: 0, pending, skippedReason: 'empty' }
     const config = this.getLarkConnector()
-    if (!config.enabled || !config.appId.trim()) {
-      return {
-        sent: 0,
-        failed: 0,
-        pending: this.larkOutbox.length,
-        skippedReason: 'disabled_or_unconfigured',
-      }
-    }
+    if (!config.enabled || !config.appId.trim())
+      return { sent: 0, failed: 0, pending, skippedReason: 'disabled_or_unconfigured' }
     const appSecret = process.env[config.appSecretEnv]?.trim()
-    if (!appSecret) {
-      return {
-        sent: 0,
-        failed: 0,
-        pending: this.larkOutbox.length,
-        skippedReason: 'missing_app_secret_env',
-      }
-    }
+    if (!appSecret) return { sent: 0, failed: 0, pending, skippedReason: 'missing_app_secret_env' }
     const base =
       config.domain === 'feishu' ? 'https://open.feishu.cn' : 'https://open.larksuite.com'
     const tokenRes = await fetchImpl(`${base}/open-apis/auth/v3/tenant_access_token/internal`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ app_id: config.appId, app_secret: appSecret }),
-      signal: AbortSignal.timeout(10_000),
+      signal: this.larkSignal(),
     })
-    if (!tokenRes.ok) {
-      return {
-        sent: 0,
-        failed: this.larkOutbox.length,
-        pending: this.larkOutbox.length,
-        skippedReason: `auth_http_${tokenRes.status}`,
-      }
+    const authFailed = (skippedReason: string) => {
+      const waiting = this.larkPendingCount()
+      return { sent: 0, failed: waiting, pending: waiting, skippedReason }
     }
+    if (!tokenRes.ok) return authFailed(`auth_http_${tokenRes.status}`)
     const tokenJson = (await tokenRes.json()) as { tenant_access_token?: string }
     const accessToken = tokenJson.tenant_access_token
-    if (!accessToken) {
-      return {
-        sent: 0,
-        failed: this.larkOutbox.length,
-        pending: this.larkOutbox.length,
-        skippedReason: 'missing_tenant_access_token',
-      }
-    }
-    const batch = this.larkOutbox.splice(0, this.larkOutbox.length)
+    if (!accessToken) return authFailed('missing_tenant_access_token')
+
+    const batch = this.larkReplies()
+    this.larkSendingIds = new Set(batch.map((item) => item.id))
     let sent = 0
-    const remaining: typeof batch = []
     for (const item of batch) {
+      if (this.larkStop.signal.aborted) break
       try {
         const res = await fetchImpl(`${base}/open-apis/im/v1/messages?receive_id_type=chat_id`, {
           method: 'POST',
@@ -622,18 +660,20 @@ export class Round34RuntimeStore {
             receive_id: item.chatId,
             msg_type: 'text',
             content: JSON.stringify({ text: item.text }),
+            // Lark drops a repeated uuid, so a retry after a lost response is not posted twice.
+            uuid: item.id,
           }),
-          signal: AbortSignal.timeout(10_000),
+          signal: this.larkSignal(),
         })
         void res.body?.cancel().catch(() => {})
-        if (res.ok) sent += 1
-        else remaining.push(item)
+        if (!res.ok) continue
       } catch {
-        remaining.push(item)
+        continue
       }
+      this.removeLarkReply(item.id)
+      sent += 1
     }
-    if (remaining.length) this.larkOutbox.unshift(...remaining)
-    return { sent, failed: remaining.length, pending: this.larkOutbox.length }
+    return { sent, failed: batch.length - sent, pending: this.larkPendingCount() }
   }
 
   // #28 Skill catalog layout & WebFetch allow-list skip-ask policy

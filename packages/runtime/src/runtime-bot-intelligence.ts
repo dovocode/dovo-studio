@@ -130,7 +130,9 @@ export class BotIntelligenceStore {
       .get(scopeKey) as
       | { snapshot_json: string; quiet_skips: number; wakes_allowed: number }
       | undefined
-    const previous = row ? (JSON.parse(row.snapshot_json) as BotSignalSnapshot) : undefined
+    const previous = row
+      ? ((JSON.parse(row.snapshot_json) as BotSignalSnapshot | null) ?? undefined)
+      : undefined
     const delta = evaluateBotSignalDelta(previous, current)
     return {
       ...delta,
@@ -140,7 +142,8 @@ export class BotIntelligenceStore {
   }
 
   /** Durably acknowledge a signal gate evaluation and update counters.
-   * Also mirrors aggregate counters onto `aggregateBotId` when `scopeKey` is per-wakeup. */
+   * Also mirrors aggregate counters onto `aggregateBotId` when `scopeKey` is per-wakeup.
+   * Look Around keeps its own snapshot in that row, so a wake-up never sets it. */
   ackSignalGate(
     scopeKey: string,
     current: BotSignalSnapshot,
@@ -148,7 +151,7 @@ export class BotIntelligenceStore {
     aggregateBotId?: string,
   ): { quietSkips: number; wakesAllowed: number } {
     const now = new Date().toISOString()
-    const upsertRow = (key: string, snapshot: BotSignalSnapshot) => {
+    const upsertRow = (key: string, snapshot: BotSignalSnapshot | null) => {
       const row = this.db
         .prepare('SELECT quiet_skips, wakes_allowed FROM bot_signal_gates WHERE bot_id = ?')
         .get(key) as { quiet_skips: number; wakes_allowed: number } | undefined
@@ -177,8 +180,8 @@ export class BotIntelligenceStore {
         | { snapshot_json: string; quiet_skips: number; wakes_allowed: number }
         | undefined
       const preservedSnapshot = aggRow
-        ? (JSON.parse(aggRow.snapshot_json) as BotSignalSnapshot)
-        : current
+        ? (JSON.parse(aggRow.snapshot_json) as BotSignalSnapshot | null)
+        : null
       upsertRow(aggregateBotId, preservedSnapshot)
     }
     return result
@@ -710,18 +713,21 @@ export class BotIntelligenceStore {
         }
     const hasEnvelope = 'botJob' in parsed
     const botJob = hasEnvelope ? parsed.botJob : parsed
-    this.db.prepare('DELETE FROM bot_adopted_threads WHERE task_id = ?').run(taskId)
-    s.store.updateTask(taskId, (current) => ({
-      ...current,
-      botJob,
-      ...(hasEnvelope
-        ? {
-            repositoryId: parsed.repositoryId,
-            groupedParent: parsed.groupedParent,
-          }
-        : {}),
-      updatedAt: new Date().toISOString(),
-    }))
+    // A failed workspace write must keep the record, or the adoption can never be reverted.
+    s.store.transaction(() => {
+      s.store.updateTask(taskId, (current) => ({
+        ...current,
+        botJob,
+        ...(hasEnvelope
+          ? {
+              repositoryId: parsed.repositoryId,
+              groupedParent: parsed.groupedParent,
+            }
+          : {}),
+        updatedAt: new Date().toISOString(),
+      }))
+      this.db.prepare('DELETE FROM bot_adopted_threads WHERE task_id = ?').run(taskId)
+    })
     return { ok: true as const, reverted: true, taskId }
   }
 
