@@ -59,7 +59,7 @@ Package-specific checks can be run with `pnpm --filter @dovo/<package> typecheck
 `pnpm test:browser` for all registered browser suites, or an individual `test:*:browser` script for
 a focused check. Before running a focused browser check, run `pnpm exec playwright install chromium`
 (`--with-deps chromium` on Linux when system libraries are missing). CI runs the same registry in
-four shards. The local runner chooses up to four shards based on available CPUs. Use
+four shards. The local runner chooses up to four shards based on the CPUs that are free. Use
 `pnpm test:browser --jobs 1` for serial execution or `--jobs 4` to run four shards on one machine.
 Register new browser checks in `package.json`. The runner rejects unregistered `check-*-browser.mjs`
 files. New browser fixtures should use `scripts/browser/harness.mjs`, which checks for unused stubs
@@ -71,8 +71,8 @@ pushed. The pre-push hook runs `pnpm verify:push` there. It builds and typecheck
 runs the changelog, interface copy, packaging, runtime and browser checks for recent release
 regressions. You can run `pnpm verify:push` on any branch while you work. Run
 `pnpm exec vp hooks status` to check the current checkout and `pnpm exec vp hooks enable` to set up
-the hooks in a new worktree. On machines with eight or more available CPUs, the hook runs the
-independent browser, runtime and CI script checks concurrently after workspace preparation.
+the hooks in a new worktree. When eight or more CPUs are free, the hook runs the independent
+browser, runtime and CI script checks concurrently after workspace preparation.
 
 For full local verification, run `pnpm verify:ci` for typechecking, unit/integration tests,
 formatting/lint, builds, packaging/CI script regressions, runtime synchronization, Expo
@@ -101,7 +101,8 @@ fresh Maestro session. Failures after launch go straight to the diagnostics.
 Task, recovery, and automation integration tests share the bounded budgets in
 `packages/runtime/src/testing/integration.ts` because they run real Git commands. Use state
 assertions through `waitForRuntime`, not arbitrary sleeps; keep pure unit tests on their normal
-short deadlines. On a loaded development machine, run process-heavy suites with `--maxWorkers=1`.
+short deadlines. `vp test` starts fewer workers while other work keeps the computer busy. Pass
+`--maxWorkers` to choose the number yourself.
 
 Test observable behavior at the boundary: cover a user-visible change, a meaningful failure or
 recovery path, and cancellation when it affects the caller. Avoid tests that only repeat an

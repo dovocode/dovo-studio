@@ -1,4 +1,4 @@
-import { availableParallelism } from 'node:os'
+import { freeCores } from './local-capacity.mjs'
 import { runCheck } from './run-check.mjs'
 
 async function runSteps(steps) {
@@ -67,7 +67,5 @@ const checks = [
   ],
 ]
 const results =
-  availableParallelism() >= 8
-    ? await Promise.all(checks.map(runSteps))
-    : [await runSteps(checks.flat())]
+  freeCores() >= 8 ? await Promise.all(checks.map(runSteps)) : [await runSteps(checks.flat())]
 process.exitCode = results.find((code) => code !== 0) ?? 0

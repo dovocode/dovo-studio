@@ -9,6 +9,7 @@ import { resolveGitLayout } from '../../sandbox/git-mounts.js'
 import { GitService } from './git.js'
 import {
   gitAddWithoutGitlinks,
+  gitEnvironmentWithoutWatcher,
   hardenedGitArguments,
   hardenedGitEnvironment,
   type PinnedGitLayout,
@@ -209,6 +210,49 @@ describe('Dovo Git calls in a sandboxed checkout', () => {
     await service.stage(directory, ['hello.txt'])
     await service.commit(directory, 'Commit with hooks')
     expect(payload.ran()).toBe(true)
+  })
+})
+
+describe('Dovo Git calls in an ordinary checkout', () => {
+  it('leave the user file system monitor off while Dovo reads and changes files', async () => {
+    const directory = await repository()
+    const monitor = await planted()
+    await writeFile(monitor.script, `#!/bin/sh\necho ran >> '${monitor.marker}'\n`)
+    await git(directory, 'config', 'core.fsmonitor', monitor.script)
+    const service = new GitService()
+    await writeFile(join(directory, 'hello.txt'), 'edited\n')
+
+    expect(await service.command(directory, ['status', '--porcelain'])).toBe(' M hello.txt\n')
+    expect(await service.readCommand(directory, ['diff', '--name-only'])).toBe('hello.txt\n')
+    expect(await service.nulRecords(directory, ['ls-files', '-m', '-z'], 10)).toEqual({
+      records: ['hello.txt'],
+      truncated: false,
+    })
+    expect(await service.changes(directory)).toHaveLength(1)
+    await expect(worktreeChanged(service, directory)).resolves.toBe(true)
+    await service.stage(directory, ['hello.txt'])
+    await service.commit(directory, 'Commit from the UI')
+    expect(monitor.ran()).toBe(false)
+
+    // The user's own Git still starts the monitor they configured.
+    plainStatus(directory)
+    expect(monitor.ran()).toBe(true)
+  })
+
+  it('keeps Git config that the call already passes', () => {
+    expect(
+      gitEnvironmentWithoutWatcher({
+        GIT_CONFIG_COUNT: '1',
+        GIT_CONFIG_KEY_0: 'http.extraHeader',
+        GIT_CONFIG_VALUE_0: 'x',
+      }),
+    ).toEqual({
+      GIT_CONFIG_COUNT: '2',
+      GIT_CONFIG_KEY_0: 'http.extraHeader',
+      GIT_CONFIG_VALUE_0: 'x',
+      GIT_CONFIG_KEY_1: 'core.fsmonitor',
+      GIT_CONFIG_VALUE_1: 'false',
+    })
   })
 })
 

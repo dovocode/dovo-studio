@@ -93,7 +93,7 @@ import {
 } from '@dovo/protocol'
 import { hostname } from 'node:os'
 import type { Attachments } from '../../storage/attachments.js'
-import { toolEvent } from './tool-event.js'
+import { isPartialToolInput, toolEvent } from './tool-event.js'
 import type { Questions } from './questions.js'
 import { createHash, randomUUID } from 'node:crypto'
 import type { McpApps } from '../../mcp-apps/bridge.js'
@@ -2412,6 +2412,10 @@ export class TaskTurnRunner {
                   }
                   if (tool && buffer) flush()
                   if (reasoningOnly && !tool) return
+                  if (isPartialToolInput(agent.provider, name, payload)) {
+                    progress.flush()
+                    return
+                  }
                   const offset = textOffset()
                   const messageId = assistantId
                   const write = () =>
