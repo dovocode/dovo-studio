@@ -313,11 +313,13 @@ the thread against the open PR's repository, branch and commit. Dovo can verify 
 shell commands and completed Dovo terminal checks. The owning computer keeps the evidence. Enable
 babysitting before the turn starts to capture these updates. The thread must have access through a
 configured forge account. A clone or a PR URL alone does not qualify. Dovo excludes Bots, review
-checkouts, read-only threads, paused queues and settled or archived threads. An agent can also
-register an authorized PR through `pull_request_watch`. A watch for an unrelated branch only reports
-feedback. The thread's project information shows the current babysitting status. Stop its PR watch
-there to opt out for that thread. Stopped watches survive restarts and do not start again on their
-own.
+checkouts, read-only threads, paused queues and settled or archived threads. A child thread that
+shares its parent's checkout does not start its own watch when the parent already has one for that
+PR, even if the parent's watch is stopped, paused or closed. A child in its own worktree does. An
+agent can also register an authorized PR through `pull_request_watch`. A watch for an unrelated
+branch only reports feedback. The thread's project information shows the current babysitting status.
+Stop its PR watch there to opt out for that thread. Stopped watches survive restarts and do not
+start again on their own.
 
 The runtime checks active PRs every 30 seconds while babysitting is enabled. Normal feedback
 watching keeps its two-minute interval. New check failures, review feedback, conflicts and target

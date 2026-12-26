@@ -1842,3 +1842,101 @@ it('spawns a subagent for PR feedback and calls home to the parent thread after 
       ),
   ).toBe(true)
 })
+
+async function familyFixture() {
+  const f = await careFixture()
+  f.setDetail({ ...f.current, pull: { ...f.current.pull, behindBy: 0 } })
+  const createChild = (isolatedWorktree = false) =>
+    f.s.tasks.create({
+      title: 'Child',
+      agentId: 'agent',
+      repositoryId: 'repo',
+      objective: '',
+      delegation: {
+        parentTaskId: f.taskId,
+        parentRunId: 'previous-run',
+        key: 'child',
+        completion: 'read',
+        ...(isolatedWorktree ? { isolatedWorktree } : {}),
+      },
+    }).id
+  const finishTurnOnPullBranch = (taskId: string) =>
+    f.s.store.updateTask(taskId, (task) => ({
+      ...task,
+      status: 'review',
+      queuePaused: false,
+      queue: [],
+      checkoutBranch: 'fix',
+      pullStatus: {
+        number: 7,
+        url,
+        state: 'open',
+        draft: false,
+        checkedAt: new Date().toISOString(),
+      },
+    }))
+  const receiveComment = async (id: string) => {
+    f.setDetail({
+      ...f.current,
+      pull: { ...f.current.pull, behindBy: 0 },
+      comments: [comment(id)],
+    })
+    await f.watcher.tick()
+  }
+  const wokenThreads = (text: string) =>
+    f.s.store
+      .get()
+      .tasks.flatMap((task) =>
+        (task.queue ?? []).filter((message) => message.text.includes(text)).map(() => task.id),
+      )
+  return { ...f, createChild, finishTurnOnPullBranch, receiveComment, wokenThreads }
+}
+
+it('wakes one thread once per PR event after a wake child worked in the parent checkout', async () => {
+  const f = await familyFixture()
+  f.finishTurnOnPullBranch(f.taskId)
+  await f.watcher.tick()
+  const [wakeChild] = watchChildren(f.s.store, f.taskId)
+  f.finishTurnOnPullBranch(wakeChild!.id)
+  await f.watcher.tick()
+  await f.receiveComment('new')
+  expect(f.wokenThreads('Feedback new')).toHaveLength(1)
+})
+
+it('babysits the PR of a child in its own worktree while the parent only watches its feedback', async () => {
+  const f = await familyFixture()
+  f.s.store.updateTask(f.taskId, (task) => ({ ...task, checkoutBranch: 'another-feature' }))
+  await f.watch()
+  const child = f.createChild(true)
+  f.finishTurnOnPullBranch(child)
+  await f.watcher.tick()
+  expect(f.wokenThreads('Start PR babysitting')).toEqual([child])
+})
+
+it('babysits the PR of a shared-checkout child whose parent has no watch', async () => {
+  const f = await familyFixture()
+  const child = f.createChild()
+  f.finishTurnOnPullBranch(child)
+  await f.watcher.tick()
+  expect(f.wokenThreads('Start PR babysitting')).toEqual([child])
+})
+
+it.each(['stopped', 'paused'])(
+  'keeps a %s parent watch quiet when a shared-checkout child works on the PR',
+  async (parentWatch) => {
+    const f = await familyFixture()
+    f.finishTurnOnPullBranch(f.taskId)
+    await f.watcher.tick()
+    if (parentWatch === 'stopped')
+      await f.watcher.command({ taskId: f.taskId, action: 'stop', url })
+    else for (let index = 0; index < 10; index++) await f.receiveComment(`loop-${index}`)
+    const { watches } = await f.watcher.command({ taskId: f.taskId, action: 'status' })
+    expect(watches).toMatchObject([
+      parentWatch === 'stopped' ? { status: 'stopped' } : { carePaused: true },
+    ])
+    f.finishTurnOnPullBranch(f.createChild())
+    await f.watcher.tick()
+    await f.receiveComment('new')
+    expect(f.wokenThreads('Feedback new')).toEqual([])
+  },
+)
