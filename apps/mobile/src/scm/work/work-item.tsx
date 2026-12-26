@@ -122,7 +122,7 @@ function WorkItemContent({
 }: WorkItemProps) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const chrome = useChromeInsets()
 
   const {
@@ -955,7 +955,7 @@ function WorkItemContent({
                 gap: 8,
                 padding: 16,
                 borderRadius: 14,
-                borderWidth: 1,
+                borderWidth: highContrast ? 1 : 0,
                 borderColor: colors.border,
                 backgroundColor: colors.surface,
               }}
@@ -1126,7 +1126,7 @@ function WorkItemContent({
               <View
                 key={comment.id}
                 style={{
-                  borderWidth: 1,
+                  borderWidth: highContrast ? 1 : 0,
                   borderColor: colors.border,
                   backgroundColor: colors.surface,
                   borderRadius: 14,

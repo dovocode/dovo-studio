@@ -823,14 +823,14 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
                         {!!segment.label && (
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                             <Icon name="quote" size={11} color={colors.accent} />
-                            <Text style={[styles.muted, { fontSize: 11.5, fontWeight: '600' }]}>
+                            <Text style={[styles.muted, { fontSize: 12, fontWeight: '600' }]}>
                               {segment.label}
                             </Text>
                           </View>
                         )}
                         <Text
                           selectable
-                          style={[styles.text, { fontSize: 13.5, lineHeight: 19, opacity: 0.86 }]}
+                          style={[styles.text, { fontSize: 14, lineHeight: 19, opacity: 0.86 }]}
                         >
                           {segment.quote}
                         </Text>
@@ -873,7 +873,7 @@ export function MessageQueue({ task, visible = true }: { task: Task; visible?: b
                   }}
                 >
                   <HarnessIcon provider={badge.iconProvider} harness={badge.harness} size={14} />
-                  <Text style={[styles.text, { fontSize: 12.5, fontWeight: '500' }]}>
+                  <Text style={[styles.text, { fontSize: 13, fontWeight: '500' }]}>
                     {badge.fullLabel}
                   </Text>
                 </View>

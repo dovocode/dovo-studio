@@ -175,17 +175,13 @@ export function IssueDetail({
         </div>
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 border-t border-border-hairline bg-surface-l2/45 px-4 py-3 text-xs @lg/issue-detail:px-5 @xl/issue-detail:grid-cols-4">
           <div className="min-w-0">
-            <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
-              Assigned to
-            </dt>
+            <dt className="text-xs font-medium text-ink-tertiary">Assigned to</dt>
             <dd className="mt-0.5 truncate font-medium text-ink-primary" title={assignees}>
               {assignees}
             </dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
-              Reported by
-            </dt>
+            <dt className="text-xs font-medium text-ink-tertiary">Reported by</dt>
             <dd
               className="mt-0.5 truncate font-medium text-ink-primary"
               title={issue.author || undefined}
@@ -194,17 +190,13 @@ export function IssueDetail({
             </dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
-              Updated
-            </dt>
+            <dt className="text-xs font-medium text-ink-tertiary">Updated</dt>
             <dd className="mt-0.5 truncate font-medium tabular-nums text-ink-primary">
               {formatDate(issue.updatedAt) || (busy ? uiText('Checking…') : '—')}
             </dd>
           </div>
           <div className="min-w-0">
-            <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
-              Discussion
-            </dt>
+            <dt className="text-xs font-medium text-ink-tertiary">Discussion</dt>
             <dd className="mt-0.5 truncate font-medium text-ink-primary">
               {discussionState && !discussionState.ready
                 ? uiText('Loading…')

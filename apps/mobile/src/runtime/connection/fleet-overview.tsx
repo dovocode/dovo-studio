@@ -98,8 +98,7 @@ export function FleetOverview({
         paddingHorizontal: 12,
         paddingVertical: compact ? 8 : 10,
         borderRadius: 12,
-        backgroundColor: colors.surface,
-        opacity: pressed ? 0.6 : 1,
+        backgroundColor: pressed ? colors.selection : colors.surface,
       })}
     >
       <View
@@ -177,7 +176,8 @@ export function FleetOverview({
             {
               minHeight: 44,
               flexWrap: 'nowrap',
-              opacity: pressed ? 0.6 : 1,
+              borderRadius: 8,
+              backgroundColor: pressed ? colors.selection : 'transparent',
             },
           ]}
         >
@@ -248,7 +248,8 @@ export function FleetOverview({
                   {
                     minHeight: 64,
                     flexWrap: 'nowrap',
-                    opacity: pressed ? 0.6 : 1,
+                    borderRadius: 8,
+                    backgroundColor: pressed ? colors.selection : 'transparent',
                   },
                 ]}
               >

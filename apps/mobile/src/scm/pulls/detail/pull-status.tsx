@@ -124,7 +124,8 @@ export function PullStatus({
                   paddingVertical: 10,
                   borderBottomWidth: 0.5,
                   borderColor: colors.border,
-                  opacity: pressed ? 0.55 : 1,
+                  borderRadius: 8,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
                 },
               ]}
             >
@@ -178,7 +179,8 @@ export function PullStatus({
                   borderBottomWidth: 0.5,
                   borderColor: colors.border,
                   flexWrap: 'nowrap',
-                  opacity: pressed ? 0.55 : 1,
+                  borderRadius: 8,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
                 },
               ]}
             >

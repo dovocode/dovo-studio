@@ -81,9 +81,9 @@
     width: var(--space-12);
     height: var(--space-12);
     margin-bottom: var(--space-2);
-    border: 1px solid var(--border-hairline);
+    border: 0;
     border-radius: var(--radius-card);
-    background-color: var(--surface-l3-raised);
+    background-color: var(--control-bg);
     color: var(--ink-secondary);
   }
 
@@ -125,7 +125,7 @@
     background-image: var(--skin-surface-gradient);
     -webkit-backdrop-filter: var(--skin-backdrop-filter);
     backdrop-filter: var(--skin-backdrop-filter);
-    box-shadow: var(--skin-shadow-elevation-2);
+    box-shadow: var(--skin-shadow-elevation-1);
   }
   .studio-change-summary-toggle {
     display: grid;
@@ -151,9 +151,9 @@
     height: 26px;
     align-items: center;
     justify-content: center;
-    border: 1px solid var(--border-hairline);
+    border: 0;
     border-radius: var(--radius-sm);
-    background-color: var(--surface-l3-raised);
+    background-color: var(--control-bg);
     color: var(--ink-secondary);
   }
   .studio-change-summary-compact {
@@ -174,9 +174,9 @@
     gap: var(--space-1);
     min-height: 22px;
     padding: 2px 7px;
-    border: 1px solid color-mix(in oklch, currentColor 22%, transparent);
+    border: 1px solid transparent;
     border-radius: var(--radius-pill);
-    background-color: color-mix(in oklch, currentColor 8%, transparent);
+    background-color: color-mix(in oklch, currentColor 9%, transparent);
     font-size: var(--type-overline-micro-size);
     font-weight: 500;
     font-variant-numeric: tabular-nums lining-nums;
@@ -773,10 +773,10 @@
     border-top: 1px solid var(--border-hairline);
   }
   .studio-thread-info-content h3 {
-    font-size: 0.6875rem;
+    font-size: var(--type-caption-meta-size);
+    line-height: var(--type-caption-meta-line);
     font-weight: 500;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    letter-spacing: -0.005em;
     color: var(--ink-tertiary);
   }
   .studio-thread-info-content .studio-project-section,
@@ -1009,10 +1009,10 @@
     padding: var(--space-1) var(--space-2);
     border-radius: var(--radius-sm);
     color: var(--ink-tertiary);
-    font-size: 0.6875rem;
+    font-size: var(--type-caption-meta-size);
+    line-height: var(--type-caption-meta-line);
     font-weight: 500;
-    letter-spacing: 0.055em;
-    text-transform: uppercase;
+    letter-spacing: -0.005em;
   }
   .studio-list-section-header::-webkit-details-marker {
     display: none;
@@ -1260,9 +1260,9 @@
     width: 24px;
     height: 24px;
     padding: var(--space-3);
-    border: 1px solid var(--border-hairline);
+    border: 0;
     border-radius: var(--radius-card);
-    background-color: var(--surface-l3-raised);
+    background-color: var(--control-bg);
     color: var(--ink-secondary);
   }
 

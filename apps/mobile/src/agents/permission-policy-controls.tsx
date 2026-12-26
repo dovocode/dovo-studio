@@ -86,14 +86,15 @@ export function PermissionPolicyControls({
           alignItems: 'center',
           gap: 12,
           paddingHorizontal: 4,
-          opacity: pressed ? 0.6 : 1,
+          borderRadius: 8,
+          backgroundColor: pressed ? colors.selection : 'transparent',
         })}
       >
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text style={{ fontSize: 15, fontWeight: '500', color: colors.text }}>
             {uiText('Advanced')}
           </Text>
-          <Text style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}>
+          <Text style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}>
             {permissionPolicySummary(displayed)}
           </Text>
         </View>

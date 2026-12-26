@@ -283,7 +283,7 @@ const UserMessageQuoteBlock = memo(function UserMessageQuoteBlock({
             style={[
               styles.muted,
               {
-                fontSize: 11.5,
+                fontSize: 12,
                 fontWeight: '600',
                 letterSpacing: 0.1,
                 color: colors.muted,
@@ -299,7 +299,7 @@ const UserMessageQuoteBlock = memo(function UserMessageQuoteBlock({
         style={[
           styles.chatText,
           {
-            fontSize: 13.5,
+            fontSize: 14,
             lineHeight: 19,
             opacity: 0.86,
           },

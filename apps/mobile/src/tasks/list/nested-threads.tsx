@@ -20,6 +20,7 @@ import { useRuntimeLiveRef } from '../../runtime/connection/selector'
 import { openNestedThread } from './open-nested-thread'
 import type { OpenThreadInInspector } from '../../shell/task-route'
 import { Text } from '../../ui/content/text'
+import { Icon } from '../../ui/controls/icon'
 import { useTheme } from '../../ui/theme'
 
 /** Reuse the saved relationship when navigating, including when the peer is offline. */
@@ -56,7 +57,7 @@ export const NestedThreads = memo(function NestedThreads({
     nativeAgents: undefined,
     linkedThreads: undefined,
   }
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const runtimeRef = useRuntimeLiveRef(runtimeContext)
   const [expanded, setExpanded] = useState(true)
   const [finishedExpanded, setFinishedExpanded] = useState(false)
@@ -134,7 +135,7 @@ export const NestedThreads = memo(function NestedThreads({
               style={{
                 flex: 1,
                 fontWeight: '600',
-                fontSize: 14.5,
+                fontSize: 15,
                 lineHeight: 19,
                 color: child.phase === 'failed' ? colors.error : colors.text,
               }}
@@ -192,7 +193,7 @@ export const NestedThreads = memo(function NestedThreads({
               style={{ minHeight: 44, paddingVertical: 12 }}
               onPress={() => onAcknowledgeFailure(child.failureKey!)}
             >
-              <Text style={[styles.muted, { fontSize: 13.5, lineHeight: 18 }]}>
+              <Text style={[styles.muted, { fontSize: 13, lineHeight: 18 }]}>
                 <InterfaceText>{'Acknowledge failure'}</InterfaceText>
               </Text>
             </Pressable>
@@ -205,7 +206,7 @@ export const NestedThreads = memo(function NestedThreads({
               onPress={() => navigate(child)}
               style={{ minHeight: 44, paddingVertical: 12 }}
             >
-              <Text style={[styles.muted, { fontSize: 13.5, lineHeight: 18 }]}>
+              <Text style={[styles.muted, { fontSize: 13, lineHeight: 18 }]}>
                 <InterfaceText
                   values={{ value0: child.nativeAgentOverflow.total, value1: child.title }}
                 >
@@ -238,7 +239,7 @@ export const NestedThreads = memo(function NestedThreads({
                   style={{ minHeight: 44, paddingVertical: 12 }}
                   onPress={() => onAcknowledgeFailure(child.nativeAgentOverflow!.failureKey!)}
                 >
-                  <Text style={[styles.muted, { fontSize: 13.5, lineHeight: 18 }]}>
+                  <Text style={[styles.muted, { fontSize: 13, lineHeight: 18 }]}>
                     <InterfaceText
                       values={{ value0: child.nativeAgentOverflow.failed, value1: child.title }}
                     >
@@ -274,17 +275,16 @@ export const NestedThreads = memo(function NestedThreads({
           aria-expanded={open}
           disabled={searching}
           onPress={() => setExpanded(!open)}
-          style={{ paddingVertical: 10 }}
+          style={disclosureStyle}
         >
-          <Text style={[styles.muted, { fontSize: 13.5, lineHeight: 18 }]}>
-            {open ? '⌄' : '›'} {parts.join(' · ')}
-          </Text>
+          <Text style={[styles.muted, { flexShrink: 1 }]}>{parts.join(' · ')}</Text>
+          <Icon name={open ? 'down' : 'next'} size={12} color={colors.muted} />
         </Pressable>
       )}
       {open && (
         <View
           style={{
-            borderLeftWidth: 0.5,
+            borderLeftWidth: highContrast ? 1 : 0.5,
             borderColor: colors.border,
             paddingLeft: 10,
           }}
@@ -301,15 +301,15 @@ export const NestedThreads = memo(function NestedThreads({
                 aria-expanded={finishedOpen}
                 disabled={searching}
                 onPress={() => setFinishedExpanded(!finishedOpen)}
-                style={{ paddingVertical: 10, minHeight: 44, justifyContent: 'center' }}
+                style={disclosureStyle}
               >
-                <Text style={[styles.muted, { fontSize: 13.5, lineHeight: 18 }]}>
-                  <InterfaceText
-                    values={{ value0: finishedOpen ? '⌄' : '›', value1: finishedThreads.length }}
-                  >
-                    {'{value0} Finished threads · {value1}'}
-                  </InterfaceText>
+                <Text style={[styles.muted, { flexShrink: 1 }]}>
+                  {uiText('{value0} Finished threads · {value1}', {
+                    value0: '',
+                    value1: finishedThreads.length,
+                  }).trim()}
                 </Text>
+                <Icon name={finishedOpen ? 'down' : 'next'} size={12} color={colors.muted} />
               </Pressable>
               {finishedOpen && (
                 <View style={{ paddingLeft: 10 }}>{finishedThreads.map(renderChild)}</View>
@@ -324,3 +324,10 @@ export const NestedThreads = memo(function NestedThreads({
     </View>
   )
 })
+
+const disclosureStyle = {
+  minHeight: 44,
+  flexDirection: 'row',
+  alignItems: 'center',
+  gap: 6,
+} as const

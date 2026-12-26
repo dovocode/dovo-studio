@@ -146,7 +146,7 @@ export function CodeReviewReport({
               <Text
                 numberOfLines={1}
                 style={{
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: active ? '600' : '500',
                   color: active ? colors.text : colors.muted,
                 }}

@@ -167,9 +167,7 @@ export function PullStatus({
       </div>
       <aside className="min-w-0 divide-y divide-border-hairline border-t border-border-hairline pt-4 text-xs [overflow-wrap:anywhere] @4xl/pr-detail:border-l @4xl/pr-detail:border-t-0 @4xl/pr-detail:pl-5 @4xl/pr-detail:pt-0">
         <div className="pb-4">
-          <h3 className="mb-2 text-micro font-medium uppercase tracking-wider text-ink-tertiary">
-            Review decisions
-          </h3>
+          <h3 className="mb-2 text-xs font-medium text-ink-tertiary">Review decisions</h3>
           {!reviewsReady ? (
             <p className="text-ink-tertiary">Reviews have not loaded yet.</p>
           ) : reviews.length ? (
@@ -188,9 +186,7 @@ export function PullStatus({
           )}
         </div>
         <div className="py-3.5">
-          <h3 className="mb-1.5 text-micro font-medium uppercase tracking-wider text-ink-tertiary">
-            Requested reviewers
-          </h3>
+          <h3 className="mb-1.5 text-xs font-medium text-ink-tertiary">Requested reviewers</h3>
           <p className="text-ink-secondary">{detail.pull.reviewers.join(', ') || uiText('None')}</p>
         </div>
         {detail.pull.autoMergeEnabled && (

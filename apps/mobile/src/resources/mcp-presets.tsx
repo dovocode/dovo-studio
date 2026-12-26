@@ -85,10 +85,9 @@ export function McpPresetPicker({
                 paddingHorizontal: 14,
                 justifyContent: 'center',
                 borderRadius: 999,
-                backgroundColor: active ? colors.selection : colors.surface,
+                backgroundColor: pressed || active ? colors.selection : colors.surface,
                 borderWidth: active && highContrast ? 1 : 0,
                 borderColor: colors.text,
-                opacity: pressed ? 0.7 : 1,
               })}
             >
               <Text
@@ -129,7 +128,8 @@ export function McpPresetPicker({
                 style={({ pressed }) => ({
                   minHeight: 44,
                   gap: 4,
-                  opacity: pressed ? 0.72 : 1,
+                  borderRadius: 8,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
                 })}
               >
                 <View

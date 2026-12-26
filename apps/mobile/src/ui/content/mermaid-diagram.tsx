@@ -22,7 +22,7 @@ const response = Schema.Union([
 const RENDER_DEBOUNCE_MS = 300
 
 export const MermaidDiagram = memo(function MermaidDiagram({ chart }: { chart: string }) {
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography } = useTheme()
 
   const view = useRef<WebView>(null)
   const [ready, setReady] = useApplicationState(false)
@@ -83,7 +83,10 @@ export const MermaidDiagram = memo(function MermaidDiagram({ chart }: { chart: s
       {error ? (
         <View style={{ padding: 12, gap: 8 }}>
           <Text style={styles.muted}>{error}</Text>
-          <Text selectable style={[styles.text, { fontFamily: 'monospace', fontSize: 13 }]}>
+          <Text
+            selectable
+            style={[styles.text, { fontFamily: typography?.monospaceFontFamily, fontSize: 13 }]}
+          >
             {chart}
           </Text>
         </View>

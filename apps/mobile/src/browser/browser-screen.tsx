@@ -1887,7 +1887,8 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               height: fullBleed ? TAB_BAR_PILL_HEIGHT : 44,
               alignItems: 'center',
               justifyContent: 'center',
-              opacity: pressed ? 0.6 : 1,
+              borderRadius: 22,
+              backgroundColor: pressed ? colors.selection : 'transparent',
             })}
           >
             <BrowserTabsGlyph count={recentTabs(state.tabs).length} color={colors.text} />
@@ -3194,10 +3195,9 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                                     styles.muted,
                                     {
                                       flex: 1,
-                                      fontSize: 11.5,
+                                      fontSize: 12,
+                                      lineHeight: 16,
                                       fontWeight: '600',
-                                      letterSpacing: 0.4,
-                                      textTransform: 'uppercase',
                                     },
                                   ]}
                                 >

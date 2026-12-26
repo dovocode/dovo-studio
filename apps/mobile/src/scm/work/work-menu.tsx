@@ -30,7 +30,8 @@ export function WorkMenu({
         height: 44,
         alignItems: 'center',
         justifyContent: 'center',
-        opacity: pressed ? 0.55 : 1,
+        borderRadius: 22,
+        backgroundColor: pressed ? colors.selection : 'transparent',
       })}
       onPress={() =>
         Alert.alert(uiText('Actions'), undefined, [

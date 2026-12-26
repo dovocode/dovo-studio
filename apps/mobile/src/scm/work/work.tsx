@@ -458,10 +458,9 @@ export function WorkScreen({
                           flexShrink: 1,
                           paddingHorizontal: 10,
                           borderRadius: 12,
-                          backgroundColor: selected ? colors.selection : colors.surface,
+                          backgroundColor: pressed || selected ? colors.selection : colors.surface,
                           borderWidth: 1,
                           borderColor: selected ? colors.accent : colors.border,
-                          opacity: pressed ? 0.55 : 1,
                         })}
                       >
                         {statusValue === 'all' ? (
@@ -641,9 +640,8 @@ export function WorkScreen({
                     styles.muted,
                     {
                       fontSize: 12,
+                      lineHeight: 16,
                       fontWeight: '600',
-                      textTransform: 'uppercase',
-                      letterSpacing: 0.4,
                       paddingTop: 16,
                       paddingBottom: 6,
                       paddingHorizontal: 10,
@@ -665,7 +663,6 @@ export function WorkScreen({
                 borderBottomWidth: 0.5,
                 borderColor: colors.border,
                 backgroundColor: pressed ? colors.selection : 'transparent',
-                opacity: pressed ? 0.72 : 1,
               })}
             >
               <View

@@ -24,8 +24,10 @@ import { useForegroundInterval, useScreenActive } from '../../runtime/state/app-
 import { usePowerConstrained } from '../../runtime/state/power'
 import { useApplicationState } from '../../runtime/state/application-state'
 import { Alert, ScrollView, View, Pressable } from 'react-native'
+import { designTokens } from '@dovo/design'
 import {
   subagentElapsed,
+  subagentListStatus,
   subagentMetadata,
   indexTaskSubagents,
   pullStatusLabel,
@@ -50,7 +52,9 @@ import {
 } from '../../runtime/preferences/app-preferences'
 import { useAction } from '../../ui/controls/use-action'
 import { Switch } from '../../ui/controls/switch'
-import { MobileConnectedSubagentTree } from '../competitive-mobile-ui'
+import { Icon } from '../../ui/controls/icon'
+import { CodeText, CodeWell } from '../../ui/content/code-well'
+import { agentRows } from './agent-rows'
 
 const selectMobileTaskAgentsRuntime = (runtime: Runtime) => ({
   connected: runtime.connected,
@@ -100,6 +104,11 @@ const MOBILE_SUBAGENT_PROVIDERS = [
   'muse',
 ] as const
 
+const providerLabel = (provider: string) =>
+  MOBILE_SUBAGENT_PROVIDERS.some((known) => known === provider)
+    ? providerDisplayName(provider as (typeof MOBILE_SUBAGENT_PROVIDERS)[number])
+    : provider
+
 export function TaskAgents({
   task,
   onOpenThread,
@@ -111,7 +120,7 @@ export function TaskAgents({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast, typography } = useTheme()
 
   const { connected, profile, snapshot, callEffect } = useRuntimeSelector(
     selectMobileTaskAgentsRuntime,
@@ -236,19 +245,17 @@ export function TaskAgents({
       ),
     [snapshot?.questions, snapshot?.workspace.tasks],
   )
-  const visibleAgents = agents
-    .filter((agent) =>
+  const visibleAgents = agentRows(
+    agents.filter((agent) =>
       subagentVisible(
         agent,
         hideFinishedSubagents,
         task.acknowledgedSubagentFailures?.includes(failureKey(agent)),
       ),
-    )
-    .sort((a, b) => {
-      const aWaiting = waitingChildIds.has(a.taskId ?? a.id) ? 0 : 1
-      const bWaiting = waitingChildIds.has(b.taskId ?? b.id) ? 0 : 1
-      return aWaiting - bWaiting
-    })
+    ),
+    (agent) => ownerFor(agent)?.id,
+    (agent) => waitingChildIds.has(agent.taskId ?? agent.id),
+  )
   const activeTerminals = useMemo(
     () => (snapshot?.terminals ?? []).filter((term) => term.taskId === task.id && !term.exited),
     [snapshot?.terminals, task.id],
@@ -336,8 +343,8 @@ export function TaskAgents({
             marginBottom: 12,
           }}
         >
-          <Text style={[styles.muted, { fontSize: 11 }]}>
-            <InterfaceText>{'SPAWNED AGENTS'}</InterfaceText>
+          <Text accessibilityRole="header" style={styles.caption}>
+            <InterfaceText>{'Agents'}</InterfaceText>
           </Text>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {canManualSpawn && (
@@ -361,8 +368,8 @@ export function TaskAgents({
               gap: 10,
               padding: 12,
               marginBottom: 12,
-              borderRadius: 12,
-              borderWidth: 1,
+              borderRadius: designTokens.radius.card,
+              borderWidth: highContrast ? 1 : 0,
               borderColor: colors.border,
               backgroundColor: colors.surface,
             }}
@@ -556,111 +563,87 @@ export function TaskAgents({
             onOpenChild={onOpenChild}
           />
         ))}
-        {visibleAgents.map((agent, index) => {
-          const key = `${agent.provider}:${agent.id}:${index}`
+        {visibleAgents.map(({ agent, depth }) => {
+          const owner = ownerFor(agent)
+          const key = JSON.stringify([owner?.id, agent.provider, agent.id])
+          const open = expanded === key
           const active = live && activeAgents.has(agent)
           const childId = agent.source === 'dovo' ? (agent.taskId ?? agent.id) : undefined
           const child = childId
             ? snapshot?.workspace.tasks.find((item) => item.id === childId)
             : undefined
-          const owner = snapshot?.workspace.tasks.find((item) => item.subagents?.includes(agent))
-          const state =
-            !active && agent.status === 'working'
-              ? 'Last seen working'
-              : agent.queued
-                ? 'Queued'
-                : agent.status === 'unknown'
-                  ? 'Status unavailable'
-                  : agent.status
+          const status = uiText(subagentListStatus(agent, active))
           return (
-            <View key={key} style={{ paddingVertical: 12, gap: 5 }}>
+            <View key={key} style={{ paddingLeft: Math.min(depth, 4) * 16 }}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ expanded: expanded === key }}
-                onPress={() => setExpanded(expanded === key ? null : key)}
-                style={{ gap: 5 }}
+                accessibilityState={{ expanded: open }}
+                onPress={() => setExpanded(open ? null : key)}
+                style={({ pressed }) => ({
+                  minHeight: designTokens.touchTarget,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  // The fill reaches past the text so rows stay aligned with the headings.
+                  marginHorizontal: -8,
+                  paddingHorizontal: 8,
+                  paddingVertical: 10,
+                  borderRadius: designTokens.radius.control,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
+                })}
               >
                 <View
                   style={{
-                    flexDirection: 'row',
-                    gap: 8,
-                    alignItems: 'center',
+                    alignSelf: 'flex-start',
+                    marginTop: 6,
+                    width: 8,
+                    height: 8,
+                    borderRadius: 4,
+                    backgroundColor: active
+                      ? colors.accent
+                      : agent.status === 'failed'
+                        ? colors.error
+                        : colors.muted,
                   }}
-                >
-                  <View
-                    style={{
-                      width: 6,
-                      height: 6,
-                      borderRadius: 3,
-                      backgroundColor: active
-                        ? colors.accent
-                        : agent.status === 'failed'
-                          ? colors.error
-                          : colors.muted,
-                    }}
-                  />
+                />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text
+                      numberOfLines={1}
+                      style={{ flex: 1, fontSize: 15, lineHeight: 20, fontWeight: '600' }}
+                    >
+                      {child?.title ?? agent.name}
+                    </Text>
+                    <Text style={[styles.muted, { fontSize: 12, fontVariant: ['tabular-nums'] }]}>
+                      {subagentElapsed(
+                        active
+                          ? agent
+                          : {
+                              ...agent,
+                              status: agent.status === 'working' ? 'unknown' : agent.status,
+                            },
+                        now,
+                      )}
+                    </Text>
+                  </View>
                   <Text
-                    numberOfLines={1}
-                    style={{
-                      flex: 1,
-                      fontSize: 14,
-                      fontWeight: '600',
-                    }}
+                    numberOfLines={open ? undefined : 1}
+                    style={[styles.muted, agent.status === 'failed' && { color: colors.error }]}
                   >
-                    {child?.title ?? agent.name}
+                    {active && !agent.queued ? agent.activity || status : status}
                   </Text>
-                  <Text
-                    style={[
-                      styles.muted,
-                      {
-                        fontSize: 11,
-                      },
-                    ]}
-                  >
-                    {subagentElapsed(
-                      active
-                        ? agent
-                        : {
-                            ...agent,
-                            status: agent.status === 'working' ? 'unknown' : agent.status,
-                          },
-                      now,
-                    )}
+                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
+                    {subagentMetadata(agent) || providerLabel(agent.provider)}
                   </Text>
                 </View>
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    styles.muted,
-                    {
-                      marginLeft: 14,
-                    },
-                  ]}
-                >
-                  {agent.queued
-                    ? uiText('Queued')
-                    : active
-                      ? agent.activity || uiText('Working')
-                      : state}
-                </Text>
-                <Text
-                  style={[
-                    styles.muted,
-                    {
-                      marginLeft: 14,
-                      fontSize: 11,
-                    },
-                  ]}
-                >
-                  {subagentMetadata(agent) || agent.provider}
-                </Text>
+                <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />
               </Pressable>
-              {expanded === key && (
+              {open && (
                 <View
                   style={{
                     gap: 8,
-                    paddingLeft: 14,
-                    paddingTop: 8,
+                    paddingLeft: 18,
+                    paddingBottom: 12,
                   }}
                 >
                   {agent.status === 'failed' &&
@@ -682,7 +665,7 @@ export function TaskAgents({
                       {agent.result}
                     </Text>
                   )}
-                  {!!agent.activity && (
+                  {!active && !!agent.activity && (
                     <Text selectable style={styles.muted}>
                       {agent.activity}
                     </Text>
@@ -695,39 +678,63 @@ export function TaskAgents({
                       runtimeIdentity={snapshot?.runtimeId}
                     />
                   )}
-                  {childId && (
-                    <Action
-                      secondary
-                      label={uiText('Open child thread · {value0}', { value0: agent.provider })}
-                      onPress={() => {
-                        if (
-                          profile &&
-                          onOpenChild?.(
-                            taskHref(
-                              profile.id,
-                              childId,
-                              undefined,
-                              undefined,
-                              snapshot?.runtimeId,
-                            ),
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 20 }}>
+                    {childId && (
+                      <Action
+                        secondary
+                        label={uiText('Open child thread · {value0}', { value0: agent.provider })}
+                        onPress={() => {
+                          if (
+                            profile &&
+                            onOpenChild?.(
+                              taskHref(
+                                profile.id,
+                                childId,
+                                undefined,
+                                undefined,
+                                snapshot?.runtimeId,
+                              ),
+                            )
                           )
-                        )
-                          return
-                        navigate('tasks', childId, profile?.id)
-                      }}
-                    />
-                  )}
-                  {agent.source !== 'dovo' && owner && (
-                    <Action
-                      secondary
-                      label={uiText('View native thread · {value0}', { value0: agent.provider })}
-                      onPress={() => onOpenThread({ taskId: owner.id, agent })}
-                    />
-                  )}
-                  {active &&
-                    agent.source !== 'dovo' &&
-                    agent.canStopIndividual !== false &&
-                    owner && (
+                            return
+                          navigate('tasks', childId, profile?.id)
+                        }}
+                      />
+                    )}
+                    {agent.source !== 'dovo' && owner && (
+                      <Action
+                        secondary
+                        label={uiText('View native thread · {value0}', { value0: agent.provider })}
+                        onPress={() => onOpenThread({ taskId: owner.id, agent })}
+                      />
+                    )}
+                    {active &&
+                      agent.source !== 'dovo' &&
+                      agent.canStopIndividual !== false &&
+                      owner && (
+                        <Action
+                          secondary
+                          label={uiText('Stop child')}
+                          disabled={cancellation.busy}
+                          onPress={() =>
+                            cancellation.act(() =>
+                              callEffect(
+                                '/api/tasks/stop-agents',
+                                {
+                                  id: owner.id,
+                                  childId: agent.id,
+                                  runToken: taskFamilyRunToken(
+                                    snapshot?.workspace.tasks ?? [],
+                                    owner.id,
+                                  ),
+                                },
+                                responses.ok,
+                              ),
+                            )
+                          }
+                        />
+                      )}
+                    {active && child?.activeRunId && (
                       <Action
                         secondary
                         label={uiText('Stop child')}
@@ -735,14 +742,10 @@ export function TaskAgents({
                         onPress={() =>
                           cancellation.act(() =>
                             callEffect(
-                              '/api/tasks/stop-agents',
+                              '/api/tasks/cancel',
                               {
-                                id: owner.id,
-                                childId: agent.id,
-                                runToken: taskFamilyRunToken(
-                                  snapshot?.workspace.tasks ?? [],
-                                  owner.id,
-                                ),
+                                id: child.id,
+                                runId: child.activeRunId,
                               },
                               responses.ok,
                             ),
@@ -750,31 +753,14 @@ export function TaskAgents({
                         }
                       />
                     )}
-                  {active && child?.activeRunId && (
-                    <Action
-                      secondary
-                      label={uiText('Stop child')}
-                      disabled={cancellation.busy}
-                      onPress={() =>
-                        cancellation.act(() =>
-                          callEffect(
-                            '/api/tasks/cancel',
-                            {
-                              id: child.id,
-                              runId: child.activeRunId,
-                            },
-                            responses.ok,
-                          ),
-                        )
-                      }
-                    />
-                  )}
+                  </View>
                   <Text
                     selectable
                     style={[
                       styles.muted,
-                      {
-                        fontSize: 10,
+                      { fontSize: 11, lineHeight: 16 },
+                      agent.source !== 'dovo' && {
+                        fontFamily: typography?.monospaceFontFamily,
                       },
                     ]}
                   >
@@ -785,27 +771,23 @@ export function TaskAgents({
             </View>
           )
         })}
-        {agents.length > 0 && (
-          <View style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-            <MobileConnectedSubagentTree
-              nodes={agents.map((agent) => ({
-                id: agent.id,
-                title: agent.name ?? agent.id,
-                depth: agent.source === 'dovo' ? 1 : 0,
-                status: agent.status,
-              }))}
-            />
-          </View>
-        )}
         {activeTerminals.length > 0 && (
-          <View style={[styles.card, { gap: 8 }]}>
-            <Text style={styles.title}>
+          <View style={{ gap: 8, paddingTop: 20 }}>
+            <Text accessibilityRole="header" style={styles.caption}>
               {uiText('Background commands ({value0})', { value0: activeTerminals.length })}
             </Text>
             {activeTerminals.map((term) => (
               <View key={term.id} style={{ gap: 6 }}>
-                <View style={[styles.row, { justifyContent: 'space-between' }]}>
-                  <Text style={[styles.text, { flex: 1 }]} numberOfLines={1}>
+                <View
+                  style={{
+                    minHeight: designTokens.touchTarget,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                  }}
+                >
+                  <Icon name="terminal" size={16} color={colors.muted} />
+                  <Text style={{ flex: 1, fontSize: 15, lineHeight: 20 }} numberOfLines={1}>
                     {term.title}
                   </Text>
                   {connected && snapshot?.terminalScreenSupported && (
@@ -817,39 +799,36 @@ export function TaskAgents({
                   )}
                 </View>
                 {!!commandTails[term.id] && (
-                  <Text
-                    selectable
-                    style={[
-                      styles.muted,
-                      {
-                        fontFamily: 'Courier',
-                        fontSize: 11,
-                        lineHeight: 16,
-                      },
-                    ]}
-                  >
-                    {commandTails[term.id]}
-                  </Text>
+                  <CodeWell on="canvas">
+                    <CodeText>{commandTails[term.id]}</CodeText>
+                  </CodeWell>
                 )}
               </View>
             ))}
           </View>
         )}
         {watchedPulls.length > 0 && (
-          <View style={[styles.card, { gap: 8 }]}>
-            <Text style={styles.title}>
+          <View style={{ gap: 8, paddingTop: 20 }}>
+            <Text accessibilityRole="header" style={styles.caption}>
               {uiText('Watched pull requests ({value0})', { value0: watchedPulls.length })}
             </Text>
             {watchedPulls.map((pr) => (
-              <View key={pr.url} style={[styles.row, { justifyContent: 'space-between' }]}>
+              <View
+                key={pr.url}
+                style={{ minHeight: 32, flexDirection: 'row', alignItems: 'center', gap: 10 }}
+              >
+                <Icon
+                  name="pulls"
+                  size={16}
+                  color={pr.checks === 'failed' ? colors.error : colors.muted}
+                />
                 <Text
-                  style={[
-                    styles.text,
-                    {
-                      flex: 1,
-                      color: pr.checks === 'failed' ? colors.error : colors.text,
-                    },
-                  ]}
+                  style={{
+                    flex: 1,
+                    fontSize: 15,
+                    lineHeight: 20,
+                    color: pr.checks === 'failed' ? colors.error : colors.text,
+                  }}
                   numberOfLines={1}
                 >
                   {pullStatusLabel(pr)}

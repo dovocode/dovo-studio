@@ -86,7 +86,8 @@ export function AutomationRow({
           minHeight: 52,
           flex: 1,
           minWidth: 0,
-          opacity: pressed ? 0.6 : 1,
+          borderRadius: 8,
+          backgroundColor: pressed ? colors.selection : 'transparent',
         })}
       >
         <Icon name="jobs" size={16} color={color} />
@@ -107,7 +108,7 @@ export function AutomationRow({
             </Text>
             <Text
               numberOfLines={1}
-              style={[styles.muted, { color, fontSize: 11.5, fontWeight: '500', flexShrink: 0 }]}
+              style={[styles.muted, { color, fontSize: 12, fontWeight: '500', flexShrink: 0 }]}
             >
               {status}
             </Text>

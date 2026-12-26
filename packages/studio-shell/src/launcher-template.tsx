@@ -91,9 +91,7 @@ export function LauncherTemplate({
           </div>
         ))}
         <div className="space-y-1.5">
-          <h3 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-            {uiText('Preview')}
-          </h3>
+          <h3 className="text-xs font-medium text-ink-tertiary">{uiText('Preview')}</h3>
           <p className="whitespace-pre-wrap break-words rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/60 p-3 text-xs text-ink-primary">
             {preview}
           </p>

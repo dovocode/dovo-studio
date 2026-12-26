@@ -47,7 +47,7 @@ export function ProjectFileBrowser({
     runtimeProvider,
     selectFileBrowserRuntime,
   )
-  const { styles, colors } = useTheme()
+  const { styles, colors, typography } = useTheme()
   const [mode, setMode] = useState('files')
   const [query, setQuery] = useState('')
   const [retry, setRetry] = useState(0)
@@ -232,7 +232,10 @@ export function ProjectFileBrowser({
                 <Text style={{ fontWeight: '600' }}>
                   {match.path}:{match.line}
                 </Text>
-                <Text numberOfLines={2} style={{ fontFamily: 'monospace', color: colors.muted }}>
+                <Text
+                  numberOfLines={2}
+                  style={{ fontFamily: typography?.monospaceFontFamily, color: colors.muted }}
+                >
                   {match.excerpt.slice(0, match.matchStart)}
                   <Text style={{ color: colors.text, fontWeight: '700' }}>
                     {match.excerpt.slice(match.matchStart, match.matchEnd)}

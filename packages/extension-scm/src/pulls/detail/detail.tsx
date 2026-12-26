@@ -1105,7 +1105,7 @@ function PullDetailContent({
                     className="min-w-0 divide-y divide-border-hairline border-t border-border-hairline pt-4 text-xs @4xl/pr-detail:border-l @4xl/pr-detail:border-t-0 @4xl/pr-detail:pl-5 @4xl/pr-detail:pt-0"
                   >
                     <div className="pb-4">
-                      <h3 className="mb-2 text-micro font-medium uppercase tracking-wider text-ink-tertiary">
+                      <h3 className="mb-2 text-xs font-medium text-ink-tertiary">
                         Review decisions
                       </h3>
                       {!sections.discussion.ready ? (
@@ -1135,7 +1135,7 @@ function PullDetailContent({
                     </div>
                     <dl className="divide-y divide-border-hairline">
                       <div className="py-3.5">
-                        <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
+                        <dt className="text-xs font-medium text-ink-tertiary">
                           Requested reviewers
                         </dt>
                         <dd className="mt-1.5 break-words text-ink-secondary">
@@ -1143,17 +1143,13 @@ function PullDetailContent({
                         </dd>
                       </div>
                       <div className="py-3.5">
-                        <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
-                          Assignees
-                        </dt>
+                        <dt className="text-xs font-medium text-ink-tertiary">Assignees</dt>
                         <dd className="mt-1.5 break-words text-ink-secondary">
                           {detail.pull.assignees.join(', ') || 'Unassigned'}
                         </dd>
                       </div>
                       <div className="py-3.5">
-                        <dt className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
-                          Labels
-                        </dt>
+                        <dt className="text-xs font-medium text-ink-tertiary">Labels</dt>
                         <dd className="mt-2 flex flex-wrap gap-1.5">
                           {detail.pull.labels.length ? (
                             detail.pull.labels.map((label) => (

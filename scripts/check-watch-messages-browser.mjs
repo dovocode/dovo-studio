@@ -53,6 +53,11 @@ export const Alert={alert:message=>{throw Error(message)}};
 export const Pressable=({children,onPress,accessibilityRole,accessibilityLabel,accessibilityState,style})=><button role={accessibilityRole} aria-label={accessibilityLabel} aria-expanded={accessibilityState?.expanded} onClick={onPress} style={{textAlign:'left',border:0,background:'transparent',...flat(style)}}>{children}</button>;`,
             },
             {
+              path: '../../../ui/controls/icon',
+              importer: mobileDir,
+              contents: `export const Icon=()=>null;`,
+            },
+            {
               path: '../../../ui/content/text',
               importer: mobileDir,
               contents: `export {Text} from 'react-native';`,

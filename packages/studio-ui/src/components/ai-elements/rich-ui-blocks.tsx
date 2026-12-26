@@ -307,11 +307,7 @@ export function RichCardListView({ list, className }: { list: RichCardList; clas
       aria-label={list.title ?? 'Recommendations'}
       className={cn('not-prose my-3.5', className)}
     >
-      {list.title && (
-        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wider text-ink-tertiary">
-          {list.title}
-        </h3>
-      )}
+      {list.title && <h3 className="mb-2 text-xs font-medium text-ink-tertiary">{list.title}</h3>}
       <div className="divide-y divide-border-hairline">
         {list.items.map((item, index) => (
           <RichCardRow key={`${item.title}-${index}`} item={item} />

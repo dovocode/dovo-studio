@@ -357,9 +357,7 @@ export function LauncherDevTools({
                 </div>
                 <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                      Header
-                    </span>
+                    <span className="text-xs font-medium text-ink-tertiary">Header</span>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -375,9 +373,7 @@ export function LauncherDevTools({
                 </div>
                 <div className="rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
                   <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                      Payload
-                    </span>
+                    <span className="text-xs font-medium text-ink-tertiary">Payload</span>
                     <Button
                       size="sm"
                       variant="ghost"
@@ -620,9 +616,7 @@ export function LauncherDevTools({
               </p>
             ) : (
               <div className="space-y-1.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
-                <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                  Next 5 runs (local time)
-                </p>
+                <p className="text-xs font-medium text-ink-tertiary">Next 5 runs (local time)</p>
                 {cronRuns.map((run) => (
                   <div
                     key={run.toISOString()}
@@ -655,9 +649,7 @@ export function LauncherDevTools({
                   onClick={() => copyValue(item.value, item.label)}
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                      {item.label}
-                    </p>
+                    <p className="text-xs font-medium text-ink-tertiary">{item.label}</p>
                     <p className="truncate font-mono text-xs text-ink-primary">{item.value}</p>
                   </div>
                   <Copy size={13} className="shrink-0 text-ink-tertiary" />

@@ -16,7 +16,7 @@ import {
   approvalRequestText,
   questionRequestText,
 } from '@dovo/protocol'
-import { MobileBotAsksLedger } from '../tasks/competitive-mobile-ui'
+import { MobileBotAsksLedger } from './bot-asks-ledger'
 import { useRuntime } from '../runtime/connection/provider'
 import { detailDraftStorage } from '../runtime/state/detail-draft-storage'
 import {
@@ -49,7 +49,7 @@ export function MobileBotHome({
 }) {
   const uiText = useInterfaceText()
   const { profile, snapshot, connected, call } = useRuntime()
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const newItem = useDetailDraft(
     newItemDrafts,
     computerDraftKey(profile, 'bot-item-new', task.id),
@@ -236,7 +236,7 @@ export function MobileBotHome({
         style={{
           padding: 12,
           borderRadius: 12,
-          borderWidth: 1,
+          borderWidth: highContrast ? 1 : 0,
           borderColor: colors.border,
           backgroundColor: colors.surface,
           gap: 8,
@@ -251,7 +251,7 @@ export function MobileBotHome({
           </Text>
         )}
         {!!item.waitState && (
-          <Text style={{ color: colors.accent, fontSize: 13.5, lineHeight: 18, fontWeight: '600' }}>
+          <Text style={{ color: colors.accent, fontSize: 14, lineHeight: 18, fontWeight: '600' }}>
             {item.waitState.label}
           </Text>
         )}
@@ -369,7 +369,7 @@ export function MobileBotHome({
 
           {snapshot?.botLookAroundSupported && suggestions.length > 0 && (
             <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 16.5 }}>
+              <Text style={{ fontWeight: '700', fontSize: 17 }}>
                 {`${uiText('Suggestions')} (${suggestions.length})`}
               </Text>
               {suggestions.map((suggestion) => (
@@ -378,7 +378,7 @@ export function MobileBotHome({
                   style={{
                     padding: 12,
                     borderRadius: 12,
-                    borderWidth: 1,
+                    borderWidth: highContrast ? 1 : 0,
                     borderColor: colors.border,
                     backgroundColor: colors.surface,
                     gap: 6,
@@ -426,7 +426,7 @@ export function MobileBotHome({
 
           {(attention.length > 0 || grouped.needsYou.length > 0) && (
             <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 16.5 }}>
+              <Text style={{ fontWeight: '700', fontSize: 17 }}>
                 {`${uiText('Needs you')} (${Math.max(attention.length, grouped.needsYou.length)})`}
               </Text>
               {attention
@@ -454,7 +454,7 @@ export function MobileBotHome({
 
           {grouped.inProgress.length > 0 && (
             <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 16.5 }}>
+              <Text style={{ fontWeight: '700', fontSize: 17 }}>
                 {`${uiText('In progress')} (${grouped.inProgress.length})`}
               </Text>
               {grouped.inProgress.map(renderItem)}
@@ -463,7 +463,7 @@ export function MobileBotHome({
 
           {grouped.waiting.length > 0 && (
             <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 16.5 }}>
+              <Text style={{ fontWeight: '700', fontSize: 17 }}>
                 {`${uiText('Waiting')} (${grouped.waiting.length})`}
               </Text>
               {grouped.waiting.map(renderItem)}
@@ -472,7 +472,7 @@ export function MobileBotHome({
 
           {grouped.planned.length > 0 && (
             <View style={{ gap: 8 }}>
-              <Text style={{ fontWeight: '700', fontSize: 16.5 }}>
+              <Text style={{ fontWeight: '700', fontSize: 17 }}>
                 {`${uiText('Planned')} (${grouped.planned.length})`}
               </Text>
               {grouped.planned.map(renderItem)}

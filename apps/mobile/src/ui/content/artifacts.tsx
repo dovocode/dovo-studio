@@ -3,7 +3,7 @@ import { useOptionalMobileAccount } from '../../runtime/connection/account-conte
 import { ArtifactSharedBadge } from './artifact-shared-badge'
 import { SafeModal } from '../layout/safe-modal'
 import { memo, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, View } from 'react-native'
+import { ActivityIndicator, Alert, Pressable, ScrollView, View } from 'react-native'
 import { ArtifactWebView } from './artifact-web-view'
 import { InlineArtifact } from './inline-artifact'
 import { File, Paths } from 'expo-file-system'
@@ -85,8 +85,7 @@ export const ArtifactCard = memo(function ArtifactCard({
           borderRadius: 12,
           borderWidth: 0.5,
           borderColor: colors.border,
-          backgroundColor: colors.surface,
-          opacity: pressed ? 0.72 : 1,
+          backgroundColor: pressed ? colors.selection : colors.surface,
         })}
       >
         <View
@@ -165,7 +164,7 @@ function ArtifactAction({
         accessible={false}
         numberOfLines={1}
         style={{
-          fontSize: 10,
+          fontSize: 11,
           color: selected ? colors.accent : colors.muted,
           opacity: disabled ? 0.4 : 1,
         }}
@@ -190,7 +189,7 @@ export function ArtifactBrowser({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography, highContrast } = useTheme()
 
   const openLink = useOpenAppLink(taskId)
   const { read, connected } = useSelectedRuntime(runtimeProvider, selectArtifactViewerRuntime)
@@ -488,7 +487,7 @@ export function ArtifactBrowser({
               paddingVertical: 4,
               paddingHorizontal: 2,
               borderRadius: 12,
-              borderWidth: 0.5,
+              borderWidth: highContrast ? 1 : 0,
               borderColor: colors.border,
               backgroundColor: colors.surface,
             }}
@@ -829,7 +828,7 @@ export function ArtifactBrowser({
                       selectable
                       style={{
                         color: colors.text,
-                        fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+                        fontFamily: typography?.monospaceFontFamily,
                         fontSize: 13,
                         lineHeight: 22,
                       }}

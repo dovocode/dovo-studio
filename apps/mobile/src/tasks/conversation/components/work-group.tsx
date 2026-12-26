@@ -3,6 +3,7 @@ import { formatTurnDuration } from '@dovo/protocol'
 import { useMobilePreferences } from '../../../runtime/preferences/app-preferences'
 import { memo, useEffect, useState, type PropsWithChildren } from 'react'
 import { Pressable, View } from 'react-native'
+import { designTokens } from '@dovo/design'
 import { activitySchema, activitySummary, decodeResult, mutableStruct } from '@dovo/protocol'
 import { Schema } from 'effect'
 import { useAuiState } from '@assistant-ui/react-native'
@@ -36,7 +37,7 @@ export const ConversationWorkGroup = memo(function ConversationWorkGroup({
 }>) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
 
   const message = useAuiState((state) => state.message)
   const id = message.id
@@ -120,27 +121,40 @@ export const ConversationWorkGroup = memo(function ConversationWorkGroup({
             return next
           })
         }}
-        style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+        style={({ pressed }) => ({
+          minHeight: 44,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 8,
+          marginHorizontal: -8,
+          paddingHorizontal: 8,
+          borderRadius: designTokens.radius.control,
+          backgroundColor: pressed ? colors.selection : 'transparent',
+        })}
       >
-        <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />
-        <Text numberOfLines={2} style={[styles.muted, { flex: 1, fontSize: 12, lineHeight: 18 }]}>
+        <Text numberOfLines={2} style={[styles.muted, { flex: 1 }]}>
           {summary}
         </Text>
+        <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />
       </Pressable>
-      {turn && open && workStatus !== 'running' && (
-        <Text style={[styles.muted, { paddingLeft: 22, fontSize: 12, paddingBottom: 4 }]}>
-          {duration
-            ? `${workStatus === 'failed' ? uiText('Failed after') : workStatus === 'cancelled' ? uiText('Cancelled after') : uiText('Worked for')} ${duration}`
-            : workStatus === 'failed'
-              ? uiText('Failed')
-              : workStatus === 'cancelled'
-                ? uiText('Cancelled')
-                : workStatus === 'interrupted'
-                  ? uiText('Interrupted')
-                  : uiText('Completed')}
+      {open && duration && (workStatus === 'failed' || workStatus === 'cancelled') && (
+        <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, paddingBottom: 4 }]}>
+          {`${workStatus === 'failed' ? uiText('Failed after') : uiText('Cancelled after')} ${duration}`}
         </Text>
       )}
-      {open && <View style={{ paddingBottom: 6 }}>{children}</View>}
+      {open && (
+        <View
+          style={{
+            marginLeft: 2,
+            marginBottom: 6,
+            paddingLeft: 14,
+            borderLeftWidth: highContrast ? 1 : 0.5,
+            borderLeftColor: colors.border,
+          }}
+        >
+          {children}
+        </View>
+      )}
       {!open && cards}
       {!open && images}
     </View>

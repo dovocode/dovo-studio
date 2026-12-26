@@ -3,7 +3,7 @@ import { pullDiscussionGroups } from '@dovo/protocol'
 import { type ComponentRef, useEffect, useRef, type ReactNode } from 'react'
 import { pullFragment } from './pull-destination'
 import { Markdown } from '../../../ui/content/markdown'
-import { Platform, Pressable, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import { Text } from '../../../ui/content/text'
 import { pullCommentSignal, type PullComment, type ForgeCapabilities } from '@dovo/protocol'
 import type { PullActionTarget } from '../list/pull-actions'
@@ -70,7 +70,7 @@ export function PullComments({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography } = useTheme()
 
   if (!expanded && comments.length)
     return (
@@ -124,7 +124,12 @@ export function PullComments({
             onPress={() => onOpen(c.url)}
             style={({ pressed }) => [
               styles.row,
-              { minHeight: 44, flexWrap: 'nowrap', opacity: pressed ? 0.55 : 1 },
+              {
+                minHeight: 44,
+                flexWrap: 'nowrap',
+                borderRadius: 8,
+                backgroundColor: pressed ? colors.selection : 'transparent',
+              },
             ]}
           >
             <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
@@ -146,10 +151,7 @@ export function PullComments({
           {!!c.path && (
             <Text
               selectable
-              style={[
-                styles.muted,
-                { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontSize: 12 },
-              ]}
+              style={[styles.muted, { fontFamily: typography?.monospaceFontFamily, fontSize: 12 }]}
             >
               {c.path}
               {c.line
@@ -195,7 +197,7 @@ export function PullComments({
 function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discussionKey: string }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const targeted =
     !!props.fragment &&
     props.comments.some((comment) => pullFragment(comment.url) === props.fragment)
@@ -230,12 +232,12 @@ function ResolvedDiscussion(props: Parameters<typeof PullComments>[0] & { discus
                 alignItems: 'center',
                 justifyContent: 'center',
                 backgroundColor: colors.surface,
-                borderWidth: 1,
+                borderWidth: highContrast ? 1 : 0,
                 borderColor: colors.border,
                 marginRight: -4,
               }}
             >
-              <Text style={{ fontSize: 10 }}>{author.slice(0, 2).toUpperCase()}</Text>
+              <Text style={{ fontSize: 11 }}>{author.slice(0, 2).toUpperCase()}</Text>
             </View>
           ))}
         </View>

@@ -242,9 +242,7 @@ function Settings({
       <div className="flex-1 space-y-4 overflow-auto bg-surface-l0/35 px-4 py-4 text-xs">
         <div className={`space-y-3 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
           <div>
-            <h3 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-              {uiText('Global shortcuts')}
-            </h3>
+            <h3 className="text-xs font-medium text-ink-tertiary">{uiText('Global shortcuts')}</h3>
             <p className="mt-1 text-xs text-ink-tertiary">
               Press a function key, or {mac ? '⌘, ⌃ or ⌥' : 'Ctrl or Alt'} with a letter, number,
               Space or function key. Backspace clears a shortcut.
@@ -293,7 +291,7 @@ function Settings({
           </p>
         </div>
         <div className={`space-y-2.5 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
-          <h3 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+          <h3 className="text-xs font-medium text-ink-tertiary">
             {uiText('Ranking & suggestions')}
           </h3>
           <label className="flex items-center gap-2 text-ink-primary">
@@ -349,7 +347,7 @@ function Settings({
           </label>
         </div>
         <div className={`space-y-2.5 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
-          <h3 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+          <h3 className="text-xs font-medium text-ink-tertiary">
             {uiText('Links, prompts, AI commands and snippets')}
           </h3>
           {settings.commands.map((item) => (
@@ -524,9 +522,7 @@ function Settings({
           )}
         </div>
         <div className={`space-y-2.5 p-3.5 ${LAUNCHER_MODULE_CARD}`}>
-          <h3 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-            {uiText('Clipboard history')}
-          </h3>
+          <h3 className="text-xs font-medium text-ink-tertiary">{uiText('Clipboard history')}</h3>
           <label className="flex items-center gap-2 text-ink-primary">
             <Checkbox
               checked={settings.capture}
@@ -3487,7 +3483,7 @@ export function DesktopPaletteView({
                       (page === 'history' ? (
                         <div
                           className={
-                            'flex items-center gap-1.5 px-2 pb-1 text-micro font-semibold uppercase tracking-[0.06em] text-ink-tertiary ' +
+                            'flex items-center gap-1.5 px-2 pb-1 text-xs font-medium text-ink-tertiary ' +
                             (i > 0 ? 'mt-2.5 pt-1' : 'pt-0.5')
                           }
                         >

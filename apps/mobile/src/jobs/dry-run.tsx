@@ -1,6 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useRef, useState } from 'react'
-import { Platform, Pressable, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
   automationDryRunCounts,
@@ -27,12 +27,10 @@ import { useAction } from '../ui/controls/use-action'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
 
-const monospace = Platform.OS === 'ios' ? 'Menlo' : 'monospace'
-
 /** Test the editor's draft with sample data. The runtime runs no external step and saves nothing. */
 export function DryRun({ flow, disabled }: { flow: Automation; disabled: boolean }) {
   const uiText = useInterfaceText()
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography } = useTheme()
   const { callEffect, profile, connected, read, snapshot } = useRuntime()
   const { act, error, busy } = useAction()
   const [open, setOpen] = useState(false)
@@ -112,7 +110,11 @@ export function DryRun({ flow, disabled }: { flow: Automation; disabled: boolean
           multiline
           autoCorrect={false}
           onChangeText={(payload) => setFields((value) => ({ ...value, payload }))}
-          style={{ minHeight: 120, textAlignVertical: 'top', fontFamily: monospace }}
+          style={{
+            minHeight: 120,
+            textAlignVertical: 'top',
+            fontFamily: typography?.monospaceFontFamily,
+          }}
         />
       )}
       {use.scheduledFor && (
@@ -157,7 +159,11 @@ export function DryRun({ flow, disabled }: { flow: Automation; disabled: boolean
             autoCorrect={false}
             maxLength={16384}
             onChangeText={(stepResults) => setFields((value) => ({ ...value, stepResults }))}
-            style={{ minHeight: 100, textAlignVertical: 'top', fontFamily: monospace }}
+            style={{
+              minHeight: 100,
+              textAlignVertical: 'top',
+              fontFamily: typography?.monospaceFontFamily,
+            }}
           />
           <Text style={styles.muted}>
             {uiText('Use the step ID as the JSON key.')}{' '}
@@ -344,7 +350,10 @@ export function DryRun({ flow, disabled }: { flow: Automation; disabled: boolean
                   step.inputs.map((item) => (
                     <View key={item.name} style={{ gap: 2 }}>
                       <Text style={[styles.muted, { fontWeight: '600' }]}>{item.name}</Text>
-                      <Text selectable style={[styles.muted, { fontFamily: monospace }]}>
+                      <Text
+                        selectable
+                        style={[styles.muted, { fontFamily: typography?.monospaceFontFamily }]}
+                      >
                         {item.value}
                       </Text>
                     </View>

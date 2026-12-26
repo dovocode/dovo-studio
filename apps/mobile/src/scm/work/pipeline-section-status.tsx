@@ -45,7 +45,7 @@ export function PipelineSectionStatus({
         accessibilityRole={state.error ? 'alert' : undefined}
         style={[
           state.error ? styles.error : styles.muted,
-          { flex: 1, minWidth: 0, fontSize: 12.5, lineHeight: 17 },
+          { flex: 1, minWidth: 0, fontSize: 13, lineHeight: 17 },
         ]}
       >
         {state.error
@@ -81,7 +81,7 @@ export function PipelineSectionStatus({
             opacity: refreshDisabled ? 0.4 : pressed ? 0.8 : 1,
           })}
         >
-          <Text style={{ fontSize: 12.5, lineHeight: 16, fontWeight: '600', color: colors.accent }}>
+          <Text style={{ fontSize: 13, lineHeight: 16, fontWeight: '600', color: colors.accent }}>
             {refreshLabel}
           </Text>
         </Pressable>

@@ -887,7 +887,7 @@ export function ComposerProject({
           <div className="flex w-full flex-col gap-1.5 text-left">
             <div className="flex items-center justify-between gap-2 px-1">
               <div className="flex items-center gap-1.5">
-                <span className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   {uiText('Projects')}
                 </span>
                 {allProjectGroups.length > 1 && (
@@ -994,7 +994,7 @@ export function ComposerProject({
                   : projectOrganizationSections(matches).map(({ name, projects }) => (
                       <div key={name ?? ''} className="startup-project-rows">
                         {name && (
-                          <h3 className="bg-surface-l1/40 px-3.5 py-1.5 text-micro font-medium uppercase tracking-wider text-muted-foreground">
+                          <h3 className="bg-surface-l1/40 px-3.5 py-1.5 text-xs font-medium text-muted-foreground">
                             {name}
                           </h3>
                         )}

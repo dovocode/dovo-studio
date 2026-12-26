@@ -134,7 +134,7 @@ export function DataGrid({
             padding="compact"
             className="min-w-0 gap-1.5 rounded-[var(--radius-control)] border-border-hairline bg-surface-l2/65"
           >
-            <ModuleTitle className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
+            <ModuleTitle className="text-xs font-medium text-ink-tertiary">
               {panel.title}
             </ModuleTitle>
             {selected === undefined ? (

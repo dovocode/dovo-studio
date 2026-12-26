@@ -262,7 +262,8 @@ export function DiffView({
                     paddingHorizontal: 8,
                     paddingVertical: 2,
                     justifyContent: 'center',
-                    opacity: pressed ? 0.6 : 1,
+                    borderRadius: 8,
+                    backgroundColor: pressed ? colors.selection : 'transparent',
                   })}
                 >
                   <Text style={{ color: colors.error, fontSize: 11, fontWeight: '600' }}>

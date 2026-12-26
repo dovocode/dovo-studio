@@ -1,18 +1,14 @@
-import { Pressable, ScrollView, View } from 'react-native'
+import { ScrollView, View } from 'react-native'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
+import { useTheme } from '../ui/theme'
 import { useState } from 'react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   THREAD_DESIRED_STATE_LABELS,
-  appendWaveformSample,
   canQuickApprovePull,
   shouldAcceptSuggestedPromptOnSpace,
-  type ReasoningBudgetWarning,
-  type TerminalCommandBlock,
-  type ThreadMediaItem,
   type ThreadWaitBarrier,
-  type WorktreeCompareFile,
 } from '@dovo/protocol'
 
 /** 2-tap head-SHA-guarded Pull Request approval button on shared 44pt Action controls (#33). */
@@ -123,94 +119,6 @@ export function MobileHunkStageBar({
   )
 }
 
-/** 1-tap OSC 133 "Last command" pill for Mobile Ghostty terminal. */
-export function MobileLastCommandPill({
-  block,
-  onSendOutput,
-}: {
-  block?: TerminalCommandBlock
-  onSendOutput: (block: TerminalCommandBlock) => void
-}) {
-  const uiText = useInterfaceText()
-  if (!block) return null
-  const summary =
-    block.exitCode !== undefined ? `${block.command} (exit ${block.exitCode})` : block.command
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        borderWidth: 1,
-        borderRadius: 10,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        marginBottom: 6,
-      }}
-    >
-      <Text style={{ fontSize: 12, flex: 1 }} numberOfLines={1}>
-        {summary}
-      </Text>
-      <Pressable onPress={() => onSendOutput(block)} style={{ paddingLeft: 10 }}>
-        <Text style={{ fontSize: 12, fontWeight: '600' }}>{uiText('Send')}</Text>
-      </Pressable>
-    </View>
-  )
-}
-
-/** Inline-waveform voice bar + Space-to-accept helper for Mobile composer (T3 Code #52979 & #52781). */
-export function MobileVoiceWaveformBar({
-  phase,
-  levels,
-  elapsedMs,
-  onStop,
-}: {
-  phase: 'idle' | 'recording' | 'transcribing'
-  levels: readonly number[]
-  elapsedMs: number
-  onStop: () => void
-}) {
-  const uiText = useInterfaceText()
-  if (phase === 'idle') return null
-  const bars = levels.length > 0 ? levels : appendWaveformSample([], 0.2, 16)
-  const secs = Math.floor(elapsedMs / 1000)
-  const statusLabel = phase === 'transcribing' ? 'Transcribing…' : `${secs}s`
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        borderWidth: 1,
-        borderRadius: 10,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-        gap: 8,
-      }}
-    >
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 2, height: 18 }}>
-        {bars.slice(-18).map((lvl, idx) => (
-          <View
-            key={idx}
-            style={{
-              width: 3,
-              height: Math.max(4, Math.round(lvl * 18)),
-              borderRadius: 2,
-              backgroundColor: '#3b82f6',
-            }}
-          />
-        ))}
-      </View>
-      <Text style={{ fontSize: 12 }}>{statusLabel}</Text>
-      {phase === 'recording' && (
-        <Pressable onPress={onStop} style={{ paddingHorizontal: 8, paddingVertical: 4 }}>
-          <Text style={{ fontSize: 12, fontWeight: '700' }}>{uiText('Stop')}</Text>
-        </Pressable>
-      )}
-    </View>
-  )
-}
-
 export function applyMobileSpacePromptSuggestion(input: {
   nextText: string
   previousText: string
@@ -230,96 +138,7 @@ export function applyMobileSpacePromptSuggestion(input: {
   return input.nextText
 }
 
-/** Compact Mobile session media filmstrip & worktree compare helpers. */
-export function MobileMediaFilmstripBar({
-  items,
-  onSelect,
-}: {
-  items: readonly ThreadMediaItem[]
-  onSelect: (item: ThreadMediaItem) => void
-}) {
-  if (items.length === 0) return null
-  return (
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ paddingVertical: 4 }}>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
-        {items.map((item) => (
-          <Pressable
-            key={item.id}
-            onPress={() => onSelect(item)}
-            style={{
-              borderWidth: 1,
-              borderRadius: 8,
-              paddingHorizontal: 10,
-              paddingVertical: 6,
-              maxWidth: 160,
-            }}
-          >
-            <Text style={{ fontSize: 12, fontWeight: '600' }} numberOfLines={1}>
-              {item.name}
-            </Text>
-            <Text style={{ fontSize: 10 }}>{item.kind}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </ScrollView>
-  )
-}
-
-export function MobileWorktreeCompareList({
-  files,
-  onTakeRight,
-}: {
-  files: readonly WorktreeCompareFile[]
-  onTakeRight: (path: string) => void
-}) {
-  if (files.length === 0) return null
-  const applyLabel = 'Apply'
-  return (
-    <View style={{ gap: 6, paddingVertical: 6 }}>
-      {files.map((file) => (
-        <View
-          key={file.path}
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            borderWidth: 1,
-            borderRadius: 8,
-            padding: 8,
-          }}
-        >
-          <Text style={{ fontSize: 12, flex: 1 }} numberOfLines={1}>
-            {`${file.path} (${file.status})`}
-          </Text>
-          {file.status !== 'only-left' && (
-            <Pressable onPress={() => onTakeRight(file.path)} style={{ paddingLeft: 8 }}>
-              <Text style={{ fontSize: 12, fontWeight: '600' }}>{applyLabel}</Text>
-            </Pressable>
-          )}
-        </View>
-      ))}
-    </View>
-  )
-}
-
-export function MobileReasoningBudgetBanner({
-  warning,
-  onRetry,
-}: {
-  warning: ReasoningBudgetWarning | null
-  onRetry: (effort: 'medium' | 'low') => void
-}) {
-  const uiText = useInterfaceText()
-  if (!warning) return null
-  return (
-    <View style={{ borderWidth: 1, borderRadius: 10, padding: 10, gap: 6 }}>
-      <Text style={{ fontSize: 12 }}>{warning.message}</Text>
-      <Pressable onPress={() => onRetry(warning.suggestedEffort)}>
-        <Text style={{ fontSize: 12, fontWeight: '700' }}>{uiText('Retry')}</Text>
-      </Pressable>
-    </View>
-  )
-}
+const runNowLabel: string = 'Run now'
 
 /** Mobile waiting-barriers list with 1-tap Run now and Cancel actions. */
 export function MobileThreadBarriersPanel({
@@ -332,94 +151,38 @@ export function MobileThreadBarriersPanel({
   onCancel: (barrierId: string) => void
 }) {
   const uiText = useInterfaceText()
+  const { styles } = useTheme()
   const waiting = barriers.filter((b) => b.status === 'waiting')
   if (waiting.length === 0) return null
-  const runNowLabel = 'Run now'
   return (
-    <View style={{ gap: 6, paddingVertical: 6 }}>
+    <View style={{ gap: 4 }}>
       {waiting.map((barrier) => {
-        const doneCount = barrier.targets.filter((t) => t.satisfied).length
+        const doneCount = barrier.targets.filter((target) => target.satisfied).length
         const progress = `${doneCount}/${barrier.targets.length} · ${barrier.targets
           .map(
-            (t) =>
-              `${t.title || t.taskId.slice(0, 8)} → ${t.desiredStates.map((s) => THREAD_DESIRED_STATE_LABELS[s]).join('/')}`,
+            (target) =>
+              `${target.title || target.taskId.slice(0, 8)} → ${target.desiredStates.map((state) => THREAD_DESIRED_STATE_LABELS[state]).join('/')}`,
           )
           .join(', ')}`
         return (
-          <View key={barrier.id} style={{ borderWidth: 1, borderRadius: 10, padding: 10, gap: 6 }}>
-            <Text style={{ fontSize: 13, fontWeight: '600' }} numberOfLines={2}>
+          <View key={barrier.id} style={{ paddingVertical: 8, gap: 2 }}>
+            <Text style={{ fontSize: 14, lineHeight: 20, fontWeight: '600' }} numberOfLines={2}>
               {barrier.action.prompt}
             </Text>
-            <Text style={{ fontSize: 11 }} numberOfLines={2}>
+            <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]} numberOfLines={2}>
               {progress}
             </Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Pressable onPress={() => onTriggerNow(barrier.id)}>
-                <Text style={{ fontSize: 12, fontWeight: '700' }}>{runNowLabel}</Text>
-              </Pressable>
-              <Pressable onPress={() => onCancel(barrier.id)}>
-                <Text style={{ fontSize: 12 }}>{uiText('Cancel')}</Text>
-              </Pressable>
+            <View style={{ flexDirection: 'row', gap: 20 }}>
+              <Action
+                secondary
+                label={uiText(runNowLabel)}
+                onPress={() => onTriggerNow(barrier.id)}
+              />
+              <Action secondary label={uiText('Cancel')} onPress={() => onCancel(barrier.id)} />
             </View>
           </View>
         )
       })}
-    </View>
-  )
-}
-
-/** Mobile pill showing a subthread parent link with 1-tap promotion to a normal thread. */
-export function MobileSubthreadLinkBanner({
-  parentTitle,
-  label,
-  actionLabel = 'Promote to thread',
-  onUnlink,
-  disabled,
-  borderColor = '#444',
-  textColor,
-  accentColor,
-}: {
-  parentTitle?: string
-  label?: string
-  actionLabel?: string
-  onUnlink: () => void
-  disabled?: boolean
-  borderColor?: string
-  textColor?: string
-  accentColor?: string
-}) {
-  if (!parentTitle) return null
-  const text = label ? `Subthread of ${parentTitle} · ${label}` : `Subthread of ${parentTitle}`
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        borderWidth: 1,
-        borderColor,
-        borderRadius: 10,
-        paddingHorizontal: 10,
-        paddingVertical: 6,
-      }}
-    >
-      <Text
-        style={{ fontSize: 12, flex: 1, ...(textColor ? { color: textColor } : {}) }}
-        numberOfLines={1}
-      >
-        {text}
-      </Text>
-      <Pressable disabled={disabled} onPress={onUnlink} style={{ paddingLeft: 10 }}>
-        <Text
-          style={{
-            fontSize: 12,
-            fontWeight: '600',
-            ...(accentColor ? { color: accentColor } : {}),
-          }}
-        >
-          {actionLabel}
-        </Text>
-      </Pressable>
     </View>
   )
 }

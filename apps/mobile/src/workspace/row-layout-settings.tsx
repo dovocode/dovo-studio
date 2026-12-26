@@ -203,7 +203,8 @@ export function WorkspaceRowLayoutSheet({
               gap: 4,
               paddingHorizontal: 8,
               paddingVertical: 4,
-              opacity: pressed ? 0.65 : 1,
+              borderRadius: 8,
+              backgroundColor: pressed ? colors.selection : 'transparent',
             })}
           >
             <Icon name="refresh" size={12} color={colors.accent} />

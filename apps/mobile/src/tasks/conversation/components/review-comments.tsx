@@ -56,7 +56,8 @@ export function ReviewComments({ task }: { task: Task }) {
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
-          opacity: pressed ? 0.55 : 1,
+          borderRadius: 8,
+          backgroundColor: pressed ? colors.selection : 'transparent',
         })}
       >
         <Icon name="chat" size={15} color={colors.muted} />

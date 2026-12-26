@@ -133,7 +133,7 @@ export function MobileFileReview({
           ellipsizeMode="head"
           style={{
             color: colors.text,
-            fontSize: 12.5,
+            fontSize: 13,
             lineHeight: 17,
             fontWeight: '600',
             flex: 1,
@@ -147,7 +147,7 @@ export function MobileFileReview({
             numberOfLines={1}
             style={{
               color: colors.success,
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: '500',
               fontVariant: ['tabular-nums'],
               flexShrink: 0,
@@ -161,7 +161,7 @@ export function MobileFileReview({
             numberOfLines={1}
             style={{
               color: colors.error,
-              fontSize: 11.5,
+              fontSize: 12,
               fontWeight: '500',
               fontVariant: ['tabular-nums'],
               flexShrink: 0,
@@ -294,7 +294,8 @@ export function MobileFileReview({
                 paddingLeft: 2,
                 alignItems: 'center',
                 justifyContent: 'center',
-                opacity: pressed ? 0.7 : 1,
+                borderRadius: 22,
+                backgroundColor: pressed ? colors.selection : 'transparent',
               })}
             >
               <View
@@ -314,7 +315,7 @@ export function MobileFileReview({
               >
                 <Text
                   style={{
-                    fontSize: 11.5,
+                    fontSize: 12,
                     lineHeight: 15,
                     fontWeight: '600',
                     color: wrapLines ? colors.accent : colors.muted,
@@ -330,7 +331,7 @@ export function MobileFileReview({
       </View>
       {changed && (
         <View style={{ paddingHorizontal: 10, paddingBottom: 6 }}>
-          <Text accessibilityLiveRegion="polite" style={{ color: colors.warning, fontSize: 11.5 }}>
+          <Text accessibilityLiveRegion="polite" style={{ color: colors.warning, fontSize: 12 }}>
             {changedLabel}
           </Text>
         </View>

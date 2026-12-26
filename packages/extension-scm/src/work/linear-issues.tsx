@@ -76,9 +76,7 @@ export function LinearIssuesDialog({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {sources.length > 1 && (
             <div className="grid gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 p-3 text-xs">
-              <span className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                {uiText('Computer')}
-              </span>
+              <span className="text-xs font-medium text-ink-tertiary">{uiText('Computer')}</span>
               <Select value={id} onValueChange={setId}>
                 <SelectTrigger
                   aria-label={uiText('Computer')}
@@ -122,9 +120,7 @@ function LinearSources({ source }: { source: RuntimeOverview }) {
     <div className="space-y-4">
       {(options.length > 1 || !selected) && (
         <div className="grid gap-1.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/60 p-3 text-xs">
-          <span className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-            {uiText('Linear source')}
-          </span>
+          <span className="text-xs font-medium text-ink-tertiary">{uiText('Linear source')}</span>
           <Select value={selected ? id : ''} onValueChange={setId}>
             <SelectTrigger
               aria-label={uiText('Linear source')}
@@ -439,9 +435,7 @@ function LinearIssueEditor({
         <>
           <div className="flex flex-wrap items-end justify-between gap-3 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l3 p-3">
             <div className="grid gap-1.5 text-xs">
-              <span className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                {uiText('Status')}
-              </span>
+              <span className="text-xs font-medium text-ink-tertiary">{uiText('Status')}</span>
               <Select
                 value={actions.stateId}
                 disabled={disabled}
@@ -474,7 +468,7 @@ function LinearIssueEditor({
           </div>
           {actions.issue.comments.length > 0 && (
             <div className="space-y-2">
-              <p className="inline-flex items-center gap-1.5 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-tertiary">
                 <MessageSquare aria-hidden="true" className="size-3" />
                 Comments · {actions.issue.comments.length}
               </p>

@@ -93,7 +93,7 @@ function MobileRichCardRow({ item, showDivider }: { item: RichCardItem; showDivi
           style={[
             styles.thumb,
             {
-              backgroundColor: hasImage ? '#ffffff' : colors.elevated,
+              backgroundColor: hasImage ? colors.onSaturated : colors.elevated,
               borderColor: colors.border,
               borderWidth: mdxHairline(highContrast),
             },

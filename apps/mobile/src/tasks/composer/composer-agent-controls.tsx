@@ -124,7 +124,7 @@ function SummaryText({
             numberOfLines={1}
             style={{
               flexShrink: 1,
-              fontSize: small ? 11 : 12.5,
+              fontSize: small ? 11 : 13,
               fontWeight: '500',
               color: small ? colors.muted : colors.text,
             }}
@@ -139,7 +139,7 @@ function SummaryText({
       )}
       <Text
         numberOfLines={1}
-        style={{ flexShrink: 0, fontSize: small ? 11 : 11.5, color: colors.muted }}
+        style={{ flexShrink: 0, fontSize: small ? 11 : 12, color: colors.muted }}
       >
         {summary.reasoning}
       </Text>

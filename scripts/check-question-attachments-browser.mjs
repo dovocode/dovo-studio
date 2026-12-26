@@ -63,7 +63,7 @@ window.reuseSupported=true;window.reuseFiles=[];const task={id:'task',title:'Tas
 window.seedChildRecovery=async()=>{const scope=runtimeRecoveryScope({address:'http://runtime.local',token:'original'});await questionRecovery.load(scope);questionRecovery.update(scope,{...pending,id:'child-question',taskId:'child'},{design:{selected:[],text:'Child answer'}})};const pending={id:'question',taskId:'task',prompt,createdAt:'',attachments:true};
 window.request=async(path,input)=>{if(path==='/api/attachments/draft-guard')return {guard:'guard'};if(path==='/api/attachments/reuse-draft'){if(window.reuseFail)throw Error('Attachment not found');window.reuseFiles=[...new Set([...window.reuseFiles,...input.ids])];return {ok:true}}if(path==='/api/attachments/prepare'){window.preparations.push(input);return {missing:input.ids.filter(id=>window.expired.includes(id))}}if(path==='/api/tasks/answer'){window.answers.push(input);if(window.fail)throw Error('Answer admission failed');return {ok:true}}if(path==='/api/attachments/remove')return {ok:true,revision:1};window.uploads.push(input);window.expired=window.expired.filter(id=>id!==input.id);if(window.hold)await new Promise(resolve=>window.release=resolve);return {attachment:{id:input.id,name:input.name,mime:'text/plain',size:3},revision:1}};
 window.seedRecovery=async()=>{const scope=runtimeRecoveryScope({address:'http://runtime.local',token:'original'});await questionRecovery.load(scope);questionRecovery.update(scope,{...pending,id:'recover-me'},{design:{selected:[],text:'Reuse exact answer'},secret:{selected:[],text:'Do not copy this secret'}},{design:[{id:window.uploads[0].id,name:'answer.txt',mime:'text/plain',size:3}]})};const read=(...args)=>Effect.tryPromise({try:()=>window.request(...args),catch:e=>e});
-function App(){const[questionId,setQuestionId]=useState();const[questionNavigation,setQuestionNavigation]=useState(0);window.openQuestion=id=>{setQuestionId(id);setQuestionNavigation(previous=>previous+1)};const[mount,setMount]=useState(0);window.remount=()=>setMount(value=>value+1);const[connected,setConnected]=useState(true);const[question,setQuestion]=useState(pending);window.setQuestion=mode=>setQuestion(mode==='none'?null:{...pending,id:mode,prompt:{...prompt,unanswered:mode!=='legacy',questions:prompt.questions.map(q=>({...q,required:false}))}});window.connect=setConnected;window.runtime={connected,connection:{address:'http://runtime.local',token:'original'},profile:{id:'computer',name:'Computer',connection:{address:'http://runtime.local',token:'original'}},workspace:{tasks:[task],repositories:[]},snapshot:{questionDraftReuseSupported:window.reuseSupported,attachmentPreparationSupported:true,revision:1,questions:[question].filter(Boolean),workspace:{tasks:[task,child],repositories:[]}},request:window.request,readEffect:read,callEffect:read,readRuntimeEffect:(_owner,...args)=>read(...args),requestAttachmentEffect:(_owner,input)=>read('/api/attachments/upload',input),finishAttachmentEffect:(_owner,id)=>Effect.sync(()=>window.acknowledged.push(id)),reviewAttachments:()=>{},discardAttachment:async()=>{},refreshRuntimeEffect:()=>Effect.void};return <WorkspaceContext.Provider value={window.runtime}><TaskQuestions key={mount} taskId="task" questionId={questionId} questionNavigation={String(questionNavigation)} onUseDraft={(text,done)=>{const input=document.querySelector('[aria-label="Normal message"]');input.value=[input.value,text].filter(Boolean).join("\\n\\n");done()}}/><textarea data-task-id="task" aria-label="Normal message" defaultValue={task.draft}/></WorkspaceContext.Provider>};createRoot(document.getElementById('app')).render(<App/>);`,
+function App(){const[questionId,setQuestionId]=useState();const[questionNavigation,setQuestionNavigation]=useState(0);window.openQuestion=id=>{setQuestionId(id);setQuestionNavigation(previous=>previous+1)};const[mount,setMount]=useState(0);window.remount=()=>setMount(value=>value+1);const[connected,setConnected]=useState(true);const[question,setQuestion]=useState(pending);window.setQuestion=mode=>setQuestion(mode==='none'?null:{...pending,id:mode,prompt:{...prompt,unanswered:mode!=='legacy',questions:prompt.questions.map(q=>({...q,required:false}))}});const[otherQuestion,setOtherQuestion]=useState(null);window.setOtherQuestion=setOtherQuestion;window.connect=setConnected;window.runtime={connected,connection:{address:'http://runtime.local',token:'original'},profile:{id:'computer',name:'Computer',connection:{address:'http://runtime.local',token:'original'}},workspace:{tasks:[task],repositories:[]},snapshot:{questionDraftReuseSupported:window.reuseSupported,attachmentPreparationSupported:true,revision:1,questions:[question,otherQuestion].filter(Boolean),workspace:{tasks:[task,child],repositories:[]}},request:window.request,readEffect:read,callEffect:read,readRuntimeEffect:(_owner,...args)=>read(...args),requestAttachmentEffect:(_owner,input)=>read('/api/attachments/upload',input),finishAttachmentEffect:(_owner,id)=>Effect.sync(()=>window.acknowledged.push(id)),reviewAttachments:()=>{},discardAttachment:async()=>{},refreshRuntimeEffect:()=>Effect.void};return <WorkspaceContext.Provider value={window.runtime}><TaskQuestions key={mount} taskId="task" questionId={questionId} questionNavigation={String(questionNavigation)} onUseDraft={(text,done)=>{const input=document.querySelector('[aria-label="Normal message"]');input.value=[input.value,text].filter(Boolean).join("\\n\\n");done()}}/><textarea data-task-id="task" aria-label="Normal message" defaultValue={task.draft}/></WorkspaceContext.Provider>};createRoot(document.getElementById('app')).render(<App/>);`,
       },
       bundle: true,
       write: false,
@@ -404,6 +404,42 @@ function App(){const[questionId,setQuestionId]=useState();const[questionNavigati
     }
     await page.evaluate(() => window.openQuestion(undefined))
     if (mobile) {
+      // Every waiting question is a full form, also when a link opens the second one first.
+      await page.evaluate(() => {
+        window.answers = []
+        const field = (id, question) => ({
+          id,
+          header: id,
+          question,
+          options: [],
+          required: false,
+        })
+        const waiting = (id, questions) => ({
+          id,
+          taskId: 'task',
+          createdAt: '',
+          prompt: { title: id, questions },
+        })
+        window.setQuestion('none')
+        window.setOtherQuestion(waiting('first', [field('city', 'Which city?')]))
+      })
+      await page.getByText('Which city?', { exact: true }).waitFor()
+      await page.evaluate(() => {
+        window.setQuestion('question')
+        window.openQuestion('first')
+      })
+      await page.getByText('Attach notes', { exact: true }).waitFor()
+      for (const title of ['Which city?', 'Attach design', 'Attach notes'])
+        assert.equal(
+          await page.getByText(title, { exact: true }).count(),
+          1,
+          `${title} shows once and can be answered`,
+        )
+      await page.evaluate(() => {
+        window.setOtherQuestion(null)
+        window.setQuestion('none')
+        window.openQuestion(undefined)
+      })
       // The parent links to an answer saved for its child's closed question. Reuse stays in the child.
       await page.evaluate(() => window.seedChildRecovery())
       await page

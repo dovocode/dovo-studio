@@ -441,10 +441,13 @@ export function TaskHeader({
       <button
         type="button"
         aria-label="Thread actions"
-        className="inline-flex min-h-6 max-w-full min-w-0 items-center gap-1 text-left"
+        className="group/title -mx-1.5 inline-flex min-h-6 max-w-full min-w-0 items-center gap-1 rounded-[var(--radius-control)] px-1.5 py-0.5 text-left transition-colors hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-primary"
       >
         <span className="truncate">{task.title}</span>
-        <ChevronDown size={14} className="shrink-0 text-muted-foreground" />
+        <ChevronDown
+          size={14}
+          className="shrink-0 text-muted-foreground transition-colors group-hover/title:text-foreground"
+        />
       </button>
     </TaskContextMenu>
   )
@@ -655,18 +658,18 @@ export function TaskHeader({
                     {issueLabel(task.workItem.id)}
                   </Button>
                 )}
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-5 shrink-0 gap-1 px-1 text-micro text-muted-foreground"
-                  aria-label="Manage linked pull requests"
-                  onClick={onProjectPanel}
-                >
-                  <GitPullRequest size={12} />
-                  {linkedPulls.length
-                    ? `#${linkedPulls[0]!.number}${linkedPulls.length > 1 ? ` +${linkedPulls.length - 1}` : ''}`
-                    : 'Link PR'}
-                </Button>
+                {linkedPulls.length === 0 && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-5 shrink-0 gap-1 px-1.5 text-micro text-muted-foreground hover:text-foreground"
+                    aria-label="Manage linked pull requests"
+                    onClick={onProjectPanel}
+                  >
+                    <GitPullRequest size={12} />
+                    Link PR
+                  </Button>
+                )}
               </>
             )}
           </div>
@@ -676,7 +679,7 @@ export function TaskHeader({
             <div
               role="group"
               aria-label="Thread workspace"
-              className="flex min-w-0 items-center overflow-x-auto rounded-md border border-border/70 bg-muted/20 p-0.5"
+              className="flex min-w-0 items-center overflow-x-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 p-0.5"
             >
               {surfaces
                 .filter(([id]) => id !== 'devices' && id !== 'side-chats')
@@ -690,9 +693,9 @@ export function TaskHeader({
                     aria-pressed={surface === id}
                     onClick={() => onSurface(id)}
                     className={cn(
-                      'gap-1 rounded-sm text-micro',
+                      'gap-1 rounded-[var(--radius-sm)] text-micro',
                       compact ? 'size-7 px-1.5' : 'size-7 sm:h-7 sm:w-auto sm:px-2',
-                      surface === id && 'bg-background text-foreground shadow-sm',
+                      surface === id && 'bg-card text-foreground',
                     )}
                   >
                     <Icon className="size-3.5" />

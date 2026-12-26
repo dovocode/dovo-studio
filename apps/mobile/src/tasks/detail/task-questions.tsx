@@ -25,7 +25,6 @@ import { responses } from '@dovo/protocol'
 import * as runtimeProvider from '../../runtime/connection/provider'
 import { useRuntimeLiveRef, useSelectedRuntime } from '../../runtime/connection/selector'
 import { MobileVerifiedElicitationBadge } from '../round3-4-mobile-ui'
-import { MobileOpenFormCard } from '../competitive-mobile-ui'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import { QuestionForm } from '../composer/question-form'
@@ -46,7 +45,6 @@ export function TaskQuestions({
   const {
     connected,
     profile,
-    callEffect,
     pending,
     pendingIdsKey,
     isSecureInputQuestion,
@@ -72,7 +70,6 @@ export function TaskQuestions({
     return {
       connected: runtime.connected,
       profile: runtime.profile,
-      callEffect: runtime.callEffect,
       pending: foundPending,
       pendingIdsKey: visibleQuestions.length ? visibleQuestions.map((q) => q.id).join('\0') : '',
       isSecureInputQuestion:
@@ -110,14 +107,15 @@ export function TaskQuestions({
     () => (pendingIdsKey ? pendingIdsKey.split('\0') : []),
     [pendingIdsKey],
   )
+  const shownId = pending?.id
   const extraQuestions = useMemo(() => {
     if (pendingIds.length <= 1) return []
     const all = runtimeRef.current.snapshot?.questions ?? []
     return pendingIds
-      .slice(1)
+      .filter((id) => id !== shownId)
       .map((id) => all.find((q) => q.id === id))
       .filter((q): q is PendingQuestion => q !== undefined)
-  }, [pendingIds, runtimeRef])
+  }, [pendingIds, shownId, runtimeRef])
   const recovery = <RecoveredAnswers taskId={taskId} pendingIds={pendingIds} />
   if (isSecureInputQuestion) return recovery
   // A delegated child's request belongs to another computer; its review card opens the owner.
@@ -144,20 +142,10 @@ export function TaskQuestions({
       style={{
         paddingHorizontal: 16,
         paddingBottom: 8,
+        gap: 8,
       }}
     >
       <Text style={styles.muted}>{headerLabel}</Text>
-      {pending.taskId !== taskId && (
-        <Text style={styles.muted}>
-          <InterfaceText
-            values={{
-              value0: childTitle,
-            }}
-          >
-            {'For child thread · {value0}'}
-          </InterfaceText>
-        </Text>
-      )}
       {recovery}
       {verifiedElicitationRequesterSupported && (
         <MobileVerifiedElicitationBadge
@@ -174,44 +162,35 @@ export function TaskQuestions({
           }}
         />
       )}
-      <QuestionCard
-        key={JSON.stringify([
-          profile?.id,
-          profile?.connection.address,
-          profile?.connection.token,
-          pending.taskId,
-          pending.id,
-        ])}
-        pending={pending}
-        notificationAccessible={visible}
-      />
-      {extraQuestions.map((extra) => (
-        <MobileOpenFormCard
-          key={extra.id}
-          prompt={extra.prompt.title || extra.prompt.questions[0]?.question || uiText('Needs you')}
-          context={extra.prompt.questions[0]?.header}
-          choices={extra.prompt.questions[0]?.options?.map((opt) => ({
-            id: opt.label,
-            label: opt.label,
-          }))}
-          onSubmit={(answerText) => {
-            const firstKey = extra.prompt.questions[0]?.id ?? 'answer'
-            void runClientEffect(
-              mobileWorkflow(function* () {
-                yield* callEffect(
-                  '/api/tasks/answer',
-                  {
-                    id: extra.id,
-                    answers: { [firstKey]: [answerText] },
-                  },
-                  responses.ok,
-                  undefined,
-                  { defer: false },
-                )
-              }),
-            )
-          }}
-        />
+      {[pending, ...extraQuestions].map((question) => (
+        <View
+          key={JSON.stringify([
+            profile?.id,
+            profile?.connection.address,
+            profile?.connection.token,
+            question.taskId,
+            question.id,
+          ])}
+          style={{ gap: 4 }}
+        >
+          {question.taskId !== taskId && (
+            <Text style={styles.muted}>
+              <InterfaceText
+                values={{
+                  value0:
+                    question === pending
+                      ? childTitle
+                      : (runtimeRef.current.snapshot?.workspace.tasks.find(
+                          (child) => child.id === question.taskId,
+                        )?.title ?? question.taskId),
+                }}
+              >
+                {'For child thread · {value0}'}
+              </InterfaceText>
+            </Text>
+          )}
+          <QuestionCard pending={question} notificationAccessible={visible} />
+        </View>
       ))}
     </View>
   )

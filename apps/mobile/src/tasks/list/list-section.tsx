@@ -38,7 +38,7 @@ export function ListSectionHeader({
   const { colors, styles, highContrast } = useTheme()
   const dot = statusColor(section, colors)
   return (
-    <View style={{ marginTop: spaced ? 10 : 2 }}>
+    <View style={{ marginTop: spaced ? 16 : 4 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
@@ -50,36 +50,19 @@ export function ListSectionHeader({
           alignItems: 'center',
           gap: 6,
           minHeight: 32,
-          paddingVertical: 5,
           paddingHorizontal: 8,
           borderRadius: 6,
-          opacity: pressed ? 0.65 : 1,
+          backgroundColor: pressed ? colors.selection : 'transparent',
         })}
       >
-        <Icon name={expanded ? 'down' : 'next'} size={11} color={colors.muted} />
         {dot && <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: dot }} />}
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.muted,
-            {
-              flexShrink: 1,
-              fontSize: 11.5,
-              lineHeight: 15,
-              fontWeight: '500',
-              letterSpacing: 0.5,
-              textTransform: 'uppercase',
-            },
-          ]}
-        >
+        <Text numberOfLines={1} style={[styles.caption, { flexShrink: 1 }]}>
           {title}
         </Text>
         <Text
           style={[
-            styles.muted,
+            styles.caption,
             {
-              fontSize: 11.5,
-              lineHeight: 15,
               fontWeight: '500',
               opacity: highContrast ? 1 : 0.72,
               fontVariant: ['tabular-nums'],
@@ -88,6 +71,7 @@ export function ListSectionHeader({
         >
           {count}
         </Text>
+        <Icon name={expanded ? 'down' : 'next'} size={12} color={colors.muted} />
       </Pressable>
     </View>
   )

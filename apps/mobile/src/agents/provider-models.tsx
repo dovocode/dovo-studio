@@ -219,7 +219,8 @@ export function ProviderModels({
             minHeight: designTokens.touchTarget,
             justifyContent: 'center',
             paddingHorizontal: 12,
-            opacity: pressed ? 0.6 : 1,
+            borderRadius: 8,
+            backgroundColor: pressed ? colors.selection : 'transparent',
           })}
         >
           <Text style={[styles.muted, { fontSize: 15 }]}>

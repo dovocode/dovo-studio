@@ -66,7 +66,7 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
         className={
           embedded
             ? 'flex flex-col gap-2 text-xs'
-            : 'flex flex-col gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs'
+            : 'flex flex-col gap-2 rounded-[var(--radius-card)] border border-primary/25 bg-card px-3.5 py-2.5 text-xs'
         }
       >
         {steps.length > 0 && (
@@ -88,7 +88,7 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
                         type="button"
                         onClick={() => toggleSkip(step.index)}
                         title={skipped ? 'Restore step' : 'Skip step'}
-                        className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        className="rounded-[var(--radius-sm)] p-0.5 text-muted-foreground transition-colors hover:bg-control-hover hover:text-foreground"
                       >
                         <X className="size-3" />
                       </button>
@@ -98,7 +98,7 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
                           setEditingNoteStep((curr) => (curr === step.index ? null : step.index))
                         }
                         title="Add note for this step"
-                        className="rounded p-0.5 text-muted-foreground hover:bg-accent hover:text-foreground"
+                        className="rounded-[var(--radius-sm)] p-0.5 text-muted-foreground transition-colors hover:bg-control-hover hover:text-foreground"
                       >
                         <MessageSquarePlus className="size-3" />
                       </button>

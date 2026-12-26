@@ -183,9 +183,9 @@ export function ActiveSubagentsStrip({
     <div
       role="status"
       aria-label="Running subagents"
-      className="mx-auto mb-1.5 flex w-full max-w-[var(--chat-max)] flex-col gap-1 px-5 text-xs"
+      className="mx-auto mb-1.5 flex w-full max-w-[var(--chat-max)] flex-col gap-1.5 px-5 text-xs"
     >
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-lg border bg-card/70 px-2.5 py-1.5">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-[var(--radius-card)] border border-border-hairline bg-card/80 px-3 py-1.5">
         <LoaderCircle
           aria-hidden="true"
           className="size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none"
@@ -198,7 +198,7 @@ export function ActiveSubagentsStrip({
               key={`${agent.provider}:${agent.id}:${index}`}
               type="button"
               onClick={() => onOpenAgents?.()}
-              className="inline-flex max-w-56 items-center gap-1 truncate rounded-md border bg-background px-2 py-0.5 text-micro text-foreground transition-colors hover:bg-muted"
+              className="inline-flex max-w-56 items-center gap-1 truncate rounded-full bg-control-bg/75 px-2 py-0.5 text-micro text-foreground transition-colors hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-primary"
               title={[agent.name, agent.activity, elapsed].filter(Boolean).join(' · ')}
             >
               <Bot aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
@@ -216,18 +216,18 @@ export function ActiveSubagentsStrip({
           <button
             type="button"
             onClick={() => onOpenAgents?.()}
-            className="text-micro text-muted-foreground hover:text-foreground"
+            className="rounded-full px-1.5 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-control-hover hover:text-foreground"
           >
             +{active.length - 3} more
           </button>
         )}
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex items-center gap-0.5">
           {error && <span role="alert">{error}</span>}
           <Button
             type="button"
             size="sm"
             variant="ghost"
-            className="h-6 gap-1 px-2 text-micro"
+            className="h-6 gap-1 px-2 text-micro text-muted-foreground hover:text-foreground"
             aria-expanded={expanded}
             onClick={() => setExpanded((value) => !value)}
           >
@@ -243,7 +243,7 @@ export function ActiveSubagentsStrip({
               type="button"
               size="sm"
               variant="ghost"
-              className="h-6 px-2 text-micro"
+              className="h-6 px-2 text-micro text-muted-foreground hover:text-foreground"
               onClick={onOpenAgents}
             >
               Inspect
@@ -268,12 +268,12 @@ export function ActiveSubagentsStrip({
         <div
           role="region"
           aria-label="Background work details"
-          className="ml-3 space-y-2 border-l border-border-default pl-3 pt-1 text-xs"
+          className="ml-3 space-y-2.5 border-l border-border-hairline pl-3 pt-0.5 text-xs"
         >
           {active.length > 0 && (
-            <div className="space-y-1">
-              <p className="text-micro font-semibold uppercase tracking-wide text-muted-foreground">
-                Subagents ({active.length})
+            <div className="space-y-0.5">
+              <p className="px-1.5 text-micro font-medium text-muted-foreground">
+                Subagents · {active.length}
               </p>
               {active.map((agent, index) => {
                 const elapsed = subagentElapsed(agent, now)
@@ -281,12 +281,12 @@ export function ActiveSubagentsStrip({
                 return (
                   <div
                     key={`${agent.provider}:${agent.id}:${index}`}
-                    className="relative flex items-center gap-2 rounded-es-md border-b border-l border-border-hairline px-2 py-1"
+                    className="flex items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1 transition-colors hover:bg-control-hover/65"
                   >
                     <Bot size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
                     <button
                       type="button"
-                      className="min-w-0 flex-1 truncate text-left font-medium text-foreground hover:underline"
+                      className="min-w-0 flex-1 truncate text-left font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                       onClick={() => onOpenAgents?.()}
                     >
                       {agent.name}
@@ -311,16 +311,13 @@ export function ActiveSubagentsStrip({
           )}
           {activeTerminals.length > 0 && (
             <div className="space-y-1">
-              <p className="text-micro font-semibold uppercase tracking-wide text-muted-foreground">
-                Background commands ({activeTerminals.length})
+              <p className="px-1.5 text-micro font-medium text-muted-foreground">
+                Background commands · {activeTerminals.length}
               </p>
               {activeTerminals.map((term) => {
                 const tail = tails[term.id]
                 return (
-                  <div
-                    key={term.id}
-                    className="space-y-1 rounded-es-md border-b border-l border-border-hairline px-2 py-1"
-                  >
+                  <div key={term.id} className="space-y-1.5 px-1.5 py-1">
                     <div className="flex items-center gap-2">
                       <Terminal
                         size={12}
@@ -329,14 +326,14 @@ export function ActiveSubagentsStrip({
                       />
                       <button
                         type="button"
-                        className="min-w-0 flex-1 truncate text-left font-mono text-micro font-medium text-foreground hover:underline"
+                        className="min-w-0 flex-1 truncate text-left font-mono text-micro font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                         onClick={() => onOpenTerminal?.(term.id)}
                       >
                         {term.title}
                       </button>
                     </div>
                     {tail && (
-                      <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded bg-surface-l2/70 p-2 font-mono text-micro leading-relaxed text-muted-foreground">
+                      <pre className="max-h-36 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-2.5 py-2 font-mono text-micro leading-relaxed text-muted-foreground">
                         {tail}
                       </pre>
                     )}
@@ -346,14 +343,14 @@ export function ActiveSubagentsStrip({
             </div>
           )}
           {watchedPulls.length > 0 && (
-            <div className="space-y-1">
-              <p className="text-micro font-semibold uppercase tracking-wide text-muted-foreground">
-                Watched pull requests ({watchedPulls.length})
+            <div className="space-y-0.5">
+              <p className="px-1.5 text-micro font-medium text-muted-foreground">
+                Watched pull requests · {watchedPulls.length}
               </p>
               {watchedPulls.map((pr) => (
                 <div
                   key={pr.url}
-                  className="flex items-center gap-2 rounded-es-md border-b border-l border-border-hairline px-2 py-1"
+                  className="flex items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1 transition-colors hover:bg-control-hover/65"
                 >
                   <GitPullRequest
                     size={12}

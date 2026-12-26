@@ -20,7 +20,7 @@ export function CodeThemeBrowser({
 
   const catalog = useCodeThemeCatalog()
   const selected = catalog.selected
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography } = useTheme()
   const [error, setError] = useState('')
   const openSource = (url: string) => {
     void Linking.openURL(url).catch((cause) =>
@@ -91,7 +91,7 @@ export function CodeThemeBrowser({
                 <View style={{ padding: 14, backgroundColor: preview.background }}>
                   <Text
                     style={{
-                      fontFamily: 'monospace',
+                      fontFamily: typography?.monospaceFontFamily,
                       fontSize: 12,
                       lineHeight: 22,
                       color: preview.text,
@@ -140,7 +140,10 @@ export function CodeThemeBrowser({
               accessibilityRole="button"
               accessibilityLabel={`${extension.displayName ?? extension.name}, ${extension.namespace}`}
               onPress={() => catalog.select(extension)}
-              style={({ pressed }) => [styles.card, { opacity: pressed ? 0.65 : 1 }]}
+              style={({ pressed }) => [
+                styles.card,
+                pressed && { backgroundColor: colors.selection },
+              ]}
             >
               <Text style={styles.title}>{extension.displayName ?? extension.name}</Text>
               <Text style={styles.muted}>

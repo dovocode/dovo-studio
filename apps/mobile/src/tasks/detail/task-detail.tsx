@@ -87,7 +87,7 @@ import { SpendPauseNotice } from './spend-pause-notice'
 import { QuotaResumeNotice } from './quota-resume-notice'
 import { LinkedProjects } from './linked-projects'
 import { RenameThread } from './rename-thread'
-import { MobileSubthreadLinkBanner } from '../daily-ergonomics-mobile'
+import { ThreadNotice } from './thread-notice'
 import { useTaskLifecycle } from './use-task-lifecycle'
 import {
   AccessibilityInfo,
@@ -251,7 +251,7 @@ function ThreadHeaderTitle({
             maxFontSizeMultiplier={Platform.OS === 'ios' ? barTextScale : undefined}
             style={{
               color: colors.text,
-              fontSize: 15.5,
+              fontSize: 16,
               lineHeight: 20,
               fontWeight: '600',
               letterSpacing: -0.25,
@@ -271,7 +271,7 @@ function ThreadHeaderTitle({
             maxFontSizeMultiplier={Platform.OS === 'ios' ? barTextScale : undefined}
             style={{
               color: colors.muted,
-              fontSize: 11.5,
+              fontSize: 12,
               lineHeight: 15,
               fontWeight: '500',
               letterSpacing: -0.1,
@@ -852,6 +852,31 @@ function TaskDetailContent({
   const resume = useAction()
   const preparation = taskPreparation(task)
   const budget = taskBudgetUsage(task)
+  const parentId = task.groupedParent?.threadId ?? removableThreadParent(task)?.parentTaskId
+  const showsParent =
+    !task.sideThread &&
+    task.delegation?.role !== 'agent-thread' &&
+    taskHasParentLink(task) &&
+    (subthreadPromotionSupported || (threadParentLinkingSupported && Boolean(task.groupedParent)))
+  const parentLink =
+    showsParent && parentId
+      ? { id: parentId, title: groupedParentTitle, label: task.groupedParent?.label }
+      : undefined
+  const promoteThread = {
+    label: uiText('Promote to thread'),
+    disabled:
+      !connected ||
+      (task.status === 'running' && Boolean(task.delegation)) ||
+      (!subthreadPromotionSupported && !task.groupedParent),
+    run: () =>
+      subthreadPromotionSupported
+        ? callEffect(
+            '/api/tasks/promote-subthread',
+            { taskIds: [task.id] },
+            promoteSubthreadResultSchema,
+          )
+        : callEffect('/api/tasks/group-parent/unlink', { taskIds: [task.id] }, Schema.Unknown),
+  }
   const retry = useAction(
     preparation?.failed ? JSON.stringify([activeId, task.id, taskFailureVersion(task)]) : undefined,
   )
@@ -1945,9 +1970,11 @@ function TaskDetailContent({
                           <QuotaResumeNotice task={task} />
                         )}
                         <SpendPauseNotice task={task} />
-                        {chatVisible && focused && !task.replica && (
+                        {((chatVisible && focused && !task.replica) || parentLink) && (
                           <DelegationRelationBar
                             task={task}
+                            link={parentLink}
+                            promote={promoteThread}
                             onOpenParent={(parentId) =>
                               navigate('tasks', parentId, activeId ?? undefined)
                             }
@@ -1995,149 +2022,90 @@ function TaskDetailContent({
                             ])}
                           />
                         )}
-                        {!task.sideThread &&
-                          task.delegation?.role !== 'agent-thread' &&
-                          taskHasParentLink(task) &&
-                          (subthreadPromotionSupported ||
-                            (threadParentLinkingSupported && Boolean(task.groupedParent))) && (
-                            <View style={{ paddingHorizontal: 16, paddingBottom: 6 }}>
-                              <MobileSubthreadLinkBanner
-                                parentTitle={
-                                  groupedParentTitle ??
-                                  removableThreadParent(task)?.parentTaskId ??
-                                  task.groupedParent?.threadId
-                                }
-                                label={task.groupedParent?.label}
-                                actionLabel={uiText('Promote to thread')}
-                                disabled={
-                                  !connected ||
-                                  (task.status === 'running' && Boolean(task.delegation)) ||
-                                  (!subthreadPromotionSupported && !task.groupedParent)
-                                }
-                                borderColor={colors.border}
-                                textColor={colors.muted}
-                                accentColor={colors.accent}
-                                onUnlink={() => {
-                                  if (!connected) return
-                                  if (subthreadPromotionSupported) {
-                                    void Effect.runPromise(
-                                      callEffect(
-                                        '/api/tasks/promote-subthread',
-                                        { taskIds: [task.id] },
-                                        promoteSubthreadResultSchema,
-                                      ),
-                                    ).catch(() => {})
-                                  } else if (task.groupedParent) {
-                                    void Effect.runPromise(
-                                      callEffect(
-                                        '/api/tasks/group-parent/unlink',
-                                        { taskIds: [task.id] },
-                                        Schema.Unknown,
-                                      ),
-                                    ).catch(() => {})
-                                  }
-                                }}
-                              />
-                            </View>
-                          )}
                         {(budget.tokenExceeded || budget.timeExceeded) && (
-                          <Text
-                            accessibilityRole="alert"
-                            style={[styles.muted, { color: colors.warning, paddingHorizontal: 16 }]}
-                          >
-                            <InterfaceText
-                              values={{
+                          <ThreadNotice
+                            icon="info"
+                            tone="warning"
+                            message={uiText(
+                              'Task budget reached · {value0} tokens · {value1} agent minutes. The agent can continue.',
+                              {
                                 value0: budget.tokens ?? uiText('unknown'),
                                 value1: Math.round(budget.minutes),
-                              }}
-                            >
-                              {
-                                'Task budget reached · {value0} tokens · {value1} agent minutes. The agent can continue.'
-                              }
-                            </InterfaceText>
-                          </Text>
+                              },
+                            )}
+                          />
                         )}
                         {task.restartRecovery &&
                           task.status !== 'running' &&
                           !task.archived &&
                           !hasActiveRun && (
-                            <View style={{ paddingHorizontal: 16, gap: 8 }}>
-                              <Action
-                                label={
-                                  task.runPhase === 'finalizing'
-                                    ? uiText('Retry saving changes')
-                                    : uiText('Resume task')
-                                }
-                                disabled={!connected || resume.busy}
-                                onPress={() =>
-                                  resume.act(() =>
-                                    callEffect(
-                                      '/api/tasks/run',
-                                      {
-                                        id: task.id,
-                                        ...(task.runPhase === 'finalizing'
-                                          ? { saveOnly: true }
-                                          : {}),
-                                      },
-                                      responses.ok,
-                                    ),
-                                  )
-                                }
-                              />
-                              {!!resume.error && (
-                                <Text accessibilityRole="alert" style={styles.error}>
-                                  {resume.error}
-                                </Text>
-                              )}
-                            </View>
-                          )}
-                        {task.status === 'cancelled' && !task.archived && !task.restartRecovery && (
-                          <View style={{ paddingHorizontal: 16, gap: 8 }}>
-                            <Text style={styles.muted}>
-                              <InterfaceText
-                                values={{
-                                  value0: task.queue?.length
-                                    ? uiText('{value0} queued messages ready', {
-                                        value0: task.queue.length,
-                                      })
-                                    : uiText('continue with a follow-up'),
-                                }}
-                              >
-                                {'Stopped · {value0}'}
-                              </InterfaceText>
-                            </Text>
-                            <Action
-                              label={uiText('Continue')}
-                              disabled={!connected || resume.busy}
-                              onPress={() =>
-                                resume.act(() =>
-                                  Effect.gen(function* () {
-                                    if (!task.queue?.length)
-                                      yield* callEffect(
-                                        '/api/tasks/message',
+                            <ThreadNotice
+                              icon="pause"
+                              message={uiText('Interrupted')}
+                              actions={[
+                                {
+                                  label:
+                                    task.runPhase === 'finalizing'
+                                      ? uiText('Retry saving changes')
+                                      : uiText('Resume task'),
+                                  disabled: !connected || resume.busy,
+                                  onPress: () =>
+                                    resume.act(() =>
+                                      callEffect(
+                                        '/api/tasks/run',
                                         {
                                           id: task.id,
-                                          messageId: randomUUID(),
-                                          text: 'Continue from where you stopped.',
-                                          attachmentIds: [],
+                                          ...(task.runPhase === 'finalizing'
+                                            ? { saveOnly: true }
+                                            : {}),
                                         },
                                         responses.ok,
-                                      )
-                                    yield* callEffect(
-                                      '/api/tasks/queue',
-                                      { id: task.id, action: 'resume' },
-                                      responses.ok,
-                                    )
-                                  }),
-                                )
-                              }
+                                      ),
+                                    ),
+                                },
+                              ]}
+                              error={resume.error}
                             />
-                            {!!resume.error && (
-                              <Text accessibilityRole="alert" style={styles.error}>
-                                {resume.error}
-                              </Text>
-                            )}
-                          </View>
+                          )}
+                        {task.status === 'cancelled' && !task.archived && !task.restartRecovery && (
+                          <ThreadNotice
+                            icon="stop"
+                            message={uiText('Stopped · {value0}', {
+                              value0: task.queue?.length
+                                ? uiText('{value0} queued messages ready', {
+                                    value0: task.queue.length,
+                                  })
+                                : uiText('continue with a follow-up'),
+                            })}
+                            actions={[
+                              {
+                                label: uiText('Continue'),
+                                disabled: !connected || resume.busy,
+                                onPress: () =>
+                                  resume.act(() =>
+                                    Effect.gen(function* () {
+                                      if (!task.queue?.length)
+                                        yield* callEffect(
+                                          '/api/tasks/message',
+                                          {
+                                            id: task.id,
+                                            messageId: randomUUID(),
+                                            text: 'Continue from where you stopped.',
+                                            attachmentIds: [],
+                                          },
+                                          responses.ok,
+                                        )
+                                      yield* callEffect(
+                                        '/api/tasks/queue',
+                                        { id: task.id, action: 'resume' },
+                                        responses.ok,
+                                      )
+                                    }),
+                                  ),
+                              },
+                            ]}
+                            error={resume.error}
+                          />
                         )}
                         <CodeReviewCard
                           task={task}

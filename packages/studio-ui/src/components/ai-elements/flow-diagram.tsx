@@ -31,7 +31,7 @@ function FlowStepCard({ card }: { card: FlowCard }) {
       )}
     >
       {card.badge && (
-        <span className="mb-1.5 inline-flex items-center rounded-full border border-border-hairline bg-surface-l3 px-2 py-px text-micro font-medium uppercase tracking-wider text-ink-tertiary">
+        <span className="mb-1.5 inline-flex items-center rounded-full bg-control-bg px-2 py-0.5 text-micro font-medium text-ink-tertiary">
           {card.badge}
         </span>
       )}
@@ -123,7 +123,7 @@ export function FlowDiagramView({
       </div>
 
       {diagram.title && (
-        <figcaption className="mb-3 text-center text-xs font-medium uppercase tracking-wider text-ink-tertiary">
+        <figcaption className="mb-3 text-center text-xs font-medium text-ink-tertiary">
           {diagram.title}
         </figcaption>
       )}

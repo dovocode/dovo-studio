@@ -187,9 +187,8 @@ export function SettingSource({
           style={({ pressed }) => [
             sourceButtonStyle,
             {
-              opacity: pressed ? 0.6 : 1,
               borderRadius: 10,
-              backgroundColor: overridden ? colors.selection : 'transparent',
+              backgroundColor: pressed || overridden ? colors.selection : 'transparent',
             },
           ]}
         >
@@ -225,7 +224,10 @@ export function SettingSource({
           }
           accessibilityState={{ expanded: showOverrides }}
           onPress={() => setShowOverrides(!showOverrides)}
-          style={({ pressed }) => [sourceButtonStyle, { opacity: pressed ? 0.6 : 1 }]}
+          style={({ pressed }) => [
+            sourceButtonStyle,
+            { borderRadius: 8, backgroundColor: pressed ? colors.selection : 'transparent' },
+          ]}
         >
           <Icon name="stack" size={16} color={colors.warning} />
         </Pressable>

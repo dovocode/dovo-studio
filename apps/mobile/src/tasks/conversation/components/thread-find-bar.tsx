@@ -91,7 +91,8 @@ export function ThreadFindBar({
           style={({ pressed }) => ({
             minHeight: designTokens.touchTarget,
             justifyContent: 'center',
-            opacity: pressed ? 0.65 : 1,
+            borderRadius: 8,
+            backgroundColor: pressed ? colors.selection : 'transparent',
           })}
         >
           <Text numberOfLines={2} style={[styles.muted, { fontSize: 12 }]}>

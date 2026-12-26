@@ -125,7 +125,8 @@ export function AgentWidgetsPanel({
                           minHeight: designTokens.touchTarget,
                           flexWrap: 'nowrap',
                           gap: 10,
-                          opacity: pressed ? 0.6 : 1,
+                          borderRadius: 8,
+                          backgroundColor: pressed ? colors.selection : 'transparent',
                         },
                       ]}
                       onPress={() =>

@@ -176,7 +176,7 @@ export function ExtensionAction({
           className="flex min-h-48 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
         >
           {accessGranted && headerControls}
-          <span className="flex size-10 items-center justify-center rounded-xl border border-border-hairline bg-surface-l2 text-ink-accent">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-control-bg text-ink-accent">
             <AppWindow className="size-4" aria-hidden="true" />
           </span>
           <div className="space-y-1">

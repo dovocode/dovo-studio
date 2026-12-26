@@ -68,7 +68,8 @@ export function ProjectThreadFilter({
           flexDirection: 'row',
           gap: compact ? 6 : 8,
           alignItems: 'center',
-          opacity: pressed ? 0.7 : 1,
+          borderRadius: 8,
+          backgroundColor: pressed ? colors.selection : 'transparent',
         })}
       >
         {selected && selected.repository.kind !== 'scratch' ? (
@@ -214,7 +215,8 @@ function ProjectThreadFilterSheets({
           flexDirection: 'row',
           alignItems: 'center',
           gap: 10,
-          opacity: pressed ? 0.7 : 1,
+          borderRadius: 8,
+          backgroundColor: pressed ? colors.selection : 'transparent',
         })}
       >
         {group.entries[0].repository.kind === 'scratch' ? (

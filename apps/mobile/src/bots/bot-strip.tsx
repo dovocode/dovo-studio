@@ -142,7 +142,7 @@ export const BotStrip = memo(function BotStrip({
                 <Text
                   style={[
                     styles.muted,
-                    { fontSize: rows ? 15 : 13.5, lineHeight: 19, textAlign: 'center' },
+                    { fontSize: rows ? 15 : 14, lineHeight: 19, textAlign: 'center' },
                   ]}
                 >
                   {uiText('New Bot')}
@@ -364,7 +364,7 @@ const BotTile = memo(function BotTile({
             style={[
               styles.text,
               {
-                fontSize: rows ? 15.5 : capsule ? 11.5 : 14.5,
+                fontSize: rows ? 16 : capsule ? 12 : 15,
                 lineHeight: rows ? 20 : capsule ? 15 : 19,
                 letterSpacing: capsule ? -0.1 : undefined,
                 textAlign: rows ? 'left' : 'center',
@@ -380,7 +380,7 @@ const BotTile = memo(function BotTile({
             <Text
               testID={`Bot attention ${row.key}`}
               style={{
-                fontSize: capsule ? 11 : 12.5,
+                fontSize: capsule ? 11 : 13,
                 lineHeight: capsule ? 14 : 17,
                 fontWeight: '600',
                 color: attentionColor,

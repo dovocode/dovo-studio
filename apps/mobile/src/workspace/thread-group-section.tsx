@@ -4,7 +4,10 @@ import {
   type ThreadGroup,
   type ThreadGroupMemberUrgency,
 } from '@dovo/protocol'
+import { designTokens } from '@dovo/design'
 import { Text } from '../ui/content/text'
+import { Icon } from '../ui/controls/icon'
+import { useTheme } from '../ui/theme'
 import {
   updateMobilePreferences,
   useMobilePreferences,
@@ -44,6 +47,7 @@ export function MobileThreadGroupSection({
   const collapsed = collapsedThreadGroups.includes(group.id)
   const urgency = mostUrgentThreadGroupStatus(memberStatuses)
   const urgencyLabel = URGENCY_LABELS[urgency]
+  const { colors } = useTheme()
   const tintColor = group.tint ? COLOR_TINTS[group.color ?? 'default'] : undefined
 
   const toggle = () => {
@@ -59,16 +63,16 @@ export function MobileThreadGroupSection({
         onPress={toggle}
         accessibilityRole="button"
         accessibilityState={{ expanded: !collapsed }}
-        style={styles.header}
+        style={({ pressed }) => [styles.header, pressed && { backgroundColor: colors.selection }]}
       >
         <Text style={styles.title}>
-          {collapsed ? '▸ ' : '▾ '}
           {group.icon ? `${group.icon} ` : ''}
           {group.name}
         </Text>
         <View style={styles.meta}>
           {collapsed && !!urgencyLabel && <Text style={styles.urgency}>{urgencyLabel}</Text>}
           <Text style={styles.count}>{group.members.length}</Text>
+          <Icon name={collapsed ? 'next' : 'down'} size={14} color={colors.muted} />
         </View>
       </Pressable>
       {!collapsed && <View style={styles.body}>{children}</View>}
@@ -86,8 +90,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    minHeight: designTokens.touchTarget,
     paddingHorizontal: 10,
-    paddingVertical: 8,
   },
   title: { fontSize: 13, fontWeight: '600' },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 6 },

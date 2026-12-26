@@ -271,7 +271,7 @@ export function MobileActivityInbox({
                 {count > 0 && (
                   <Text
                     style={{
-                      fontSize: 11.5,
+                      fontSize: 12,
                       fontWeight: '600',
                       color: active ? colors.accent : colors.muted,
                       fontVariant: ['tabular-nums'],
@@ -421,7 +421,8 @@ export function MobileActivityInbox({
                   paddingVertical: 10,
                   paddingLeft: 8,
                   paddingRight: 4,
-                  opacity: pressed ? 0.72 : 1,
+                  borderRadius: 8,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
                 })}
               >
                 <View style={{ paddingTop: 2, flexShrink: 0 }}>
@@ -444,7 +445,7 @@ export function MobileActivityInbox({
                       numberOfLines={1}
                       style={[
                         styles.text,
-                        { flex: 1, fontWeight: item.read ? '400' : '600', fontSize: 14.5 },
+                        { flex: 1, fontWeight: item.read ? '400' : '600', fontSize: 15 },
                       ]}
                     >
                       {item.title}
@@ -462,13 +463,13 @@ export function MobileActivityInbox({
                   </View>
                   {!!attentionDetail(item) && (
                     <Text
-                      style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}
+                      style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}
                       numberOfLines={1}
                     >
                       {attentionDetail(item)}
                     </Text>
                   )}
-                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 11.5 }]}>
+                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
                     {[
                       visual.label,
                       item.runtimeName,

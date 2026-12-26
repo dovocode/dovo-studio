@@ -163,7 +163,8 @@ export function ChangeSummary({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 9,
-            opacity: pressed ? 0.65 : 1,
+            borderRadius: 8,
+            backgroundColor: pressed ? colors.selection : 'transparent',
           })}
         >
           <View
@@ -187,7 +188,7 @@ export function ChangeSummary({
                 numberOfLines={1}
                 style={{
                   color: colors.text,
-                  fontSize: 13.5,
+                  fontSize: 14,
                   fontWeight: '600',
                   letterSpacing: -0.2,
                   flexShrink: 1,
@@ -204,7 +205,7 @@ export function ChangeSummary({
                   numberOfLines={1}
                   style={{
                     color: colors.muted,
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: '500',
                   }}
                 >
@@ -259,7 +260,8 @@ export function ChangeSummary({
               style={({ pressed }) => ({
                 minHeight: 44,
                 justifyContent: 'center',
-                opacity: pressed ? 0.72 : 1,
+                borderRadius: 8,
+                backgroundColor: pressed ? colors.selection : 'transparent',
               })}
             >
               <View
@@ -287,7 +289,7 @@ export function ChangeSummary({
                 <Text
                   style={{
                     color: !value ? colors.text : colors.muted,
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: '500',
                     fontVariant: ['tabular-nums'],
                   }}
@@ -325,7 +327,7 @@ export function ChangeSummary({
                 <Text
                   style={{
                     color: selected || !expanded ? colors.text : colors.muted,
-                    fontSize: 11.5,
+                    fontSize: 12,
                     fontWeight: '500',
                     fontVariant: ['tabular-nums'],
                   }}
@@ -353,7 +355,8 @@ export function ChangeSummary({
                 style={({ pressed }) => ({
                   minHeight: 44,
                   justifyContent: 'center',
-                  opacity: pressed ? 0.72 : 1,
+                  borderRadius: 8,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
                 })}
               >
                 <View

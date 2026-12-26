@@ -428,8 +428,7 @@ export function ComposerActivity({
                     gap: 5,
                     paddingHorizontal: 9,
                     borderRadius: 999,
-                    backgroundColor: selected ? colors.selection : 'transparent',
-                    opacity: pressed ? 0.7 : 1,
+                    backgroundColor: pressed || selected ? colors.selection : 'transparent',
                   })}
                 >
                   <MobilePillIcon entry={entry} paused={pausedCount > 0} />

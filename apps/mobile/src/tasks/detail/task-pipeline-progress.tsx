@@ -51,7 +51,7 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
       style={{
         backgroundColor: colors.surface,
         borderRadius: 14,
-        borderWidth: hairline,
+        borderWidth: highContrast ? 1 : 0,
         borderColor: colors.border,
         overflow: 'hidden',
       }}
@@ -69,7 +69,7 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
       >
         <Text
           style={{
-            fontSize: 11.5,
+            fontSize: 12,
             lineHeight: 15,
             fontWeight: '600',
             color: colors.muted,
@@ -126,7 +126,8 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
                 }}
                 style={({ pressed }) => ({
                   gap: 4,
-                  opacity: pressed ? 0.68 : 1,
+                  borderRadius: 8,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
                 })}
               >
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -146,7 +147,7 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
                       {
                         flex: 1,
                         minWidth: 0,
-                        fontSize: 13.5,
+                        fontSize: 14,
                         lineHeight: 18,
                         fontWeight: '600',
                       },
@@ -187,7 +188,7 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
                   {item.revision && (
                     <Text
                       style={{
-                        fontSize: 11.5,
+                        fontSize: 12,
                         lineHeight: 16,
                         color: colors.muted,
                         fontFamily: typography?.monospaceFontFamily,
@@ -199,7 +200,7 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
                   {item.attempt && (
                     <Text
                       style={{
-                        fontSize: 11.5,
+                        fontSize: 12,
                         lineHeight: 16,
                         color: colors.muted,
                         fontVariant: ['tabular-nums'],
@@ -238,7 +239,7 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
                 )}
               </View>
               {!!notice && (
-                <Text style={[styles.muted, { fontSize: 11.5, lineHeight: 16 }]}>{notice}</Text>
+                <Text style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>{notice}</Text>
               )}
             </View>
           </View>
@@ -246,7 +247,7 @@ export function TaskPipelineProgress({ taskId, active }: { taskId: string; activ
       })}
       {!!linkError && (
         <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
-          <Text style={[styles.muted, { fontSize: 11.5, lineHeight: 16, color: colors.error }]}>
+          <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, color: colors.error }]}>
             {linkError}
           </Text>
         </View>

@@ -81,7 +81,7 @@ export function WorkspaceStarter({
   const browser = useBrowserWorkspace()
   const preferences = useMobilePreferences()
   const { focused } = useNavigation()
-  const { styles, colors } = useTheme()
+  const { styles, colors, typography } = useTheme()
   const chrome = useChromeInsets()
   const [mode, setMode] = useState<Mode>(initialMode)
   const [text, setText] = useState('')
@@ -748,8 +748,7 @@ export function WorkspaceStarter({
             style={{
               color: colors.text,
               fontSize: 17,
-              fontFamily:
-                mode === 'terminal' ? (Platform.OS === 'ios' ? 'Menlo' : 'monospace') : undefined,
+              fontFamily: mode === 'terminal' ? typography?.monospaceFontFamily : undefined,
               paddingHorizontal: 12,
               paddingVertical: 11,
               lineHeight: 22,

@@ -26,9 +26,7 @@ export function JiraBrowseControls({
       className="space-y-2.5 rounded-[var(--radius-control)] border border-border-hairline bg-surface-l2/65 p-3"
     >
       <div className="flex items-center justify-between gap-2">
-        <h4 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-          Board & sprint
-        </h4>
+        <h4 className="text-xs font-medium text-ink-tertiary">Board & sprint</h4>
         <Button
           type="button"
           size="sm"

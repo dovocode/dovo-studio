@@ -484,7 +484,14 @@ function Disclosure({
       accessibilityRole="button"
       accessibilityState={{ expanded: open }}
       onPress={onToggle}
-      style={({ pressed }) => [styles.row, { minHeight: 44, opacity: pressed ? 0.6 : 1 }]}
+      style={({ pressed }) => [
+        styles.row,
+        {
+          minHeight: 44,
+          borderRadius: 8,
+          backgroundColor: pressed ? colors.selection : 'transparent',
+        },
+      ]}
     >
       <Text style={[styles.text, { flex: 1, color: colors.accent, fontSize: 15 }]}>{label}</Text>
       <Icon name={open ? 'down' : 'next'} size={13} color={colors.muted} />

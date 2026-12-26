@@ -154,7 +154,7 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
     },
     code: {
       fontFamily: monoFont,
-      fontSize: sz(14.5),
+      fontSize: sz(15),
       color: colors.text,
       backgroundColor: colors.elevated,
       borderColor: colors.border,
@@ -221,7 +221,7 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
     },
     table: {
       color: colors.text,
-      fontSize: 14.5,
+      fontSize: 15,
       lineHeight: 21,
       marginTop: 8,
       marginBottom: 16,
@@ -280,7 +280,7 @@ function createMarkdownStyles({ colors, styles, code, typography, highContrast }
     // Inline code renders as a crisp, compact monospace pill that stays legible against body prose.
     code: {
       fontFamily: monoFont,
-      fontSize: 14.5,
+      fontSize: 15,
       color: colors.text,
       backgroundColor: colors.elevated,
       borderColor: colors.border,

@@ -576,7 +576,7 @@ export function RichFile({
                 style={{
                   ...styles.muted,
                   fontFamily: typography?.monospaceFontFamily,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   paddingHorizontal: 2,
                 }}
               >

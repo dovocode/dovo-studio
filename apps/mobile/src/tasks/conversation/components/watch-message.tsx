@@ -8,6 +8,7 @@ import {
   type PipelineSignal,
   type WatchMessage,
 } from '@dovo/protocol'
+import { Icon } from '../../../ui/controls/icon'
 import { Text } from '../../../ui/content/text'
 import { useTheme } from '../../../ui/theme'
 import { openAppLink } from '../../../ui/content/open-link'
@@ -71,7 +72,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
       accessibilityLabel={update.label}
       style={{
         borderRadius: 14,
-        borderWidth: hairline,
+        borderWidth: highContrast ? 1 : 0,
         borderColor: colors.border,
         backgroundColor: colors.surface,
         overflow: 'hidden',
@@ -148,7 +149,8 @@ export const WatchMessageCard = memo(function WatchMessageCard({
               alignItems: 'flex-start',
               justifyContent: 'space-between',
               gap: 8,
-              opacity: pressed ? 0.65 : 1,
+              borderRadius: 8,
+              backgroundColor: pressed ? colors.selection : 'transparent',
             })}
           >
             <Text
@@ -249,7 +251,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
                     numberOfLines={1}
                     style={[
                       styles.text,
-                      { fontSize: 11.5, fontWeight: '500', color: colors.text ?? colors.muted },
+                      { fontSize: 12, fontWeight: '500', color: colors.text ?? colors.muted },
                     ]}
                   >
                     {thread.computerName}
@@ -402,7 +404,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
               </View>
             )}
             {update.attempt && (
-              <Text style={[styles.muted, { fontSize: 11.5, fontVariant: ['tabular-nums'] }]}>
+              <Text style={[styles.muted, { fontSize: 12, fontVariant: ['tabular-nums'] }]}>
                 {uiText('Attempt {value0}', { value0: update.attempt })}
               </Text>
             )}
@@ -423,8 +425,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
               borderRadius: 10,
               borderWidth: hairline,
               borderColor: colors.error,
-              backgroundColor: insetBg,
-              opacity: pressed ? 0.7 : 1,
+              backgroundColor: pressed ? colors.selection : insetBg,
             })}
           >
             <View
@@ -440,7 +441,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
               numberOfLines={2}
               style={[
                 styles.text,
-                { flex: 1, fontSize: 12.5, fontWeight: '600', color: colors.error },
+                { flex: 1, fontSize: 13, fontWeight: '600', color: colors.error },
               ]}
             >
               {uiText('Open failed step: {value0}', { value0: failedStep.name })}
@@ -487,7 +488,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
                   />
                   <Text
                     numberOfLines={1}
-                    style={[styles.text, { flex: 1, fontSize: 12.5, fontWeight: '500' }]}
+                    style={[styles.text, { flex: 1, fontSize: 13, fontWeight: '500' }]}
                   >
                     {job.name}
                   </Text>
@@ -496,7 +497,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
                     style={[
                       styles.muted,
                       {
-                        fontSize: 11.5,
+                        fontSize: 12,
                         fontWeight: '600',
                         color,
                         flexShrink: 0,
@@ -522,14 +523,14 @@ export const WatchMessageCard = memo(function WatchMessageCard({
             }}
           >
             {visibleHighlights.map((item, index) => (
-              <Text key={index} style={[styles.text, { fontSize: 12.5, lineHeight: 17 }]}>
+              <Text key={index} style={[styles.text, { fontSize: 13, lineHeight: 17 }]}>
                 {item}
               </Text>
             ))}
           </View>
         ) : null}
         {update.highlights.length > 4 && (
-          <Text style={[styles.muted, { fontSize: 11.5 }]}>
+          <Text style={[styles.muted, { fontSize: 12 }]}>
             <InterfaceText values={{ value0: update.highlights.length - 4 }}>
               {'+{value0} more'}
             </InterfaceText>
@@ -548,7 +549,8 @@ export const WatchMessageCard = memo(function WatchMessageCard({
               alignItems: 'center',
               justifyContent: 'space-between',
               paddingHorizontal: 14,
-              opacity: pressed ? 0.65 : 1,
+              borderRadius: 8,
+              backgroundColor: pressed ? colors.selection : 'transparent',
             })}
           >
             <Text style={[styles.muted, { fontSize: 12, fontWeight: '500' }]}>
@@ -563,7 +565,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
                           : 'feedback',
                   })}
             </Text>
-            <Text style={[styles.muted, { fontSize: 11 }]}>{expanded ? '▾' : '▸'}</Text>
+            <Icon name={expanded ? 'down' : 'next'} size={14} color={colors.muted} />
           </Pressable>
           {expanded && (
             <View
@@ -636,7 +638,7 @@ export const WatchMessageCard = memo(function WatchMessageCard({
                       ))}
                     </View>
                   ) : (
-                    <Text key={index} selectable style={[styles.text, { fontSize: 12.5 }]}>
+                    <Text key={index} selectable style={[styles.text, { fontSize: 13 }]}>
                       {block.text}
                     </Text>
                   ),

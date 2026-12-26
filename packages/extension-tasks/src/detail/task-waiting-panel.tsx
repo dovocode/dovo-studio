@@ -147,7 +147,7 @@ export function TaskWaitingPanel({
           {data?.dependencies.map((item) => (
             <div
               key={JSON.stringify([item.kind, item.runtimeId, item.repositoryId, item.target])}
-              className="inline-flex max-w-full shrink-0 items-center rounded-full border bg-muted/30"
+              className="inline-flex max-w-full shrink-0 items-center rounded-full bg-control-bg/75 transition-colors hover:bg-control-hover"
               title={[
                 item.pausedReason ?? item.status,
                 `Last check ${new Date(item.checkedAt).toLocaleString()}`,
@@ -259,7 +259,7 @@ export function TaskWaitingPanel({
               href={item.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="max-w-full truncate rounded-full border bg-muted/30 px-3 py-1.5 hover:underline"
+              className="max-w-full truncate rounded-full bg-control-bg/75 px-3 py-1.5 transition-colors hover:bg-control-hover hover:underline"
               title={`${item.project} · ${item.label}`}
               onClick={
                 openExternalLink || openPullLink

@@ -151,10 +151,9 @@ export default function RepositoriesScreen() {
                   style={[
                     styles.muted,
                     {
-                      fontSize: 11.5,
-                      fontWeight: '500',
-                      textTransform: 'uppercase',
-                      letterSpacing: 0.5,
+                      fontSize: 12,
+                      lineHeight: 16,
+                      fontWeight: '600',
                     },
                   ]}
                 >
@@ -212,10 +211,9 @@ export default function RepositoriesScreen() {
                       style={[
                         styles.muted,
                         {
-                          fontSize: 11.5,
-                          fontWeight: '500',
-                          textTransform: 'uppercase',
-                          letterSpacing: 0.5,
+                          fontSize: 12,
+                          lineHeight: 16,
+                          fontWeight: '600',
                           paddingTop: 6,
                         },
                       ]}
@@ -254,7 +252,8 @@ export default function RepositoriesScreen() {
                               gap: 10,
                               minHeight: 48,
                               paddingVertical: 9,
-                              opacity: pressed ? 0.65 : 1,
+                              borderRadius: 8,
+                              backgroundColor: pressed ? colors.selection : 'transparent',
                             })}
                           >
                             <View
@@ -283,7 +282,7 @@ export default function RepositoriesScreen() {
                                 <Text
                                   style={{
                                     color: colors.onSaturated,
-                                    fontSize: 10.5,
+                                    fontSize: 11,
                                     fontWeight: '700',
                                   }}
                                 >

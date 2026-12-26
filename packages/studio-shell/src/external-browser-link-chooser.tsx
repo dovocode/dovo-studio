@@ -376,7 +376,7 @@ function ExternalBrowserLinkChooserDialog({
           </DialogDescription>
 
           <section className="min-w-0 space-y-1.5">
-            <h3 className="flex items-center gap-1.5 px-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+            <h3 className="flex items-center gap-1.5 px-1 text-xs font-medium text-ink-tertiary">
               <Laptop className="size-3 shrink-0" aria-hidden="true" />
               {uiText('On this computer')}
             </h3>
@@ -410,7 +410,7 @@ function ExternalBrowserLinkChooserDialog({
 
           {connectedRuntimes.length > 0 && (
             <section className="min-w-0 space-y-1.5">
-              <h3 className="flex items-center gap-1.5 px-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+              <h3 className="flex items-center gap-1.5 px-1 text-xs font-medium text-ink-tertiary">
                 <Globe className="size-3 shrink-0" aria-hidden="true" />
                 Remote browsers
                 <span className="tabular-nums opacity-70">{connectedRuntimes.length}</span>

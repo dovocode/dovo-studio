@@ -88,7 +88,7 @@ function LinearList({
   selection: Pick<typeof linearIssueQuerySchema.Type, 'connectionId' | 'repositoryId'>
 }) {
   const uiText = useInterfaceText()
-  const { styles, colors } = useTheme()
+  const { styles, colors, highContrast } = useTheme()
   const readRuntime = useSelectedRuntime(runtimeProvider, selectReadRuntime)
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<string>()
@@ -144,7 +144,11 @@ function LinearList({
               onPress={() =>
                 setSelected((current) => (current === issue.id ? undefined : issue.id))
               }
-              style={({ pressed }) => ({ gap: 4, opacity: pressed ? 0.7 : 1 })}
+              style={({ pressed }) => ({
+                gap: 4,
+                borderRadius: 8,
+                backgroundColor: pressed ? colors.selection : 'transparent',
+              })}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text style={[styles.muted, { fontSize: 12, fontWeight: '600' }]}>
@@ -182,7 +186,7 @@ function LinearList({
                   padding: 12,
                   borderRadius: 12,
                   backgroundColor: colors.surface,
-                  borderWidth: 0.5,
+                  borderWidth: highContrast ? 1 : 0,
                   borderColor: colors.border,
                 }}
               >

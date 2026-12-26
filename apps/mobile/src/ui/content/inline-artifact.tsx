@@ -1,6 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
-import { ActivityIndicator, Platform, ScrollView, View } from 'react-native'
+import { ActivityIndicator, ScrollView, View } from 'react-native'
 import {
   artifactResponseSchema,
   artifactBundleSource,
@@ -38,7 +38,7 @@ export function InlineArtifact({
     selectInlineArtifactRuntime,
     sameRuntimeSlice,
   )
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography } = useTheme()
   const [artifact, setArtifact] = useState<Artifact>()
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
@@ -144,7 +144,7 @@ export function InlineArtifact({
                     selectable
                     style={{
                       color: colors.text,
-                      fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+                      fontFamily: typography?.monospaceFontFamily,
                       fontSize: 12,
                       lineHeight: 20,
                     }}

@@ -103,9 +103,7 @@ export function ThreadServers({
   }
   return (
     <section aria-label="Running servers" className="studio-project-section">
-      <h3 className="mb-2 text-micro font-medium uppercase tracking-wider text-muted-foreground">
-        Running servers
-      </h3>
+      <h3 className="mb-2 text-xs font-medium text-muted-foreground">Running servers</h3>
       {servers.map((server) => (
         <div key={`${server.pid}:${server.port}:${server.started}`} className="space-y-1">
           <div className="flex min-w-0 items-center gap-1">

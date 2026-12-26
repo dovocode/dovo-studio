@@ -549,18 +549,7 @@ function Board({
                   style={{ flex: 1, minHeight: 84 + tile.height * 24, padding: 14, gap: 8 }}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <View
-                      style={{
-                        width: 28,
-                        height: 28,
-                        borderRadius: 8,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: colors.elevated,
-                      }}
-                    >
-                      <Icon name={tileIcons[tile.kind]} size={15} color={colors.accent} />
-                    </View>
+                    <Icon name={tileIcons[tile.kind]} size={16} color={colors.muted} />
                     <Text numberOfLines={2} style={{ flex: 1, fontWeight: '600', fontSize: 14 }}>
                       {tile.title || uiText(dashboardTileLabels[tile.kind])}
                     </Text>
@@ -626,18 +615,7 @@ function Board({
               style={{ padding: 14, gap: 10 }}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                <View
-                  style={{
-                    width: 26,
-                    height: 26,
-                    borderRadius: 7,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: colors.elevated,
-                  }}
-                >
-                  <Icon name={tileIcons[tile.kind]} size={14} color={colors.accent} />
-                </View>
+                <Icon name={tileIcons[tile.kind]} size={16} color={colors.muted} />
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text accessibilityRole="header" style={{ fontWeight: '600', fontSize: 14 }}>
                     {tile.title}
@@ -725,7 +703,7 @@ function DashboardGrid({
           style={{
             width: columns === 2 && tile.span <= 2 ? (width - gap) / 2 : '100%',
             backgroundColor: colors.surface,
-            borderWidth: highContrast ? 1 : 0.5,
+            borderWidth: highContrast ? 1 : 0,
             borderColor: colors.border,
             borderRadius: 14,
             overflow: 'hidden',
@@ -979,10 +957,9 @@ function DisplayEditor({
             key={index}
             style={{
               gap: 8,
-              borderWidth: 1,
+              paddingTop: 12,
+              borderTopWidth: index > 0 ? 1 : 0,
               borderColor: colors.border,
-              borderRadius: 10,
-              padding: 8,
             }}
           >
             <Field

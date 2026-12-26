@@ -78,8 +78,10 @@ export function MachineHandoffNotice({
       aria-label="Thread on another computer"
       className="mx-auto flex w-full max-w-[var(--chat-max)] flex-col gap-2 px-5 pb-4"
     >
-      <div className="flex items-start gap-3 rounded-xl border bg-muted/40 p-3 text-xs">
-        <MonitorUp className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+      <div className="flex items-start gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-card p-3.5 text-xs">
+        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] bg-control-bg text-muted-foreground">
+          <MonitorUp className="size-4" aria-hidden="true" />
+        </span>
         <div role="status" className="min-w-0 flex-1 space-y-1">
           <p className="text-sm font-medium">{status.title}</p>
           <p className="text-muted-foreground">{status.detail}</p>

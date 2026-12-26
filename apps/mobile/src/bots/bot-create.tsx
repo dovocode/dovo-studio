@@ -728,8 +728,7 @@ function RunsOn({
                   paddingHorizontal: 12,
                   paddingVertical: 8,
                   borderRadius: 12,
-                  backgroundColor: checked ? colors.selection : 'transparent',
-                  opacity: pressed ? 0.7 : 1,
+                  backgroundColor: pressed || checked ? colors.selection : 'transparent',
                 })}
               >
                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>

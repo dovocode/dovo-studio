@@ -31,8 +31,7 @@ export function JiraChip({
         borderRadius: 20,
         borderWidth: 1,
         borderColor: selected ? colors.accent : colors.border,
-        backgroundColor: colors.surface,
-        opacity: pressed ? 0.6 : 1,
+        backgroundColor: pressed ? colors.selection : colors.surface,
       })}
     >
       <Text numberOfLines={1} style={{ color: selected ? colors.accent : colors.text }}>

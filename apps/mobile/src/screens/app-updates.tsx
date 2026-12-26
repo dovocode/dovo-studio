@@ -18,7 +18,7 @@ export default function AppUpdates() {
   const uiText = useInterfaceText()
 
   const openLink = useOpenAppLink(undefined)
-  const { styles } = useTheme()
+  const { styles, typography } = useTheme()
 
   const installedChannel = Constants.expoConfig?.extra?.releaseChannel
   const [channel, setChannel] = useApplicationState(
@@ -169,7 +169,7 @@ export default function AppUpdates() {
                 styles.text,
                 {
                   padding: settingsInset,
-                  fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+                  fontFamily: typography?.monospaceFontFamily,
                 },
               ]}
             >

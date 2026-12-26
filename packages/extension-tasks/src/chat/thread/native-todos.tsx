@@ -30,12 +30,16 @@ export function NativeTodos({
       className={embedded ? undefined : 'mx-auto w-full max-w-[var(--chat-max)] px-5 pb-2'}
     >
       <div
-        className={embedded ? undefined : 'rounded-lg border border-border/70 bg-card/60 px-3 py-2'}
+        className={
+          embedded
+            ? undefined
+            : 'rounded-[var(--radius-card)] border border-border-hairline bg-card/70 px-3 py-2'
+        }
       >
         {!embedded && (
           <button
             type="button"
-            className="flex w-full items-center gap-2 text-left text-xs"
+            className="-mx-1.5 flex w-[calc(100%+0.75rem)] items-center gap-2 rounded-[var(--radius-control)] px-1.5 py-0.5 text-left text-xs transition-colors hover:bg-control-hover/70"
             aria-expanded={open}
             onClick={() => setOpen((value) => !value)}
           >

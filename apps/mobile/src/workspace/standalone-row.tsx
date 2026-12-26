@@ -212,7 +212,8 @@ export function StandaloneRow({
           paddingRight: 10,
           gap: tile ? 4 : minimal ? 9 : 10,
           minHeight: tile ? 44 : minimal ? 44 : comfortable ? 54 : 48,
-          opacity: pressed ? 0.55 : 1,
+          borderRadius: 8,
+          backgroundColor: pressed ? colors.selection : 'transparent',
           width: tile ? 84 : undefined,
           alignItems: tile || layout ? 'center' : comfortable ? 'flex-start' : 'center',
           flexDirection: tile ? 'column' : 'row',
@@ -292,7 +293,7 @@ export function StandaloneRow({
                     numberOfLines={1}
                     style={{
                       color: statusColor,
-                      fontSize: 12.5,
+                      fontSize: 13,
                       fontWeight: '500',
                       maxWidth: '45%',
                     }}

@@ -70,7 +70,7 @@ export function WorkSignal({
           styles.muted,
           {
             color,
-            fontSize: pill ? 12 : 12.5,
+            fontSize: pill ? 12 : 13,
             lineHeight: pill ? 15 : 16,
             fontWeight: emphasis || pill ? '600' : '500',
             flexShrink: 1,
@@ -103,7 +103,7 @@ function Metadata({ label, value }: { label: string; value?: string }) {
           styles.muted,
           {
             width: 76,
-            fontSize: 12.5,
+            fontSize: 13,
             lineHeight: 18,
           },
         ]}
@@ -148,7 +148,6 @@ export function PipelineRunInfo({ run }: { run: ForgePipeline }) {
   const uiText = useInterfaceText()
 
   const { styles, colors, highContrast, typography } = useTheme()
-  const hairline = highContrast ? 1 : 0.5
   const now = usePipelineNow(pipelineSignal(run.status).phase === 'active' && !!run.startedAt)
   const duration = pipelineDuration(run, now)
   return (
@@ -156,7 +155,7 @@ export function PipelineRunInfo({ run }: { run: ForgePipeline }) {
       style={{
         backgroundColor: colors.surface,
         borderRadius: 14,
-        borderWidth: hairline,
+        borderWidth: highContrast ? 1 : 0,
         borderColor: colors.border,
         padding: 14,
         gap: 8,
@@ -220,7 +219,7 @@ export function PipelineRunInfo({ run }: { run: ForgePipeline }) {
             <Icon name="changes" size={12} color={colors.muted} />
             <Text
               selectable
-              style={[styles.muted, { fontSize: 12.5, lineHeight: 17, flexShrink: 1 }]}
+              style={[styles.muted, { fontSize: 13, lineHeight: 17, flexShrink: 1 }]}
             >
               {run.ref}
             </Text>
@@ -243,16 +242,13 @@ export function PipelineRunInfo({ run }: { run: ForgePipeline }) {
         )}
         {duration && (
           <Text
-            style={[
-              styles.muted,
-              { fontSize: 12.5, lineHeight: 17, fontVariant: ['tabular-nums'] },
-            ]}
+            style={[styles.muted, { fontSize: 13, lineHeight: 17, fontVariant: ['tabular-nums'] }]}
           >
             {duration}
           </Text>
         )}
         {run.actor && (
-          <Text style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}>
+          <Text style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}>
             <InterfaceText values={{ value0: run.actor }}>{'Triggered by {value0}'}</InterfaceText>
           </Text>
         )}
@@ -289,7 +285,8 @@ export function PipelineRunDetails({ run }: { run: ForgePipeline }) {
           {
             minHeight: 40,
             flexWrap: 'nowrap',
-            opacity: pressed ? 0.55 : 1,
+            borderRadius: 8,
+            backgroundColor: pressed ? colors.selection : 'transparent',
           },
         ]}
       >
@@ -298,7 +295,7 @@ export function PipelineRunDetails({ run }: { run: ForgePipeline }) {
             styles.muted,
             {
               flex: 1,
-              fontSize: 13.5,
+              fontSize: 14,
               fontWeight: '600',
             },
           ]}
@@ -320,7 +317,7 @@ export function PipelineRunDetails({ run }: { run: ForgePipeline }) {
               style={[
                 styles.muted,
                 {
-                  fontSize: 13.5,
+                  fontSize: 14,
                   lineHeight: 19,
                   marginBottom: 8,
                 },
@@ -368,7 +365,7 @@ function PipelineJob({
   return (
     <View
       style={{
-        borderWidth: selected || failed ? 1 : hairline,
+        borderWidth: selected || highContrast ? 1 : 0,
         borderColor: selected ? colors.accent : failed ? colors.error : colors.border,
         backgroundColor: colors.surface,
         borderRadius: 12,
@@ -387,7 +384,8 @@ function PipelineJob({
           minHeight: 48,
           padding: 12,
           gap: 6,
-          opacity: pressed ? 0.68 : 1,
+          borderRadius: 8,
+          backgroundColor: pressed ? colors.selection : 'transparent',
         })}
       >
         <View
@@ -466,7 +464,7 @@ function PipelineJob({
                       style={[
                         styles.text,
                         {
-                          fontSize: 13.5,
+                          fontSize: 14,
                           lineHeight: 18,
                         },
                       ]}
@@ -503,7 +501,7 @@ function PipelineJob({
               })}
             </View>
           ) : (
-            <Text style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}>
+            <Text style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}>
               <InterfaceText>
                 {'The provider did not supply step details for this job.'}
               </InterfaceText>
@@ -613,12 +611,7 @@ export function PipelineJobs({
             {columns.map((column, index) => (
               <View key={index} style={{ gap: 8 }}>
                 {columns.length > 1 && (
-                  <Text
-                    style={[
-                      styles.muted,
-                      { fontSize: 10.5, lineHeight: 14, fontWeight: '600', letterSpacing: 0.8 },
-                    ]}
-                  >
+                  <Text style={[styles.muted, { fontSize: 12, lineHeight: 16, fontWeight: '600' }]}>
                     <InterfaceText values={{ value0: index + 1 }}>{'STAGE {value0}'}</InterfaceText>
                   </Text>
                 )}
@@ -648,8 +641,9 @@ export function PipelineJobs({
                           padding: 12,
                           gap: 6,
                           borderRadius: 12,
-                          backgroundColor: isSelected ? colors.selection : colors.surface,
-                          borderWidth: isSelected ? 1 : hairline,
+                          backgroundColor:
+                            pressed || isSelected ? colors.selection : colors.surface,
+                          borderWidth: isSelected || highContrast ? 1 : 0,
                           borderColor: isSelected
                             ? colors.accent
                             : isFailed
@@ -657,7 +651,7 @@ export function PipelineJobs({
                               : isAffected
                                 ? colors.warning
                                 : colors.border,
-                          borderLeftWidth: isAffected ? 3 : isSelected ? 1 : hairline,
+                          borderLeftWidth: isAffected ? 3 : isSelected || highContrast ? 1 : 0,
                           borderLeftColor: isFailed
                             ? colors.error
                             : isAffected
@@ -665,7 +659,6 @@ export function PipelineJobs({
                               : isSelected
                                 ? colors.accent
                                 : colors.border,
-                          opacity: pressed ? 0.72 : 1,
                         })}
                       >
                         <View
@@ -743,13 +736,13 @@ export function PipelineJobs({
                       style={{
                         backgroundColor: colors.surface,
                         borderRadius: 12,
-                        borderWidth: hairline,
+                        borderWidth: highContrast ? 1 : 0,
                         borderColor: isFailed
                           ? colors.error
                           : isAffected
                             ? colors.warning
                             : colors.border,
-                        borderLeftWidth: isAffected ? 3 : hairline,
+                        borderLeftWidth: isAffected ? 3 : highContrast ? 1 : 0,
                         borderLeftColor: isFailed
                           ? colors.error
                           : isAffected
@@ -799,15 +792,14 @@ export function PipelineJobs({
                               gap: 6,
                               minHeight: 44,
                               backgroundColor:
-                                selected === job.id ? colors.selection : 'transparent',
-                              opacity: pressed ? 0.72 : 1,
+                                pressed || selected === job.id ? colors.selection : 'transparent',
                             })}
                           >
                             {job.name !== node.name && (
                               <Text
                                 style={[
                                   styles.text,
-                                  { fontSize: 13.5, lineHeight: 18, fontWeight: '500' },
+                                  { fontSize: 14, lineHeight: 18, fontWeight: '500' },
                                 ]}
                               >
                                 {job.name}
@@ -844,7 +836,7 @@ export function PipelineJobs({
                             paddingVertical: 8,
                           }}
                         >
-                          <Text style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}>
+                          <Text style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}>
                             <InterfaceText>{'Not reported'}</InterfaceText>
                           </Text>
                         </View>

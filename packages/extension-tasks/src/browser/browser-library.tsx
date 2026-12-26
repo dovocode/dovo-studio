@@ -362,7 +362,7 @@ export function BrowserLibrary({
             {sections.map(({ title: sectionTitle, tabs }) => (
               <section key={sectionTitle} aria-label={sectionTitle}>
                 {sections.length > 1 && (
-                  <h3 className="mb-1.5 px-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+                  <h3 className="mb-1.5 px-1 text-xs font-medium text-ink-tertiary">
                     {sectionTitle}
                   </h3>
                 )}
@@ -394,9 +394,7 @@ export function BrowserLibrary({
           </div>
           {view === 'bookmarks' && (
             <div className="space-y-1.5 pt-2">
-              <p className="px-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                Sync & Manage
-              </p>
+              <p className="px-1 text-xs font-medium text-ink-tertiary">Sync & Manage</p>
               <div className="divide-y divide-border-hairline overflow-hidden rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/40">
                 {bookmarkSync}
                 <BookmarkManager

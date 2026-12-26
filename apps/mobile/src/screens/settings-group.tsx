@@ -22,6 +22,10 @@ const GroupContext = createContext(false)
 
 /** Leading and trailing space for everything inside a settings card. */
 export const settingsInset = 16
+const settingsIconSlot = 24
+const settingsIconGap = 12
+/** Where row text starts, so separators line up with it. */
+const settingsTextInset = settingsInset + settingsIconSlot + settingsIconGap
 
 /** Explanatory text inside a settings card, aligned with the rows around it. */
 export function SettingsNote({
@@ -43,6 +47,13 @@ export function SettingsNote({
       {children}
     </Text>
   )
+}
+
+/** Pages may wrap a row in a plain view, for example to add a note below it. */
+function startsWithRow(child: ReactNode): boolean {
+  if (!isValidElement<{ children?: ReactNode }>(child)) return false
+  if (child.type === SettingsRow) return true
+  return child.type === View && startsWithRow(Children.toArray(child.props.children)[0])
 }
 
 export function SettingsGroup({
@@ -98,18 +109,7 @@ export function SettingsGroup({
         {title && !advanced && (
           <Text
             accessibilityRole="header"
-            style={[
-              styles.muted,
-              {
-                paddingHorizontal: settingsInset,
-                fontSize: 12,
-                lineHeight: 16,
-                fontWeight: '600',
-                letterSpacing: 0.4,
-                textTransform: 'uppercase',
-                color: colors.muted,
-              },
-            ]}
+            style={[styles.caption, { paddingHorizontal: settingsInset }]}
           >
             {title}
           </Text>
@@ -123,7 +123,7 @@ export function SettingsGroup({
             style={{
               borderRadius: designTokens.radius.card,
               backgroundColor: colors.surface,
-              borderWidth: highContrast ? 1 : StyleSheet.hairlineWidth,
+              borderWidth: highContrast ? 1 : 0,
               borderColor: colors.border,
               overflow: 'hidden',
             }}
@@ -135,7 +135,7 @@ export function SettingsGroup({
                     <View
                       style={{
                         height: StyleSheet.hairlineWidth,
-                        marginLeft: settingsInset,
+                        marginLeft: startsWithRow(child) ? settingsTextInset : settingsInset,
                         backgroundColor: colors.border,
                       }}
                     />
@@ -214,25 +214,14 @@ export const SettingsRow = memo(function SettingsRow({
           flexDirection: 'row',
           alignItems: 'center',
           paddingLeft: settingsInset,
-          gap: 12,
+          gap: settingsIconGap,
           minHeight: subtitle && !compact ? 58 : 48,
           opacity: disabled ? 0.45 : 1,
           backgroundColor: pressed || selected ? colors.selection : 'transparent',
         })}
       >
-        <View
-          style={{
-            width: 28,
-            height: 28,
-            borderRadius: 7,
-            backgroundColor: tint ? `${tint}1a` : colors.background,
-            borderWidth: tint ? 0 : StyleSheet.hairlineWidth,
-            borderColor: selected ? colors.accent : colors.border,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Icon name={icon} size={16} color={iconColor} />
+        <View style={{ width: settingsIconSlot, alignItems: 'center' }}>
+          <Icon name={icon} size={20} color={iconColor} />
         </View>
         <View
           style={{
@@ -312,7 +301,7 @@ export const SettingsRow = memo(function SettingsRow({
           style={{
             position: 'absolute',
             bottom: 0,
-            left: settingsInset + 40,
+            left: settingsTextInset,
             right: 0,
             height: StyleSheet.hairlineWidth,
             backgroundColor: colors.border,

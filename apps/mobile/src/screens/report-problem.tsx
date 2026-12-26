@@ -59,7 +59,7 @@ const client: ProblemReportClient = {
 
 export default function ReportProblemScreen() {
   const uiText = useInterfaceText()
-  const { styles } = useTheme()
+  const { styles, typography } = useTheme()
   const {
     profiles,
     overviews,
@@ -208,7 +208,7 @@ export default function ReportProblemScreen() {
       setBusy(false)
     }
   }
-  const mono = { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontSize: 12 }
+  const mono = { fontFamily: typography?.monospaceFontFamily, fontSize: 12 }
   if (local)
     return (
       <SettingsPage>

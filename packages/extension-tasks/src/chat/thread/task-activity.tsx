@@ -173,7 +173,7 @@ function DiffText({ text }: { text: string }) {
       role="region"
       aria-label="Tool diff"
       tabIndex={0}
-      className="max-h-72 overflow-auto whitespace-pre font-mono text-micro leading-relaxed"
+      className="max-h-72 overflow-auto whitespace-pre rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed text-foreground/90"
     >
       {text.split('\n').map((line, index) => (
         <span
@@ -269,8 +269,11 @@ export function TaskActivity({
   }
   const reasoning = showReasoning
     ? reasoningGroups.map((group) => (
-        <div key={group[0]?.tool.id} className="space-y-1 py-1 text-muted-foreground">
-          <p className="flex items-center gap-2 font-medium">
+        <div
+          key={group[0]?.tool.id}
+          className="space-y-1.5 rounded-[var(--radius-control)] bg-surface-inset/50 px-3 py-2 text-muted-foreground"
+        >
+          <p className="flex items-center gap-1.5 text-micro font-medium text-muted-foreground">
             <BrainCircuit aria-hidden className="size-3.5 shrink-0" />
             {uiText('Reasoning summary')}
           </p>
@@ -300,7 +303,7 @@ export function TaskActivity({
   const workingIndicator =
     working && !reasoning.length && (hidden || !current) ? (
       <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span aria-hidden className="size-1.5 rounded-full bg-primary" />
+        <span aria-hidden className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" />
         Working
       </p>
     ) : null
@@ -336,7 +339,7 @@ export function TaskActivity({
     longTurnWindow.mode === 'head-tail' ? toolEntries.slice(longTurnWindow.visibleTailStart) : []
   return (
     <section
-      className="min-w-0 border-l border-border/60 pl-3 text-xs"
+      className="min-w-0 space-y-1 border-l border-border-hairline pl-3 text-xs"
       aria-label="Thread tool activity"
     >
       {reasoning}
@@ -347,14 +350,14 @@ export function TaskActivity({
             aria-expanded={expanded}
             aria-controls={expanded ? detailsId : undefined}
             onClick={() => setChoice(!expanded)}
-            className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded py-1.5 text-left text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
+            className="flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-left text-muted-foreground transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary"
           >
             <Icon
               aria-hidden
               className={`size-3.5 shrink-0 ${current ? 'animate-pulse motion-reduce:animate-none' : ''}`}
             />
             <span className="min-w-0 flex-1 truncate" title={headline}>
-              <span className="mr-2 font-medium">Activity</span>
+              <span className="mr-2 font-medium text-foreground/90">Activity</span>
               {headline}
             </span>
             {turn && turn.status !== 'running' && (
@@ -368,7 +371,7 @@ export function TaskActivity({
             />
           </button>
           {expanded && (
-            <div id={detailsId} className="space-y-0.5 pb-2 pl-1">
+            <div id={detailsId} className="space-y-0.5 pb-2 pt-0.5">
               {headEntries.map(({ tool, presentation, state }) => (
                 <ActivityEntry
                   key={tool.id}
@@ -382,7 +385,7 @@ export function TaskActivity({
                 <button
                   type="button"
                   onClick={() => setLongTurnExpanded(true)}
-                  className="my-1 rounded border border-border/70 bg-muted/40 px-2 py-0.5 text-micro text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="my-1 ml-1.5 rounded-full bg-control-bg/75 px-2.5 py-0.5 text-micro font-medium text-muted-foreground transition-colors hover:bg-control-hover hover:text-foreground"
                 >
                   Show {longTurnWindow.hiddenCount} middle steps
                 </button>
@@ -391,7 +394,7 @@ export function TaskActivity({
                 <button
                   type="button"
                   onClick={() => setLongTurnExpanded(false)}
-                  className="my-1 rounded border border-border/70 bg-muted/40 px-2 py-0.5 text-micro text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="my-1 ml-1.5 rounded-full bg-control-bg/75 px-2.5 py-0.5 text-micro font-medium text-muted-foreground transition-colors hover:bg-control-hover hover:text-foreground"
                 >
                   Collapse middle steps
                 </button>
@@ -406,11 +409,11 @@ export function TaskActivity({
                 />
               ))}
               {showToolDetails && turn && (
-                <details className="pt-1 text-micro text-muted-foreground">
-                  <summary className="w-fit cursor-pointer py-1 hover:text-muted-foreground">
+                <details className="px-1.5 pt-1 text-micro text-muted-foreground">
+                  <summary className="w-fit cursor-pointer rounded-[var(--radius-sm)] px-1 py-0.5 transition-colors hover:bg-control-hover/65 hover:text-foreground">
                     Run details
                   </summary>
-                  <p className="py-1">
+                  <p className="px-1 py-1">
                     {[
                       turn.provider,
                       turn.model || 'Default model',
@@ -481,7 +484,7 @@ const ActivityEntry = memo(function ActivityEntry({
   return (
     <Container className="group/action min-w-0">
       <Header
-        className={`flex min-w-0 list-none items-center gap-2 rounded px-1 py-1.5 text-muted-foreground ${expandable ? 'cursor-pointer transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary' : ''}`}
+        className={`flex min-w-0 list-none items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-muted-foreground ${expandable ? 'cursor-pointer transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary' : ''}`}
       >
         <Icon
           aria-hidden
@@ -511,28 +514,28 @@ const ActivityEntry = memo(function ActivityEntry({
         )}
       </Header>
       {expandable && (
-        <div className="mb-2 ml-2.5 space-y-3 border-l pl-4 text-micro leading-relaxed text-muted-foreground">
+        <div className="mb-2.5 mt-1 space-y-2.5 pl-6 text-micro leading-relaxed text-muted-foreground">
           {!!presentation.input &&
             (showDetails || presentation.kind === 'command' || presentation.kind === 'file') && (
-              <div>
-                <p className="mb-1 text-micro text-muted-foreground">
+              <div className="space-y-1">
+                <p className="text-micro font-medium text-muted-foreground">
                   {presentation.kind === 'command' ? 'Command' : 'Input'}
                 </p>
-                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-micro leading-relaxed">
+                <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed text-foreground/90">
                   {presentation.input}
                 </pre>
               </div>
             )}
           {!!presentation.diff && (
-            <div>
-              <p className="mb-1 text-micro text-muted-foreground">Diff</p>
+            <div className="space-y-1">
+              <p className="text-micro font-medium text-muted-foreground">Diff</p>
               <DiffText text={presentation.diff} />
             </div>
           )}
           {showDetails && !!presentation.output && (
-            <div>
-              <p className="mb-1 text-micro text-muted-foreground">Output</p>
-              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-mono text-micro leading-relaxed">
+            <div className="space-y-1">
+              <p className="text-micro font-medium text-muted-foreground">Output</p>
+              <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed text-foreground/90">
                 {presentation.output}
               </pre>
             </div>
@@ -542,13 +545,13 @@ const ActivityEntry = memo(function ActivityEntry({
           )}
           {showDetails && (
             <details className="text-micro text-muted-foreground">
-              <summary className="w-fit cursor-pointer py-1 hover:text-muted-foreground">
+              <summary className="w-fit cursor-pointer rounded-[var(--radius-sm)] px-1 py-0.5 transition-colors hover:bg-control-hover/65 hover:text-foreground">
                 Raw event ·{' '}
                 <time dateTime={tool.time}>
                   {formatDateTime(tool.time, { timeStyle: 'medium' })}
                 </time>
               </summary>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-micro">
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed">
                 {tool.payload.slice(0, 24000)}
               </pre>
               {tool.payload.length > 24000 && <p>Raw preview limited to 24,000 characters.</p>}

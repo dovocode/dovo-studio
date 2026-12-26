@@ -250,7 +250,7 @@ export function RunControls({
         task.status === 'cancelled' &&
         !task.archived &&
         !task.restartRecovery && (
-          <div className="mx-auto flex max-w-[var(--chat-max)] items-center justify-between gap-3 rounded-xl border border-border/70 bg-card/60 px-3 py-2">
+          <div className="mx-auto flex max-w-[var(--chat-max)] items-center justify-between gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-card/70 px-3 py-2">
             <p className="text-xs text-muted-foreground">
               Stopped ·{' '}
               {task.queue?.length
@@ -340,9 +340,9 @@ export function RunControls({
                   aria-label={approval.title}
                   aria-keyshortcuts={approvalShortcutKeys(actions)}
                   aria-busy={busy && !!response}
-                  className="mx-auto max-w-[var(--chat-max)] min-w-0 rounded-xl border bg-card shadow-sm focus-visible:outline-2 focus-visible:outline-ring"
+                  className="mx-auto max-w-[var(--chat-max)] min-w-0 rounded-[var(--radius-card)] border border-border-hairline bg-card shadow-elevation-1 focus-visible:outline-2 focus-visible:outline-ring"
                 >
-                  <header className="flex min-w-0 items-start justify-between gap-2.5 border-b px-3 py-2.5">
+                  <header className="flex min-w-0 items-start justify-between gap-2.5 border-b border-border-hairline px-3 py-2.5">
                     <div className="flex min-w-0 items-start gap-2.5">
                       <Shield
                         size={17}
@@ -358,7 +358,7 @@ export function RunControls({
                         >
                           {approval.title}
                           {riskClass && riskClass !== 'ordinary' && (
-                            <span className="ml-2 inline-flex rounded border border-status-warning/40 bg-status-warning/10 px-1.5 py-0.5 text-micro font-medium uppercase text-status-warning">
+                            <span className="ml-2 inline-flex rounded-full bg-status-warning/12 px-2 py-0.5 text-micro font-medium capitalize text-status-warning">
                               {riskClass}
                             </span>
                           )}
@@ -420,7 +420,7 @@ export function RunControls({
                   ) : (
                     <>
                       <ApprovalDetails detail={approval.detail} />
-                      <div className="space-y-2 rounded-b-xl border-t bg-muted/20 px-3 py-2.5">
+                      <div className="space-y-2 rounded-b-[var(--radius-card)] border-t border-border-hairline bg-surface-inset/50 px-3 py-2.5">
                         {response?.error && (
                           <p role="alert" className="break-words text-xs text-destructive">
                             {response.error}

@@ -21,7 +21,7 @@ export function MobileReviewGuide({
 }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography } = useTheme()
   const [collapsed, setCollapsed] = useState(false)
   const step = guide.steps[guide.position]
   if (!step) return null
@@ -83,7 +83,11 @@ export function MobileReviewGuide({
               <ScrollView horizontal style={{ maxHeight: 220 }}>
                 <Text
                   selectable
-                  style={{ color: colors.text, fontFamily: 'monospace', fontSize: 12 }}
+                  style={{
+                    color: colors.text,
+                    fontFamily: typography?.monospaceFontFamily,
+                    fontSize: 12,
+                  }}
                 >
                   {excerpt.text}
                 </Text>

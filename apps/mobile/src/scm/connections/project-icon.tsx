@@ -24,7 +24,7 @@ export function ProjectIcon({ repository, size = 20 }: { repository: Repository;
       <Text
         style={{
           color: highContrast ? colors?.onSaturated : colors?.text,
-          fontSize: Math.max(9, size * 0.38),
+          fontSize: Math.max(9, Math.round(size * 0.38)),
           fontWeight: '600',
           letterSpacing: 0.2,
         }}

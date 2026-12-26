@@ -1938,9 +1938,7 @@ export function Composer({
       className="task-info-settings border-b border-border/60 p-4"
       inert={machineMoving || undefined}
     >
-      <h3 className="mb-2 text-micro font-medium uppercase tracking-wider text-muted-foreground">
-        Environment and access
-      </h3>
+      <h3 className="mb-2 text-xs font-medium text-muted-foreground">Environment and access</h3>
       {workspaceSettings}
     </section>
   )

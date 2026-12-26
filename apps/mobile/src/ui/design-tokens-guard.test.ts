@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vite-plus/test'
 import { designTokens } from '@dovo/design'
 import { mobileRadii, mobileTypeScale } from './design-tokens'
 
+const SOURCE_DIR = join(import.meta.dirname, '..')
 const CONTROLS_DIR = join(import.meta.dirname, 'controls')
 const ALLOWED_HEX_FILES = new Set<string>([])
 
@@ -32,5 +33,34 @@ describe('mobile design tokens & hardcoded-color guard (#34)', () => {
       }
     }
     expect(violations).toEqual([])
+  })
+
+  function violations(pattern: RegExp, allowed: readonly string[] = []): string[] {
+    return readdirSync(SOURCE_DIR, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))
+      .filter((file) => !allowed.includes(file))
+      .flatMap((file) =>
+        readFileSync(join(SOURCE_DIR, file), 'utf8')
+          .split('\n')
+          .flatMap((line, index) => (pattern.test(line) ? [`${file}:${index + 1}`] : [])),
+      )
+  }
+
+  it('keeps headings in sentence case', () => {
+    expect(violations(/textTransform: 'uppercase'/)).toEqual([])
+  })
+
+  it('uses the code font from the theme', () => {
+    expect(violations(/fontFamily: ['"](Menlo|Courier|monospace)/)).toEqual([])
+  })
+
+  it('keeps text at whole sizes of 11px or more', () => {
+    // Thread titles use half sizes to match the platform list text.
+    expect(
+      violations(/fontSize: (?:\d+\.\d|10\b|\d\b)/, [
+        'tasks/list/task-list-row.tsx',
+        'workspace/standalone-row.tsx',
+      ]),
+    ).toEqual([])
   })
 })

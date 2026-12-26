@@ -47,7 +47,7 @@ export function useSettingsTheme() {
         card: {
           ...theme.styles.card,
           backgroundColor: colors.surface,
-          borderWidth: theme.highContrast ? 1 : StyleSheet.hairlineWidth,
+          borderWidth: theme.highContrast ? 1 : 0,
           borderRadius: designTokens.radius.card,
           padding: 12,
           gap: 10,

@@ -77,7 +77,7 @@ export function TaskFiles({
     }),
     sameRuntimeSlice,
   )
-  const { styles, colors } = useTheme()
+  const { styles, colors, typography } = useTheme()
   const [addedToDraft, setAddedToDraft] = useState(false)
   const [checkoutId, setCheckoutId] = useState(draft?.checkoutId ?? '')
   const [selected, setSelected] = useState(draft?.path ?? '')
@@ -445,7 +445,11 @@ export function TaskFiles({
                   multiline
                   autoCorrect={false}
                   autoCapitalize="none"
-                  style={{ minHeight: 300, fontFamily: 'monospace', textAlignVertical: 'top' }}
+                  style={{
+                    minHeight: 300,
+                    fontFamily: typography?.monospaceFontFamily,
+                    textAlignVertical: 'top',
+                  }}
                   onChangeText={(contents) => onDraftChange({ ...editing, contents })}
                 />
                 <View style={[styles.row, { gap: 8 }]}>

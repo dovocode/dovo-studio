@@ -80,7 +80,7 @@ export function ComputerRules({ source }: { source: TaskSource }) {
     setPrecedents((prev) => prev.filter((p) => p.id !== id))
   }
   const title = (label: string, count: number) => (
-    <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+    <h2 className="text-xs font-medium text-ink-tertiary">
       {label} ({count}) · {source.name}
     </h2>
   )
@@ -97,7 +97,7 @@ export function ComputerRules({ source }: { source: TaskSource }) {
           {treaties.map((treaty) => (
             <div
               key={treaty.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/70 px-2.5 py-1.5 text-xs"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-card/70 px-3 py-2 text-xs"
             >
               <div className="min-w-0 flex-1 break-words">
                 {treaty.summary} · <span className="text-muted-foreground">{treaty.status}</span>

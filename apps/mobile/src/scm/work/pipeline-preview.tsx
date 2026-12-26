@@ -55,7 +55,6 @@ export default function PipelinePreview({
                 backgroundColor: pressed ? colors.selection : colors.elevated,
                 paddingHorizontal: 12,
                 paddingVertical: 10,
-                opacity: pressed ? 0.85 : 1,
               })}
             >
               <Icon name="steer" size={14} color={colors.text} />
@@ -86,7 +85,6 @@ export default function PipelinePreview({
                 backgroundColor: pressed ? colors.selection : colors.surface,
                 paddingHorizontal: 12,
                 paddingVertical: 10,
-                opacity: pressed ? 0.85 : 1,
               })}
             >
               <Icon name="external" size={14} color={colors.accent} />

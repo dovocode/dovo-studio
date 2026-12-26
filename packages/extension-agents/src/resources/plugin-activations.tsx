@@ -82,10 +82,7 @@ export function PluginActivations({
   return (
     <section aria-labelledby={headingId} className="min-w-0">
       <div className="bg-muted/20 px-5 py-2">
-        <h3
-          id={headingId}
-          className="text-micro font-semibold uppercase tracking-wider text-muted-foreground"
-        >
+        <h3 id={headingId} className="text-xs font-medium text-muted-foreground">
           {uiText('Agent plugins')}
         </h3>
       </div>

@@ -339,6 +339,8 @@ function createStyles(
     text: { color: colors.text, fontSize: 16, lineHeight: 22 },
     chatText: { color: colors.text, fontSize: 17, lineHeight: 25 },
     muted: { color: colors.muted, fontSize: 13, lineHeight: 18 },
+    /** Section headings and field labels: sentence case, never tracked capitals. */
+    caption: { color: colors.muted, fontSize: 12, lineHeight: 16, fontWeight: '600' },
     error: { color: colors.error, fontSize: 13, lineHeight: 18 },
     input: {
       color: colors.text,

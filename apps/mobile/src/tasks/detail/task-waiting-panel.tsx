@@ -237,7 +237,7 @@ export function TaskWaitingPanel({
               </Text>
               {item.kind === 'thread' && <Text style={styles.muted}>{item.status}</Text>}
               {item.kind === 'pipeline' && (
-                <Text numberOfLines={1} style={[styles.muted, { fontSize: 10 }]}>
+                <Text numberOfLines={1} style={[styles.muted, { fontSize: 11 }]}>
                   {item.lastSuccessAt
                     ? uiText('Last successful poll {value0}', {
                         value0: new Date(item.lastSuccessAt).toLocaleString(),

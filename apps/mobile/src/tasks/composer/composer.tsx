@@ -66,7 +66,7 @@ import {
 } from './composer-agent-controls'
 import { Surface } from '../../ui/layout/surface'
 import { MessageAttachments } from '../conversation/components/message-attachments'
-import { MobileStagedUploadsStrip } from '../competitive-mobile-ui'
+import { MobileStagedUploadsStrip } from './staged-uploads-strip'
 import type { StagedAttachment } from '@dovo/protocol'
 import {
   ActivityIndicator,
@@ -1798,20 +1798,19 @@ export function Composer({
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
-                        gap: 8,
-                        paddingHorizontal: 10,
-                        paddingVertical: 8,
-                        borderRadius: 12,
-                        borderWidth: 1,
-                        borderColor: colors.border,
-                        backgroundColor: colors.surface,
+                        gap: 10,
                       }}
                     >
                       <View style={{ flex: 1, gap: 4 }}>
-                        <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500' }}>
+                        <Text numberOfLines={1} style={{ fontSize: 14, lineHeight: 20 }}>
                           {item.name}
                         </Text>
-                        <Text style={{ fontSize: 11, color: colors.muted }}>
+                        <Text
+                          style={[
+                            styles.muted,
+                            { fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'] },
+                          ]}
+                        >
                           {`${fileSizeLabel(item.loaded)} / ${fileSizeLabel(item.total)} · ${percent}%`}
                         </Text>
                         <View

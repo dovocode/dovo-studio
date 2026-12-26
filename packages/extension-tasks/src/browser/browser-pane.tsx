@@ -3641,9 +3641,7 @@ function BrowserContent({
 
           {(mode === 'web' || mode === 'remote') && (
             <div className="space-y-1.5">
-              <p className="px-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                Page
-              </p>
+              <p className="px-1 text-xs font-medium text-ink-tertiary">Page</p>
               <div className="grid grid-cols-2 gap-1.5">
                 {(canFindRemote || (mode === 'web' && browser && url)) && (
                   <Popover.Close asChild>
@@ -3810,9 +3808,7 @@ function BrowserContent({
 
           {(mode === 'web' || mode === 'remote') && (
             <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
-              <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                View & Display
-              </p>
+              <p className="text-xs font-medium text-ink-tertiary">View & Display</p>
               {mode === 'web' && browser && url && (
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-medium text-ink-primary">Zoom</span>
@@ -3951,9 +3947,7 @@ function BrowserContent({
 
           {(shared || mode === 'remote' || browser) && (
             <div className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-3">
-              <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                Browser & Tabs
-              </p>
+              <p className="text-xs font-medium text-ink-tertiary">Browser & Tabs</p>
               {shared && (
                 <div
                   className="flex items-center gap-2 rounded-[var(--radius-inner)] border border-border-hairline bg-surface-l1/70 px-2.5 py-1.5 text-xs text-ink-secondary"
@@ -4132,7 +4126,7 @@ function BrowserContent({
 
           {((mode === 'web' && browser && url) || (!browser && url)) && (
             <div className="space-y-0.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-1.5">
-              <p className="px-2 pb-1 pt-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+              <p className="px-2 pb-1 pt-1 text-xs font-medium text-ink-tertiary">
                 Open Externally
               </p>
               {mode === 'web' && browser && url && (
@@ -4199,7 +4193,7 @@ function BrowserContent({
 
           {(contactUrl || (shared && browser)) && (
             <div className="space-y-0.5 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l2/50 p-1.5">
-              <p className="px-2 pb-1 pt-1 text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
+              <p className="px-2 pb-1 pt-1 text-xs font-medium text-ink-tertiary">
                 Tools & Autofill
               </p>
               {shared &&

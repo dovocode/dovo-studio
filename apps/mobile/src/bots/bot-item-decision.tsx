@@ -82,7 +82,7 @@ export function MobileBotItemDecision({
                     backgroundColor: chosen ? colors.elevated : colors.surface,
                   }}
                 >
-                  <Text style={{ fontSize: 13.5, lineHeight: 18 }}>{option.label}</Text>
+                  <Text style={{ fontSize: 14, lineHeight: 18 }}>{option.label}</Text>
                 </Pressable>
               )
             })}

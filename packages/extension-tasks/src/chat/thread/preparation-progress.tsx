@@ -61,50 +61,36 @@ export function PreparationProgress({
     : LoaderCircle
   const stepIndex = preparation.steps.findIndex((step) => step === active)
   const elapsed = failed ? '' : preparationElapsed(preparation.startedAt, now)
+  const stepCounter =
+    stepIndex >= 0 ? `Step ${stepIndex + 1} of ${preparation.steps.length}` : undefined
+  const headerMeta = [stepCounter, elapsed].filter(Boolean).join(' · ')
   return (
     <section
       aria-label="Thread startup progress"
-      className="mx-auto w-full max-w-[var(--chat-max)] px-5 py-2 motion-safe:animate-[dovo-fade-in_200ms_ease-out]"
+      className="mx-auto w-full max-w-[var(--chat-max)] px-5 py-2 motion-safe:animate-[dovo-fade-in_180ms_ease-out]"
     >
       <div
-        className={`overflow-hidden rounded-lg border bg-card ${failed ? 'border-destructive/40' : ''}`}
+        className={`overflow-hidden rounded-[var(--radius-card)] border bg-card ${failed ? 'border-destructive/40' : 'border-border-hairline'}`}
       >
-        <div className="flex items-center gap-2 px-3 pt-3 text-xs">
-          <GitFork className="size-4 text-muted-foreground" aria-hidden />
-          <span className="flex-1 font-medium">
+        <div className="flex items-center gap-2 border-b border-border-hairline px-3.5 py-2.5 text-xs">
+          <GitFork className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="flex-1 font-medium text-foreground">
             {failed ? 'Thread startup stopped' : 'Starting thread'}
           </span>
-          {elapsed && (
-            <span className="tabular-nums text-muted-foreground" aria-hidden>
-              {elapsed}
-            </span>
+          {headerMeta && (
+            <span className="shrink-0 tabular-nums text-muted-foreground">{headerMeta}</span>
           )}
         </div>
         {activity && (
-          <div
-            className="flex items-center gap-4 bg-gradient-to-br from-primary/5 to-transparent px-4 pb-1 pt-4"
-            data-activity={activity.id}
-          >
+          <div className="flex items-start gap-3 px-3.5 pt-3.5" data-activity={activity.id}>
             <div
-              className="relative flex size-12 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary"
+              className={`mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-control)] ${failed ? 'bg-destructive/10 text-destructive' : 'bg-primary/10 text-primary'}`}
               aria-hidden
             >
-              {!failed && (
-                <>
-                  <span className="absolute inset-0 rounded-2xl bg-primary/10 motion-safe:animate-[dovo-activity-breathe_3.2s_ease-in-out_infinite]" />
-                  <span
-                    className="absolute -inset-1 rounded-full border border-primary/15 border-t-primary/70 border-b-primary/40 motion-safe:animate-[spin_3.2s_linear_infinite]"
-                    data-activity-orbit
-                  />
-                </>
-              )}
-              <ActivityIcon className="relative size-5" />
+              <ActivityIcon className="size-4" />
             </div>
-            <div className="min-w-0 flex-1 py-1">
-              <p className="mb-1 text-micro font-medium uppercase tracking-wider text-muted-foreground">
-                Step {stepIndex + 1} of {preparation.steps.length}
-              </p>
-              <p className="text-sm font-semibold" key={activity.id}>
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-medium leading-snug text-foreground" key={activity.id}>
                 {failed ? activity.stopped : activity.title}
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
@@ -113,7 +99,7 @@ export function PreparationProgress({
             </div>
           </div>
         )}
-        <ol className="space-y-1.5 px-3 py-3">
+        <ol className="space-y-1.5 px-3.5 py-3">
           {preparation.steps.map((step) => (
             <li
               key={step.id}
@@ -123,22 +109,25 @@ export function PreparationProgress({
               <span className="flex size-4 shrink-0 items-center justify-center" aria-hidden>
                 {step.state === 'done' ? (
                   <span className="flex size-4 items-center justify-center rounded-full bg-status-success/15 text-status-success">
-                    <Check className="size-3" strokeWidth={3} />
+                    <Check className="size-2.5" strokeWidth={3} />
                   </span>
                 ) : step.state === 'failed' ? (
                   <span className="flex size-4 items-center justify-center rounded-full bg-destructive/15 text-destructive">
-                    <X className="size-3" strokeWidth={3} />
+                    <X className="size-2.5" strokeWidth={3} />
                   </span>
                 ) : step.state === 'active' ? (
-                  <LoaderCircle className="size-4 text-primary motion-safe:animate-spin" />
+                  <LoaderCircle
+                    data-step-spinner
+                    className="size-3.5 text-primary motion-safe:animate-spin"
+                  />
                 ) : (
-                  <span className="size-2 rounded-full border border-muted-foreground/50" />
+                  <span className="size-1.5 rounded-full bg-muted-foreground/35" />
                 )}
               </span>
               <span
                 className={
                   step.state === 'pending'
-                    ? 'text-muted-foreground'
+                    ? 'text-muted-foreground/80'
                     : step.state === 'failed'
                       ? 'font-medium text-destructive'
                       : step.state === 'active'
@@ -151,7 +140,7 @@ export function PreparationProgress({
               {step.detail && (
                 <code
                   title={step.detail}
-                  className="min-w-0 truncate rounded bg-muted px-1.5 py-0.5 font-mono text-micro text-muted-foreground"
+                  className="min-w-0 truncate rounded-[var(--radius-sm)] bg-surface-inset px-1.5 py-0.5 font-mono text-micro text-muted-foreground"
                 >
                   {step.detail}
                 </code>
@@ -160,17 +149,17 @@ export function PreparationProgress({
           ))}
         </ol>
         {failed && (
-          <div className="space-y-2 border-t px-3 py-3">
+          <div className="space-y-2.5 border-t border-border-hairline bg-destructive/[0.04] px-3.5 py-3">
             {preparation.error && (
               <p
                 role="alert"
-                className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-micro text-destructive"
+                className="max-h-24 overflow-auto whitespace-pre-wrap break-words text-micro leading-relaxed text-destructive"
               >
                 {preparation.error}
               </p>
             )}
             {onRetry && (
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" className="gap-1.5" disabled={retrying} onClick={onRetry}>
                   {retrying ? (
                     <LoaderCircle className="size-3.5 motion-safe:animate-spin" />
@@ -195,14 +184,12 @@ export function PreparationProgress({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(preparation.progress * 100)}
-          className="relative h-1 bg-muted"
+          className="relative h-0.5 bg-surface-inset"
         >
           <div
-            className="absolute inset-y-0 left-0 bg-primary transition-[width] duration-500 ease-out motion-reduce:transition-none"
+            className="absolute inset-y-0 left-0 bg-primary/85 transition-[width] duration-500 ease-out motion-reduce:transition-none"
             style={{ width: `${Math.max(4, preparation.progress * 100)}%` }}
           />
-          {/* A soft sweep keeps a long setup command visibly alive between step changes. */}
-          <div className="absolute inset-y-0 w-1/4 bg-gradient-to-r from-transparent via-primary/60 to-transparent motion-safe:animate-[dovo-sweep_1.6s_ease-in-out_infinite] motion-reduce:hidden" />
         </div>
       </div>
       <p className="sr-only" aria-live="polite">

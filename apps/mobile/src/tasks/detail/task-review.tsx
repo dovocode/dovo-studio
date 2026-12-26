@@ -72,7 +72,7 @@ export function TaskReview({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles, colors, code, highContrast } = useTheme()
+  const { styles, colors, code, highContrast, typography } = useTheme()
   const hairline = highContrast ? 1 : 0.5
 
   const task = useConversationSelector((value) => value.task)
@@ -961,7 +961,7 @@ export function TaskReview({
                   ...(code
                     ? { color: code.colors.text, backgroundColor: code.colors.background }
                     : {}),
-                  fontFamily: 'monospace',
+                  fontFamily: typography?.monospaceFontFamily,
                   textAlignVertical: 'top',
                 },
               ]}
@@ -1099,7 +1099,7 @@ export function TaskReview({
             <Text style={styles.muted}>
               <InterfaceText>{'Surrounding code · unchanged file'}</InterfaceText>
             </Text>
-            <Text selectable style={[styles.text, { fontFamily: 'monospace' }]}>
+            <Text selectable style={[styles.text, { fontFamily: typography?.monospaceFontFamily }]}>
               {contextPreview.contents
                 .split('\n')
                 .slice(Math.max(0, contextPreview.line - 11), contextPreview.line + 10)

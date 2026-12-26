@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useMemo, useState } from 'react'
 import { Pressable, ScrollView, View } from 'react-native'
+import { designTokens } from '@dovo/design'
 import { approvalDetails, approvalVisibleText, type ApprovalDetailField } from '@dovo/protocol'
 import { Text } from '../../ui/content/text'
 import { copyText } from '../../ui/content/clipboard'
@@ -8,12 +9,21 @@ import { useTheme } from '../../ui/theme'
 
 function CodePreview({ text, label, raw = false }: { text: string; label: string; raw?: boolean }) {
   const uiText = useInterfaceText()
-  const { styles, colors } = useTheme()
+  const { styles, colors, highContrast, typography } = useTheme()
   const [status, setStatus] = useState('')
   const code = (
     <Text
       selectable
-      style={[styles.text, { padding: 8, fontFamily: 'monospace', fontSize: 13, lineHeight: 19 }]}
+      style={[
+        styles.text,
+        {
+          paddingHorizontal: 12,
+          paddingBottom: 10,
+          fontFamily: typography?.monospaceFontFamily,
+          fontSize: 13,
+          lineHeight: 19,
+        },
+      ]}
     >
       {approvalVisibleText(text)}
     </Text>
@@ -23,8 +33,8 @@ function CodePreview({ text, label, raw = false }: { text: string; label: string
       style={{
         backgroundColor: colors.background,
         borderColor: colors.border,
-        borderWidth: 1,
-        borderRadius: 8,
+        borderWidth: highContrast ? 1 : 0,
+        borderRadius: designTokens.radius.control,
       }}
     >
       <View
@@ -32,15 +42,12 @@ function CodePreview({ text, label, raw = false }: { text: string; label: string
           styles.row,
           {
             justifyContent: 'space-between',
-            paddingHorizontal: 8,
-            borderBottomWidth: 1,
-            borderColor: colors.border,
+            paddingLeft: 12,
+            paddingRight: 4,
           },
         ]}
       >
-        <Text style={[styles.muted, { flexShrink: 1, fontSize: 12, fontWeight: '500' }]}>
-          {approvalVisibleText(label)}
-        </Text>
+        <Text style={[styles.caption, { flexShrink: 1 }]}>{approvalVisibleText(label)}</Text>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={uiText('Copy {value0}', { value0: label })}
@@ -51,7 +58,15 @@ function CodePreview({ text, label, raw = false }: { text: string; label: string
               () => setStatus(uiText('Could not copy')),
             )
           }}
-          style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', alignItems: 'center' }}
+          style={({ pressed }) => ({
+            minHeight: 44,
+            minWidth: 44,
+            paddingHorizontal: 8,
+            justifyContent: 'center',
+            alignItems: 'center',
+            borderRadius: designTokens.radius.control,
+            backgroundColor: pressed ? colors.selection : 'transparent',
+          })}
         >
           <Text accessibilityLiveRegion="polite" style={[styles.text, { fontSize: 12 }]}>
             {status || uiText('Copy')}
@@ -76,9 +91,7 @@ function Fields({ fields }: { fields: ApprovalDetailField[] }) {
       {fields.map((field, index) => (
         <View key={index} style={{ gap: 4, minWidth: 0 }}>
           {!!field.label && !field.code && (
-            <Text style={[styles.muted, { fontSize: 12, fontWeight: '500' }]}>
-              {approvalVisibleText(field.label)}
-            </Text>
+            <Text style={styles.caption}>{approvalVisibleText(field.label)}</Text>
           )}
           {field.children?.length ? (
             <View style={{ borderLeftWidth: 1, borderLeftColor: colors.border, paddingLeft: 10 }}>

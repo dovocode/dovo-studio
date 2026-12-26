@@ -431,7 +431,7 @@ export function ProjectsMenu({
               ({ name, projects }) => (
                 <div key={name ?? ''}>
                   {name && (
-                    <h3 className="px-2 pb-0.5 pt-2 text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                    <h3 className="px-2 pb-0.5 pt-2 text-xs font-medium text-ink-tertiary">
                       {name}
                     </h3>
                   )}

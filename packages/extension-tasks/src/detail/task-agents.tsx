@@ -439,8 +439,8 @@ export function TaskAgents({
   return (
     <section className="flex min-h-full flex-col" aria-label="Subagents">
       <TaskWorkflows task={task} onOpenThread={onOpenThread} />
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 text-muted-foreground">
-        <span className="text-micro uppercase tracking-wider">Spawned agents</span>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-muted-foreground">
+        <span className="text-xs font-medium text-muted-foreground">Spawned agents</span>
         <div className="flex items-center gap-2 text-xs">
           {canManualSpawn && (
             <Button
@@ -462,7 +462,7 @@ export function TaskAgents({
         </div>
       </div>
       {canManualSpawn && spawnOpen && (
-        <div className="mx-4 mb-3 space-y-2.5 rounded-lg border bg-card p-3 text-xs">
+        <div className="mx-4 mb-3 space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-card p-3 text-xs">
           <div className="flex flex-wrap gap-1.5">
             {SUBAGENT_PRESETS.map((preset) => (
               <Button
@@ -653,7 +653,7 @@ export function TaskAgents({
           return (
             <details
               key={`${agent.provider}:${agent.id}:${index}`}
-              className="group rounded-lg px-2 py-2 hover:bg-muted/30"
+              className="group rounded-[var(--radius-control)] px-2 py-2 transition-colors hover:bg-control-hover/65"
             >
               <summary className="flex cursor-pointer list-none items-start gap-2">
                 <span
@@ -910,7 +910,7 @@ export function TaskAgents({
             />
           ))}
           {preservedSubagents.length > 0 && (
-            <section className="space-y-1.5 rounded-lg border p-2.5 text-xs">
+            <section className="space-y-1.5 rounded-[var(--radius-card)] border border-border-hairline bg-card/70 p-3 text-xs">
               <div className="font-medium">
                 Preserved failed subagents ({preservedSubagents.length})
               </div>
@@ -939,7 +939,7 @@ export function TaskAgents({
           )}
         </div>
       )}
-      <footer className="sticky bottom-0 mt-4 flex gap-3 border-t bg-background px-4 py-3 text-micro text-muted-foreground">
+      <footer className="sticky bottom-0 mt-4 flex gap-3 border-t border-border-hairline bg-background px-4 py-3 text-micro text-muted-foreground">
         <span className={working ? 'text-status-info' : ''}>{working} working</span>
         <span>{agents.length + remote.length} total</span>
         {hidden > 0 && <span>{hidden} hidden</span>}

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useMobilePreferences } from '../../../runtime/preferences/app-preferences'
 import { useApplicationState } from '../../../runtime/state/application-state'
 import { Pressable, View } from 'react-native'
+import { designTokens } from '@dovo/design'
 import { activitySummary, toolPresentation, type Task } from '@dovo/protocol'
 import { Text } from '../../../ui/content/text'
 import { Icon } from '../../../ui/controls/icon'
@@ -22,7 +23,7 @@ export function TaskActivity({
   events: ToolEvents
   error: string
 }) {
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
 
   const { toolActivity } = useMobilePreferences()
   const [open, setOpen] = useApplicationState(toolActivity === 'expanded')
@@ -59,11 +60,13 @@ export function TaskActivity({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 8,
-            opacity: pressed ? 0.65 : 1,
+            marginHorizontal: -8,
+            paddingHorizontal: 8,
+            borderRadius: designTokens.radius.control,
+            backgroundColor: pressed ? colors.selection : 'transparent',
           })}
           onPress={() => setOpen((value) => !value)}
         >
-          <Icon name="settings" size={14} color={colors.muted} />
           <Text
             style={[
               styles.muted,
@@ -76,7 +79,7 @@ export function TaskActivity({
           >
             {[activitySummary(tools), activityOutcome(tools)].filter(Boolean).join(' · ')}
           </Text>
-          <Icon name={open ? 'down' : 'next'} size={10} color={colors.muted} />
+          <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />
         </Pressable>
       )}
       {!!error && (
@@ -84,8 +87,20 @@ export function TaskActivity({
           {error}
         </Text>
       )}
-      {open &&
-        tools.map((event) => <ToolActivityRow key={activityIdentity(event)} event={event} />)}
+      {open && tools.length > 0 && (
+        <View
+          style={{
+            marginLeft: 2,
+            paddingLeft: 14,
+            borderLeftWidth: highContrast ? 1 : 0.5,
+            borderLeftColor: colors.border,
+          }}
+        >
+          {tools.map((event) => (
+            <ToolActivityRow key={activityIdentity(event)} event={event} />
+          ))}
+        </View>
+      )}
       {!open &&
         tools
           .flatMap((event) => artifactReferences(event.payload))

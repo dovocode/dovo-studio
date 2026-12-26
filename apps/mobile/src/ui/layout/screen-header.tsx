@@ -360,6 +360,16 @@ export function ScreenHeader({
   )
 }
 
+/** Rows reach past the sheet padding, so the pressed fill has room around the text. */
+const menuRow = {
+  minHeight: 52,
+  flexDirection: 'row',
+  alignItems: 'center',
+  marginHorizontal: -8,
+  paddingHorizontal: 8,
+  borderRadius: 12,
+} as const
+
 function HeaderActionSheet({
   title,
   context,
@@ -394,7 +404,11 @@ function HeaderActionSheet({
                       : [...current, name],
                   )
                 }
-                style={{ minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                style={({ pressed }) => ({
+                  ...menuRow,
+                  gap: 12,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
+                })}
               >
                 <Text style={{ color: colors.text, fontSize: 17, flex: 1 }}>{name}</Text>
                 <Icon
@@ -429,11 +443,10 @@ function HeaderActionSheet({
                   sheet.current?.dismiss(button.onPress)
                 }}
                 style={({ pressed }) => ({
-                  minHeight: 52,
-                  flexDirection: 'row',
-                  alignItems: 'center',
+                  ...menuRow,
                   gap: 14,
-                  opacity: button.disabled ? 0.4 : pressed ? 0.6 : 1,
+                  opacity: button.disabled ? 0.4 : 1,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
                 })}
               >
                 <Icon

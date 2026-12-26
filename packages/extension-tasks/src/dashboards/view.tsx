@@ -250,7 +250,7 @@ export default function DashboardsView() {
         ) : (
           <div className="flex flex-1 items-center justify-center p-6">
             <div className="flex max-w-md flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
-              <span className="flex size-10 items-center justify-center rounded-xl border border-border-hairline bg-surface-l2 text-ink-tertiary">
+              <span className="flex size-10 items-center justify-center rounded-xl bg-control-bg text-ink-tertiary">
                 <Server className="size-5" aria-hidden="true" />
               </span>
               <p className="text-sm text-ink-secondary">
@@ -454,7 +454,7 @@ function Board({
               )}
             </div>
           ) : (
-            <label className="grid max-w-md grow gap-1 text-micro font-medium uppercase tracking-wider text-ink-tertiary">
+            <label className="grid max-w-md grow gap-1 text-xs font-medium text-ink-tertiary">
               {uiText('Dashboard title')}
               <Input
                 className="h-8 text-sm font-medium text-ink-primary"
@@ -736,7 +736,7 @@ function Board({
                   <DropdownMenu.Content className={menu} align="end" sideOffset={6}>
                     {tileGroups.map(({ label, kinds }) => (
                       <DropdownMenu.Group key={label}>
-                        <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-micro font-medium uppercase tracking-wider text-ink-tertiary">
+                        <DropdownMenu.Label className="px-2.5 pb-1 pt-2 text-xs font-medium text-ink-tertiary">
                           {label}
                         </DropdownMenu.Label>
                         {kinds.map((kind) => {
@@ -828,7 +828,7 @@ function Board({
           </div>
         ) : dashboard ? (
           <div className="mx-auto flex max-w-2xl flex-col items-center justify-center gap-4 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-12 text-center">
-            <span className="flex size-11 items-center justify-center rounded-2xl border border-border-hairline bg-surface-l2 text-ink-accent">
+            <span className="flex size-11 items-center justify-center rounded-xl bg-control-bg text-ink-accent">
               <LayoutGrid className="size-5" aria-hidden="true" />
             </span>
             <div className="space-y-1">
@@ -882,7 +882,7 @@ function Board({
         ) : (
           <div className="mx-auto max-w-4xl space-y-5">
             <div className="flex flex-col items-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
-              <span className="flex size-11 items-center justify-center rounded-2xl border border-border-hairline bg-surface-l2 text-ink-accent">
+              <span className="flex size-11 items-center justify-center rounded-xl bg-control-bg text-ink-accent">
                 <LayoutGrid className="size-5" aria-hidden="true" />
               </span>
               <div className="space-y-1">
@@ -899,7 +899,7 @@ function Board({
             <div className="space-y-2.5">
               <div className="flex items-center gap-2 px-1">
                 <Sparkles className="size-3.5 text-ink-accent" aria-hidden="true" />
-                <p className="text-xs font-semibold uppercase tracking-wider text-ink-secondary">
+                <p className="text-xs font-medium text-ink-secondary">
                   {uiText('Start from a template')}
                 </p>
               </div>

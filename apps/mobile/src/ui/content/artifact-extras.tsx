@@ -28,7 +28,7 @@ export function ArtifactExtras({
   connected: boolean
 }) {
   const uiText = useInterfaceText()
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography } = useTheme()
   const [showDiff, setShowDiff] = useState(false)
   const [prevContent, setPrevContent] = useState<string | null>(null)
   const [prevRevision, setPrevRevision] = useState<number | null>(null)
@@ -157,7 +157,7 @@ export function ArtifactExtras({
             <Text
               key={idx}
               style={{
-                fontFamily: 'monospace',
+                fontFamily: typography?.monospaceFontFamily,
                 fontSize: 11,
                 color:
                   entry.kind === 'add'

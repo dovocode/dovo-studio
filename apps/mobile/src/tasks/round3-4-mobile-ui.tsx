@@ -83,23 +83,11 @@ export function MobileVerifiedElicitationBadge({
 
   return (
     <View style={{ gap: 4 }}>
-      <View
-        style={{
-          alignSelf: 'flex-start',
-          borderColor: colors.border,
-          borderWidth: 0.5,
-          backgroundColor: colors.surface,
-          borderRadius: 999,
-          paddingHorizontal: 10,
-          paddingVertical: 4,
-        }}
-      >
-        <Text style={{ color: resolved.verified ? colors.text : colors.muted, fontSize: 12 }}>
-          {resolved.verified
-            ? uiText('Requested by {value0}', { value0: resolved.displayName })
-            : uiText('Unverified requester: {value0}', { value0: resolved.displayName })}
-        </Text>
-      </View>
+      <Text style={{ color: resolved.verified ? colors.text : colors.muted, fontSize: 12 }}>
+        {resolved.verified
+          ? uiText('Requested by {value0}', { value0: resolved.displayName })
+          : uiText('Unverified requester: {value0}', { value0: resolved.displayName })}
+      </Text>
       {cancelReason && (
         <Text style={{ color: colors.muted, fontSize: 12 }}>
           {promptCancelReasonLabel(cancelReason)}

@@ -520,12 +520,6 @@ export function PullDetail({
                     {
                       flexWrap: 'nowrap',
                       gap: 6,
-                      paddingHorizontal: 10,
-                      paddingVertical: 6,
-                      borderRadius: 10,
-                      backgroundColor: colors.surface,
-                      borderWidth: highContrast ? 1 : 0.5,
-                      borderColor: colors.border,
                     },
                   ]}
                 >
@@ -558,6 +552,7 @@ export function PullDetail({
                   style={({ pressed }) => ({
                     flexDirection: 'row',
                     alignItems: 'center',
+                    alignContent: 'center',
                     flexWrap: 'wrap',
                     gap: 10,
                     minHeight: 44,
@@ -565,11 +560,11 @@ export function PullDetail({
                     paddingVertical: 8,
                     borderRadius: 12,
                     backgroundColor: pressed ? colors.selection : colors.surface,
-                    borderWidth: highContrast ? 1 : 0.5,
+                    borderWidth: highContrast ? 1 : 0,
                     borderColor: colors.border,
                   })}
                 >
-                  <Icon name="changes" size={14} color={colors.muted} />
+                  <Icon name="file" size={14} color={colors.muted} />
                   <Text style={[styles.muted, { color: colors.text, fontWeight: '500' }]}>
                     {detail.pull.changedFiles == null
                       ? uiText('Files')
@@ -793,7 +788,8 @@ export function PullDetail({
                       {
                         flexWrap: 'nowrap',
                         minHeight: 44,
-                        opacity: pressed ? 0.55 : 1,
+                        borderRadius: 8,
+                        backgroundColor: pressed ? colors.selection : 'transparent',
                       },
                     ]}
                   >

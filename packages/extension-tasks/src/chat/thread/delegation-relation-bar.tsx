@@ -78,7 +78,7 @@ export function DelegationRelationBar({
   return (
     <div
       role="status"
-      className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-muted/30 px-4 py-1.5 text-xs"
+      className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-hairline bg-surface-inset/50 px-4 py-1.5 text-xs"
     >
       {showChildBar && parent ? (
         <>
@@ -102,7 +102,7 @@ export function DelegationRelationBar({
           <Button
             size="sm"
             variant="ghost"
-            className="h-6 px-2 text-xs"
+            className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
             onClick={() => onOpenParent(parent.id)}
           >
             <ArrowUpLeft className="mr-1 size-3" />

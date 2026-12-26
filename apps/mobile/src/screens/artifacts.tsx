@@ -402,7 +402,7 @@ export default function ArtifactsScreen() {
           <View
             style={{
               borderRadius: designTokens.radius.card,
-              borderWidth: highContrast ? 1 : 0.5,
+              borderWidth: highContrast ? 1 : 0,
               borderColor: colors.border,
               backgroundColor: colors.surface,
               overflow: 'hidden',
@@ -415,7 +415,8 @@ export default function ArtifactsScreen() {
               style={({ pressed }) => ({
                 flexDirection: 'column',
                 gap: 10,
-                opacity: pressed ? 0.72 : 1,
+                borderRadius: 8,
+                backgroundColor: pressed ? colors.selection : 'transparent',
               })}
             >
               {layout !== 'list' && (

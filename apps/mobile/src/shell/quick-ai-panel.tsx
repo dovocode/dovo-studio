@@ -438,7 +438,7 @@ export function QuickAiPanel({
                     opacity: busy || readingClipboard ? 0.45 : 1,
                   })}
                 >
-                  <Text style={{ fontSize: 13.5, fontWeight: '500', color: colors.text }}>
+                  <Text style={{ fontSize: 14, fontWeight: '500', color: colors.text }}>
                     {name}
                   </Text>
                 </Pressable>
@@ -555,7 +555,7 @@ export function QuickAiPanel({
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Icon name={contextExpanded ? 'down' : 'next'} size={12} color={colors.muted} />
-                    <Text style={[styles.muted, { fontSize: 12.5, fontWeight: '500' }]}>
+                    <Text style={[styles.muted, { fontSize: 13, fontWeight: '500' }]}>
                       {companionCopy.attachedText}
                     </Text>
                   </View>
@@ -568,7 +568,7 @@ export function QuickAiPanel({
               )}
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Icon name="magic" size={14} color={colors.accent} />
-                <Text numberOfLines={1} style={[styles.muted, { flex: 1, fontSize: 12.5 }]}>
+                <Text numberOfLines={1} style={[styles.muted, { flex: 1, fontSize: 13 }]}>
                   {turn.modelName}
                 </Text>
                 {isLast && hasVariants && (
@@ -745,7 +745,7 @@ export function QuickAiPanel({
                 justifyContent: 'space-between',
               }}
             >
-              <Text style={[styles.muted, { fontSize: 12.5 }]}>{companionCopy.attachedText}</Text>
+              <Text style={[styles.muted, { fontSize: 13 }]}>{companionCopy.attachedText}</Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={companionCopy.removeContext}
@@ -756,7 +756,7 @@ export function QuickAiPanel({
                 }}
                 style={{ minHeight: 28, justifyContent: 'center', paddingHorizontal: 4 }}
               >
-                <Text style={{ fontSize: 12.5, fontWeight: '600', color: colors.accent }}>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: colors.accent }}>
                   {uiText('Remove')}
                 </Text>
               </Pressable>
@@ -770,7 +770,7 @@ export function QuickAiPanel({
               value={resolvedChat.context}
               onChangeText={(value) => commitChat({ ...resolvedChat, context: value })}
               autoCapitalize="sentences"
-              style={{ minHeight: 64, maxHeight: 120, fontSize: 13.5 }}
+              style={{ minHeight: 64, maxHeight: 120, fontSize: 14 }}
             />
           </View>
         )}
@@ -788,10 +788,10 @@ export function QuickAiPanel({
         />
 
         {turnLimitReached && (
-          <Text style={[styles.muted, { fontSize: 12.5 }]}>{companionCopy.turnLimitReached}</Text>
+          <Text style={[styles.muted, { fontSize: 13 }]}>{companionCopy.turnLimitReached}</Text>
         )}
         {tooLong && (
-          <Text accessibilityRole="alert" style={[styles.error, { fontSize: 12.5 }]}>
+          <Text accessibilityRole="alert" style={[styles.error, { fontSize: 13 }]}>
             {`${companionCopy.textLimitExceeded} (${Math.max(resolvedChat.question.length, resolvedChat.context.length).toLocaleString()} / ${quickAiTextLimit.toLocaleString()})`}
           </Text>
         )}

@@ -174,7 +174,7 @@ function Node({ id, state }: { id: string; state: ExtensionViewState }) {
   const [selected, select] = useState('')
   const [open, setOpen] = useState(false)
   const [standard, setStandard] = useState(false)
-  const { colors } = useTheme()
+  const { colors, typography } = useTheme()
   const node = state.nodes.get(id)
   if (!node) return null
   const child = (id: string) => <Node key={id} id={id} state={state} />
@@ -208,7 +208,7 @@ function Node({ id, state }: { id: string; state: ExtensionViewState }) {
           style={{
             color: node.style === 'muted' ? colors.muted : colors.text,
             fontWeight: node.style === 'heading' ? '600' : '400',
-            fontFamily: node.style === 'code' ? 'monospace' : undefined,
+            fontFamily: node.style === 'code' ? typography?.monospaceFontFamily : undefined,
           }}
         >
           {extensionViewText(state.get(node.value))}

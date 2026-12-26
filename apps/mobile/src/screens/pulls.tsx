@@ -481,7 +481,7 @@ export default function PullsScreen() {
                 style={{
                   backgroundColor: colors.surface,
                   borderRadius: 14,
-                  borderWidth: hairline,
+                  borderWidth: highContrast ? 1 : 0,
                   borderColor: colors.border,
                   padding: 12,
                   gap: 10,
@@ -588,7 +588,8 @@ export default function PullsScreen() {
                   gap: 4,
                   paddingVertical: 10,
                   paddingHorizontal: 2,
-                  opacity: pressed ? 0.72 : 1,
+                  borderRadius: 8,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
                 })}
               >
                 <View
@@ -626,7 +627,7 @@ export default function PullsScreen() {
                   <Text
                     style={[
                       styles.muted,
-                      { fontSize: 11.5, flexShrink: 0, fontVariant: ['tabular-nums'] },
+                      { fontSize: 12, flexShrink: 0, fontVariant: ['tabular-nums'] },
                     ]}
                   >
                     {formatShortDate(p.updatedAt)}
@@ -674,7 +675,7 @@ export default function PullsScreen() {
                         <Icon name="device" size={11} color={colors.muted} />
                         <Text
                           numberOfLines={1}
-                          style={[styles.muted, { flexShrink: 1, minWidth: 0, fontSize: 11.5 }]}
+                          style={[styles.muted, { flexShrink: 1, minWidth: 0, fontSize: 12 }]}
                         >
                           {p.runtimeName}
                           {!p.online ? uiText(' · Offline') : ''}
@@ -692,7 +693,7 @@ export default function PullsScreen() {
                               styles.muted,
                               {
                                 color: colors.success,
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: '500',
                                 fontVariant: ['tabular-nums'],
                               },
@@ -710,7 +711,7 @@ export default function PullsScreen() {
                               styles.muted,
                               {
                                 color: colors.error,
-                                fontSize: 11.5,
+                                fontSize: 12,
                                 fontWeight: '500',
                                 fontVariant: ['tabular-nums'],
                               },
@@ -731,7 +732,7 @@ export default function PullsScreen() {
                               )}
                               style={[
                                 styles.muted,
-                                { fontSize: 11.5, fontVariant: ['tabular-nums'] },
+                                { fontSize: 12, fontVariant: ['tabular-nums'] },
                               ]}
                             >
                               {p.commentCount.toLocaleString()}
@@ -746,7 +747,7 @@ export default function PullsScreen() {
                         <Text
                           style={[
                             styles.muted,
-                            { color: colors.accent, fontSize: 11.5, fontWeight: '500' },
+                            { color: colors.accent, fontSize: 12, fontWeight: '500' },
                           ]}
                         >
                           {pullStackLabel(p.stack)}
@@ -756,7 +757,7 @@ export default function PullsScreen() {
                               ? ` · #${p.stack.rootNumber}`
                               : ''}
                         </Text>
-                        <Text style={[styles.muted, { fontSize: 11.5 }]}>
+                        <Text style={[styles.muted, { fontSize: 12 }]}>
                           {p.stack.parentNumber
                             ? `#${p.stack.parentNumber} → #${p.number}`
                             : p.stack.position === 1
@@ -802,13 +803,13 @@ export default function PullsScreen() {
                           <Text
                             key={label}
                             numberOfLines={1}
-                            style={[styles.muted, { maxWidth: 160, fontSize: 11.5 }]}
+                            style={[styles.muted, { maxWidth: 160, fontSize: 12 }]}
                           >
                             {label}
                           </Text>
                         ))}
                         {p.labels.length > 2 && (
-                          <Text style={[styles.muted, { fontSize: 11.5 }]}>
+                          <Text style={[styles.muted, { fontSize: 12 }]}>
                             +{p.labels.length - 2}
                           </Text>
                         )}

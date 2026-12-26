@@ -124,6 +124,11 @@ window.renderDiscovery=(failed=false)=>{
       importer: mobile + 'tasks/conversation/components/',
       contents: controls,
     })),
+    ...['react-native', '../theme', './text'].map((path) => ({
+      path,
+      importer: mobile + 'ui/content/',
+      contents: controls,
+    })),
     {
       path: 'react-native',
       importer: mobile + 'tasks/conversation/state/',

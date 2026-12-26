@@ -5,6 +5,7 @@ import { SafeModal } from './safe-modal'
 import { Surface } from './surface'
 import { ChromeInsetsContext, clearOfChrome } from './chrome-insets'
 import { designTokens } from '@dovo/design'
+import { mobileTypeScale } from '../design-tokens'
 import { NativeIcon, NativeMenuButton } from '../controls/native-icon'
 import { dismissComposerKeyboard } from '../../tasks/composer/native-composer-input'
 import { useApplicationState } from '../../runtime/state/application-state'
@@ -54,6 +55,7 @@ const SheetContext = createContext(false)
 const SheetNavigationContext = createContext<(navigate: () => void) => void>((navigate) =>
   navigate(),
 )
+const sheetTitle = { ...mobileTypeScale().section, fontWeight: '600', letterSpacing: -0.2 } as const
 export type SheetHandle = { dismiss: (after?: () => void) => void }
 /** Navigate only after the containing native presentations have finished dismissing. */
 export function useSheetNavigation() {
@@ -189,7 +191,10 @@ export function Sheet({
             }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-              <Text accessibilityRole="header" style={[styles.title, { flex: 1, minWidth: 0 }]}>
+              <Text
+                accessibilityRole="header"
+                style={[sheetTitle, { flex: 1, minWidth: 0, color: colors.text }]}
+              >
                 {title}
               </Text>
               {headerAction && (
@@ -342,24 +347,28 @@ export function Sheet({
           <Text
             accessibilityRole="header"
             style={[
-              styles.title,
+              sheetTitle,
               {
                 flex: 1,
                 minWidth: 0,
+                color: colors.text,
               },
             ]}
           >
             {title}
           </Text>
-          <View style={{ width: 44, height: 44, flexShrink: 0 }}>
-            {keyboard && (
-              <IconButton
-                label={uiText('Dismiss keyboard')}
-                icon="keyboard"
-                onPress={() => dismissComposerKeyboard()}
-              />
-            )}
-          </View>
+          {/* Drawn over the end of the title, so the header never moves with the keyboard. */}
+          {keyboard && (
+            <View style={{ width: 0, height: designTokens.touchTarget, marginLeft: -12 }}>
+              <View style={{ position: 'absolute', right: 0, backgroundColor: colors.background }}>
+                <IconButton
+                  label={uiText('Dismiss keyboard')}
+                  icon="keyboard"
+                  onPress={() => dismissComposerKeyboard()}
+                />
+              </View>
+            </View>
+          )}
           {headerAction && (
             <IconButton
               label={headerAction.label}

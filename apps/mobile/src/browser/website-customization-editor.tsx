@@ -30,7 +30,7 @@ export function WebsiteCustomizationEditor({
 }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { styles, typography } = useTheme()
   const sheet = useRef<SheetHandle>(null)
   const [draft, setDraft] = useState(website)
   const [busy, setBusy] = useState(false)
@@ -79,7 +79,11 @@ export function WebsiteCustomizationEditor({
       <Field
         label={uiText('Website CSS')}
         multiline
-        style={{ minHeight: 150, textAlignVertical: 'top', fontFamily: 'monospace' }}
+        style={{
+          minHeight: 150,
+          textAlignVertical: 'top',
+          fontFamily: typography?.monospaceFontFamily,
+        }}
         autoCapitalize="none"
         autoCorrect={false}
         value={draft.css}
@@ -90,7 +94,11 @@ export function WebsiteCustomizationEditor({
       <Field
         label={uiText('Website JavaScript')}
         multiline
-        style={{ minHeight: 120, textAlignVertical: 'top', fontFamily: 'monospace' }}
+        style={{
+          minHeight: 120,
+          textAlignVertical: 'top',
+          fontFamily: typography?.monospaceFontFamily,
+        }}
         autoCapitalize="none"
         autoCorrect={false}
         value={draft.script}

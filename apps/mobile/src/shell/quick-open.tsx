@@ -610,7 +610,7 @@ function QuickOpenContent({
                       backgroundColor: fleet.onlineComputers > 0 ? colors.success : colors.muted,
                     }}
                   />
-                  <Text style={[styles.muted, { fontSize: 12.5 }]}>
+                  <Text style={[styles.muted, { fontSize: 13 }]}>
                     {companionCopy.computersOnline(fleet.onlineComputers, fleet.totalComputers)}
                   </Text>
                 </View>
@@ -659,7 +659,8 @@ function QuickOpenContent({
                       minHeight: designTokens.touchTarget,
                       justifyContent: 'center',
                       paddingHorizontal: 6,
-                      opacity: pressed ? 0.65 : 1,
+                      borderRadius: 8,
+                      backgroundColor: pressed ? colors.selection : 'transparent',
                     })}
                   >
                     <Text style={[styles.muted, { color: colors.accent }]}>{uiText('Clear')}</Text>

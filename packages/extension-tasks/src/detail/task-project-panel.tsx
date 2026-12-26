@@ -807,7 +807,7 @@ export function TaskProjectPanel({
           <section aria-label={uiText('Pull requests')} className="studio-project-section">
             {!!displayedPulls.length && (
               <div hidden={!details} className="mb-1 flex items-center justify-between gap-2">
-                <h3 className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
+                <h3 className="text-xs font-medium text-muted-foreground">
                   {uiText('Pull requests')}
                 </h3>
                 <IconButton
@@ -872,9 +872,7 @@ export function TaskProjectPanel({
             {!!linkedProjects.length && (
               <>
                 <div className="mb-1 flex items-center justify-between gap-2">
-                  <h3 className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
-                    Linked projects
-                  </h3>
+                  <h3 className="text-xs font-medium text-muted-foreground">Linked projects</h3>
                   <IconButton
                     label="Manage linked projects"
                     className="size-6"

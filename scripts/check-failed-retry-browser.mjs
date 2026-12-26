@@ -76,13 +76,10 @@ function App(){const [state,setState]=useState({connected:true,task:{id:'task',s
         },
         ...[
           [
-            '../../ui/controls/action',
-            `export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;`,
-          ],
-          [
             '../../ui/content/text',
             `export const Text=({children,accessibilityRole})=><p role={accessibilityRole}>{children}</p>;`,
           ],
+          ['../../ui/controls/icon', `export const Icon=()=>null;`],
           [
             '../../ui/theme',
             `export const useTheme=()=>({styles:{muted:{}},colors:{error:'red'}});`,
@@ -94,7 +91,7 @@ function App(){const [state,setState]=useState({connected:true,task:{id:'task',s
         })),
         {
           path: 'react-native',
-          contents: `export const View=({children})=><div>{children}</div>;`,
+          contents: `export const View=({children})=><div>{children}</div>;export const Pressable=({children,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{typeof children==='function'?children({pressed:false}):children}</button>;`,
         },
       ].filter((stub) =>
         mobile

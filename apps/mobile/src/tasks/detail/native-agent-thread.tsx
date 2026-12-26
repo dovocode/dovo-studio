@@ -31,7 +31,7 @@ export function NativeAgentThread({
 
   const { connected, call } = useSelectedRuntime(runtimeProvider, selectConnectedCall)
   const screenActive = useScreenActive()
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography } = useTheme()
   const { page, error, busy, refresh, loadBefore } = useNativeThreadHistory(
     call,
     connected,
@@ -115,7 +115,11 @@ export function NativeAgentThread({
                 </Text>
                 <Text
                   selectable
-                  style={{ color: colors.muted, fontFamily: 'monospace', fontSize: 13 }}
+                  style={{
+                    color: colors.muted,
+                    fontFamily: typography?.monospaceFontFamily,
+                    fontSize: 13,
+                  }}
                 >
                   {entry.text}
                 </Text>

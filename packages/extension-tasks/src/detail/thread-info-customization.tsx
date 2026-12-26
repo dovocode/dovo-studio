@@ -62,7 +62,7 @@ export function ThreadInfoCustomization() {
         className="studio-thread-info-panel z-50 flex flex-col overflow-hidden text-xs outline-none"
       >
         <div className="studio-thread-info-header z-10 flex shrink-0 items-center justify-between gap-2 px-4 py-2">
-          <DropdownMenu.Label className="text-micro font-medium uppercase tracking-wider text-muted-foreground">
+          <DropdownMenu.Label className="text-xs font-medium text-muted-foreground">
             Customize thread info
           </DropdownMenu.Label>
           <DropdownMenu.Item

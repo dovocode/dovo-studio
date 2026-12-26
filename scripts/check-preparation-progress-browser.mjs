@@ -72,18 +72,10 @@ try {
         exact: true,
       })
       .waitFor()
-    const animation = page.locator('[data-activity] [class*="dovo-activity-breathe"]')
-    assert.equal(
-      await animation.evaluate((node) => getComputedStyle(node).animationName),
-      'dovo-activity-breathe',
-    )
+    const spinner = page.locator('[aria-current="step"] [data-step-spinner]')
+    assert.equal(await spinner.evaluate((node) => getComputedStyle(node).animationName), 'spin')
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    assert.equal(await animation.evaluate((node) => getComputedStyle(node).animationName), 'none')
-    await page.emulateMedia({ reducedMotion: 'no-preference' })
-    const orbit = page.locator('[data-activity-orbit]')
-    assert.equal(await orbit.evaluate((node) => getComputedStyle(node).animationName), 'spin')
-    await page.emulateMedia({ reducedMotion: 'reduce' })
-    assert.equal(await orbit.evaluate((node) => getComputedStyle(node).animationName), 'none')
+    assert.equal(await spinner.evaluate((node) => getComputedStyle(node).animationName), 'none')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     assert.equal(
       await page.getByRole('progressbar').getAttribute('aria-label'),
@@ -101,11 +93,10 @@ try {
   await page.evaluate(() => window.renderPreparation('worktree', 'failed'))
   await page.getByText('Worktree creation stopped', { exact: true }).waitFor()
   await page.getByRole('alert').filter({ hasText: 'Selector unavailable' }).waitFor()
-  assert.equal(await page.locator('[data-activity] [class*="dovo-activity-breathe"]').count(), 0)
+  assert.equal(await page.locator('[data-step-spinner]').count(), 0)
   assert.equal(await page.getByRole('progressbar').count(), 0)
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
   assert.equal(await page.evaluate(() => window.retries), 1)
-  assert.equal(await page.locator('[data-activity-orbit]').count(), 0)
   await page.evaluate(() => window.renderPreparation('agent'))
   await page.getByText('Starting the agent', { exact: true }).waitFor()
   await page.evaluate(() => window.renderPreparation('agent', 'review'))

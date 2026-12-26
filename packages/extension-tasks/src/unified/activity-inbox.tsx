@@ -1301,7 +1301,7 @@ export function UnifiedActivityInbox({
               {orderedVisible.length === 0 ? (
                 <div className="space-y-4">
                   <div className="flex flex-col items-center justify-center gap-3 rounded-[var(--radius-card)] border border-border-hairline bg-surface-l3 px-6 py-10 text-center">
-                    <span className="flex size-10 items-center justify-center rounded-2xl border border-border-hairline bg-surface-l2 text-ink-accent">
+                    <span className="flex size-10 items-center justify-center rounded-xl bg-control-bg text-ink-accent">
                       <Inbox className="size-5" aria-hidden="true" />
                     </span>
                     <div className="space-y-1">
@@ -1382,7 +1382,7 @@ export function UnifiedActivityInbox({
                   {!search && filter === 'all' && scopedRecent.length > 0 && (
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between px-1">
-                        <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                        <h2 className="text-xs font-medium text-ink-tertiary">
                           {uiText('Recent completed work')}
                         </h2>
                         <span className="text-micro tabular-nums text-ink-tertiary">
@@ -1441,7 +1441,7 @@ export function UnifiedActivityInbox({
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5 px-1">
                       <span className="size-1.5 rounded-full bg-ink-accent" aria-hidden="true" />
-                      <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                      <h2 className="text-xs font-medium text-ink-tertiary">
                         {uiText('Needs your action')}
                       </h2>
                       <span className="text-micro tabular-nums text-ink-tertiary">
@@ -1455,7 +1455,7 @@ export function UnifiedActivityInbox({
 
                   <div className="space-y-1.5">
                     <div className="flex items-center gap-1.5 px-1">
-                      <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                      <h2 className="text-xs font-medium text-ink-tertiary">
                         {uiText('Activity & updates')}
                       </h2>
                       <span className="text-micro tabular-nums text-ink-tertiary">
@@ -1492,7 +1492,7 @@ export function UnifiedActivityInbox({
                       )}
                       aria-hidden="true"
                     />
-                    <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                    <h2 className="text-xs font-medium text-ink-tertiary">
                       {uiText('Happening now')}
                     </h2>
                   </div>
@@ -1548,7 +1548,7 @@ export function UnifiedActivityInbox({
                   <header className="flex items-center justify-between gap-2 pb-1.5">
                     <div className="flex items-center gap-1.5">
                       <GitPullRequest className="size-3 text-ink-tertiary" aria-hidden="true" />
-                      <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                      <h2 className="text-xs font-medium text-ink-tertiary">
                         {uiText('Pull requests & CI')}
                       </h2>
                     </div>
@@ -1664,7 +1664,7 @@ export function UnifiedActivityInbox({
                   <header className="flex items-center justify-between gap-2 pb-1.5">
                     <div className="flex items-center gap-1.5">
                       <Bot className="size-3 text-ink-tertiary" aria-hidden="true" />
-                      <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                      <h2 className="text-xs font-medium text-ink-tertiary">
                         {uiText('Bot standup')}
                       </h2>
                     </div>
@@ -1713,9 +1713,7 @@ export function UnifiedActivityInbox({
                   <header className="flex items-center justify-between gap-2 pb-1.5">
                     <div className="flex items-center gap-1.5">
                       <BellOff className="size-3 text-ink-tertiary" aria-hidden="true" />
-                      <h2 className="text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
-                        {uiText('Snoozed')}
-                      </h2>
+                      <h2 className="text-xs font-medium text-ink-tertiary">{uiText('Snoozed')}</h2>
                     </div>
                     <span className="text-micro tabular-nums text-ink-tertiary">
                       {scopedSnoozed.length}

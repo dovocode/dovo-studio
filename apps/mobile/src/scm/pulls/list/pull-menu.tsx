@@ -47,7 +47,8 @@ export function PullMenu(props: PullMenuProps) {
           height: 44,
           alignItems: 'center',
           justifyContent: 'center',
-          opacity: pressed ? 0.5 : 1,
+          borderRadius: 22,
+          backgroundColor: pressed ? colors.selection : 'transparent',
         })}
         onPress={() => setOpen(true)}
       >

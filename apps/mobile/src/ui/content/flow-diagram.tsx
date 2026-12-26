@@ -16,7 +16,7 @@ function toneColor(tone: FlowNodeTone, colors: MobileColors): string {
     case 'blue':
       return colors.accent
     case 'purple':
-      return '#a855f7'
+      return colors.done
     case 'muted':
       return colors.muted
     default:
@@ -57,7 +57,7 @@ function FlowStepCard({ card }: { card: FlowCard }) {
 
 export function MobileFlowDiagram({ diagram, source }: { diagram: FlowDiagram; source: string }) {
   const uiText = useInterfaceText()
-  const { colors, highContrast } = useTheme()
+  const { colors, highContrast, typography } = useTheme()
   const [showSource, setShowSource] = useState(false)
 
   return (
@@ -99,7 +99,13 @@ export function MobileFlowDiagram({ diagram, source }: { diagram: FlowDiagram; s
             { backgroundColor: colors.elevated, borderColor: colors.border },
           ]}
         >
-          <Text selectable style={[styles.sourceText, { color: colors.muted }]}>
+          <Text
+            selectable
+            style={[
+              styles.sourceText,
+              { color: colors.muted, fontFamily: typography?.monospaceFontFamily },
+            ]}
+          >
             {source}
           </Text>
         </View>
@@ -177,10 +183,9 @@ const styles: {
     marginBottom: 6,
   },
   diagramTitle: {
-    fontSize: 11,
+    fontSize: 12,
+    lineHeight: 16,
     fontWeight: '600',
-    letterSpacing: 0.6,
-    textTransform: 'uppercase',
   },
   toggleBtn: {
     paddingHorizontal: 6,
@@ -236,10 +241,9 @@ const styles: {
     marginBottom: 4,
   },
   badgeText: {
-    fontSize: 10,
+    fontSize: 11,
+    lineHeight: 16,
     fontWeight: '600',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
   },
   cardTitle: {
     fontSize: 14,
@@ -260,7 +264,6 @@ const styles: {
   },
   sourceText: {
     fontSize: 12,
-    fontFamily: 'monospace',
     lineHeight: 18,
   },
 }

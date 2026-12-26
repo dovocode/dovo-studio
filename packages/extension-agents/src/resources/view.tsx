@@ -802,7 +802,7 @@ function ResourceScopeView({
               (settingsScope === 'project' || settingsScope === 'environment-project'))) && (
             <section className="divide-y divide-border/50">
               <div className="bg-muted/20 px-5 py-2">
-                <h3 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
+                <h3 className="text-xs font-medium text-muted-foreground">
                   {uiText('Additional AGENTS.md instructions')}
                 </h3>
               </div>
@@ -1189,10 +1189,7 @@ function ResourceSection({
   return (
     <section aria-labelledby={id} className="min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/20 px-5 py-2">
-        <h3
-          id={id}
-          className="text-micro font-semibold uppercase tracking-wider text-muted-foreground"
-        >
+        <h3 id={id} className="text-xs font-medium text-muted-foreground">
           {title}
         </h3>
         <div className="flex flex-wrap items-center gap-1.5">{actions}</div>

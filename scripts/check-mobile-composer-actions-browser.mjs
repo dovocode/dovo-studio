@@ -336,7 +336,7 @@ try {
       draftAttachments: [{ id: 'pasted', name: 'paste.png', mime: 'image/png', size: 120 }],
     })
   })
-  await page.getByText('paste.png · ready').waitFor()
+  await page.getByLabel('paste.png, Ready', { exact: true }).waitFor()
   await page.evaluate(() =>
     window.setTask({
       attaching: true,
@@ -346,28 +346,28 @@ try {
       ],
     }),
   )
-  await page.getByText('second.png · uploading').waitFor()
+  await page.getByLabel('second.png, Loading', { exact: true }).waitFor()
   assert.deepEqual(
     await staged(),
     ['ready', 'uploading'],
     'A second upload must not restart a ready image',
   )
   await page.evaluate(() => window.setTask({ attaching: false }))
-  await page.getByText('second.png · ready').waitFor()
+  await page.getByLabel('second.png, Ready', { exact: true }).waitFor()
   assert.deepEqual(await staged(), ['ready', 'uploading', 'ready'])
   await page.evaluate(() =>
     window.setTask({ draftAttachments: [{ ...window.currentTask.draftAttachments[0] }] }),
   )
-  await page.getByText('second.png · ready').waitFor({ state: 'hidden' })
+  await page.getByLabel('second.png, Ready', { exact: true }).waitFor({ state: 'hidden' })
   assert.deepEqual(
     await staged(),
     ['ready', 'uploading', 'ready'],
     'Refreshing the draft must not stage the same attachment twice',
   )
   await page.evaluate(() => window.setConnected(false))
-  await page.getByText('paste.png · ready').waitFor({ state: 'hidden' })
+  await page.getByLabel('paste.png, Ready', { exact: true }).waitFor({ state: 'hidden' })
   await page.evaluate(() => window.setConnected(true))
-  await page.getByText('paste.png · ready').waitFor()
+  await page.getByLabel('paste.png, Ready', { exact: true }).waitFor()
   assert.deepEqual(
     await staged(),
     ['ready', 'uploading', 'ready', 'ready'],
@@ -377,7 +377,7 @@ try {
     window.stageUploads = false
     window.setTask({ draftAttachments: [] })
   })
-  await page.getByText('paste.png · ready').waitFor({ state: 'hidden' })
+  await page.getByLabel('paste.png, Ready', { exact: true }).waitFor({ state: 'hidden' })
   // Touch history keeps the original draft and keyboard while browsing a stable sent-message snapshot.
   const historyInput = page.getByRole('textbox', { name: 'Message', exact: true })
   const beforeDictation = await historyInput.inputValue()

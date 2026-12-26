@@ -71,7 +71,11 @@ export function ReviewFindings({ task, onOpen }: { task: Task; onOpen: () => voi
               value2: finding.text,
             })}
             onPress={onOpen}
-            style={({ pressed }) => ({ flex: 1, opacity: pressed ? 0.55 : 1 })}
+            style={({ pressed }) => ({
+              flex: 1,
+              borderRadius: 8,
+              backgroundColor: pressed ? colors.selection : 'transparent',
+            })}
           >
             <Text style={{ color: colors.muted, fontSize: 12 }}>
               {finding.path}:{finding.line}

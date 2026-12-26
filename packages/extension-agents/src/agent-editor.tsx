@@ -264,9 +264,7 @@ export function AgentEditor({
                 <section className={inline ? 'divide-y divide-border/50' : 'space-y-4'}>
                   {inline && (
                     <div className="bg-muted/20 px-5 py-2">
-                      <h4 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
-                        Profile
-                      </h4>
+                      <h4 className="text-xs font-medium text-muted-foreground">Profile</h4>
                     </div>
                   )}
                   {!creating && !inline && <h3 className="text-sm font-semibold">Profile</h3>}
@@ -352,7 +350,7 @@ export function AgentEditor({
                   >
                     {inline && (
                       <div className="bg-muted/20 px-5 py-2">
-                        <h4 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
+                        <h4 className="text-xs font-medium text-muted-foreground">
                           Model & behavior
                         </h4>
                       </div>

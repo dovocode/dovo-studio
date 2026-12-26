@@ -76,7 +76,8 @@ function PrimaryPullStatus({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 6,
-            opacity: pressed ? 0.55 : 1,
+            borderRadius: 8,
+            backgroundColor: pressed ? colors.selection : 'transparent',
           })}
         >
           <PullRequestIcon state={status.state} draft={status.draft} size={16} />
@@ -190,7 +191,8 @@ export function PullStatus({
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: 6,
-                opacity: pressed ? 0.55 : 1,
+                borderRadius: 8,
+                backgroundColor: pressed ? colors.selection : 'transparent',
               })}
             >
               <PullRequestIcon size={16} />

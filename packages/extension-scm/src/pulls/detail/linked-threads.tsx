@@ -28,7 +28,7 @@ export function PullLinkedThreads({ pull }: { pull: PullSummary }) {
   return (
     <section aria-label="Linked Studio threads" className="space-y-2">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-micro font-medium uppercase tracking-wider text-ink-tertiary">
+        <h2 className="text-xs font-medium text-ink-tertiary">
           {threads.length ? `Linked threads · ${threads.length}` : 'No linked threads'}
         </h2>
         <Button

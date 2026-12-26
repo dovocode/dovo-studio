@@ -38,7 +38,7 @@ import { remoteInputHref } from '../../notifications/target'
 export function TaskApprovals({ taskId }: { taskId: string }) {
   const uiText = useInterfaceText()
 
-  const { styles, colors } = useTheme()
+  const { styles } = useTheme()
 
   const route = useLocalSearchParams<{ approvalId?: string }>()
   const inline = useContext(InlineThreadInputContext)
@@ -187,7 +187,7 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
   return (
     <>
       {pendingCount > 1 && (
-        <Text style={[styles.muted, { fontSize: 12 }]}>
+        <Text style={styles.caption}>
           {uiText('{value0} requests waiting', { value0: pendingCount })}
         </Text>
       )}
@@ -270,7 +270,7 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
             <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled>
               <ApprovalDetails key={item.id} detail={item.detail} />
             </ScrollView>
-            <View style={{ borderTopWidth: 1, borderColor: colors.border, paddingTop: 8, gap: 4 }}>
+            <View style={{ gap: 4 }}>
               {[immediate, scoped]
                 .filter((group) => group.length)
                 .map((group) => (

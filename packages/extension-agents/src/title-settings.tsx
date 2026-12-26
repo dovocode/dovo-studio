@@ -190,7 +190,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
               {textGeneratorsSupported && !(selection && settings.inheritTitleModel) && (
                 <section aria-label="Utility text target" className="divide-y divide-border/50">
                   <div className="bg-muted/20 px-5 py-2">
-                    <h3 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
+                    <h3 className="text-xs font-medium text-muted-foreground">
                       Utility text target
                     </h3>
                   </div>
@@ -296,9 +296,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
 
               <section className="divide-y divide-border/50">
                 <div className="bg-muted/20 px-5 py-2">
-                  <h3 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
-                    Harness &amp; model
-                  </h3>
+                  <h3 className="text-xs font-medium text-muted-foreground">Harness &amp; model</h3>
                 </div>
                 <div className="px-5 py-3">
                   <FormField layout="settings" label={uiText('Provider')}>
@@ -462,7 +460,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                 className="divide-y divide-border/50"
               >
                 <div className="bg-muted/20 px-5 py-2">
-                  <h3 className="text-micro font-semibold uppercase tracking-wider text-muted-foreground">
+                  <h3 className="text-xs font-medium text-muted-foreground">
                     {uiText('Custom instructions')}
                   </h3>
                 </div>

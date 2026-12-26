@@ -73,7 +73,10 @@ export const MessageSource = memo(function MessageSource({
       onPress={open}
       style={
         children
-          ? ({ pressed }) => [{ opacity: pressed ? 0.65 : 1 }, style]
+          ? ({ pressed }) => [
+              { borderRadius: 8, backgroundColor: pressed ? colors.selection : 'transparent' },
+              style,
+            ]
           : { minHeight: 44, justifyContent: 'center', minWidth: 0 }
       }
     >

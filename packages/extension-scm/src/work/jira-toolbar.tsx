@@ -278,9 +278,7 @@ export function JiraToolbar({
                   </p>
                 </div>
                 <section aria-label="Workflow status" className="space-y-1.5">
-                  <h4 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                    Workflow status
-                  </h4>
+                  <h4 className="text-xs font-medium text-ink-tertiary">Workflow status</h4>
                   <div className="flex flex-wrap gap-1">
                     {[
                       ...new Set([
@@ -337,9 +335,7 @@ export function JiraToolbar({
                   const showCustom = !!search.trim() && !group.values.includes(search.trim())
                   return (
                     <section key={group.key} aria-label={group.name} className="space-y-1.5">
-                      <h4 className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                        {group.name}
-                      </h4>
+                      <h4 className="text-xs font-medium text-ink-tertiary">{group.name}</h4>
                       <div className="flex flex-wrap gap-1">
                         {options.map((value) => (
                           <Button
@@ -384,9 +380,7 @@ export function JiraToolbar({
                 })}
                 <div className="space-y-3 border-t border-border-hairline pt-3">
                   <div className="space-y-1.5">
-                    <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                      Project links
-                    </p>
+                    <p className="text-xs font-medium text-ink-tertiary">Project links</p>
                     <ChoicePicker
                       aria-label="Project links"
                       className="h-8 bg-surface-l2 text-xs"
@@ -402,9 +396,7 @@ export function JiraToolbar({
                     </p>
                   </div>
                   <div className="space-y-1.5">
-                    <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                      Sort order
-                    </p>
+                    <p className="text-xs font-medium text-ink-tertiary">Sort order</p>
                     <ChoicePicker
                       aria-label="Sort results"
                       className="h-8 bg-surface-l2 text-xs"

@@ -48,8 +48,7 @@ export function HarnessRail({
               borderRadius: designTokens.radius.control,
               borderWidth: highContrast && selected ? 1 : 0,
               borderColor: colors.text,
-              backgroundColor: selected ? colors.selection : 'transparent',
-              opacity: pressed ? 0.6 : 1,
+              backgroundColor: pressed || selected ? colors.selection : 'transparent',
             })}
           >
             <View style={{ opacity: selected || highContrast ? 1 : 0.72 }}>{item.icon}</View>

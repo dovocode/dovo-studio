@@ -659,9 +659,7 @@ export function ClipboardInspectorPane({
                 </div>
                 {formatItems.length > 0 && (
                   <div className="space-y-1.5">
-                    <p className="text-micro font-semibold uppercase tracking-[0.06em] text-ink-tertiary">
-                      Formats
-                    </p>
+                    <p className="text-xs font-medium text-ink-tertiary">Formats</p>
                     <div className="grid grid-cols-1 gap-1">
                       {formatItems.map((fmt) => (
                         <button

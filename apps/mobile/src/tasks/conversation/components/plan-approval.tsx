@@ -27,7 +27,7 @@ import { useTheme } from '../../../ui/theme'
 /** Interactive plan approval: tap a step to strike it, long-press to add a note, then implement. */
 export function PlanApproval({ task, embedded = false }: { task: Task; embedded?: boolean }) {
   const uiText = useInterfaceText()
-  const { colors, styles } = useTheme()
+  const { colors, styles, highContrast } = useTheme()
   const { connected, callEffect } = useSelectedRuntime(runtimeProvider, selectPlanApprovalRuntime)
   const { act, busy, error } = useAction()
   const [edits, setEdits] = useState<Record<number, PlanStepEdit>>({})
@@ -54,7 +54,7 @@ export function PlanApproval({ task, embedded = false }: { task: Task; embedded?
               padding: 10,
               borderRadius: 12,
               backgroundColor: colors.surface,
-              borderWidth: 0.5,
+              borderWidth: highContrast ? 1 : 0,
               borderColor: colors.border,
               gap: 8,
             }

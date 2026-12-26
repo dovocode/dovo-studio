@@ -107,7 +107,7 @@ export function ArtifactSnapshot({
           style={{
             padding: 16,
             alignSelf: 'stretch',
-            fontSize: 10,
+            fontSize: 11,
             lineHeight: 15,
             color: colors.muted,
           }}
@@ -124,7 +124,7 @@ export function ArtifactSnapshot({
             bottom: 4,
             right: 8,
             left: 8,
-            fontSize: 10,
+            fontSize: 11,
             color: colors.muted,
             textAlign: 'right',
             backgroundColor: colors.elevated,

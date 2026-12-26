@@ -112,7 +112,7 @@ export function WorkspaceRowContent({
         }}
       >
         {separatedByDot && (
-          <Text style={{ color: colors.muted, fontSize: 12.5, lineHeight: 16, opacity: quiet }}>
+          <Text style={{ color: colors.muted, fontSize: 13, lineHeight: 16, opacity: quiet }}>
             ·
           </Text>
         )}
@@ -128,7 +128,7 @@ export function WorkspaceRowContent({
                 style={{
                   flexShrink: 1,
                   color: title ? colors.text : colors.muted,
-                  fontSize: title ? 15.5 : 12.5,
+                  fontSize: title ? 15.5 : 13,
                   lineHeight: title ? 20 : 16,
                   letterSpacing: title ? -0.18 : 0,
                   fontWeight: title

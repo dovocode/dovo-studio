@@ -771,7 +771,8 @@ function SharingDisclosure({
           flexDirection: 'row',
           alignItems: 'center',
           gap: 12,
-          opacity: pressed ? 0.6 : 1,
+          borderRadius: 8,
+          backgroundColor: pressed ? colors.selection : 'transparent',
         })}
       >
         <Text style={[styles.text, { flex: 1, fontWeight: '600' }]}>{title}</Text>

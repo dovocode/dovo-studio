@@ -1578,7 +1578,7 @@ function WorkspaceContent({
 
                         {!!continueWorking.length && (
                           <section aria-label="Continue working">
-                            <h2 className="mb-1.5 px-1 text-micro font-medium uppercase tracking-[0.055em] text-ink-tertiary">
+                            <h2 className="mb-1.5 px-1 text-xs font-medium text-ink-tertiary">
                               Continue working
                             </h2>
                             {continueWorking.map((item) => renderResource(item))}

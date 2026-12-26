@@ -46,7 +46,7 @@ export function BrowserTabsGlyph({ count, color }: { count: number; color: strin
         <Text
           style={{
             color,
-            fontSize: 9.5,
+            fontSize: 11,
             fontWeight: '700',
             lineHeight: 11,
             fontVariant: ['tabular-nums'],
@@ -279,7 +279,8 @@ export function BrowserNavigation({
             height: pillHeight,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: pressed ? 0.6 : 1,
+            borderRadius: pillHeight / 2,
+            backgroundColor: pressed ? colors.selection : 'transparent',
           })}
         >
           <BrowserTabsGlyph count={tabs} color={colors.text} />

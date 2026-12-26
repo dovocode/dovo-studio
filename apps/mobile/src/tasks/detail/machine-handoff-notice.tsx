@@ -1,6 +1,7 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { View } from 'react-native'
+import { designTokens } from '@dovo/design'
 import { Schema } from 'effect'
 import {
   findMachineHandoffJob,
@@ -53,7 +54,7 @@ export function MachineHandoffNotice({
       }
     })
   const { navigate } = useNavigation()
-  const { styles, colors } = useTheme()
+  const { styles, colors, highContrast } = useTheme()
   const [busy, setBusy] = useState(false),
     [error, setError] = useState('')
   const name = job?.targetName ?? targetProfileName ?? 'another computer'
@@ -77,9 +78,10 @@ export function MachineHandoffNotice({
         gap: 8,
         margin: 12,
         padding: 12,
-        borderRadius: 12,
-        borderWidth: StyleSheet.hairlineWidth,
+        borderRadius: designTokens.radius.card,
+        borderWidth: highContrast ? 1 : 0,
         borderColor: colors.border,
+        backgroundColor: colors.surface,
       }}
     >
       <View accessibilityLiveRegion="polite" style={{ gap: 4 }}>

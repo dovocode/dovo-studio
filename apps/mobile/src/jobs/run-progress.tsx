@@ -4,6 +4,7 @@ import { useApplicationState } from '../runtime/state/application-state'
 import { Pressable, View } from 'react-native'
 import { useEffect, useRef } from 'react'
 import { clientScopeKey, runClientEffect } from '@dovo/client-runtime'
+import { sentenceCase } from '../ui/content/sentence-case'
 import { Text } from '../ui/content/text'
 import {
   automationReviewLink,
@@ -472,7 +473,7 @@ export function RunProgress({
                               )
                             : step.status === 'running' && step.queuedAt && !step.workStartedAt
                               ? uiText('Waiting for worker')
-                              : step.status}
+                              : uiText(sentenceCase(step.status))}
                         {step.queuedAt
                           ? ` · Queue ${Math.max(0, Math.floor((Date.parse(step.workStartedAt ?? step.finishedAt ?? new Date(now).toISOString()) - Date.parse(step.queuedAt)) / 1000))}s`
                           : ''}
@@ -546,7 +547,7 @@ export function RunProgress({
                       <Text numberOfLines={2} style={styles.text}>
                         {task.title}
                       </Text>
-                      <Text style={styles.muted}>{task.status}</Text>
+                      <Text style={styles.muted}>{uiText(sentenceCase(task.status))}</Text>
                     </Pressable>
                   )
                 )

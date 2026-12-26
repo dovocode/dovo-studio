@@ -96,7 +96,7 @@ export function AccessModeList({ agent, autoLimit, disabled, onChange }: AccessM
         accessibilityLabel={uiText('Access mode')}
         style={{
           borderRadius: designTokens.radius.card,
-          borderWidth: hairline,
+          borderWidth: highContrast ? 1 : 0,
           borderColor: colors.border,
           backgroundColor: colors.surface,
           overflow: 'hidden',
@@ -144,7 +144,7 @@ export function AccessModeList({ agent, autoLimit, disabled, onChange }: AccessM
                 >
                   {uiText(mode.name)}
                 </Text>
-                <Text style={[styles.muted, { fontSize: 12.5, lineHeight: 17 }]}>
+                <Text style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}>
                   {mode.id === 'auto' && autoLimit
                     ? uiText(claudeAutoRestrictionText[autoLimit])
                     : uiText(mode.description)}

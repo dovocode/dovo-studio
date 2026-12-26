@@ -103,9 +103,7 @@ export function PipelineGraph({
           {columns.map((column, index) => (
             <div key={index} className="w-56 shrink-0 space-y-2.5">
               {columns.length > 1 && (
-                <p className="text-micro font-semibold uppercase tracking-wider text-ink-tertiary">
-                  Stage {index + 1}
-                </p>
+                <p className="text-xs font-medium text-ink-tertiary">Stage {index + 1}</p>
               )}
               {column.map((node) => {
                 const nodeJobs = node.jobIds

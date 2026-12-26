@@ -291,13 +291,13 @@ function BotWorkControls({
               borderRadius={999}
               style={{ paddingHorizontal: 10, paddingVertical: 3 }}
             >
-              <Text style={[styles.muted, { fontSize: 12.5 }, failed ? styles.error : undefined]}>
+              <Text style={[styles.muted, { fontSize: 13 }, failed ? styles.error : undefined]}>
                 {statusSummary}
               </Text>
             </Surface>
           </View>
         ) : (
-          <Text style={[styles.muted, { fontSize: 13.5 }, failed ? styles.error : undefined]}>
+          <Text style={[styles.muted, { fontSize: 14 }, failed ? styles.error : undefined]}>
             {statusSummary}
           </Text>
         ))}

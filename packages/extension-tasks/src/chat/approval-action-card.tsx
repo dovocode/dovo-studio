@@ -60,16 +60,18 @@ export function ApprovalActionCard({
   return (
     <section
       aria-label="Action approval"
-      className="space-y-2.5 rounded-lg border border-border bg-card p-3 text-xs"
+      className="space-y-2.5 rounded-[var(--radius-card)] border border-border-hairline bg-card p-3.5 text-xs"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium text-foreground">{formatted.summary}</span>
-        <span className={`rounded border px-1.5 py-0.5 text-micro font-medium ${badge.className}`}>
+        <span
+          className={`rounded-full border px-2 py-0.5 text-micro font-medium ${badge.className}`}
+        >
           {badge.label}
         </span>
       </div>
       {formatted.rows.length > 0 && (
-        <dl className="grid max-h-56 grid-cols-[minmax(96px,auto)_1fr] gap-x-3 gap-y-1 overflow-y-auto pr-1 text-micro">
+        <dl className="grid max-h-56 grid-cols-[minmax(96px,auto)_1fr] gap-x-3 gap-y-1.5 overflow-y-auto rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/70 px-3 py-2 text-micro">
           {formatted.rows.map((row) => (
             <div key={row.label} className="contents">
               <dt className="text-muted-foreground">{row.label}</dt>
@@ -83,7 +85,7 @@ export function ApprovalActionCard({
           High-risk action: always requires one-time approval and never inherits session grants.
         </p>
       )}
-      <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-border/60 bg-card/95 pt-2 backdrop-blur">
+      <div className="sticky bottom-0 flex flex-wrap items-center gap-2 border-t border-border-hairline bg-card/95 pt-2.5 backdrop-blur">
         <Button type="button" size="sm" onClick={onAllowOnce}>
           Allow once
         </Button>
@@ -112,21 +114,21 @@ export function ActiveSessionGrantsBanner({
   return (
     <div
       role="status"
-      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-2.5 py-1.5 text-xs"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-card/80 px-3 py-1.5 text-xs"
     >
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         <span className="font-medium text-foreground">Active session grants:</span>
         {grants.map((grant) => (
           <span
             key={grant.id}
-            className="inline-flex items-center gap-1.5 rounded border border-border bg-background px-2 py-0.5 text-micro"
+            className="inline-flex items-center gap-1 rounded-full bg-control-bg px-2.5 py-0.5 text-micro text-foreground"
           >
             <span>{grant.label}</span>
             <Button
               type="button"
               size="sm"
               variant="ghost"
-              className="h-5 px-1 text-micro"
+              className="h-5 rounded-full px-1.5 text-micro text-muted-foreground hover:text-foreground"
               onClick={() => onRevoke(grant.id)}
             >
               Turn off

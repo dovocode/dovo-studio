@@ -13,10 +13,12 @@ const ArtifactCard = lazy(() =>
 )
 import { ActivityIndicator, Pressable, View } from 'react-native'
 import { toolPresentation } from '@dovo/protocol'
+import { designTokens } from '@dovo/design'
 import { Text } from '../../../ui/content/text'
 import { Icon, type IconName } from '../../../ui/controls/icon'
 import { ThreadMarkdown } from './thread-markdown'
 import { useTheme } from '../../../ui/theme'
+import { CodeText, CodeWell, DiffText } from '../../../ui/content/code-well'
 import { activityIdentity, pendingActivity, type TaskToolEvent } from '../state/tool-events'
 const activityIcon = (kind: ReturnType<typeof toolPresentation>['kind']): IconName =>
   kind === 'computer'
@@ -31,7 +33,7 @@ const activityIcon = (kind: ReturnType<typeof toolPresentation>['kind']): IconNa
             ? 'folder'
             : kind === 'reasoning'
               ? 'chat'
-              : 'settings'
+              : 'mcp'
 const activityStatus = (status: string) =>
   ['failed', 'error'].includes(status)
     ? 'Failed'
@@ -44,37 +46,6 @@ function MobileMcpApp({ reference }: { reference: McpAppReference }) {
   const conversationVisible = useConversationSelector((value) => value.visible)
   const foreground = usePreviewActive()
   return <McpAppView reference={reference} visible={conversationVisible && foreground} />
-}
-function MobileDiffText({
-  text,
-  colors,
-}: {
-  text: string
-  colors: { text: string; success: string; error: string }
-}) {
-  return (
-    <>
-      {text.split('\n').map((line, index) => (
-        <Text
-          key={index}
-          selectable
-          style={{
-            fontFamily: 'Menlo',
-            fontSize: 11,
-            lineHeight: 16,
-            color:
-              line.startsWith('+') && !line.startsWith('+++')
-                ? colors.success
-                : line.startsWith('-') && !line.startsWith('---')
-                  ? colors.error
-                  : colors.text,
-          }}
-        >
-          {line || ' '}
-        </Text>
-      ))}
-    </>
-  )
 }
 export const ToolActivityRow = memo(function ToolActivityRow({
   event,
@@ -96,7 +67,8 @@ export const ToolActivityRow = memo(function ToolActivityRow({
     !!detail.diff ||
     (detail.kind === 'file' && !!detail.input)
   const running = pendingActivity(event.status)
-  const status = activityStatus(event.status)
+  const outcome = activityStatus(event.status)
+  const status = outcome && uiText(outcome)
   return (
     <View
       style={{
@@ -116,10 +88,13 @@ export const ToolActivityRow = memo(function ToolActivityRow({
           flexDirection: 'row',
           alignItems: 'center',
           gap: 8,
-          opacity: pressed ? 0.65 : 1,
+          marginHorizontal: -8,
+          paddingHorizontal: 8,
+          borderRadius: designTokens.radius.control,
+          backgroundColor: pressed ? colors.selection : 'transparent',
         })}
       >
-        <Icon name={activityIcon(detail.kind)} size={14} color={colors.muted} />
+        <Icon name={activityIcon(detail.kind)} size={16} color={colors.muted} />
         <View style={{ flex: 1 }}>
           <Text
             numberOfLines={compact ? 1 : 2}
@@ -137,10 +112,7 @@ export const ToolActivityRow = memo(function ToolActivityRow({
             {detail.title}
           </Text>
           {!!detail.detail && (
-            <Text
-              numberOfLines={1}
-              style={[styles.muted, { fontSize: 11, lineHeight: 15, opacity: 0.75 }]}
-            >
+            <Text numberOfLines={1} style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
               {detail.detail}
             </Text>
           )}
@@ -149,10 +121,10 @@ export const ToolActivityRow = memo(function ToolActivityRow({
           <ActivityIndicator size="small" color={colors.muted} />
         ) : (
           !!status && (
-            <Text style={status === 'Failed' ? styles.error : styles.muted}>{status}</Text>
+            <Text style={outcome === 'Failed' ? styles.error : styles.muted}>{status}</Text>
           )
         )}
-        {expandable && <Icon name={open ? 'down' : 'next'} size={10} color={colors.muted} />}
+        {expandable && <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />}
       </Pressable>
       <ToolResultImages event={event} />
       {mcpAppReferences(event.payload).map((reference) => (
@@ -180,51 +152,26 @@ export const ToolActivityRow = memo(function ToolActivityRow({
         </Suspense>
       ))}
       {open && expandable && (
-        <View
-          style={{
-            marginLeft: 6,
-            paddingLeft: 16,
-            paddingBottom: 10,
-            borderLeftWidth: 1,
-            borderColor: colors.border,
-            gap: 8,
-          }}
-        >
+        <View style={{ paddingLeft: 24, paddingBottom: 10, gap: 8 }}>
           {!!detail.input &&
             (showToolDetails || detail.kind === 'command' || detail.kind === 'file') && (
-              <Text
-                selectable
-                style={[
-                  styles.muted,
-                  {
-                    fontFamily: detail.kind === 'command' ? 'Menlo' : undefined,
-                    fontSize: 12,
-                    lineHeight: 18,
-                  },
-                ]}
-              >
-                {detail.input}
-              </Text>
+              <CodeWell on="canvas">
+                <CodeText>{detail.input}</CodeText>
+              </CodeWell>
             )}
-          {!!detail.diff && <MobileDiffText text={detail.diff} colors={colors} />}
+          {!!detail.diff && (
+            <CodeWell on="canvas">
+              <DiffText>{detail.diff}</DiffText>
+            </CodeWell>
+          )}
           {showToolDetails &&
             !!detail.output &&
             (detail.kind === 'reasoning' ? (
               <ThreadMarkdown text={detail.output} variant="chat" streaming={running} />
             ) : (
-              <Text
-                selectable
-                style={[
-                  styles.muted,
-                  {
-                    fontSize: 12,
-                    lineHeight: 18,
-                    fontFamily: detail.kind === 'command' ? 'Menlo' : undefined,
-                  },
-                ]}
-              >
-                {detail.output}
-              </Text>
+              <CodeWell on="canvas">
+                <CodeText color={colors.muted}>{detail.output}</CodeText>
+              </CodeWell>
             ))}
           {showToolDetails && !detail.output && (
             <Text style={styles.muted}>
@@ -259,12 +206,10 @@ export const ReasoningActivity = memo(function ReasoningActivity({
   return (
     <View style={{ gap: 4 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <Icon name="chat" size={14} color={colors.muted} />
-        <Text style={[styles.muted, { fontSize: 13, fontWeight: '500' }]}>
-          {uiText('Reasoning summary')}
-        </Text>
+        <Icon name="chat" size={16} color={colors.muted} />
+        <Text style={styles.caption}>{uiText('Reasoning summary')}</Text>
       </View>
-      <View style={{ paddingLeft: 22, paddingBottom: 8, gap: 8 }}>
+      <View style={{ paddingLeft: 24, paddingBottom: 8, gap: 8 }}>
         {summaries.map(({ id, text, streaming }) => (
           <ThreadMarkdown key={id} text={text} variant="chat" streaming={streaming} />
         ))}

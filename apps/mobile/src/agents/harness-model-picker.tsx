@@ -404,7 +404,7 @@ function CatalogSettings({
       <View
         style={{
           borderRadius: designTokens.radius.card,
-          borderWidth: hairline,
+          borderWidth: highContrast ? 1 : 0,
           borderColor: colors.border,
           backgroundColor: colors.surface,
           overflow: 'hidden',

@@ -110,10 +110,10 @@
     gap: var(--space-1_5);
     padding: 0 var(--space-1_5) var(--space-1);
     color: var(--ink-tertiary);
-    font-size: var(--type-overline-micro-size);
-    font-weight: var(--type-overline-micro-weight);
-    letter-spacing: var(--type-overline-micro-tracking);
-    text-transform: uppercase;
+    font-size: var(--type-caption-meta-size);
+    line-height: var(--type-caption-meta-line);
+    font-weight: 500;
+    letter-spacing: -0.005em;
   }
   .studio-browser-group-count {
     display: inline-flex;

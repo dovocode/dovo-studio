@@ -243,7 +243,7 @@ export function Choice({
                     {
                       flex: 1,
                       minWidth: 0,
-                      fontSize: pill ? 12.5 : compactControl || quiet ? 15 : 17,
+                      fontSize: pill ? 13 : compactControl || quiet ? 15 : 17,
                       lineHeight: pill ? 17 : undefined,
                       fontWeight: pill ? '500' : undefined,
                       color: pill

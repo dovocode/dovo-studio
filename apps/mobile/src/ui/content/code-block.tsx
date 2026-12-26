@@ -142,7 +142,7 @@ export function CodeBlock({
                 style={{
                   color: highlighted ? (colors.accent ?? syntaxTheme.fg) : colors.muted,
                   fontFamily: monoFont,
-                  fontSize: 11.5,
+                  fontSize: 12,
                   lineHeight: CODE_LINE_HEIGHT,
                   fontWeight: highlighted ? '700' : '400',
                   fontVariant: ['tabular-nums'],
@@ -347,8 +347,7 @@ export function CodeBlock({
               color: colors.muted,
               fontSize: 12,
               fontWeight: '600',
-              textTransform: resolvedLanguage ? 'uppercase' : 'none',
-              letterSpacing: resolvedLanguage ? 0.3 : 0,
+              lineHeight: 16,
             }}
           >
             {resolvedLanguage || uiText('Code')}
