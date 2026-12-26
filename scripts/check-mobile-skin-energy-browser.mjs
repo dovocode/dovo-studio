@@ -39,9 +39,11 @@ export const Animated={Value,View:({children})=><div data-moving="true">{childre
     {
       path: 'expo',
       contents: `
-const listeners=new Set();let enabled=window.startsInLowPower;
-window.setLowPower=value=>{enabled=value;for(const listener of listeners)listener({enabled:value})};window.powerListeners=()=>listeners.size;
-export const requireOptionalNativeModule=()=>window.withoutModule?null:{isLowPowerMode:()=>enabled,addListener:(_,listener)=>{listeners.add(listener);return {remove:()=>listeners.delete(listener)}}};`,
+const listeners=new Map([['onLowPowerModeChange',new Set()],['onThermalStateChange',new Set()]]);let enabled=window.startsInLowPower,thermal='nominal';
+window.setLowPower=value=>{enabled=value;for(const listener of listeners.get('onLowPowerModeChange'))listener({enabled:value})};
+window.setThermalState=value=>{thermal=value;for(const listener of listeners.get('onThermalStateChange'))listener({state:value})};
+window.powerListeners=()=>[...listeners.values()].reduce((sum,set)=>sum+set.size,0);
+export const requireOptionalNativeModule=()=>window.withoutModule?null:{isLowPowerMode:()=>enabled,getThermalState:()=>thermal,addListener:(event,listener)=>{const set=listeners.get(event)??new Set();listeners.set(event,set);set.add(listener);return {remove:()=>set.delete(listener)}}};`,
     },
     {
       path: './theme',
@@ -84,7 +86,11 @@ try {
   await running(page, 0)
   await page.evaluate(() => window.setLowPower(false))
   await running(page, 14)
-  assert.equal(await page.evaluate(() => window.powerListeners()), 1)
+  await page.evaluate(() => window.setThermalState('serious'))
+  await running(page, 0)
+  await page.evaluate(() => window.setThermalState('nominal'))
+  await running(page, 14)
+  assert.equal(await page.evaluate(() => window.powerListeners()), 2)
   await page.evaluate(() => window.unmount())
   await running(page, 0)
   assert.equal(await page.evaluate(() => window.powerListeners()), 0)

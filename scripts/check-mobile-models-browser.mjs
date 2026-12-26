@@ -10,6 +10,7 @@ const mocks = {
   '../screens/settings-group': 'export const SettingsGroup=({children})=>children;',
   '../../ui/layout/sheet': `export const Sheet=({title,children,onClose})=><section>{title&&<h2>{title}</h2>}{children}</section>;`,
   'expo-router': `export const router={navigate:()=>{}};`,
+  expo: `export const requireOptionalNativeModule=()=>null;`,
   './peer-native': `export const openPeerTunnel=async()=>{throw Error('Model settings fixture must not open a native peer tunnel')};`,
   '../ui/content/format-date': `export const formatDateTime=value=>value;`,
   '../ui/controls/pill': `export const Pill=({label,onPress})=><button onClick={onPress}>{label}</button>;`,

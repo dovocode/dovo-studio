@@ -126,6 +126,8 @@ const mocks = {
   expo: `export const requireOptionalNativeModule=()=>({getSupportedLocales:async()=>({locales:['en-US','de-DE','el-GR']})});`,
   'expo-crypto': `export const randomUUID=()=>crypto.randomUUID();`,
   'expo-audio': `export const createAudioPlayer=()=>({play(){},remove(){}});`,
+  'expo-file-system': `export class Directory{exists=true;uri='/tmp';constructor(){}}export class File{exists=false;uri='/tmp/file';constructor(){}}export const Paths={cache:'/tmp'};`,
+  'expo-file-system/legacy': `export const EncodingType={Base64:'base64'};export const makeDirectoryAsync=async()=>{};export const writeAsStringAsync=async()=>{};`,
   'expo-clipboard': `export const setStringAsync=async(value)=>{window.copiedDiagnostics=value};`,
   '../tasks/creation/task-launcher-controls': `export const TaskLauncherPicker=()=>null;`,
   'expo-speech': `export const getAvailableVoicesAsync=async()=>[{identifier:'siri',name:'Siri',language:'en-US',quality:'Enhanced'}];`,

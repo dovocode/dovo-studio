@@ -17,7 +17,7 @@ export const GestureHandlerRootView=({children})=>children,GestureDetector=({chi
 export const Gesture={Native:()=>({}),Pan:()=>{const pan={};for(const key of ['maxPointers','minDistance','activateAfterLongPress','blocksExternalGesture','runOnJS','onStart','onUpdate','onFinalize'])pan[key]=()=>pan;return pan}};
 `
 
-function withSelectorStubExports(contents) {
+function withSelectorStubExports(contents, stubPath) {
   let out = contents
   if (
     /\bexport\s+(?:const|function)\s+useWorkspace\b/.test(out) &&
@@ -33,6 +33,32 @@ function withSelectorStubExports(contents) {
     out +=
       '\nexport const useRuntimeSelector = (select) => select(useRuntime());\nexport const sameRuntimeFields = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(b).every((k) => Object.is(a[k], b[k]));\n'
   }
+  if (stubPath === 'react-native') {
+    if (
+      !/\bexport\s+(?:const|let|var|function|class)\s+Platform\b|\bexport\s*\{[^}]*\bPlatform\b/.test(
+        out,
+      )
+    ) {
+      out +=
+        "\nexport const Platform = { OS: 'ios', Version: '18.0', select: (spec) => spec?.ios ?? spec?.default };\n"
+    }
+    if (
+      !/\bexport\s+(?:const|let|var|function|class)\s+AppState\b|\bexport\s*\{[^}]*\bAppState\b/.test(
+        out,
+      )
+    ) {
+      out +=
+        "\nexport const AppState = { currentState: 'active', addEventListener: () => ({ remove() {} }) };\n"
+    }
+    if (
+      !/\bexport\s+(?:const|let|var|function|class)\s+Animated\b|\bexport\s*\{[^}]*\bAnimated\b/.test(
+        out,
+      )
+    ) {
+      out +=
+        '\nclass __HarnessAnimatedValue { constructor(v) { this.value = v } setValue(v) { this.value = v } stopAnimation() {} interpolate({ outputRange }) { return outputRange?.[0] ?? 0 } }\nexport const Animated = { Value: __HarnessAnimatedValue, View: ({ children }) => children ?? null, timing: () => ({ start() {}, stop() {} }), loop: () => ({ start() {}, stop() {} }), sequence: () => ({ start() {}, stop() {} }), parallel: () => ({ start() {}, stop() {} }), delay: () => ({ start() {}, stop() {} }) };\n'
+    }
+  }
   return out
 }
 
@@ -42,6 +68,8 @@ export async function bundleBrowser(options, stubs) {
     if (stub.path.startsWith('.') && !stub.importer)
       throw new Error(`Relative browser stub requires an importer: ${stub.path}`)
   }
+  const hasReactNativeStub = stubs.some((entry) => entry.path === 'react-native')
+  const hasExpoStub = stubs.some((entry) => entry.path === 'expo')
   const used = new Set()
   const plugin = {
     name: 'browser-fixtures',
@@ -51,15 +79,28 @@ export async function bundleBrowser(options, stubs) {
           (entry) =>
             entry.path === path && (!entry.importer || importer.startsWith(entry.importer)),
         )
-        if (!stub) return
+        if (!stub) {
+          if (hasReactNativeStub && !hasExpoStub && path === 'expo') {
+            return { path: 'default-expo', namespace: 'browser-fixture-default' }
+          }
+          return
+        }
         used.add(stub)
         return { path: String(stubs.indexOf(stub)), namespace: 'browser-fixture' }
       })
-      builder.onLoad({ filter: /.*/, namespace: 'browser-fixture' }, ({ path }) => ({
-        contents: withSelectorStubExports(stubs[Number(path)].contents),
-        loader: 'tsx',
+      builder.onLoad({ filter: /.*/, namespace: 'browser-fixture-default' }, () => ({
+        contents: 'export const requireOptionalNativeModule = () => null;',
+        loader: 'js',
         resolveDir: options.stdin?.resolveDir ?? options.absWorkingDir,
       }))
+      builder.onLoad({ filter: /.*/, namespace: 'browser-fixture' }, ({ path }) => {
+        const stub = stubs[Number(path)]
+        return {
+          contents: withSelectorStubExports(stub.contents, stub.path),
+          loader: 'tsx',
+          resolveDir: options.stdin?.resolveDir ?? options.absWorkingDir,
+        }
+      })
     },
   }
   const result = await build({ ...options, plugins: [...(options.plugins ?? []), plugin] })

@@ -37,7 +37,10 @@ vi.mock('../controls/native-icon', () => ({
   NativeIcon: part('NativeIcon'),
   NativeMenuButton: part('NativeMenuButton'),
 }))
-vi.mock('../../runtime/state/power', () => ({ useLowPowerMode: () => device.lowPower }))
+vi.mock('../../runtime/state/power', () => ({
+  useLowPowerMode: () => device.lowPower,
+  usePowerConstrained: () => device.lowPower,
+}))
 vi.mock('../theme', () => ({
   useTheme: () => ({ ...device.theme, colors: { surface: '#1c1e22', border: '#333' } }),
 }))

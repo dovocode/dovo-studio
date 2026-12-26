@@ -13,10 +13,12 @@ const mocks = {
   'react-native-gesture-handler': passiveNativeGestures,
   'react-native-reanimated': `import {View} from 'react-native';const transition={duration:()=>transition,easing:()=>transition,reduceMotion:()=>transition};export const Easing={bezier:()=>undefined},LinearTransition=transition,ReduceMotion={Always:'always',System:'system'};export default {View};`,
   'expo-crypto': `let id=0;export const randomUUID=()=>'00000000-0000-4000-8000-'+String(++id).padStart(12,'0');`,
+  expo: `export const requireOptionalNativeModule=()=>null;`,
   'expo-audio': `export const createAudioPlayer=()=>({play(){},remove(){}});`,
   '../runtime/connection/context': `export const useRuntime=()=>({overviews:[]});export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));`,
   'expo-document-picker': `export const getDocumentAsync=async()=>window.themeFile?{canceled:false,assets:[{uri:'theme.jsonc',name:'native.jsonc'}]}:{canceled:true};`,
-  'expo-file-system': `export class File{get size(){return window.themeFile.length}async text(){return window.themeFile}}`,
+  'expo-file-system': `export class Directory{exists=true;uri='/tmp';constructor(){}}export class File{exists=false;uri='/tmp/file';get size(){return window.themeFile.length}async text(){return window.themeFile}}export const Paths={cache:'/tmp'};`,
+  'expo-file-system/legacy': `export const EncodingType={Base64:'base64'};export const makeDirectoryAsync=async()=>{};export const writeAsStringAsync=async()=>{};`,
   'react-native': `
     export const Text=({children,style})=><span style={flat(style)}>{children}</span>;export const ActivityIndicator=()=> <span role="progressbar"/>;
     import {useSyncExternalStore} from 'react';

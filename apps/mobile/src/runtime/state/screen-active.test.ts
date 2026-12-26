@@ -38,6 +38,14 @@ const react = vi.hoisted(() => {
       return latest.current
     },
     useRef: <T>(initial: T) => (slots[index++] ??= { current: initial }) as { current: T },
+    useMemo: <T>(compute: () => T, deps: unknown[]) => {
+      const at = index++
+      const saved = slots[at] as { deps: unknown[]; value: T } | undefined
+      if (saved && !changed(saved.deps, deps)) return saved.value
+      const value = compute()
+      slots[at] = { deps, value }
+      return value
+    },
     useState: <T>(initial?: T | (() => T)) => {
       const at = index++
       if (!(at in slots)) slots[at] = initial instanceof Function ? initial() : initial
@@ -89,6 +97,7 @@ const react = vi.hoisted(() => {
 })
 
 vi.mock('react', () => react)
+vi.mock('expo', () => ({ requireOptionalNativeModule: () => null }))
 vi.mock('react-native', () => ({
   AppState: {
     get currentState() {

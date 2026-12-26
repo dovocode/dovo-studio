@@ -80,6 +80,7 @@ async function bundle(contents) {
     'react-native': controls,
     'react-native-gesture-handler': controls,
     'lucide-react-native': 'export * from "lucide-react";',
+    expo: 'export const requireOptionalNativeModule=()=>null;',
     'expo-router': 'export const router={push:target=>window.routes.push(target)};',
     './quick-open': 'export const openQuickOpen=()=>{};',
     './use-task-search': 'export const useTaskSearch=()=>({keys:new Set(),failures:[]});',

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
-import { monitorPeerRoute } from './peer-stats'
+import { monitorPeerRoute, type PeerRoute } from './peer-stats'
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => vi.useRealTimers())
@@ -49,7 +49,7 @@ it('stops periodic polling once a direct route stabilizes when stopOnStableDirec
   const getStats = vi.fn<() => Promise<ReadonlyMap<unknown, unknown>>>(async () =>
     makeDirectStats(),
   )
-  const onRoute = vi.fn<(route: string) => void>()
+  const onRoute = vi.fn<(route: PeerRoute | undefined) => void>()
   const monitor = monitorPeerRoute({ getStats, onRoute, stopOnStableDirect: true })
 
   monitor.setConnected(true)
@@ -68,4 +68,29 @@ it('stops periodic polling once a direct route stabilizes when stopOnStableDirec
   expect(vi.getTimerCount()).toBe(0)
 
   monitor.stop()
+})
+
+it('resumes stable polling after refresh when stopOnStableDirect predicate turns false', async () => {
+  const getStats = vi.fn<() => Promise<ReadonlyMap<unknown, unknown>>>(async () =>
+    makeDirectStats(),
+  )
+  const onRoute = vi.fn<(route: PeerRoute | undefined) => void>()
+  let canStop = true
+  const monitor = monitorPeerRoute({ getStats, onRoute, stopOnStableDirect: () => canStop })
+
+  monitor.setConnected(true)
+  await vi.advanceTimersByTimeAsync(0)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(getStats).toHaveBeenCalledTimes(2)
+  expect(vi.getTimerCount()).toBe(0)
+
+  canStop = false
+  await monitor.refresh()
+  expect(getStats).toHaveBeenCalledTimes(3)
+
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(getStats).toHaveBeenCalledTimes(4)
+
+  monitor.stop()
+  expect(vi.getTimerCount()).toBe(0)
 })

@@ -41,11 +41,14 @@ export function monitorPeerRoute(options: {
   onRoute: (route: PeerRoute | undefined) => void
   intervalMs?: number
   stableIntervalMs?: number
-  stopOnStableDirect?: boolean
+  stopOnStableDirect?: boolean | (() => boolean)
 }) {
   const probeIntervalMs = options.intervalMs ?? STATS_INTERVAL_MS
   const stableIntervalMs = options.stableIntervalMs ?? STABLE_STATS_INTERVAL_MS
-  const stopOnStableDirect = options.stopOnStableDirect === true
+  const shouldStopOnStableDirect = () =>
+    typeof options.stopOnStableDirect === 'function'
+      ? options.stopOnStableDirect()
+      : options.stopOnStableDirect === true
   let connected = false
   let stopped = false
   let reading = false
@@ -102,7 +105,7 @@ export function monitorPeerRoute(options: {
     }
     options.onRoute(route)
     if (!stopped && connected && !reading) {
-      if (stopOnStableDirect && route === 'direct' && stableReads >= 1) return
+      if (shouldStopOnStableDirect() && route === 'direct' && stableReads >= 1) return
       const nextDelay = route !== undefined && stableReads >= 1 ? stableIntervalMs : probeIntervalMs
       schedule(() => void refresh(), nextDelay)
     }

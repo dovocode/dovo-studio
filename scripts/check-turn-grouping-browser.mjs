@@ -39,6 +39,7 @@ async function bundle(mobile) {
         }
       : {}),
     'lucide-react-native': `export * from 'lucide-react';`,
+    expo: `export const requireOptionalNativeModule=()=>null;`,
     '../../task-creation/task-empty-state': `export const TaskEmptyState=()=>null;`,
     './components/failed-task-retry': 'export const FailedTaskRetry=()=>null;',
 

@@ -76,9 +76,10 @@ export async function openPeerTunnel(
     onRouteChanged()
   }
   let relayExpiringNotified = false
+  let relayExpired = false
   const routeMonitor = monitorPeerRoute({
     getStats: () => pc.getStats(),
-    stopOnStableDirect: true,
+    stopOnStableDirect: () => !relayExpired,
     onRoute: (value) => {
       setRoute(value)
       if (value !== 'direct' && relay) {
@@ -492,6 +493,7 @@ export async function openPeerTunnel(
     if (relay)
       expiry = setTimeout(
         () => {
+          relayExpired = true
           // A direct connection does not depend on TURN credentials. Recheck the selected
           // pair rather than interrupting working traffic merely because relay was offered.
           void routeMonitor.refresh()

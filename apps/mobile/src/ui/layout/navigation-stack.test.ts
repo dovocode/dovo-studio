@@ -8,7 +8,10 @@ const device = vi.hoisted(() => ({
 }))
 vi.mock('react-native', () => ({ Platform: device }))
 vi.mock('expo-router', () => ({ Stack: () => null }))
-vi.mock('../../runtime/state/power', () => ({ useLowPowerMode: () => device.lowPower }))
+vi.mock('../../runtime/state/power', () => ({
+  useLowPowerMode: () => device.lowPower,
+  usePowerConstrained: () => device.lowPower,
+}))
 vi.mock('../theme', () => ({
   useTheme: () => ({ ...device.theme, colors: { background: '#101014', text: '#fff' } }),
 }))
