@@ -1,6 +1,6 @@
 # Code that can go
 
-Every line number refers to commit `5db06e797`. Read the [instructions](README.md) first.
+Every line number refers to commit `9ab1b0b40`. Read the [instructions](README.md) first.
 
 ## scripts
 
@@ -356,7 +356,7 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
 
 ## apps/mobile
 
-321 findings, 7,945 lines.
+361 findings, 8,682 lines.
 
 - **Delete MobilePowerBar and its private waiting-barriers panel** (s-unused-files-1): Unused code,
   578 lines, low risk
@@ -426,6 +426,14 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/src/screens/tasks.tsx`: 995
   - Check: pnpm test:mobile-connection-type:browser after its edit; tsc
 
+- **Mobile copies the Quick AI reply, history and draft helpers of the desktop** (042-5): Repeated
+  across packages, 96 lines, low risk
+  - `apps/mobile/src/shell/quick-ai-session.ts`: 20-29, 70-103, 194-212, 3, 5
+  - `apps/mobile/src/shell/quick-ai-session.test.ts`: 76-114, 11, 14-15, 19
+  - Keep: `packages/studio-shell/src/quick-ai-session.ts:9`
+  - Check: packages/studio-shell/src/quick-ai-session.test.ts; typecheck of mobile and studio-shell.
+    No test covers the trim difference
+
 - **useBrowseResource for Jira boards and sprints is copied from extension-scm** (037-4): Repeated
   across packages, 86 lines, low risk
   - `apps/mobile/src/scm/work/use-jira-browse.ts`: 15-104
@@ -453,12 +461,30 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Check: check-mobile-review-report-browser.mjs (test:code-review:browser) clicks Local edits,
     Re-review and Approved · Undo by accessible name; it does not check colors.
 
+- **buildQuickOpenThreads and its source type are used only by their own test** (042-1): Unused
+  code, 65 lines, low risk
+  - `apps/mobile/src/shell/quick-open-items.ts`: 39-54, 112-138
+  - `apps/mobile/src/shell/quick-open-items.test.ts`: 9, 15-35
+  - Check: pnpm --filter @dovo/mobile typecheck; quick-open-items.test.ts
+
 - **Hand-written memberwise initializers for two Codable structs** (023-13): Reinvented library
   code, 58 lines, low risk
   - `apps/mobile/plugins/keyboard/ios/KeyboardSharedStore.swift`: 187-238
   - `apps/mobile/plugins/keyboard/ios/KeyboardPredictionEngine.swift`: 29-42
   - Check: the iOS compile in check-mobile.yml (scripts/ci/mobile-native-smoke.mjs) or
     apps/mobile/scripts/check-keyboard-swift.sh (run by hand, no script or workflow names it)
+
+- **competitive-mobile.test.ts imports no mobile code and repeats package tests** (042-13): Test
+  checks the wrong thing, 58 lines, low risk
+  - `apps/mobile/src/tasks/competitive-mobile.test.ts`: 1-58
+  - Check: packages/client-runtime/src/effects/competitive-client.test.ts;
+    packages/protocol/src/runtime/competitive-features.test.ts
+
+- **Deep link builders, a link constant, a type and channel.reset() are used only by tests**
+  (041-2): Unused code, 57 lines, low risk
+  - `apps/mobile/src/shell/companion-links.ts`: 4-6, 14, 111-131, 229-234
+  - `apps/mobile/src/shell/companion-links.test.ts`: 82-103, 4, 7-9
+  - Check: companion-links.test.ts, tsc
 
 - **The same UIImage symbol constructor call is written out 21 times** (024-8): Repeated logic, 56
   lines, low risk
@@ -545,6 +571,12 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/src/keyboard/keyboard-store.ts`: 512-544
   - Check: the type check of apps/mobile
 
+- **Thread list builds six section blocks with the same code and other names** (041-6): Repeated
+  logic, 31 lines, low risk
+  - `apps/mobile/src/screens/tasks.tsx`: 389-396, 400-412, 426-433, 443-450, 456-463
+  - Keep: `apps/mobile/src/screens/tasks.tsx:389`
+  - Check: test:mobile-task-list-rendering:browser renders these headers, collapse and order.
+
 - **Ten keyboard settings handlers use useCallback that nothing reads by identity** (039-2):
   Needless React, 30 lines, low risk
   - `apps/mobile/src/screens/keyboard-settings.tsx`: 119-120, 125-126, 128-129, 136-137, 139-140,
@@ -607,13 +639,6 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
     32, 96
   - Check: AndroidBrowserEngineTest.kt plus the Kotlin compile in check-mobile.yml
 
-- **Quick AI turn logic is written once for desktop and once for mobile** (186-7): Repeated across
-  packages, 25 lines, low risk
-  - `apps/mobile/src/shell/quick-ai-session.ts`: 70-103
-  - Keep: `packages/studio-shell/src/quick-ai-session.ts:16`
-  - Check: quick-ai-session.test.ts in studio-shell and in apps/mobile/src/shell both cover
-    regenerate, switch and the history limits
-
 - **GitHub connection check effect is copied between mobile and desktop** (035-6): Repeated across
   packages, 24 lines, low risk
   - `apps/mobile/src/scm/connections/github-connection-status.tsx`: 27-77
@@ -664,6 +689,11 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Check: the Android job in .github/workflows/check-mobile.yml compiles this module; no test
     covers this
 
+- **Props onStop, onDictate and recommended are never passed** (042-14): Unused option, 21 lines,
+  low risk
+  - `apps/mobile/src/tasks/competitive-mobile-ui.tsx`: 41, 44, 46, 64-71, 84, 90, 104-107, 123-127
+  - Check: pnpm --filter @dovo/mobile typecheck
+
 - **Watch state and decoded fields that nothing reads** (025-12): Unused code, 20 lines, low risk
   - `apps/mobile/plugins/watch/watchos/DovoWatchApp.swift`: 53, 77, 79, 100, 107, 125, 140, 231,
     472, 513, 549, 855, 867
@@ -708,6 +738,22 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Keep: `apps/mobile/src/scm/connections/project-icon.tsx:6`
   - Check: node scripts/check-project-presentation-browser.mjs renders the mobile settings with an
     icon; no test covers the initials
+
+- **Task list view state keeps sort and filter values that no screen reads** (041-4): Unused code,
+  20 lines, low risk
+  - `apps/mobile/src/screens/tasks.tsx`: 1026
+  - `apps/mobile/src/tasks/list/task-list-view.tsx`: 2, 6, 18, 20, 34, 36, 38-47
+  - `apps/mobile/src/screens/general.tsx`: 22, 381, 397
+  - Check: tsc; test:mobile-task-list-rendering:browser and test:mobile-settings-layout:browser
+    render both writers.
+
+- **Usage hubs, storage and spend limit select the same hosts three times** (041-10): Repeated
+  logic, 20 lines, low risk
+  - `apps/mobile/src/screens/usage-hubs.tsx`: 23-36
+  - `apps/mobile/src/screens/usage-storage.tsx`: 20-34
+  - Keep: `apps/mobile/src/screens/usage-spend-limit.tsx:23`
+  - Check: test:usage-overview:browser runs check-mobile-usage-browser.mjs, which renders the hub,
+    storage and limit sections.
 
 - **rebuildKeyGrid repeats the add-row steps for each layer and counts unread row indexes** (020-6):
   Repeated logic, 19 lines, low risk
@@ -759,6 +805,15 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/src/scm/connections/branch-picker.tsx`: 3, 32-39, 59-73
   - Keep: `apps/mobile/src/ui/controls/use-action.ts:12`
   - Check: tsc for apps/mobile; no test covers this picker
+
+- **Four screens repeat the same density picker with another label** (041-9): Repeated logic, 17
+  lines, low risk
+  - `apps/mobile/src/screens/tasks.tsx`: 1040-1052
+  - `apps/mobile/src/workspace/workspace-overview.tsx`: 647-659
+  - `apps/mobile/src/browser/browser-screen.tsx`: 3005-3017
+  - `apps/mobile/src/screens/appearance.tsx`: 265-277
+  - Keep: `apps/mobile/src/screens/appearance.tsx:265`
+  - Check: tsc. I found no browser check that opens one of these pickers.
 
 - **Computer, project and model pickers repeat the same option row** (021-11): Repeated logic, 16
   lines, low risk
@@ -963,6 +1018,17 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/src/keyboard/keyboard-clipboard.ts`: 25
   - Check: the type check of apps/mobile and apps/mobile/src/keyboard/keyboard-store.test.ts
 
+- **navigate maps every tab name to itself with a nested ternary** (042-6): No effect, 12 lines, low
+  risk
+  - `apps/mobile/src/shell/workbench.tsx`: 655-667
+  - Check: typecheck. No test covers navigate; check-mobile-tabbar-browser.mjs covers the shell only
+
+- **Opening a thread on another computer is prepared by two identical blocks** (042-7): Repeated
+  logic, 12 lines, low risk
+  - `apps/mobile/src/shell/workbench.tsx`: 286-296, 626-638
+  - Keep: `apps/mobile/src/shell/workbench.tsx:627`
+  - Check: typecheck. No test covers the refresh guard directly
+
 - **onGetSuggestions builds results for a request nobody sends** (020-4): Unused code, 11 lines, low
   risk
   - `apps/mobile/modules/dovo-keyboard/android/src/main/java/expo/modules/dovokeyboard/DovoInputMethodService.kt`:
@@ -1019,6 +1085,14 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/src/scm/review/organize-review.tsx`: 172-181, 187-196
   - Keep: `apps/mobile/src/scm/review/organize-review.tsx:172`
   - Check: tsc. test:file-review:browser covers organize in the desktop component only.
+
+- **The retired workspace tab still has a scene, navigation, route and guards** (042-9): Unused
+  code, 11 lines, low risk
+  - `apps/mobile/src/shell/workbench.tsx`: 449, 467, 566-567, 709, 726
+  - `apps/mobile/src/shell/route-paths.ts`: 10, 31
+  - `apps/mobile/src/shell/route-paths.test.ts`: 29, 30, 32
+  - Check: route-paths.test.ts for the matcher; typecheck for the Tab records. No test opens the
+    three old links, so open them once on a device
 
 - **MobilePreview and MobileCatalogProviders take palette and width, which no story sets** (006-14):
   Unused option, 10 lines, low risk
@@ -1082,6 +1156,12 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Keep: `apps/mobile/src/scm/work/pipeline-preview.tsx:40`
   - Check: tsc. No check found that presses these two buttons.
 
+- **Grouping 'status' rebuilds exactly the list that grouping 'none' returns** (041-7): Repeated
+  logic, 10 lines, low risk
+  - `apps/mobile/src/screens/tasks.tsx`: 518-525, 554-559
+  - Keep: `apps/mobile/src/screens/tasks.tsx:505`
+  - Check: test:mobile-task-list-rendering:browser switches between the groupings.
+
 - **allowAutoCap repeats capMode != NONE** (020-9): Impossible case, 9 lines, low risk
   - `apps/mobile/modules/dovo-keyboard/android/src/main/java/expo/modules/dovokeyboard/DovoInputMethodService.kt`:
     254, 268, 335, 2436-2442
@@ -1111,13 +1191,6 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/src/browser/browser-screen.tsx`: 460, 671-675, 694-698
   - Keep: `apps/mobile/src/browser/browser-screen.tsx:438`
   - Check: browser-parity.test.ts opens, searches and closes find
-
-- **The same thread density choice is built in three mobile screens** (029-7): Repeated logic, 9
-  lines, low risk
-  - `apps/mobile/src/browser/browser-screen.tsx`: 3005-3017
-  - `apps/mobile/src/workspace/workspace-overview.tsx`: 647-659
-  - Keep: `apps/mobile/src/screens/tasks.tsx:1040`
-  - Check: tsc for apps/mobile; no test changes the density in these sheets
 
 - **RoutineOptions gets three capability props it can read itself** (030-8): Unused option, 9 lines,
   low risk
@@ -1328,6 +1401,26 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Keep: `apps/mobile/src/screens/keyboard-settings.tsx:222`
   - Check: tsc. keyboard-clipboard-sync tests cover the two calls inside, not this screen.
 
+- **Mobile and desktop repeat the manifest support checks before staging** (041-17): Repeated across
+  packages, 7 lines, low risk
+  - `apps/mobile/src/screens/studio-extensions.tsx`: 108-125
+  - Keep: `packages/extension-tasks/src/studio-extensions/view.tsx:131`
+  - Check: No test covers these refusals on either platform. The runtime decodes the manifest again;
+    tsc covers the types.
+
+- **Quick Open computes agentLabel and quickAiSupportedComputers that nothing reads** (042-2):
+  Unused code, 7 lines, low risk
+  - `apps/mobile/src/shell/quick-open-items.ts`: 34, 81, 203, 242-244
+  - `apps/mobile/src/shell/quick-open-items.test.ts`: 192
+  - Check: pnpm --filter @dovo/mobile typecheck; quick-open-items.test.ts:186
+
+- **SharedFile and SharedHandoff restate the schemas in shared-files.ts** (042-11): Redundant type,
+  7 lines, low risk
+  - `apps/mobile/src/shell/shared-inbox.ts`: 1, 5-13
+  - `apps/mobile/src/shell/shared-files.ts`: 13
+  - Keep: `apps/mobile/src/shell/shared-files.ts:21`
+  - Check: pnpm --filter @dovo/mobile typecheck; shared-inbox.test.ts; shared-files.test.ts
+
 - **Mobile Babel config names the preset that Expo already uses by default** (019-3): No effect, 6
   lines, low risk
   - `apps/mobile/babel.config.cts`: 1-4
@@ -1415,6 +1508,13 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   risk
   - `apps/mobile/src/scm/pulls/list/pull-actions.tsx`: 367, 373, 375, 381, 383, 389
   - Check: tsc; the rendered output is the same.
+
+- **Two mobile usage screens spell out provider names that studio-core already has** (041-18):
+  Repeated across packages, 6 lines, low risk
+  - `apps/mobile/src/screens/usage.tsx`: 476-480
+  - `apps/mobile/src/screens/usage-pool.tsx`: 41-45
+  - Keep: `packages/studio-core/src/providers.ts:2`
+  - Check: tsc; test:usage-overview:browser shows the account names.
 
 - **GIF tab repeats openDeepLink inline** (021-10): Repeated logic, 5 lines, low risk
   - `apps/mobile/modules/dovo-keyboard/android/src/main/java/expo/modules/dovokeyboard/DovoInputMethodService.kt`:
@@ -1525,6 +1625,16 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/src/scm/pulls/detail/line-comment.tsx`: 187-190
   - `apps/mobile/src/scm/pulls/detail/pull-detail.tsx`: 220
   - Check: tsc for apps/mobile
+
+- **Thread selection and bulk snooze check states that no caller produces** (041-8): Impossible
+  case, 5 lines, low risk
+  - `apps/mobile/src/screens/tasks.tsx`: 178-181, 684
+  - Check: tsc; test:mobile-task-list-rendering:browser covers selection.
+
+- **Quick action listener has two branches with the same call** (042-10): No effect, 5 lines, low
+  risk
+  - `apps/mobile/src/shell/task-quick-actions.tsx`: 42-48
+  - Check: typecheck. No test covers this listener
 
 - **ModeSwitch handles a label that is never created** (020-10): Impossible case, 4 lines, low risk
   - `apps/mobile/modules/dovo-keyboard/android/src/main/java/expo/modules/dovokeyboard/DovoInputMethodService.kt`:
@@ -1651,6 +1761,16 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Check: check-mobile-shared-browser-browser.mjs (test:browser-tabs:browser) loads the default
     export; tsc.
 
+- **Four route rows check the same whole-segment rule for another tab name** (042-12): Repeated
+  test, 4 lines, low risk
+  - `apps/mobile/src/shell/route-paths.test.ts`: 31, 33-35
+  - Check: route-paths.test.ts:24
+
+- **Doc comments number the components after a finished feature list** (042-15): Comment about an
+  edit, 4 lines, low risk
+  - `apps/mobile/src/tasks/competitive-mobile-ui.tsx`: 7, 38, 78, 143
+  - Check: none needed; comments only
+
 - **Two checks clear touchedLink for UP and CANCEL** (020-12): Repeated logic, 3 lines, low risk
   - `apps/mobile/modules/dovo-composer-input/android/src/main/java/expo/modules/dovocomposerinput/DovoComposerInputModule.kt`:
     354-357
@@ -1764,6 +1884,25 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/src/scm/pulls/detail/pull-artifacts.tsx`: 95-98
   - Check: tsc and lint for apps/mobile
 
+- **Mobile view contributions carry a hidden flag that nothing reads** (041-3): Unused code, 3
+  lines, low risk
+  - `apps/mobile/src/shell/extensions.ts`: 8, 35, 51
+  - Check: tsc
+
+- **usage-export.ts re-exports two formatters and returns a file URI that nobody uses** (041-5):
+  Unused code, 3 lines, low risk
+  - `apps/mobile/src/screens/usage-export.ts`: 5-6, 28
+  - Check: tsc
+
+- **Section label comments in the Quick AI panel** (041-22): Comment repeats code, 3 lines, low risk
+  - `apps/mobile/src/shell/quick-ai-panel.tsx`: 361, 406, 693
+  - Check: No check needed; comments only.
+
+- **WorkbenchTaskRoute only renders WorkbenchDetailRoute with tab="tasks"** (042-8): Pass-through
+  layer, 3 lines, low risk
+  - `apps/mobile/src/shell/workbench.tsx`: 313-315
+  - Check: pnpm --filter @dovo/mobile typecheck
+
 - **trackpadArmed repeats trackpadPointerId == pid** (020-11): Impossible case, 2 lines, low risk
   - `apps/mobile/modules/dovo-keyboard/android/src/main/java/expo/modules/dovokeyboard/DovoInputMethodService.kt`:
     389, 1660
@@ -1876,6 +2015,26 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/src/scm/pulls/detail/pull-changes.tsx`: 290-297
   - Check: tsc for apps/mobile
 
+- **Two assertions repeat the strict toEqual above them** (041-21): Repeated test, 2 lines, low risk
+  - `apps/mobile/src/shell/companion-links.test.ts`: 31-32
+  - Check: companion-links.test.ts:25-30
+
+- **quick-open.tsx re-exports two types that nobody imports from it** (042-3): Unused code, 2 lines,
+  low risk
+  - `apps/mobile/src/shell/quick-open.tsx`: 56-57
+  - Check: pnpm --filter @dovo/mobile typecheck
+
+- **ComposerActivity declares and receives an attached prop that it never reads** (042-17): Unused
+  code, 2 lines, low risk
+  - `apps/mobile/src/tasks/composer/composer-activity.tsx`: 123
+  - `apps/mobile/src/tasks/composer/composer.tsx`: 1742
+  - Check: pnpm --filter @dovo/mobile typecheck
+
+- **Temporary-file check tests a pattern that the next test already covers** (042-18): No effect, 2
+  lines, low risk
+  - `apps/mobile/src/tasks/composer/attachment-picker.tsx`: 418-420
+  - Check: no test covers this
+
 - **iOS composer harness asserts the same expression twice in a row** (020-14): Repeated test, 1
   lines, low risk
   - `apps/mobile/modules/dovo-composer-input/tests/ios-harness.swift`: 108
@@ -1965,11 +2124,39 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/src/screens/devices.tsx`: 656
   - Check: tsc
 
+- **Usage chart copies chartMaximum into a second name** (041-19): No effect, 1 lines, low risk
+  - `apps/mobile/src/screens/usage.tsx`: 375
+  - Check: tsc
+
+- **workbench-tasks.tsx only re-exports the tasks screen** (041-20): Pass-through layer, 1 lines,
+  low risk
+  - `apps/mobile/src/screens/workbench-tasks.tsx`: 1
+  - Check: tsc
+
+- **rememberQuickAiChat has a limit parameter that no caller passes** (042-4): Unused option, 1
+  lines, low risk
+  - `apps/mobile/src/shell/quick-ai-session.ts`: 217
+  - Check: quick-ai-session.test.ts:253-267; typecheck
+
+- **The same thread density choice is built in three mobile screens** (029-7): Repeated logic, 0
+  lines, low risk
+  - `apps/mobile/src/browser/browser-screen.tsx`: 3005-3017
+  - `apps/mobile/src/workspace/workspace-overview.tsx`: 647-659
+  - Keep: `apps/mobile/src/screens/tasks.tsx:1040`
+  - Check: tsc for apps/mobile; no test changes the density in these sheets
+
 - **Tab capture notice checks native fields that both platforms always send** (029-12): Impossible
   case, 0 lines, low risk
   - `apps/mobile/src/browser/browser-screen.tsx`: 2787-2791
   - Check: browser-parity.test.ts and android-browser-profiles.test.ts use the same status shape;
     tsc for apps/mobile
+
+- **Quick AI turn logic is written once for desktop and once for mobile** (186-7): Repeated across
+  packages, 0 lines, low risk
+  - `apps/mobile/src/shell/quick-ai-session.ts`: 70-103
+  - Keep: `packages/studio-shell/src/quick-ai-session.ts:16`
+  - Check: quick-ai-session.test.ts in studio-shell and in apps/mobile/src/shell both cover
+    regenerate, switch and the history limits
 
 - **Delete the math fixture entry that no check loads** (s-unused-files-6): Dead script, 0 lines,
   low risk
@@ -2058,6 +2245,13 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Check: test:file-review:browser covers the desktop hook. The phone checks stub use-file-review,
     so only tsc covers the phone wrapper.
 
+- **Mobile and desktop carry the same usage refresh hook** (041-11): Repeated across packages, 83
+  lines, medium risk
+  - `apps/mobile/src/screens/use-usage-data.ts`: 77-186
+  - Keep: `packages/studio-shell/src/app-settings/use-usage-data.ts:52`
+  - Check: screen-active.test.ts mounts the phone hook and checks the pause; usage-refresh.test.ts
+    covers the shared read; test:usage-overview:browser renders both.
+
 - **Four flows repeat the same 43 reset-and-pair steps** (020-2): Repeated logic, 82 lines, medium
   risk
   - `apps/mobile/maestro/pulls.yaml`: 8-50
@@ -2080,6 +2274,15 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Keep: `apps/mobile/plugins/watch/ios/DovoWatchBridge.swift:660`
   - Check: the iOS compile in check-mobile.yml (it compiles DovoWatchBridge.swift into the app),
     then one direct and one queued action from a paired Watch
+
+- **Mobile and desktop build the composer activity pill state with the same code** (042-16):
+  Repeated across packages, 65 lines, medium risk
+  - `apps/mobile/src/tasks/composer/composer-activity.tsx`: 149-166, 180-183, 185-195, 201-215,
+    217-312, 314-334
+  - Keep: `packages/extension-tasks/src/chat/composer/composer-activity.tsx:131`
+  - Check: composer-activity-pill.test.ts covers the model only; check-plan-mode-browser.mjs and
+    check-composer-send-browser.mjs mount the desktop pill and list studio-core exports by name. No
+    test covers the mobile component
 
 - **useHarnessAvailability repeats the desktop hook: cache, key cache, stores and derived sets**
   (026-2): Repeated across packages, 57 lines, medium risk
@@ -2137,10 +2340,23 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Check: the iOS compile in check-mobile.yml (scripts/ci/mobile-native-smoke.mjs),
     keyboard-store.test.ts for the token strip, then open the app and the keyboard once on a device
 
+- **Mobile and desktop carry the same usage hub form logic** (041-12): Repeated across packages, 42
+  lines, medium risk
+  - `apps/mobile/src/screens/usage-hubs.tsx`: 93-155
+  - Keep: `packages/studio-shell/src/app-settings/usage-hubs.tsx:78`
+  - Check: test:usage-overview:browser saves, fails, edits and removes hubs on the phone screen.
+
 - **Android approval category and its action handler that no notification can use** (031-11): Unused
   code, 40 lines, medium risk
   - `apps/mobile/src/notifications/provider.tsx`: 13, 19, 144-161, 224-243
   - Check: no test covers this; try an approval push on an Android device
+
+- **Mobile and desktop compute the same usage summary, chart and limits** (041-16): Repeated across
+  packages, 40 lines, medium risk
+  - `apps/mobile/src/screens/usage.tsx`: 118-183
+  - Keep: `packages/studio-shell/src/app-settings/usage.tsx:256`
+  - Check: test:usage-overview:browser renders chart, totals and limits in both apps; usage-summary
+    tests cover the sums.
 
 - **with-share-extension writes a second res/xml/shortcuts.xml that never survives** (025-3):
   Repeated logic, 31 lines, medium risk
@@ -2223,6 +2439,13 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
     apps/mobile/src/browser/android-browser-profiles.test.ts and node
     scripts/run-browser-suites.mjs; a missed stub fails at build
 
+- **Mobile and desktop carry the same custom price form logic** (041-13): Repeated across packages,
+  21 lines, medium risk
+  - `apps/mobile/src/screens/usage-prices.tsx`: 15-22, 143-188
+  - Keep: `packages/studio-shell/src/app-settings/usage-prices.tsx:100`
+  - Check: No test covers the phone form: check-mobile-usage-browser.mjs replaces ./usage-prices
+    with an empty component. tsc covers the types.
+
 - **Keyboard and companion links repeat the same URL subscription** (030-17): Repeated logic, 20
   lines, medium risk
   - `apps/mobile/src/keyboard/keyboard-bridge.ts`: 3-4, 48-54, 273, 275, 288-307
@@ -2282,6 +2505,13 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Check: scripts/check-connection-pill-browser.mjs covers fallback, saved and offline; it stubs
     the account and passes no runtimeId, so those two rules have no test
 
+- **Mobile and desktop carry the same spend limit row logic** (041-14): Repeated across packages, 12
+  lines, medium risk
+  - `apps/mobile/src/screens/usage-spend-limit.tsx`: 18, 63-72, 80-104
+  - Keep: `packages/studio-shell/src/app-settings/usage-spend-limit.tsx:84`
+  - Check: test:usage-overview:browser renders the limit section; unattendedSpendLimitInput has
+    protocol tests.
+
 - **Android browser checks profile binding and MULTI\_PROFILE support again after they are proven**
   (022-4): Impossible case, 11 lines, medium risk
   - `apps/mobile/modules/dovo-webkit-browser/android/src/main/java/expo/modules/dovowebkitbrowser/AndroidBrowserEngine.kt`:
@@ -2307,6 +2537,13 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - `apps/mobile/plugins/keyboard/ios/KeyboardViewController.swift`: 3876-3890
   - Keep: `apps/mobile/plugins/keyboard/ios/KeyboardViewController.swift:4057`
   - Check: no test covers this; type a typo and press Space on a device
+
+- **Mobile and desktop carry the same usage storage load and action logic** (041-15): Repeated
+  across packages, 10 lines, medium risk
+  - `apps/mobile/src/screens/usage-storage.tsx`: 56-59, 63-91
+  - Keep: `packages/studio-shell/src/app-settings/usage-storage.tsx:59`
+  - Check: test:usage-overview:browser changes retention and copies export pages on the phone
+    screen.
 
 - **Android question notifications repeat the open-thread intent and the authorized POST** (022-9):
   Repeated logic, 9 lines, medium risk
@@ -2405,6 +2642,16 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   trigger** (036-2): Old support nobody needs, 1 lines, medium risk
   - `apps/mobile/src/scm/pulls/detail/agent-chat.tsx`: 110
   - Check: tsc for apps/mobile; restore-registry.test.ts covers the chain, not this call.
+
+- **Signed dovo-internal deep links have no sender, no OS scheme and no handler** (041-1): Unused
+  code, 0 lines, medium risk
+  - `apps/mobile/src/shell/companion-deep-links.ts`: 4-8, 25-27, 32-39
+  - `apps/mobile/src/browser/signed-deep-link.ts`: 1-208
+  - `apps/mobile/src/browser/signed-deep-link.test.ts`: 1-58
+  - `packages/protocol/src/security/hostile-inputs-sink.test.ts`: 8-11, 90-107
+  - `scripts/security/secret-containment.test.mjs`: 16
+  - Check: companion-links.test.ts and tsc. scripts/security/secret-containment.test.mjs checks the
+    smaller allow list. Nothing tests the listener itself.
 
 - **Watch app and bridge each repeat the thread start of KeyboardRuntimeClient** (025-16): Repeated
   logic, 127 lines, high risk
@@ -4523,10 +4770,17 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
 
 ## packages/client-runtime
 
-3 findings, 1,022 lines.
+3 findings, 965 lines.
+
+- **Delete round3-4-effects.ts: client helpers that only one test uses** (s-unused-files-13): Unused
+  code, 465 lines, low risk
+  - `packages/client-runtime/src/effects/round3-4-effects.ts`: 1-344
+  - `packages/client-runtime/src/effects/round3-4-client.test.ts`: 1-111
+  - `packages/client-runtime/src/index.ts`: 106-115
+  - Check: pnpm --filter @dovo/client-runtime typecheck and the client typechecks
 
 - **Delete competitive-effects.ts: seven client classes that only tests use** (s-unused-files-12):
-  Unused code, 476 lines, low risk
+  Unused code, 419 lines, low risk
   - `packages/client-runtime/src/effects/competitive-effects.ts`: 1-255
   - `packages/client-runtime/src/effects/competitive-client.test.ts`: 1-91
   - `packages/client-runtime/src/index.ts`: 116-124
@@ -4535,13 +4789,6 @@ Every line number refers to commit `5db06e797`. Read the [instructions](README.m
   - Keep: `packages/protocol/src/runtime/competitive-features.test.ts:95`
   - Check: pnpm --filter @dovo/client-runtime typecheck; vp test
     packages/runtime/src/testing/tear-simulator.test.ts
-
-- **Delete round3-4-effects.ts: client helpers that only one test uses** (s-unused-files-13): Unused
-  code, 465 lines, low risk
-  - `packages/client-runtime/src/effects/round3-4-effects.ts`: 1-344
-  - `packages/client-runtime/src/effects/round3-4-client.test.ts`: 1-111
-  - `packages/client-runtime/src/index.ts`: 106-115
-  - Check: pnpm --filter @dovo/client-runtime typecheck and the client typechecks
 
 - **Delete bot-view-memory.ts, which no client uses** (s-unused-files-14): Unused code, 81 lines,
   low risk

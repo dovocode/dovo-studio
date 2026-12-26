@@ -1,6 +1,6 @@
 # Bugs
 
-Every line number refers to commit `5db06e797`. A second agent confirmed each bug.
+Every line number refers to commit `9ab1b0b40`. A second agent confirmed each bug.
 
 ## High severity
 
@@ -530,6 +530,41 @@ Select brief A, then B on a slow link. The picker shows B while the title, decis
 still from A, and busy is false, so "Accept locally" or Send acts on A. If the reply for A arrives
 after the reply for B, the screen stays on A while the picker shows B.
 
+### Tapping the Pinned header does not collapse pinned threads, and can leave them hidden
+
+`apps/mobile/src/screens/tasks.tsx:592` (041-b1). Reproduced. The file changed after the audit, so
+check first that the bug still exists.
+
+Pin a thread and open Threads. Tap the Pinned header. sectionKey('pinned') is not in the list at
+590, so it returns 'none:pinned'. The chevron and accessibilityState change to collapsed, but the
+rows stay, because listItems tests collapsed.has('pinned') at 390. Reverse case: collapse Pinned in
+the Workspace overview, which saves the key 'pinned' in the same preference. Threads then hides the
+pinned rows, shows the header as expanded, and a tap only adds 'none:pinned', so the rows cannot
+come back from this screen.
+
+### More \> Bots and Quick Open \> Bots open the Threads list
+
+`apps/mobile/src/shell/workbench.tsx:655` (042-b1). Traced in source, not reproduced.
+
+On a phone with a Bots-capable computer and the Bots overview enabled, open More and tap Bots (or
+search "Bots" in Quick Open). more-actions.ts:46 and quick-open.tsx:434 call navigate('bots'). The
+app goes to /, not to /bots.
+
+### A failed answer to an extra question clears the typed text without an error
+
+`apps/mobile/src/tasks/competitive-mobile-ui.tsx:131` (042-b3). Traced in source, not reproduced.
+
+Two questions are pending and the phone loses its connection. The user types a reply in the second
+card and taps Send. The request fails, the field is empty, and no message appears.
+
+### Extra question cards skip the first question and repeat the shown one
+
+`apps/mobile/src/tasks/detail/task-questions.tsx:111` (042-b4). Traced in source, not reproduced.
+
+Question A is non-blocking and first, question B is blocking and second. The main card shows B
+because it prefers a blocking question. The extra cards use pendingIds.slice(1), which is B again,
+and A is not shown.
+
 ### Removing a widget always shows a decode error although the removal worked
 
 `packages/extension-tasks/src/chat/thread/thread-agent-widgets.tsx:78` (078-b1). Reproduced. The
@@ -632,6 +667,15 @@ reproduced.
 
 An agent calls thread\_grouping with create\_group for three threads. The runtime stores the group
 and sends it in the snapshot. Desktop, web and mobile show the same flat list as before.
+
+### Opening a saved issue or pipeline deletes its offline copy
+
+`packages/extension-scm/src/work/content.tsx:346` (main-b3). Reproduced. The file changed after the
+audit, so check first that the bug still exists.
+
+Open an issue or pipeline that is saved for offline use, on phone or desktop. The page also reads
+the cache entry of the other mode with the wrong schema, and readEffect deletes any entry that does
+not decode. The next time without a connection, the saved copy is gone.
 
 ## Low severity
 
@@ -1149,6 +1193,31 @@ states that there are none until the reply arrives.
 From the device picker open /settings/device-hosts, tap Add device host, fill in the fields and go
 back. The draft is lost with no question. The same editor inside Computers asks "Discard device host
 draft?".
+
+### The usage CSV puts a NUL character in the key column
+
+`apps/mobile/src/screens/usage-export-format.ts:22` (041-b2). Reproduced.
+
+Settings, Usage & limits, Share CSV with any model usage. Every row key is provider + U+0000 + model
+(usage-summary.ts:131), and escapeCsvCell writes it unchanged. The first column is then
+'claude\<NUL\>claude-sonnet'. Readers that reject NUL stop: Python before 3.11 raises 'line contains
+NUL', and Postgres COPY refuses the byte.
+
+### Old /workspace/new and /workspace/browser links can end on Threads
+
+`apps/mobile/src/shell/workbench.tsx:449` (042-b2). Traced in source, not reproduced.
+
+With the app running and preferences loaded, open /workspace/browser. The route file redirects to
+/browser, and in the same commit the workbench effect sees the workspace tab and calls
+router.replace('/').
+
+### Camera, Photos, Files and Cancel stay in English in the attachment menu
+
+`apps/mobile/src/tasks/composer/attachment-picker.tsx:562` (042-b5). Traced in source, not
+reproduced. The file changed after the audit, so check first that the bug still exists.
+
+Set the interface language to German and tap the attach button on a question. The title and message
+are translated, the buttons are not.
 
 ### Dashboard pipeline dots show wrong colors for several real statuses
 
