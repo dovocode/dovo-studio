@@ -184,26 +184,38 @@ registerBrowser(${JSON.stringify(index)});const ui=studioContents(host);const no
   assert.equal(await source.evaluate(() => document.visibilityState), 'visible')
   assert.equal(await ui.locator('img').count(), 0, 'No image replaces either live browser')
   const pageHeight = await child.evaluate(() => innerHeight)
+  // Docking can resize the page before Electron finishes opening DevTools.
+  const preview = await app.evaluateHandle(() => {
+    const page = globalThis.fixture
+      .views()
+      .find((view) => view.webContents.getURL().endsWith('/child')).webContents
+    const opened = new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), 10000)
+      page.once('devtools-opened', () => {
+        clearTimeout(timer)
+        resolve(true)
+      })
+    })
+    return { page, opened }
+  })
   await call({ action: 'devtools', key: created.key })
+  assert(await preview.evaluate(({ opened }) => opened), 'Timed out waiting for devtools-opened')
   await child.waitForFunction((height) => innerHeight < height, pageHeight)
   assert.deepEqual(
-    await app.evaluate(({ BrowserWindow }) => {
-      const { host, views } = globalThis.fixture
-      const page = views().find((view) => view.webContents.getURL().endsWith('/child')).webContents
-      return {
-        inPreviewWindow: BrowserWindow.getAllWindows().every((window) => window === host),
+    await app.evaluate(
+      ({ BrowserWindow }, { page }) => ({
+        inPreviewWindow: BrowserWindow.getAllWindows().every(
+          (window) => window === globalThis.fixture.host,
+        ),
         opened: page.isDevToolsOpened(),
-      }
-    }),
+      }),
+      preview,
+    ),
     { inPreviewWindow: true, opened: true },
     'DevTools uses the preview window',
   )
-  await app.evaluate(() =>
-    globalThis.fixture
-      .views()
-      .find((view) => view.webContents.getURL().endsWith('/child'))
-      .webContents.closeDevTools(),
-  )
+  await preview.evaluate(({ page }) => page.closeDevTools())
+  await preview.dispose()
   await child.waitForFunction((height) => innerHeight === height, pageHeight)
   assert.equal(await child.evaluate(() => !!window.opener), true)
   const resized = { ...childCommand, bounds: { ...childCommand.bounds, width: 420, height: 280 } }
