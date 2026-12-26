@@ -94,6 +94,7 @@ import {
   useState,
   useMemo,
   type ReactNode,
+  type RefObject,
 } from 'react'
 import { Schema } from 'effect'
 import { mutableStruct, replacePullReviewHandoff } from '@dovo/protocol'
@@ -240,6 +241,73 @@ const selectComposerStudioItemsSig = (
 
 // Generated context last inserted per runtime, thread and key, so a remount still replaces it.
 const generatedInserts = new Map<string, string>()
+
+const COMPOSER_FOCUS_HANDOFF_MS = 60
+
+/**
+ * Whether focus, or a menu opened from the composer, is in use. Changes wait for a pressed
+ * pointer to lift, so a control never moves between pointer-down and click.
+ */
+function useComposerInUse(root: RefObject<HTMLElement | null>) {
+  const [inUse, setInUse] = useState(false)
+  // React focus events also arrive from portaled menus, which are outside the composer element.
+  const focused = useRef<EventTarget | null>(null)
+  const pressed = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const read = useCallback(() => {
+    clearTimeout(timer.current)
+    timer.current = undefined
+    const element = root.current
+    if (!element || pressed.current) return
+    const inside = element.contains(document.activeElement)
+    const menuOpen =
+      !inside &&
+      (document.activeElement === focused.current ||
+        !!element.querySelector('[aria-haspopup][aria-expanded="true"]'))
+    setInUse(inside || menuOpen)
+    // A menu can close without returning focus, and removal sends no blur event.
+    if (menuOpen) timer.current = setTimeout(read, 4 * COMPOSER_FOCUS_HANDOFF_MS)
+  }, [root])
+  const settle = useCallback(() => {
+    timer.current ??= setTimeout(read, COMPOSER_FOCUS_HANDOFF_MS)
+  }, [read])
+  useEffect(() => {
+    const press = () => {
+      pressed.current = true
+    }
+    const release = () => {
+      pressed.current = false
+      settle()
+    }
+    window.addEventListener('pointerdown', press, true)
+    window.addEventListener('pointerup', release, true)
+    window.addEventListener('pointercancel', release, true)
+    // A native drag ends the pointer sequence without a pointerup.
+    window.addEventListener('dragend', release, true)
+    window.addEventListener('blur', release)
+    return () => {
+      clearTimeout(timer.current)
+      timer.current = undefined
+      window.removeEventListener('pointerdown', press, true)
+      window.removeEventListener('pointerup', release, true)
+      window.removeEventListener('pointercancel', release, true)
+      window.removeEventListener('dragend', release, true)
+      window.removeEventListener('blur', release)
+    }
+  }, [settle])
+  // Removing the focused control, such as Stop, also sends no blur event.
+  useEffect(() => {
+    if (inUse && !root.current?.contains(document.activeElement)) settle()
+  })
+  const onFocus = useCallback(
+    (target: EventTarget) => {
+      focused.current = target
+      read()
+    },
+    [read],
+  )
+  return { inUse, onFocus, onBlur: settle }
+}
 
 export function Composer({
   task,
@@ -1702,6 +1770,22 @@ export function Composer({
   const [infoContainer, setInfoContainer] = useState<HTMLDivElement | null>(null)
   const [handoffNoticeContainer, setHandoffNoticeContainer] = useState<HTMLDivElement | null>(null)
   const [startupDetailsOpen, toggleStartupDetails] = useStartupDetailsOpen()
+  const composerInUse = useComposerInUse(composerRoot)
+  const startingThread = task.messages.length === 0 && task.status === 'draft'
+  const showAgentControls =
+    startingThread ||
+    composerInUse.inUse ||
+    hasInput ||
+    !!editing ||
+    attachments.files.length > 0 ||
+    attachments.uploading.length > 0 ||
+    attachments.failedUploads.length > 0 ||
+    serverUploads.uploads.length > 0 ||
+    dictating ||
+    !!policyIssue ||
+    !!planIssue ||
+    !!turnSettings ||
+    !!task.pendingHarness
   const usesTurnSettings = !!(
     !task.bot &&
     snapshot?.queuedTurnSettingsSupported &&
@@ -1886,10 +1970,12 @@ export function Composer({
     <div
       className="task-composer shrink-0"
       ref={composerRoot}
-      onFocusCapture={() => {
+      onFocusCapture={(event) => {
+        composerInUse.onFocus(event.target)
         if (document.activeElement === input.current) setEditorFocused(true)
       }}
       onBlurCapture={(event) => {
+        composerInUse.onBlur()
         // Moving from the editor to a toolbar button must not move that button
         // between pointer-down and click by collapsing the composer.
         if (!event.currentTarget.contains(event.relatedTarget)) setEditorFocused(false)
@@ -2769,11 +2855,25 @@ export function Composer({
         />
       </ComposerSurface>
       {!pendingQuestion && (
+        // The controls stay mounted while hidden: they own reasoning shortcuts and open dialogs.
         <div
-          data-composer-below=""
-          className="studio-composer-below mx-auto w-full max-w-[var(--chat-max)]"
+          data-composer-agent-controls={showAgentControls ? 'shown' : 'hidden'}
+          inert={!showAgentControls}
+          className={cn(
+            'grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-out motion-reduce:transition-none',
+            showAgentControls
+              ? 'grid-rows-[1fr] opacity-100'
+              : 'invisible grid-rows-[0fr] opacity-0',
+          )}
         >
-          {modelAndAccessControls}
+          <div className={cn('min-h-0 min-w-0', !showAgentControls && 'overflow-hidden')}>
+            <div
+              data-composer-below=""
+              className="studio-composer-below mx-auto w-full max-w-[var(--chat-max)]"
+            >
+              {modelAndAccessControls}
+            </div>
+          </div>
         </div>
       )}
       {managingPrompts && task.repositoryId && (

@@ -353,7 +353,62 @@
     min-width: 0;
   }
 
-  /* Desktop Start Thread layout: calm composer stage + shared inline Thread info card */
+  [data-startup-draft] {
+    container: startup / inline-size;
+  }
+  .startup-r4-main .studio-composer-above {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    padding-inline: 0;
+    margin-bottom: var(--space-2);
+  }
+  .startup-r4-main .startup-target[data-composer-workspace] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    margin: 0;
+  }
+  .startup-destination {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 1.75rem;
+    color: var(--ink-secondary);
+  }
+  .startup-destination > button {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .startup-destination > button:hover {
+    color: var(--ink-primary);
+  }
+  @container composer (max-width: 34rem) {
+    .startup-info-toggle .startup-info-label,
+    .startup-info-toggle svg:last-child {
+      display: none;
+    }
+    .startup-r4-main .studio-composer-above {
+      grid-template-columns: minmax(0, 1fr) 2rem;
+    }
+    .startup-r4-main .startup-scope-segment {
+      padding-inline: var(--space-1_5);
+      gap: var(--space-1);
+    }
+    .startup-destination {
+      max-width: calc(100% + 2.5rem);
+      width: calc(100% + 2.5rem);
+    }
+    .startup-destination > button {
+      padding-inline: var(--space-1);
+    }
+  }
+  @container composer (max-width: 21rem) {
+    .startup-scope-segment:not(:first-child) svg {
+      display: none;
+    }
+  }
   .startup-r4-shell {
     display: flex;
     width: 100%;
@@ -379,7 +434,8 @@
   }
   .startup-scope-picker {
     display: inline-flex;
-    flex-wrap: wrap;
+    width: min(100%, 23rem);
+    white-space: nowrap;
     align-items: center;
     gap: 2px;
     max-width: 100%;
@@ -387,6 +443,13 @@
     border: var(--skin-border-width) var(--skin-border-style) var(--border-default);
     border-radius: var(--radius-control);
     background-color: color-mix(in oklch, var(--surface-l1-shell) 80%, var(--surface-l0-canvas));
+  }
+  .startup-scope-segment:first-child {
+    flex: 1;
+    justify-content: center;
+  }
+  .startup-scope-segment:not(:first-child) {
+    flex: none;
   }
   .startup-scope-segment {
     display: inline-flex;
@@ -411,11 +474,9 @@
   }
   .startup-scope-segment[data-selected='true'] {
     color: var(--ink-primary);
-    font-weight: 500;
-    background-color: var(--surface-module-effective);
-    box-shadow:
-      0 1px 2px oklch(0 0 0 / 0.14),
-      inset 0 0 0 1px var(--border-hairline);
+    font-weight: 550;
+    background-color: color-mix(in oklch, var(--ink-accent) 12%, var(--surface-module-effective));
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--ink-accent) 36%, var(--border-hairline));
   }
   .startup-scope-segment:focus-visible {
     outline: none;
@@ -424,7 +485,7 @@
   .startup-scope-segment:disabled {
     opacity: 0.45;
   }
-  @media (max-width: 1023px) {
+  @container startup (max-width: 60rem) {
     .startup-r4-shell {
       flex-direction: column;
       align-items: center;
@@ -1016,6 +1077,13 @@
 }
 
 @layer utilities {
+  [data-startup-draft] [data-thread-start] .startup-heading {
+    font-size: clamp(1.375rem, 3cqi, 1.875rem);
+    font-weight: 550;
+    letter-spacing: -0.035em;
+    color: var(--ink-primary);
+  }
+
   /* Reduced motion collapses all CSS transitions/animations cleanly across every layer (zero !important) */
   :root[data-motion='reduce'] :is(*, *::before, *::after) {
     animation-duration: 0ms;

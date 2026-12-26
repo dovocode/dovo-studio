@@ -21,7 +21,7 @@ export function TaskEmptyState({
         width: '100%',
         justifyContent: 'center',
         alignItems: 'center',
-        gap: 8,
+        gap: startModes ? 20 : 8,
         paddingVertical: startModes ? 6 : 16,
         paddingHorizontal: 4,
       }}
@@ -30,9 +30,9 @@ export function TaskEmptyState({
         accessibilityRole="header"
         style={{
           color: colors.text,
-          fontSize: 20,
-          lineHeight: 26,
-          fontWeight: '500',
+          fontSize: 22,
+          lineHeight: 28,
+          fontWeight: '600',
           letterSpacing: -0.4,
           textAlign: 'center',
           maxWidth: 420,

@@ -78,6 +78,7 @@ export function ComposerWorkspace({
     request,
     connected,
     autoProjectSelectionEnabled,
+    sandboxSupported,
   } = useSelectedWorkspace((store: WorkspaceContextValue) => ({
     repository: store.workspace.repositories.find((repo) => repo.id === task.repositoryId),
     agents: store.workspace.agents,
@@ -85,6 +86,7 @@ export function ComposerWorkspace({
     setWorkspace: store.setWorkspace,
     request: store.request,
     connected: store.connected,
+    sandboxSupported: store.snapshot?.containerSandboxSupported === true,
     autoProjectSelectionEnabled: store.snapshot?.autoProjectSelectionEnabled === true,
   }))
   const editable = canChangeTaskCheckout(task)
@@ -136,9 +138,14 @@ export function ComposerWorkspace({
       setBusy(false)
     }
   }
-  const isDetailsLayout = layout === 'details' || layout === 'details-card'
-  const wrapDetailsCard = (workspaceBody: ReactNode) => {
-    if (layout !== 'details-card') return workspaceBody
+  const isDetailsLayout = layout === 'details'
+  if (layout === 'details-card') {
+    const scope =
+      task.autoProject && autoProjectSelectionEnabled
+        ? uiText('Auto')
+        : repository?.kind === 'scratch'
+          ? uiText('No project')
+          : repository?.name
     const scopedAgents = resolveScopedAgents(defaults, task.bot ? undefined : repository, agents)
     const resolvedAgent = task.pendingHarness?.harness ?? resolveTaskAgent(task, scopedAgents)
     const permissionLabel = resolvedAgent ? permissionPolicyLabel(resolvedAgent) : null
@@ -151,24 +158,24 @@ export function ComposerWorkspace({
         inert={disabled}
       >
         <div className="studio-thread-info-content">
-          <div className="studio-thread-info-section space-y-1.5">
-            <span className="block text-micro text-muted-foreground">{uiText('Scope')}</span>
-            <div className="-mx-1">
-              <ComposerProject
-                task={task}
-                controls="project"
-                disabled={disabled}
-                serverUploadLocked={serverUploadLocked}
-                onMoving={onMachineMoving}
-                onSelectRemote={onSelectRemote}
-              />
+          {scope && (
+            <div className="studio-thread-info-section flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">{uiText('Scope')}</span>
+              <span className="truncate font-medium" title={scope}>
+                {scope}
+              </span>
             </div>
-          </div>
-          <div className="studio-thread-info-section">{workspaceBody}</div>
+          )}
+          {sandboxSupported && (
+            <div className="studio-thread-info-section flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">{uiText('Sandbox')}</span>
+              <ComposerSandbox task={task} disabled={disabled} />
+            </div>
+          )}
           {permissionLabel && (
             <div className="studio-thread-info-section space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-micro text-muted-foreground">{uiText('Permissions')}</span>
+                <span className="text-muted-foreground">{uiText('Permissions')}</span>
                 <span className="truncate font-medium text-foreground">{permissionLabel}</span>
               </div>
               {permissionSummary && (
@@ -182,25 +189,28 @@ export function ComposerWorkspace({
       </ThreadInfoCard>
     )
   }
-  if (layout === 'picker')
-    return (
-      <div
-        role="group"
-        aria-label={uiText('Project and checkout')}
-        data-composer-workspace=""
-        className="contents"
-      >
-        <ComposerProject
-          task={task}
-          variant="picker"
-          controls="project"
-          disabled={disabled}
-          serverUploadLocked={serverUploadLocked}
-          onMoving={onMachineMoving}
-          onSelectRemote={onSelectRemote}
-        />
+  const picker = (controls: ReactNode) => (
+    <div
+      role="group"
+      aria-label={uiText('Project and checkout')}
+      data-composer-workspace=""
+      className="startup-target"
+    >
+      <ComposerProject
+        task={task}
+        variant="picker"
+        controls="project"
+        disabled={disabled}
+        serverUploadLocked={serverUploadLocked}
+        onMoving={onMachineMoving}
+        onSelectRemote={onSelectRemote}
+      />
+      <div className="startup-destination">
+        {machineControl}
+        {controls}
       </div>
-    )
+    </div>
+  )
   if (task.autoProject && editable && autoProjectSelectionEnabled) {
     const scopeChoice = (
       <ChoicePicker
@@ -232,8 +242,9 @@ export function ComposerWorkspace({
         <option value="main">Local checkouts</option>
       </ChoicePicker>
     )
+    if (layout === 'picker') return picker(scopeChoice)
     if (isDetailsLayout)
-      return wrapDetailsCard(
+      return (
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {machineControl}
@@ -243,7 +254,7 @@ export function ComposerWorkspace({
             <span className="block text-micro text-muted-foreground">Scope checkout</span>
             {scopeChoice}
           </div>
-        </div>,
+        </div>
       )
     return (
       <ComposerWorkspaceBar>
@@ -254,6 +265,7 @@ export function ComposerWorkspace({
       </ComposerWorkspaceBar>
     )
   }
+  if (layout === 'picker' && !editable) return picker(null)
   if (repository?.kind) {
     if (!editable) return children ? <ComposerWorkspaceBar>{children}</ComposerWorkspaceBar> : null
     const scratchAction =
@@ -300,15 +312,16 @@ export function ComposerWorkspace({
           Project folder
         </span>
       )
+    if (layout === 'picker') return picker(scratchAction)
     if (isDetailsLayout)
-      return wrapDetailsCard(
+      return (
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {machineControl}
             <ComposerSandbox task={task} disabled={disabled} />
           </div>
           {scratchAction}
-        </div>,
+        </div>
       )
     return (
       <ComposerWorkspaceBar>
@@ -663,8 +676,16 @@ export function ComposerWorkspace({
       </DialogContent>
     </Dialog>
   )
+  if (layout === 'picker')
+    return picker(
+      <>
+        {checkoutControl}
+        {branchControl}
+        {worktreeDialog}
+      </>,
+    )
   if (isDetailsLayout)
-    return wrapDetailsCard(
+    return (
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {machineControl}
@@ -683,7 +704,7 @@ export function ComposerWorkspace({
           </div>
         )}
         {worktreeDialog}
-      </div>,
+      </div>
     )
   return (
     <ComposerWorkspaceBar>

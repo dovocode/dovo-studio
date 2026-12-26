@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useRef, type CSSProperties, type ReactNode, type Ref } from 'react'
 import { X } from 'lucide-react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
@@ -39,6 +39,14 @@ export function ThreadInfoCard({
     if (typeof ref === 'function') ref(node)
     else if (ref) ref.current = node
   }
+  const closePanel = useCallback(() => {
+    if (placement === 'inline') {
+      localRef.current?.parentElement
+        ?.querySelector<HTMLButtonElement>('.startup-info-toggle')
+        ?.focus()
+    }
+    onClose?.()
+  }, [placement, onClose])
   useEffect(() => {
     if (placement !== 'inline' || !onClose) return
     const close = (event: KeyboardEvent) => {
@@ -46,11 +54,11 @@ export function ThreadInfoCard({
       if (document.querySelector(OPEN_THREAD_INFO_POPUP_SELECTOR)) return
       if (!localRef.current?.contains(document.activeElement)) return
       event.preventDefault()
-      onClose()
+      closePanel()
     }
     document.addEventListener('keydown', close)
     return () => document.removeEventListener('keydown', close)
-  }, [placement, onClose])
+  }, [placement, onClose, closePanel])
   return (
     <aside
       ref={setRef}
@@ -72,7 +80,7 @@ export function ThreadInfoCard({
     >
       <header className="studio-thread-info-header flex shrink-0 items-center justify-between gap-2 px-4 py-2">
         <h2
-          className="min-w-0 truncate text-micro font-medium uppercase tracking-wider text-muted-foreground"
+          className="min-w-0 truncate text-xs font-semibold tracking-tight text-foreground"
           title={title}
         >
           {uiText('Thread info')}
@@ -86,7 +94,7 @@ export function ThreadInfoCard({
                 variant="ghost"
                 size="sm"
                 aria-label={uiText('Close thread info')}
-                onClick={onClose}
+                onClick={closePanel}
                 className="size-6 rounded-[var(--radius-control)] p-0 text-muted-foreground hover:text-foreground"
               >
                 <X className="size-3.5" aria-hidden="true" />

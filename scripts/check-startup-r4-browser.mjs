@@ -525,6 +525,43 @@ try {
   assert.match(await aboveProjectBtn.innerText(), /dovo-studio/)
   if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-project-selected-dark.png' })
 
+  const surface = dPage.locator('.studio-composer')
+  const info = dPage.getByRole('complementary', { name: 'Thread info', exact: true })
+  const rail = dPage.locator('[data-composer-above]')
+  for (const width of [1440, 1100, 900, 640]) {
+    await dPage.setViewportSize({ width, height: 840 })
+    const projectBox = await surface.boundingBox()
+    const infoBox = await info.boundingBox()
+    assert.ok(
+      width >= 1100
+        ? infoBox.x >= projectBox.x + projectBox.width
+        : infoBox.y >= projectBox.y + projectBox.height,
+    )
+    assert.ok(await rail.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    if (outDir) await dPage.screenshot({ path: outDir + '/desktop-project-' + width + '.png' })
+    await autoScopeBtn.click()
+    await rail.getByRole('button', { name: 'Scope checkout' }).waitFor()
+    assert.ok(
+      Math.abs((await surface.boundingBox()).y - projectBox.y) < 1,
+      'Auto moved composer at ' + width,
+    )
+    await noProjectBtn.click()
+    await rail.getByRole('button', { name: 'Link projects' }).waitFor()
+    assert.ok(
+      Math.abs((await surface.boundingBox()).y - projectBox.y) < 1,
+      'No project moved composer at ' + width,
+    )
+    await aboveProjectBtn.click()
+    await dialog.getByRole('button', { name: 'dovo-studio', exact: true }).click()
+    await dialog.waitFor({ state: 'hidden' })
+    await rail.getByRole('button', { name: 'Working directory' }).waitFor()
+    assert.ok(
+      Math.abs((await surface.boundingBox()).y - projectBox.y) < 1,
+      'Project moved composer at ' + width,
+    )
+  }
+  await dPage.setViewportSize({ width: 1360, height: 840 })
+
   await dPage.evaluate(() => {
     document.documentElement.classList.remove('dark')
     document.documentElement.dataset.theme = 'light'
@@ -540,6 +577,14 @@ try {
   )
   assert.equal(await dPage.evaluate(() => localStorage.getItem('dovo:startup-details-open')), '0')
 
+  const toggle = rail.getByRole('button', { name: 'Thread info', exact: true })
+  await toggle.click()
+  assert.equal(await dPage.evaluate(() => localStorage.getItem('dovo:startup-details-open')), '1')
+  await info.getByRole('button', { name: 'Close thread info' }).focus()
+  await dPage.keyboard.press('Escape')
+  await info.waitFor({ state: 'hidden' })
+  assert.ok(await toggle.evaluate((el) => document.activeElement === el))
+  assert.ok(await rail.getByRole('button', { name: 'Working directory' }).isEnabled())
   assert.deepEqual(dErrors, [])
 
   // Mobile R4-M4 verification

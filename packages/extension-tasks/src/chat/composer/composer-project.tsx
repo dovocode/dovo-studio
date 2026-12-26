@@ -794,6 +794,7 @@ export function ComposerProject({
             type="button"
             disabled={locked}
             aria-label="Thread project"
+            title={selectedProject?.name ?? uiText('Project')}
             aria-pressed={Boolean(selectedProject)}
             data-selected={selectedProject ? 'true' : undefined}
             className="startup-scope-segment"

@@ -28,7 +28,19 @@
     box-shadow: var(--skin-shadow-elevation-2);
     backdrop-filter: none;
   }
+  .studio-thread-info-panel--inline {
+    box-shadow: var(--skin-shadow-elevation-1);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .studio-thread-info-panel--inline {
+      transition: opacity var(--motion-instant) var(--ease-tactile);
+      @starting-style {
+        opacity: 0;
+      }
+    }
+  }
   .studio-thread-info-header {
+    background-color: color-mix(in oklch, var(--ink-primary) 3%, transparent);
     border-bottom: 1px solid var(--border-hairline);
   }
   .studio-overview-pane {

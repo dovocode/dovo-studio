@@ -1,3 +1,4 @@
+import { Bot, History } from 'lucide-react'
 import { Button } from '@dovo/studio-ui'
 import type { Task } from '@dovo/studio-core'
 import type { SelectRemoteProject } from '../chat/composer/composer-project'
@@ -23,10 +24,14 @@ export function TaskEmptyState({
   if (task?.bot)
     return (
       <section
-        className="mx-auto grid max-w-xl gap-2 px-6 py-10 text-center"
+        data-thread-start=""
+        className="mx-auto my-6 grid w-[min(90%,30rem)] justify-items-center gap-2 rounded-[var(--radius-card)] border border-border-hairline bg-card px-6 py-5 text-center"
         aria-label="Bot introduction"
       >
-        <h2 className="text-xl font-semibold">{task.title}</h2>
+        <Bot className="size-8 rounded-lg bg-accent p-1.5 text-foreground" aria-hidden="true" />
+        <h2 className="max-w-full break-words text-xl font-semibold tracking-tight">
+          {task.title}
+        </h2>
         <p className="text-sm text-muted-foreground">{task.bot.role}</p>
         <p className="text-sm text-muted-foreground">
           Send a message to start working with your Bot.
@@ -42,6 +47,7 @@ export function TaskEmptyState({
           onClick={onBrowse}
           className="h-7 rounded-full px-2.5 text-xs font-normal text-muted-foreground hover:text-foreground"
         >
+          <History className="size-3.5" aria-hidden="true" />
           Browse threads
         </Button>
       )}

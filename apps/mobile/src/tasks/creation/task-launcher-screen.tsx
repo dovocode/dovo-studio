@@ -280,7 +280,12 @@ export function TaskLauncherScreen() {
               <RuntimeScope runtimeId={runtimeId}>
                 <FolderPicker
                   key={runtimeId}
-                  prominent
+                  renderControls={(_project, server, scope) => (
+                    <View style={{ gap: 8 }}>
+                      {scope}
+                      {server}
+                    </View>
+                  )}
                   value={repositoryId}
                   autoProject={autoProject}
                   onAuto={

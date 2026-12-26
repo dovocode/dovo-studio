@@ -22,6 +22,8 @@ import {
   agentTurnSettings,
   applyTurnSettings,
   fileSizeLabel,
+  harnessDisplayName,
+  modelDisplayName,
   permissionPolicyLabel,
   planModeIssue,
   reasoningShortLabel,
@@ -83,6 +85,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
   type ComponentRef,
   type ReactNode,
 } from 'react'
@@ -409,6 +412,19 @@ export function Composer({
     ultra: reasoning === 'ultra',
     fast: isFastServiceTier(serviceTierValue(composerAgent?.serviceTier)),
   }
+  const pendingHarness = turnSettings ? undefined : task.pendingHarness?.harness
+  const nextAgentSummary: ComposerAgentSummary =
+    composerAgent && pendingHarness
+      ? {
+          agent: { ...composerAgent, ...pendingHarness },
+          model:
+            modelDisplayName(pendingHarness.model ?? '') ||
+            harnessDisplayName(pendingHarness, snapshot?.acpInstallations),
+          reasoning: reasoningShortLabel(pendingHarness.reasoning || 'default'),
+          ultra: pendingHarness.reasoning === 'ultra',
+          fast: isFastServiceTier(serviceTierValue(pendingHarness.serviceTier)),
+        }
+      : agentSummary
   const {
     call,
     commandCall,
@@ -910,8 +926,26 @@ export function Composer({
   // Car mode starts with speech; the regular composer is one tap away for a passenger.
   const [typing, setTyping] = useApplicationState(false)
   const active = useComposerActive(
-    focused || trayFocused || hasInput || !!editing || dictation.active || composerHistory.active,
+    focused ||
+      trayFocused ||
+      hasInput ||
+      !!editing ||
+      attaching ||
+      serverUploads.uploads.length > 0 ||
+      dictation.active ||
+      composerHistory.active ||
+      turnModelOpen ||
+      settings ||
+      permissionsOpen,
   )
+  // Model and access stay visible for a first message. A thread in progress rests as one row,
+  // unless its next message runs with other settings or cannot run at all.
+  const startingThread = firstMessage && task.status === 'draft'
+  const agentIssue =
+    composerAgent &&
+    permissionPolicyUIIssue(composerAgent, snapshot?.permissionPolicySupported === true)
+  const nextTurnOverride = !!pendingHarness || (nextTurnControls && !!turnSettings)
+  const restingAgentLine = !startingThread && (nextTurnOverride || !!agentIssue)
   const fieldEditable =
     !actions.backgroundSubmitting &&
     draft.ready &&
@@ -1282,9 +1316,17 @@ export function Composer({
     !!task.pullRequest ||
     !!task.workItem ||
     !!actions.draftAttachments?.length
-  const machineSelector = (
+  const setupSheet = useRef<SheetHandle>(null)
+  const afterSetup = (open: () => void) => {
+    if (setupSheet.current) setupSheet.current.dismiss(open)
+    else open()
+  }
+  const targetSelector = (
+    renderControls?: ComponentProps<typeof TaskMachineSelector>['renderControls'],
+  ) => (
     <TaskMachineSelector
-      prominent={false}
+      renderControls={renderControls}
+      present={afterSetup}
       task={task}
       text={draft.text}
       readText={async () =>
@@ -1314,10 +1356,10 @@ export function Composer({
       }}
     />
   )
-  const dockedStartDetails = showStartModes ? (
-    <TaskMachineSelector
-      prominent={false}
-      renderControls={(project, server) => (
+  const machineSelector = showStartModes ? null : targetSelector()
+  const startModes = showStartModes ? targetSelector((_project, _server, scope) => scope) : null
+  const dockedStartDetails = showStartModes
+    ? targetSelector((project, server) => (
         <StartThreadDetailsDrawer
           task={task}
           repository={repository}
@@ -1332,22 +1374,16 @@ export function Composer({
           permissionLabel={composerAgent ? uiText(permissionPolicyLabel(composerAgent)) : undefined}
           projectControl={project}
           serverControl={server}
-          onOpenLinkProjects={() => {
-            dismissComposerKeyboard()
-            setLinkingProjects(true)
-          }}
-          onOpenCheckout={() => {
-            dismissComposerKeyboard()
-            setCheckout(true)
-          }}
+          sheetRef={setupSheet}
+          onOpenLinkProjects={() => afterSetup(() => setLinkingProjects(true))}
+          onOpenCheckout={() => afterSetup(() => setCheckout(true))}
           onOpenPermissions={
             canDirectPermissions
-              ? () => {
-                  if (dictation.active) dictation.stop()
-                  dismissComposerKeyboard()
-                  setPermissionsError('')
-                  setPermissionsOpen(true)
-                }
+              ? () =>
+                  afterSetup(() => {
+                    setPermissionsError('')
+                    setPermissionsOpen(true)
+                  })
               : undefined
           }
           onChangeAutoExecution={(value) =>
@@ -1371,43 +1407,15 @@ export function Composer({
             )
           }
         />
-      )}
-      task={task}
-      text={draft.text}
-      readText={async () =>
-        actions.composerInput?.current
-          ? await actions.composerInput.current.readText().catch(() => latestDraft.current.text)
-          : latestDraft.current.text
-      }
-      disabled={startModeDisabled}
-      onMoving={setMachineMoving}
-      onSelectRemote={
-        onSelectRemote
-          ? async (...args) => {
-              if (latestDraft.current.pendingFork)
-                throw new Error('Resolve the pending fork before changing its computer')
-              return onSelectRemote(...args)
-            }
-          : undefined
-      }
-      onAuto={async () => {
-        const repository = snapshot?.workspace.repositories.find((repo) => repo.kind === 'scratch')
-        if (!repository) throw new Error('The private thread folder is unavailable.')
-        await selectProject(repository, true)
-      }}
-      onProjectChange={async (repository, preserveAuto) => {
-        if (repository.id === task.repositoryId && (preserveAuto || !task.autoProject)) return
-        await selectProject(repository, preserveAuto ? task.autoProject : undefined)
-      }}
-    />
-  ) : null
+      ))
+    : null
   const setup =
     checkoutEditable ||
     (!task.bot && task.execution === 'worktree' && task.pullRequest && !task.checkoutBranch) ? (
       <>
         {checkoutEditable && (
           <View testID="Task setup" style={{ gap: 8, width: '100%' }}>
-            {!showStartModes && machineSelector}
+            {machineSelector}
             {repository?.kind === 'scratch' && !task.autoProject && (
               <Action
                 secondary
@@ -1957,7 +1965,7 @@ export function Composer({
                   flexDirection: 'row',
                   alignItems: 'flex-start',
                   minHeight: 44,
-                  paddingBottom: showOptions ? 0 : COMPOSER_AGENT_LINE,
+                  paddingBottom: !showOptions && restingAgentLine ? COMPOSER_AGENT_LINE : 0,
                 }}
               >
                 <View
@@ -2157,9 +2165,11 @@ export function Composer({
                     gap: 4,
                   }}
                 >
-                  {!active && (
+                  {!active && restingAgentLine && (
                     <ComposerAgentLine
-                      summary={agentSummary}
+                      summary={nextAgentSummary}
+                      nextTurn={nextTurnOverride}
+                      issue={agentIssue}
                       disabled={!fieldEditable}
                       onPress={() => setDraftFocus(randomUUID())}
                     />
@@ -2432,10 +2442,11 @@ export function Composer({
           )}
         </Surface>
       </Animated.View>
-      {active && !dictation.active && (
+      {(active || startingThread) && !dictation.active && (
         <ComposerAgentTray
-          summary={agentSummary}
-          nextTurn={nextTurnControls}
+          summary={nextAgentSummary}
+          nextTurn={nextTurnControls || !!pendingHarness}
+          replacesLine={restingAgentLine}
           modelDisabled={modelSettingsDisabled}
           onOpenModel={() => {
             if (dictation.active) dictation.stop()
@@ -2758,7 +2769,7 @@ export function Composer({
   if (floatOverContent && renderAbove) {
     return (
       <View style={{ flex: 1, position: 'relative' }}>
-        {renderAbove(showStartModes ? null : setup, null, floatingHeight)}
+        {renderAbove(showStartModes ? null : setup, startModes, floatingHeight)}
         <View
           pointerEvents="box-none"
           onLayout={(event) => {
@@ -2781,7 +2792,7 @@ export function Composer({
   }
   return (
     <>
-      {renderAbove?.(showStartModes ? null : setup, null)}
+      {renderAbove?.(showStartModes ? null : setup, startModes)}
       {dock}
     </>
   )

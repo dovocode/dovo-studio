@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Info } from 'lucide-react'
+import { Info, ChevronDown } from 'lucide-react'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
 
@@ -51,14 +51,18 @@ export function StartupDetailsToggle({
       title={open ? uiText('Hide thread info') : uiText('Show thread info')}
       disabled={disabled}
       onClick={onToggle}
-      className={`h-7 gap-1.5 rounded-[var(--radius-control)] px-2 text-xs font-normal transition-colors ${
+      className={`startup-info-toggle h-8 gap-1.5 rounded-[var(--radius-control)] px-2 text-xs font-normal transition-colors ${
         open
           ? 'bg-accent/70 text-foreground'
           : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground'
       }`}
     >
       <Info className="size-3.5 shrink-0" aria-hidden="true" />
-      <span className="hidden sm:inline">{uiText('Thread info')}</span>
+      <span className="startup-info-label">{uiText('Thread info')}</span>
+      <ChevronDown
+        aria-hidden="true"
+        className={`size-3 motion-safe:transition-transform ${open ? 'rotate-180' : ''}`}
+      />
     </Button>
   )
 }

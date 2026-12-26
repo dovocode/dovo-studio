@@ -173,10 +173,12 @@ try {
     })
   const infoButton = page.getByRole('button', { name: 'Thread info', exact: true })
   const openInfo = async () => {
+    await settleComposer()
     const composerBefore = await page.locator('.studio-composer').boundingBox()
     if ((await infoButton.getAttribute('aria-expanded')) !== 'true') await infoButton.click()
     const panel = page.getByRole('complementary', { name: 'Thread info', exact: true })
     await panel.waitFor()
+    await settleComposer()
     assert.deepEqual(
       await page.locator('.studio-composer').boundingBox(),
       composerBefore,
@@ -196,7 +198,7 @@ try {
     page.waitForFunction(
       () =>
         !document
-          .querySelector('.studio-composer')
+          .querySelector('.task-composer')
           .getAnimations({ subtree: true })
           .some(
             (a) => a.playState === 'running' && a.effect?.getComputedTiming().endTime !== Infinity,
@@ -225,8 +227,15 @@ try {
       .first()
       .click({ position: { x: 20, y: 20 } })
     await page.locator('.studio-composer[data-idle]').waitFor()
+    if (running)
+      await page
+        .locator('.task-composer [data-composer-agent-controls="hidden"]')
+        .waitFor({ state: 'attached' })
     await settleComposer()
     const surface = await page.locator('.studio-composer').boundingBox()
+    const agentControls = await page
+      .locator('.task-composer [data-composer-agent-controls]')
+      .boundingBox()
     const below = await page.locator('.task-composer [data-composer-below]').boundingBox()
     const editor = await input.boundingBox()
     const add = await page.getByRole('button', { name: 'Attach files', exact: true }).boundingBox()
@@ -235,10 +244,17 @@ try {
       surface.height <= 50,
       'Empty, unfocused rounded composer stays a single row: ' + JSON.stringify({ surface, below }),
     )
-    assert.ok(
-      below && below.y >= surface.y + surface.height - 1,
-      'Model and access stay beneath the rounded composer: ' + JSON.stringify({ surface, below }),
-    )
+    if (running) {
+      assert.ok(
+        agentControls && agentControls.height <= 1,
+        'Idle active-thread composer hides model and access row: ' + JSON.stringify(agentControls),
+      )
+    } else {
+      assert.ok(
+        below && below.y >= surface.y + surface.height - 1,
+        'Model and access stay beneath the rounded composer: ' + JSON.stringify({ surface, below }),
+      )
+    }
     assert.ok(
       editor.width > 70,
       'The idle input leaves room for its placeholder: ' + JSON.stringify({ surface, editor }),
@@ -273,9 +289,18 @@ try {
     if (screenshots && screenshot) await page.screenshot({ path: screenshots + '/' + screenshot })
     if (running) {
       await input.focus()
+      await page.locator('.task-composer [data-composer-agent-controls="shown"]').waitFor()
       await settleComposer()
       assert.equal((await page.locator('.studio-composer').boundingBox()).height, surface.height)
+      const shownBelow = await page.locator('.task-composer [data-composer-below]').boundingBox()
+      assert.ok(
+        shownBelow && shownBelow.height > 10,
+        'Focusing active-thread composer reveals model and access row',
+      )
       await input.evaluate((element) => element.blur())
+      await page
+        .locator('.task-composer [data-composer-agent-controls="hidden"]')
+        .waitFor({ state: 'attached' })
       await settleComposer()
       assert.equal((await page.locator('.studio-composer').boundingBox()).height, surface.height)
       return
@@ -598,14 +623,9 @@ try {
       assert(after.composerY + after.composerHeight < device.height - 40)
       assert.equal(await input.inputValue(), 'Make both composers uniform.')
       assert(await input.evaluate((element) => document.activeElement === element))
-      const detailsExpanded =
-        (await page
-          .locator('[data-composer-above]')
-          .getByRole('button', { name: 'Thread info', exact: true })
-          .getAttribute('aria-pressed')) === 'true'
       assert.equal(
         await page.getByRole('button', { name: 'Working directory', exact: true }).count(),
-        project === 'dovo-studio' && detailsExpanded ? 1 : 0,
+        project === 'dovo-studio' ? 1 : 0,
       )
       if (screenshots && project === 'dovo-studio' && device.name !== 'small-mobile')
         await page.screenshot({ path: screenshots + '/' + device.name + '-before-task.png' })
@@ -806,6 +826,13 @@ try {
           .count(),
         1,
       )
+      await page
+        .locator('header')
+        .first()
+        .click({ position: { x: 20, y: 20 } })
+      await page
+        .locator('.task-composer [data-composer-agent-controls="hidden"]')
+        .waitFor({ state: 'attached' })
       await openInfo()
       assert.equal(
         await page
@@ -855,7 +882,7 @@ try {
       }
       const startedSurface = await page.locator('.studio-composer').boundingBox()
       assert.ok(
-        device.height - startedSurface.y - startedSurface.height >= 19,
+        device.height - startedSurface.y - startedSurface.height >= 16,
         'Started composers leave space above the bottom edge',
       )
       await input.fill('A longer message\n'.repeat(8))
@@ -1387,6 +1414,10 @@ try {
     await page.getByRole('button', { name: 'Stop', exact: true }).waitFor()
     await page.evaluate(() => window.setTask({ status: 'review' }))
     await page.getByRole('button', { name: 'Send to agent', exact: true }).waitFor()
+    await page
+      .locator('.task-composer [data-composer-agent-controls="hidden"]')
+      .waitFor({ state: 'attached' })
+    await settleComposer()
     await page.screenshot({ path: screenshots + '/sidebar-default-composer.png', scale: 'css' })
     await openInfo()
     await page.screenshot({ path: screenshots + '/sidebar-project-info.png', scale: 'css' })

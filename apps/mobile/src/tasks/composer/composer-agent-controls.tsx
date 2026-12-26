@@ -10,7 +10,7 @@ import { Icon } from '../../ui/controls/icon'
 import { Surface } from '../../ui/layout/surface'
 import { useTheme } from '../../ui/theme'
 
-/** Room the model line takes under the one-line message field. */
+/** Room the model line takes under the one-line message field, when it has something to say. */
 export const COMPOSER_AGENT_LINE = 34
 
 /** What the next message runs with. */
@@ -41,10 +41,19 @@ export function useComposerActive(engaged: boolean) {
 
 const glide = Easing.bezier(0.22, 1, 0.36, 1)
 const inLine = { translateX: 42, translateY: -34, scale: 0.86 }
+/** With no line to become, the buttons slide out from under the composer. */
+const underComposer = { translateX: 0, translateY: -12, scale: 0.94 }
 const atRest = { translateX: 0, translateY: 0, scale: 1 }
 const at = ({ translateX, translateY, scale }: typeof atRest) => ({
   transform: [{ translateX }, { translateY }, { scale }],
 })
+
+const morphOrigins = {
+  line: inLine,
+  besideLine: { ...inLine, translateX: 0 },
+  composer: underComposer,
+}
+type MorphOrigin = keyof typeof morphOrigins
 
 /** The line and the model button travel the same path, so one appears to become the other. */
 function useMorph() {
@@ -52,18 +61,19 @@ function useMorph() {
   const motion = reduceMotion ? ReduceMotion.Always : ReduceMotion.System
   return {
     // Liquid glass does not draw inside a view that starts transparent, so only its text fades in.
-    leaveLine: (fromLine: boolean) =>
+    leaveLine: (from: MorphOrigin) =>
       new Keyframe({
-        0: at(fromLine ? inLine : { ...inLine, translateX: 0 }),
+        0: at(morphOrigins[from]),
         100: { ...at(atRest), easing: glide },
       })
         .duration(280)
         .reduceMotion(motion),
-    joinLine: (fromLine: boolean) =>
+    joinLine: (to: MorphOrigin) =>
       new Keyframe({
-        0: at(atRest),
+        0: { opacity: 1, ...at(atRest) },
         100: {
-          ...at(fromLine ? inLine : { ...inLine, translateX: 0 }),
+          opacity: to === 'composer' ? 0 : 1,
+          ...at(morphOrigins[to]),
           easing: glide,
         },
       })
@@ -142,13 +152,19 @@ function useSummaryValue(summary: ComposerAgentSummary) {
   return `${summary.model}, ${summary.reasoning} ${kind}${summary.fast ? ', Fast mode' : ''}`
 }
 
-/** The model and reasoning inside a composer that is not in use. */
+/** Inside a resting composer, points out a next-turn model or an access problem. */
 export function ComposerAgentLine({
   summary,
+  nextTurn,
+  issue,
   disabled,
   onPress,
 }: {
   summary: ComposerAgentSummary
+  /** The model differs from the thread and applies to the next message. */
+  nextTurn: boolean
+  /** Why the current access settings cannot run. */
+  issue?: string
   disabled: boolean
   onPress: () => void
 }) {
@@ -168,7 +184,9 @@ export function ComposerAgentLine({
         accessibilityRole="button"
         accessibilityLabel={uiText('Agent & model')}
         accessibilityValue={{
-          text: fullAccess ? [value, uiText('Full access')].join(', ') : value,
+          text: [nextTurn && uiText('Next'), value, fullAccess && uiText('Full access'), issue]
+            .filter(Boolean)
+            .join(', '),
         }}
         accessibilityState={{ disabled }}
         disabled={disabled}
@@ -182,9 +200,18 @@ export function ComposerAgentLine({
           minHeight: 44,
         }}
       >
+        {nextTurn && (
+          <Text style={{ fontSize: 11, fontWeight: '600', color: colors.accent }}>
+            {uiText('Next')}
+          </Text>
+        )}
         <SummaryText summary={summary} small />
-        {fullAccess && (
-          <Icon name={accessPermissionIcon('full-access')} color={colors.warning} size={12} />
+        {(fullAccess || issue) && (
+          <Icon
+            name={issue ? 'error' : accessPermissionIcon('full-access')}
+            color={colors.warning}
+            size={12}
+          />
         )}
       </Pressable>
     </Animated.View>
@@ -197,7 +224,8 @@ function TrayButton({
   disabled,
   onPress,
   onFocusChange,
-  fromLine = false,
+  origin,
+  shrink = false,
   children,
 }: {
   label: string
@@ -205,16 +233,17 @@ function TrayButton({
   disabled: boolean
   onPress: () => void
   onFocusChange: (focused: boolean) => void
-  /** The model button starts where the model line was, and gives way when space is short. */
-  fromLine?: boolean
+  origin: MorphOrigin
+  /** Gives way when space is short. */
+  shrink?: boolean
   children: ReactNode
 }) {
   const { leaveLine, joinLine, showText } = useMorph()
   return (
     <Animated.View
-      entering={leaveLine(fromLine)}
-      exiting={joinLine(fromLine)}
-      style={{ flexShrink: fromLine ? 1 : 0, minWidth: 0 }}
+      entering={leaveLine(origin)}
+      exiting={joinLine(origin)}
+      style={{ flexShrink: shrink ? 1 : 0, minWidth: 0 }}
     >
       <Pressable
         accessibilityRole="button"
@@ -250,10 +279,11 @@ function TrayButton({
   )
 }
 
-/** The model and access buttons under a composer that is in use. */
+/** The model and access buttons under a composer that is in use or starts a thread. */
 export function ComposerAgentTray({
   summary,
   nextTurn,
+  replacesLine,
   modelDisabled,
   onOpenModel,
   accessAgent,
@@ -264,6 +294,8 @@ export function ComposerAgentTray({
   summary: ComposerAgentSummary
   /** The choice applies to the next message, not to the running one. */
   nextTurn: boolean
+  /** The resting composer shows the model line, so the buttons travel to and from it. */
+  replacesLine: boolean
   modelDisabled: boolean
   onOpenModel: () => void
   /** Set when access can be changed from the composer. */
@@ -293,7 +325,8 @@ export function ComposerAgentTray({
       }}
     >
       <TrayButton
-        fromLine
+        origin={replacesLine ? 'line' : 'composer'}
+        shrink
         label={uiText('Agent & model')}
         value={`${nextTurn ? 'Next turn: ' : ''}${value}`}
         disabled={modelDisabled}
@@ -305,6 +338,7 @@ export function ComposerAgentTray({
       </TrayButton>
       {accessAgent && access && (
         <TrayButton
+          origin={replacesLine ? 'besideLine' : 'composer'}
           label={uiText('Configure thread permissions')}
           value={access}
           disabled={accessDisabled}

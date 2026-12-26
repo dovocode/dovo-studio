@@ -1,5 +1,5 @@
 import { Schema } from 'effect'
-import type { ReactNode } from 'react'
+import type { ComponentProps } from 'react'
 import { View } from 'react-native'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
@@ -28,15 +28,15 @@ export function TaskMachineSelector({
   onProjectChange,
   onAuto,
   onSelectRemote,
-  prominent,
   renderControls,
+  present,
 }: {
   task: Task
   text: string
   readText?: () => Promise<string>
   disabled: boolean
-  prominent?: boolean
-  renderControls?: (project: ReactNode, server: ReactNode, projectList?: ReactNode) => ReactNode
+  renderControls?: ComponentProps<typeof FolderPicker>['renderControls']
+  present?: ComponentProps<typeof FolderPicker>['present']
   onMoving: (moving: boolean) => void
   onAuto: () => Promise<void>
   onProjectChange: (repository: Repository, preserveAuto?: boolean) => Promise<void>
@@ -55,12 +55,12 @@ export function TaskMachineSelector({
     (repo) => repo.id === task.repositoryId,
   )
   return (
-    <View style={{ gap: 4, width: prominent ? '100%' : undefined }}>
+    <View style={{ gap: 4, width: '100%' }}>
       <FolderPicker
         allowOffline={!!onSelectRemote}
         stacked
-        prominent={prominent}
         renderControls={renderControls}
+        present={present}
         autoProject={task.autoProject}
         onAuto={runtime.snapshot?.autoProjectSelectionEnabled === true ? onAuto : undefined}
         value={task.repositoryId}
