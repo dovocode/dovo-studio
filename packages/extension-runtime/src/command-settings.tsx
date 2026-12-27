@@ -184,7 +184,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
     setSettings(next)
     setSaved(false)
   }
-  const toggleComputerUse = (checked: boolean, field: ComputerSwitch = 'cuaEnabled') => {
+  const toggleComputerUse = (checked: boolean, field: ComputerSwitch) => {
     if (!settings || !baseline || busy || !connected) return
     const previousBaseline = baseline
     const draftCua = settings.cua
@@ -394,7 +394,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                     label={uiText('Enable agent computer use on this computer')}
                     checked={settings.cuaEnabled}
                     disabled={busy || !connected}
-                    onChange={toggleComputerUse}
+                    onChange={(checked) => toggleComputerUse(checked, 'cuaEnabled')}
                   />
                 </SettingRow>
               </SettingsGroup>

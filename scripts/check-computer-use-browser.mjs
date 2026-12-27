@@ -30,6 +30,8 @@ try {
       '../ui/controls/icon': 'export const Icon=()=>null;',
       '../state/application-state': state,
       '../connection/provider': runtime,
+      'expo-secure-store':
+        'export const WHEN_UNLOCKED_THIS_DEVICE_ONLY=1;export const getItemAsync=async()=>null;export const setItemAsync=async()=>{};',
       'react-native': controls,
       '../../ui/controls/field': controls,
       '../../ui/controls/action': controls,

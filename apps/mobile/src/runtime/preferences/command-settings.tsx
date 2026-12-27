@@ -176,7 +176,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
       cuaGeneration.current++
     }
   }, [read, connected, computerUse, retry])
-  const toggleComputerUse = (value: boolean, field: ComputerSwitch = 'cuaEnabled') =>
+  const toggleComputerUse = (value: boolean, field: ComputerSwitch) =>
     act(() =>
       mobileWorkflow(function* () {
         if (!settings || !baseline) return
@@ -348,7 +348,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   accessibilityLabel={uiText('Enable agent computer use on this computer')}
                   value={settings.cuaEnabled}
                   disabled={busy || !connected}
-                  onValueChange={toggleComputerUse}
+                  onValueChange={(value) => toggleComputerUse(value, 'cuaEnabled')}
                 />
               </View>
               <Text style={styles.muted}>
