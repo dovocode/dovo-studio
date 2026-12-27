@@ -5,15 +5,33 @@ import { basename } from 'node:path'
 import type { IPty } from 'node-pty'
 
 const execute = promisify(execFile)
+const PS_TIMEOUT_MS = 4000
+const PS_MAX_BUFFER = 4 * 1024 * 1024
+
+function isPsTimeout(error: unknown) {
+  return error instanceof Error && 'killed' in error && error.killed === true
+}
+
+async function readProcessTable(columns: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const { stdout } = await execute('/bin/ps', ['-A', '-o', columns], {
+        encoding: 'utf8',
+        timeout: PS_TIMEOUT_MS,
+        maxBuffer: PS_MAX_BUFFER,
+      })
+      return stdout
+    } catch (error) {
+      if (attempt === 0 && isPsTimeout(error)) continue
+      throw error
+    }
+  }
+}
 
 /** Be conservative: an idle agent must not take an unrelated background job to sleep. */
 export async function canSleepTerminal(pid: number, program: string) {
   if (process.platform === 'win32') return false
-  const { stdout } = await execute('/bin/ps', ['-A', '-o', 'pid=,ppid=,comm='], {
-    encoding: 'utf8',
-    timeout: 2000,
-    maxBuffer: 2 * 1024 * 1024,
-  })
+  const stdout = await readProcessTable('pid=,ppid=,comm=')
   const entries = stdout.split('\n').flatMap((line) => {
     const match = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line)
     return match ? [{ pid: Number(match[1]), parent: Number(match[2]), command: match[3]! }] : []
@@ -33,11 +51,7 @@ type ProcessIdentity = {
   zombie: boolean
 }
 async function processes() {
-  const { stdout } = await execute('/bin/ps', ['-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart='], {
-    encoding: 'utf8',
-    timeout: 2000,
-    maxBuffer: 2 * 1024 * 1024,
-  })
+  const stdout = await readProcessTable('pid=,ppid=,pgid=,stat=,lstart=')
   const result = new Map<number, ProcessIdentity>()
   for (const line of stdout.split('\n')) {
     const match = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(.+?)\s*$/.exec(line)
@@ -96,16 +110,18 @@ export async function stopUnixTerminal(
   for (const child of [...live].reverse()) if (child.pid !== root.pid) signal(child, 'SIGTERM')
   if (!exited() && live.some((identity) => identity.pid === root.pid)) terminal.kill()
   const started = Date.now()
-  let forced = false
+  let forcedAt: number | undefined
   while (true) {
+    if (owned.length === 1 && exited()) return
     const remaining = survivors(await processes())
     if (!remaining.length) return
-    if (!forced && Date.now() - started >= 1000) {
+    const now = Date.now()
+    if (forcedAt === undefined && now - started >= 1000) {
       for (const child of [...remaining].reverse()) signal(child, 'SIGKILL')
-      forced = true
-    }
-    if (Date.now() - started >= 3000)
+      forcedAt = now
+    } else if (forcedAt !== undefined && now - forcedAt >= 2000) {
       throw new Error('Terminal child processes did not exit during shutdown')
+    }
     await delay(100)
   }
 }

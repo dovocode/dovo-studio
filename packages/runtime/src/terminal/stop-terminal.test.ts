@@ -77,3 +77,66 @@ it('reports inspection failures without signalling unknown processes', async () 
   await expect(stopUnixTerminal({ pid: 101, kill }, () => false)).rejects.toThrow('ps unavailable')
   expect(kill).not.toHaveBeenCalled()
 })
+
+it('retries once when ps times out under load and completes shutdown', async () => {
+  const timeoutError = Object.assign(new Error('Command failed: /bin/ps\n'), {
+    killed: true,
+    signal: 'SIGTERM',
+  })
+  const root = row(101, 1, 101, 'Wed Oct 8 09:00:00 2026')
+  let exited = false
+  fixture.execute
+    .mockRejectedValueOnce(timeoutError)
+    .mockResolvedValueOnce({ stdout: root, stderr: '' })
+    .mockResolvedValueOnce({ stdout: root, stderr: '' })
+  const kill = vi.fn<() => void>(() => {
+    exited = true
+  })
+  await stopUnixTerminal({ pid: 101, kill }, () => exited)
+  expect(kill).toHaveBeenCalledTimes(1)
+  // Retried the timed-out first snapshot, verified identity, then skipped the post-exit poll because root had no children.
+  expect(fixture.execute).toHaveBeenCalledTimes(3)
+})
+
+it('fails without signalling unknown processes when ps times out twice', async () => {
+  const timeoutError = Object.assign(new Error('Command failed: /bin/ps\n'), {
+    killed: true,
+    signal: 'SIGTERM',
+  })
+  fixture.execute.mockRejectedValue(timeoutError)
+  const kill = vi.fn<() => void>()
+  await expect(stopUnixTerminal({ pid: 101, kill }, () => false)).rejects.toThrow(
+    'Command failed: /bin/ps',
+  )
+  expect(kill).not.toHaveBeenCalled()
+  expect(fixture.execute).toHaveBeenCalledTimes(2)
+})
+
+it('rechecks survivors after sending SIGKILL even when a slow ps call exceeds 3s', async () => {
+  vi.useFakeTimers()
+  try {
+    const root = row(101, 1, 101, 'Wed Oct 8 09:00:00 2026')
+    const child = row(102, 101, 101, 'Wed Oct 8 09:00:01 2026')
+    let childAlive = true
+    fixture.execute
+      .mockResolvedValueOnce({ stdout: root + child, stderr: '' })
+      .mockResolvedValueOnce({ stdout: root + child, stderr: '' })
+      .mockImplementationOnce(async () => {
+        // Simulate a slow ps snapshot taking 3500ms after SIGTERM.
+        vi.advanceTimersByTime(3500)
+        return { stdout: child, stderr: '' }
+      })
+      .mockImplementation(async () => ({ stdout: childAlive ? child : '', stderr: '' }))
+    const kill = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+      if (pid === 102 && signal === 'SIGKILL') childAlive = false
+      return true
+    })
+    const stopping = stopUnixTerminal({ pid: 101, kill: () => {} }, () => false)
+    await vi.advanceTimersByTimeAsync(100)
+    await stopping
+    expect(kill).toHaveBeenCalledWith(102, 'SIGTERM')
+    expect(kill).toHaveBeenCalledWith(102, 'SIGKILL')
+  } finally {
+    vi.useRealTimers()
+  }
+})
