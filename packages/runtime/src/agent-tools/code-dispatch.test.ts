@@ -23,6 +23,20 @@ it('keeps image and audio blocks from selected tool results', async () => {
   expect(dovo).toHaveBeenCalledTimes(1)
 })
 
+it('hints when a script defines an uncalled main() and produces no output or calls', async () => {
+  const output = await executeCodeTool({
+    code: 'async function main() { return await tools.search({ source: "dovo", query: "artifact" }) }',
+    signal: new AbortController().signal,
+    tools: [codeToolDefinition],
+    dovo: async () => ({ content: [] }),
+    remote: async () => ({}),
+  })
+  expect(output.isError).not.toBe(true)
+  const parsed = JSON.parse((output.content[0] as { text: string }).text)
+  expect(parsed.calls).toBe(0)
+  expect(parsed.hint).toContain('top-level async JS')
+})
+
 it('reports nested MCP errors and rejects recursion before calling the tool', async () => {
   const remote = vi.fn<() => Promise<CallToolResult>>(async () => ({
     isError: true,
@@ -279,7 +293,9 @@ it('supports string shorthand, cross-server MCP fan-out, and overflow-proof auto
   })
   expect(payload.result.shorthand.tools[0].name).toBe('tool_12')
   expect(payload.result.fullList.truncatedSchemas).toBe(true)
-  expect(payload.result.fullList.tools).toHaveLength(45)
+  expect(payload.result.fullList.tools).toHaveLength(10)
+  expect(payload.result.fullList.totalMatches).toBe(45)
+  expect(payload.result.fullList.nextOffset).toBe(10)
   expect(payload.result.fullList.tools[0]).toMatchObject({
     name: 'tool_0',
     actions: ['run_0', 'inspect_0'],
@@ -288,7 +304,7 @@ it('supports string shorthand, cross-server MCP fan-out, and overflow-proof auto
   expect(payload.result.fullList.tools[0]).not.toHaveProperty('inputSchema')
 })
 
-it('packs queried tools.search results progressively so large limit queries never overflow 64 KiB', async () => {
+it('enforces an 8 KiB serialized byte budget in auto mode, supports pagination, action schema projection, and surfaces unavailable MCP servers', async () => {
   const bulkyTools = Array.from({ length: 45 }, (_, i) => ({
     name: `automation_tool_${i}`,
     description: `Automation helper ${i} ` + 'y'.repeat(1600),
@@ -301,26 +317,114 @@ it('packs queried tools.search results progressively so large limit queries neve
       required: ['action'],
     },
   }))
-  const res = await executeCodeTool({
-    code: `return await tools.search({ source: 'dovo', query: 'automation', limit: 45 })`,
-    signal: new AbortController().signal,
-    tools: [codeToolDefinition, ...bulkyTools],
-    dovo: async () => ({ content: [] }),
-    remote: async () => ({ tools: [] }),
+  const oversizedUnionTool: Parameters<typeof executeCodeTool>[0]['tools'][number] = {
+    name: 'huge_studio_tool',
+    description: 'Manage huge studio operations.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        runtimeId: { type: 'string' },
+        command: {
+          anyOf: [
+            {
+              anyOf: [
+                {
+                  type: 'object',
+                  properties: { action: { const: 'read' }, id: { type: 'string' } },
+                  required: ['action', 'id'],
+                  additionalProperties: false,
+                },
+                {
+                  type: 'object',
+                  properties: {
+                    action: { const: 'create' },
+                    definition: { $ref: '#/$defs/HugeDef' },
+                  },
+                  required: ['action', 'definition'],
+                  additionalProperties: false,
+                },
+              ],
+            },
+            { type: 'string' },
+          ],
+        },
+      },
+      required: ['command'],
+      $defs: {
+        HugeDef: { type: 'string', description: 'H'.repeat(14_000) },
+      },
+    },
+  }
+  const run = (code: string, remoteOverride?: Parameters<typeof executeCodeTool>[0]['remote']) =>
+    executeCodeTool({
+      code,
+      signal: new AbortController().signal,
+      tools: [codeToolDefinition, oversizedUnionTool, ...bulkyTools],
+      dovo: async () => ({ content: [] }),
+      remote: remoteOverride ?? (async () => ({ tools: [] })),
+    })
+
+  // Broad query with high limit still obeys the 8 KiB serialized auto response budget.
+  const broadRes = await run(
+    `return await tools.search({ source: 'dovo', query: 'automation', limit: 45 })`,
+  )
+  expect(broadRes.isError).not.toBe(true)
+  const broadRaw = (broadRes.content[0] as { text: string }).text
+  const broadPayload = JSON.parse(broadRaw)
+  expect(Buffer.byteLength(JSON.stringify(broadPayload.result), 'utf8')).toBeLessThanOrEqual(
+    8 * 1024,
+  )
+  expect(broadPayload.result.truncatedSchemas).toBe(true)
+  expect(broadPayload.result.totalMatches).toBe(45)
+  expect(broadPayload.result.nextOffset).toBe(broadPayload.result.tools.length)
+
+  // Oversized single tool is summarized cleanly without action, then projected compactly with action:"read".
+  const oversizedRes = await run(
+    `return await tools.search({ source: 'dovo', query: 'huge_studio_tool' })`,
+  )
+  expect(oversizedRes.isError).not.toBe(true)
+  const oversizedResult = JSON.parse((oversizedRes.content[0] as { text: string }).text).result
+  expect(Buffer.byteLength(JSON.stringify(oversizedResult), 'utf8')).toBeLessThanOrEqual(8 * 1024)
+  expect(oversizedResult.tools[0]).toMatchObject({
+    name: 'huge_studio_tool',
+    schemaOversized: true,
   })
-  expect(res.isError).not.toBe(true)
-  const raw = (res.content[0] as { text: string }).text
-  expect(Buffer.byteLength(raw, 'utf8')).toBeLessThan(64 * 1024)
-  const payload = JSON.parse(raw)
-  expect(payload.retained).toBeUndefined()
-  expect(payload.result.truncatedSchemas).toBe(true)
-  expect(payload.result.tools).toHaveLength(45)
-  expect(payload.result.tools[0]).toHaveProperty('inputSchema')
-  expect(payload.result.tools[44]).not.toHaveProperty('inputSchema')
-  expect(payload.result.tools[44]).toMatchObject({
-    actions: ['create_44', 'list_44'],
-    required: ['action'],
-  })
+  expect(oversizedResult.tools[0]).not.toHaveProperty('inputSchema')
+
+  const projectedRes = await run(
+    `return await tools.search({ source: 'dovo', query: 'huge_studio_tool', action: 'read' })`,
+  )
+  expect(projectedRes.isError).not.toBe(true)
+  const projectedResult = JSON.parse((projectedRes.content[0] as { text: string }).text).result
+  expect(projectedResult.tools[0].projectedAction).toBe('read')
+  expect(projectedResult.tools[0].inputSchema.$defs).toBeUndefined()
+  expect(JSON.stringify(projectedResult.tools[0].inputSchema).length).toBeLessThan(600)
+
+  // Pagination page 2 returns disjoint entries.
+  const page2Res = await run(`return await tools.search({ source: 'dovo', offset: 10, limit: 10 })`)
+  const page2Result = JSON.parse((page2Res.content[0] as { text: string }).text).result
+  expect(page2Result.offset).toBe(10)
+  expect(page2Result.tools).toHaveLength(10)
+  expect(page2Result.nextOffset).toBe(20)
+
+  // Failing/uninspected MCP servers are surfaced explicitly instead of silently disappearing.
+  const mcpErrRes = await run(
+    `return await tools.search({ source: 'mcp', query: 'ticket' })`,
+    async (cmd) => {
+      if (cmd.source === 'mcp' && cmd.name === '__servers') {
+        return {
+          servers: ['s1', 's2', 's3', 's4', 's5', 's6', 's7', 's8', 's9', 's10'],
+        }
+      }
+      if (cmd.source === 'mcp' && cmd.name === '__catalog' && cmd.server === 's1') {
+        throw new Error('upstream offline')
+      }
+      return { tools: [] }
+    },
+  )
+  const mcpErrPayload = JSON.parse((mcpErrRes.content[0] as { text: string }).text).result
+  expect(mcpErrPayload.unavailableServers).toEqual(['s1'])
+  expect(mcpErrPayload.uninspectedServers).toEqual(['s8', 's9'])
 })
 
 it('returns self-healing action-owner and schema hints on missed tool names and invalid args', async () => {
@@ -410,4 +514,50 @@ it('reports the exact matching anyOf branch required fields when a union-schema 
   expect((missingRepo.content[0] as { text: string }).text).toContain(
     "For action='worktrees': Required: action, repositoryId",
   )
+})
+
+it('caps auto-mode tools.search to top 3 full schemas within an 8 KiB budget while honoring explicit detail:"full"', async () => {
+  const manyTools = Array.from({ length: 8 }, (_, idx) => ({
+    name: `deploy_step_${idx}`,
+    description: `Deployment helper ${idx} for staging and production releases.`,
+    inputSchema: {
+      type: 'object' as const,
+      properties: {
+        target: { type: 'string' as const, description: 'Environment target name.' },
+        payload: { type: 'string' as const, description: 'x'.repeat(400) },
+      },
+      required: ['target'],
+    },
+  }))
+  const run = (code: string) =>
+    executeCodeTool({
+      code,
+      signal: new AbortController().signal,
+      tools: [codeToolDefinition, ...manyTools],
+      dovo: async () => ({ content: [] }),
+      remote: async () => ({ tools: [] }),
+    })
+
+  const autoRes = await run(`return await tools.search({ source: 'dovo', query: 'deploy_step' })`)
+  expect(autoRes.isError).not.toBe(true)
+  const autoPayload = JSON.parse((autoRes.content[0] as { text: string }).text).result
+  expect(autoPayload.truncatedSchemas).toBe(true)
+  const autoFullCount = autoPayload.tools.filter(
+    (t: Record<string, unknown>) => 'inputSchema' in t,
+  ).length
+  expect(autoFullCount).toBeGreaterThanOrEqual(1)
+  expect(autoFullCount).toBeLessThanOrEqual(3)
+
+  const browseRes = await run(`return await tools.search({ source: 'dovo' })`)
+  const browsePayload = JSON.parse((browseRes.content[0] as { text: string }).text).result
+  expect(browsePayload.truncatedSchemas).toBe(true)
+  expect(browsePayload.tools.every((t: Record<string, unknown>) => !('inputSchema' in t))).toBe(
+    true,
+  )
+
+  const fullRes = await run(
+    `return await tools.search({ source: 'dovo', query: 'deploy_step', detail: 'full' })`,
+  )
+  const fullPayload = JSON.parse((fullRes.content[0] as { text: string }).text).result
+  expect(fullPayload.tools.every((t: Record<string, unknown>) => 'inputSchema' in t)).toBe(true)
 })

@@ -95,7 +95,7 @@ async function bundle(contents) {
     '../../ui/content/markdown': 'export const Markdown=({text})=><span>{text}</span>;',
     '../../agents/harness-icon': 'export const HarnessIcon=()=>null;',
     '../../agents/use-model-catalog':
-      'export const useCachedModelCatalog=()=>({modelName:"",catalog:null});',
+      'export const useCachedModelCatalog=()=>({modelName:"",catalog:null});export const useModelCatalog=()=>({catalog:null,loading:false,error:""});',
     '../../runtime/state/app-active':
       'export const useForegroundInterval=()=>{};export const useAppActive=()=>true;export const useScreenActive=()=>true;',
     '../runtime/state/app-active':

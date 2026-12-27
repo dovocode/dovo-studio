@@ -122,17 +122,28 @@ export function createCompetitiveRoute(s: Services) {
         })
       }
 
-      // #4 Editable approval arguments
+      // #4 Editable approval arguments (supports atomic edit+decide behind atomicEditApproveSupported)
       if (path === '/api/approvals/edit-decide') {
         if (agentDeviceAccess) throw new HttpError(403, 'Human device required to edit approvals.')
         const raw = yield* serviceResult(body(request, 32 * 1024))
         const input = decode(editableApprovalReplySchema, raw)
+        const pending = s.approvals.list().find((item) => item.id === input.approvalId)
+        if (input.applyDecision && !pending) {
+          throw new HttpError(404, 'Approval is no longer pending.')
+        }
         if (input.editedArgs) {
           s.approvals.recordEditedArgs(input.approvalId, input.editedArgs)
         }
-        const pending = s.approvals.list().find((item) => item.id === input.approvalId)
         s.approvals.resetTimeouts(pending?.taskId ?? input.approvalId)
-        return { ok: true, approvalId: input.approvalId, editedArgs: input.editedArgs ?? {} }
+        if (input.applyDecision) {
+          s.approvals.decide(input.approvalId, input.decision)
+        }
+        return {
+          ok: true,
+          approvalId: input.approvalId,
+          editedArgs: input.editedArgs ?? {},
+          ...(input.applyDecision ? { decided: true, decision: input.decision } : {}),
+        }
       }
 
       // #15 Smart approval timeout config

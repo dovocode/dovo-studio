@@ -1,5 +1,5 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   appendWaveformSample,
   formatRightPanelReference,
@@ -31,82 +31,150 @@ import type { CheckpointReviewAction } from '../detail/checkpoint-review'
 export function MruThreadSwitcherOverlay({
   open,
   items,
+  selectedId,
   selectedIndex,
   onSelect,
   onStep,
+  onSelectId,
   onClose,
 }: {
   open: boolean
   items: ReadonlyArray<{ id: string; title: string; status: string; project?: string }>
-  selectedIndex: number
+  selectedId?: string
+  selectedIndex?: number
   onSelect: (id: string) => void
-  onStep: (nextIndex: number) => void
+  onStep?: (nextIndex: number) => void
+  onSelectId?: (nextId: string) => void
   onClose: () => void
 }) {
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const previousFocusRef = useRef<HTMLElement | null>(null)
+  const resolvedIndex = (() => {
+    if (selectedId) {
+      const found = items.findIndex((item) => item.id === selectedId)
+      if (found >= 0) return found
+    }
+    if (typeof selectedIndex === 'number' && selectedIndex >= 0 && selectedIndex < items.length) {
+      return selectedIndex
+    }
+    return 0
+  })()
+
   useEffect(() => {
     if (!open) return
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    dialogRef.current?.focus({ preventScroll: true })
+    return () => {
+      const prior = previousFocusRef.current
+      previousFocusRef.current = null
+      if (prior && prior.isConnected) prior.focus({ preventScroll: true })
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    dialogRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
+  }, [open, resolvedIndex])
+
+  useEffect(() => {
+    if (!open) return
+    const stepSelection = (delta: 1 | -1) => {
+      const nextIdx = stepMruIndex(resolvedIndex, items.length, delta)
+      const nextItem = items[nextIdx]
+      if (nextItem && onSelectId) onSelectId(nextItem.id)
+      onStep?.(nextIdx)
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
+        event.stopImmediatePropagation()
         onClose()
-      } else if (event.key === 'ArrowDown' || (event.ctrlKey && event.key === 'n')) {
+      } else if (
+        event.key === 'ArrowDown' ||
+        (event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          (event.key === 'n' || (event.key === 'Tab' && !event.shiftKey)))
+      ) {
         event.preventDefault()
-        onStep(stepMruIndex(selectedIndex, items.length, 1))
-      } else if (event.key === 'ArrowUp' || (event.ctrlKey && event.key === 'p')) {
+        event.stopImmediatePropagation()
+        stepSelection(1)
+      } else if (
+        event.key === 'ArrowUp' ||
+        (event.ctrlKey &&
+          !event.metaKey &&
+          !event.altKey &&
+          (event.key === 'p' || (event.key === 'Tab' && event.shiftKey)))
+      ) {
         event.preventDefault()
-        onStep(stepMruIndex(selectedIndex, items.length, -1))
+        event.stopImmediatePropagation()
+        stepSelection(-1)
       } else if (event.key === 'Enter') {
         event.preventDefault()
-        const picked = items[selectedIndex]
+        event.stopImmediatePropagation()
+        const picked = items[resolvedIndex]
         if (picked) onSelect(picked.id)
       }
     }
     const onKeyUp = (event: KeyboardEvent) => {
       if (event.key === 'Control') {
-        const picked = items[selectedIndex]
+        const picked = items[resolvedIndex]
         if (picked) onSelect(picked.id)
         else onClose()
       }
     }
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
+    const onBlur = () => onClose()
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keyup', onKeyUp, true)
+    window.addEventListener('blur', onBlur)
     return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('keyup', onKeyUp, true)
+      window.removeEventListener('blur', onBlur)
     }
-  }, [open, items, selectedIndex, onSelect, onStep, onClose])
+  }, [open, items, resolvedIndex, onSelect, onStep, onSelectId, onClose])
 
   if (!open || items.length === 0) return null
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-label="Recent threads switcher"
-      className="fixed left-1/2 top-20 z-50 w-[26rem] max-w-[92vw] -translate-x-1/2 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 text-ink-primary shadow-[var(--skin-shadow-elevation-2)] p-2"
+      className="fixed left-1/2 top-20 z-50 w-[26rem] max-w-[92vw] -translate-x-1/2 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-2 text-ink-primary shadow-[var(--skin-shadow-elevation-2)] outline-none"
     >
       <div className="mb-1.5 flex items-center justify-between px-2 text-micro text-muted-foreground">
         <span>Recent threads (MRU)</span>
         <span>Ctrl+Tab / ↑↓ · Release Ctrl to jump</span>
       </div>
-      <ul className="max-h-72 space-y-0.5 overflow-y-auto">
-        {items.map((item, idx) => (
-          <li key={item.id}>
-            <button
-              type="button"
-              onClick={() => onSelect(item.id)}
-              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs ${
-                idx === selectedIndex
-                  ? 'bg-accent text-accent-foreground'
-                  : 'text-foreground hover:bg-accent/50'
-              }`}
-            >
-              <span className="truncate font-medium">{item.title}</span>
-              <span className="shrink-0 text-micro text-muted-foreground">
-                {item.project ? `${item.project} · ` : ''}
-                {item.status}
-              </span>
-            </button>
-          </li>
-        ))}
+      <ul
+        role="listbox"
+        aria-label="Recent threads"
+        className="max-h-72 space-y-0.5 overflow-y-auto"
+      >
+        {items.map((item, idx) => {
+          const selected = idx === resolvedIndex
+          return (
+            <li key={item.id} role="option" aria-selected={selected}>
+              <button
+                type="button"
+                onClick={() => onSelect(item.id)}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs ${
+                  selected
+                    ? 'bg-accent text-accent-foreground'
+                    : 'text-foreground hover:bg-accent/50'
+                }`}
+              >
+                <span className="truncate font-medium">{item.title}</span>
+                <span className="shrink-0 text-micro text-muted-foreground">
+                  {item.project ? `${item.project} · ` : ''}
+                  {item.status}
+                </span>
+              </button>
+            </li>
+          )
+        })}
       </ul>
     </div>
   )

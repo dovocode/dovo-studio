@@ -1675,6 +1675,16 @@ export function Composer({
   }
   const sendInBackground = useCommittedCallback(() => void send('queue', true))
   const sendAlternative = useCommittedCallback(() => void send(other))
+  const retryFailedPending = useCommittedCallback(() => void send(retryMode))
+  useEffect(() => {
+    const onRetryPending = (event: Event) => {
+      const detail = (event as CustomEvent<{ taskId?: string; messageId?: string }>).detail
+      if (detail?.taskId !== task.id) return
+      retryFailedPending()
+    }
+    window.addEventListener('dovo:retry-pending-message', onRetryPending)
+    return () => window.removeEventListener('dovo:retry-pending-message', onRetryPending)
+  }, [task.id, retryFailedPending])
   const startFork = async () => {
     if (plan) {
       setError('Turn off plan mode before forking. Fork uses this thread’s configuration.')
@@ -2260,181 +2270,213 @@ export function Composer({
               onAttachRawAudio={(file) => void attachments.upload([file])}
               feedbackTarget={dictationFeedback}
             />
-            {!pendingQuestion && (editing || task.status !== 'running' || hasInput) && (
-              <div
-                className="composer-send-group flex shrink-0 items-center gap-1"
-                role="group"
-                aria-label="Send message"
-              >
-                <ComposerSubmit
-                  busy={sending}
-                  title={
-                    editing
-                      ? 'Save changes (Enter)'
-                      : childStop !== undefined && snapshot?.stoppedChildResumeSupported
-                        ? 'Resume child with message (Enter)'
-                        : backgroundPreview
-                          ? 'Start in background (Alt+Enter)'
-                          : stageFirst
-                            ? 'Add to queue (Enter)'
-                            : steerFirst
-                              ? `Steer agent (${submitShortcut})`
-                              : effectiveRunning
-                                ? `Queue follow-up (${submitShortcut})`
-                                : directFirst
-                                  ? 'Send now (Enter)'
-                                  : 'Send message (Enter)'
-                  }
-                  aria-label={
-                    editing
-                      ? uiText('Save changes')
-                      : childStop !== undefined && snapshot?.stoppedChildResumeSupported
-                        ? 'Resume child with message'
-                        : backgroundPreview
-                          ? 'Start in background'
-                          : stageFirst
-                            ? 'Add to queue'
-                            : steerFirst
-                              ? 'Steer agent'
-                              : effectiveRunning
-                                ? 'Queue follow-up'
-                                : connected
-                                  ? 'Send to agent'
-                                  : 'Save message to thread'
-                  }
-                  disabled={submitDisabled}
-                >
-                  {sending ? (
-                    <LoaderCircle className="size-4 animate-spin" />
-                  ) : steerFirst ? (
-                    <CornerUpRight className="size-4" />
-                  ) : effectiveRunning || stageFirst ? (
-                    <ListPlus className="size-4" />
-                  ) : (
-                    <ArrowUp className={cn('size-4', backgroundPreview && 'rotate-45')} />
-                  )}
-                </ComposerSubmit>
-                {showSendOptions && (
-                  <DropdownMenu.Root>
-                    <DropdownMenu.Trigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        aria-label="More message actions"
-                        title="Other ways to send this message"
-                        className="composer-send-options h-8 w-5 rounded-full p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
-                        disabled={
-                          !connected ||
-                          sending ||
-                          !!awaitingQueuedSubmission ||
-                          stopping ||
-                          attachments.busy ||
-                          !!task.archivedAt
-                        }
+            {!pendingQuestion &&
+              (editing || task.status !== 'running' || hasInput) &&
+              (() => {
+                const submitModeLabel = editing
+                  ? 'Save'
+                  : childStop !== undefined && snapshot?.stoppedChildResumeSupported
+                    ? 'Resume'
+                    : backgroundPreview
+                      ? 'Background'
+                      : stageFirst
+                        ? 'Queue'
+                        : steerFirst
+                          ? 'Steer'
+                          : effectiveRunning
+                            ? 'Queue'
+                            : !connected
+                              ? 'Save offline'
+                              : null
+                return (
+                  <div
+                    className="composer-send-group flex shrink-0 items-center gap-1"
+                    role="group"
+                    aria-label="Send message"
+                  >
+                    {submitModeLabel && (
+                      <span
+                        data-composer-submit-mode=""
+                        aria-hidden="true"
+                        className="select-none rounded-full bg-control-bg/80 px-2 py-0.5 text-micro font-medium text-muted-foreground"
                       >
-                        <ChevronDown className="size-3" />
-                      </Button>
-                    </DropdownMenu.Trigger>
-                    <DropdownMenu.Content
-                      side="top"
-                      align="end"
-                      sideOffset={6}
-                      className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+                        {submitModeLabel}
+                      </span>
+                    )}
+                    <ComposerSubmit
+                      busy={sending}
+                      title={
+                        editing
+                          ? 'Save changes (Enter)'
+                          : childStop !== undefined && snapshot?.stoppedChildResumeSupported
+                            ? 'Resume child with message (Enter)'
+                            : backgroundPreview
+                              ? 'Start in background (Alt+Enter)'
+                              : stageFirst
+                                ? 'Add to queue (Enter)'
+                                : steerFirst
+                                  ? `Steer agent (${submitShortcut})`
+                                  : effectiveRunning
+                                    ? `Queue follow-up (${submitShortcut})`
+                                    : directFirst
+                                      ? 'Send now (Enter)'
+                                      : 'Send message (Enter)'
+                      }
+                      aria-label={
+                        editing
+                          ? uiText('Save changes')
+                          : childStop !== undefined && snapshot?.stoppedChildResumeSupported
+                            ? 'Resume child with message'
+                            : backgroundPreview
+                              ? 'Start in background'
+                              : stageFirst
+                                ? 'Add to queue'
+                                : steerFirst
+                                  ? 'Steer agent'
+                                  : effectiveRunning
+                                    ? 'Queue follow-up'
+                                    : connected
+                                      ? 'Send to agent'
+                                      : 'Save message to thread'
+                      }
+                      disabled={submitDisabled}
                     >
-                      {hasBackgroundAction && (
-                        <DropdownMenu.Item
-                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                          disabled={
-                            !!policyIssue ||
-                            !!planIssue ||
-                            !hasInput ||
-                            !connected ||
-                            !task.repositoryId ||
-                            !agent ||
-                            hasFailedSubmissionAttachments
-                          }
-                          onSelect={() => void send('queue', true)}
-                        >
-                          <ArrowUp className="size-4 rotate-45" />
-                          Start in background
-                          <span className="ml-auto text-micro text-muted-foreground">
-                            Alt+Enter
-                          </span>
-                        </DropdownMenu.Item>
+                      {sending ? (
+                        <LoaderCircle className="size-4 animate-spin" />
+                      ) : steerFirst ? (
+                        <CornerUpRight className="size-4" />
+                      ) : effectiveRunning || stageFirst ? (
+                        <ListPlus className="size-4" />
+                      ) : (
+                        <ArrowUp className={cn('size-4', backgroundPreview && 'rotate-45')} />
                       )}
-                      {actionPolicy.bucket === 'running' && !stopping && (
-                        <DropdownMenu.Item
-                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                          disabled={
-                            !!policyIssue ||
-                            !!planIssue ||
-                            !!task.archived ||
-                            (other === 'steer' && !actionPolicy.canSteer)
-                          }
-                          onSelect={() => void send(other)}
-                        >
-                          {other === 'steer' ? (
-                            <CornerUpRight className="size-3.5" />
-                          ) : (
-                            <ListPlus className="size-3.5" />
-                          )}
-                          {other === 'steer' ? 'Steer agent' : 'Queue follow-up'}
-                          <span className="ml-auto text-micro text-muted-foreground">
-                            Alt+Enter
-                          </span>
-                        </DropdownMenu.Item>
-                      )}
-                      {actionPolicy.bucket === 'idle_paused_queue' &&
-                        actionPolicy.allowedActions.includes('sendNow') &&
-                        !directFirst && (
-                          <DropdownMenu.Item
-                            className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                            disabled={!!policyIssue || !!planIssue || !!task.archived || !hasInput}
-                            onSelect={() => void send('direct')}
+                    </ComposerSubmit>
+                    {showSendOptions && (
+                      <DropdownMenu.Root>
+                        <DropdownMenu.Trigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            aria-label="More message actions"
+                            title="Other ways to send this message"
+                            className="composer-send-options h-8 w-5 rounded-full p-0 text-muted-foreground hover:bg-accent hover:text-foreground"
+                            disabled={
+                              !connected ||
+                              sending ||
+                              !!awaitingQueuedSubmission ||
+                              stopping ||
+                              attachments.busy ||
+                              !!task.archivedAt
+                            }
                           >
-                            <span className="flex items-center gap-2">
-                              <ArrowUp className="size-3.5" />
-                              Send now
-                            </span>
-                            <kbd
-                              aria-hidden="true"
-                              className="rounded border border-border/60 bg-muted/40 px-1 py-0.5 font-mono text-micro text-muted-foreground"
+                            <ChevronDown className="size-3" />
+                          </Button>
+                        </DropdownMenu.Trigger>
+                        <DropdownMenu.Content
+                          side="top"
+                          align="end"
+                          sideOffset={6}
+                          className="studio-menu-surface z-50 min-w-48 rounded-[var(--radius-overlay)] border border-border-hairline bg-[var(--studio-floating-fill)] p-1"
+                        >
+                          {hasBackgroundAction && (
+                            <DropdownMenu.Item
+                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                              disabled={
+                                !!policyIssue ||
+                                !!planIssue ||
+                                !hasInput ||
+                                !connected ||
+                                !task.repositoryId ||
+                                !agent ||
+                                hasFailedSubmissionAttachments
+                              }
+                              onSelect={() => void send('queue', true)}
                             >
-                              ⌃↵
-                            </kbd>
-                          </DropdownMenu.Item>
-                        )}
-                      {actionPolicy.bucket === 'idle_paused_queue' &&
-                        actionPolicy.allowedActions.includes('queue') &&
-                        !stageFirst && (
-                          <DropdownMenu.Item
-                            className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                            disabled={!!policyIssue || !!planIssue || !!task.archived || !hasInput}
-                            onSelect={() => void send('stage')}
-                          >
-                            <ListPlus className="size-3.5" />
-                            Add to queue
-                          </DropdownMenu.Item>
-                        )}
-                      {hasForkAction && (
-                        <DropdownMenu.Item
-                          className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
-                          disabled={!!task.archived || !!turnSettings || plan}
-                          title={
-                            turnSettings || plan
-                              ? 'Clear next-message settings to fork with this thread’s configuration'
-                              : undefined
-                          }
-                          onSelect={() => void startFork()}
-                        >
-                          <GitBranchPlus className="size-3.5" /> Fork
-                        </DropdownMenu.Item>
-                      )}
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Root>
-                )}
-              </div>
-            )}
+                              <ArrowUp className="size-4 rotate-45" />
+                              Start in background
+                              <span className="ml-auto text-micro text-muted-foreground">
+                                Alt+Enter
+                              </span>
+                            </DropdownMenu.Item>
+                          )}
+                          {actionPolicy.bucket === 'running' && !stopping && (
+                            <DropdownMenu.Item
+                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                              disabled={
+                                !!policyIssue ||
+                                !!planIssue ||
+                                !!task.archived ||
+                                (other === 'steer' && !actionPolicy.canSteer)
+                              }
+                              onSelect={() => void send(other)}
+                            >
+                              {other === 'steer' ? (
+                                <CornerUpRight className="size-3.5" />
+                              ) : (
+                                <ListPlus className="size-3.5" />
+                              )}
+                              {other === 'steer' ? 'Steer agent' : 'Queue follow-up'}
+                              <span className="ml-auto text-micro text-muted-foreground">
+                                Alt+Enter
+                              </span>
+                            </DropdownMenu.Item>
+                          )}
+                          {actionPolicy.bucket === 'idle_paused_queue' &&
+                            actionPolicy.allowedActions.includes('sendNow') &&
+                            !directFirst && (
+                              <DropdownMenu.Item
+                                className="flex cursor-pointer items-center justify-between gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                                disabled={
+                                  !!policyIssue || !!planIssue || !!task.archived || !hasInput
+                                }
+                                onSelect={() => void send('direct')}
+                              >
+                                <span className="flex items-center gap-2">
+                                  <ArrowUp className="size-3.5" />
+                                  Send now
+                                </span>
+                                <kbd
+                                  aria-hidden="true"
+                                  className="rounded border border-border/60 bg-muted/40 px-1 py-0.5 font-mono text-micro text-muted-foreground"
+                                >
+                                  ⌃↵
+                                </kbd>
+                              </DropdownMenu.Item>
+                            )}
+                          {actionPolicy.bucket === 'idle_paused_queue' &&
+                            actionPolicy.allowedActions.includes('queue') &&
+                            !stageFirst && (
+                              <DropdownMenu.Item
+                                className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                                disabled={
+                                  !!policyIssue || !!planIssue || !!task.archived || !hasInput
+                                }
+                                onSelect={() => void send('stage')}
+                              >
+                                <ListPlus className="size-3.5" />
+                                Add to queue
+                              </DropdownMenu.Item>
+                            )}
+                          {hasForkAction && (
+                            <DropdownMenu.Item
+                              className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-2 text-xs outline-none focus:bg-accent data-[disabled]:pointer-events-none data-[disabled]:opacity-40"
+                              disabled={!!task.archived || !!turnSettings || plan}
+                              title={
+                                turnSettings || plan
+                                  ? 'Clear next-message settings to fork with this thread’s configuration'
+                                  : undefined
+                              }
+                              onSelect={() => void startFork()}
+                            >
+                              <GitBranchPlus className="size-3.5" /> Fork
+                            </DropdownMenu.Item>
+                          )}
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Root>
+                    )}
+                  </div>
+                )
+              })()}
             {effectiveRunning && (
               <ComposerSubmit
                 type="button"

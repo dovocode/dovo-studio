@@ -538,4 +538,80 @@ describe('Round 2 S/A/B/C runtime endpoints', () => {
       { key: 'sd.public.comment', value: { internal: true } },
     ])
   })
+
+  it('supports atomic edit-and-approve behind atomicEditApproveSupported and rejects stale IDs without side effects', async () => {
+    const { services, baseUrl, token, post } = await startRuntimeHarness()
+    const now = new Date().toISOString()
+    services.store.update((ws) => ({
+      ...ws,
+      tasks: [
+        ...ws.tasks,
+        {
+          id: 'task-atomic-approve',
+          title: 'Atomic approval task',
+          repositoryId: SCRATCH_PROJECT_ID,
+          agentId: 'codex',
+          status: 'running',
+          createdAt: now,
+          messages: [],
+          files: [],
+          draft: '',
+          example: false,
+        },
+      ],
+    }))
+
+    // Snapshot advertises atomicEditApproveSupported capability flag
+    const snapRes = await fetch(`${baseUrl}/api/snapshot`, {
+      headers: { authorization: `Bearer ${token}` },
+    })
+    expect(snapRes.status).toBe(200)
+    const snap = (await snapRes.json()) as { atomicEditApproveSupported?: boolean }
+    expect(snap.atomicEditApproveSupported).toBe(true)
+
+    // Missing/non-pending approval rejects 404 when applyDecision is true and stores no edits
+    const stale = await post<{ error?: string }>('/api/approvals/edit-decide', {
+      approvalId: 'missing-approval-id',
+      decision: 'approve',
+      editedArgs: { command: 'echo stale' },
+      applyDecision: true,
+    })
+    expect(stale.status).toBe(404)
+    expect(services.approvals.consumeEditedArgs('missing-approval-id')).toBeUndefined()
+
+    // Live pending approval is atomically edited and resolved in one request
+    const controller = new AbortController()
+    const pendingPromise = services.approvals.requestWithEdits(
+      'task-atomic-approve',
+      'Run shell command',
+      JSON.stringify({ command: 'rm -rf /tmp/old' }),
+      controller.signal,
+    )
+    const approval = services.approvals.list().find((item) => item.taskId === 'task-atomic-approve')
+    expect(approval).toBeDefined()
+    expect(approval?.editable).toBe(true)
+
+    const applied = await post<{
+      ok: boolean
+      approvalId: string
+      decided?: boolean
+      decision?: string
+      editedArgs?: Record<string, unknown>
+    }>('/api/approvals/edit-decide', {
+      approvalId: approval!.id,
+      decision: 'approve',
+      editedArgs: { command: 'echo safe\nls -la' },
+      applyDecision: true,
+    })
+    expect(applied.status).toBe(200)
+    expect(applied.json.decided).toBe(true)
+    expect(applied.json.decision).toBe('approve')
+    expect(applied.json.editedArgs).toEqual({ command: 'echo safe\nls -la' })
+    const resolution = await pendingPromise
+    expect(resolution).toEqual({
+      decision: 'approve',
+      editedArgs: { command: 'echo safe\nls -la' },
+    })
+    expect(services.approvals.list().some((item) => item.id === approval!.id)).toBe(false)
+  })
 })

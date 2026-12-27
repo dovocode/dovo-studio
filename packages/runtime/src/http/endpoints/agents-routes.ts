@@ -94,7 +94,13 @@ import {
 } from '../../agents/catalogs/model-cache.js'
 import { agentDiscoveryCache } from '../../agents/catalogs/discovery-cache.js'
 import { harnessAvailabilityCandidates, builtInAgentDefinition } from '@dovo/protocol'
-import { modelMentionReference, matchingModelMentions, type ModelMention } from '@dovo/protocol'
+import {
+  modelMentionReference,
+  matchingModelMentions,
+  modelReasoningLevels,
+  type ModelMention,
+  type ModelMentionReasoningLevel,
+} from '@dovo/protocol'
 import {
   searchSkills,
   installCatalogSkill,
@@ -192,11 +198,25 @@ export function agentsRoute(request: IncomingMessage, path: string, owner = fals
                   if (!model.id || model.id === 'default' || model.hidden || modelIds.has(model.id))
                     continue
                   modelIds.add(model.id)
+                  const reasoningLevels: ModelMentionReasoningLevel[] = []
+                  const seenReasoning = new Set<string>()
+                  for (const level of modelReasoningLevels(catalog, model.id)) {
+                    if (!level.id || seenReasoning.has(level.id)) continue
+                    seenReasoning.add(level.id)
+                    reasoningLevels.push({ id: level.id, name: level.name || level.id })
+                  }
+                  const defaultReasoning =
+                    model.defaultReasoning &&
+                    reasoningLevels.some((level) => level.id === model.defaultReasoning)
+                      ? model.defaultReasoning
+                      : undefined
                   models.push({
                     reference: modelMentionReference(id, model.id),
                     name: model.name,
                     provider: agent.name,
                     model: model.id,
+                    ...(reasoningLevels.length ? { reasoningLevels } : {}),
+                    ...(defaultReasoning ? { defaultReasoning } : {}),
                   })
                 }
                 if (notifyMatch && matchingModelMentions(models.slice(start), query).length) {

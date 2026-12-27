@@ -105,7 +105,9 @@ export class ProjectBrowser {
     cursor?: string,
     plain = false,
     signal?: AbortSignal,
+    pageSize = PAGE_SIZE,
   ): Promise<ProjectDirectory> {
+    const effectivePageSize = Math.max(1, Math.min(PAGE_SIZE, Math.floor(pageSize)))
     const root = await realpath(cwd)
     const { target, ancestors, ignorePaths } = await this.browseTarget(root, directory)
     const info = await lstat(target)
@@ -178,7 +180,10 @@ export class ProjectBrowser {
       while (!ended) {
         signal?.throwIfAborted()
         const batch: Dirent[] = []
-        const count = Math.max(1, Math.min(FILESYSTEM_BATCH_SIZE, PAGE_SIZE - entries.length))
+        const count = Math.max(
+          1,
+          Math.min(FILESYSTEM_BATCH_SIZE, effectivePageSize - entries.length),
+        )
         for (let at = 0; at < count; at++) {
           const entry = await handle.read()
           if (!entry) {
@@ -186,7 +191,7 @@ export class ProjectBrowser {
             break
           }
           if (scanned++ < offset) continue
-          if (scanned > DIRECTORY_LIMIT || entries.length === PAGE_SIZE) {
+          if (scanned > DIRECTORY_LIMIT || entries.length === effectivePageSize) {
             more = true
             scanned--
             ended = true

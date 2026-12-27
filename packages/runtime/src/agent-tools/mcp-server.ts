@@ -3,6 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { codeToolDefinition, executeCodeTool } from './code-dispatch.js'
 import {
   compactCoreToolsForProfile,
+  formatCompactDiscoveryContract,
   formatDeferredToolsDirectory,
   type CompactToolsProfile,
 } from './code-catalog.js'
@@ -24,7 +25,6 @@ import { readFileSync } from 'node:fs'
 import { terminalInputFrames } from '@dovo/client-runtime/terminal-input'
 import {
   decode,
-  mutableArray,
   memoryScopeSchema,
   botSkillProposalInputSchema,
   botSkillSourcesInputSchema,
@@ -343,10 +343,39 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         ),
       ]),
     })
-    const result: unknown = await response.json()
+    const rawBody = await response.text()
+    let result: unknown
+    try {
+      result = rawBody ? JSON.parse(rawBody) : {}
+    } catch {
+      if (!response.ok) {
+        const snippet = rawBody.trim().slice(0, 240)
+        throw new Error(
+          `Runtime request ${path} failed with HTTP ${response.status}${snippet ? `: ${snippet}` : ''}`,
+        )
+      }
+      throw new Error(
+        `Runtime request ${path} returned non-JSON response (HTTP ${response.status})`,
+      )
+    }
     if (!response.ok) {
-      const message = decode(mutableStruct({ error: Schema.String }), result)
-      throw new Error(message.error)
+      try {
+        const message = decode(mutableStruct({ error: Schema.String }), result)
+        throw new Error(message.error)
+      } catch (decodeError) {
+        if (
+          decodeError instanceof Error &&
+          decodeError.message &&
+          result &&
+          typeof result === 'object' &&
+          'error' in result
+        ) {
+          throw decodeError
+        }
+        throw new Error(
+          `Runtime request ${path} failed with HTTP ${response.status}: ${rawBody.trim().slice(0, 240) || response.statusText}`,
+        )
+      }
     }
     return result
   }
@@ -841,7 +870,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'browser',
       description:
-        'Isolated Chromium. batch: 1-15 steps. filter: interactive|delta|errors. Signed-in: studio_browsers.',
+        'Isolated Chromium; batch: 1-15 steps; interactive snapshot default. Signed-in: studio_browsers.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -904,7 +933,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             maxItems: 15,
             items: { type: 'object' },
           },
-          filter: { type: 'string', enum: ['interactive', 'delta', 'errors'] },
+          filter: { type: 'string', enum: ['interactive', 'full', 'delta', 'errors'] },
         },
         required: ['action'],
       },
@@ -940,7 +969,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'subagent_spawn',
       description:
-        'Delegate with goal/context/constraints. Set permission:"read-only" for audits. Omit repositoryId/checkoutId/runtimeId for this checkout; omit provider/agentId to inherit. Retry same key.',
+        'Delegate with goal/context/constraints. For audits use permission:"read-only" with a provider that enforces it (others reject it). Omit repositoryId/checkoutId/runtimeId for this checkout; omit provider/agentId to inherit. Retry same key.',
       inputSchema: {
         type: 'object' as const,
         properties: {
@@ -985,7 +1014,11 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           },
           agentId: { type: 'string' as const, minLength: 1 },
           model: { type: 'string' as const },
-          reasoning: { type: 'string' as const },
+          reasoning: {
+            type: 'string' as const,
+            description:
+              'Reasoning effort level from subagent_list (models) or the model catalog; omit for provider default.',
+          },
           approvalPolicy: {
             description: 'Narrower policy; omit to inherit.',
             type: 'string' as const,
@@ -1082,12 +1115,21 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'subagent_list',
       description:
-        'Find child IDs/status, unread results, projects, links and agent configurations. runtimeId/repositoryId selects the computer/project. Use subagent_read/wait for answers. Unread results wake an idle parent unless paused.',
+        'List child IDs/status and unread inbox by default. Use subagent_read/wait for answers. Pass include:["configurations","projects"] (with optional modelsOffset/modelsLimit) to inspect spawn targets and model catalogs. runtimeId/repositoryId selects the computer/project.',
       inputSchema: {
         type: 'object' as const,
         properties: {
           runtimeId: { type: 'string' as const },
           repositoryId: { type: 'string' as const },
+          include: {
+            type: 'array' as const,
+            items: {
+              type: 'string' as const,
+              enum: ['agents', 'inbox', 'configurations', 'projects', 'linkedCheckouts'],
+            },
+          },
+          modelsOffset: { type: 'integer' as const, minimum: 0 },
+          modelsLimit: { type: 'integer' as const, minimum: 1, maximum: 50 },
         },
       },
     },
@@ -1125,11 +1167,13 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'subagent_read',
       description:
-        'Read a child result/status by id. Consumes its unread inbox notice; adds no chat message.',
+        'Read a child result/status by id (bounded to 20k chars by default; pass offset/maxChars to paginate). Consumes its unread inbox notice; adds no chat message.',
       inputSchema: {
         type: 'object' as const,
         properties: {
           id: { type: 'string' as const },
+          offset: { type: 'integer' as const, minimum: 0 },
+          maxChars: { type: 'integer' as const, minimum: 256, maximum: 200000 },
         },
         required: ['id'],
       },
@@ -1137,7 +1181,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     {
       name: 'subagent_wait',
       description:
-        'Wait up to 60s for child id or ids (mode="any"|"all") to finish or ask. Wakes immediately; timeout leaves children running.',
+        'Wait up to 60s for child id or ids[] (provide id or non-empty ids; mode="any"|"all") to finish or ask. Wakes immediately; timeout leaves children running.',
       inputSchema: {
         type: 'object' as const,
         properties: {
@@ -1973,7 +2017,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           {
             name: 'terminal_read',
             description:
-              'Read output. summary:true shows status and tail. Wait for exit, until, or afterTurn.',
+              'Read output. Returns status and bounded tail by default (summary:false for raw stream). Wait for exit, until, or afterTurn.',
             inputSchema: {
               type: 'object' as const,
               properties: {
@@ -2749,6 +2793,9 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               parentRunId,
               runtimeId: input.runtimeId,
               repositoryId: input.repositoryId,
+              ...(Array.isArray(input.include) ? { include: input.include } : {}),
+              ...(input.modelsOffset !== undefined ? { modelsOffset: input.modelsOffset } : {}),
+              ...(input.modelsLimit !== undefined ? { modelsLimit: input.modelsLimit } : {}),
             }),
           )
         case 'subagent_answer':
@@ -2763,6 +2810,12 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             await post(`/api/subagents/${name.slice('subagent_'.length)}`, {
               id: string(input.id, 'id'),
               timeoutMs: input.timeoutMs,
+              ...(name === 'subagent_read' && input.offset !== undefined
+                ? { offset: input.offset }
+                : {}),
+              ...(name === 'subagent_read' && input.maxChars !== undefined
+                ? { maxChars: input.maxChars }
+                : {}),
               taskId: task,
               parentRunId,
             }),
@@ -2825,9 +2878,13 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           )
         case 'browser': {
           const filter = typeof input.filter === 'string' ? input.filter : undefined
-          const interactiveOnly = input.interactiveOnly === true || filter === 'interactive'
           const diffFromLast = input.diffFromLast === true || filter === 'delta'
           const errorsOnly = input.errorsOnly === true || filter === 'errors'
+          const fullSnapshot = filter === 'full' || input.interactiveOnly === false
+          const interactiveOnly =
+            input.interactiveOnly === true ||
+            filter === 'interactive' ||
+            (!fullSnapshot && !diffFromLast && filter === undefined)
           const normalizedBrowser: Record<string, unknown> = { ...input }
           delete normalizedBrowser.filter
           delete normalizedBrowser.interactiveOnly
@@ -2920,11 +2977,18 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
                   : {}),
               })
               state.snapshot = compacted.text
-              state.snapshotMeta = {
-                mode: compacted.mode,
-                changed: compacted.changed,
-                totalNodes: compacted.totalNodes,
-                keptNodes: compacted.keptNodes,
+              if (
+                filter !== undefined ||
+                input.interactiveOnly !== undefined ||
+                input.diffFromLast !== undefined ||
+                compacted.keptNodes < compacted.totalNodes
+              ) {
+                state.snapshotMeta = {
+                  mode: compacted.mode,
+                  changed: compacted.changed,
+                  totalNodes: compacted.totalNodes,
+                  keptNodes: compacted.keptNodes,
+                }
               }
             }
             lastBrowserSnapshot = rawState.snapshot
@@ -3260,7 +3324,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               throw new Error('Update the runtime to wait for terminal turns')
             return text(summary)
           }
-          if (name === 'terminal_read' && (input.summary === true || clampedWaitMs !== undefined))
+          if (name === 'terminal_read' && (input.summary !== false || clampedWaitMs !== undefined))
             return text(await post('/api/terminals/summary', { id, waitMs: clampedWaitMs }))
           const data = name === 'terminal_input' ? terminalInputData(input) : undefined
           const ticket = decode(
@@ -3280,9 +3344,24 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
           throw new Error('Unknown task tool')
       }
     } catch (error) {
+      const rawMessage = error instanceof Error ? error.message : String(error)
+      const toolDef =
+        name === 'code'
+          ? undefined
+          : [visionToolDefinition, ...tools].find((entry) => entry.name === name)
+      const requiredFields = Array.isArray(toolDef?.inputSchema?.required)
+        ? toolDef.inputSchema.required.filter((entry): entry is string => typeof entry === 'string')
+        : []
+      const shapeHint = requiredFields.length ? ` Required: ${requiredFields.join(', ')}.` : ''
+      const alreadyGuidesRecovery =
+        rawMessage.includes('tools.search(') || rawMessage.includes(`[${name}]`)
+      const enriched =
+        toolDef && !alreadyGuidesRecovery
+          ? `[${name}] ${rawMessage}${shapeHint} Next: call tools.search({query:${JSON.stringify(name)}}) for exact parameters.`
+          : rawMessage
       return {
         isError: true,
-        content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }],
+        content: [{ type: 'text', text: enriched }],
       }
     }
   }
@@ -3309,10 +3388,15 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
   const deferred = compactToolsEnabled
     ? discoverableTools.filter((tool) => !coreSet.has(tool.name)).map((tool) => tool.name)
     : []
-  const deferredDirectory = deferred.length ? formatDeferredToolsDirectory(deferred) : ''
+  const deferredDirectory =
+    deferred.length && compactToolsProfile === 'lazy' ? formatDeferredToolsDirectory(deferred) : ''
+  const standardDiscoveryContract =
+    deferred.length && compactToolsProfile !== 'lazy'
+      ? formatCompactDiscoveryContract(deferred)
+      : ''
   const serverInstructions = deferredDirectory
-    ? `Deferred dovo_task tools (call via code -> tools.dovo.NAME(args); inspect schemas with tools.search({query:"..."})): ${deferredDirectory}.`
-    : undefined
+    ? `Deferred dovo_task tools (call via code -> tools.dovo.NAME(args); inspect schemas with tools.search({query:"...",action?:"...",detail:"summary"|"actions"|"full"})): ${deferredDirectory}.`
+    : standardDiscoveryContract || undefined
   const server = new McpServer(
     { name: 'dovo-task', version: '0.1.0' },
     {
@@ -3334,12 +3418,15 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
   const advertisedTools = (() => {
     if (!compactToolsEnabled) return discoverableTools
     const core = discoverableTools.filter((tool) => coreSet.has(tool.name))
-    if (!deferredDirectory) return core
+    if (!deferred.length) return core
     return core.map((tool) =>
       tool.name === 'code'
         ? {
             ...tool,
-            description: `${tool.description} IMPORTANT: prefer these deferred dovo tools over raw shell commands (call via tools.dovo.NAME(args); inspect schemas with tools.search({query:"..."})): ${deferredDirectory}.`,
+            description:
+              compactToolsProfile === 'lazy'
+                ? `${tool.description} Deferred dovo_task tools are listed in server instructions; inspect schemas with tools.search({query:"...",action?:"...",detail:"summary"|"actions"|"full"}).`
+                : `${tool.description} ${deferred.length} specialized dovo_task tools are discoverable via tools.search({query:"...",action?:"...",source:"dovo"}).`,
           }
         : tool,
     )

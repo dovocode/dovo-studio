@@ -111,8 +111,90 @@ it('still shows the live indicator while subagents are actively running', () => 
   )
   expect(html).toContain('1 subagent running')
   expect(html).toContain('Astra: Clarity')
-  expect(html).toContain('Inspect')
+  expect(html).toContain('Details')
+  expect(html).not.toContain('>Inspect<')
   expect(html).toContain('Stop all subagents')
+  // Status live region wraps only the static summary, not ticking elapsed badges.
+  expect(html).toContain('role="region" aria-label="Running subagents"')
+  expect(html).toMatch(/<span role="status"[^>]*>1 subagent running<\/span>/)
+})
+
+it('shows a static warning icon instead of a spinner when only watched PR checks failed', () => {
+  const parent: Task = {
+    ...makeTask('parent', []),
+    pullStatus: {
+      number: 42,
+      title: 'Fix login',
+      url: 'https://github.com/org/repo/pull/42',
+      state: 'open',
+      checks: 'failed',
+      checkedAt: '2026-12-08T20:05:00Z',
+    },
+  }
+  state.tasks = [parent]
+  const html = renderToStaticMarkup(createElement(ActiveSubagentsStrip, { task: parent }))
+  expect(html).toContain('PR #42')
+  expect(html).not.toContain('animate-spin')
+  expect(html).toContain('text-status-warning')
+})
+
+it('renders running subagents newest-first while keeping attention items ahead', () => {
+  const parent = makeTask('parent', [
+    {
+      id: 'first',
+      taskId: 'first',
+      source: 'dovo',
+      name: 'First worker',
+      provider: 'codex',
+      status: 'working',
+      startedAt: '2026-12-08T20:00:00Z',
+      updatedAt: '2026-12-08T20:00:00Z',
+    },
+    {
+      id: 'second',
+      taskId: 'second',
+      source: 'dovo',
+      name: 'Second worker',
+      provider: 'codex',
+      status: 'working',
+      startedAt: '2026-12-08T20:01:00Z',
+      updatedAt: '2026-12-08T20:01:00Z',
+    },
+    {
+      id: 'third',
+      taskId: 'third',
+      source: 'dovo',
+      name: 'Third worker',
+      provider: 'codex',
+      status: 'working',
+      startedAt: '2026-12-08T20:02:00Z',
+      updatedAt: '2026-12-08T20:02:00Z',
+    },
+    {
+      id: 'fourth',
+      taskId: 'fourth',
+      source: 'dovo',
+      name: 'Fourth worker',
+      provider: 'codex',
+      status: 'working',
+      startedAt: '2026-12-08T20:03:00Z',
+      updatedAt: '2026-12-08T20:03:00Z',
+    },
+  ])
+  const child = (id: string): Task => ({
+    ...makeTask(id, []),
+    delegation: { parentTaskId: 'parent', parentRunId: 'run', key: id },
+  })
+  state.tasks = [parent, child('first'), child('second'), child('third'), child('fourth')]
+
+  const html = renderToStaticMarkup(
+    createElement(ActiveSubagentsStrip, { task: parent, onOpenAgents: () => {} }),
+  )
+  expect(html.indexOf('Fourth worker')).toBeGreaterThan(-1)
+  expect(html.indexOf('Third worker')).toBeGreaterThan(html.indexOf('Fourth worker'))
+  expect(html.indexOf('Second worker')).toBeGreaterThan(html.indexOf('Third worker'))
+  expect(html).not.toContain('First worker')
+  expect(html).toContain('+1 more')
 })
 
 const createdAt = '2026-12-08T20:00:00Z'

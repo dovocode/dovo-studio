@@ -357,6 +357,31 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
   }
 }
 
+function sliceRemoteResult(
+  text: string | undefined,
+  offset = 0,
+  maxChars = 20_000,
+): {
+  result: string | undefined
+  resultTotalChars?: number
+  resultOffset?: number
+  resultTruncated?: boolean
+  nextOffset?: number
+} {
+  if (text === undefined) return { result: undefined }
+  if (offset === 0 && text.length <= maxChars) return { result: text }
+  const sliced = text.slice(offset, offset + maxChars)
+  const nextOffset = offset + sliced.length
+  const truncated = nextOffset < text.length
+  return {
+    result: sliced,
+    resultTotalChars: text.length,
+    resultOffset: offset,
+    resultTruncated: truncated,
+    ...(truncated ? { nextOffset } : {}),
+  }
+}
+
 export async function listChildren(
   s: Services,
   input: typeof subagentListSchema.Type,
@@ -367,35 +392,31 @@ export async function listChildren(
   const runtimeId =
     studioComputer(s, input.runtimeId, input.taskId)?.id ?? input.runtimeId ?? 'local'
   const targeted = !!input.repositoryId || runtimeId !== 'local'
-  const discovery = targeted
-    ? decode(
-        Schema.Record(Schema.String, Schema.Unknown),
-        await routedStudioTool(
-          s,
-          input.taskId,
-          'discover',
-          { repositoryId: input.repositoryId },
-          runtimeId,
-          () => {},
-          parentPolicy(s, input.taskId, policy),
-        ),
-      )
-    : undefined
-  return {
-    inbox: (parent.subagentInbox ?? []).map((message) => ({
-      id: message.subagentResultId,
-      notificationId: message.id,
-      createdAt: message.createdAt,
-    })),
-    agents: [
-      ...s.tasks.subagentList(input.taskId),
-      ...s.threadWatch
-        .list(input.taskId)
-        .filter((watch) => watch.delegated)
-        .map((watch) => targetResult(watch, watch.snapshot, watch.offline, false)),
-    ],
-    configurations:
-      discovery?.agents ??
+  const defaultInclude = targeted
+    ? (['agents', 'inbox', 'configurations', 'projects', 'linkedCheckouts'] as const)
+    : (['agents', 'inbox', 'linkedCheckouts'] as const)
+  const include = new Set(input.include?.length ? input.include : defaultInclude)
+  const wantConfigurations = include.has('configurations')
+  const wantProjects = include.has('projects')
+  const discovery =
+    targeted && (wantConfigurations || wantProjects)
+      ? decode(
+          Schema.Record(Schema.String, Schema.Unknown),
+          await routedStudioTool(
+            s,
+            input.taskId,
+            'discover',
+            { repositoryId: input.repositoryId },
+            runtimeId,
+            () => {},
+            parentPolicy(s, input.taskId, policy),
+          ),
+        )
+      : undefined
+  const modelsOffset = input.modelsOffset ?? 0
+  const modelsLimit = input.modelsLimit ?? 10
+  const configurations = wantConfigurations
+    ? (discovery?.agents ??
       (() => {
         const installations = s.acpInstallations.list()
         const { catalogs } = agentDiscoveryCache(s.db, s.agents)
@@ -403,6 +424,7 @@ export async function listChildren(
           let models: Array<{ id: string; reasoning?: string[] }> | undefined
           let modelsTotal = 0
           let modelsTruncated = false
+          let modelsNextOffset: number | undefined
           let modelsFreshness: 'fresh' | 'cached' | 'empty' | 'error' = 'empty'
           let modelsUpdatedAt: string | undefined
           let modelsError: string | undefined
@@ -414,10 +436,13 @@ export async function listChildren(
             const visible = cached?.models.filter((entry) => !entry.hidden && entry.id) ?? []
             modelsTotal = visible.length
             if (visible.length) {
-              modelsTruncated = visible.length > 16
+              const page = visible.slice(modelsOffset, modelsOffset + modelsLimit)
+              const nextOffset = modelsOffset + page.length
+              modelsTruncated = nextOffset < visible.length
+              if (modelsTruncated) modelsNextOffset = nextOffset
               modelsFreshness = meta?.fresh ? 'fresh' : 'cached'
               modelsUpdatedAt = meta?.updatedAt
-              models = visible.slice(0, 16).map((entry) => {
+              models = page.map((entry) => {
                 const levels = modelReasoningLevels(cached, entry.id).map((level) => level.id)
                 return levels.length ? { id: entry.id, reasoning: levels } : { id: entry.id }
               })
@@ -433,17 +458,57 @@ export async function listChildren(
             model: agent.model,
             permission: agent.permission,
             ...(models ? { models } : {}),
+            modelsOffset,
+            modelsLimit,
             modelsTotal,
             modelsTruncated,
+            ...(modelsNextOffset !== undefined ? { modelsNextOffset } : {}),
             modelsFreshness,
             ...(modelsUpdatedAt ? { modelsUpdatedAt } : {}),
             ...(modelsError ? { modelsError } : {}),
           }
         })
-      })(),
-    projects:
-      discovery?.projects ?? s.store.get().repositories.map(({ id, name }) => ({ id, name })),
-    linkedCheckouts: parent.linkedCheckouts,
+      })())
+    : undefined
+  const projects = wantProjects
+    ? (discovery?.projects ?? s.store.get().repositories.map(({ id, name }) => ({ id, name })))
+    : undefined
+  const omittedCatalog = !wantConfigurations || !wantProjects
+  return {
+    ...(include.has('inbox')
+      ? {
+          inbox: (parent.subagentInbox ?? []).map((message) => ({
+            id: message.subagentResultId,
+            notificationId: message.id,
+            createdAt: message.createdAt,
+          })),
+        }
+      : {}),
+    ...(include.has('agents')
+      ? {
+          agents: [
+            ...s.tasks.subagentList(input.taskId, input.parentRunId),
+            ...s.threadWatch
+              .list(input.taskId)
+              .filter((watch) => watch.delegated)
+              .map((watch) => targetResult(watch, watch.snapshot, watch.offline, false)),
+          ],
+        }
+      : {}),
+    ...(configurations !== undefined ? { configurations } : {}),
+    ...(projects !== undefined ? { projects } : {}),
+    ...(include.has('linkedCheckouts') && parent.linkedCheckouts?.length
+      ? { linkedCheckouts: parent.linkedCheckouts }
+      : {}),
+    ...(omittedCatalog && !input.include?.length
+      ? {
+          available: {
+            configurationsCount: s.store.agentsFor(parent.repositoryId).length,
+            projectsCount: s.store.get().repositories.length,
+          },
+          hint: 'Pass include:["configurations","projects"] (optional modelsOffset/modelsLimit) to inspect spawn targets and model catalogs.',
+        }
+      : {}),
     runtimeId,
   }
 }
@@ -455,7 +520,11 @@ export async function readChild(
 ) {
   s.tasks.assertToolScope(input.taskId, input.parentRunId)
   const watch = ownedTarget(s, input.taskId, input.id)
-  if (!watch) return s.tasks.subagentResult(input.taskId, input.id, true, input.parentRunId)
+  if (!watch)
+    return s.tasks.subagentResult(input.taskId, input.id, true, input.parentRunId, {
+      offset: input.offset,
+      maxChars: input.maxChars,
+    })
   const resolved = parentPolicy(s, input.taskId, policy)
   requireStudioPart(s, 'threads', resolved)
   if (watch.paused)
@@ -488,8 +557,12 @@ export async function readChild(
         watch.snapshot,
         true,
       )
+    const fallback = targetResult(watch, watch.snapshot, true)
+    const slicedFallback = sliceRemoteResult(fallback.result, input.offset, input.maxChars)
     return {
-      ...targetResult(watch, watch.snapshot, true),
+      ...fallback,
+      ...slicedFallback,
+      resultTruncated: Boolean(fallback.resultTruncated || slicedFallback.resultTruncated),
       note:
         watch.status === 'completed'
           ? 'Computer unavailable; showing the saved completed result.'
@@ -497,7 +570,13 @@ export async function readChild(
     }
   }
   s.threadWatch.acknowledgeChild(input.taskId, watch.runtimeId, watch.threadId, snapshot)
-  return targetResult(watch, snapshot, false)
+  const full = targetResult(watch, snapshot, false)
+  const sliced = sliceRemoteResult(full.result, input.offset, input.maxChars)
+  return {
+    ...full,
+    ...sliced,
+    resultTruncated: Boolean(full.resultTruncated || sliced.resultTruncated),
+  }
 }
 export async function waitChild(
   s: Services,
@@ -511,27 +590,65 @@ export async function waitChild(
     const allLocal = uniqueIds.every((childId) => !ownedTarget(s, input.taskId, childId))
     if (allLocal)
       return s.tasks.subagentWaitMany(input.taskId, uniqueIds, mode, timeoutMs, input.parentRunId)
+    const parent = s.store.taskSummary(input.taskId)
+    const inboxIds = new Set((parent.subagentInbox ?? []).map((item) => item.subagentResultId))
+    const alreadyReadSettled = new Set(
+      mode === 'any'
+        ? uniqueIds.filter((childId) => {
+            if (inboxIds.has(childId)) return false
+            const watch = ownedTarget(s, input.taskId, childId)
+            if (watch) return watch.status === 'completed' && watch.snapshot?.phase === 'completed'
+            const local = s.store.get().tasks.find((task) => task.id === childId)
+            return Boolean(
+              local?.delegation?.parentTaskId === input.taskId &&
+              !s.tasks.hasWorkingFamily(local.id) &&
+              local.delegation.completion === 'read',
+            )
+          })
+        : [],
+    )
+    const pendingIds = uniqueIds.filter((childId) => !alreadyReadSettled.has(childId))
     const deadline = Date.now() + timeoutMs
     const settled = (result: Awaited<ReturnType<typeof readChild>>) =>
       !result.running ||
       Boolean('questions' in result && result.questions?.length) ||
       Boolean('pendingApprovals' in result && result.pendingApprovals) ||
       Boolean('offline' in result && result.offline)
-    const readAll = () =>
+    const readPending = () =>
       Promise.all(
-        uniqueIds.map((childId) =>
-          readChild(
+        uniqueIds.map(async (childId) => {
+          if (mode === 'any' && alreadyReadSettled.has(childId)) {
+            const watch = ownedTarget(s, input.taskId, childId)
+            if (watch) {
+              return {
+                ...targetResult(watch, watch.snapshot, watch.offline, false),
+                alreadyRead: true,
+              }
+            }
+            return {
+              ...s.tasks.subagentResult(input.taskId, childId, false, input.parentRunId, {
+                compactSubagent: true,
+              }),
+              alreadyRead: true,
+            }
+          }
+          return readChild(
             s,
             { taskId: input.taskId, parentRunId: input.parentRunId, id: childId },
             policy,
-          ),
-        ),
+          )
+        }),
       )
-    const done = (children: Awaited<ReturnType<typeof readChild>>[]) =>
-      mode === 'all' ? children.every(settled) : children.some(settled)
-    let children = await readAll()
+    const done = (
+      children: Array<Awaited<ReturnType<typeof readChild>> & { alreadyRead?: boolean }>,
+    ) => {
+      if (mode === 'all') return children.every(settled)
+      if (!pendingIds.length) return true
+      return children.some((child) => !alreadyReadSettled.has(child.id) && settled(child))
+    }
+    let children = await readPending()
     const watchThreadIds = new Set(
-      uniqueIds
+      pendingIds
         .map((id) => ownedTarget(s, input.taskId, id)?.threadId)
         .filter((id): id is string => !!id),
     )
@@ -542,10 +659,13 @@ export async function waitChild(
         watchThreadIds,
         Math.min(2000, deadline - Date.now()),
       )
-      children = await readAll()
+      children = await readPending()
     }
     const completed = done(children)
-    return { mode, completed, timedOut: !completed, children }
+    const newlySettledIds = children
+      .filter((child) => !alreadyReadSettled.has(child.id) && settled(child))
+      .map((child) => child.id)
+    return { mode, completed, timedOut: !completed, newlySettledIds, children }
   }
   if (!input.id) throw new HttpError(400, 'Choose a child id or ids to wait for')
   if (!ownedTarget(s, input.taskId, input.id))

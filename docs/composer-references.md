@@ -22,8 +22,11 @@ Unknown or removed harnesses use a generic model icon. Native inputs use bundled
 same Lucide and harness icon data and keep brand colors or apply the current text color as
 appropriate.
 
-Selecting a model in the rich composer inserts its chip and a space for continued typing. Saved
-drafts with a space inside the model reference also render as chips and keep their original source.
+Selecting a model in the rich composer inserts its chip and a space for continued typing. When the
+runtime supports reasoning levels on model mentions, choosing a reasoning level appends
+`?reasoning=<level>` to the reference and shows the effort on the chip (for example,
+`Codex + 5.4 · Extra`). Saved drafts with a space inside the model reference also render as chips
+and keep their original source.
 
 Type `@` to find Bots and agents. Bot results include paired computers. Agent results use the
 current computer and project settings. The picker and the inserted chip show the agent's harness

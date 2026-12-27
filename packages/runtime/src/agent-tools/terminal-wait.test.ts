@@ -129,8 +129,11 @@ it.skipIf(!['linux', 'darwin'].includes(process.platform))(
       expect(Date.now() - started).toBeGreaterThanOrEqual(250)
       const observers = () => s.terminals.get(id).observers.size
       expect(observers()).toBe(0)
-      // Without until, a read keeps its earlier shape.
+      // Without until, a read keeps its earlier shape and defaults to summary mode.
       expect(await read({ id, summary: true })).not.toHaveProperty('waitResult')
+      expect(await read({ id })).toMatchObject({ id, running: true })
+      const rawRead = await call('terminal_read', { id, summary: false })
+      expect(rawRead.error).toBe(false)
 
       // A report that arrives during the wait ends it.
       started = Date.now()

@@ -135,6 +135,42 @@ it('offers task-scoped simulator controls through a provider MCP connection', as
     expect(browser).toHaveBeenCalledTimes(1)
     browser.mockResolvedValueOnce({
       ok: true,
+      url: 'http://localhost:3000/',
+      title: 'Test',
+      snapshot:
+        '- RootWebArea "Test" [ref=1-1]\n  - heading "Test" [ref=1-2]\n  - StaticText "Verbose body copy" [ref=1-3]\n  - button "Save" [ref=1-4]',
+      elements: [],
+      elementsTruncated: false,
+      snapshotTruncated: false,
+    })
+    const defaultInteractive = await client.callTool({
+      name: 'browser',
+      arguments: { action: 'snapshot' },
+    })
+    expect(defaultInteractive.isError).not.toBe(true)
+    expect(JSON.parse(decodeToolText(defaultInteractive))).toMatchObject({
+      snapshot: expect.stringContaining('button "Save"'),
+      snapshotMeta: { mode: 'interactive', totalNodes: 4, keptNodes: 2 },
+    })
+    expect(decodeToolText(defaultInteractive)).not.toContain('Verbose body copy')
+    browser.mockResolvedValueOnce({
+      ok: true,
+      url: 'http://localhost:3000/',
+      title: 'Test',
+      snapshot:
+        '- RootWebArea "Test" [ref=1-1]\n  - heading "Test" [ref=1-2]\n  - StaticText "Verbose body copy" [ref=1-3]\n  - button "Save" [ref=1-4]',
+      elements: [],
+      elementsTruncated: false,
+      snapshotTruncated: false,
+    })
+    const explicitFull = await client.callTool({
+      name: 'browser',
+      arguments: { action: 'snapshot', filter: 'full' },
+    })
+    expect(explicitFull.isError).not.toBe(true)
+    expect(decodeToolText(explicitFull)).toContain('Verbose body copy')
+    browser.mockResolvedValueOnce({
+      ok: true,
       result: { answer: 42 },
       url: 'http://localhost:3000/',
       title: 'Test',
@@ -2252,6 +2288,32 @@ it('validates encoded Studio and plan metadata before HTTP dispatch', async () =
         (await client.callTool({ name: 'workflow', arguments: { ...plan, phases } })).isError,
       ).toBe(true)
     expect(requests).toHaveLength(before)
+
+    // Verify subagent_spawn documents reasoning provenance and shared error path appends recovery hint
+    const listedTools = (await client.listTools()).tools
+    const spawnTool = listedTools.find((tool) => tool.name === 'subagent_spawn')
+    const spawnProps = spawnTool?.inputSchema?.properties as
+      | Record<string, { description?: string }>
+      | undefined
+    expect(spawnProps?.reasoning?.description ?? '').toMatch(/reasoning|@/i)
+    const badSpawn = await client.callTool({
+      name: 'subagent_spawn',
+      arguments: { ...child, provider: 'acp' },
+    })
+    expect(badSpawn.isError).toBe(true)
+    const badSpawnContent = Array.isArray(badSpawn.content) ? badSpawn.content : []
+    const badSpawnText =
+      badSpawnContent.find(
+        (item): item is { type: 'text'; text: string } =>
+          typeof item === 'object' &&
+          item !== null &&
+          'type' in item &&
+          item.type === 'text' &&
+          'text' in item &&
+          typeof item.text === 'string',
+      )?.text ?? ''
+    expect(badSpawnText).toContain('[subagent_spawn]')
+    expect(badSpawnText).toContain('tools.search({query:"subagent_spawn"})')
   } finally {
     await client.close()
     await transport.close()

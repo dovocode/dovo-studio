@@ -195,3 +195,99 @@ it('returns ready models while another harness is still loading and joins its ca
     await runtime.close()
   }
 })
+
+it('returns per-model reasoning levels, matches reasoning queries, and advertises capability', async () => {
+  const token = randomBytes(32).toString('base64url')
+  const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: token, port: 0 })
+  const get = vi.spyOn(runtime.services.agents, 'get').mockImplementation(async (provider) => ({
+    probe: async () => ({ provider, available: provider === 'codex', detail: '' }),
+    models: async () => ({
+      models: [
+        {
+          id: 'gpt-5.4',
+          name: 'GPT-5.4',
+          isDefault: true,
+          defaultReasoning: 'medium',
+          reasoning: [
+            { id: 'low', name: 'Low' },
+            { id: 'medium', name: 'Medium' },
+            { id: 'high', name: 'High' },
+            { id: 'xhigh', name: 'xhigh' },
+            { id: 'high', name: 'Duplicate High' },
+          ],
+        },
+        {
+          id: 'gpt-plain',
+          name: 'GPT Plain',
+          reasoning: [],
+        },
+      ],
+      reasoning: [],
+    }),
+    run: async () => {
+      throw new Error('Unexpected agent run')
+    },
+  }))
+  const task = decode(taskSchema, {
+    id: 'task',
+    title: 'Task',
+    repositoryId: '',
+    agentId: '',
+    status: 'draft',
+    createdAt: '',
+    messages: [],
+    files: [],
+    draft: '',
+    example: false,
+  })
+  runtime.services.store.update((workspace) => ({ ...workspace, tasks: [task] }))
+  const call = async (query: string) => {
+    const response = await fetch(`http://127.0.0.1:${runtime.port}/api/agents/model-mentions`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ taskId: task.id, query }),
+    })
+    expect(response.ok).toBe(true)
+    return decode(modelMentionsSchema, await response.json())
+  }
+  try {
+    const snapshotResponse = await fetch(`http://127.0.0.1:${runtime.port}/api/snapshot`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    expect(snapshotResponse.ok).toBe(true)
+    const snapshot = (await snapshotResponse.json()) as {
+      modelMentionReasoningSupported?: boolean
+    }
+    expect(snapshot.modelMentionReasoningSupported).toBe(true)
+
+    const all = await call('gpt')
+    expect(all.models).toEqual([
+      {
+        reference: 'model:harness%3Acodex/gpt-plain',
+        name: 'GPT Plain',
+        provider: 'codex',
+        model: 'gpt-plain',
+      },
+      {
+        reference: 'model:harness%3Acodex/gpt-5.4',
+        name: 'GPT-5.4',
+        provider: 'codex',
+        model: 'gpt-5.4',
+        defaultReasoning: 'medium',
+        reasoningLevels: [
+          { id: 'low', name: 'Low' },
+          { id: 'medium', name: 'Medium' },
+          { id: 'high', name: 'High' },
+          { id: 'xhigh', name: 'xhigh' },
+        ],
+      },
+    ])
+
+    const extra = await call('gpt-extra')
+    expect(extra.models.map((model) => model.model)).toEqual(['gpt-5.4'])
+    expect(extra.models[0]?.reference).toBe('model:harness%3Acodex/gpt-5.4')
+  } finally {
+    get.mockRestore()
+    await runtime.close()
+  }
+})

@@ -1,4 +1,8 @@
-import { matchesApplicationShortcut, threadCommands } from '@dovo/studio-core'
+import {
+  applicationShortcutLabel,
+  matchesApplicationShortcut,
+  threadCommands,
+} from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { botScope } from './bots/bot-scope'
 import type { WorkspaceControls } from './chat/composer/composer-workspace'
@@ -13,6 +17,7 @@ import {
   automaticChangesFileCount,
   pushMruThread,
   stepMruIndex,
+  taskInputVisible,
 } from '@dovo/protocol'
 import { MruThreadSwitcherOverlay } from './chat/daily-ergonomics-ui'
 import { DelegationRelationBar } from './chat/thread/delegation-relation-bar'
@@ -901,7 +906,7 @@ export default function TasksView({
   const [error, setError] = useApplicationState('')
   const [choosingProject, setChoosingProject] = useApplicationState(false)
   const [mruOpen, setMruOpen] = useState(false)
-  const [mruIndex, setMruIndex] = useState(0)
+  const [mruSelectedId, setMruSelectedId] = useState('')
   const [mruHistory, setMruHistory] = useState<string[]>([])
   const [projectQuery, setProjectQuery] = useApplicationState('')
   const [suggestedProject, setSuggestedProject] = useApplicationState('')
@@ -1141,6 +1146,7 @@ export default function TasksView({
       }),
     [registerCommand, toggleTerminal, uiText],
   )
+  const mruHistoryRef = useRef<string[]>([])
   const splitContextRef = useRef({ tasks: workspace.tasks, taskId: task?.id, splitId })
   splitContextRef.current = { tasks: workspace.tasks, taskId: task?.id, splitId }
   const toggleSplitPane = useCallback(() => {
@@ -1149,13 +1155,33 @@ export default function TasksView({
       setSplitId('')
       return
     }
-    const candidate = current.tasks.find(
+    const eligible = current.tasks.filter(
       (entry) => entry.id !== current.taskId && !entry.archivedAt && !entry.replica,
     )
+    const activeTask = current.tasks.find((entry) => entry.id === current.taskId)
+    const parentId =
+      activeTask?.delegation?.parentTaskId ??
+      activeTask?.sideThread?.parentTaskId ??
+      activeTask?.groupedParent?.threadId
+    const relatedParent = parentId ? eligible.find((entry) => entry.id === parentId) : undefined
+    const relatedChild = eligible.find(
+      (entry) =>
+        entry.delegation?.parentTaskId === current.taskId ||
+        entry.sideThread?.parentTaskId === current.taskId ||
+        entry.groupedParent?.threadId === current.taskId,
+    )
+    const byKey = new Map(
+      eligible.map((entry) => [taskCollectionKey(activeRuntimeId, entry.id), entry] as const),
+    )
+    const mruCandidate = mruHistoryRef.current
+      .map((key) => byKey.get(key))
+      .find((entry): entry is Task => Boolean(entry))
+    const candidate = relatedParent ?? relatedChild ?? mruCandidate ?? eligible[0]
     if (candidate) setSplitId(candidate.id)
-  }, [setSplitId])
+  }, [setSplitId, activeRuntimeId])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat) return
       if (
         (event.metaKey || event.ctrlKey) &&
         !event.shiftKey &&
@@ -1164,16 +1190,6 @@ export default function TasksView({
       ) {
         event.preventDefault()
         toggleSplitPane()
-      } else if (
-        (event.metaKey || event.ctrlKey) &&
-        event.shiftKey &&
-        !event.altKey &&
-        event.key.toLowerCase() === 'a'
-      ) {
-        if (!splitContextRef.current.taskId) return
-        event.preventDefault()
-        setSpawnSubagentTick((tick) => tick + 1)
-        setThreadSurfaces((current) => ({ ...current, [threadKey]: 'agents' }))
       }
     }
     const onOpenRace = () => {
@@ -1217,10 +1233,18 @@ export default function TasksView({
         },
       }),
       registerCommand({
+        id: 'tasks.next-waiting',
+        title: uiText('Jump to next waiting request'),
+        category: uiText('Inbox'),
+        shortcut: applicationShortcutLabel('nextWaiting', readAppPreferences().shortcutOverrides),
+        aliases: ['next approval', 'waiting', 'triage', 'needs you', 'permission'],
+        run: () => shortcuts.current.nextWaiting(),
+      }),
+      registerCommand({
         id: 'tasks.spawn-subagent',
         title: uiText('Spawn subagent…'),
         category: uiText('Agents'),
-        shortcut: mac ? '⇧⌘A' : 'Ctrl+Shift+A',
+        shortcut: applicationShortcutLabel('spawnSubagent', readAppPreferences().shortcutOverrides),
         aliases: ['subagent', 'delegate', 'worker', 'parallel', 'spawn'],
         run: () => {
           if (!splitContextRef.current.taskId) return
@@ -1269,7 +1293,7 @@ export default function TasksView({
       window.removeEventListener('dovo:open-checkout-tools', onCheckoutTools)
       window.removeEventListener('dovo:open-split-thread', onOpenSplit)
     }
-  }, [setLabsOpen, setLabsTab, setSplitId])
+  }, [setLabsOpen, setLabsTab, setSplitId, activeRuntimeId])
   // Sidebar order, reported by the visible task list, for switching tasks from the keyboard.
   const order = useRef<TaskEntry[]>([])
   const reportOrder = useCallback((entries: TaskEntry[]) => {
@@ -1285,6 +1309,8 @@ export default function TasksView({
     selectedKey: '',
     stop: () => {},
     toggleRead: () => {},
+    openSpawnSubagent: () => {},
+    nextWaiting: () => {},
     split: false,
     closeSplit: () => {},
   })
@@ -1301,6 +1327,29 @@ export default function TasksView({
     setSplitId(compact ? '' : beside)
     host.navigate({ viewId: 'tasks', entityId: id })
   })
+  useEffect(() => {
+    const onOpenThreadSurface = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ taskId?: string; surface?: Parameters<typeof selectSurface>[0] }>
+      ).detail
+      if (!detail?.taskId) return
+      const targetKey = taskCollectionKey(activeRuntimeId, detail.taskId)
+      if (detail.surface) {
+        setThreadSurfaces((current) => ({ ...current, [targetKey]: detail.surface! }))
+      }
+      openThread(detail.taskId)
+      if (detail.surface) selectSurface(detail.surface, true)
+    }
+    const onNextWaiting = () => {
+      shortcuts.current.nextWaiting()
+    }
+    window.addEventListener('dovo:open-thread-surface', onOpenThreadSurface)
+    window.addEventListener('dovo:next-waiting', onNextWaiting)
+    return () => {
+      window.removeEventListener('dovo:open-thread-surface', onOpenThreadSurface)
+      window.removeEventListener('dovo:next-waiting', onNextWaiting)
+    }
+  }, [activeRuntimeId, openThread, selectSurface])
   // Side chats open beside their parent where there is room, and as a normal thread otherwise.
   // The current tool, such as a PR preview, stays open next to both threads.
   const openSideThread = useCommittedCallback((key: string, childId?: string) => {
@@ -1481,6 +1530,63 @@ export default function TasksView({
     selectedKey: task ? taskCollectionKey(activeRuntimeId, task.id) : '',
     split: !!splitTask,
     closeSplit: () => closeSplit(),
+    openSpawnSubagent: () => {
+      if (!splitContextRef.current.taskId) return
+      setSpawnSubagentTick((tick) => tick + 1)
+      setThreadSurfaces((current) => ({ ...current, [threadKey]: 'agents' }))
+    },
+    nextWaiting: () => {
+      const waitingEntries = allEntries.filter((entry) => {
+        const src = entry.source
+        const snap = src.snapshot
+        if (!snap || !src.online) return false
+        const tasks = src.workspace?.tasks ?? []
+        return (
+          (snap.approvals ?? []).some((item) => taskInputVisible(tasks, entry.task.id, item)) ||
+          (snap.questions ?? []).some(
+            (item) => item.routing !== 'parent' && taskInputVisible(tasks, entry.task.id, item),
+          ) ||
+          (snap.secureInputs ?? []).some((item) => taskInputVisible(tasks, entry.task.id, item))
+        )
+      })
+      if (!waitingEntries.length) {
+        setTranscriptNotice('No pending requests')
+        return
+      }
+      const currentKey = task ? taskCollectionKey(activeRuntimeId, task.id) : ''
+      const currentIdx = waitingEntries.findIndex((entry) => entry.key === currentKey)
+      const target =
+        waitingEntries.length === 1
+          ? waitingEntries[0]!
+          : waitingEntries[(currentIdx + 1) % waitingEntries.length]!
+      const isEditableActive = () => {
+        const el = document.activeElement
+        return Boolean(
+          el instanceof HTMLElement &&
+          el.closest(
+            'input, textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]',
+          ),
+        )
+      }
+      const wasTyping = isEditableActive()
+      if (target.key !== currentKey) {
+        void selectTask(target)
+      }
+      selectSurface('chat')
+      const focusWaitingCard = (attempt = 0) => {
+        if (wasTyping || isEditableActive()) return
+        const card = primaryPane.current?.querySelector<HTMLElement>(
+          '[data-approval-id], [data-request-kind]',
+        )
+        if (card) {
+          card.scrollIntoView({ block: 'nearest' })
+          card.focus({ preventScroll: true })
+          return
+        }
+        if (attempt < 8) requestAnimationFrame(() => focusWaitingCard(attempt + 1))
+      }
+      requestAnimationFrame(() => focusWaitingCard(0))
+    },
     stop: () => {
       if (task?.replica || task?.status !== 'running' || !connected) return
       setStopError('')
@@ -1510,7 +1616,11 @@ export default function TasksView({
         .then(() => {
           setTranscriptNotice(unread ? 'Marked as read' : 'Marked as unread')
         })
-        .catch(() => {})
+        .catch((error: unknown) => {
+          setTranscriptNotice(
+            `Could not update read status: ${error instanceof Error ? error.message : String(error)}`,
+          )
+        })
     },
   }
   useEffect(() => {
@@ -1583,6 +1693,8 @@ export default function TasksView({
         return run(() =>
           current.selectSurface(current.surface === 'changes' ? 'chat' : 'changes', true),
         )
+      if (match('spawnSubagent') && current.task) return run(current.openSpawnSubagent)
+      if (match('nextWaiting')) return run(current.nextWaiting)
       if (match('toggleRead') && current.task) return run(current.toggleRead)
       // Ctrl+Tab opens the interactive MRU thread switcher; ⌘⇧]/⌘⇧[ and Alt+Up/Down move linearly.
       const isCtrlTab = e.ctrlKey && !e.metaKey && !e.altKey && e.key === 'Tab'
@@ -1593,10 +1705,17 @@ export default function TasksView({
         const delta = e.shiftKey ? -1 : 1
         setMruOpen((wasOpen) => {
           if (!wasOpen) {
-            setMruIndex(stepMruIndex(0, Math.min(entries.length, 16), delta))
+            const byKey = new Map(entries.map((entry) => [entry.key, entry]))
+            const orderedKeys = [
+              ...mruHistoryRef.current.filter((key) => byKey.has(key)),
+              ...entries
+                .map((entry) => entry.key)
+                .filter((key) => !mruHistoryRef.current.includes(key)),
+            ].slice(0, 16)
+            const nextIdx = stepMruIndex(0, orderedKeys.length, delta)
+            setMruSelectedId(orderedKeys[nextIdx] ?? orderedKeys[0] ?? '')
             return true
           }
-          setMruIndex((idx) => stepMruIndex(idx, Math.min(entries.length, 16), delta))
           return true
         })
         return
@@ -1654,6 +1773,9 @@ export default function TasksView({
   const selectedKey = task
     ? taskCollectionKey(activeRuntimeId, task.id)
     : (temporaryEntry?.key ?? '')
+  useEffect(() => {
+    mruHistoryRef.current = mruHistory
+  }, [mruHistory])
   useEffect(() => {
     if (!selectedKey) return
     setMruHistory((prev) => pushMruThread(prev, selectedKey, 16))
@@ -1939,6 +2061,7 @@ export default function TasksView({
                 <DelegationRelationBar
                   task={task}
                   onOpenParent={(parentId) => returnToParent(parentId, task.id)}
+                  onOpenSibling={(siblingId) => openThread(siblingId)}
                 />
               )}
               {handoffNotice?.threadKey === threadKey && (
@@ -3036,8 +3159,8 @@ export default function TasksView({
       <MruThreadSwitcherOverlay
         open={mruOpen}
         items={mruItems}
-        selectedIndex={mruIndex}
-        onStep={setMruIndex}
+        selectedId={mruSelectedId}
+        onSelectId={setMruSelectedId}
         onClose={() => setMruOpen(false)}
         onSelect={(key) => {
           setMruOpen(false)

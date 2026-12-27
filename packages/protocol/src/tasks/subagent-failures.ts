@@ -1,7 +1,11 @@
 import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import type { TaskMetadata } from './task-summary.js'
-import { nativeAgentWorking, type Subagent } from '../conversation/workflow/subagents.js'
+import {
+  compareSubagentsDescending,
+  nativeAgentWorking,
+  type Subagent,
+} from '../conversation/workflow/subagents.js'
 
 const digest = (value: unknown) => bytesToHex(sha256(utf8ToBytes(JSON.stringify(value))))
 /** Watch refreshes and acknowledgement writes do not create a new execution failure. */
@@ -62,22 +66,29 @@ export function subagentVisible(
 function allThreadNativeAgents(task: Pick<TaskMetadata, 'id' | 'subagents'>) {
   return (task.subagents ?? [])
     .filter((agent) => agent.source !== 'dovo')
-    .map((agent) => ({
-      key: nativeFailureKey(task.id, agent),
-      threadKey: nativeAgentKey(task.id, agent),
-      name: agent.name.slice(0, 1000),
-      status: agent.status,
-      statusAt: (
-        agent.finishedAt || (agent.status === 'working' ? agent.startedAt : undefined)
-      )?.slice(0, 80),
-      working: nativeAgentWorking(agent),
-      finished: !!agent.finishedAt,
+    .map((agent, index) => ({
+      index,
+      agent,
+      summary: {
+        key: nativeFailureKey(task.id, agent),
+        threadKey: nativeAgentKey(task.id, agent),
+        name: agent.name.slice(0, 1000),
+        status: agent.status,
+        statusAt: (
+          agent.finishedAt || (agent.status === 'working' ? agent.startedAt : undefined)
+        )?.slice(0, 80),
+        working: nativeAgentWorking(agent),
+        finished: !!agent.finishedAt,
+      },
     }))
     .sort(
       (a, b) =>
-        Number(b.status === 'failed') - Number(a.status === 'failed') ||
-        Number(b.working) - Number(a.working),
+        Number(b.summary.status === 'failed') - Number(a.summary.status === 'failed') ||
+        Number(b.summary.working) - Number(a.summary.working) ||
+        compareSubagentsDescending(a.agent, b.agent) ||
+        b.index - a.index,
     )
+    .map(({ summary }) => summary)
 }
 
 export function threadNativeAgents(task: Pick<TaskMetadata, 'id' | 'subagents'>, limit = 40) {

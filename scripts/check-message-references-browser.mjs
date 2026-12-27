@@ -192,6 +192,29 @@ try {
     await page.evaluate(() => window.opened.at(-1)),
     'https://github.com/team/repo/pull/42',
   )
+  const reasoningMessage =
+    'Delegate to `model:agent%3Acustom/claude-fable-5-2?reasoning=xhigh` please'
+  await show(reasoningMessage)
+  await desktop.locator('[data-reference-kind="model"]').waitFor()
+  assert.equal(
+    await desktop.locator('[data-reference-kind="model"]').innerText(),
+    'Custom + Claude Fable 5.2 · Extra',
+  )
+  assert.equal(await desktop.locator('[data-harness="claude"]').count(), 1)
+  await page.waitForFunction(
+    (expected) => window.messageNativeProps.text === expected,
+    reasoningMessage,
+  )
+  assert.deepEqual(
+    await page.evaluate(() =>
+      window.messageNativeProps.references.map(({ kind, label, provider }) => [
+        kind,
+        label,
+        provider,
+      ]),
+    ),
+    [['model', 'Custom + Claude Fable 5.2 · Extra', 'claude']],
+  )
   const botSource =
     'Ask @Dory van 🌷 (`studio:host-a:thread:dory`) and @Dory (`studio:host-b:thread:dory`)'
   await show(botSource)

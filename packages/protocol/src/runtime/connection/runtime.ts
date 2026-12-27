@@ -469,6 +469,7 @@ export const snapshotSchema = mutableStruct({
   titleCustomInstructionsSupported: Schema.optional(Schema.Boolean),
   modelMentionsSupported: Schema.optional(Schema.Boolean),
   progressiveModelMentionsSupported: Schema.optional(Schema.Boolean),
+  modelMentionReasoningSupported: Schema.optional(Schema.Boolean),
   nativeSkillMentionsSupported: Schema.optional(Schema.Boolean),
   antigravitySkillMentionsSupported: Schema.optional(Schema.Literal(true)),
   documentAttachmentPreviewSupported: Schema.optional(Schema.Boolean),
@@ -656,6 +657,8 @@ export const snapshotSchema = mutableStruct({
   launcherEvidenceSupported: Schema.optional(Schema.Literal(true)),
   /** Editable/checked parameter values on tool approval cards & smart approval timeout. */
   editableApprovalArgsSupported: Schema.optional(Schema.Literal(true)),
+  /** `/api/approvals/edit-decide` accepts `applyDecision: true` to record edits and decide atomically. */
+  atomicEditApproveSupported: Schema.optional(Schema.Literal(true)),
   /** Selective rewind compaction ("Summarize up to/from here") & queued /compact. */
   selectiveCompactionSupported: Schema.optional(Schema.Literal(true)),
   /** Rich question metadata (recommended flag, per-question context, voice language). */

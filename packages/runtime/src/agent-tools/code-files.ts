@@ -111,9 +111,9 @@ const descriptions = {
   multi_edit:
     'Atomically apply up to 40 exact {oldText, newText} replacements to one contained text file.',
   list_files:
-    'List one directory in the run checkout or a linked checkout. Returns a bounded page and cursor.',
+    'List one directory in the run checkout or a linked checkout. Returns up to 60 entries per page and a cursor.',
   search:
-    'Search file content or paths in the run checkout or an inherited linked checkout. glob filters paths, for example src/**/*.ts, *.md or !dist/**. truncated means more results exist.',
+    'Search file content or paths in the run checkout or an inherited linked checkout. Defaults to 40 matches (maxMatches up to 200). glob filters paths, for example src/**/*.ts, *.md or !dist/**. truncated means more results exist.',
 }
 const fileToolName = z.enum([
   'read_file',
@@ -178,7 +178,14 @@ export async function codeFileCall(
   const plain = !!repo?.kind
   if (key === 'list_files') {
     const args = schemas.list_files.parse(input ?? {})
-    const result = await s.projectFiles.directory(root, args.directory, args.cursor, plain, signal)
+    const result = await s.projectFiles.directory(
+      root,
+      args.directory,
+      args.cursor,
+      plain,
+      signal,
+      60,
+    )
     check()
     return result
   }
@@ -189,26 +196,93 @@ export async function codeFileCall(
       : s.projectFiles.contentSearch(root, args.query, plain, signal))
     check()
     const selected = args.glob ? pathGlob(args.glob) : () => true
-    const limit = args.maxMatches ?? Infinity
+    const limit = args.maxMatches ?? 40
     if ('matches' in result) {
       const matches = result.matches.filter((match) => selected(match.path))
+      const truncated = result.truncated || matches.length > limit
       return {
         ...result,
         matches: matches.slice(0, limit),
-        truncated: result.truncated || matches.length > limit,
+        truncated,
+        ...(truncated
+          ? {
+              totalMatches: matches.length,
+              hint: 'Results truncated. Pass maxMatches (up to 200) or glob to narrow matches.',
+            }
+          : {}),
       }
     }
     const files = result.files.filter(selected)
+    const truncated = result.truncated || files.length > limit
     return {
       ...result,
       files: files.slice(0, limit),
-      truncated: result.truncated || files.length > limit,
+      truncated,
+      ...(truncated
+        ? {
+            totalMatches: files.length,
+            hint: 'Results truncated. Pass maxMatches (up to 200) or glob to narrow matches.',
+          }
+        : {}),
+    }
+  }
+  const sliceBoundedLines = (
+    lines: readonly string[],
+    startLine: number,
+    maxLines: number,
+    maxBytes: number,
+  ): {
+    contents: string
+    endLine: number
+    hasMore: boolean
+    nextStartLine?: number
+    truncatedByBytes?: true
+  } => {
+    const startIdx = Math.max(0, startLine - 1)
+    const hardEndIdx = Math.min(lines.length, startIdx + maxLines)
+    const out: string[] = []
+    let usedBytes = 0
+    let truncatedByBytes = false
+    for (let i = startIdx; i < hardEndIdx; i++) {
+      const line = lines[i]!
+      const lineBytes = Buffer.byteLength(line, 'utf8') + (out.length > 0 ? 1 : 0)
+      if (out.length > 0 && usedBytes + lineBytes > maxBytes) {
+        truncatedByBytes = true
+        break
+      }
+      if (out.length === 0 && lineBytes > maxBytes) {
+        out.push(Buffer.from(line, 'utf8').subarray(0, maxBytes).toString('utf8'))
+        usedBytes = maxBytes
+        truncatedByBytes = true
+        break
+      }
+      out.push(line)
+      usedBytes += lineBytes
+    }
+    const endLine = startIdx + out.length
+    const hasMore = endLine < lines.length || truncatedByBytes
+    return {
+      contents: out.join('\n'),
+      endLine,
+      hasMore,
+      ...(hasMore ? { nextStartLine: Math.min(lines.length + 1, endLine + 1) } : {}),
+      ...(truncatedByBytes ? { truncatedByBytes: true } : {}),
     }
   }
   if (key === 'read_files') {
     const batchArgs = schemas.read_files.parse(input)
+    const AGGREGATE_READ_FILES_BYTE_BUDGET = 16 * 1024
+    let remainingBudget = AGGREGATE_READ_FILES_BYTE_BUDGET
     const results = []
     for (const item of batchArgs.files) {
+      if (remainingBudget <= 0) {
+        results.push({
+          path: item.path,
+          skippedDueToBudget: true,
+          hint: 'Aggregate readFiles byte budget reached. Call read on this path separately.',
+        })
+        continue
+      }
       try {
         const { handle } = await openContainedPreview(root, item.path)
         try {
@@ -224,11 +298,19 @@ export async function codeFileCall(
           const contents = bytes.toString('utf8')
           const lines = contents.split('\n')
           const start = item.startLine ?? 1
+          const sliced = sliceBoundedLines(lines, start, item.maxLines ?? 200, remainingBudget)
+          remainingBudget = Math.max(
+            0,
+            remainingBudget - Buffer.byteLength(sliced.contents, 'utf8'),
+          )
           results.push({
             path: item.path,
             startLine: start,
+            endLine: sliced.endLine,
             totalLines: lines.length,
-            contents: lines.slice(start - 1, start - 1 + (item.maxLines ?? 200)).join('\n'),
+            contents: sliced.contents,
+            ...(sliced.hasMore ? { hasMore: true, nextStartLine: sliced.nextStartLine } : {}),
+            ...(sliced.truncatedByBytes ? { truncatedByBytes: true } : {}),
           })
         } finally {
           await handle.close()
@@ -292,11 +374,20 @@ export async function codeFileCall(
           }
         }
       }
+      const DEFAULT_READ_LINES = 200
+      const DEFAULT_READ_BYTES = 12 * 1024
+      const EXPLICIT_MAX_READ_BYTES = 64 * 1024
+      const maxLines = args.maxLines ?? DEFAULT_READ_LINES
+      const maxBytes = args.maxLines !== undefined ? EXPLICIT_MAX_READ_BYTES : DEFAULT_READ_BYTES
+      const sliced = sliceBoundedLines(lines, start, maxLines, maxBytes)
       return {
         path: args.path,
         startLine: start,
+        endLine: sliced.endLine,
         totalLines: lines.length,
-        contents: lines.slice(start - 1, start - 1 + (args.maxLines ?? lines.length)).join('\n'),
+        contents: sliced.contents,
+        ...(sliced.hasMore ? { hasMore: true, nextStartLine: sliced.nextStartLine } : {}),
+        ...(sliced.truncatedByBytes ? { truncatedByBytes: true } : {}),
         ...(directoryInstructions ? { directoryInstructions } : {}),
       }
     } finally {

@@ -1152,21 +1152,74 @@ export function ComposerModelPicker({
                       <ChevronDown className={cn('size-3', legacy && 'rotate-180')} />
                     </button>
                   )}
-                {!filtered.length && (
-                  <p className="p-6 text-center text-xs text-ink-secondary">
-                    {availability.loading
-                      ? uiText('Checking available providers…')
-                      : !availability.available.size
-                        ? 'No providers ready on this computer. Install and sign in to a provider, then refresh.'
-                        : mode === 'agents'
-                          ? agents.length
-                            ? 'No matching configurations.'
-                            : 'Create configurations in Settings → Agents.'
-                          : mode === 'favorites'
-                            ? 'Star models to keep them here.'
-                            : 'No models found.'}
-                  </p>
-                )}
+                {!filtered.length &&
+                  (() => {
+                    const isFirstLoad = availability.loading || (mode === 'models' && loading)
+                    const activeError = availability.error
+                      ? `Could not check available providers: ${availability.error}`
+                      : mode === 'models' && error
+                        ? error
+                        : ''
+                    if (isFirstLoad) {
+                      return (
+                        <p role="status" className="p-6 text-center text-xs text-ink-secondary">
+                          {availability.loading
+                            ? uiText('Checking available providers…')
+                            : uiText('Loading provider models…')}
+                        </p>
+                      )
+                    }
+                    if (activeError) {
+                      return (
+                        <div
+                          role="alert"
+                          className="flex flex-col items-center gap-2 p-6 text-center text-xs text-status-danger"
+                        >
+                          <p>{activeError}</p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1.5 text-xs"
+                            onClick={() => {
+                              if (availability.error) availability.refresh()
+                              if (mode === 'models' && error) refreshCatalog()
+                            }}
+                          >
+                            <RefreshCw className="size-3" aria-hidden="true" />
+                            {uiText('Retry')}
+                          </Button>
+                        </div>
+                      )
+                    }
+                    return (
+                      <div className="flex flex-col items-center gap-2 p-6 text-center text-xs text-ink-secondary">
+                        <p>
+                          {!availability.available.size
+                            ? 'No providers ready on this computer. Install and sign in to a provider, then refresh.'
+                            : mode === 'agents'
+                              ? agents.length
+                                ? 'No matching configurations.'
+                                : 'Create configurations in Settings → Agents.'
+                              : mode === 'favorites'
+                                ? 'Star models to keep them here.'
+                                : 'No models found.'}
+                        </p>
+                        {!availability.available.size && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 gap-1.5 text-xs"
+                            onClick={() => availability.refresh()}
+                          >
+                            <RefreshCw className="size-3" aria-hidden="true" />
+                            {uiText('Refresh')}
+                          </Button>
+                        )}
+                      </div>
+                    )
+                  })()}
               </div>
               {lockedProvider && (
                 <p className="sr-only">
@@ -1174,7 +1227,7 @@ export function ComposerModelPicker({
                   agents using the same provider.
                 </p>
               )}
-              {loading && mode === 'models' && (
+              {filtered.length > 0 && loading && mode === 'models' && (
                 <p role="status" className="px-2 py-1 text-xs text-ink-secondary">
                   {uiText('Loading provider models…')}
                 </p>
@@ -1191,15 +1244,45 @@ export function ComposerModelPicker({
                   {uiText('Sandbox')} · {harnessNoteLabel(item.id, agents)}: {item.note}
                 </p>
               ))}
-              {availability.error && (
-                <p role="alert" className="px-2 py-1 text-xs text-status-danger">
-                  Could not check available providers: {availability.error}
-                </p>
+              {filtered.length > 0 && availability.error && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-status-danger"
+                >
+                  <span className="min-w-0 truncate">
+                    Could not check available providers: {availability.error}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 shrink-0 px-1.5 text-xs"
+                    onClick={() => availability.refresh()}
+                  >
+                    {uiText('Retry')}
+                  </Button>
+                </div>
               )}
-              {((mode === 'models' && error) || storageError) && (
-                <p role="alert" className="px-2 py-1 text-xs text-status-danger">
-                  {(mode === 'models' && error) || storageError}
-                </p>
+              {((filtered.length > 0 && mode === 'models' && error) || storageError) && (
+                <div
+                  role="alert"
+                  className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-status-danger"
+                >
+                  <span className="min-w-0 truncate">
+                    {(filtered.length > 0 && mode === 'models' && error) || storageError}
+                  </span>
+                  {filtered.length > 0 && mode === 'models' && error && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 shrink-0 px-1.5 text-xs"
+                      onClick={() => refreshCatalog()}
+                    >
+                      {uiText('Retry')}
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
             {settings && (

@@ -8,6 +8,7 @@ import {
   canGrantCoverAction,
   checkModelFit,
   classifyApprovalActionKind,
+  classifyApprovalFromDetail,
   decodeWithIdTable,
   detectMcpBotProtection,
   encodeWithIdTable,
@@ -53,6 +54,31 @@ describe('Round 2 S/A/B/C protocol engines', () => {
     expect(classifyApprovalActionKind({ toolName: 'read_file', argFieldNames: ['path'] })).toBe(
       'ordinary',
     )
+    expect(
+      classifyApprovalActionKind({ toolName: 'run_shell', command: 'rm -rf /tmp/scratch' }),
+    ).toBe('delete')
+    expect(
+      classifyApprovalActionKind({ toolName: 'run_shell', command: 'rm -fr build && ls' }),
+    ).toBe('delete')
+    expect(
+      classifyApprovalActionKind({
+        toolName: 'run_shell',
+        command: 'git push --force origin main',
+      }),
+    ).toBe('delete')
+    expect(
+      classifyApprovalActionKind({ toolName: 'run_shell', command: 'git reset --hard HEAD~1' }),
+    ).toBe('delete')
+    expect(
+      classifyApprovalFromDetail(
+        'Run shell command',
+        JSON.stringify({ command: 'rm -rf dist/output' }),
+      ),
+    ).toBe('delete')
+    expect(classifyApprovalFromDetail('Run shell command', 'rm -rf ./tmp-cache')).toBe('delete')
+    expect(
+      classifyApprovalFromDetail('Run shell command', JSON.stringify({ command: 'git status' })),
+    ).toBe('ordinary')
 
     expect(canGrantCoverAction('ordinary', 'ordinary')).toBe(true)
     expect(canGrantCoverAction('ordinary', 'payment')).toBe(false)

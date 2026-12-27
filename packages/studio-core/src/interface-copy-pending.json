@@ -1762,5 +1762,11 @@
   "{value0} · Expires {value1}",
   "Approve & Sign",
   "Locked computer-use session in progress on this Mac",
-  "Agent paused waiting for unlock"
+  "Agent paused waiting for unlock",
+  "Allow with edits",
+  "Edit args",
+  "Hide edits",
+  "New reply",
+  "Not confirmed",
+  "Review or edit parameters before approving"
 ]

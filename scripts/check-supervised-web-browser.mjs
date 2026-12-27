@@ -94,6 +94,7 @@ const built = await bundleBrowser(
       export const View=({children,style})=><div style={{display:'flex',flexDirection:'column',minWidth:0,flexShrink:0,...css(style)}}>{children}</div>;
       export const ScrollView=({children,style,contentContainerStyle})=><div style={{...css(style),overflowY:'auto'}}><div style={css(contentContainerStyle)}>{children}</div></div>;
       export const Pressable=({children,onPress,accessibilityRole,accessibilityLabel,accessibilityState,style})=><button role={accessibilityRole==='togglebutton'?'button':accessibilityRole} aria-label={accessibilityLabel} aria-pressed={accessibilityState?.checked} onClick={onPress} style={css(style)}>{children}</button>;
+      export const TextInput=({value,onChangeText,multiline,accessibilityLabel,editable,style})=>multiline?<textarea aria-label={accessibilityLabel} value={value} disabled={editable===false} onChange={e=>onChangeText?.(e.target.value)} style={css(style)}/>:<input aria-label={accessibilityLabel} value={value} disabled={editable===false} onChange={e=>onChangeText?.(e.target.value)} style={css(style)}/>;
     `,
     },
     {
@@ -149,7 +150,7 @@ const built = await bundleBrowser(
     export {Button} from './src/components/ui/button';
     export const IconButton=({children,label,onClick})=><button aria-label={label} onClick={onClick}>{children}</button>;
     const Wrapper=({children})=><div>{children}</div>;
-    export const Dialog=Wrapper,DialogContent=Wrapper,DialogTitle=Wrapper,DialogDescription=Wrapper,Input=()=>null,Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;
+    export const Dialog=Wrapper,DialogContent=Wrapper,DialogTitle=Wrapper,DialogDescription=Wrapper,Input=()=>null,Textarea=({value,onChange,...props})=><textarea value={value} onChange={onChange} {...props}/>,Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;
     export const SettingRow=({children,description})=><div><p>{description}</p>{children}</div>;export const SettingsGroup=Wrapper,Select=Wrapper,SelectContent=Wrapper,SelectItem=Wrapper,SelectTrigger=Wrapper,SelectValue=()=>null;
     export const Toggle=({label,checked,onChange,disabled})=><button role="switch" aria-label={label} aria-checked={checked} disabled={disabled} onClick={()=>onChange(!checked)}>{label}</button>;
     export const DropdownMenu={Root:Wrapper,Group:Wrapper,Label:Wrapper,Trigger:Wrapper,Portal:Wrapper,Content:Wrapper,Separator:()=>null,Item:({children,onSelect})=><button onClick={onSelect}>{children}</button>};

@@ -5,13 +5,22 @@ import { insertPrompt } from './resource-mentions.js'
 import { providerSchema } from '../../workspace.js'
 import { builtInAgentDefinition, providerDisplayName } from '../../tasks/agent-presets.js'
 import { isAntigravityAcp } from '../../tasks/acp-harness.js'
-import { modelDisplayName } from '../../tasks/model-display-name.js'
+import { modelDisplayName, reasoningShortLabel } from '../../tasks/model-display-name.js'
+
+export const modelMentionReasoningLevelSchema = mutableStruct({
+  id: Schema.String,
+  name: Schema.String,
+})
+export type ModelMentionReasoningLevel = typeof modelMentionReasoningLevelSchema.Type
 
 export const modelMentionSchema = mutableStruct({
   reference: Schema.String,
   name: Schema.String,
   provider: Schema.String,
   model: Schema.String,
+  reasoning: Schema.optional(Schema.String),
+  reasoningLevels: Schema.optional(mutableArray(modelMentionReasoningLevelSchema)),
+  defaultReasoning: Schema.optional(Schema.String),
 })
 export const modelMentionsSchema = mutableStruct({
   models: mutableArray(modelMentionSchema),
@@ -20,9 +29,46 @@ export const modelMentionsSchema = mutableStruct({
 })
 export type ModelMention = typeof modelMentionSchema.Type
 
+export function modelMentionReasoningLabel(reasoning: string, name?: string) {
+  const shortFromId = reasoningShortLabel(reasoning)
+  if (shortFromId !== reasoning) return shortFromId
+  if (reasoning.startsWith('{') && reasoning.endsWith('}')) {
+    try {
+      const parsed: unknown = JSON.parse(reasoning)
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        'value' in parsed &&
+        typeof parsed.value === 'string' &&
+        parsed.value.trim()
+      ) {
+        return reasoningShortLabel(parsed.value)
+      }
+    } catch {
+      // Keep the literal reasoning ID when it is not a structured Cursor parameter.
+    }
+  }
+  if (name && name !== reasoning) {
+    if (name.trim().toLowerCase() === 'extra high') return 'Extra'
+    return reasoningShortLabel(name)
+  }
+  return shortFromId
+}
+
 /** Keep the encoded identity for sending and copying, even when two labels coincide. */
-export function modelMentionLabel({ reference, model, name, provider }: ModelMention) {
-  const harness = parseModelMention(reference)?.harness ?? ''
+export function modelMentionLabel({
+  reference,
+  model,
+  name,
+  provider,
+  reasoning,
+  reasoningLevels,
+}: Pick<ModelMention, 'reference' | 'model' | 'name' | 'provider'> & {
+  reasoning?: string
+  reasoningLevels?: readonly ModelMentionReasoningLevel[]
+}) {
+  const parsed = parseModelMention(reference)
+  const harness = parsed?.harness ?? ''
   const builtin = providerSchema.literals.find((id) => harness === 'harness:' + id)
   const label = builtin
     ? providerDisplayName(builtin)
@@ -30,12 +76,24 @@ export function modelMentionLabel({ reference, model, name, provider }: ModelMen
       ? 'Antigravity'
       : provider || (harness.startsWith('agent:') && builtInAgentDefinition(harness.slice(6))?.name)
   const short = modelDisplayName(model, name)
-  return label ? `${label} + ${short}` : short
+  const base = label ? `${label} + ${short}` : short
+  const levelId = reasoning ?? parsed?.reasoning
+  if (!levelId) return base
+  const levelName = reasoningLevels?.find((entry) => entry.id === levelId)?.name
+  const effort = modelMentionReasoningLabel(levelId, levelName)
+  return effort ? `${base} · ${effort}` : base
 }
 
 /** References use encoded segments so custom model IDs and ACP installations stay distinct. */
-export function modelMentionReference(instance: string, model: string) {
-  return `model:${encodeURIComponent(instance)}/${encodeURIComponent(model)}`
+export function modelMentionReference(instance: string, model: string, reasoning?: string) {
+  const base = `model:${encodeURIComponent(instance)}/${encodeURIComponent(model)}`
+  return reasoning ? `${base}?reasoning=${encodeURIComponent(reasoning)}` : base
+}
+
+export function modelMentionWithReasoning(reference: string, reasoning?: string) {
+  const parsed = parseModelMention(reference)
+  if (!parsed) return reference
+  return modelMentionReference(parsed.harness, parsed.model, reasoning || undefined)
 }
 
 export const modelMentionLimit = 12
@@ -45,16 +103,95 @@ export function modelMentionQueryWords(query: string) {
   return trimmed.length < 2 ? [] : trimmed.toLowerCase().split(wordSplit).filter(Boolean)
 }
 
+function reasoningLevelWords(level: ModelMentionReasoningLevel) {
+  const display = modelMentionReasoningLabel(level.id, level.name)
+  const rawId = level.id.startsWith('{') && level.id.endsWith('}') ? '' : level.id
+  return `${rawId} ${level.name} ${display}`.toLowerCase().split(wordSplit).filter(Boolean)
+}
+
+function evaluateModelMentionMatch(
+  model: ModelMention,
+  query: string,
+): {
+  matched: boolean
+  reasoningFiltered: boolean
+  levels: ModelMentionReasoningLevel[]
+} {
+  const words = modelMentionQueryWords(query)
+  if (!words.length) return { matched: false, reasoningFiltered: false, levels: [] }
+  const baseLabel = modelMentionLabel({
+    reference: model.reference,
+    model: model.model,
+    name: model.name,
+    provider: model.provider,
+  })
+  const names = `${model.name} ${model.model} ${model.provider} ${baseLabel}`
+    .toLowerCase()
+    .split(wordSplit)
+    .filter(Boolean)
+  let matchedModelWord = false
+  const unmatchedWords: string[] = []
+  for (const word of words) {
+    if (names.some((name) => name.startsWith(word))) matchedModelWord = true
+    else unmatchedWords.push(word)
+  }
+  if (!matchedModelWord) return { matched: false, reasoningFiltered: false, levels: [] }
+  const available = model.reasoningLevels ?? []
+  if (!unmatchedWords.length) {
+    const explicitReasoning = /:$/.test(query.trim())
+    return {
+      matched: true,
+      reasoningFiltered: false,
+      levels: explicitReasoning && available.length ? [...available] : [],
+    }
+  }
+  if (!available.length) return { matched: false, reasoningFiltered: false, levels: [] }
+  const levels = available.filter((level) => {
+    const tokens = reasoningLevelWords(level)
+    return unmatchedWords.every((word) => tokens.some((token) => token.startsWith(word)))
+  })
+  return { matched: levels.length > 0, reasoningFiltered: levels.length > 0, levels }
+}
+
+export function matchedModelMentionReasoningLevels(model: ModelMention, query: string) {
+  return evaluateModelMentionMatch(model, query).levels
+}
+
+function modelExactMatchRank(model: ModelMention, query: string): number {
+  const normalized = query.trim().toLowerCase()
+  if (!normalized) return 2
+  const lowerId = model.model.toLowerCase()
+  const lowerName = model.name.toLowerCase()
+  if (lowerId === normalized || lowerName === normalized) return 0
+  if (lowerId.startsWith(normalized) || lowerName.startsWith(normalized)) return 1
+  return 2
+}
+
 export function matchingModelMentions(models: readonly ModelMention[], query: string) {
   const words = modelMentionQueryWords(query)
   if (!words.length) return []
   return models
-    .filter((model) => {
-      const names = `${model.name} ${model.model} ${model.provider}`.toLowerCase().split(wordSplit)
-      return words.every((word) => names.some((name) => name.startsWith(word)))
+    .flatMap((model) => {
+      const result = evaluateModelMentionMatch(model, query)
+      return result.matched
+        ? [
+            {
+              model,
+              reasoningFiltered: result.reasoningFiltered,
+              exactRank: modelExactMatchRank(model, query),
+            },
+          ]
+        : []
     })
-    .sort((a, b) => a.name.localeCompare(b.name) || a.reference.localeCompare(b.reference))
+    .sort(
+      (a, b) =>
+        Number(a.reasoningFiltered) - Number(b.reasoningFiltered) ||
+        a.exactRank - b.exactRank ||
+        a.model.name.localeCompare(b.model.name) ||
+        a.model.reference.localeCompare(b.model.reference),
+    )
     .slice(0, modelMentionLimit)
+    .map(({ model }) => model)
 }
 
 export function insertModelMention(text: string, start: number, caret: number, reference: string) {
@@ -63,22 +200,36 @@ export function insertModelMention(text: string, start: number, caret: number, r
 }
 
 // Older rich composers saved the separator inside the closing backtick.
-const modelMentionToken = /model:([^`\s/]{1,600})\/([^`\s]{1,1000}) */.source
+const modelMentionToken =
+  /model:([^`\s/?]{1,600})\/([^`\s?]{1,1000})(?:\?reasoning=([^`\s&]{1,200}))? */.source
 const exactModelMention = new RegExp(`^${modelMentionToken}$`)
 const inlineModelMentions = new RegExp('`' + modelMentionToken + '`', 'g')
 
-function decodeModelMention(encodedHarness: string, encodedModel: string) {
+function hasControlCharacter(value: string) {
+  for (let index = 0; index < value.length; index++) {
+    const code = value.charCodeAt(index)
+    if (code < 32 || code === 127) return true
+  }
+  return false
+}
+
+function decodeModelMention(
+  encodedHarness: string,
+  encodedModel: string,
+  encodedReasoning?: string,
+) {
   try {
     const harness = decodeURIComponent(encodedHarness)
     const model = decodeURIComponent(encodedModel)
+    const reasoning =
+      encodedReasoning !== undefined ? decodeURIComponent(encodedReasoning) : undefined
     if (
-      (harness + model).split('').some((character) => {
-        const code = character.charCodeAt(0)
-        return code < 32 || code === 127
-      })
+      hasControlCharacter(harness) ||
+      hasControlCharacter(model) ||
+      (reasoning !== undefined && (!reasoning || hasControlCharacter(reasoning)))
     )
       return
-    return { harness, model }
+    return reasoning !== undefined ? { harness, model, reasoning } : { harness, model }
   } catch {
     return
   }
@@ -86,14 +237,14 @@ function decodeModelMention(encodedHarness: string, encodedModel: string) {
 
 export function parseModelMention(text: string) {
   const match = exactModelMention.exec(text)
-  if (match) return decodeModelMention(match[1], match[2])
+  if (match) return decodeModelMention(match[1], match[2], match[3])
 }
 
 /** Decode only explicit inline references. Plain @ names remain normal prose. */
 export function modelMentionContext(text: string) {
   const references = new Set<string>()
   for (const match of maskFileMentions(text).matchAll(inlineModelMentions)) {
-    const reference = decodeModelMention(match[1], match[2])
+    const reference = decodeModelMention(match[1], match[2], match[3])
     if (!reference) continue
     references.add(JSON.stringify(reference))
     if (references.size === 20) break

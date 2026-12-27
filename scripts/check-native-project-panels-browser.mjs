@@ -12,7 +12,7 @@ const mocks = {
   '@dovo/studio-core': `export {useTaskWaiting} from '${root}/packages/studio-core/src/use-task-waiting.ts';`,
   'react-native':
     controls +
-    `export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" role="switch" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={e=>onValueChange(e.target.checked)}/>;`,
+    `export const Switch=({accessibilityLabel,value,onValueChange,disabled})=><input type="checkbox" role="switch" aria-label={accessibilityLabel} checked={value} disabled={disabled} onChange={e=>onValueChange(e.target.checked)}/>;export const TextInput=({value,onChangeText,multiline,accessibilityLabel,editable,style})=>multiline?<textarea aria-label={accessibilityLabel} value={value} disabled={editable===false} onChange={e=>onChangeText?.(e.target.value)} style={flat(style)}/>:<input aria-label={accessibilityLabel} value={value} disabled={editable===false} onChange={e=>onChangeText?.(e.target.value)} style={flat(style)}/>;`,
   'react-native-svg': `export default function Svg({children,width,height,viewBox,fill}){return <svg data-rn-svg="" width={width} height={height} viewBox={viewBox} fill={fill}>{children}</svg>};export const Path=props=><path {...props}/>;`,
   '@react-native-async-storage/async-storage': `export default {getItem:async key=>localStorage.getItem(key),setItem:async(key,value)=>localStorage.setItem(key,value)};`,
   './harness-settings': `import {useState} from 'react';export function HarnessSettings(){const[draft,setDraft]=useState('');return <div><p>Model controls</p><input aria-label="Model draft fixture" value={draft} onChange={e=>setDraft(e.target.value)}/></div>}`,

@@ -15,6 +15,7 @@ import {
   codeFileAliases,
   findActionOwnerTools,
   formatToolSchemaHint,
+  projectToolActionSchema,
   searchActionEntries,
   searchCodeCatalog,
   summarizeCodeTool,
@@ -27,7 +28,7 @@ type CodeTool = Omit<Tool, 'inputSchema'> & {
 export const codeToolDefinition: CodeTool = {
   name: 'code',
   description:
-    'Run isolated async JavaScript. ALWAYS search before claiming any tool is missing/disabled: return await tools.search({query:"...",source?:"dovo"|"harness"|"mcp",server?,limit?}) (return directly, do not pretty-print). Call tools.dovo.NAME(args), tools.harness.NAME(args), or tools.mcp[SERVER][NAME](args). Built-ins: tools.read, tools.edit, tools.bash, tools.grep, tools.ls. No host globals/imports/network. Use data(result) for text/data; return full results for images/audio. Calls keep access/approval rules.',
+    'Run top-level async JS with return (do not wrap in an uncalled main()). ALWAYS search before claiming a tool is missing/disabled: return await tools.search({query:"...",action?:"...",source?:"dovo"|"harness"|"mcp",server?,limit?,offset?,detail?:"auto"|"summary"|"actions"|"full"}) (returns an object; return directly). Call tools.dovo.NAME(args), tools.harness.NAME(args), or tools.mcp[SERVER][NAME](args). Built-ins: tools.read, tools.edit, tools.bash, tools.grep, tools.ls. No host globals/imports/network. Use data(result) for text/data; return full results for images/audio. Calls keep access/approval rules.',
   inputSchema: {
     type: 'object',
     properties: { code: { type: 'string', minLength: 1, maxLength: 100000 } },
@@ -49,63 +50,201 @@ const searchSchema = z
     server: z.string().min(1).max(200).optional(),
     query: codeCatalogQuery,
     q: codeCatalogQuery,
+    action: z.string().min(1).max(120).optional(),
     limit: z.number().int().min(1).max(100).optional(),
+    offset: z.number().int().min(0).max(500).optional(),
     detail: z.enum(['auto', 'summary', 'full', 'actions']).optional(),
   })
   .strict()
 const serverSchema = z.object({ servers: z.array(z.string()) })
 
-const AUTO_SUMMARY_BYTE_THRESHOLD = 44 * 1024
-const SINGLE_TOOL_FULL_SCHEMA_LIMIT = 50 * 1024
+const AUTO_RESPONSE_BYTE_BUDGET = 8 * 1024
+const AUTO_MAX_FULL_SCHEMAS = 3
+const DEFAULT_BROWSE_LIMIT = 10
 const DEFAULT_QUERY_LIMIT = 12
 const MAX_FANOUT_MCP_SERVERS = 8
 
-/** Pack ranked catalog tools so `tools.search` never overflows the 64 KiB Code mode response
- * limit. Keeps full `inputSchema` for the highest-ranked matches while staying under budget,
- * and summarizes lower-ranked matches automatically in `'auto'` mode. */
-function packCatalogTools(
-  tools: readonly CodeCatalogTool[],
-  detail: 'auto' | 'summary' | 'full',
-  hasQuery: boolean,
-): { tools: Array<CodeCatalogTool | Record<string, unknown>>; truncatedSchemas: boolean } {
-  if (detail === 'full') return { tools: [...tools], truncatedSchemas: false }
-  if (detail === 'summary') {
-    return { tools: tools.map(summarizeCodeTool), truncatedSchemas: tools.length > 0 }
+function isExactToolNameQuery(toolName: string, query: string | undefined): boolean {
+  if (!query) return false
+  const normalizedQuery = query.trim().toLowerCase()
+  const normalizedName = toolName.trim().toLowerCase()
+  return normalizedQuery === normalizedName
+}
+
+function buildSearchEnvelope(input: {
+  tools: Array<CodeCatalogTool | Record<string, unknown>>
+  totalMatches: number
+  offset: number
+  truncatedSchemas: boolean
+  oversizedTools: string[]
+  query?: string
+  action?: string
+  servers?: string[]
+  unavailableServers?: string[]
+  uninspectedServers?: string[]
+}): Record<string, unknown> {
+  const nextOffset =
+    input.offset + input.tools.length < input.totalMatches
+      ? input.offset + input.tools.length
+      : undefined
+  const oversizedHint = input.oversizedTools.length
+    ? `Oversized schemas summarized (${input.oversizedTools.slice(0, 3).join(', ')}): pass action:"<action>" for a compact single-action schema, or detail:"full".`
+    : undefined
+  const hint =
+    oversizedHint ??
+    (input.truncatedSchemas
+      ? input.query
+        ? 'Narrow query, pass action:"<action>" for a single-action schema, or pass detail:"full".'
+        : 'Pass query:"<keywords>" for matching schemas, offset for next page, or detail:"full".'
+      : nextOffset !== undefined
+        ? 'More results available; pass offset to inspect the next page.'
+        : undefined)
+  return {
+    tools: input.tools,
+    ...(input.truncatedSchemas || nextOffset !== undefined || input.offset > 0
+      ? { totalMatches: input.totalMatches }
+      : {}),
+    ...(input.offset > 0 ? { offset: input.offset } : {}),
+    ...(nextOffset !== undefined ? { nextOffset, truncated: true } : {}),
+    ...(input.truncatedSchemas ? { truncatedSchemas: true } : {}),
+    ...(hint ? { hint } : {}),
+    ...(input.servers !== undefined ? { servers: input.servers } : {}),
+    ...(input.unavailableServers?.length ? { unavailableServers: input.unavailableServers } : {}),
+    ...(input.uninspectedServers?.length ? { uninspectedServers: input.uninspectedServers } : {}),
   }
-  const totalBytes = Buffer.byteLength(JSON.stringify(tools))
-  if (totalBytes <= AUTO_SUMMARY_BYTE_THRESHOLD) {
-    return { tools: [...tools], truncatedSchemas: false }
+}
+
+/** Pack ranked catalog tools so `tools.search` enforces a strict 8 KiB serialized response budget
+ * in `'auto'` mode (including summaries, metadata, hints, and server names) while preserving
+ * exact-match and action-projected schemas and explicit `detail:"full"` discovery. */
+function packCatalogResponse(options: {
+  tools: readonly CodeCatalogTool[]
+  totalMatches: number
+  offset: number
+  detail: 'auto' | 'summary' | 'full'
+  query?: string
+  action?: string
+  servers?: string[]
+  unavailableServers?: string[]
+  uninspectedServers?: string[]
+}): Record<string, unknown> {
+  const { tools, totalMatches, offset, detail, query, action } = options
+  const projectedTools = action
+    ? tools.map((tool) => projectToolActionSchema(tool, action) ?? tool)
+    : [...tools]
+
+  if (detail === 'full') {
+    return buildSearchEnvelope({
+      tools: projectedTools,
+      totalMatches,
+      offset,
+      truncatedSchemas: false,
+      oversizedTools: [],
+      query,
+      action,
+      servers: options.servers,
+      unavailableServers: options.unavailableServers,
+      uninspectedServers: options.uninspectedServers,
+    })
   }
-  if (!hasQuery) {
-    return { tools: tools.map(summarizeCodeTool), truncatedSchemas: true }
-  }
-  const summaries = tools.map(summarizeCodeTool)
-  const summaryBytes = summaries.map((entry) => Buffer.byteLength(JSON.stringify(entry)) + 1)
-  const tailSummaryBytes = new Array<number>(tools.length).fill(0)
-  for (let i = tools.length - 2; i >= 0; i--) {
-    tailSummaryBytes[i] = tailSummaryBytes[i + 1]! + summaryBytes[i + 1]!
-  }
-  const packed: Array<CodeCatalogTool | Record<string, unknown>> = []
-  let usedBytes = 2
-  let truncatedSchemas = false
-  for (let i = 0; i < tools.length; i++) {
-    const tool = tools[i]!
-    const fullBytes = Buffer.byteLength(JSON.stringify(tool)) + 1
-    const tailBytes = tailSummaryBytes[i]!
-    const canKeepFull =
-      !truncatedSchemas &&
-      (usedBytes + fullBytes + tailBytes <= AUTO_SUMMARY_BYTE_THRESHOLD ||
-        (i === 0 && fullBytes + tailBytes <= SINGLE_TOOL_FULL_SCHEMA_LIMIT))
-    if (canKeepFull) {
-      packed.push(tool)
-      usedBytes += fullBytes
-    } else {
-      packed.push(summaries[i]!)
-      usedBytes += summaryBytes[i]!
-      truncatedSchemas = true
+
+  const summaries = projectedTools.map(summarizeCodeTool)
+  const makeEnvelope = (
+    entries: Array<CodeCatalogTool | Record<string, unknown>>,
+    truncatedSchemas: boolean,
+    oversizedTools: string[],
+  ) =>
+    buildSearchEnvelope({
+      tools: entries,
+      totalMatches,
+      offset,
+      truncatedSchemas,
+      oversizedTools,
+      query,
+      action,
+      servers: options.servers,
+      unavailableServers: options.unavailableServers,
+      uninspectedServers: options.uninspectedServers,
+    })
+
+  if (detail === 'summary' || !query) {
+    const kept: Array<CodeCatalogTool | Record<string, unknown>> = []
+    for (const summary of summaries) {
+      const candidate = makeEnvelope([...kept, summary], true, [])
+      if (
+        kept.length > 0 &&
+        Buffer.byteLength(JSON.stringify(candidate), 'utf8') > AUTO_RESPONSE_BYTE_BUDGET
+      ) {
+        break
+      }
+      kept.push(summary)
     }
+    return makeEnvelope(kept, kept.length > 0, [])
   }
-  return { tools: packed, truncatedSchemas }
+
+  // Queried `auto` mode: keep full (or action-projected) schemas for top matches that strictly
+  // fit within the 8 KiB serialized response budget; summarize oversized or trailing matches,
+  // and trim trailing summaries if the serialized envelope itself would exceed 8 KiB.
+  const packed: Array<CodeCatalogTool | Record<string, unknown>> = []
+  const oversizedTools: string[] = []
+  let fullCount = 0
+  let truncatedSchemas = false
+  for (let i = 0; i < projectedTools.length; i++) {
+    const tool = projectedTools[i]!
+    const summary = summaries[i]!
+    const exactMatch = isExactToolNameQuery(tool.name, query)
+    const allowFull =
+      fullCount < AUTO_MAX_FULL_SCHEMAS && (Boolean(action) || exactMatch || !truncatedSchemas)
+    if (allowFull) {
+      const remainingSummaries = summaries.slice(i + 1)
+      const fullCandidate = makeEnvelope(
+        [...packed, tool, ...remainingSummaries],
+        truncatedSchemas || remainingSummaries.length > 0,
+        oversizedTools,
+      )
+      if (Buffer.byteLength(JSON.stringify(fullCandidate), 'utf8') <= AUTO_RESPONSE_BYTE_BUDGET) {
+        packed.push(tool)
+        fullCount++
+        continue
+      }
+      // Also allow keeping full schema if it fits by itself with already-packed entries (trims tail via pagination).
+      const soloFullCandidate = makeEnvelope([...packed, tool], true, oversizedTools)
+      if (
+        packed.length === 0 &&
+        Buffer.byteLength(JSON.stringify(soloFullCandidate), 'utf8') <= AUTO_RESPONSE_BYTE_BUDGET
+      ) {
+        packed.push(tool)
+        fullCount++
+        continue
+      }
+      if (
+        Buffer.byteLength(JSON.stringify(tool), 'utf8') > AUTO_RESPONSE_BYTE_BUDGET - 1024 &&
+        extractToolActions(tool).length > 0
+      ) {
+        oversizedTools.push(tool.name)
+      }
+    }
+    const summaryWithNote = oversizedTools.includes(tool.name)
+      ? { ...summary, schemaOversized: true }
+      : summary
+    const summaryCandidate = makeEnvelope([...packed, summaryWithNote], true, oversizedTools)
+    if (
+      packed.length > 0 &&
+      Buffer.byteLength(JSON.stringify(summaryCandidate), 'utf8') > AUTO_RESPONSE_BYTE_BUDGET
+    ) {
+      truncatedSchemas = true
+      break
+    }
+    packed.push(summaryWithNote)
+    truncatedSchemas = true
+  }
+  return makeEnvelope(packed, truncatedSchemas, oversizedTools)
+}
+
+function extractToolActions(tool: CodeCatalogTool): string[] {
+  const summary = summarizeCodeTool(tool)
+  const actions = summary.actions ?? summary.commandActions
+  return Array.isArray(actions) ? actions.filter((v): v is string => typeof v === 'string') : []
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -179,6 +318,8 @@ export async function executeCodeTool(options: {
                   })()
         const args = searchSchema.parse(rawSearchArgs)
         const query = (args.query ?? args.q)?.trim() || undefined
+        const action = args.action?.trim() || undefined
+        const offset = args.offset ?? 0
         const detail = args.detail ?? 'auto'
         if (args.server && args.source !== 'mcp')
           throw new Error('Select source:"mcp" when choosing a server')
@@ -205,23 +346,24 @@ export async function executeCodeTool(options: {
               actions: searchActionEntries(parsedTools, query, args.limit ?? 20),
             }
           }
-          const ranked = query
-            ? searchCodeCatalog(parsedTools, query, args.limit ?? DEFAULT_QUERY_LIMIT).map(
-                (m) => m.tool,
-              )
-            : args.limit
-              ? parsedTools.slice(0, args.limit)
-              : parsedTools
-          const packed = packCatalogTools(ranked, detail, Boolean(query))
-          if (packed.truncatedSchemas) {
-            return {
-              tools: packed.tools,
-              totalMatches: parsedTools.length,
-              truncatedSchemas: true,
-              hint: 'Top matches include full schemas; narrow query or pass detail:"full" for others.',
-            }
-          }
-          return { tools: packed.tools }
+          const rankedAll = query
+            ? searchCodeCatalog(parsedTools, query).map((m) => m.tool)
+            : parsedTools
+          const effectiveLimit =
+            args.limit ??
+            (detail === 'full' ? undefined : query ? DEFAULT_QUERY_LIMIT : DEFAULT_BROWSE_LIMIT)
+          const selected =
+            effectiveLimit !== undefined
+              ? rankedAll.slice(offset, offset + effectiveLimit)
+              : rankedAll.slice(offset)
+          return packCatalogResponse({
+            tools: selected,
+            totalMatches: rankedAll.length,
+            offset,
+            detail,
+            query,
+            action,
+          })
         }
 
         const found: CodeCatalogTool[] = []
@@ -238,8 +380,10 @@ export async function executeCodeTool(options: {
             if (tool) found.push({ ...tool, name })
           }
           if (bash) found.push({ ...bash, source: 'harness', origin: 'studio-equivalent' })
+          const editTool = files.tools.find((tool) => tool.name === 'edit')
+          if (editTool) found.push(editTool)
           found.push(
-            ...files.tools,
+            ...files.tools.filter((tool) => tool.name !== 'edit'),
             ...tools
               .filter((tool) => tool.name.startsWith('terminal_'))
               .map((tool) => ({ ...tool, source: 'harness', origin: 'studio-equivalent' })),
@@ -247,6 +391,8 @@ export async function executeCodeTool(options: {
         }
 
         let servers: string[] | undefined
+        const unavailableServers: string[] = []
+        let uninspectedServers: string[] | undefined
         if (!args.source || (args.source === 'mcp' && !args.server)) {
           servers = serverSchema.parse(
             await options.remote({ source: 'mcp', name: '__servers' }, signal),
@@ -261,6 +407,8 @@ export async function executeCodeTool(options: {
               return bHit - aHit || a.localeCompare(b)
             })
             const toInspect = prioritized.slice(0, MAX_FANOUT_MCP_SERVERS)
+            const remainder = prioritized.slice(MAX_FANOUT_MCP_SERVERS)
+            if (remainder.length) uninspectedServers = remainder
             const remoteCatalogs = await Promise.all(
               toInspect.map(async (serverName) => {
                 try {
@@ -275,13 +423,17 @@ export async function executeCodeTool(options: {
                     signal,
                   )
                   const parsed = codeCatalog.safeParse(rawCatalog)
-                  if (!parsed.success) return []
+                  if (!parsed.success) {
+                    unavailableServers.push(serverName)
+                    return []
+                  }
                   return parsed.data.tools.map((tool) => ({
                     ...tool,
                     source: 'mcp',
                     server: serverName,
                   }))
                 } catch {
+                  unavailableServers.push(serverName)
                   return []
                 }
               }),
@@ -294,32 +446,32 @@ export async function executeCodeTool(options: {
           return {
             actions: searchActionEntries(found, query, args.limit ?? 20),
             ...(servers !== undefined ? { servers } : {}),
+            ...(unavailableServers.length ? { unavailableServers } : {}),
+            ...(uninspectedServers?.length ? { uninspectedServers } : {}),
           }
         }
-        const effectiveLimit = args.limit ?? (query ? DEFAULT_QUERY_LIMIT : undefined)
+        const effectiveLimit =
+          args.limit ??
+          (detail === 'full' ? undefined : query ? DEFAULT_QUERY_LIMIT : DEFAULT_BROWSE_LIMIT)
         const rankedMatches = searchCodeCatalog(found, query)
         const totalMatches = rankedMatches.length
         const selectedTools = (
-          effectiveLimit ? rankedMatches.slice(0, effectiveLimit) : rankedMatches
+          effectiveLimit !== undefined
+            ? rankedMatches.slice(offset, offset + effectiveLimit)
+            : rankedMatches.slice(offset)
         ).map((m) => m.tool)
 
-        const packed = packCatalogTools(selectedTools, detail, Boolean(query))
-
-        return {
-          tools: packed.tools,
-          ...(packed.truncatedSchemas
-            ? {
-                totalMatches,
-                truncatedSchemas: true,
-                hint: query
-                  ? 'Top matches include full inputSchema; narrow query or pass detail:"full" for others.'
-                  : 'Pass query:"<keywords>" to get full inputSchema for matching tools, or detail:"full".',
-              }
-            : query && totalMatches > selectedTools.length
-              ? { totalMatches, truncated: true }
-              : {}),
-          ...(servers !== undefined ? { servers } : {}),
-        }
+        return packCatalogResponse({
+          tools: selectedTools,
+          totalMatches,
+          offset,
+          detail,
+          query,
+          action,
+          servers,
+          unavailableServers,
+          uninspectedServers,
+        })
       }
 
       if (call.name.startsWith('__')) throw new Error('Use tools.search for discovery')
@@ -421,12 +573,21 @@ export async function executeCodeTool(options: {
     }
   }
   const failed = execution instanceof CodeExecutionError
+  const emptyUncalledMain =
+    !failed &&
+    execution.result === undefined &&
+    execution.output.length === 0 &&
+    execution.calls === 0 &&
+    /\b(?:async\s+)?function\s+main\s*\(/.test(options.code)
   const summary = {
     result: failed ? undefined : selected(execution.result),
     output: execution.output.map((values) =>
       Array.isArray(values) ? values.map(selected) : selected(values),
     ),
     calls: execution.calls,
+    ...(emptyUncalledMain && {
+      hint: 'Script defined main() without calling it. dovo_task code runs top-level async JS directly: use top-level await and return.',
+    }),
     ...(failed && { callOutcomes: execution.callOutcomes }),
   }
   const inline = retention

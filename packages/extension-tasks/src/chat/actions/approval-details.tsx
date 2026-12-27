@@ -149,7 +149,10 @@ export function ApprovalButtons({
     >
       {uiText(label)}
       {decision === 'approve' || decision === 'deny' ? (
-        <kbd aria-hidden="true" className="shrink-0 text-micro">
+        <kbd
+          aria-hidden="true"
+          className="hidden shrink-0 text-micro group-focus-within/approval:inline"
+        >
           {decision === 'approve' ? 'Y / Enter' : 'N'}
         </kbd>
       ) : null}

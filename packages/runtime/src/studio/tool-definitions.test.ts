@@ -2,6 +2,7 @@ import { expect, it } from 'vite-plus/test'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js'
 import { ToolSchema } from '@modelcontextprotocol/sdk/types.js'
 import { noStudioTools } from '@dovo/protocol'
+import { projectToolActionSchema } from '../agent-tools/code-catalog.js'
 import { studioToolCommand, studioToolDefinitions } from './tool-definitions.js'
 
 it('validates both restore definitions through the advertised automation schema', () => {
@@ -176,4 +177,44 @@ it('produces action-targeted validation errors, suggests closest actions, and no
       },
     }),
   ).toMatchObject({ action: 'batch', id: 'tab-42' })
+})
+
+it('deduplicates studio_threads harness schema and preserves strict validation on projected action schemas', () => {
+  const defs = studioToolDefinitions({
+    threads: true,
+    automations: true,
+    browsers: true,
+    ui: true,
+    diagnostics: true,
+  })
+  const threadsTool = defs.find((t) => t.name === 'studio_threads')!
+  const automationsTool = defs.find((t) => t.name === 'studio_automations')!
+  expect(JSON.stringify(threadsTool.inputSchema).length).toBeLessThan(13_500)
+  expect((threadsTool.inputSchema as { $defs?: Record<string, unknown> }).$defs).toHaveProperty(
+    'TaskHarness',
+  )
+
+  const validator = new AjvJsonSchemaValidator()
+  for (const [tool, validInput, invalidInput] of [
+    [
+      threadsTool,
+      { command: { action: 'read', id: 'thread-1', limit: 10 }, runtimeId: 'rt-1' },
+      { command: { action: 'read' } },
+    ],
+    [
+      automationsTool,
+      { command: { action: 'read', id: 'auto-1' } },
+      { command: { action: 'read', extraBogus: true } },
+    ],
+  ] as const) {
+    const projected = projectToolActionSchema(tool, 'read')
+    expect(projected).toBeDefined()
+    expect(JSON.stringify(projected!.inputSchema).length).toBeLessThan(700)
+    const validateFull = validator.getValidator(ToolSchema.parse(tool).inputSchema)
+    const validateProjected = validator.getValidator(ToolSchema.parse(projected!).inputSchema)
+    expect(validateProjected(validInput).valid).toBe(validateFull(validInput).valid)
+    expect(validateProjected(validInput).valid).toBe(true)
+    expect(validateProjected(invalidInput).valid).toBe(validateFull(invalidInput).valid)
+    expect(validateProjected(invalidInput).valid).toBe(false)
+  }
 })

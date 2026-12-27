@@ -55,7 +55,7 @@ it('keeps nested and exited agents in the agents overview and drops missing task
   const parent = { ...task('parent'), subagents: [agent('child'), agent('missing')] }
   const child = { ...task('child', 'parent'), subagents: [agent('nested', 'completed')] }
   const tasks = [parent, child, task('nested', 'child'), task('other')]
-  expect(taskSubagents(parent, tasks).map((record) => record.id)).toEqual(['child', 'nested'])
+  expect(taskSubagents(parent, tasks).map((record) => record.id)).toEqual(['nested', 'child'])
   expect(taskSubagents(parent, tasks).filter((record) => record.status === 'working')).toEqual([
     agent('child'),
   ])
@@ -84,8 +84,48 @@ it('hides native workers whose owning run ended while retaining a working Dovo d
     subagents: [{ ...agent('nested-native'), source: undefined, taskId: undefined }],
   }
   const indexed = indexTaskSubagents([parent, child])
-  expect(indexed(parent).map((record) => record.id)).toEqual(['child', 'native', 'nested-native'])
-  expect(indexed(parent, true).map((record) => record.id)).toEqual(['child', 'nested-native'])
+  expect(indexed(parent).map((record) => record.id)).toEqual(['nested-native', 'native', 'child'])
+  expect(indexed(parent, true).map((record) => record.id)).toEqual(['nested-native', 'child'])
+})
+
+it('orders subagents descending by start time with reverse insertion tie-breaking', () => {
+  const first = {
+    ...agent('first'),
+    startedAt: '2026-12-27T10:00:00.000Z',
+    updatedAt: '2026-12-27T10:09:00.000Z',
+  }
+  const second = {
+    ...agent('second'),
+    startedAt: '2026-12-27T10:02:00.000Z',
+    updatedAt: '2026-12-27T10:02:00.000Z',
+  }
+  const thirdSameMs = {
+    ...agent('third'),
+    startedAt: '2026-12-27T10:02:00.000Z',
+    updatedAt: '2026-12-27T10:02:00.000Z',
+  }
+  const newest = {
+    ...agent('newest'),
+    startedAt: '2026-12-27T10:05:00.000Z',
+    updatedAt: '2026-12-27T10:05:00.000Z',
+  }
+  const parent = {
+    ...task('parent'),
+    subagents: [first, second, thirdSameMs, newest],
+  }
+  const tasks = [
+    parent,
+    task('first', 'parent'),
+    task('second', 'parent'),
+    task('third', 'parent'),
+    task('newest', 'parent'),
+  ]
+  expect(taskSubagents(parent, tasks).map((record) => record.id)).toEqual([
+    'newest',
+    'third',
+    'second',
+    'first',
+  ])
 })
 
 it('keeps live native agents in an idle thread and drops liveness when the provider disconnects', () => {

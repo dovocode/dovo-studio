@@ -25,6 +25,7 @@ export interface VerifyFailureItem {
   code?: string
   testName?: string
   message: string
+  truncatedMessage?: boolean
 }
 
 export interface VerifyRunParsedSummary {
@@ -723,6 +724,16 @@ export function parseVerifyOutput(
     failures.push(item)
   }
 
+  const MAX_DIAGNOSTIC_MESSAGE_CHARS = 300
+  const boundDiagnosticMessage = (raw: string): { message: string; truncatedMessage?: true } => {
+    const trimmed = raw.trim()
+    if (trimmed.length <= MAX_DIAGNOSTIC_MESSAGE_CHARS) return { message: trimmed }
+    return {
+      message: `${trimmed.slice(0, MAX_DIAGNOSTIC_MESSAGE_CHARS - 3)}...`,
+      truncatedMessage: true,
+    }
+  }
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!
     // TypeScript compiler diagnostics: path(line,col): error TS1234: msg OR path:line:col - error TS1234: msg
@@ -736,7 +747,7 @@ export function parseVerifyOutput(
         line: Number(tsMatch[2] ?? tsMatch[4]),
         column: Number(tsMatch[3] ?? tsMatch[5]),
         code: tsMatch[7]!,
-        message: tsMatch[8]!.trim(),
+        ...boundDiagnosticMessage(tsMatch[8]!),
       })
       continue
     }
@@ -750,7 +761,7 @@ export function parseVerifyOutput(
         .find((l) => l && !l.startsWith('❯') && !l.startsWith('⎯'))
       pushFailure({
         testName: failHeader[1]!.trim().slice(0, 200),
-        message: (nextDetail ?? failHeader[1]!.trim()).slice(0, 300),
+        ...boundDiagnosticMessage(nextDetail ?? failHeader[1]!),
       })
       continue
     }
@@ -763,7 +774,7 @@ export function parseVerifyOutput(
         file: genericDiag[1]!,
         line: Number(genericDiag[2]),
         column: Number(genericDiag[3]),
-        message: genericDiag[4]!.trim().slice(0, 300),
+        ...boundDiagnosticMessage(genericDiag[4]!),
       })
     }
   }
@@ -795,7 +806,7 @@ export function parseVerifyOutput(
 }
 
 const INTERACTIVE_ROLES =
-  /\b(button|link|textbox|searchbox|combobox|listbox|option|checkbox|radio|switch|tab|menuitem|slider|spinbutton|dialog|alert|heading)\b/i
+  /^\s*(?:-\s*)?(button|link|textbox|searchbox|combobox|listbox|option|checkbox|radio|switch|tab|menuitem|slider|spinbutton|dialog|alert|alertdialog|status|heading|progressbar|treeitem|gridcell|rowheader|columnheader)\b/i
 
 /**
  * Compress a browser accessibility snapshot by keeping only interactive/landmark lines
@@ -810,9 +821,12 @@ export function compactBrowserSnapshot(
   },
 ): CompactSnapshotResult {
   const rawLines = snapshotText.split('\n').filter((line) => line.trim().length > 0)
-  const filtered = options?.interactiveOnly
-    ? rawLines.filter((line) => INTERACTIVE_ROLES.test(line) || /\[ref=/.test(line))
+  const interactiveLines = options?.interactiveOnly
+    ? rawLines.filter((line) => INTERACTIVE_ROLES.test(line))
     : rawLines
+  const fellBackToRaw =
+    Boolean(options?.interactiveOnly) && interactiveLines.length === 0 && rawLines.length > 0
+  const filtered = fellBackToRaw ? rawLines.slice(0, 80) : interactiveLines
 
   const maxLines = options?.maxLines ?? 250
   if (options?.previousSnapshot !== undefined) {
@@ -847,7 +861,7 @@ export function compactBrowserSnapshot(
 
   const kept = filtered.slice(0, maxLines)
   return {
-    mode: options?.interactiveOnly ? 'interactive' : 'full',
+    mode: options?.interactiveOnly && !fellBackToRaw ? 'interactive' : 'full',
     changed: true,
     totalNodes: rawLines.length,
     keptNodes: kept.length,

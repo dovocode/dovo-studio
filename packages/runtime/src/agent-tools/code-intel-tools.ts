@@ -749,10 +749,39 @@ export async function runCodeIntelTool(s: Services, taskId: string, raw: unknown
         `Symbol "${command.symbol}" not found in ${command.path}. Available: ${available.slice(0, 15).join(', ') || '(none)'}`,
       )
     }
+    const MAX_SYMBOL_BYTES = 12 * 1024
+    if (Buffer.byteLength(found.contents, 'utf8') <= MAX_SYMBOL_BYTES) {
+      return {
+        path: command.path,
+        symbol: found.symbol,
+        contents: found.contents,
+      }
+    }
+    const lines = found.contents.split('\n')
+    const kept: string[] = []
+    let bytes = 0
+    for (const line of lines) {
+      const nextBytes = Buffer.byteLength(line, 'utf8') + (kept.length > 0 ? 1 : 0)
+      if (kept.length > 0 && bytes + nextBytes > MAX_SYMBOL_BYTES) break
+      if (kept.length === 0 && nextBytes > MAX_SYMBOL_BYTES) {
+        kept.push(Buffer.from(line, 'utf8').subarray(0, MAX_SYMBOL_BYTES).toString('utf8'))
+        break
+      }
+      kept.push(line)
+      bytes += nextBytes
+    }
+    const startLine = found.symbol.startLine ?? 1
+    const endLine = startLine + kept.length - 1
+    const nextStartLine = endLine + 1
     return {
       path: command.path,
       symbol: found.symbol,
-      contents: found.contents,
+      contents: kept.join('\n'),
+      truncated: true,
+      endLine,
+      totalLines: lines.length,
+      nextStartLine,
+      hint: `Symbol truncated at ${MAX_SYMBOL_BYTES} bytes. Use read({path:${JSON.stringify(command.path)},startLine:${nextStartLine}}) to inspect remaining lines.`,
     }
   }
 

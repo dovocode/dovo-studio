@@ -368,7 +368,7 @@ it('validates and persists overflow failure group acknowledgements and rejects a
   f.s.store.updateTask(f.child.id, (task) => ({
     ...task,
     subagents: agents.map((agent) =>
-      agent.id === '40' ? { ...agent, finishedAt: 'new attempt' } : agent,
+      agent.id === '0' ? { ...agent, finishedAt: 'new attempt' } : agent,
     ),
   }))
   expect((await f.post(key)).status).toBe(409)

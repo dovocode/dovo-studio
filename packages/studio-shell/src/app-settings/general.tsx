@@ -216,7 +216,7 @@ export default function GeneralSettings() {
         {host.appInfo && (
           <SettingRow
             label={uiText('Quit shortcut')}
-            description="In Hold mode, hold for 600 ms or press twice quickly to quit."
+            description="In Hold mode, hold the quit shortcut for 600 ms to quit."
           >
             <SettingsSelect
               label={uiText('Quit shortcut')}

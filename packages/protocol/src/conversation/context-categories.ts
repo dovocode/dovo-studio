@@ -23,6 +23,11 @@ export const contextCategoryBreakdownSchema = mutableStruct({
   contextLimit: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
   utilizationPercent: Schema.optional(Schema.Number.check(Schema.isFinite())),
   categories: mutableArray(contextCategorySliceSchema),
+  savedTranscriptBytes: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  nextHandoverBytes: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  activeSessionTokens: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  activeCompactionCount: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  compactionNote: Schema.optional(maxValue(Schema.String, 280)),
 })
 export type ContextCategoryBreakdown = Schema.Schema.Type<typeof contextCategoryBreakdownSchema>
 
@@ -50,6 +55,11 @@ export function buildContextBreakdown(input: {
   historyTokens: number
   otherTokens?: number
   contextLimit?: number
+  savedTranscriptBytes?: number
+  nextHandoverBytes?: number
+  activeSessionTokens?: number
+  activeCompactionCount?: number
+  compactionNote?: string
 }): ContextCategoryBreakdown {
   const counts: Record<ContextCategoryId, number> = {
     system: Math.max(0, Math.round(input.systemTokens)),
@@ -88,6 +98,19 @@ export function buildContextBreakdown(input: {
       ? Math.round((totalTokens / input.contextLimit) * 1000) / 10
       : undefined,
     categories,
+    ...(input.savedTranscriptBytes !== undefined
+      ? { savedTranscriptBytes: Math.max(0, Math.round(input.savedTranscriptBytes)) }
+      : {}),
+    ...(input.nextHandoverBytes !== undefined
+      ? { nextHandoverBytes: Math.max(0, Math.round(input.nextHandoverBytes)) }
+      : {}),
+    ...(input.activeSessionTokens !== undefined
+      ? { activeSessionTokens: Math.max(0, Math.round(input.activeSessionTokens)) }
+      : {}),
+    ...(input.activeCompactionCount !== undefined
+      ? { activeCompactionCount: Math.max(0, Math.round(input.activeCompactionCount)) }
+      : {}),
+    ...(input.compactionNote ? { compactionNote: input.compactionNote.slice(0, 280) } : {}),
   }
 }
 

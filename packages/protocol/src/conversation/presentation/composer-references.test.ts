@@ -76,6 +76,20 @@ it('renders a saved model reference with its separator inside inline code', () =
   expect(messageReferences(source, resources)).toEqual(composerReferences(source, resources))
   expect(composerReferences('`model:harness%3Aclaude/opus other text`', resources)).toEqual([])
 })
+it('renders reasoning levels on model chips in composer and sent messages', () => {
+  const source = 'Ask `model:harness%3Acodex/gpt-5.4?reasoning=xhigh` to review'
+  const expected = [
+    {
+      start: 4,
+      end: 51,
+      kind: 'model',
+      label: 'Codex + 5.4 · Extra',
+      provider: 'codex',
+    },
+  ]
+  expect(composerReferences(source, resources)).toEqual(expected)
+  expect(messageReferences(source, resources)).toEqual(expected)
+})
 it('leaves typing, email, unknown names, code, links and malformed models as text', () => {
   expect(composerTextReferences('@src/file.ts', resources)).toEqual([])
   for (const text of [

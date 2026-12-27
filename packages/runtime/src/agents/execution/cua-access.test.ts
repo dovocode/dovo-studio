@@ -13,10 +13,11 @@ it('injects machine Cua into writable turns without persisting it as an agent re
   })
   try {
     const skill = vi
-      .spyOn(cua, 'cuaSkillInstructions')
+      .spyOn(cua, 'cuaSkillSummary')
       .mockResolvedValue(
         'Official Cua Driver skill: read /fixture/cua-driver/SKILL.md before computer use.',
       )
+    const fullSkill = vi.spyOn(cua, 'cuaSkillInstructions')
     runtime.services.store.update(() => f.workspace)
     const run = vi.fn<AgentAdapter['run']>(async (input) => {
       input.onText('Checked')
@@ -97,6 +98,7 @@ it('injects machine Cua into writable turns without persisting it as an agent re
     }
     expect(run).toHaveBeenCalledTimes(4)
     expect(skill).toHaveBeenCalledExactlyOnceWith(process.execPath)
+    expect(fullSkill).not.toHaveBeenCalled()
   } finally {
     vi.restoreAllMocks()
     await runtime.close()

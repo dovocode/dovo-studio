@@ -3,7 +3,11 @@ import { questionAnswersSchema } from '../conversation/workflow/questions.js'
 import { mutableStruct, strictStruct, maxValue, minValue } from '../shared/schema.js'
 import { agentSchema, providerSchema, executionSchema, type Task } from '../workspace.js'
 import type { TaskMetadata } from './task-summary.js'
-import { nativeAgentWorking, type Subagent } from '../conversation/workflow/subagents.js'
+import {
+  compareSubagentsDescending,
+  nativeAgentWorking,
+  type Subagent,
+} from '../conversation/workflow/subagents.js'
 const id = maxValue(minValue(Schema.String, 1), 200)
 export const subagentScopeSchema = mutableStruct({ taskId: id, parentRunId: Schema.optional(id) })
 export const subagentSpawnSchema = strictStruct({
@@ -24,10 +28,30 @@ export const subagentSpawnSchema = strictStruct({
   sandboxMode: agentSchema.fields.sandboxMode,
 })
 export type SubagentSpawn = Schema.Schema.Type<typeof subagentSpawnSchema>
+export const subagentListIncludeSchema = Schema.Literals([
+  'agents',
+  'inbox',
+  'configurations',
+  'projects',
+  'linkedCheckouts',
+])
 export const subagentListSchema = mutableStruct({
   ...subagentScopeSchema.fields,
   runtimeId: Schema.optional(id),
   repositoryId: Schema.optional(id),
+  include: Schema.optional(Schema.Array(subagentListIncludeSchema)),
+  modelsOffset: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+    ),
+  ),
+  modelsLimit: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 1, maximum: 50 })),
+    ),
+  ),
 })
 export const subagentReadSchema = mutableStruct({
   ...subagentScopeSchema.fields,
@@ -36,6 +60,18 @@ export const subagentReadSchema = mutableStruct({
     Schema.Number.pipe(
       Schema.check(Schema.isInt()),
       Schema.check(Schema.isBetween({ minimum: 0, maximum: 60000 })),
+    ),
+  ),
+  offset: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isGreaterThanOrEqualTo(0)),
+    ),
+  ),
+  maxChars: Schema.optional(
+    Schema.Number.pipe(
+      Schema.check(Schema.isInt()),
+      Schema.check(Schema.isBetween({ minimum: 256, maximum: 200000 })),
     ),
   ),
 })
@@ -297,7 +333,11 @@ export function indexTaskSubagents(tasks: readonly TaskMetadata[]) {
     } else {
       visit(task.id, task)
     }
-    return records.size ? [...records.values()] : emptySubagents
+    if (!records.size) return emptySubagents
+    return [...records.values()]
+      .map((record, index) => ({ record, index }))
+      .sort((a, b) => compareSubagentsDescending(a.record, b.record) || b.index - a.index)
+      .map(({ record }) => record)
   }
   subagentIndexCache.set(tasks, lookup)
   return lookup

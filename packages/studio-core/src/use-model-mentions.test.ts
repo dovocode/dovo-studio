@@ -10,6 +10,7 @@ import {
   ModelMentionCache,
   isModelMentionQueryRefinement,
   modelMentionSuggestion,
+  modelMentionSuggestions,
   modelMentionScopeKey,
 } from './use-model-mentions.js'
 
@@ -111,6 +112,89 @@ it('uses the same harness identity for the picker and the inserted mention', () 
   })
 })
 
+it('exposes reasoning levels and expands direct reasoning queries only when supported', () => {
+  const neonWithReasoning: ModelMention = {
+    ...neonMention,
+    defaultReasoning: 'high',
+    reasoningLevels: [
+      { id: 'low', name: 'Low' },
+      { id: 'high', name: 'High' },
+      { id: 'xhigh', name: 'XHigh' },
+    ],
+  }
+  // Older runtimes omit reasoning support and keep base references only.
+  expect(
+    modelMentionSuggestions([neonWithReasoning], [], {
+      query: 'neon-xhigh',
+      reasoningSupported: false,
+    }),
+  ).toEqual([
+    {
+      kind: 'model',
+      name: 'Antigravity + 4 Neon',
+      value: neonMention.reference,
+      detail: 'gemini-4-neon',
+      iconProvider: 'antigravity',
+    },
+  ])
+
+  // Supported runtimes attach reasoning choices for base queries.
+  expect(
+    modelMentionSuggestions([neonWithReasoning], [], {
+      query: 'neon',
+      reasoningSupported: true,
+    }),
+  ).toEqual([
+    {
+      kind: 'model',
+      name: 'Antigravity + 4 Neon',
+      value: neonMention.reference,
+      detail: 'gemini-4-neon',
+      iconProvider: 'antigravity',
+      reasoningLevels: neonWithReasoning.reasoningLevels,
+      defaultReasoning: 'high',
+    },
+  ])
+
+  // Direct reasoning queries expand directly to the matched reasoning reference.
+  expect(
+    modelMentionSuggestions([neonWithReasoning], [], {
+      query: 'neon-xhigh',
+      reasoningSupported: true,
+    }),
+  ).toEqual([
+    {
+      kind: 'model',
+      name: 'Antigravity + 4 Neon · Extra',
+      value: modelMentionReference('acp:antigravity-acp', 'gemini-4-neon', 'xhigh'),
+      detail: 'gemini-4-neon',
+      iconProvider: 'antigravity',
+      reasoning: 'xhigh',
+    },
+  ])
+
+  // A trailing colon expands all available reasoning levels for the matching model.
+  expect(
+    modelMentionSuggestions([neonWithReasoning], [], {
+      query: 'neon:',
+      reasoningSupported: true,
+    }).map((item) => [item.name, item.value]),
+  ).toEqual([
+    [
+      'Antigravity + 4 Neon · Low',
+      modelMentionReference('acp:antigravity-acp', 'gemini-4-neon', 'low'),
+    ],
+    [
+      'Antigravity + 4 Neon · High',
+      modelMentionReference('acp:antigravity-acp', 'gemini-4-neon', 'high'),
+    ],
+    [
+      'Antigravity + 4 Neon · Extra',
+      modelMentionReference('acp:antigravity-acp', 'gemini-4-neon', 'xhigh'),
+    ],
+  ])
+})
+
 describe('ModelMentionCache', () => {
   it('serves exact and refined queries from cache without reloading, and refreshes truncated prefixes', async () => {
     expect(isModelMentionQueryRefinement(['an'], ['antigravity', 'neon'])).toBe(true)
@@ -142,6 +226,23 @@ describe('ModelMentionCache', () => {
     expect(cache.peek(scope, 'antigravity neon', now)).toEqual({
       status: 'hit',
       models: [neonMention],
+      unavailable: [],
+    })
+
+    // Refining a cached model with a reasoning level hits the cache without reloading.
+    const neonReasoning: ModelMention = {
+      ...neonMention,
+      reasoningLevels: [
+        { id: 'medium', name: 'Medium' },
+        { id: 'xhigh', name: 'XHigh' },
+      ],
+    }
+    await cache.load(scope, 'ne', async () => ({ models: [neonReasoning], unavailable: [] }), {
+      now: () => now,
+    })
+    expect(cache.peek(scope, 'neon-xhigh', now)).toEqual({
+      status: 'hit',
+      models: [neonReasoning],
       unavailable: [],
     })
 

@@ -103,6 +103,8 @@ const readLimit = Schema.optional(
   ),
 )
 const page = Schema.optional(id)
+// Reuse the harness schema in JSON Schema instead of duplicating it across create and switch_harness.
+const threadHarness = taskHarnessSchema.annotate({ identifier: 'TaskHarness' })
 export const studioThreadsCommandSchema = Schema.Union([
   mutableStruct({
     action: Schema.Literal('answer-child-question'),
@@ -161,7 +163,7 @@ export const studioThreadsCommandSchema = Schema.Union([
     title: id,
     repositoryId: Schema.String,
     agentId: Schema.optional(Schema.String),
-    harness: Schema.optional(taskHarnessSchema),
+    harness: Schema.optional(threadHarness),
     agentOverrides: Schema.optional(taskModelSchema),
     execution: Schema.optional(executionSchema),
     prompt: Schema.optional(text),
@@ -258,7 +260,7 @@ export const studioThreadsCommandSchema = Schema.Union([
     action: Schema.Literal('switch_harness'),
     id,
     agentId: Schema.optional(id),
-    harness: Schema.optional(taskHarnessSchema),
+    harness: Schema.optional(threadHarness),
   }),
   mutableStruct({
     action: Schema.Literal('revert_harness'),

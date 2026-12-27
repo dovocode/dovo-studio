@@ -54,6 +54,39 @@ export function ContextBreakdownBar({
           </span>
         ))}
       </div>
+      {(breakdown.savedTranscriptBytes !== undefined ||
+        breakdown.nextHandoverBytes !== undefined ||
+        breakdown.activeSessionTokens !== undefined) && (
+        <dl className="grid grid-cols-3 gap-2 rounded-md border border-border/60 bg-muted/25 px-2.5 py-1.5 text-micro">
+          {breakdown.savedTranscriptBytes !== undefined && (
+            <div>
+              <dt className="text-muted-foreground">Saved transcript</dt>
+              <dd className="font-medium tabular-nums text-foreground">
+                {Math.round(breakdown.savedTranscriptBytes / 1024)} KiB
+              </dd>
+            </div>
+          )}
+          {breakdown.nextHandoverBytes !== undefined && (
+            <div>
+              <dt className="text-muted-foreground">Next handover</dt>
+              <dd className="font-medium tabular-nums text-foreground">
+                {Math.round(breakdown.nextHandoverBytes / 1024)} KiB
+              </dd>
+            </div>
+          )}
+          {breakdown.activeSessionTokens !== undefined && (
+            <div>
+              <dt className="text-muted-foreground">Active session</dt>
+              <dd className="font-medium tabular-nums text-foreground">
+                {breakdown.activeSessionTokens.toLocaleString()} tok
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+      {breakdown.compactionNote && (
+        <p className="text-micro text-muted-foreground">{breakdown.compactionNote}</p>
+      )}
       {fit && fit.recommendation !== 'ok' && (
         <div className="flex items-center justify-between gap-2 rounded-md border border-status-warning/40 bg-status-warning/10 px-2.5 py-1.5 text-micro text-status-warning">
           <span>{fit.reason}</span>

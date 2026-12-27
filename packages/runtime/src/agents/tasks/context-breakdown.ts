@@ -35,14 +35,33 @@ export function computeTaskContextBreakdown(
       estimateTokensFromText(file.path) + estimateTokensFromText(file.after || file.before || '')
   }
   let historyTokens = 0
+  let savedTranscriptBytes = 0
   for (const msg of task.messages) {
     historyTokens += estimateTokensFromText(msg.text)
+    savedTranscriptBytes += Buffer.byteLength(msg.text, 'utf8')
     if (msg.attachments?.length) {
       for (const att of msg.attachments) {
         fileTokens += Math.min(8000, Math.max(120, Math.ceil((att.size ?? 1024) / 4)))
+        savedTranscriptBytes += Math.max(0, att.size ?? 0)
       }
     }
   }
+  const activeCompactions =
+    s.competitive?.listSelectiveCompactions(taskId).filter((record) => !record.restored) ?? []
+  const replacedIds = new Set(activeCompactions.flatMap((record) => record.replacedMessageIds))
+  let nextHandoverBytes = 0
+  for (const record of activeCompactions) {
+    nextHandoverBytes += Buffer.byteLength(record.summaryText, 'utf8')
+  }
+  for (const msg of task.messages) {
+    if (replacedIds.has(msg.id)) continue
+    nextHandoverBytes += Buffer.byteLength(msg.text, 'utf8')
+  }
+  const activeSessionTokens = task.contextUsage?.used
+  const compactionNote =
+    activeCompactions.length > 0 && task.sessionId
+      ? 'Selective compaction shrinks future handovers and fresh sessions; tokens already cached in this resumed provider session remain until reset.'
+      : undefined
 
   return buildContextBreakdown({
     systemTokens,
@@ -50,6 +69,11 @@ export function computeTaskContextBreakdown(
     fileTokens,
     historyTokens,
     contextLimit: options?.contextLimit,
+    savedTranscriptBytes,
+    nextHandoverBytes,
+    ...(activeSessionTokens !== undefined ? { activeSessionTokens } : {}),
+    ...(activeCompactions.length > 0 ? { activeCompactionCount: activeCompactions.length } : {}),
+    ...(compactionNote ? { compactionNote } : {}),
   })
 }
 

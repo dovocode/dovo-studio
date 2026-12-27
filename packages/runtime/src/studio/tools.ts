@@ -196,12 +196,12 @@ function threadHistory(s: Services, id: string, before?: string, limit?: number)
   const page = s.store.historyPage(id, before, false)
   if (!page) throw new HttpError(409, 'This history cursor no longer exists. Read the latest page.')
   const messages: ReturnType<typeof threadMessage>[] = []
-  let remaining = 16000
+  let remaining = 6000
   for (let index = page.messages.length - 1; index >= 0; index--) {
     const message = page.messages[index]!
     if (remaining <= 0) break
     if (limit !== undefined && messages.length >= limit) break
-    const preview = threadMessage(message, 0, Math.min(remaining, 8000))
+    const preview = threadMessage(message, 0, Math.min(remaining, 4000))
     messages.push(preview)
     remaining -= preview.text.length
   }
@@ -561,8 +561,11 @@ export async function studioTool(
         }
       }
     }
+    const explicitInclude = Boolean(include?.length)
     const wants = (section: 'computers' | 'projects' | 'agents' | 'capabilities') =>
-      !include?.length || include.includes(section)
+      explicitInclude ? include!.includes(section) : section !== 'capabilities'
+    const includeProjectDefaults =
+      Boolean(repositoryId) || (explicitInclude && include!.includes('projects'))
     const toolAvailability = Object.fromEntries(
       studioToolSettings.map(({ part }) => {
         const reason = !enabled[part]
@@ -644,7 +647,9 @@ export async function studioTool(
             projects: workspace.repositories.map(({ id, name }) => ({
               id,
               name,
-              defaults: s.store.publicValue(s.store.taskDefaults(id)),
+              ...(includeProjectDefaults
+                ? { defaults: s.store.publicValue(s.store.taskDefaults(id)) }
+                : {}),
             })),
           }
         : {}),
@@ -652,8 +657,7 @@ export async function studioTool(
         ? {
             agents: agents.map(
               ({ id, name, provider, model, permission, approvalPolicy, sandboxMode }) => ({
-                approvalPolicy,
-                sandboxMode,
+                ...(explicitInclude ? { approvalPolicy, sandboxMode } : {}),
                 id,
                 name,
                 provider,
@@ -663,7 +667,9 @@ export async function studioTool(
             ),
           }
         : {}),
-      note: 'IDs are local to this runtime. UI sessions are live desktop/web sessions. Native mobile UI uses Device Hub.',
+      note: explicitInclude
+        ? 'IDs are local to this runtime. UI sessions are live desktop/web sessions. Native mobile UI uses Device Hub.'
+        : 'Compact summary returned. Pass include:["projects","agents","capabilities"] for full defaults and capability flags. Native mobile UI uses Device Hub.',
     }
   }
   if (part === 'threads') {

@@ -297,7 +297,6 @@ function TaskListRowView({
     : displayProject?.kind === 'scratch'
       ? 'No Project'
       : row.projectName || 'No Project'
-  const worktree = !general && task.execution === 'worktree'
   const working = taskIsWorking(task) && !needsInput
   const stateColor = needsInput
     ? colors.warning
@@ -504,9 +503,6 @@ function TaskListRowView({
     />
   )
   const subthreadCount = thread ? threadChildCount(thread) : 0
-  const subthreadLabel = subthreadCount
-    ? `${uiText('Subthreads for {value0}', { value0: task.title })}, ${subthreadCount}`
-    : ''
   const subthreadIndicator = subthreadCount > 0 && (
     <View
       testID="Subthread count"
@@ -776,7 +772,18 @@ function TaskListRowView({
         <Pressable
           testID={testID}
           accessibilityRole="button"
-          accessibilityLabel={`${task.bot ? uiText('Bot, ') : ''}${task.pinned ? uiText('Pinned, ') : ''}${projectName}, ${task.title}, ${[inputLabel || status, waitingFor].filter(Boolean).join(', ')}${unread ? `, ${uiText('Unread')}` : ''}, ${task.bot ? uiText('Bot') : general ? uiText('Conversation') : `${worktree ? uiText('Worktree') : uiText('Local checkout')}, ${branch}`}, ${executionDevice}${row.online ? '' : uiText(', Offline')}${agent ? `, ${providerName}${agent.model ? ` · ${modelName}` : ''}` : ''}${subthreadLabel ? `, ${subthreadLabel}` : ''}${subagentsLabel ? `, ${subagentsLabel}` : ''}`}
+          accessibilityLabel={[
+            task.bot ? uiText('Bot') : '',
+            task.pinned ? uiText('Pinned') : '',
+            projectName,
+            task.title,
+            inputLabel || status,
+            waitingFor,
+            unread ? uiText('Unread') : '',
+            row.online ? '' : uiText('Offline'),
+          ]
+            .filter(Boolean)
+            .join(', ')}
           accessibilityHint={
             car
               ? uiText('Open conversation.')

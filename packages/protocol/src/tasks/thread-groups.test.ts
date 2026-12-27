@@ -70,9 +70,10 @@ describe('thread parent linking & grouping', () => {
     expect(rootIds).toEqual(['root', 'orphan'])
 
     const rootNode = tree.nodes.get(JSON.stringify(['mac', 'root']))
-    expect(rootNode?.children.map((c) => c.threadId)).toEqual(['sub-ui', 'sub-api'])
-    expect(rootNode?.children[0]?.activity).toBe('UI')
-    expect(rootNode?.children[0]?.children.map((c) => c.threadId)).toEqual(['nested'])
+    expect(rootNode?.children.map((c) => c.threadId)).toEqual(['sub-api', 'sub-ui'])
+    expect(rootNode?.children[0]?.activity).toBe('API')
+    expect(rootNode?.children[1]?.activity).toBe('UI')
+    expect(rootNode?.children[1]?.children.map((c) => c.threadId)).toEqual(['nested'])
   })
 
   it('nests cross-computer normal threads linked via groupedParent.runtimeId', () => {

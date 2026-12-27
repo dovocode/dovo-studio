@@ -15,7 +15,7 @@ import {
 } from '@dovo/protocol'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { Effect, Schema } from 'effect'
-import { memo, useEffect, useId, useMemo } from 'react'
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
 import {
   activitySchema,
   startPolling,
@@ -199,6 +199,9 @@ function DiffText({ text }: { text: string }) {
 }
 
 export function TaskActivity({
+  taskId,
+  connected = false,
+  request,
   tools,
   error = '',
   turn,
@@ -207,6 +210,13 @@ export function TaskActivity({
   showReasoning = true,
   working = false,
 }: {
+  taskId?: string
+  connected?: boolean
+  request?: (
+    path: string,
+    input: unknown,
+    schema: typeof activitySchema,
+  ) => Promise<Schema.Schema.Type<typeof activitySchema>>
   tools: ReturnType<typeof recentTools>
   error?: string
   turn?: TaskTurn
@@ -375,6 +385,9 @@ export function TaskActivity({
               {headEntries.map(({ tool, presentation, state }) => (
                 <ActivityEntry
                   key={tool.id}
+                  taskId={taskId}
+                  connected={connected}
+                  request={request}
                   tool={tool}
                   presentation={presentation}
                   state={state}
@@ -402,6 +415,9 @@ export function TaskActivity({
               {tailEntries.map(({ tool, presentation, state }) => (
                 <ActivityEntry
                   key={tool.id}
+                  taskId={taskId}
+                  connected={connected}
+                  request={request}
                   tool={tool}
                   presentation={presentation}
                   state={state}
@@ -454,18 +470,43 @@ export function TaskActivity({
   )
 }
 const ActivityEntry = memo(function ActivityEntry({
+  taskId,
+  connected = false,
+  request,
   tool,
   presentation,
   state,
   showDetails,
 }: {
+  taskId?: string
+  connected?: boolean
+  request?: (
+    path: string,
+    input: unknown,
+    schema: typeof activitySchema,
+  ) => Promise<Schema.Schema.Type<typeof activitySchema>>
   tool: ActivityTool
   presentation: Presentation
   state: ActivityState
   showDetails: boolean
 }) {
-  const Icon = icons[presentation.kind]
-  const title = state === 'running' ? activeTitle(presentation) : presentation.title
+  const [loadedTool, setLoadedTool] = useState<ActivityTool | null>(null)
+  const [loadingDetail, setLoadingDetail] = useState(false)
+  const [detailError, setDetailError] = useState('')
+  const fetchedRef = useRef(false)
+
+  const resolvedTool = loadedTool ?? tool
+  const resolvedPresentation = useMemo(
+    () =>
+      loadedTool
+        ? toolPresentation(loadedTool.payload, loadedTool.summary, loadedTool.inputPayload)
+        : presentation,
+    [loadedTool, presentation],
+  )
+  const isFailure = state === 'failed' || state === 'stopped' || state === 'interrupted'
+  const showFailureDetails = showDetails || isFailure
+  const Icon = icons[resolvedPresentation.kind]
+  const title = state === 'running' ? activeTitle(resolvedPresentation) : resolvedPresentation.title
   const status =
     state === 'failed'
       ? 'Failed'
@@ -476,13 +517,55 @@ const ActivityEntry = memo(function ActivityEntry({
           : ''
   const expandable =
     showDetails ||
-    (presentation.kind === 'command' && !!presentation.input) ||
-    !!presentation.diff ||
-    (presentation.kind === 'file' && !!presentation.input)
+    isFailure ||
+    (resolvedPresentation.kind === 'command' && !!resolvedPresentation.input) ||
+    !!resolvedPresentation.diff ||
+    (resolvedPresentation.kind === 'file' && !!resolvedPresentation.input)
+  const loadFailureDetail = () => {
+    if (
+      !isFailure ||
+      showDetails ||
+      !taskId ||
+      !connected ||
+      !request ||
+      fetchedRef.current ||
+      Boolean(resolvedPresentation.output)
+    ) {
+      return
+    }
+    fetchedRef.current = true
+    setLoadingDetail(true)
+    setDetailError('')
+    void request(
+      '/api/activity',
+      { scope: taskId, kind: 'task-activity', includeDetails: true },
+      activitySchema,
+    )
+      .then((result) => {
+        const match = recentTools(result.events).find((item) => item.id === tool.id)
+        if (match) setLoadedTool(match)
+      })
+      .catch((cause) => {
+        fetchedRef.current = false
+        setDetailError(cause instanceof Error ? cause.message : String(cause))
+      })
+      .finally(() => {
+        setLoadingDetail(false)
+      })
+  }
   const Container = expandable ? 'details' : 'div'
   const Header = expandable ? 'summary' : 'div'
   return (
-    <Container className="group/action min-w-0">
+    <Container
+      className="group/action min-w-0"
+      onToggle={
+        expandable
+          ? (event) => {
+              if ((event.currentTarget as HTMLDetailsElement).open) loadFailureDetail()
+            }
+          : undefined
+      }
+    >
       <Header
         className={`flex min-w-0 list-none items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1.5 text-muted-foreground ${expandable ? 'cursor-pointer transition-colors hover:bg-control-hover/70 hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary' : ''}`}
       >
@@ -492,12 +575,12 @@ const ActivityEntry = memo(function ActivityEntry({
         />
         <span
           className="flex min-w-0 flex-1 items-baseline gap-2 truncate"
-          title={presentation.detail ? `${title} · ${presentation.detail}` : title}
+          title={resolvedPresentation.detail ? `${title} · ${resolvedPresentation.detail}` : title}
         >
           <span className="min-w-0 truncate">{title}</span>
-          {presentation.detail && (
+          {resolvedPresentation.detail && (
             <span className="min-w-0 flex-1 truncate text-micro text-muted-foreground">
-              {presentation.detail}
+              {resolvedPresentation.detail}
             </span>
           )}
         </span>
@@ -515,46 +598,61 @@ const ActivityEntry = memo(function ActivityEntry({
       </Header>
       {expandable && (
         <div className="mb-2.5 mt-1 space-y-2.5 pl-6 text-micro leading-relaxed text-muted-foreground">
-          {!!presentation.input &&
-            (showDetails || presentation.kind === 'command' || presentation.kind === 'file') && (
+          {loadingDetail && <p role="status">Loading failure details…</p>}
+          {detailError && (
+            <p role="alert" className="text-destructive">
+              Could not load step output: {detailError}
+            </p>
+          )}
+          {!!resolvedPresentation.input &&
+            (showFailureDetails ||
+              resolvedPresentation.kind === 'command' ||
+              resolvedPresentation.kind === 'file') && (
               <div className="space-y-1">
                 <p className="text-micro font-medium text-muted-foreground">
-                  {presentation.kind === 'command' ? 'Command' : 'Input'}
+                  {resolvedPresentation.kind === 'command' ? 'Command' : 'Input'}
                 </p>
                 <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed text-foreground/90">
-                  {presentation.input}
+                  {resolvedPresentation.input}
                 </pre>
               </div>
             )}
-          {!!presentation.diff && (
+          {!!resolvedPresentation.diff && (
             <div className="space-y-1">
               <p className="text-micro font-medium text-muted-foreground">Diff</p>
-              <DiffText text={presentation.diff} />
+              <DiffText text={resolvedPresentation.diff} />
             </div>
           )}
-          {showDetails && !!presentation.output && (
+          {showFailureDetails && !!resolvedPresentation.output && (
             <div className="space-y-1">
               <p className="text-micro font-medium text-muted-foreground">Output</p>
               <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed text-foreground/90">
-                {presentation.output}
+                {resolvedPresentation.output}
               </pre>
             </div>
           )}
-          {showDetails && !presentation.input && !presentation.output && !presentation.diff && (
-            <p>{state === 'running' ? 'Waiting for output…' : 'No text output recorded.'}</p>
-          )}
+          {showFailureDetails &&
+            !loadingDetail &&
+            !detailError &&
+            !resolvedPresentation.input &&
+            !resolvedPresentation.output &&
+            !resolvedPresentation.diff && (
+              <p>{state === 'running' ? 'Waiting for output…' : 'No text output recorded.'}</p>
+            )}
           {showDetails && (
             <details className="text-micro text-muted-foreground">
               <summary className="w-fit cursor-pointer rounded-[var(--radius-sm)] px-1 py-0.5 transition-colors hover:bg-control-hover/65 hover:text-foreground">
                 Raw event ·{' '}
-                <time dateTime={tool.time}>
-                  {formatDateTime(tool.time, { timeStyle: 'medium' })}
+                <time dateTime={resolvedTool.time}>
+                  {formatDateTime(resolvedTool.time, { timeStyle: 'medium' })}
                 </time>
               </summary>
               <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/75 px-3 py-2 font-mono text-micro leading-relaxed">
-                {tool.payload.slice(0, 24000)}
+                {resolvedTool.payload.slice(0, 24000)}
               </pre>
-              {tool.payload.length > 24000 && <p>Raw preview limited to 24,000 characters.</p>}
+              {resolvedTool.payload.length > 24000 && (
+                <p>Raw preview limited to 24,000 characters.</p>
+              )}
             </details>
           )}
         </div>

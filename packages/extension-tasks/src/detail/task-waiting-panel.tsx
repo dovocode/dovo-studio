@@ -101,23 +101,49 @@ export function TaskWaitingPanel({
       )}
       {panel ? (
         <div className="mb-2 flex items-center gap-2 text-muted-foreground">
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-controls={contentId}
-            className="flex min-w-0 flex-1 items-center gap-2 text-left"
-            onClick={() => setExpanded((value) => !value)}
-          >
-            <ChevronRight size={14} className={expanded ? 'rotate-90' : ''} />
-            <Eye size={16} />
-            <span className="flex-1 text-xs font-medium">Watching</span>
-            <span
-              className="rounded bg-muted px-1.5 py-0.5 text-micro tabular-nums"
-              aria-label={`${data?.dependencies.filter((item) => !item.pausedReason).length ?? 0} active watchers`}
-            >
-              {data?.dependencies.filter((item) => !item.pausedReason).length ?? 0}
-            </span>
-          </button>
+          {(() => {
+            const deps = data?.dependencies ?? []
+            const activeCount = deps.filter((item) => !item.pausedReason).length
+            const errorCount = deps.filter((item) => Boolean(item.error)).length
+            const pausedCount = deps.filter(
+              (item) => Boolean(item.pausedReason) && !item.error,
+            ).length
+            const problemParts = [
+              errorCount > 0 ? `${errorCount} failed` : '',
+              pausedCount > 0 ? `${pausedCount} paused` : '',
+            ].filter(Boolean)
+            return (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                aria-controls={contentId}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                onClick={() => setExpanded((value) => !value)}
+              >
+                <ChevronRight size={14} className={expanded ? 'rotate-90' : ''} />
+                <Eye size={16} />
+                <span className="flex-1 text-xs font-medium">Watching</span>
+                {problemParts.length > 0 && (
+                  <span
+                    role="status"
+                    className={
+                      errorCount > 0
+                        ? 'rounded bg-destructive/15 px-1.5 py-0.5 text-micro font-medium text-destructive'
+                        : 'rounded bg-status-warning/15 px-1.5 py-0.5 text-micro font-medium text-status-warning'
+                    }
+                  >
+                    {problemParts.join(' · ')}
+                  </span>
+                )}
+                <span
+                  className="rounded bg-muted px-1.5 py-0.5 text-micro tabular-nums"
+                  aria-label={`${activeCount} active watchers`}
+                >
+                  {activeCount}
+                </span>
+              </button>
+            )
+          })()}
           <Button
             size="sm"
             variant="ghost"

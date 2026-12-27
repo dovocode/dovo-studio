@@ -124,6 +124,33 @@ export function projectSubagentList(
     }),
   )
 }
+function parsedTimestamp(value: string | undefined): number {
+  if (!value) return Number.NEGATIVE_INFINITY
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : Number.NEGATIVE_INFINITY
+}
+
+/** Order newer timestamps first while keeping missing or equal timestamps tied for caller tie-breaks. */
+export function compareTimestampsDescending(a: string | undefined, b: string | undefined): number {
+  const aMs = parsedTimestamp(a)
+  const bMs = parsedTimestamp(b)
+  if (aMs !== bMs) return bMs - aMs
+  const left = a ?? ''
+  const right = b ?? ''
+  return left === right ? 0 : right.localeCompare(left)
+}
+
+/** Order subagents newest-first by start time, falling back to finish or update time when absent. */
+export function compareSubagentsDescending(
+  a: Pick<Subagent, 'startedAt' | 'updatedAt' | 'finishedAt'>,
+  b: Pick<Subagent, 'startedAt' | 'updatedAt' | 'finishedAt'>,
+): number {
+  return compareTimestampsDescending(
+    a.startedAt || a.finishedAt || a.updatedAt,
+    b.startedAt || b.finishedAt || b.updatedAt,
+  )
+}
+
 export function nativeAgentWorking(agent: Subagent) {
   return (
     agent.source !== 'dovo' &&

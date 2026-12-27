@@ -13,7 +13,7 @@ import {
   type SwarmSession,
   type WebMcpTool,
 } from '@dovo/protocol'
-import { Button, Checkbox, Input } from '@dovo/studio-ui'
+import { Button, Checkbox, Input, Textarea } from '@dovo/studio-ui'
 
 function StatusPill({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
@@ -34,53 +34,101 @@ export function FloatingMiniComposer({
 }: {
   visible: boolean
   pendingQuestionsCount?: number
-  onSend: (text: string) => void
+  onSend: (text: string) => void | Promise<void>
   onVoiceToggle?: () => void
 }) {
   const uiText = useInterfaceText()
 
   const [text, setText] = useState('')
+  const [sending, setSending] = useState(false)
+  const [sendError, setSendError] = useState('')
   if (!visible) return null
+  const submit = async () => {
+    const trimmed = text.trim()
+    if (!trimmed || sending) return
+    setSending(true)
+    setSendError('')
+    try {
+      await onSend(trimmed)
+      setText('')
+    } catch (cause) {
+      setSendError(cause instanceof Error && cause.message ? cause.message : 'Could not send.')
+    } finally {
+      setSending(false)
+    }
+  }
   return (
     <div
       role="region"
       aria-label="Floating composer"
-      className="fixed bottom-4 right-4 z-40 flex w-96 max-w-[92vw] items-center gap-1.5 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 text-ink-primary shadow-[var(--skin-shadow-elevation-2)] p-2"
+      className="fixed bottom-4 right-4 z-40 flex w-96 max-w-[92vw] flex-col gap-1.5 rounded-[var(--radius-overlay)] border border-border-hairline bg-surface-l4 p-2 text-ink-primary shadow-[var(--skin-shadow-elevation-2)]"
     >
-      {pendingQuestionsCount > 0 && (
-        <StatusPill className="shrink-0 text-micro">{pendingQuestionsCount} waiting</StatusPill>
-      )}
-      <Input
-        aria-label="Floating composer message"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="Steer agent or add note…"
-        className="h-8 text-xs"
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && !e.shiftKey && text.trim()) {
-            e.preventDefault()
-            onSend(text.trim())
-            setText('')
-          }
-        }}
-      />
-      {onVoiceToggle && (
-        <Button type="button" size="sm" variant="ghost" onClick={onVoiceToggle}>
-          Mic
+      <div className="flex items-center gap-1.5">
+        {pendingQuestionsCount > 0 && (
+          <StatusPill className="shrink-0 text-micro">{pendingQuestionsCount} waiting</StatusPill>
+        )}
+        <Input
+          aria-label="Floating composer message"
+          value={text}
+          disabled={sending}
+          onChange={(e) => {
+            setText(e.target.value)
+            if (sendError) setSendError('')
+          }}
+          placeholder="Steer agent or add note…"
+          className="h-8 text-xs"
+          onKeyDown={(e) => {
+            if (
+              e.key === 'Enter' &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              e.keyCode !== 229 &&
+              text.trim() &&
+              !sending
+            ) {
+              e.preventDefault()
+              void submit()
+            }
+          }}
+        />
+        {onVoiceToggle && (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={sending}
+            onClick={onVoiceToggle}
+          >
+            Mic
+          </Button>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          disabled={!text.trim() || sending}
+          onClick={() => void submit()}
+        >
+          {sending ? uiText('Sending…') : uiText('Send')}
         </Button>
+      </div>
+      {sendError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 px-1 text-micro text-status-danger"
+        >
+          <span className="min-w-0 truncate">{sendError}</span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 shrink-0 px-1.5 text-micro"
+            disabled={!text.trim() || sending}
+            onClick={() => void submit()}
+          >
+            {uiText('Retry')}
+          </Button>
+        </div>
       )}
-      <Button
-        type="button"
-        size="sm"
-        disabled={!text.trim()}
-        onClick={() => {
-          if (!text.trim()) return
-          onSend(text.trim())
-          setText('')
-        }}
-      >
-        {uiText('Send')}
-      </Button>
     </div>
   )
 }
@@ -88,10 +136,14 @@ export function FloatingMiniComposer({
 /** #4: Editable/checked parameter rows inside a tool approval card. */
 export function EditableApprovalArgsForm({
   fields,
+  busy = false,
+  error,
   onApproveWithEdits,
   onDeny,
 }: {
   fields: readonly EditableApprovalField[]
+  busy?: boolean
+  error?: string
   onApproveWithEdits: (values: Record<string, string | boolean | number>) => void
   onDeny: () => void
 }) {
@@ -107,36 +159,62 @@ export function EditableApprovalArgsForm({
         Review &amp; adjust parameters before allowing
       </div>
       <div className="space-y-1.5">
-        {fields.map((field) => (
-          <label key={field.key} className="flex flex-col gap-1">
-            <span className="text-micro text-muted-foreground">{field.label}</span>
-            {field.kind === 'boolean' ? (
-              <Checkbox
-                checked={Boolean(values[field.key])}
-                onCheckedChange={(checked) =>
-                  setValues((prev) => ({ ...prev, [field.key]: Boolean(checked) }))
-                }
-              />
-            ) : (
-              <Input
-                value={String(values[field.key] ?? '')}
-                onChange={(e) =>
-                  setValues((prev) => ({
-                    ...prev,
-                    [field.key]: field.kind === 'number' ? Number(e.target.value) : e.target.value,
-                  }))
-                }
-                className="h-7 text-xs font-mono"
-              />
-            )}
-          </label>
-        ))}
+        {fields.map((field) => {
+          const textValue = String(values[field.key] ?? '')
+          const multiline =
+            field.kind === 'string' && (field.key === 'command' || textValue.includes('\n'))
+          return (
+            <label key={field.key} className="flex flex-col gap-1">
+              <span className="text-micro text-muted-foreground">{field.label}</span>
+              {field.kind === 'boolean' ? (
+                <Checkbox
+                  checked={Boolean(values[field.key])}
+                  disabled={busy}
+                  onCheckedChange={(checked) =>
+                    setValues((prev) => ({ ...prev, [field.key]: Boolean(checked) }))
+                  }
+                />
+              ) : multiline ? (
+                <Textarea
+                  value={textValue}
+                  disabled={busy}
+                  rows={Math.min(6, Math.max(2, textValue.split('\n').length))}
+                  onChange={(e) =>
+                    setValues((prev) => ({
+                      ...prev,
+                      [field.key]: e.target.value,
+                    }))
+                  }
+                  className="min-h-14 resize-y text-xs font-mono"
+                />
+              ) : (
+                <Input
+                  value={textValue}
+                  disabled={busy}
+                  onChange={(e) =>
+                    setValues((prev) => ({
+                      ...prev,
+                      [field.key]:
+                        field.kind === 'number' ? Number(e.target.value) : e.target.value,
+                    }))
+                  }
+                  className="h-7 text-xs font-mono"
+                />
+              )}
+            </label>
+          )
+        })}
       </div>
+      {error && (
+        <p role="alert" className="break-words text-xs text-destructive">
+          {error}
+        </p>
+      )}
       <div className="flex items-center gap-2 pt-1">
-        <Button type="button" size="sm" onClick={() => onApproveWithEdits(values)}>
-          Allow with edits
+        <Button type="button" size="sm" disabled={busy} onClick={() => onApproveWithEdits(values)}>
+          {busy ? 'Saving…' : 'Allow with edits'}
         </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={onDeny}>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onDeny}>
           Deny
         </Button>
       </div>

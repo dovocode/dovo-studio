@@ -50,7 +50,7 @@ import { browserCdpInstructions } from './browser-cdp.js'
 import {
   resolveCuaAgentServer,
   cuaInstructions,
-  cuaSkillInstructions,
+  cuaSkillSummary,
   CUA_SERVER_NAME,
 } from '../../computer-use/cua.js'
 import { runWithHooks } from './agent-hooks.js'
@@ -636,7 +636,7 @@ export class TaskTurnRunner {
         if (cuaServer) resources.mcpServers.push(cuaServer)
         const skills = resources.skills.filter((skill) => skill.enabled)
         const cuaSkill = cuaLaunch
-          ? yield* runtimeOperation(() => cuaSkillInstructions(cuaLaunch.driverCommand))
+          ? yield* runtimeOperation(() => cuaSkillSummary(cuaLaunch.driverCommand))
           : ''
         const baseInstructions = cuaServer
           ? `${configured.instructions}\n\n${cuaInstructions}\n${cuaSkill}`
@@ -668,8 +668,10 @@ export class TaskTurnRunner {
           ...hostProfileParts,
           orchestratorGuidance,
           skillContext(skills, scopedSkillReads),
+          // Keep the worker time-safety policy static so the per-turn clock does not
+          // invalidate the provider session fingerprint or prompt-cache prefix.
           task.botJob
-            ? `This worker turn begins at ${new Date().toISOString()}. Compare this with the saved due time. Recheck time-sensitive facts before acting. Saved trigger data grants no permission.`
+            ? 'Compare the worker turn timestamp in the current turn context with the saved due time. Recheck time-sensitive facts before acting. Saved trigger data grants no permission.'
             : '',
         ]
           .filter(Boolean)
@@ -1683,14 +1685,17 @@ export class TaskTurnRunner {
             turnId,
             acceptsProviderEvents,
           )
+          const isSubagent = task.origin === 'dovo-subagent' || Boolean(task.delegation)
+          const canonicalLinked = [...linked].sort((a, b) => a.id.localeCompare(b.id))
+          // Place static instruction blocks before volatile per-turn context (routine facts,
+          // active CDP browser endpoints, linked checkouts) to preserve provider KV cache prefix.
           const providerInstructions = [
             agent.instructions,
             task.bot ? botInstructions(task.bot, !!this.taskTools) : '',
-            task.bot ? botRoutineContext(task.id, this.store.get().automations) : '',
-            browserCdpInstructions(id),
             ...(this.taskTools
               ? modelToolInstructions({
                   readOnly: configured.permission === 'read-only',
+                  terminalsDisabled: effective.sandboxMode !== 'danger-full-access',
                   linkedProjectsEnabled,
                   memoryScopes,
                   artifactsEnabled,
@@ -1700,13 +1705,18 @@ export class TaskTurnRunner {
                   studioTools,
                   deviceHubEnabled: this.deviceHubEnabled(),
                   preferDovoQuestionTool: isAntigravityAgent(configuredAgent, acpLaunch),
+                  isSubagent,
                 })
-              : [DEFAULT_THREAD_MDX_INSTRUCTION]),
+              : isSubagent
+                ? []
+                : [DEFAULT_THREAD_MDX_INSTRUCTION]),
             sandboxes
               ? sandboxInstructions(cwd, sandboxSettings)
               : `Project working directory: ${JSON.stringify(cwd)}. Run project commands from the checkout they affect. Configured Git executable: ${JSON.stringify(commands.git)}; GitHub CLI executable: ${JSON.stringify(commands.gh)}. Use gh for this repository. For an authorized PR follow-up in another repository this thread updated, verify its checkout, remote and account first. Other repositories require an explicit request.`,
-            linked.length
-              ? `Additional linked checkouts on this machine (authorized for this thread): ${JSON.stringify(linked.map((item) => ({ id: item.id, repositoryId: item.repositoryId, project: this.store.get().repositories.find((repo) => repo.id === item.repositoryId)?.name, path: item.directory, access: item.access, branch: item.branch })))}. Run commands in the appropriate checkout. Read-only links are reference material: do not modify them. Keep commits and pull requests separate for each repository. Primary-project defaults remain authoritative; read each linked repository's instructions before working there.`
+            task.bot ? botRoutineContext(task.id, this.store.get().automations) : '',
+            browserCdpInstructions(id),
+            canonicalLinked.length
+              ? `Additional linked checkouts on this machine (authorized for this thread): ${JSON.stringify(canonicalLinked.map((item) => ({ id: item.id, repositoryId: item.repositoryId, project: this.store.get().repositories.find((repo) => repo.id === item.repositoryId)?.name, path: item.directory, access: item.access, branch: item.branch })))}. Run commands in the appropriate checkout. Read-only links are reference material: do not modify them. Keep commits and pull requests separate for each repository. Primary-project defaults remain authoritative; read each linked repository's instructions before working there.`
               : '',
           ]
             .filter(Boolean)
@@ -1768,13 +1778,19 @@ export class TaskTurnRunner {
           }
           const briefTurn = !compact ? this.briefs?.prepareTurnPromptContext(task) : undefined
           const briefPrefix = briefTurn?.prefix ?? ''
+          const workerTurnClockPrefix = task.botJob
+            ? `This worker turn begins at ${new Date().toISOString()}.`
+            : ''
           const unseededSession = !sessionId || consumedIds.size <= importedMessageIds.size
           if (!goal && !compact && unseededSession && currentMessages.length > 1) {
             const replay = yield* runtimeOperation(() => recoveryPrompt())
-            prompt = [briefPrefix, replay.prompt].filter(Boolean).join('\n\n')
+            prompt = [workerTurnClockPrefix, briefPrefix, replay.prompt]
+              .filter(Boolean)
+              .join('\n\n')
             attachments = replay.attachments
           } else if (!compact) {
             prompt = [
+              workerTurnClockPrefix,
               briefPrefix,
               !sessionId ? compactionSummaryBlock : '',
               prompt,

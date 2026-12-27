@@ -204,10 +204,10 @@ export function SecureInputCard({
           onCut={(event) => event.preventDefault()}
           className="w-full rounded-lg border bg-background px-3 py-2"
           onKeyDown={(event) => {
-            if (event.key === 'Enter') {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
               event.preventDefault()
               event.stopPropagation()
-              void act(false)
+              if (connected && !busy && !done && !sending.current) void act(false)
             }
           }}
         />

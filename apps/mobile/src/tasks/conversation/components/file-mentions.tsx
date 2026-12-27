@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
-  modelMentionSuggestion,
+  modelMentionSuggestions,
   modelMentionScopeKey,
   useModelMentions,
 } from '@dovo/studio-core/model-mentions'
@@ -18,9 +18,12 @@ import {
   insertRuntimeMention,
   runtimeComputerName,
   insertModelMention,
+  modelMentionReasoningLabel,
+  modelMentionWithReasoning,
   type Agent,
   type HarnessBrandTarget,
   type HarnessIconProvider,
+  type ModelMentionReasoningLevel,
   type RuntimeIcon,
   commandSuggestions,
   composerMention,
@@ -66,6 +69,8 @@ type Suggestion = {
   name?: string
   detail: string
   muted?: boolean
+  reasoningLevels?: readonly ModelMentionReasoningLevel[]
+  defaultReasoning?: string
 }
 export type ComposerCommandId = Exclude<ReturnType<typeof commandSuggestions>[number]['id'], 'goal'>
 
@@ -119,6 +124,7 @@ export function FileMentions({
     antigravitySkillMentionsSupported,
     nativeSkillMentionsSupported,
     modelMentionsSupported,
+    modelMentionReasoningSupported,
     progressiveModelMentionsSupported,
     nativeGoalSupported,
     mentionOverviews,
@@ -133,6 +139,7 @@ export function FileMentions({
     antigravitySkillMentionsSupported: runtime.snapshot?.antigravitySkillMentionsSupported === true,
     nativeSkillMentionsSupported: runtime.snapshot?.nativeSkillMentionsSupported === true,
     modelMentionsSupported: runtime.snapshot?.modelMentionsSupported === true,
+    modelMentionReasoningSupported: runtime.snapshot?.modelMentionReasoningSupported === true,
     progressiveModelMentionsSupported: runtime.snapshot?.progressiveModelMentionsSupported === true,
     nativeGoalSupported:
       trigger === '/' &&
@@ -230,6 +237,16 @@ export function FileMentions({
     query: activeModelQuery,
     request: call,
   })
+  const [reasoningTarget, setReasoningTarget] = useState<{
+    reference: string
+    label: string
+    iconProvider?: HarnessIconProvider
+    levels: readonly ModelMentionReasoningLevel[]
+    defaultReasoning?: string
+  } | null>(null)
+  useEffect(() => {
+    setReasoningTarget(null)
+  }, [taskId, activeId, trigger, mention?.start, query, modelMentionReasoningSupported])
   if (!mention) return null
   const overviews = mentionOverviews ?? runtimeRef.current.overviews
   const suggestedResources =
@@ -287,7 +304,10 @@ export function FileMentions({
         }))
       : []),
     ...runtimeSuggestions,
-    ...modelMentions.models.map((model) => modelMentionSuggestion(model, agents)),
+    ...modelMentionSuggestions(modelMentions.models, agents, {
+      query: activeModelQuery,
+      reasoningSupported: modelMentionReasoningSupported,
+    }),
     ...(mention.trigger === '#'
       ? promptSuggestions(prompts, mention.query).map((prompt) => ({
           kind: 'prompt' as const,
@@ -331,6 +351,118 @@ export function FileMentions({
   const modelError = modelMentions.error
   const loadingModels = modelMentions.loading && modelMentions.models.length === 0
   const truncatedNotice = mention.trigger === '@file:' && filesTruncated
+  if (reasoningTarget) {
+    const defaultLevel = reasoningTarget.levels.find(
+      (level) => level.id === reasoningTarget.defaultReasoning,
+    )
+    const defaultLevelLabel = defaultLevel
+      ? modelMentionReasoningLabel(defaultLevel.id, defaultLevel.name)
+      : undefined
+    return (
+      <ScrollView
+        horizontal
+        keyboardShouldPersistTaps="always"
+        showsHorizontalScrollIndicator={false}
+        accessibilityLabel={`${uiText('Reasoning level')}: ${reasoningTarget.label}`}
+        contentContainerStyle={{ gap: 6, paddingHorizontal: 10, paddingVertical: 6 }}
+      >
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={uiText('Back')}
+          onPress={() => setReasoningTarget(null)}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 4,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: 14,
+            backgroundColor: pressed ? colors.selection : colors.elevated,
+          })}
+        >
+          <Icon name="back" size={14} color={colors.muted} />
+          <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13 }}>
+            {uiText('Back')}
+          </Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={uiText('Mention {value0} {value1}', {
+            value0: 'model',
+            value1: reasoningTarget.label,
+          })}
+          onPress={() => {
+            onChange(insertModelMention(text, mention.start, caret, reasoningTarget.reference).text)
+            setReasoningTarget(null)
+            setLookup(undefined)
+          }}
+          style={({ pressed }) => ({
+            maxWidth: 240,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: 14,
+            backgroundColor: pressed ? colors.selection : colors.elevated,
+          })}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            {reasoningTarget.iconProvider && (
+              <HarnessIcon provider={reasoningTarget.iconProvider} size={14} />
+            )}
+            <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13, flexShrink: 1 }}>
+              {reasoningTarget.label}
+            </Text>
+          </View>
+          <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
+            {defaultLevelLabel
+              ? uiText('Default ({value0})', { value0: defaultLevelLabel })
+              : uiText('Provider default')}
+          </Text>
+        </Pressable>
+        {reasoningTarget.levels.map((level) => {
+          const effortLabel = modelMentionReasoningLabel(level.id, level.name)
+          const isDefault = level.id === reasoningTarget.defaultReasoning
+          return (
+            <Pressable
+              key={level.id}
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Mention {value0} {value1}', {
+                value0: 'model',
+                value1: `${reasoningTarget.label} · ${effortLabel}`,
+              })}
+              onPress={() => {
+                onChange(
+                  insertModelMention(
+                    text,
+                    mention.start,
+                    caret,
+                    modelMentionWithReasoning(reasoningTarget.reference, level.id),
+                  ).text,
+                )
+                setReasoningTarget(null)
+                setLookup(undefined)
+              }}
+              style={({ pressed }) => ({
+                justifyContent: 'center',
+                paddingHorizontal: 12,
+                paddingVertical: 6,
+                borderRadius: 14,
+                backgroundColor: pressed ? colors.selection : colors.elevated,
+              })}
+            >
+              <Text numberOfLines={1} style={{ color: colors.text, fontSize: 13 }}>
+                {effortLabel}
+              </Text>
+              {isDefault && (
+                <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 11 }}>
+                  {uiText('Default')}
+                </Text>
+              )}
+            </Pressable>
+          )
+        })}
+      </ScrollView>
+    )
+  }
   if (!suggestions.length && !modelError && !loadingModels && !truncatedNotice) return null
   return (
     <ScrollView
@@ -378,6 +510,87 @@ export function FileMentions({
               : item.kind === 'prompt'
                 ? `#${name}`
                 : name
+        if (item.kind === 'model' && item.reasoningLevels?.length) {
+          const levels = item.reasoningLevels
+          return (
+            <View
+              key={`${item.kind}:${item.value}`}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'stretch',
+                borderRadius: 14,
+                backgroundColor: colors.elevated,
+                overflow: 'hidden',
+                opacity: item.muted ? 0.75 : 1,
+              }}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={uiText('Mention {value0} {value1}', {
+                  value0: 'model',
+                  value1: label,
+                })}
+                onPress={() => {
+                  onChange(insertModelMention(text, mention.start, caret, item.value).text)
+                  setLookup(undefined)
+                }}
+                style={({ pressed }) => ({
+                  maxWidth: 210,
+                  paddingLeft: 10,
+                  paddingRight: 8,
+                  paddingVertical: 6,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
+                })}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {(item.iconProvider || item.provider) && (
+                    <HarnessIcon provider={item.iconProvider ?? item.provider!} size={14} />
+                  )}
+                  <Text
+                    numberOfLines={1}
+                    style={{ color: colors.text, fontSize: 13, flexShrink: 1 }}
+                  >
+                    {label}
+                  </Text>
+                </View>
+                {!!item.detail && (
+                  <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
+                    {item.detail}
+                  </Text>
+                )}
+              </Pressable>
+              <View
+                style={{
+                  width: 1,
+                  alignSelf: 'stretch',
+                  marginVertical: 6,
+                  backgroundColor: colors.border,
+                }}
+              />
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${uiText('Reasoning level')}: ${label}`}
+                onPress={() =>
+                  setReasoningTarget({
+                    reference: item.value,
+                    label,
+                    iconProvider: item.iconProvider ?? item.provider,
+                    levels,
+                    defaultReasoning: item.defaultReasoning,
+                  })
+                }
+                style={({ pressed }) => ({
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  paddingHorizontal: 10,
+                  backgroundColor: pressed ? colors.selection : 'transparent',
+                })}
+              >
+                <Icon name="tune" size={14} color={colors.muted} />
+              </Pressable>
+            </View>
+          )
+        }
         return (
           <Pressable
             key={`${item.kind}:${item.value}`}

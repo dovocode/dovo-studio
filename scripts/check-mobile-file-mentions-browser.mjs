@@ -223,14 +223,111 @@ try {
             name: 'GPT Exact',
             provider: 'Codex',
             model: 'gpt-exact',
+            defaultReasoning: 'high',
+            reasoningLevels: [
+              { id: 'low', name: 'Low' },
+              { id: 'high', name: 'High' },
+              { id: 'xhigh', name: 'Extra High' },
+            ],
           },
         ],
         unavailable: [],
       }),
   )
-  await page.getByRole('button', { name: 'Mention model Codex + GPT Exact', exact: true }).click()
+  const oldRuntimeModel = page.getByRole('button', {
+    name: 'Mention model Codex + GPT Exact',
+    exact: true,
+  })
+  await oldRuntimeModel.waitFor()
+  assert.equal(
+    await page.getByRole('button', { name: 'Reasoning level: Codex + GPT Exact' }).count(),
+    0,
+    'Older runtimes must hide the reasoning level picker button',
+  )
+  await oldRuntimeModel.click()
   assert.equal(await page.evaluate(() => window.runtime.text), '`model:harness%3Acodex/gpt-exact` ')
   assert.equal(await page.evaluate(() => window.runtime.provider), 'acp')
+
+  // Supported runtimes offer a reversible reasoning level bar and direct reasoning queries.
+  const beforeReasoning = await page.evaluate(
+    () => window.requests.filter((request) => request.path === '/api/agents/model-mentions').length,
+  )
+  await update({
+    text: '@gpt',
+    activeId: 'mac-reasoning',
+    connection: { address: 'http://mac-reasoning', token: 'mac-reasoning-token' },
+    snapshot: {
+      runtimeId: 'mac-reasoning',
+      modelMentionsSupported: true,
+      modelMentionReasoningSupported: true,
+    },
+  })
+  await page.waitForFunction(
+    (count) =>
+      window.requests.filter((request) => request.path === '/api/agents/model-mentions').length ===
+      count,
+    beforeReasoning + 1,
+  )
+  await page.evaluate(() =>
+    window.requests
+      .findLast((request) => request.path === '/api/agents/model-mentions')
+      .resolve({
+        models: [
+          {
+            reference: 'model:harness%3Acodex/gpt-exact',
+            name: 'GPT Exact',
+            provider: 'Codex',
+            model: 'gpt-exact',
+            defaultReasoning: 'high',
+            reasoningLevels: [
+              { id: 'low', name: 'Low' },
+              { id: 'high', name: 'High' },
+              { id: 'xhigh', name: 'Extra High' },
+            ],
+          },
+        ],
+        unavailable: [],
+      }),
+  )
+  const tuneButton = page.getByRole('button', {
+    name: 'Reasoning level: Codex + GPT Exact',
+    exact: true,
+  })
+  await tuneButton.waitFor()
+  await tuneButton.click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
+  await tuneButton.waitFor()
+  await tuneButton.click()
+  await page
+    .getByRole('button', { name: 'Mention model Codex + GPT Exact · Extra', exact: true })
+    .click()
+  assert.equal(
+    await page.evaluate(() => window.runtime.text),
+    '`model:harness%3Acodex/gpt-exact?reasoning=xhigh` ',
+  )
+  await update({ text: '@gpt-extra' })
+  await page
+    .getByRole('button', { name: 'Mention model Codex + GPT Exact · Extra', exact: true })
+    .click()
+  assert.equal(
+    await page.evaluate(() => window.runtime.text),
+    '`model:harness%3Acodex/gpt-exact?reasoning=xhigh` ',
+  )
+  await update({ text: '@gpt:' })
+  await page
+    .getByRole('button', { name: 'Mention model Codex + GPT Exact · Low', exact: true })
+    .click()
+  assert.equal(
+    await page.evaluate(() => window.runtime.text),
+    '`model:harness%3Acodex/gpt-exact?reasoning=low` ',
+  )
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.requests.filter((request) => request.path === '/api/agents/model-mentions').length,
+    ),
+    beforeReasoning + 1,
+  )
 
   // Model suggestions format readable Harness + Model labels, reuse cached prefixes without
   // reloading on every keystroke, and keep stale responses isolated across runtimes.

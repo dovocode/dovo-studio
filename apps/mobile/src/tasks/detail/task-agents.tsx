@@ -3,10 +3,12 @@ import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-lan
 import { TaskWorkflows } from './task-workflows'
 import {
   buildThreadTree,
+  defaultTaskHarness,
   mutableStruct,
   nativeFailureKey,
   providerDisplayName,
   resolveScopedAgents,
+  resolveTaskAgent,
   threadFailureKey,
   taskFailureVersion,
   subagentVisible,
@@ -15,6 +17,7 @@ import {
   threadDescendants,
   unlistedThreadBranches,
   visibleThreadChildren,
+  type TaskHarness,
 } from '@dovo/protocol'
 import { Effect, Schema } from 'effect'
 import { NestedThreads } from '../list/nested-threads'
@@ -38,7 +41,9 @@ import {
   type Task,
   type Subagent,
 } from '@dovo/protocol'
-import { useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { useHarnessAvailability } from '../../agents/use-harness-availability'
+import { useModelCatalog } from '../../agents/use-model-catalog'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 import {
@@ -142,6 +147,7 @@ export function TaskAgents({
   const [spawnPrompt, setSpawnPrompt] = useApplicationState('')
   const [spawnTarget, setSpawnTarget] = useApplicationState('inherit')
   const [spawnModel, setSpawnModel] = useApplicationState('')
+  const [spawnReasoning, setSpawnReasoning] = useApplicationState('')
   const [spawnReadOnly, setSpawnReadOnly] = useApplicationState(true)
   const [spawnWorktree, setSpawnWorktree] = useApplicationState(false)
   const spawnAction = useAction()
@@ -161,16 +167,77 @@ export function TaskAgents({
       ),
     [snapshot?.defaults, task.bot, taskRepo, snapshot?.workspace.agents],
   )
+  const availability = useHarnessAvailability(
+    task.repositoryId,
+    scopedAgents,
+    Boolean(task.containerSandbox),
+    undefined,
+    spawnOpen && canManualSpawn,
+  )
   const targetOptions = useMemo(() => {
     const items: Array<{ value: string; label: string }> = [{ value: 'inherit', label: 'Same' }]
+    const seen = new Set<string>(['inherit'])
     for (const agent of scopedAgents) {
-      items.push({ value: `agent:${agent.id}`, label: agent.name })
+      const value = `agent:${agent.id}`
+      if (seen.has(value)) continue
+      if (availability.available.size > 0 && !availability.available.has(value)) continue
+      seen.add(value)
+      items.push({ value, label: agent.name })
     }
     for (const provider of MOBILE_SUBAGENT_PROVIDERS) {
-      items.push({ value: `harness:${provider}`, label: providerDisplayName(provider) })
+      const value = `harness:${provider}`
+      if (availability.available.size > 0 && !availability.available.has(value)) continue
+      items.push({ value, label: providerDisplayName(provider) })
     }
     return items
-  }, [scopedAgents])
+  }, [scopedAgents, availability.available])
+  const previewHarness = useMemo<TaskHarness>(() => {
+    if (spawnTarget.startsWith('agent:')) {
+      const id = spawnTarget.slice('agent:'.length)
+      const preset = scopedAgents.find((agent) => agent.id === id)
+      if (preset) return preset
+    }
+    if (spawnTarget.startsWith('harness:')) {
+      const provider = spawnTarget.slice('harness:'.length) as Parameters<
+        typeof defaultTaskHarness
+      >[0]
+      return defaultTaskHarness(provider)
+    }
+    return resolveTaskAgent(task, snapshot?.workspace.agents ?? []) ?? defaultTaskHarness('codex')
+  }, [spawnTarget, scopedAgents, task, snapshot?.workspace.agents])
+  const { catalog: spawnCatalog } = useModelCatalog(previewHarness, spawnOpen && canManualSpawn)
+  const visibleModels = useMemo(
+    () => (spawnCatalog?.models ?? []).filter((item) => !item.hidden),
+    [spawnCatalog],
+  )
+  const selectedModelEntry = useMemo(
+    () => visibleModels.find((item) => item.id === (spawnModel.trim() || previewHarness.model)),
+    [visibleModels, spawnModel, previewHarness.model],
+  )
+  const reasoningOptions = useMemo(
+    () => selectedModelEntry?.reasoning ?? spawnCatalog?.reasoning ?? [],
+    [selectedModelEntry, spawnCatalog],
+  )
+  useEffect(() => {
+    if (spawnReasoning && !reasoningOptions.some((option) => option.id === spawnReasoning)) {
+      setSpawnReasoning('')
+    }
+  }, [reasoningOptions, spawnReasoning, setSpawnReasoning])
+  const handleTargetChange = (nextTarget: string) => {
+    setSpawnTarget(nextTarget)
+    setSpawnModel('')
+    setSpawnReasoning('')
+  }
+  const handleModelChange = (nextModel: string) => {
+    setSpawnModel(nextModel)
+    const nextEntry = visibleModels.find(
+      (item) => item.id === (nextModel.trim() || previewHarness.model),
+    )
+    const nextReasoningOptions = nextEntry?.reasoning ?? spawnCatalog?.reasoning ?? []
+    if (spawnReasoning && !nextReasoningOptions.some((option) => option.id === spawnReasoning)) {
+      setSpawnReasoning('')
+    }
+  }
   const indexed = useMemo(
     () => indexTaskSubagents(snapshot?.workspace.tasks ?? []),
     [snapshot?.workspace.tasks],
@@ -288,12 +355,20 @@ export function TaskAgents({
     return [...entries].sort((a, b) => rank(a) - rank(b))
   }, [task.pullStatuses, task.pullStatus])
   const [commandTails, setCommandTails] = useApplicationState<Record<string, string>>({})
+  const [commandTailErrors, setCommandTailErrors] = useApplicationState<Record<string, string>>({})
+  const tailRequestsRef = useRef(new Map<string, number>())
   const loadCommandTail = (terminalId: string) => {
     if (!connected || !snapshot?.terminalScreenSupported) return
+    const nextGen = (tailRequestsRef.current.get(terminalId) ?? 0) + 1
+    tailRequestsRef.current.set(terminalId, nextGen)
+    setCommandTailErrors((current) =>
+      current[terminalId] ? { ...current, [terminalId]: '' } : current,
+    )
     void Effect.runPromise(
       callEffect('/api/terminals/screen', { id: terminalId, lines: 24 }, terminalScreenSchema),
     )
       .then((screen) => {
+        if (tailRequestsRef.current.get(terminalId) !== nextGen) return
         const tail = screen.text
           .split('\n')
           .map((line) => line.trimEnd())
@@ -302,7 +377,11 @@ export function TaskAgents({
           .join('\n')
         setCommandTails((current) => ({ ...current, [terminalId]: tail || '(no output yet)' }))
       })
-      .catch(() => {})
+      .catch((cause) => {
+        if (tailRequestsRef.current.get(terminalId) !== nextGen) return
+        const message = cause instanceof Error ? cause.message : String(cause)
+        setCommandTailErrors((current) => ({ ...current, [terminalId]: message }))
+      })
   }
   const hidden = agents.length - visibleAgents.length + remote.length - visibleRemote.length
   const activeAgents = new Set(connected ? indexed(task, true) : [])
@@ -395,7 +474,12 @@ export function TaskAgents({
                     setSpawnName(preset.name)
                     setSpawnReadOnly(preset.permission === 'read-only')
                     if (canSpawnWorktree) setSpawnWorktree(preset.id === 'helper')
-                    if (preset.prompt) setSpawnPrompt(preset.prompt)
+                    const isEmptyOrPreset =
+                      !spawnPrompt.trim() ||
+                      MOBILE_SUBAGENT_PRESETS.some(
+                        (item) => item.prompt && item.prompt === spawnPrompt,
+                      )
+                    if (preset.prompt && isEmptyOrPreset) setSpawnPrompt(preset.prompt)
                   }}
                 />
               ))}
@@ -417,19 +501,68 @@ export function TaskAgents({
                       key={option.value}
                       secondary={spawnTarget !== option.value}
                       label={option.label}
-                      onPress={() => setSpawnTarget(option.value)}
+                      onPress={() => handleTargetChange(option.value)}
                     />
                   ))}
                 </View>
               </ScrollView>
             </View>
-            <Field
-              label={uiText('Model (optional)')}
-              placeholder={uiText('Default model')}
-              value={spawnModel}
-              editable={!spawnAction.busy}
-              onChangeText={setSpawnModel}
-            />
+            {visibleModels.length > 0 ? (
+              <View style={{ gap: 6 }}>
+                <Text style={[styles.muted, { fontSize: 12 }]}>
+                  <InterfaceText>{'Model'}</InterfaceText>
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <Action
+                      secondary={spawnModel !== ''}
+                      label={uiText('Default model')}
+                      onPress={() => handleModelChange('')}
+                    />
+                    {visibleModels.map((model) => (
+                      <Action
+                        key={model.id}
+                        secondary={spawnModel !== model.id}
+                        label={model.name || model.id}
+                        onPress={() => handleModelChange(model.id)}
+                      />
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            ) : (
+              <Field
+                label={uiText('Model (optional)')}
+                placeholder={uiText('Default model')}
+                value={spawnModel}
+                editable={!spawnAction.busy}
+                onChangeText={handleModelChange}
+              />
+            )}
+            {reasoningOptions.length > 0 && (
+              <View style={{ gap: 6 }}>
+                <Text style={[styles.muted, { fontSize: 12 }]}>
+                  <InterfaceText>{'Reasoning'}</InterfaceText>
+                </Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <View style={{ flexDirection: 'row', gap: 6 }}>
+                    <Action
+                      secondary={spawnReasoning !== ''}
+                      label={uiText('Default')}
+                      onPress={() => setSpawnReasoning('')}
+                    />
+                    {reasoningOptions.map((option) => (
+                      <Action
+                        key={option.id}
+                        secondary={spawnReasoning !== option.id}
+                        label={option.name || option.id}
+                        onPress={() => setSpawnReasoning(option.id)}
+                      />
+                    ))}
+                  </View>
+                </ScrollView>
+              </View>
+            )}
             <Field
               label={uiText('Prompt')}
               value={spawnPrompt}
@@ -498,6 +631,7 @@ export function TaskAgents({
                             ? { provider: spawnTarget.slice('harness:'.length) }
                             : {}),
                         ...(spawnModel.trim() ? { model: spawnModel.trim() } : {}),
+                        ...(spawnReasoning.trim() ? { reasoning: spawnReasoning.trim() } : {}),
                         ...(spawnReadOnly ? { permission: 'read-only' } : {}),
                         ...(canSpawnWorktree && spawnWorktree ? { execution: 'worktree' } : {}),
                       },
@@ -821,6 +955,18 @@ export function TaskAgents({
                     />
                   )}
                 </View>
+                {!!commandTailErrors[term.id] && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Text style={[styles.error, { flex: 1, fontSize: 12 }]}>
+                      {commandTailErrors[term.id]}
+                    </Text>
+                    <Action
+                      secondary
+                      label={uiText('Retry')}
+                      onPress={() => loadCommandTail(term.id)}
+                    />
+                  </View>
+                )}
                 {!!commandTails[term.id] && (
                   <CodeWell on="canvas">
                     <CodeText>{commandTails[term.id]}</CodeText>

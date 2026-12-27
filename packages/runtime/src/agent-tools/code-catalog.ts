@@ -287,7 +287,7 @@ export function extractToolSchemaSummary(tool: CodeCatalogTool): ToolSchemaSumma
   }
 }
 
-const MAX_SUMMARY_DESCRIPTION_CHARS = 240
+const MAX_SUMMARY_DESCRIPTION_CHARS = 140
 
 export function summarizeCodeTool(tool: CodeCatalogTool): Record<string, unknown> {
   const schema = extractToolSchemaSummary(tool)
@@ -314,24 +314,175 @@ export function summarizeCodeTool(tool: CodeCatalogTool): Record<string, unknown
 function findActionBranch(
   schema: Record<string, unknown> | undefined,
   action: string,
+  depth = 0,
 ): Record<string, unknown> | undefined {
-  if (!schema || typeof schema !== 'object') return undefined
+  if (!schema || typeof schema !== 'object' || depth > 4) return undefined
   for (const key of ['anyOf', 'oneOf'] as const) {
     const branches = schema[key]
     if (!Array.isArray(branches)) continue
     for (const branch of branches) {
       if (!branch || typeof branch !== 'object') continue
-      const props = (branch as Record<string, unknown>).properties
-      if (!props || typeof props !== 'object') continue
-      const actionSchema = (props as Record<string, unknown>).action
-      if (!actionSchema || typeof actionSchema !== 'object') continue
-      const rec = actionSchema as Record<string, unknown>
-      if (rec.const === action) return branch as Record<string, unknown>
-      if (Array.isArray(rec.enum) && rec.enum.includes(action)) {
-        return branch as Record<string, unknown>
+      const branchRec = branch as Record<string, unknown>
+      const props = branchRec.properties
+      if (props && typeof props === 'object') {
+        const actionSchema = (props as Record<string, unknown>).action
+        if (actionSchema && typeof actionSchema === 'object') {
+          const rec = actionSchema as Record<string, unknown>
+          if (rec.const === action) return branchRec
+          if (Array.isArray(rec.enum) && rec.enum.includes(action)) {
+            return branchRec
+          }
+        }
+      }
+      const nested = findActionBranch(branchRec, action, depth + 1)
+      if (nested) return nested
+    }
+  }
+  return undefined
+}
+
+function narrowBranchForAction(
+  branch: Record<string, unknown>,
+  action: string,
+): Record<string, unknown> {
+  const props = branch.properties
+  if (!props || typeof props !== 'object' || Array.isArray(props)) return branch
+  const propsRec = props as Record<string, unknown>
+  const actionSchema = propsRec.action
+  if (!actionSchema || typeof actionSchema !== 'object' || Array.isArray(actionSchema)) {
+    return branch
+  }
+  const actionRec = actionSchema as Record<string, unknown>
+  if (!Array.isArray(actionRec.enum)) return branch
+  const narrowedAction: Record<string, unknown> = { ...actionRec, const: action }
+  delete narrowedAction.enum
+  return {
+    ...branch,
+    properties: {
+      ...propsRec,
+      action: narrowedAction,
+    },
+  }
+}
+
+function collectReachableDefs(
+  root: unknown,
+  allDefs: Record<string, unknown> | undefined,
+): Record<string, unknown> | undefined {
+  if (!allDefs || typeof allDefs !== 'object') return undefined
+  const needed = new Set<string>()
+  const queue: unknown[] = [root]
+  while (queue.length > 0) {
+    const node = queue.pop()
+    if (!node || typeof node !== 'object') continue
+    if (Array.isArray(node)) {
+      for (const item of node) queue.push(item)
+      continue
+    }
+    const rec = node as Record<string, unknown>
+    if (typeof rec.$ref === 'string') {
+      const match = /^#\/\$defs\/(.+)$/.exec(rec.$ref)
+      const defName = match?.[1]
+      if (defName && Object.hasOwn(allDefs, defName) && !needed.has(defName)) {
+        needed.add(defName)
+        queue.push(allDefs[defName])
+      }
+    }
+    for (const [k, v] of Object.entries(rec)) {
+      if (k === '$defs') continue
+      if (v && typeof v === 'object') queue.push(v)
+    }
+  }
+  if (!needed.size) return undefined
+  const filtered: Record<string, unknown> = {}
+  for (const name of needed) filtered[name] = allDefs[name]
+  return filtered
+}
+
+/** Project a multi-action tool's authoritative JSON Schema down to a single action branch plus
+ * only its reachable `$defs`, shrinking huge command unions (such as `studio_threads` and
+ * `studio_automations`) by >95% without losing any validation constraint for that action. */
+export function projectToolActionSchema(
+  tool: CodeCatalogTool,
+  action: string,
+): CodeCatalogTool | undefined {
+  const inputSchema = tool.inputSchema
+  if (!inputSchema || typeof inputSchema !== 'object') return undefined
+  const allDefs =
+    inputSchema.$defs && typeof inputSchema.$defs === 'object' && !Array.isArray(inputSchema.$defs)
+      ? (inputSchema.$defs as Record<string, unknown>)
+      : undefined
+  const rootProps =
+    inputSchema.properties &&
+    typeof inputSchema.properties === 'object' &&
+    !Array.isArray(inputSchema.properties)
+      ? (inputSchema.properties as Record<string, unknown>)
+      : undefined
+  const cmdSchema =
+    rootProps?.command && typeof rootProps.command === 'object' && !Array.isArray(rootProps.command)
+      ? (rootProps.command as Record<string, unknown>)
+      : undefined
+
+  // Case 1: command-wrapped discriminated union (e.g. studio_threads, studio_automations)
+  if (cmdSchema) {
+    const cmdBranch = findActionBranch(cmdSchema, action)
+    if (cmdBranch) {
+      const narrowed = narrowBranchForAction(cmdBranch, action)
+      const projectedSchema: Record<string, unknown> = {
+        ...inputSchema,
+        properties: {
+          ...rootProps,
+          command: narrowed,
+        },
+      }
+      delete projectedSchema.$defs
+      const defs = collectReachableDefs(projectedSchema, allDefs)
+      if (defs) projectedSchema.$defs = defs
+      return {
+        ...tool,
+        projectedAction: action,
+        inputSchema: projectedSchema,
       }
     }
   }
+
+  // Case 2: top-level discriminated union (e.g. linked_projects, todos, git_context)
+  const topBranch = findActionBranch(inputSchema, action)
+  if (topBranch) {
+    const narrowed = narrowBranchForAction(topBranch, action)
+    const projectedSchema: Record<string, unknown> = {
+      type: 'object',
+      ...narrowed,
+    }
+    const defs = collectReachableDefs(projectedSchema, allDefs)
+    if (defs) projectedSchema.$defs = defs
+    return {
+      ...tool,
+      projectedAction: action,
+      inputSchema: projectedSchema,
+    }
+  }
+
+  // Case 3: flat action enum property on root object (e.g. worktree_ops, code_intel)
+  const rootActionProp = rootProps?.action
+  if (rootActionProp && typeof rootActionProp === 'object' && !Array.isArray(rootActionProp)) {
+    const rec = rootActionProp as Record<string, unknown>
+    const matchesFlat =
+      rec.const === action || (Array.isArray(rec.enum) && rec.enum.includes(action))
+    if (matchesFlat) {
+      const narrowed = narrowBranchForAction(inputSchema, action)
+      const projectedSchema: Record<string, unknown> = { ...narrowed }
+      delete projectedSchema.$defs
+      const defs = collectReachableDefs(projectedSchema, allDefs)
+      if (defs) projectedSchema.$defs = defs
+      return {
+        ...tool,
+        projectedAction: action,
+        inputSchema: projectedSchema,
+      }
+    }
+  }
+
   return undefined
 }
 
@@ -681,6 +832,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
   {
     label: 'Studio',
     names: [
+      'studio_discover',
       'studio_threads',
       'studio_automations',
       'studio_browsers',
@@ -706,12 +858,18 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'pr_stack_merge',
       'second_model_review',
       'pipeline_ci',
+      'pipeline_watch',
+      'pull_request_watch',
       'checkpoint_rewind',
+      'task_checkpoint',
     ],
   },
   {
     label: 'Docs/Media/Env',
     names: [
+      'browser',
+      'vision',
+      'a2ui',
       'doc_extract',
       'dev_servers',
       'workspace_intel',
@@ -727,6 +885,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
       'semantic_search',
       'conversation_read',
       'dovo_help',
+      'memory_write',
       'memory_delete',
       'artifact_list',
       'artifact_read',
@@ -737,6 +896,7 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
   {
     label: 'Subagents/Workflows',
     names: [
+      'subagent_spawn',
       'subagent_spawn_many',
       'subagent_answer',
       'subagent_send',
@@ -819,17 +979,16 @@ const DEFERRED_TOOL_HINTS: Readonly<Record<string, string>> = {
 
 export type CompactToolsProfile = 'standard' | 'lazy'
 
-/** Core `dovo_task` tools always advertised directly in compact mode. */
+/** Core `dovo_task` tools always advertised directly in standard compact mode.
+ * Specialist tools (vision, browser, a2ui, studio_discover, pipeline_watch, pull_request_watch,
+ * memory_write, task_checkpoint) remain searchable and callable via `code` discovery. */
 export const compactCoreTools: ReadonlySet<string> = new Set([
   'code',
-  'vision',
   'code_intel',
   'verify_run',
   'ask_question',
   'secure_input',
   'todos',
-  'task_checkpoint',
-  'browser',
   'terminal_run',
   'terminal_read',
   'terminal_input',
@@ -837,7 +996,6 @@ export const compactCoreTools: ReadonlySet<string> = new Set([
   'subagent_list',
   'subagent_read',
   'subagent_wait',
-  'a2ui',
   'skill_read',
   'bot_item',
   'bot_suggest',
@@ -846,11 +1004,7 @@ export const compactCoreTools: ReadonlySet<string> = new Set([
   'propose_skill',
   'memory_list',
   'memory_read',
-  'memory_write',
-  'pipeline_watch',
-  'pull_request_watch',
   'devices',
-  'studio_discover',
 ])
 
 export const subagentCompactCoreTools: ReadonlySet<string> = new Set([
@@ -862,14 +1016,12 @@ export const subagentCompactCoreTools: ReadonlySet<string> = new Set([
   'terminal_run',
   'terminal_read',
   'terminal_input',
-  'subagent_spawn',
   'subagent_list',
   'subagent_read',
   'subagent_wait',
   'skill_read',
   'memory_list',
   'memory_read',
-  'memory_write',
 ])
 
 /**
@@ -879,6 +1031,14 @@ export const subagentCompactCoreTools: ReadonlySet<string> = new Set([
  */
 export const lazyHarnessCompactCoreTools: ReadonlySet<string> = new Set([
   ...compactCoreTools,
+  'vision',
+  'browser',
+  'a2ui',
+  'studio_discover',
+  'pipeline_watch',
+  'pull_request_watch',
+  'memory_write',
+  'task_checkpoint',
   'device',
   'device_deploy',
   'device_install',
@@ -909,6 +1069,8 @@ export const lazyHarnessCompactCoreTools: ReadonlySet<string> = new Set([
 
 export const subagentLazyCompactCoreTools: ReadonlySet<string> = new Set([
   ...subagentCompactCoreTools,
+  'subagent_spawn',
+  'memory_write',
   'devices',
   'device',
   'device_deploy',
@@ -945,6 +1107,21 @@ export function formatDeferredToolsDirectory(deferred: readonly string[]): strin
     sections.push(`[Other] ${[...remaining].map(formatName).join(', ')}`)
   }
   return sections.join(' | ')
+}
+
+/** Compact domain-only discovery contract for standard compact mode (~220 chars), avoiding
+ * enumerating 50+ tool names twice across `serverInstructions` and `code.description`. */
+export function formatCompactDiscoveryContract(deferred: readonly string[]): string {
+  if (!deferred.length) return ''
+  const remaining = new Set(deferred)
+  const categories: string[] = []
+  for (const group of DEFERRED_TOOL_GROUPS) {
+    if (group.names.some((name) => remaining.delete(name))) {
+      categories.push(group.label)
+    }
+  }
+  if (remaining.size) categories.push('Other')
+  return `Deferred dovo_task tools (${deferred.length} across ${categories.join(', ')}): discover via code -> tools.search({query:"...",action?:"...",source:"dovo"}) and call tools.dovo.NAME(args).`
 }
 
 /** Ultra-compact grouped list of deferred tool names (no argument hints) for system prompts on

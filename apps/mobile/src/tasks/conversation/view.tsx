@@ -18,6 +18,7 @@ import {
   conversationHarnessHandoffs,
   providerDisplayName,
   resolveScopedAgents,
+  taskInputVisible,
   type HarnessHandoffMarker,
   type FileKind,
 } from '@dovo/protocol'
@@ -34,8 +35,10 @@ import { useApplicationState } from '../../runtime/state/application-state'
 import { mutableStruct, mutableArray } from '@dovo/protocol'
 import { decode } from '@dovo/protocol'
 import {
+  createContext,
   memo,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -368,6 +371,8 @@ const userParts = {
   ...parts,
   Text: UserText,
 }
+const ConversationFollowingContext = createContext(true)
+
 const AssistantParts = memo(function AssistantParts({ footer = false }: { footer?: boolean }) {
   const { colors, styles } = useTheme()
 
@@ -380,7 +385,24 @@ const AssistantParts = memo(function AssistantParts({ footer = false }: { footer
     useCallback((value) => value.collapsedTurns[turnId], [turnId]),
   )
   const toggleTurn = useConversationSelector((value) => value.toggleTurn)
-  const open = !(collapsed ?? turn?.status === 'completed')
+  const following = useContext(ConversationFollowingContext)
+  const followingRef = useRef(following)
+  followingRef.current = following
+  const prevStatusRef = useRef(turn?.status)
+  const [keptOpenWhileReading, setKeptOpenWhileReading] = useState(false)
+  useEffect(() => {
+    const prevStatus = prevStatusRef.current
+    prevStatusRef.current = turn?.status
+    if (
+      prevStatus === 'running' &&
+      turn?.status === 'completed' &&
+      collapsed === undefined &&
+      !followingRef.current
+    ) {
+      setKeptOpenWhileReading(true)
+    }
+  }, [turn?.status, collapsed])
+  const open = !(collapsed ?? (turn?.status === 'completed' && !keptOpenWhileReading))
   const car = useCarMode()
   const { finalIndex, end } = turnPartBoundaries(
     content,
@@ -530,6 +552,8 @@ const Message = memo(function Message() {
     state.message.content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n\n'),
   )
   const taskId = useConversationSelector((value) => value.task.id)
+  const send = useConversationSelector((value) => value.send)
+  const canSend = useConversationSelector((value) => value.actions?.canSend ?? false)
   const source = useConversationSelector(useCallback((value) => value.messageSources.get(id), [id]))
   const watch = user ? watchMessage({ id, text, source }) : null
   const car = useCarMode()
@@ -611,20 +635,56 @@ const Message = memo(function Message() {
           {user ? <MessagePrimitive.Parts components={userParts} /> : <AssistantParts />}
         </Pressable>
       )}
-      {pendingMessage?.message.id === id && (
-        <Text
-          accessibilityRole="text"
-          style={[styles.muted, { fontSize: 12, paddingHorizontal: 8 }]}
-        >
-          {pendingMessage.state === 'failed'
-            ? uiText('Not confirmed · retry from the composer')
-            : pendingMessage.state === 'saved'
+      {pendingMessage?.message.id === id &&
+        (pendingMessage.state === 'failed' ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 8,
+              paddingHorizontal: 8,
+            }}
+          >
+            <Text accessibilityRole="text" style={[styles.muted, { fontSize: 12 }]}>
+              {uiText('Not confirmed')}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Retry')}
+              accessibilityState={{ disabled: !canSend }}
+              disabled={!canSend}
+              hitSlop={6}
+              onPress={() => send(undefined)}
+              style={({ pressed }) => ({
+                opacity: !canSend ? 0.45 : pressed ? 0.7 : 1,
+                paddingVertical: 2,
+                paddingHorizontal: 4,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '600',
+                  color: colors.accent,
+                  textDecorationLine: 'underline',
+                }}
+              >
+                {uiText('Retry')}
+              </Text>
+            </Pressable>
+          </View>
+        ) : (
+          <Text
+            accessibilityRole="text"
+            style={[styles.muted, { fontSize: 12, paddingHorizontal: 8 }]}
+          >
+            {pendingMessage.state === 'saved'
               ? uiText('Saved · pending delivery')
               : pendingMessage.state === 'accepted'
                 ? uiText('Accepted')
                 : uiText('Sending…')}
-        </Text>
-      )}
+          </Text>
+        ))}
       {showContent && (showActions || !!watch) && !car && (user || !streaming) && (
         <View
           style={{
@@ -744,20 +804,31 @@ export function Conversation({
     acpInstallations,
     scopedDefaults,
     workspaceAgents,
+    needsYou,
   } = useRuntimeSelector(
     useCallback(
-      (runtime) => ({
-        activeId: runtime.activeId,
-        connected: runtime.connected,
-        connection: runtime.connection,
-        project: runtime.snapshot?.workspace.repositories.find(
-          (repo) => repo.id === task.repositoryId,
-        ),
-        acpInstallations: runtime.snapshot?.acpInstallations,
-        scopedDefaults: runtime.snapshot?.defaults,
-        workspaceAgents: runtime.snapshot?.workspace.agents,
-      }),
-      [task.repositoryId],
+      (runtime) => {
+        const snap = runtime.snapshot
+        const tasks = snap?.workspace?.tasks ?? []
+        return {
+          activeId: runtime.activeId,
+          connected: runtime.connected,
+          connection: runtime.connection,
+          project: snap?.workspace?.repositories?.find((repo) => repo.id === task.repositoryId),
+          acpInstallations: snap?.acpInstallations,
+          scopedDefaults: snap?.defaults,
+          workspaceAgents: snap?.workspace?.agents,
+          needsYou: Boolean(
+            snap &&
+            ((snap.approvals ?? []).some((item) => taskInputVisible(tasks, task.id, item)) ||
+              (snap.questions ?? []).some(
+                (item) => item.routing !== 'parent' && taskInputVisible(tasks, task.id, item),
+              ) ||
+              (snap.secureInputs ?? []).some((item) => taskInputVisible(tasks, task.id, item))),
+          ),
+        }
+      },
+      [task.repositoryId, task.id],
     ),
     sameRuntimeFields,
   )
@@ -812,6 +883,25 @@ export function Conversation({
   const [following, setFollowing] = useApplicationState(true)
   const followingRef = useRef(following)
   followingRef.current = following
+  const latestAssistantSignal = useMemo(() => {
+    for (let i = task.messages.length - 1; i >= 0; i--) {
+      const msg = task.messages[i]
+      if (msg?.role === 'assistant') return `${msg.id}:${msg.text.length}`
+    }
+    return ''
+  }, [task.messages])
+  const lastSeenSignalRef = useRef({ key: positionKey, signal: latestAssistantSignal })
+  const [hasNewReply, setHasNewReply] = useState(false)
+  useEffect(() => {
+    if (lastSeenSignalRef.current.key !== positionKey || following) {
+      lastSeenSignalRef.current = { key: positionKey, signal: latestAssistantSignal }
+      setHasNewReply(false)
+      return
+    }
+    if (latestAssistantSignal && latestAssistantSignal !== lastSeenSignalRef.current.signal) {
+      setHasNewReply(true)
+    }
+  }, [positionKey, following, latestAssistantSignal])
   const [scrolling, setScrolling] = useState(false)
   const scrollingRef = useRef(false)
   const momentumFallback = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -1472,49 +1562,51 @@ export function Conversation({
               )}
             </ScrollView>
           ) : (
-            <ClearScrollEdge bottom>
-              <FlatList
-                key={positionKey}
-                data={newestFirst}
-                inverted
-                renderItem={renderMessage}
-                onViewableItemsChanged={viewability.current}
-                keyExtractor={messageKey}
-                maintainVisibleContentPosition={
-                  following || scrolling ? undefined : preserveReadingPosition
-                }
-                initialNumToRender={10}
-                maxToRenderPerBatch={3}
-                updateCellsBatchingPeriod={60}
-                windowSize={7}
-                removeClippedSubviews={Platform.OS === 'android'}
-                onEndReached={handleEndReached}
-                onEndReachedThreshold={0.5}
-                ref={list}
-                onScrollToIndexFailed={handleScrollToIndexFailed}
-                testID="Conversation messages"
-                // Offset zero is the latest reply, independent of older Markdown measurements.
-                onContentSizeChange={handleContentSizeChange}
-                onLayout={handleLayout}
-                onScrollBeginDrag={handleScrollBeginDrag}
-                onMomentumScrollBegin={handleMomentumScrollBegin}
-                onScroll={recordScroll}
-                onScrollEndDrag={handleScrollEndDrag}
-                onMomentumScrollEnd={endInteraction}
-                scrollEventThrottle={64}
-                keyboardDismissMode="interactive"
-                keyboardShouldPersistTaps="handled"
-                contentContainerStyle={contentContainerStyle}
-                // UIKit would inset the wrong ends of a flipped list, so both are set by hand.
-                contentInsetAdjustmentBehavior="never"
-                automaticallyAdjustContentInsets={false}
-                automaticallyAdjustsScrollIndicatorInsets={false}
-                scrollIndicatorInsets={{ top: bottomInset, bottom: topInset }}
-                ListEmptyComponent={listEmpty}
-                ListFooterComponent={listFooter}
-                ListHeaderComponent={listHeader}
-              />
-            </ClearScrollEdge>
+            <ConversationFollowingContext.Provider value={following}>
+              <ClearScrollEdge bottom>
+                <FlatList
+                  key={positionKey}
+                  data={newestFirst}
+                  inverted
+                  renderItem={renderMessage}
+                  onViewableItemsChanged={viewability.current}
+                  keyExtractor={messageKey}
+                  maintainVisibleContentPosition={
+                    following || scrolling ? undefined : preserveReadingPosition
+                  }
+                  initialNumToRender={10}
+                  maxToRenderPerBatch={3}
+                  updateCellsBatchingPeriod={60}
+                  windowSize={7}
+                  removeClippedSubviews={Platform.OS === 'android'}
+                  onEndReached={handleEndReached}
+                  onEndReachedThreshold={0.5}
+                  ref={list}
+                  onScrollToIndexFailed={handleScrollToIndexFailed}
+                  testID="Conversation messages"
+                  // Offset zero is the latest reply, independent of older Markdown measurements.
+                  onContentSizeChange={handleContentSizeChange}
+                  onLayout={handleLayout}
+                  onScrollBeginDrag={handleScrollBeginDrag}
+                  onMomentumScrollBegin={handleMomentumScrollBegin}
+                  onScroll={recordScroll}
+                  onScrollEndDrag={handleScrollEndDrag}
+                  onMomentumScrollEnd={endInteraction}
+                  scrollEventThrottle={64}
+                  keyboardDismissMode="interactive"
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={contentContainerStyle}
+                  // UIKit would inset the wrong ends of a flipped list, so both are set by hand.
+                  contentInsetAdjustmentBehavior="never"
+                  automaticallyAdjustContentInsets={false}
+                  automaticallyAdjustsScrollIndicatorInsets={false}
+                  scrollIndicatorInsets={{ top: bottomInset, bottom: topInset }}
+                  ListEmptyComponent={listEmpty}
+                  ListFooterComponent={listFooter}
+                  ListHeaderComponent={listHeader}
+                />
+              </ClearScrollEdge>
+            </ConversationFollowingContext.Provider>
           )}
         </View>
       </NotificationViewportContext.Provider>
@@ -1535,7 +1627,13 @@ export function Conversation({
           <Pill
             testID="Latest message"
             icon="down"
-            label={uiText('Latest message')}
+            label={
+              needsYou
+                ? uiText('Needs you')
+                : hasNewReply
+                  ? uiText('New reply')
+                  : uiText('Latest message')
+            }
             onPress={latest}
           />
         )}

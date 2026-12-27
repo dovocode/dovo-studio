@@ -1,6 +1,6 @@
-import { useState } from 'react'
-import { ArrowUpLeft, Play } from 'lucide-react'
-import { resumeParentResponseSchema, type Task } from '@dovo/protocol'
+import { useMemo, useState } from 'react'
+import { ArrowUpLeft, ChevronLeft, ChevronRight, Play } from 'lucide-react'
+import { compareTimestampsDescending, resumeParentResponseSchema, type Task } from '@dovo/protocol'
 import { useWorkspaceSelector } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
@@ -16,9 +16,11 @@ import { childAccessLabel } from '../../detail/active-subagents-strip'
 export function DelegationRelationBar({
   task,
   onOpenParent,
+  onOpenSibling,
 }: {
   task: Task
   onOpenParent: (parentId: string) => void
+  onOpenSibling?: (siblingId: string) => void
 }) {
   const uiText = useInterfaceText()
   const [busy, setBusy] = useState(false)
@@ -26,9 +28,23 @@ export function DelegationRelationBar({
   const [error, setError] = useState('')
 
   const parentId = task.delegation?.parentTaskId
-  const parent = useWorkspaceSelector((state) =>
-    parentId ? state.workspace.tasks.find((item) => item.id === parentId) : undefined,
+  const allTasks = useWorkspaceSelector((state) => state.workspace.tasks)
+  const parent = useMemo(
+    () => (parentId ? allTasks.find((item) => item.id === parentId) : undefined),
+    [allTasks, parentId],
   )
+  const siblings = useMemo(() => {
+    if (!parentId) return []
+    return allTasks
+      .filter((item) => !item.archivedAt && item.delegation?.parentTaskId === parentId)
+      .sort(
+        (a, b) => compareTimestampsDescending(a.createdAt, b.createdAt) || a.id.localeCompare(b.id),
+      )
+  }, [allTasks, parentId])
+  const siblingIndex = siblings.findIndex((item) => item.id === task.id)
+  const prevSibling = siblingIndex > 0 ? siblings[siblingIndex - 1] : undefined
+  const nextSibling =
+    siblingIndex >= 0 && siblingIndex + 1 < siblings.length ? siblings[siblingIndex + 1] : undefined
   const agents = useWorkspaceSelector((state) => state.workspace.agents)
   const request = useWorkspaceSelector((state) => state.request)
   const connected = useWorkspaceSelector((state) => state.connected)
@@ -105,6 +121,35 @@ export function DelegationRelationBar({
             {access ? ` · ${uiText('Access')}: ${uiText(access)}` : ''}
             {notice ? ` · ${notice}` : ''}
           </span>
+          {onOpenSibling && siblings.length > 1 && siblingIndex >= 0 && (
+            <div className="flex items-center gap-0.5 text-micro text-muted-foreground">
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label="Previous sibling subagent"
+                className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                disabled={!prevSibling}
+                onClick={() => prevSibling && onOpenSibling(prevSibling.id)}
+              >
+                <ChevronLeft className="size-3.5" />
+              </Button>
+              <span className="px-1 tabular-nums">
+                {siblingIndex + 1} of {siblings.length}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label="Next sibling subagent"
+                className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                disabled={!nextSibling}
+                onClick={() => nextSibling && onOpenSibling(nextSibling.id)}
+              >
+                <ChevronRight className="size-3.5" />
+              </Button>
+            </div>
+          )}
           <Button
             size="sm"
             variant="ghost"

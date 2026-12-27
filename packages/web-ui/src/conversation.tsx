@@ -65,14 +65,30 @@ export function ConversationContent({
   return <StickToBottom.Content className={cn('flex flex-col gap-4 p-4', className)} {...props} />
 }
 
-export function ConversationScrollButton({ reduceMotion }: { reduceMotion?: boolean }) {
+export function ConversationScrollButton({
+  reduceMotion,
+  label,
+  attention = false,
+}: {
+  reduceMotion?: boolean
+  label?: string
+  attention?: boolean
+}) {
   const { isAtBottom, scrollToBottom, scrollRef } = useStickToBottomContext()
   return (
     !isAtBottom && (
       <Button
         aria-label="Scroll to latest message"
-        className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full"
-        size="icon"
+        aria-description={label}
+        title={label}
+        className={cn(
+          'absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full shadow-sm',
+          label ? 'h-8 gap-1.5 px-3 text-xs font-medium' : undefined,
+          attention
+            ? 'border-status-warning/60 text-status-warning hover:text-status-warning'
+            : undefined,
+        )}
+        size={label ? 'sm' : 'icon'}
         variant="outline"
         onClick={() => {
           // A search/turn jump can still be animating upward. Cancel that native animation
@@ -89,7 +105,8 @@ export function ConversationScrollButton({ reduceMotion }: { reduceMotion?: bool
           })
         }}
       >
-        <ArrowDown />
+        <ArrowDown className={label ? 'size-3.5' : undefined} />
+        {label && <span>{label}</span>}
       </Button>
     )
   )

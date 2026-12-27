@@ -75,6 +75,17 @@ export const NestedThreads = memo(function NestedThreads({
   }
   const summary = threadTreeSummary(thread.children, acknowledgedFailures)
   if (!summary.total) return null
+  const findFirstAttentionChild = (nodes: readonly NestedThread[]): NestedThread | undefined => {
+    for (const node of nodes) {
+      if (node.phase === 'needs-input' || threadNeedsInput(node)) return node
+      const nested = findFirstAttentionChild(node.children)
+      if (nested) return nested
+    }
+    return undefined
+  }
+  const firstAttentionChild = summary.attention
+    ? findFirstAttentionChild(thread.children)
+    : undefined
   const activeKeys = new Set(
     visibleThreadChildren(thread.children, true, acknowledgedFailures).map((child) => child.key),
   )
@@ -93,7 +104,7 @@ export const NestedThreads = memo(function NestedThreads({
   const parts = [
     `${summary.total} spawned ${summary.total === 1 ? 'thread' : 'threads'}`,
     summary.running ? `${summary.running} running` : '',
-    summary.attention ? `${summary.attention} needs input` : '',
+    summary.attention && (open || !firstAttentionChild) ? `${summary.attention} needs input` : '',
     summary.waiting ? `${summary.waiting} waiting` : '',
     summary.failed ? `${summary.failed} failed` : '',
     summary.offline ? `${summary.offline} offline` : '',
@@ -268,18 +279,40 @@ export const NestedThreads = memo(function NestedThreads({
   return (
     <View style={{ paddingHorizontal: hideSummary ? 0 : 12, paddingBottom: 4 }}>
       {!hideSummary && (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={uiText('Spawned threads for {value0}', { value0: thread.title })}
-          accessibilityState={{ expanded: open }}
-          aria-expanded={open}
-          disabled={searching}
-          onPress={() => setExpanded(!open)}
-          style={disclosureStyle}
-        >
-          <Text style={[styles.muted, { flexShrink: 1 }]}>{parts.join(' · ')}</Text>
-          <Icon name={open ? 'down' : 'next'} size={12} color={colors.muted} />
-        </Pressable>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={uiText('Spawned threads for {value0}', { value0: thread.title })}
+            accessibilityState={{ expanded: open }}
+            aria-expanded={open}
+            disabled={searching}
+            onPress={() => setExpanded(!open)}
+            style={[disclosureStyle, { flex: 1 }]}
+          >
+            <Text style={[styles.muted, { flexShrink: 1 }]}>{parts.join(' · ')}</Text>
+            <Icon name={open ? 'down' : 'next'} size={12} color={colors.muted} />
+          </Pressable>
+          {!open && firstAttentionChild && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={uiText('Needs input')}
+              disabled={disabled}
+              onPress={() => navigate(firstAttentionChild)}
+              style={{
+                minHeight: 32,
+                paddingHorizontal: 8,
+                paddingVertical: 4,
+                borderRadius: 999,
+                backgroundColor: colors.selection,
+                justifyContent: 'center',
+              }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: '600', color: colors.warning }}>
+                {`${summary.attention} needs input`}
+              </Text>
+            </Pressable>
+          )}
+        </View>
       )}
       {open && (
         <View

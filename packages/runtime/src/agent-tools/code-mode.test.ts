@@ -172,15 +172,27 @@ it('filters searches by glob and reports results beyond the limit', async () => 
   await writeFile(join(f.directory, 'src/ui/a.ts'), 'needle\n')
   await writeFile(join(f.directory, 'src/ui/b.ts'), 'needle\n')
   await writeFile(join(f.directory, 'src/ui/c.tsx'), 'needle\n')
+  await writeFile(
+    join(f.directory, 'src/ui/many.ts'),
+    Array.from({ length: 55 }, (_, idx) => `const hit_${idx} = 'burst_token'`).join('\n') + '\n',
+  )
   const result = execution(
     await code(`
 const all = await tools.grep({query:'needle', glob:'src/**/*.ts'});
 const first = await tools.grep({query:'needle', glob:'src/**/*.ts', maxMatches:1});
 const paths = await tools.grep({query:'src', kind:'paths', glob:'*.tsx'});
+const defaultCapped = await tools.grep({query:'burst_token'});
+const explicitWide = await tools.grep({query:'burst_token', maxMatches:100});
 return {
   all: all.matches.map(match => match.path).sort(), allTruncated: all.truncated,
   first: first.matches.length, firstTruncated: first.truncated,
   paths: paths.files,
+  defaultCount: defaultCapped.matches.length,
+  defaultTruncated: defaultCapped.truncated,
+  defaultTotal: defaultCapped.totalMatches,
+  defaultHint: typeof defaultCapped.hint === 'string',
+  wideCount: explicitWide.matches.length,
+  wideTruncated: explicitWide.truncated,
 };`),
   )
   expect(result.result).toEqual({
@@ -189,6 +201,12 @@ return {
     first: 1,
     firstTruncated: true,
     paths: ['src/ui/c.tsx'],
+    defaultCount: 40,
+    defaultTruncated: true,
+    defaultTotal: 55,
+    defaultHint: true,
+    wideCount: 55,
+    wideTruncated: false,
   })
 })
 

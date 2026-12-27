@@ -67,6 +67,7 @@ export const editableApprovalReplySchema = mutableStruct({
   editedArgs: Schema.optional(
     Schema.Record(Schema.String, Schema.Union([Schema.String, Schema.Boolean, Schema.Number])),
   ),
+  applyDecision: Schema.optional(Schema.Boolean),
 })
 export type EditableApprovalReply = Schema.Schema.Type<typeof editableApprovalReplySchema>
 

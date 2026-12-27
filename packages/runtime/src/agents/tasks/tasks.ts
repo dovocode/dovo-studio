@@ -6264,14 +6264,56 @@ export class Tasks {
     if (!run || run.id !== parentRunId || run.retiring || run.controller.signal.aborted)
       throw new HttpError(409, 'This parent turn has ended')
   }
+  private sliceSubagentResult(
+    text: string | undefined,
+    offset = 0,
+    maxChars = 20_000,
+  ): {
+    result: string | undefined
+    resultTotalChars?: number
+    resultOffset?: number
+    resultTruncated?: boolean
+    nextOffset?: number
+  } {
+    if (text === undefined) return { result: undefined }
+    if (offset === 0 && text.length <= maxChars) return { result: text }
+    const sliced = text.slice(offset, offset + maxChars)
+    const nextOffset = offset + sliced.length
+    const truncated = nextOffset < text.length
+    return {
+      result: sliced,
+      resultTotalChars: text.length,
+      resultOffset: offset,
+      resultTruncated: truncated,
+      ...(truncated ? { nextOffset } : {}),
+    }
+  }
+  private stripSubagentFields<T extends { prompt?: string; result?: string }>(
+    record: T | undefined,
+    options: { stripPrompt?: boolean; stripResult?: boolean },
+  ): T | undefined {
+    if (!record) return undefined
+    const copy = { ...record }
+    if (options.stripPrompt) delete copy.prompt
+    if (options.stripResult) delete copy.result
+    return copy
+  }
   subagentList(taskId: string, parentRunId?: string) {
     this.assertToolScope(taskId, parentRunId)
     return this.store
       .get()
       .tasks.filter((child) => child.delegation?.parentTaskId === taskId)
-      .map((child) => this.subagentResult(taskId, child.id, false))
+      .map((child) =>
+        this.subagentResult(taskId, child.id, false, parentRunId, { compactSubagent: true }),
+      )
   }
-  subagentResult(taskId: string, id: string, includeResult = true, parentRunId?: string) {
+  subagentResult(
+    taskId: string,
+    id: string,
+    includeResult = true,
+    parentRunId?: string,
+    options?: { offset?: number; maxChars?: number; compactSubagent?: boolean },
+  ) {
     this.assertToolScope(taskId, parentRunId)
     const parent = this.store.taskSummary(taskId)
     const native = parent.subagents?.find(
@@ -6303,6 +6345,7 @@ export class Tasks {
           ),
         }))
       }
+      const rawResult = includeResult ? (native?.result ?? savedNative?.text) : undefined
       return {
         id,
         name: native?.name ?? 'Native child',
@@ -6316,8 +6359,11 @@ export class Tasks {
           !includeResult &&
           !!parent.subagentInbox?.some((message) => message.subagentResultId === id),
         error: native?.status === 'failed' ? native.activity : undefined,
-        subagent: native,
-        result: includeResult ? (native?.result ?? savedNative?.text) : undefined,
+        subagent: this.stripSubagentFields(native, {
+          stripPrompt: options?.compactSubagent,
+          stripResult: true,
+        }),
+        ...this.sliceSubagentResult(rawResult, options?.offset, options?.maxChars),
       }
     }
     const child = this.store.taskSummary(id)
@@ -6371,6 +6417,7 @@ export class Tasks {
       }))
     const agent = this.delegationCeiling(child)
     const requested = child.delegation?.permissionLimits?.permission
+    const rawResult = !includeResult || running ? undefined : delegatedAnswer(this.store.task(id))
     return {
       id,
       name: child.title,
@@ -6392,8 +6439,8 @@ export class Tasks {
       questions: this.questions
         .list()
         .filter((question) => question.taskId === child.id && question.routing === 'parent'),
-      subagent: record,
-      result: !includeResult || running ? undefined : delegatedAnswer(this.store.task(id)),
+      subagent: this.stripSubagentFields(record, { stripPrompt: options?.compactSubagent }),
+      ...this.sliceSubagentResult(rawResult, options?.offset, options?.maxChars),
     }
   }
   async subagentSend(
@@ -6606,6 +6653,17 @@ export class Tasks {
     })
     return this.subagentResult(taskId, id, true, parentRunId)
   }
+  private isSubagentAlreadyRead(taskId: string, childId: string): boolean {
+    const parent = this.store.taskSummary(taskId)
+    if (parent.subagentInbox?.some((message) => message.subagentResultId === childId)) return false
+    const native = parent.subagents?.find(
+      (agent) => agent.source !== 'dovo' && agent.completionId === childId,
+    )
+    if (native) return !nativeAgentWorking(native) && native.completion === 'read'
+    const child = this.store.get().tasks.find((task) => task.id === childId)
+    if (!child || child.delegation?.parentTaskId !== taskId) return false
+    return !this.hasWorkingFamily(child.id) && child.delegation.completion === 'read'
+  }
   async subagentWaitMany(
     taskId: string,
     ids: readonly string[],
@@ -6615,14 +6673,25 @@ export class Tasks {
   ) {
     const uniqueIds = [...new Set(ids)]
     const deadline = Date.now() + timeoutMs
-    const readAll = () =>
-      uniqueIds.map((childId) => this.subagentResult(taskId, childId, true, parentRunId))
-    const done = (results: ReturnType<Tasks['subagentResult']>[]) =>
-      mode === 'all'
-        ? results.every((item) => this.isSubagentWaitSettled(item))
-        : results.some((item) => this.isSubagentWaitSettled(item))
-    let children = readAll()
-    if (!done(children) && Date.now() < deadline) {
+    const alreadyReadSettled = new Set(
+      mode === 'any'
+        ? uniqueIds.filter((childId) => this.isSubagentAlreadyRead(taskId, childId))
+        : [],
+    )
+    const pendingIds = uniqueIds.filter((childId) => !alreadyReadSettled.has(childId))
+    const probeAll = () =>
+      uniqueIds.map((childId) =>
+        this.subagentResult(taskId, childId, false, parentRunId, { compactSubagent: true }),
+      )
+    const done = (results: ReturnType<Tasks['subagentResult']>[]) => {
+      if (mode === 'all') return results.every((item) => this.isSubagentWaitSettled(item))
+      if (!pendingIds.length) return true
+      return results.some(
+        (item) => !alreadyReadSettled.has(item.id) && this.isSubagentWaitSettled(item),
+      )
+    }
+    let probed = probeAll()
+    if (!done(probed) && Date.now() < deadline) {
       await new Promise<void>((resolve) => {
         let settled = false
         const finish = () => {
@@ -6635,8 +6704,8 @@ export class Tasks {
         }
         const check = () => {
           try {
-            children = readAll()
-            if (done(children) || Date.now() >= deadline) finish()
+            probed = probeAll()
+            if (done(probed) || Date.now() >= deadline) finish()
           } catch {
             finish()
           }
@@ -6648,10 +6717,28 @@ export class Tasks {
         fallbackTimer.unref?.()
         queueMicrotask(check)
       })
-      children = readAll()
+      probed = probeAll()
     }
-    const completed = done(children)
-    return { mode, completed, timedOut: !completed, children }
+    const completed = done(probed)
+    const newlySettledIds: string[] = []
+    const children = uniqueIds.map((childId) => {
+      if (mode === 'any' && alreadyReadSettled.has(childId)) {
+        const status = this.subagentResult(taskId, childId, false, parentRunId, {
+          compactSubagent: true,
+        })
+        return { ...status, alreadyRead: true }
+      }
+      const status = probed.find((item) => item.id === childId)
+      const isSettled = status ? this.isSubagentWaitSettled(status) : false
+      if (isSettled) {
+        newlySettledIds.push(childId)
+        return this.subagentResult(taskId, childId, true, parentRunId)
+      }
+      return this.subagentResult(taskId, childId, mode === 'all', parentRunId, {
+        compactSubagent: mode === 'any',
+      })
+    })
+    return { mode, completed, timedOut: !completed, newlySettledIds, children }
   }
   /** A UI-requested review owns a fresh session and never queues a result to the author. */
   createIndependentReviewer(taskId: string, reviewId: string, prompt: string, agentId?: string) {

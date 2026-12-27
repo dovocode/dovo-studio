@@ -86,6 +86,24 @@ describe('MCP efficiency protocol helpers', () => {
       code: 'TS2322',
     })
 
+    // Bound oversized TypeScript diagnostic messages while preserving file, line, column, code.
+    const hugeTsc = Array.from(
+      { length: 25 },
+      (_, idx) =>
+        `src/module-${idx}.ts(${idx + 1},4): error TS2322: ${'Type mismatch detail '.repeat(100)}`,
+    ).join('\n')
+    const parsedHuge = parseVerifyOutput('typecheck', hugeTsc, 2)
+    expect(parsedHuge.failures).toHaveLength(25)
+    expect(JSON.stringify(parsedHuge).length).toBeLessThan(10_500)
+    expect(parsedHuge.failures[0]).toMatchObject({
+      file: 'src/module-0.ts',
+      line: 1,
+      column: 4,
+      code: 'TS2322',
+      truncatedMessage: true,
+    })
+    expect(parsedHuge.failures[0]!.message.length).toBeLessThanOrEqual(300)
+
     const vitestOut = [
       ' × auth > rejects expired tokens',
       '   AssertionError: expected 200 to be 401',
@@ -119,6 +137,34 @@ describe('MCP efficiency protocol helpers', () => {
     const unchanged = compactBrowserSnapshot(snap2, { previousSnapshot: snap2 })
     expect(unchanged.changed).toBe(false)
     expect(unchanged.keptNodes).toBe(0)
+
+    // Real Chrome CDP AX trees assign [ref=...] to StaticText/paragraph nodes too;
+    // interactiveOnly must still filter non-interactive text nodes out.
+    const cdpSnap = [
+      '- RootWebArea "App" [ref=1-1]',
+      '  - heading "Dashboard" [ref=1-2] [level=1]',
+      '  - StaticText "Long decorative paragraph" [ref=1-3]',
+      '  - StaticText "System status is healthy, press the button to save" [ref=1-7]',
+      '  - paragraph "More prose" [ref=1-4]',
+      '  - button "Deploy" [ref=1-5]',
+      '  - status "Ready" [ref=1-6]',
+    ].join('\n')
+    const cdpInteractive = compactBrowserSnapshot(cdpSnap, { interactiveOnly: true })
+    expect(cdpInteractive.mode).toBe('interactive')
+    expect(cdpInteractive.keptNodes).toBe(3)
+    expect(cdpInteractive.text).toContain('heading "Dashboard" [ref=1-2]')
+    expect(cdpInteractive.text).toContain('button "Deploy" [ref=1-5]')
+    expect(cdpInteractive.text).toContain('status "Ready" [ref=1-6]')
+    expect(cdpInteractive.text).not.toContain('Long decorative paragraph')
+    expect(cdpInteractive.text).not.toContain('System status is healthy')
+    expect(cdpInteractive.text).not.toContain('More prose')
+
+    // Plain-text pages with zero interactive roles fall back to a bounded slice instead of empty output.
+    const plainTextSnap = ['- StaticText "Plain text log line 1" [ref=2-1]'].join('\n')
+    const fallback = compactBrowserSnapshot(plainTextSnap, { interactiveOnly: true })
+    expect(fallback.mode).toBe('full')
+    expect(fallback.keptNodes).toBe(1)
+    expect(fallback.text).toContain('Plain text log line 1')
   })
 
   it('prunes upstream MCP tool catalogs and ranks semantic spans locally', () => {

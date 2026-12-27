@@ -50,10 +50,10 @@ export function useApprovalShortcuts({
   disabled: boolean
   onAnswer: (id: string, allow: boolean) => void | Promise<unknown>
 }) {
-  const pending = useRef(false)
+  const pendingIds = useRef(new Set<string>())
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (disabled || pending.current) return
+      if (disabled) return
       const key = event.key.toLowerCase()
       if (key !== 'y' && key !== 'n' && key !== 'enter') return
       if (event.key === 'Enter' && event.shiftKey) return
@@ -64,11 +64,11 @@ export function useApprovalShortcuts({
         return
       const panel = humanInputShortcutTarget(event)
       const id = panel?.dataset.approvalId
-      if (!id || !root.current?.contains(panel)) return
+      if (!id || !root.current?.contains(panel) || pendingIds.current.has(id)) return
       event.preventDefault()
-      pending.current = true
+      pendingIds.current.add(id)
       void Promise.resolve(onAnswer(id, key !== 'n')).finally(() => {
-        pending.current = false
+        pendingIds.current.delete(id)
       })
     }
     // Capture shortcuts only after the user focuses a request.

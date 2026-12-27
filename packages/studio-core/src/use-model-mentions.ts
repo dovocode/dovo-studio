@@ -3,14 +3,18 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import {
   composerModelReference,
+  matchedModelMentionReasoningLevels,
   modelMentionQueryWords,
   modelMentionLabel,
   modelMentionLimit,
+  modelMentionWithReasoning,
   matchingModelMentions,
   modelMentionsSchema,
   type Agent,
   type HarnessBrandTarget,
+  type HarnessIconProvider,
   type ModelMention,
+  type ModelMentionReasoningLevel,
   type RuntimeConnection,
   type RuntimeSnapshot,
 } from '@dovo/protocol'
@@ -115,18 +119,83 @@ export function modelMentionScopeKey(input: ModelMentionScopeInput): string {
   return bytesToHex(sha256(utf8ToBytes(JSON.stringify(payload))))
 }
 
+export type ModelMentionSuggestion = {
+  kind: 'model'
+  name: string
+  value: string
+  detail: string
+  iconProvider?: HarnessIconProvider
+  reasoning?: string
+  reasoningLevels?: readonly ModelMentionReasoningLevel[]
+  defaultReasoning?: string
+}
+
 export function modelMentionSuggestion(
   model: ModelMention,
   agents: readonly (Pick<Agent, 'id'> & HarnessBrandTarget)[],
-) {
-  const name = modelMentionLabel(model)
+  options: { reasoningSupported?: boolean; reasoning?: string } = {},
+): ModelMentionSuggestion {
+  const reasoning = options.reasoningSupported ? options.reasoning : undefined
+  const value = reasoning ? modelMentionWithReasoning(model.reference, reasoning) : model.reference
+  const baseName = modelMentionLabel({
+    reference: model.reference,
+    model: model.model,
+    name: model.name,
+    provider: model.provider,
+  })
+  const name = reasoning
+    ? modelMentionLabel({
+        reference: value,
+        model: model.model,
+        name: model.name,
+        provider: model.provider,
+        reasoning,
+        reasoningLevels: model.reasoningLevels,
+      })
+    : baseName
   return {
-    kind: 'model' as const,
+    kind: 'model',
     name,
-    value: model.reference,
-    detail: name.toLowerCase().endsWith(model.model.toLowerCase()) ? '' : model.model,
+    value,
+    detail: baseName.toLowerCase().endsWith(model.model.toLowerCase()) ? '' : model.model,
     iconProvider: composerModelReference(model.reference, agents)?.provider,
+    ...(reasoning ? { reasoning } : {}),
+    ...(!reasoning && options.reasoningSupported && model.reasoningLevels?.length
+      ? {
+          reasoningLevels: model.reasoningLevels,
+          ...(model.defaultReasoning ? { defaultReasoning: model.defaultReasoning } : {}),
+        }
+      : {}),
   }
+}
+
+export function modelMentionSuggestions(
+  models: readonly ModelMention[],
+  agents: readonly (Pick<Agent, 'id'> & HarnessBrandTarget)[],
+  options: { query?: string; reasoningSupported?: boolean } = {},
+): ModelMentionSuggestion[] {
+  const reasoningSupported = options.reasoningSupported === true
+  const query = options.query ?? ''
+  const items: ModelMentionSuggestion[] = []
+  for (const model of models) {
+    const matchedLevels =
+      reasoningSupported && query ? matchedModelMentionReasoningLevels(model, query) : []
+    if (matchedLevels.length > 0) {
+      for (const level of matchedLevels) {
+        items.push(
+          modelMentionSuggestion(model, agents, {
+            reasoningSupported: true,
+            reasoning: level.id,
+          }),
+        )
+        if (items.length >= modelMentionLimit) return items
+      }
+      continue
+    }
+    items.push(modelMentionSuggestion(model, agents, { reasoningSupported }))
+    if (items.length >= modelMentionLimit) return items
+  }
+  return items
 }
 
 export class ModelMentionCache {

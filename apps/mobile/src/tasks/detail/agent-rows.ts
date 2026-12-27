@@ -1,4 +1,5 @@
 import {
+  compareSubagentsDescending,
   permissionPolicyLabel,
   resolveTaskAgent,
   type Agent,
@@ -131,7 +132,9 @@ export function agentRows(
     }
     return branches
       .map((rows) => ({ rows, rank: rank(rows) }))
-      .sort((a, b) => a.rank - b.rank)
+      .sort(
+        (a, b) => a.rank - b.rank || compareSubagentsDescending(a.rows[0]!.agent, b.rows[0]!.agent),
+      )
       .flatMap(({ rows }) => rows)
   }
   const rows = level(children.get(undefined) ?? [], 0)

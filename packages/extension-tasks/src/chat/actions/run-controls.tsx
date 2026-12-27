@@ -4,7 +4,8 @@ import {
   runtimeComputerName,
   resolveThreadRuntime,
   approvalActions,
-  classifyApprovalActionKind,
+  approvalRemainingMs,
+  classifyApprovalFromDetail,
   formatApprovalCountdown,
   taskInputVisible,
   taskRemoteHumanInputs,
@@ -48,12 +49,25 @@ export function RunControls({
     hasRunForTask,
     actionApprovalsSupported,
     editableApprovalArgsSupported,
+    atomicEditApproveSupported,
+    otherWaitingCount,
   } = useSelectedWorkspace((store: WorkspaceContextValue) => {
     const snap = store.snapshot
     const tasks = snap?.workspace?.tasks ?? []
     const visibleApprovals = snap?.approvals?.length
       ? snap.approvals.filter((approval) => taskInputVisible(tasks, task.id, approval))
       : []
+    const otherWaitingTaskIds = new Set<string>()
+    for (const item of snap?.approvals ?? []) {
+      if (!taskInputVisible(tasks, task.id, item)) otherWaitingTaskIds.add(item.taskId)
+    }
+    for (const item of snap?.questions ?? []) {
+      if (item.routing !== 'parent' && !taskInputVisible(tasks, task.id, item))
+        otherWaitingTaskIds.add(item.taskId)
+    }
+    for (const item of snap?.secureInputs ?? []) {
+      if (!taskInputVisible(tasks, task.id, item)) otherWaitingTaskIds.add(item.taskId)
+    }
     const activeProfile = (store.runtimes ?? []).find(
       (entry) => entry.profile.id === store.activeRuntimeId,
     )?.profile
@@ -81,6 +95,9 @@ export function RunControls({
         visibleApprovals.length > 0 && snap?.actionApprovalsSupported === true,
       editableApprovalArgsSupported:
         visibleApprovals.length > 0 && snap?.editableApprovalArgsSupported === true,
+      atomicEditApproveSupported:
+        visibleApprovals.length > 0 && snap?.atomicEditApproveSupported === true,
+      otherWaitingCount: otherWaitingTaskIds.size,
     }
   })
   const workspaceRef = useWorkspaceLiveRef()
@@ -90,21 +107,28 @@ export function RunControls({
     id: string
     error?: string
   } | null>(null)
-  const approvalInFlight = useRef(false)
+  const approvalsInFlight = useRef(new Set<string>())
+  const [busyApprovalIds, setBusyApprovalIds] = useState<string[]>([])
   const [retryError, setRetryError] = useScopedError(
     showFailure && task.status === 'failed'
       ? JSON.stringify([activeRuntimeId, task.id, taskFailureVersion(task)])
       : undefined,
   )
-  const act = (path: string, input: unknown, reportError: (message: string) => void = setError) => {
-    if (!connected || busy) return
+  const act = (
+    path: string,
+    input: unknown,
+    reportError: (message: string) => void = setError,
+  ): Promise<boolean> => {
+    if (!connected || busy) return Promise.resolve(false)
     setError('')
     if (reportError !== setError) reportError('')
     setBusy(true)
     return request(path, input, responses.ok)
-      .catch((error: unknown) =>
-        reportError(error instanceof Error ? error.message : String(error)),
-      )
+      .then(() => true)
+      .catch((error: unknown) => {
+        reportError(error instanceof Error ? error.message : String(error))
+        return false
+      })
       .finally(() => setBusy(false))
   }
   const [editingApprovalId, setEditingApprovalId] = useApplicationState<string | null>(null)
@@ -135,18 +159,72 @@ export function RunControls({
       return []
     }
   }
+  const runApprovalMutation = (id: string, work: () => Promise<void>) => {
+    if (!connected || approvalsInFlight.current.has(id)) return Promise.resolve(false)
+    approvalsInFlight.current.add(id)
+    setBusyApprovalIds((current) => (current.includes(id) ? current : [...current, id]))
+    setError('')
+    setApprovalResponse({ id, error: undefined })
+    return work()
+      .then(() => {
+        requestAnimationFrame(() => {
+          const activeEl = document.activeElement
+          const typing =
+            activeEl instanceof HTMLElement &&
+            Boolean(
+              activeEl.closest(
+                'input, textarea, [contenteditable="true"], [contenteditable=""], [role="textbox"]',
+              ),
+            )
+          if (typing) return
+          const remaining = controls.current?.querySelectorAll<HTMLElement>('[data-approval-id]')
+          const nextCard = remaining
+            ? [...remaining].find((el) => el.dataset.approvalId !== id)
+            : undefined
+          nextCard?.focus({ preventScroll: true })
+        })
+        return true
+      })
+      .catch((cause: unknown) => {
+        setApprovalResponse({
+          id,
+          error: cause instanceof Error ? cause.message : String(cause),
+        })
+        return false
+      })
+      .finally(() => {
+        approvalsInFlight.current.delete(id)
+        setBusyApprovalIds((current) => current.filter((entry) => entry !== id))
+      })
+  }
   const answerApproval = (
     id: string,
     decision: ReturnType<typeof approvalActions>[number]['decision'],
-  ) => {
-    if (!connected || busy || approvalInFlight.current) return
-    approvalInFlight.current = true
-    return act('/api/approvals', { id, allow: decision !== 'deny', decision }, (message) =>
-      setApprovalResponse({ id, error: message || undefined }),
-    )?.finally(() => {
-      approvalInFlight.current = false
+  ) =>
+    runApprovalMutation(id, async () => {
+      await request('/api/approvals', { id, allow: decision !== 'deny', decision }, responses.ok)
     })
-  }
+  const approveApprovalWithEdits = (
+    id: string,
+    editedArgs: Record<string, string | boolean | number>,
+  ) =>
+    runApprovalMutation(id, async () => {
+      if (atomicEditApproveSupported) {
+        await request(
+          '/api/approvals/edit-decide',
+          { approvalId: id, decision: 'approve', editedArgs, applyDecision: true },
+          responses.ok,
+        )
+      } else {
+        await request(
+          '/api/approvals/edit-decide',
+          { approvalId: id, decision: 'approve', editedArgs },
+          responses.ok,
+        )
+        await request('/api/approvals', { id, allow: true, decision: 'approve' }, responses.ok)
+      }
+      setEditingApprovalId((current) => (current === id ? null : current))
+    })
   const continueStopped = () => {
     if (!connected || busy) return
     setError('')
@@ -178,17 +256,24 @@ export function RunControls({
   const pendingCount = approvals.length + remoteInputs.length
   const hasApprovalCountdown = approvals.some((approval) => Boolean(approval.expiresAt))
   const [countdownNow, setCountdownNow] = useState(() => Date.now())
+  const hasUrgentCountdown = approvals.some((approval) => {
+    const remaining = approvalRemainingMs(approval, countdownNow)
+    return remaining !== undefined && remaining > 0 && remaining <= 65_000
+  })
   useEffect(() => {
     if (!hasApprovalCountdown) return
     setCountdownNow(Date.now())
-    const timer = setInterval(() => setCountdownNow(Date.now()), 15_000)
+    const timer = setInterval(
+      () => setCountdownNow(Date.now()),
+      hasUrgentCountdown ? 1_000 : 15_000,
+    )
     return () => clearInterval(timer)
-  }, [hasApprovalCountdown])
+  }, [hasApprovalCountdown, hasUrgentCountdown])
   const missingApproval = approvalId && !approvals.some((approval) => approval.id === approvalId)
   const controls = useRef<HTMLDivElement>(null)
   useApprovalShortcuts({
     root: controls,
-    disabled: !connected || busy || !approvals.length,
+    disabled: !connected || !approvals.length,
     onAnswer: (id, allow) => {
       const approval = approvals.find((approval) => approval.id === id)
       // Y and Enter mean "Allow once". A request without that scope ignores them.
@@ -277,10 +362,23 @@ export function RunControls({
       )}
       {showApprovals && pendingCount > 0 && (
         <div className={embedded ? 'w-full' : 'mx-auto max-w-[var(--chat-max)]'}>
-          {pendingCount > 1 && (
-            <p className="pb-1.5 text-xs text-muted-foreground">
-              {uiText('{value0} requests waiting', { value0: pendingCount })}
-            </p>
+          {(pendingCount > 1 || otherWaitingCount > 0) && (
+            <div className="flex items-center justify-between gap-2 pb-1.5 text-xs text-muted-foreground">
+              <span>
+                {pendingCount > 1
+                  ? uiText('{value0} requests waiting', { value0: pendingCount })
+                  : ''}
+              </span>
+              {otherWaitingCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => window.dispatchEvent(new CustomEvent('dovo:next-waiting'))}
+                  className="text-micro font-medium text-primary underline decoration-dotted underline-offset-2 hover:text-primary/80"
+                >
+                  Next waiting ({otherWaitingCount})
+                </button>
+              )}
+            </div>
           )}
           <section
             aria-label={uiText('Pending requests')}
@@ -323,14 +421,20 @@ export function RunControls({
             {approvals.map((approval) => {
               const actions = approvalActions(approval)
               const response = approvalResponse?.id === approval.id ? approvalResponse : null
+              const approvalBusy = busyApprovalIds.includes(approval.id)
               const riskClass = actionApprovalsSupported
-                ? classifyApprovalActionKind({ toolName: approval.title })
+                ? classifyApprovalFromDetail(approval.title, approval.detail)
                 : undefined
               const editableFields = editableApprovalArgsSupported
                 ? extractEditableFields(approval.detail)
                 : []
               const editingThis = editingApprovalId === approval.id && editableFields.length > 0
               const countdown = formatApprovalCountdown(approval, countdownNow)
+              const childTaskTitle =
+                approval.taskId !== task.id
+                  ? (snap?.workspace.tasks.find((child) => child.id === approval.taskId)?.title ??
+                    approval.taskId)
+                  : undefined
               return (
                 <section
                   key={approval.id}
@@ -339,8 +443,8 @@ export function RunControls({
                   tabIndex={0}
                   aria-label={approval.title}
                   aria-keyshortcuts={approvalShortcutKeys(actions)}
-                  aria-busy={busy && !!response}
-                  className="mx-auto max-w-[var(--chat-max)] min-w-0 rounded-[var(--radius-card)] border border-border-hairline bg-card shadow-elevation-1 focus-visible:outline-2 focus-visible:outline-ring"
+                  aria-busy={approvalBusy}
+                  className="group/approval mx-auto max-w-[var(--chat-max)] min-w-0 rounded-[var(--radius-card)] border border-border-hairline bg-card shadow-elevation-1 focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <header className="flex min-w-0 items-start justify-between gap-2.5 border-b border-border-hairline px-3 py-2.5">
                     <div className="flex min-w-0 items-start gap-2.5">
@@ -375,12 +479,27 @@ export function RunControls({
                               · {countdown.label}
                             </span>
                           )}
-                          {approval.taskId !== task.id && (
+                          {childTaskTitle && (
                             <>
                               {' '}
                               · For child thread:{' '}
-                              {snap?.workspace.tasks.find((child) => child.id === approval.taskId)
-                                ?.title ?? approval.taskId}
+                              {host.openThread ? (
+                                <button
+                                  type="button"
+                                  className="underline decoration-dotted underline-offset-2 hover:text-foreground"
+                                  onClick={() =>
+                                    void host.openThread?.({
+                                      runtimeId: activeRuntimeId ?? null,
+                                      threadId: approval.taskId,
+                                      title: childTaskTitle,
+                                    })
+                                  }
+                                >
+                                  {childTaskTitle}
+                                </button>
+                              ) : (
+                                childTaskTitle
+                              )}
                             </>
                           )}
                         </p>
@@ -392,6 +511,7 @@ export function RunControls({
                         size="sm"
                         variant="ghost"
                         className="h-6 shrink-0 px-2 text-micro"
+                        disabled={approvalBusy}
                         onClick={() => setEditingApprovalId(editingThis ? null : approval.id)}
                       >
                         {editingThis ? 'Hide edits' : 'Edit args'}
@@ -402,14 +522,10 @@ export function RunControls({
                     <div className="p-2.5">
                       <EditableApprovalArgsForm
                         fields={editableFields}
+                        busy={approvalBusy || !connected}
+                        error={response?.error}
                         onApproveWithEdits={(editedArgs) => {
-                          setEditingApprovalId(null)
-                          void act(
-                            '/api/approvals/edit-decide',
-                            { approvalId: approval.id, decision: 'approve', editedArgs },
-                            (message) =>
-                              setApprovalResponse({ id: approval.id, error: message || undefined }),
-                          )?.then(() => answerApproval(approval.id, 'approve'))
+                          void approveApprovalWithEdits(approval.id, editedArgs)
                         }}
                         onDeny={() => {
                           setEditingApprovalId(null)
@@ -428,7 +544,7 @@ export function RunControls({
                         )}
                         <ApprovalButtons
                           actions={actions}
-                          disabled={busy || !connected}
+                          disabled={approvalBusy || !connected}
                           onDecision={(decision) => void answerApproval(approval.id, decision)}
                         />
                       </div>

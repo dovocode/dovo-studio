@@ -68,11 +68,32 @@ createRoot(document.getElementById('app')).render(<Composer />);
             ? `export { composerCaretRecoveryKey } from '../studio-core/src/workspace/composer-recovery';
 import { useSyncExternalStore } from 'react';
 import { Effect } from 'effect';
+import { matchingModelMentions } from '@dovo/protocol';
 const listeners = new Set(); let preferences = { sendWith: 'enter', richTextComposer: true, showSkillsInSlashMenu: true };
 export const readAppPreferences = () => preferences;
 export const updateAppPreferences = changes => { preferences = { ...preferences, ...changes }; listeners.forEach(listener => listener()) };
 export const useAppPreferences = () => useSyncExternalStore(listener => { listeners.add(listener); return () => listeners.delete(listener) }, () => preferences);
-const workspace = { workspace: {tasks:[{id:'review-bot',title:'Release helper',bot:{role:'review',state:'active'}},{id:'ordinary',title:'Release helper'}], agents:[{id:'custom-reviewer',name:'Release helper',provider:'codex'}], repositories:[]}, connected: false, snapshot: { modelMentionsSupported: true }, request: async path => { if(path === '/api/tasks/files'){window.fileQueries=(window.fileQueries??0)+1;return window.filesTruncated?{files:[],truncated:true}:{files:['docs/Review Notes.md']};} if(path === '/api/agents/model-mentions'){ if(window.failCatalog)throw Error('Catalog temporarily unavailable'); return {models:[{name:'GPT Exact',provider:'Codex',model:'gpt/exact',reference:'model:harness%3Acodex/gpt%2Fexact'},{name:'Claude Opus',provider:'Claude',model:'opus',reference:'model:harness%3Aclaude/opus'}],unavailable:[]}; } throw Error('Unexpected request') } }; workspace.requestEffect = path => path === '/api/tasks/native-skills' ? Effect.succeed([{name:'plugin-review',description:'Review from Antigravity'}]) : Effect.fail(Error('Unexpected skill request')); window.workspace = workspace;
+const catalogModels = [
+  {
+    name: 'GPT Exact',
+    provider: 'Codex',
+    model: 'gpt/exact',
+    reference: 'model:harness%3Acodex/gpt%2Fexact',
+    reasoningLevels: [
+      { id: 'low', name: 'Low' },
+      { id: 'high', name: 'High' },
+      { id: 'xhigh', name: 'Extra High' },
+    ],
+    defaultReasoning: 'high',
+  },
+  {
+    name: 'Claude Opus',
+    provider: 'Claude',
+    model: 'opus',
+    reference: 'model:harness%3Aclaude/opus',
+  },
+];
+const workspace = { workspace: {tasks:[{id:'review-bot',title:'Release helper',bot:{role:'review',state:'active'}},{id:'ordinary',title:'Release helper'}], agents:[{id:'custom-reviewer',name:'Release helper',provider:'codex'}], repositories:[]}, connected: false, snapshot: { modelMentionsSupported: true }, request: async (path, input) => { if(path === '/api/tasks/files'){window.fileQueries=(window.fileQueries??0)+1;return window.filesTruncated?{files:[],truncated:true}:{files:['docs/Review Notes.md']};} if(path === '/api/agents/model-mentions'){ if(window.failCatalog)throw Error('Catalog temporarily unavailable'); return {models: matchingModelMentions(catalogModels, input?.query ?? ''), unavailable:[]}; } throw Error('Unexpected request') } }; workspace.requestEffect = path => path === '/api/tasks/native-skills' ? Effect.succeed([{name:'plugin-review',description:'Review from Antigravity'}]) : Effect.fail(Error('Unexpected skill request')); window.workspace = workspace;
 export const useWorkspace = () => workspace;
 export const useWorkspaceSelector = select => select(workspace);
 export const sameWorkspaceFields = (a, b) => Object.keys(b).every(key => Object.is(a[key], b[key]));
@@ -375,6 +396,12 @@ try {
   await source.fill('@gpt')
   await source.press('End')
   const modelOption = page.getByRole('option').filter({ hasText: 'Codex + GPT Exact' })
+  await modelOption.waitFor()
+  assert.equal(
+    await page.getByRole('option', { name: 'Codex + GPT Exact · Extra' }).count(),
+    0,
+    'Older runtimes without modelMentionReasoningSupported must hide reasoning levels',
+  )
   await modelOption.click()
   assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact` ')
   await source.fill('@release')
@@ -599,6 +626,81 @@ try {
   await setDraft(savedOpus)
   await opus.locator('svg[data-harness="claude"]').waitFor()
   assert.equal(await opus.innerText(), 'Claude Code + opus')
+
+  // Supported runtimes expose inline reasoning options via click, ArrowRight/ArrowLeft, and direct queries.
+  await page.evaluate(() => {
+    window.workspace.snapshot = {
+      modelMentionsSupported: true,
+      modelMentionReasoningSupported: true,
+    }
+  })
+  await setDraft('')
+  await editor.pressSequentially('@gpt')
+  const extraOption = page.getByRole('option', {
+    name: 'Codex + GPT Exact · Extra',
+    exact: true,
+  })
+  await extraOption.waitFor()
+  await extraOption.click()
+  const reasoningSource = '`model:harness%3Acodex/gpt%2Fexact?reasoning=xhigh` '
+  assert.equal(await text(), reasoningSource)
+  const reasoningChip = editor.locator('[data-reference-kind="model"]')
+  await reasoningChip.locator('svg[data-harness="codex"]').waitFor()
+  assert.equal(await reasoningChip.innerText(), 'Codex + gpt/exact · Extra')
+  await editor.press('ControlOrMeta+a')
+  const copiedReasoning = await editor.evaluate((element) => {
+    const clipboardData = new DataTransfer()
+    element.dispatchEvent(
+      new ClipboardEvent('copy', { clipboardData, bubbles: true, cancelable: true }),
+    )
+    return clipboardData.getData('text/plain')
+  })
+  assert.equal(copiedReasoning, reasoningSource)
+  await editor.press('ControlOrMeta+Shift+m')
+  await source.waitFor()
+  assert.equal(await source.inputValue(), reasoningSource)
+  await source.press('ControlOrMeta+Shift+m')
+  await editor.waitFor()
+  assert.equal(await reasoningChip.innerText(), 'Codex + gpt/exact · Extra')
+
+  // Keyboard navigation across inline reasoning options and back to provider default.
+  await setDraft('')
+  await editor.pressSequentially('@gpt')
+  await extraOption.waitFor()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Enter')
+  assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact?reasoning=high` ')
+  await setDraft('')
+  await editor.pressSequentially('@gpt')
+  await extraOption.waitFor()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('Enter')
+  assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact` ')
+
+  // Direct reasoning queries expand matching reasoning levels for immediate selection.
+  await setDraft('')
+  await editor.pressSequentially('@gpt-extra')
+  const expandedExtraOption = page
+    .getByRole('option')
+    .filter({ hasText: 'Codex + GPT Exact · Extra' })
+  await expandedExtraOption.waitFor()
+  assert.equal(
+    await expandedExtraOption.locator('span').first().innerText(),
+    'Codex + GPT Exact · Extra',
+  )
+  await page.keyboard.press('Enter')
+  assert.equal(await text(), reasoningSource)
+  await setDraft('')
+  await editor.pressSequentially('@gpt:')
+  await page.getByRole('option').filter({ hasText: 'Codex + GPT Exact · Low' }).click()
+  assert.equal(await text(), '`model:harness%3Acodex/gpt%2Fexact?reasoning=low` ')
+
+  await setDraft(savedOpus)
+  await opus.locator('svg[data-harness="claude"]').waitFor()
   await editor.press('ControlOrMeta+Shift+m')
   assert.equal(await source.inputValue(), savedOpus)
   await page.evaluate(() => {

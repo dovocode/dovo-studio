@@ -119,9 +119,8 @@ it('serves dovo_task tools in-process over Streamable HTTP MCP with run-token au
   expect(names).toContain('todos')
   // Compact tool mode is on by default, deferring secondary tools into `code` discovery.
   const codeDescription = listed.tools.find((tool) => tool.name === 'code')?.description ?? ''
-  expect(codeDescription).toContain('workspace_intel')
-  expect(codeDescription).toContain('semantic_search')
-  expect(codeDescription).toContain('operation')
+  expect(codeDescription).toContain('tools.search')
+  expect(codeDescription.length).toBeLessThan(850)
   expect(names).not.toContain('workspace_intel')
   expect(names).not.toContain('semantic_search')
   expect(names).not.toContain('analyze_blast_radius')
@@ -340,15 +339,15 @@ it('normalizes Accept headers, returns 405 on GET/DELETE, and runs ask_question,
     expect(names).toEqual(
       expect.arrayContaining([
         'ask_question',
-        'a2ui',
         'todos',
         'code',
-        'task_checkpoint',
         'bot_item',
         'bot_suggest',
         'bot_wakeup',
       ]),
     )
+    expect(names).not.toContain('a2ui')
+    expect(names).not.toContain('task_checkpoint')
   }
 
   const sseRes = await fetch(dovoServer!.url!, {
@@ -750,9 +749,9 @@ it('applies the smart lazy compact tools profile to Antigravity ACP and respects
       clientInfo: { name: 'generic-acp-test', version: '1.0.0' },
     },
   })) as { result: { instructions?: string } }
-  expect(genericInit.result.instructions).toContain('device_deploy')
-  expect(genericInit.result.instructions).toContain('studio_threads')
-  expect(genericInit.result.instructions).toContain('workspace_intel')
+  expect(genericInit.result.instructions).toContain('Deferred dovo_task tools')
+  expect(genericInit.result.instructions).toContain('tools.search')
+  expect((genericInit.result.instructions ?? '').length).toBeLessThan(350)
 
   const genericList = (await mcpPost(genericServer!, {
     jsonrpc: '2.0',
@@ -762,7 +761,7 @@ it('applies the smart lazy compact tools profile to Antigravity ACP and respects
   const genericNames = genericList.result.tools.map((tool) => tool.name)
   expect(genericNames.length).toBeLessThan(agyLazyNames.length)
   expect(genericNames).toContain('devices')
-  expect(genericNames).toContain('studio_discover')
+  expect(genericNames).not.toContain('studio_discover')
   expect(genericNames).not.toContain('device_deploy')
   expect(genericNames).not.toContain('studio_threads')
   expect(genericNames).not.toContain('workspace_intel')

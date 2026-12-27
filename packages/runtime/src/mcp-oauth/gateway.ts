@@ -473,15 +473,34 @@ export class McpGatewayStore {
     return this.pruningPolicies.get(serverId)
   }
 
-  /** Apply schema slimming to `tools/list` responses and cap oversized `tools/call` text blocks. */
+  /** Apply schema slimming to `tools/list` responses and enforce an aggregate UTF-8 byte-safe
+   * budget across `tools/call` text blocks and `structuredContent`. */
   applyGatewayTokenDiet(serverId: string, rawBody: Buffer): Buffer {
     const policy = this.pruningPolicies.get(serverId)
     if (policy?.enabled === false) return rawBody
+    const sliceUtf8Bytes = (text: string, maxBytes: number): string => {
+      if (maxBytes <= 0) return ''
+      if (Buffer.byteLength(text, 'utf8') <= maxBytes) return text
+      let lo = 0
+      let hi = text.length
+      while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (Buffer.byteLength(text.slice(0, mid), 'utf8') <= maxBytes) lo = mid
+        else hi = mid - 1
+      }
+      // Avoid splitting a UTF-16 surrogate pair at the boundary.
+      if (lo > 0) {
+        const code = text.charCodeAt(lo - 1)
+        if (code >= 0xd800 && code <= 0xdbff) lo--
+      }
+      return text.slice(0, lo)
+    }
     try {
       const parsed = JSON.parse(rawBody.toString('utf8')) as {
         result?: {
           tools?: UpstreamMcpToolSummary[]
           content?: Array<{ type?: string; text?: string }>
+          structuredContent?: unknown
         }
       }
       if (!parsed || typeof parsed !== 'object' || !parsed.result) return rawBody
@@ -497,16 +516,56 @@ export class McpGatewayStore {
           mutated = true
         }
       }
-      const maxInline = policy?.maxInlineResponseBytes ?? 48 * 1024
-      if (Array.isArray(parsed.result.content) && maxInline > 0) {
-        for (const block of parsed.result.content) {
-          if (
-            block?.type === 'text' &&
-            typeof block.text === 'string' &&
-            Buffer.byteLength(block.text) > maxInline
-          ) {
-            const totalBytes = Buffer.byteLength(block.text)
-            block.text = `${block.text.slice(0, Math.min(block.text.length, maxInline - 256))}\n\n[Dovo MCP Gateway truncated oversized upstream response (${totalBytes} bytes -> ${maxInline} byte limit). Re-query with narrower filters or paginate.]`
+      const maxInline = policy?.maxInlineResponseBytes ?? 16 * 1024
+      if (maxInline > 0) {
+        let remainingBytes = maxInline
+        if (Array.isArray(parsed.result.content)) {
+          const nextContent: Array<{ type?: string; text?: string }> = []
+          let omittedBlocks = 0
+          let omittedBytes = 0
+          for (const block of parsed.result.content) {
+            if (block?.type !== 'text' || typeof block.text !== 'string') {
+              nextContent.push(block)
+              continue
+            }
+            const blockBytes = Buffer.byteLength(block.text, 'utf8')
+            if (blockBytes <= remainingBytes) {
+              remainingBytes -= blockBytes
+              nextContent.push(block)
+              continue
+            }
+            mutated = true
+            const notice = `\n\n[Dovo MCP Gateway truncated oversized upstream response (${blockBytes} bytes -> ${maxInline} byte aggregate limit). Re-query with narrower filters or paginate.]`
+            const noticeBytes = Buffer.byteLength(notice, 'utf8')
+            if (remainingBytes > noticeBytes + 32) {
+              const prefix = sliceUtf8Bytes(block.text, remainingBytes - noticeBytes)
+              nextContent.push({ ...block, text: `${prefix}${notice}` })
+              remainingBytes = 0
+            } else {
+              omittedBlocks++
+              omittedBytes += blockBytes
+            }
+          }
+          if (omittedBlocks > 0) {
+            nextContent.push({
+              type: 'text',
+              text: `[Dovo MCP Gateway truncated ${omittedBlocks} additional oversized upstream text ${omittedBlocks === 1 ? 'block' : 'blocks'} (${omittedBytes} bytes -> ${maxInline} byte aggregate limit). Re-query with narrower filters or paginate.]`,
+            })
+          }
+          if (mutated) parsed.result.content = nextContent
+        }
+        if (parsed.result.structuredContent !== undefined) {
+          const structuredBytes = Buffer.byteLength(
+            JSON.stringify(parsed.result.structuredContent),
+            'utf8',
+          )
+          if (structuredBytes > remainingBytes) {
+            parsed.result.structuredContent = {
+              truncated: true,
+              originalBytes: structuredBytes,
+              limitBytes: maxInline,
+              hint: 'Dovo MCP Gateway truncated oversized structuredContent. Re-query with narrower filters or paginate.',
+            }
             mutated = true
           }
         }

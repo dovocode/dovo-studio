@@ -20,6 +20,7 @@ import {
   type ThreadAction,
   conversationPageSchema,
   taskTranscript,
+  taskInputVisible,
   readConversationHistory,
   responses,
 } from '@dovo/protocol'
@@ -103,6 +104,7 @@ export function ChatThread({
   onUseTemplate,
   onTerminal,
   pending,
+  onRetryPending,
   onBrowser,
   onPullLink,
   revealMessage,
@@ -132,6 +134,7 @@ export function ChatThread({
   /** Shows the terminal after a chat command ran in it. */
   onTerminal?: (terminalId: string) => void
   pending?: readonly PendingMessage[] | null
+  onRetryPending?: (pending: PendingMessage) => void
   onBrowser?: (url: string) => void
   onPullLink?: (url: string) => boolean
   revealMessage?: string
@@ -260,15 +263,12 @@ export function ChatThread({
   }
   const [bookmarkJump, setBookmarkJump] = useState('')
   const [restoreTurn, setRestoreTurn] = useState<string>()
-  useEffect(() => {
-    if (!bookmarkJump) return
-    const frame = requestAnimationFrame(() =>
-      document
-        .getElementById(bookmarkJump)
-        ?.scrollIntoView({ behavior: reducedMotion() ? 'instant' : 'smooth', block: 'center' }),
-    )
-    return () => cancelAnimationFrame(frame)
-  }, [bookmarkJump])
+  const jumpToMessage = useCallback(
+    (messageId: string) => {
+      setBookmarkJump(`message-${task.id}-${messageId}`)
+    },
+    [task.id],
+  )
   const [searchOpen, setSearchOpen] = useState(false)
   const searchInput = useRef<HTMLInputElement>(null)
   const searchOpener = useRef<HTMLElement | null>(null)
@@ -354,52 +354,25 @@ export function ChatThread({
   const backgroundCompactionSupported = useWorkspaceSelector(
     (store) => store.snapshot?.backgroundCompactionSupported === true,
   )
-  const userMessageIds = useMemo(
-    () => task.messages.filter((message) => message.role === 'user').map((message) => message.id),
-    [task.messages],
-  )
-  const openedAtLastMessageRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!active || !openThreadsAtLastMessage || revealId || !userMessageIds.length) return
-    if (openedAtLastMessageRef.current === task.id) return
-    openedAtLastMessageRef.current = task.id
-    const lastId = userMessageIds.at(-1)
-    if (!lastId) return
-    const frame = requestAnimationFrame(() => {
-      document
-        .getElementById(`message-${task.id}-${lastId}`)
-        ?.scrollIntoView({ behavior: 'instant', block: 'start' })
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [active, openThreadsAtLastMessage, revealId, task.id, userMessageIds])
-  const turnCursorRef = useRef<number>(-1)
-  useEffect(() => {
-    turnCursorRef.current = userMessageIds.length - 1
-  }, [task.id, userMessageIds.length])
-  useEffect(() => {
-    if (!active || !userMessageIds.length) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      const prev = matchesApplicationShortcut(event, 'prevTurn', shortcutOverrides)
-      const next = !prev && matchesApplicationShortcut(event, 'nextTurn', shortcutOverrides)
-      if (!prev && !next) return
-      event.preventDefault()
-      const current =
-        turnCursorRef.current < 0 || turnCursorRef.current >= userMessageIds.length
-          ? userMessageIds.length - 1
-          : turnCursorRef.current
-      const nextIndex = prev
-        ? Math.max(0, current - 1)
-        : Math.min(userMessageIds.length - 1, current + 1)
-      turnCursorRef.current = nextIndex
-      const id = userMessageIds[nextIndex]
-      if (!id) return
-      document
-        .getElementById(`message-${task.id}-${id}`)
-        ?.scrollIntoView({ behavior: reducedMotion() ? 'instant' : 'smooth', block: 'start' })
+  const needsYou = useWorkspaceSelector((store) => {
+    const snap = store.snapshot
+    if (!snap) return false
+    const tasks = snap.workspace?.tasks ?? []
+    return (
+      (snap.approvals ?? []).some((item) => taskInputVisible(tasks, task.id, item)) ||
+      (snap.questions ?? []).some(
+        (item) => item.routing !== 'parent' && taskInputVisible(tasks, task.id, item),
+      ) ||
+      (snap.secureInputs ?? []).some((item) => taskInputVisible(tasks, task.id, item))
+    )
+  })
+  const latestAssistantSignal = useMemo(() => {
+    for (let i = task.messages.length - 1; i >= 0; i--) {
+      const msg = task.messages[i]
+      if (msg?.role === 'assistant') return `${task.id}:${msg.id}:${msg.text.length}`
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [active, shortcutOverrides, task.id, userMessageIds])
+    return `${task.id}:none`
+  }, [task.id, task.messages])
   const lastTurn = task.turns?.at(-1)
   const bookmarks = useMemo(
     () => task.messages.filter((message) => message.role === 'assistant' && message.bookmarked),
@@ -445,6 +418,96 @@ export function ChatThread({
     () => retainTurnKeys(timeline.groups, timeline.index),
     [timeline, retainTurnKeys],
   )
+  useEffect(() => {
+    if (!bookmarkJump) return
+    const behavior = reducedMotion() ? 'instant' : 'smooth'
+    let secondFrame: number | undefined
+    const frame = requestAnimationFrame(() => {
+      const direct = document.getElementById(bookmarkJump)
+      if (direct) {
+        direct.scrollIntoView({ behavior, block: 'center' })
+        return
+      }
+      // If the quoted message lives inside a deferred turn that was just pinned,
+      // land on its turn wrapper immediately and refine on the next frame once mounted.
+      const prefix = `message-${task.id}-`
+      const messageId = bookmarkJump.startsWith(prefix) ? bookmarkJump.slice(prefix.length) : ''
+      const containingGroup = messageId
+        ? groups.find((group) => group.messages.some((message) => message.id === messageId))
+        : undefined
+      if (containingGroup) {
+        document
+          .getElementById(`turn-${task.id}-${containingGroup.id}`)
+          ?.scrollIntoView({ behavior, block: 'center' })
+      }
+      secondFrame = requestAnimationFrame(() => {
+        document.getElementById(bookmarkJump)?.scrollIntoView({ behavior, block: 'center' })
+      })
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      if (secondFrame !== undefined) cancelAnimationFrame(secondFrame)
+    }
+  }, [bookmarkJump, groups, task.id])
+  const openTurnIds = useMemo(
+    () => groups.map((group) => `turn-${task.id}-${group.id}`),
+    [groups, task.id],
+  )
+  const openedAtLastMessageRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!active || !openThreadsAtLastMessage || revealId || !openTurnIds.length) return
+    if (openedAtLastMessageRef.current === task.id) return
+    openedAtLastMessageRef.current = task.id
+    const lastId = openTurnIds.at(-1)
+    if (!lastId) return
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(lastId)?.scrollIntoView({ behavior: 'instant', block: 'start' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [active, openThreadsAtLastMessage, revealId, task.id, openTurnIds])
+  const turnCursorRef = useRef<number>(-1)
+  useEffect(() => {
+    turnCursorRef.current = openTurnIds.length - 1
+  }, [task.id, openTurnIds.length])
+  useEffect(() => {
+    if (!active || !openTurnIds.length) return
+    const findVisibleTurnIndex = (): number => {
+      const elements = openTurnIds.map((id) => document.getElementById(id))
+      const first = elements.find((el): el is HTMLElement => el !== null)
+      const scroller = first?.closest<HTMLElement>('.studio-conversation-scroll')
+      const topEdge = (scroller?.getBoundingClientRect().top ?? 0) + 72
+      let candidate = -1
+      for (let i = 0; i < elements.length; i++) {
+        const el = elements[i]
+        if (!el) continue
+        if (el.getBoundingClientRect().top <= topEdge) candidate = i
+        else break
+      }
+      if (candidate >= 0) return candidate
+      if (turnCursorRef.current >= 0 && turnCursorRef.current < openTurnIds.length) {
+        return turnCursorRef.current
+      }
+      return openTurnIds.length - 1
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      const prev = matchesApplicationShortcut(event, 'prevTurn', shortcutOverrides)
+      const next = !prev && matchesApplicationShortcut(event, 'nextTurn', shortcutOverrides)
+      if (!prev && !next) return
+      event.preventDefault()
+      const current = findVisibleTurnIndex()
+      const nextIndex = prev
+        ? Math.max(0, current - 1)
+        : Math.min(openTurnIds.length - 1, current + 1)
+      turnCursorRef.current = nextIndex
+      const id = openTurnIds[nextIndex]
+      if (!id) return
+      document
+        .getElementById(id)
+        ?.scrollIntoView({ behavior: reducedMotion() ? 'instant' : 'smooth', block: 'start' })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [active, shortcutOverrides, task.id, openTurnIds])
   const handoffTask = useMemo(
     () => ({
       ...task,
@@ -556,6 +619,8 @@ export function ChatThread({
       onUseTemplate,
       onTerminal,
       onBookmark: history.setBookmark,
+      onJumpToMessage: jumpToMessage,
+      onRetryPending,
       pullStatus: fullTask?.pullStatus,
       proofSummary: fullTask?.proofSummary,
       recordedChecks,
@@ -579,6 +644,8 @@ export function ChatThread({
       onUseTemplate,
       onTerminal,
       history.setBookmark,
+      jumpToMessage,
+      onRetryPending,
       fullTask?.pullStatus,
       fullTask?.proofSummary,
       recordedChecks,
@@ -865,6 +932,9 @@ export function ChatThread({
                   />
                 ))}
               <TaskActivity
+                taskId={task.id}
+                connected={connected}
+                request={request}
                 tools={activityGroups.unassigned}
                 showReasoning={task.status === 'running'}
                 working={
@@ -901,7 +971,14 @@ export function ChatThread({
             </ConversationContent>
           </ConversationHistory>
           <ConversationRail items={markers} />
-          <ConversationScrollButton />
+          <ConversationScrollButton
+            label={
+              needsYou ? 'Needs you' : task.status === 'running' ? 'Jump to live output' : undefined
+            }
+            attention={needsYou}
+            newReplySignal={latestAssistantSignal}
+            newReplyLabel="New reply"
+          />
         </Conversation>
       </ThreadLinkMenu>
       {showEvidence && evidenceRef && <TaskEvidence ref={evidenceRef} history={evidence} />}
@@ -930,6 +1007,8 @@ type TurnContent = Pick<
   | 'onUseTemplate'
   | 'onTerminal'
   | 'onBookmark'
+  | 'onJumpToMessage'
+  | 'onRetryPending'
   | 'pullStatus'
   | 'proofSummary'
   | 'recordedChecks'
@@ -980,6 +1059,8 @@ function sameChatTurnSectionProps(prev: ChatTurnSectionProps, next: ChatTurnSect
     a.onUseTemplate !== b.onUseTemplate ||
     a.onTerminal !== b.onTerminal ||
     a.onBookmark !== b.onBookmark ||
+    a.onJumpToMessage !== b.onJumpToMessage ||
+    a.onRetryPending !== b.onRetryPending ||
     a.pullStatus !== b.pullStatus ||
     a.proofSummary !== b.proofSummary ||
     a.recordedChecks !== b.recordedChecks ||

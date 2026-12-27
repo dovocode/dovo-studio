@@ -58,6 +58,8 @@ export const ChatMessage = memo(function ChatMessage({
   request,
   onTerminal,
   onBookmark,
+  onJumpToMessage,
+  onRetryPending,
   workOpen = true,
   final = true,
   footer = true,
@@ -83,6 +85,8 @@ export const ChatMessage = memo(function ChatMessage({
   request: ReturnType<typeof useWorkspace>['request']
   onTerminal?: (terminalId: string) => void
   onBookmark?: (messageId: string, bookmarked: boolean) => void
+  onJumpToMessage?: (messageId: string) => void
+  onRetryPending?: (pending: PendingMessage) => void
   workOpen?: boolean
   final?: boolean
   footer?: boolean
@@ -140,7 +144,9 @@ export const ChatMessage = memo(function ChatMessage({
       if (!sel || sel.isCollapsed) setSelectionQuote(null)
     }
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelectionQuote(null)
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      setSelectionQuote(null)
     }
     document.addEventListener('selectionchange', clear)
     document.addEventListener('keydown', onKey)
@@ -283,6 +289,9 @@ export const ChatMessage = memo(function ChatMessage({
               ) ? null : block.kind === 'activity' ? (
                 <TaskActivity
                   key={block.key}
+                  taskId={taskId}
+                  connected={connected}
+                  request={request}
                   status={turn?.status}
                   tools={block.tools}
                   showReasoning={workOpen}
@@ -383,6 +392,10 @@ export const ChatMessage = memo(function ChatMessage({
                                   <button
                                     type="button"
                                     onClick={() => {
+                                      if (onJumpToMessage && segment.messageId) {
+                                        onJumpToMessage(segment.messageId)
+                                        return
+                                      }
                                       const target = document.getElementById(
                                         `message-${taskId}-${segment.messageId}`,
                                       )
@@ -445,15 +458,27 @@ export const ChatMessage = memo(function ChatMessage({
           )
         )}
         {pending?.message.id === message.id && (
-          <p role="status" className="text-micro text-muted-foreground">
-            {pending.state === 'failed'
-              ? 'Not confirmed · retry from the composer'
-              : pending.state === 'saved'
-                ? 'Saved · waiting for connection'
-                : pending.state === 'accepted'
-                  ? 'Accepted'
-                  : uiText('Sending…')}
-          </p>
+          <div role="status" className="flex items-center gap-2 text-micro text-muted-foreground">
+            <span>
+              {pending.state === 'failed'
+                ? 'Not confirmed'
+                : pending.state === 'saved'
+                  ? 'Saved · waiting for connection'
+                  : pending.state === 'accepted'
+                    ? 'Accepted'
+                    : uiText('Sending…')}
+            </span>
+            {pending.state === 'failed' && onRetryPending && (
+              <button
+                type="button"
+                disabled={!connected}
+                onClick={() => onRetryPending(pending)}
+                className="font-medium text-primary underline decoration-dotted underline-offset-2 hover:text-primary/80 disabled:opacity-50"
+              >
+                {uiText('Retry')}
+              </button>
+            )}
+          </div>
         )}
         {(!!message.text || !!message.createdAt) && turn?.status !== 'running' && (
           <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100 [@media(hover:none)]:opacity-100 group-[.is-user]:ml-auto">

@@ -36,11 +36,12 @@ import {
   responses,
 } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
-import { Bot, ChevronRight, Plus } from 'lucide-react'
+import { Bot, ChevronRight, Plus, X } from 'lucide-react'
 import { useStudioHost } from '@dovo/studio-core'
 import {
   Button,
   Input,
+  MessageResponse,
   Select,
   SelectContent,
   SelectItem,
@@ -52,7 +53,7 @@ import {
   useHarnessAvailability,
   useHarnessCatalog,
 } from '@dovo/studio-ui'
-import { indexTaskSubagents, taskFamilyRunToken } from '@dovo/protocol'
+import { compareTimestampsDescending, indexTaskSubagents, taskFamilyRunToken } from '@dovo/protocol'
 import type { DynamicWorkflowRun, PreservedSubagent, Subagent, SwarmSession } from '@dovo/protocol'
 import { DynamicWorkflowStepCard, SwarmBoardPanel } from '../chat/competitive-workspace-ui'
 const SUBAGENT_PRESETS = [
@@ -134,6 +135,10 @@ export function TaskAgents({
   const [spawnReadOnly, setSpawnReadOnly] = useApplicationState(true)
   const [spawnWorktree, setSpawnWorktree] = useApplicationState(false)
   const [spawning, setSpawning] = useApplicationState(false)
+  const [launchedNotice, setLaunchedNotice] = useApplicationState<{
+    id: string
+    name: string
+  } | null>(null)
   useEffect(() => {
     if (defaultSpawnOpen) setSpawnOpen(true)
   }, [defaultSpawnOpen])
@@ -216,10 +221,31 @@ export function TaskAgents({
     () => selectedModelEntry?.reasoning ?? spawnCatalog?.reasoning ?? [],
     [selectedModelEntry, spawnCatalog],
   )
+  useEffect(() => {
+    if (
+      spawnReasoning !== DEFAULT_REASONING_VALUE &&
+      !reasoningOptions.some((option) => option.id === spawnReasoning)
+    ) {
+      setSpawnReasoning(DEFAULT_REASONING_VALUE)
+    }
+  }, [reasoningOptions, spawnReasoning, setSpawnReasoning])
   const handleTargetChange = (nextTarget: string) => {
     setSpawnTarget(nextTarget)
     setSpawnModel(DEFAULT_MODEL_VALUE)
     setSpawnReasoning(DEFAULT_REASONING_VALUE)
+  }
+  const handleModelChange = (nextModel: string) => {
+    setSpawnModel(nextModel)
+    const nextEntry = visibleModels.find(
+      (item) => item.id === (nextModel === DEFAULT_MODEL_VALUE ? previewHarness.model : nextModel),
+    )
+    const nextReasoningOptions = nextEntry?.reasoning ?? spawnCatalog?.reasoning ?? []
+    if (
+      spawnReasoning !== DEFAULT_REASONING_VALUE &&
+      !nextReasoningOptions.some((option) => option.id === spawnReasoning)
+    ) {
+      setSpawnReasoning(DEFAULT_REASONING_VALUE)
+    }
   }
   const launchSubagent = async () => {
     if (!spawnName.trim() || !spawnPrompt.trim() || spawning) return
@@ -237,7 +263,7 @@ export function TaskAgents({
         spawnReasoning !== DEFAULT_REASONING_VALUE && spawnReasoning.trim()
           ? { reasoning: spawnReasoning.trim() }
           : {}
-      await request(
+      const launched = await request(
         '/api/tasks/subagent-spawn',
         {
           taskId: task.id,
@@ -251,6 +277,7 @@ export function TaskAgents({
         },
         spawnManualResultSchema,
       )
+      setLaunchedNotice({ id: launched.id, name: launched.name || spawnName.trim() })
       setSpawnPrompt('')
       setSpawnOpen(false)
     } catch (cause) {
@@ -359,13 +386,33 @@ export function TaskAgents({
         )
       : nativeFailureKey(ownerFor(agent)?.id ?? task.id, agent)
   }
-  const visibleAgents = agents.filter((agent) =>
-    subagentVisible(
-      agent,
-      hideFinishedSubagents,
-      task.acknowledgedSubagentFailures?.includes(failureKey(agent)),
-    ),
-  )
+  const visibleAgents = useMemo(() => {
+    const filtered = agents.filter((agent) =>
+      subagentVisible(
+        agent,
+        hideFinishedSubagents,
+        task.acknowledgedSubagentFailures?.includes(failureKey(agent)),
+      ),
+    )
+    const attentionTier = (agent: Subagent) => {
+      const childId = agent.source === 'dovo' ? (agent.taskId ?? agent.id) : undefined
+      const attention =
+        connected && childId ? childAttention(taskThreadInputSummary(snapshot, childId)) : undefined
+      if (attention === 'Needs approval') return 0
+      if (attention) return 1
+      if (
+        agent.status === 'failed' &&
+        !task.acknowledgedSubagentFailures?.includes(failureKey(agent))
+      ) {
+        return 2
+      }
+      return 3
+    }
+    return filtered
+      .map((agent, index) => ({ agent, index, tier: attentionTier(agent) }))
+      .sort((a, b) => a.tier - b.tier || a.index - b.index)
+      .map(({ agent }) => agent)
+  }, [agents, hideFinishedSubagents, task.acknowledgedSubagentFailures, connected, snapshot])
   const hidden = agents.length - visibleAgents.length + remote.length - visibleRemote.length
   const activeAgents = new Set(connected ? indexed(task, true) : [])
   const family = taskFamilyIds(workspace.tasks, task.id)
@@ -432,7 +479,18 @@ export function TaskAgents({
         .then((res) => {
           if (!active) return
           const list = (res as { subagents?: PreservedSubagent[] })?.subagents
-          if (Array.isArray(list)) setPreservedSubagents(list)
+          if (Array.isArray(list)) {
+            setPreservedSubagents(
+              list
+                .map((item, index) => ({ item, index }))
+                .sort(
+                  (a, b) =>
+                    compareTimestampsDescending(a.item.preservedAt, b.item.preservedAt) ||
+                    b.index - a.index,
+                )
+                .map(({ item }) => item),
+            )
+          }
         })
         .catch(() => {})
     }
@@ -486,7 +544,10 @@ export function TaskAgents({
                   setSpawnName(preset.name)
                   setSpawnReadOnly(preset.permission === 'read-only')
                   if (canSpawnWorktree) setSpawnWorktree(preset.id === 'helper')
-                  if (preset.prompt) setSpawnPrompt(preset.prompt)
+                  const isEmptyOrPreset =
+                    !spawnPrompt.trim() ||
+                    SUBAGENT_PRESETS.some((item) => item.prompt && item.prompt === spawnPrompt)
+                  if (preset.prompt && isEmptyOrPreset) setSpawnPrompt(preset.prompt)
                 }}
               >
                 {preset.label}
@@ -515,7 +576,7 @@ export function TaskAgents({
           {(visibleModels.length > 0 || reasoningOptions.length > 0) && (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {visibleModels.length > 0 && (
-                <Select value={spawnModel} onValueChange={setSpawnModel}>
+                <Select value={spawnModel} onValueChange={handleModelChange}>
                   <SelectTrigger aria-label="Subagent model" className="h-8 w-full text-xs">
                     <SelectValue />
                   </SelectTrigger>
@@ -612,6 +673,37 @@ export function TaskAgents({
         >
           {stopping ? uiText('Stopping…') : uiText('Stop all subagents')}
         </Button>
+      )}
+      {launchedNotice && (
+        <div
+          role="status"
+          className="mx-4 mb-3 flex items-center gap-2 rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/70 px-3 py-1.5 text-xs"
+        >
+          <span className="min-w-0 flex-1 truncate text-foreground">
+            Launched <strong className="font-medium">{launchedNotice.name}</strong>
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-6 px-2 text-micro"
+            onClick={() => {
+              const id = launchedNotice.id
+              setLaunchedNotice(null)
+              host.navigate({ viewId: 'tasks', entityId: id })
+            }}
+          >
+            Open
+          </Button>
+          <button
+            type="button"
+            aria-label={uiText('Dismiss')}
+            className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+            onClick={() => setLaunchedNotice(null)}
+          >
+            <X className="size-3" aria-hidden="true" />
+          </button>
+        </div>
       )}
       {error && (
         <p role="alert" className="mx-4 mb-3 text-xs text-destructive">
@@ -732,7 +824,11 @@ export function TaskAgents({
                     </Button>
                   )}
                 {agent.prompt && <p className="whitespace-pre-wrap">{agent.prompt}</p>}
-                {agent.result && <p className="whitespace-pre-wrap">{agent.result}</p>}
+                {agent.result && (
+                  <div className="rounded-[var(--radius-control)] border border-border-hairline bg-surface-inset/60 px-2.5 py-2 text-foreground">
+                    <MessageResponse>{agent.result}</MessageResponse>
+                  </div>
+                )}
                 {agent.activity && <p className="whitespace-pre-wrap">{agent.activity}</p>}
                 {child && (
                   <ChildThreadName
@@ -779,6 +875,21 @@ export function TaskAgents({
                         Insert into parent
                       </Button>
                     )}
+                  {child?.delegation?.isolatedWorktree && child.checkoutBranch && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        window.dispatchEvent(
+                          new CustomEvent('dovo:open-thread-surface', {
+                            detail: { taskId: child.id, surface: 'changes' },
+                          }),
+                        )
+                      }}
+                    >
+                      Review changes
+                    </Button>
+                  )}
                   {onInsertResult &&
                     !active &&
                     child?.delegation?.isolatedWorktree &&
@@ -792,7 +903,7 @@ export function TaskAgents({
                           )
                         }
                       >
-                        Apply worktree diff
+                        Ask parent to apply changes
                       </Button>
                     )}
                   {childId && (
@@ -869,6 +980,7 @@ export function TaskAgents({
               supported={Boolean(snapshot?.dynamicWorkflowsSupported)}
               workflow={wf}
               onApprove={(id) => {
+                setError('')
                 void request('/api/workflows/dynamic/approve', { id }, Schema.Unknown)
                   .then((res) => {
                     const updated = (res as { workflow?: DynamicWorkflowRun })?.workflow
@@ -878,9 +990,12 @@ export function TaskAgents({
                       )
                     }
                   })
-                  .catch(() => {})
+                  .catch((cause) =>
+                    setError(cause instanceof Error ? cause.message : String(cause)),
+                  )
               }}
               onResume={(id) => {
+                setError('')
                 void request('/api/workflows/dynamic/resume', { id }, Schema.Unknown)
                   .then((res) => {
                     const updated = (res as { run?: DynamicWorkflowRun })?.run
@@ -890,7 +1005,9 @@ export function TaskAgents({
                       )
                     }
                   })
-                  .catch(() => {})
+                  .catch((cause) =>
+                    setError(cause instanceof Error ? cause.message : String(cause)),
+                  )
               }}
             />
           ))}
@@ -900,6 +1017,7 @@ export function TaskAgents({
               supported={Boolean(snapshot?.swarmsSupported)}
               swarm={swarm}
               onPost={(bodyText) => {
+                setError('')
                 void request(
                   '/api/swarms/post',
                   { swarmId: swarm.id, author: 'user', body: bodyText },
@@ -913,9 +1031,12 @@ export function TaskAgents({
                       )
                     }
                   })
-                  .catch(() => {})
+                  .catch((cause) =>
+                    setError(cause instanceof Error ? cause.message : String(cause)),
+                  )
               }}
               onSwapModel={(memberName, nextModel) => {
+                setError('')
                 void request(
                   '/api/swarms/swap-model',
                   { swarmId: swarm.id, memberName, model: nextModel },
@@ -929,7 +1050,9 @@ export function TaskAgents({
                       )
                     }
                   })
-                  .catch(() => {})
+                  .catch((cause) =>
+                    setError(cause instanceof Error ? cause.message : String(cause)),
+                  )
               }}
             />
           ))}
@@ -948,11 +1071,14 @@ export function TaskAgents({
                     size="sm"
                     variant="outline"
                     onClick={() => {
+                      setError('')
                       void request(
                         '/api/subagents/preserved',
                         { action: 'resume', subagentId: sub.subagentId },
                         Schema.Unknown,
-                      ).catch(() => {})
+                      ).catch((cause) =>
+                        setError(cause instanceof Error ? cause.message : String(cause)),
+                      )
                     }}
                   >
                     {uiText('Resume')}

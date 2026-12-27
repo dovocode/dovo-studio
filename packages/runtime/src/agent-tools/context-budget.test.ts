@@ -2,6 +2,7 @@ import { expect, it } from 'vite-plus/test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { taskToolsServer } from './config.js'
+import { modelToolInstructions } from '../agents/execution/model-tool-instructions.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js'
 
 // Measure the real advertised schemas, including generated unions and Studio tools.
@@ -857,12 +858,19 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     const [full, compact, lazyCompact, subagentCompact] = sessions
     const fullChars = JSON.stringify(full.tools).length
     const compactChars = JSON.stringify(compact.tools).length
-    expect(compact.tools.length).toBeLessThanOrEqual(25)
-    expect(compactChars).toBeLessThan(fullChars * 0.35)
+    const compactMcpTotal = compactChars + (compact.client.getInstructions() ?? '').length
+    const subagentMcpTotal =
+      JSON.stringify(subagentCompact.tools).length +
+      (subagentCompact.client.getInstructions() ?? '').length
+    expect(compact.tools.length).toBeLessThanOrEqual(20)
+    expect(compactChars).toBeLessThan(fullChars * 0.25)
+    expect(compactMcpTotal).toBeLessThanOrEqual(15_000)
+    expect(subagentMcpTotal).toBeLessThanOrEqual(10_000)
     expect(lazyCompact.tools.length).toBeGreaterThan(compact.tools.length)
     expect(lazyCompact.tools.length).toBeLessThan(full.tools.length)
     expect(full.client.getInstructions()).toBeUndefined()
-    expect(compact.client.getInstructions()).toContain('device_deploy')
+    expect(compact.client.getInstructions()).toContain('Deferred dovo_task tools')
+    expect((compact.client.getInstructions() ?? '').length).toBeLessThan(350)
     expect(lazyCompact.client.getInstructions()).toContain('workspace_intel')
     expect(lazyCompact.client.getInstructions()).not.toContain('device_deploy')
     const lazyNames = lazyCompact.tools.map((tool) => tool.name)
@@ -872,22 +880,29 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     expect(lazyNames).not.toContain('workspace_intel')
     expect(lazyNames).not.toContain('dashboards')
     const compactNames = compact.tools.map((tool) => tool.name)
-    expect(compactNames).toContain('pipeline_watch')
-    expect(compactNames).toContain('pull_request_watch')
     expect(compactNames).toContain('devices')
-    expect(compactNames).toContain('studio_discover')
+    expect(compactNames).toContain('secure_input')
+    expect(compactNames).toContain('code_intel')
+    expect(compactNames).toContain('verify_run')
+    expect(compactNames).not.toContain('vision')
+    expect(compactNames).not.toContain('browser')
+    expect(compactNames).not.toContain('pipeline_watch')
+    expect(compactNames).not.toContain('pull_request_watch')
+    expect(compactNames).not.toContain('studio_discover')
     expect(subagentCompact.tools.length).toBeLessThan(compact.tools.length)
     const subagentNames = subagentCompact.tools.map((tool) => tool.name)
     expect(subagentNames).toContain('code')
     expect(subagentNames).toContain('subagent_wait')
+    expect(subagentNames).not.toContain('subagent_spawn')
+    expect(subagentNames).not.toContain('memory_write')
     expect(subagentNames).not.toContain('a2ui')
     expect(subagentNames).not.toContain('vision')
     expect(subagentNames).not.toContain('browser')
     const codeTool = compact.tools.find((tool) => tool.name === 'code')
-    expect(codeTool?.description).toContain('semantic_search')
-    expect(codeTool?.description).toContain('dashboards')
-    expect(codeTool?.description).toContain('operation')
-    expect(codeTool?.description).not.toContain('recall_context')
+    expect(codeTool?.description).toContain('tools.search')
+    expect((codeTool?.description ?? '').length).toBeLessThan(850)
+    const lazyCodeTool = lazyCompact.tools.find((tool) => tool.name === 'code')
+    expect((lazyCodeTool?.description ?? '').length).toBeLessThan(850)
     const discovered = await compact.client.callTool({
       name: 'code',
       arguments: {
@@ -912,6 +927,67 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
       (t: { name: string }) => t.name === 'semantic_search',
     )
     expect(searchTool.inputSchema.properties).toHaveProperty('query')
+    // Deferred specialist tools remain discoverable via `tools.search`.
+    const specialistSearch = await compact.client.callTool({
+      name: 'code',
+      arguments: {
+        code: 'return { watch: await tools.search({ source: "dovo", query: "pipeline_watch" }), studio: await tools.search({ source: "dovo", query: "studio_discover" }), threadRead: await tools.search({ source: "dovo", query: "studio_threads", action: "read" }) }',
+      },
+    })
+    expect(specialistSearch.isError).not.toBe(true)
+    const specBlock = (
+      Array.isArray(specialistSearch.content) ? specialistSearch.content : []
+    ).find(
+      (block): block is { type: 'text'; text: string } =>
+        typeof block === 'object' &&
+        block !== null &&
+        'text' in block &&
+        typeof block.text === 'string',
+    )
+    const specParsed = JSON.parse(specBlock ? specBlock.text : '{}')
+    expect(specParsed.result?.watch?.tools?.[0]?.name).toBe('pipeline_watch')
+    expect(specParsed.result?.studio?.tools?.[0]?.name).toBe('studio_discover')
+    expect(specParsed.result?.threadRead?.tools?.[0]?.projectedAction).toBe('read')
+    expect(
+      JSON.stringify(specParsed.result?.threadRead?.tools?.[0]?.inputSchema ?? {}).length,
+    ).toBeLessThan(700)
+    // Broad queried search enforces the 8 KiB serialized auto budget.
+    const prSearch = await compact.client.callTool({
+      name: 'code',
+      arguments: {
+        code: 'return await tools.search({ source: "dovo", query: "pull request" })',
+      },
+    })
+    expect(prSearch.isError).not.toBe(true)
+    const prTextBlock = (Array.isArray(prSearch.content) ? prSearch.content : []).find(
+      (block): block is { type: 'text'; text: string } =>
+        typeof block === 'object' &&
+        block !== null &&
+        'text' in block &&
+        typeof block.text === 'string',
+    )
+    const prParsed = JSON.parse(prTextBlock ? prTextBlock.text : '{}')
+    expect(Buffer.byteLength(JSON.stringify(prParsed.result), 'utf8')).toBeLessThanOrEqual(8 * 1024)
+    expect(prParsed.result?.tools?.[0]?.inputSchema).toBeDefined()
+    // Broad "thread" search no longer leaks the 17 KiB studio_threads schema.
+    const threadSearch = await compact.client.callTool({
+      name: 'code',
+      arguments: {
+        code: 'return await tools.search({ source: "dovo", query: "thread" })',
+      },
+    })
+    expect(threadSearch.isError).not.toBe(true)
+    const threadTextBlock = (Array.isArray(threadSearch.content) ? threadSearch.content : []).find(
+      (block): block is { type: 'text'; text: string } =>
+        typeof block === 'object' &&
+        block !== null &&
+        'text' in block &&
+        typeof block.text === 'string',
+    )
+    const threadParsed = JSON.parse(threadTextBlock ? threadTextBlock.text : '{}')
+    expect(Buffer.byteLength(JSON.stringify(threadParsed.result), 'utf8')).toBeLessThanOrEqual(
+      8 * 1024,
+    )
     // Also verify action-level discovery (`detail: "actions"`).
     const actionSearch = await compact.client.callTool({
       name: 'code',
@@ -929,6 +1005,49 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     )
     const actionParsed = JSON.parse(actionBlock ? actionBlock.text : '{}')
     expect((actionParsed.result?.actions ?? []).length).toBeGreaterThan(0)
+    // End-to-end assembled context budget: model instructions + MCP server instructions + tool schemas.
+    const parentInstr = modelToolInstructions({
+      readOnly: false,
+      linkedProjectsEnabled: true,
+      memoryScopes: ['project', 'system'],
+      artifactsEnabled: true,
+      pipelineWatchingEnabled: true,
+      pullRequestWatchingEnabled: true,
+      pullRequestBabysittingEnabled: true,
+      studioTools: {
+        threads: true,
+        automations: true,
+        browsers: true,
+        ui: true,
+        diagnostics: true,
+      },
+      deviceHubEnabled: true,
+      preferDovoQuestionTool: false,
+    }).join('\n\n')
+    const subagentInstr = modelToolInstructions({
+      readOnly: false,
+      linkedProjectsEnabled: true,
+      memoryScopes: ['project'],
+      artifactsEnabled: false,
+      pipelineWatchingEnabled: false,
+      pullRequestWatchingEnabled: false,
+      pullRequestBabysittingEnabled: false,
+      studioTools: {
+        threads: false,
+        automations: false,
+        browsers: false,
+        ui: false,
+        diagnostics: false,
+      },
+      deviceHubEnabled: false,
+      preferDovoQuestionTool: false,
+      isSubagent: true,
+    }).join('\n\n')
+    const parentAssembled = parentInstr.length + compactMcpTotal
+    const subagentAssembled = subagentInstr.length + subagentMcpTotal
+    expect(parentAssembled).toBeLessThanOrEqual(23_000)
+    expect(subagentAssembled).toBeLessThanOrEqual(14_000)
+    expect(subagentAssembled).toBeLessThan(parentAssembled * 0.65)
   } finally {
     await Promise.all(
       sessions.map(async ({ client, transport }) => {

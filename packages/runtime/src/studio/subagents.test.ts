@@ -1734,3 +1734,141 @@ it('detaches an owned idle child thread via /api/subagents/detach while blocking
     await parentRun.catch(() => {})
   }
 })
+
+it('returns compact subagent_list defaults, supports include/model pagination, slices subagent_read, compacts repeat wait(any), and omits duplicate native result fields', async () => {
+  const source = await setup()
+  const releaseB = deferred<void>()
+  let callIndex = 0
+  source.setChild(async (run) => {
+    callIndex += 1
+    if (callIndex === 1) {
+      run.onText('A'.repeat(1200))
+      return
+    }
+    await releaseB.promise
+    run.onText('B-final-answer')
+  })
+
+  const aRes = await source.post('spawn', {
+    key: 'child-a',
+    name: 'Child A',
+    prompt: 'P'.repeat(2000),
+  })
+  expect(aRes.status).toBe(200)
+  const childA = (await aRes.json()) as { id: string }
+
+  const bRes = await source.post('spawn', {
+    key: 'child-b',
+    name: 'Child B',
+    prompt: 'Q'.repeat(2000),
+  })
+  expect(bRes.status).toBe(200)
+  const childB = (await bRes.json()) as { id: string }
+
+  // 1. Default subagent_list omits configurations & projects and strips bulky child prompts.
+  const compactList = (await (await source.post('list', {})).json()) as Record<string, unknown>
+  expect(compactList.configurations).toBeUndefined()
+  expect(compactList.projects).toBeUndefined()
+  expect(compactList.available).toMatchObject({
+    configurationsCount: expect.any(Number),
+    projectsCount: expect.any(Number),
+  })
+  expect(typeof compactList.hint).toBe('string')
+  expect(JSON.stringify(compactList.agents)).not.toContain('P'.repeat(500))
+
+  // 2. Explicit include returns configurations & projects with pagination metadata.
+  const fullList = (await (
+    await source.post('list', {
+      include: ['configurations', 'projects'],
+      modelsOffset: 0,
+      modelsLimit: 2,
+    })
+  ).json()) as {
+    agents?: unknown
+    configurations?: Array<{ modelsLimit?: number; modelsOffset?: number }>
+    projects?: unknown[]
+  }
+  expect(fullList.agents).toBeUndefined()
+  expect(Array.isArray(fullList.configurations)).toBe(true)
+  expect(fullList.configurations?.[0]).toMatchObject({ modelsOffset: 0, modelsLimit: 2 })
+  expect(Array.isArray(fullList.projects)).toBe(true)
+
+  // 3. First wait(mode:"any") settles Child A with its full result, then second wait(mode:"any") waits for B
+  //    and returns A as compact alreadyRead without duplicating A's 1200-char result.
+  const wait1 = (await (
+    await source.post('wait', { ids: [childA.id, childB.id], mode: 'any', timeoutMs: 10000 })
+  ).json()) as {
+    completed: boolean
+    newlySettledIds: string[]
+    children: Array<{ id: string; result?: string; alreadyRead?: boolean }>
+  }
+  expect(wait1.completed).toBe(true)
+  expect(wait1.newlySettledIds).toEqual([childA.id])
+  expect(wait1.children.find((c) => c.id === childA.id)?.result).toBe('A'.repeat(1200))
+
+  const wait2Promise = source.post('wait', {
+    ids: [childA.id, childB.id],
+    mode: 'any',
+    timeoutMs: 10000,
+  })
+  releaseB.resolve()
+  const wait2 = (await (await wait2Promise).json()) as {
+    completed: boolean
+    newlySettledIds: string[]
+    children: Array<{ id: string; result?: string; alreadyRead?: boolean }>
+  }
+  expect(wait2.completed).toBe(true)
+  expect(wait2.newlySettledIds).toEqual([childB.id])
+  const wait2A = wait2.children.find((c) => c.id === childA.id)
+  expect(wait2A?.alreadyRead).toBe(true)
+  expect(wait2A?.result).toBeUndefined()
+  expect(wait2.children.find((c) => c.id === childB.id)?.result).toBe('B-final-answer')
+
+  // 4. subagent_read supports offset & maxChars pagination.
+  const page1 = (await (
+    await source.post('read', { id: childA.id, offset: 0, maxChars: 500 })
+  ).json()) as {
+    result: string
+    resultTotalChars: number
+    resultTruncated: boolean
+    nextOffset: number
+  }
+  expect(page1.result).toHaveLength(500)
+  expect(page1.resultTotalChars).toBe(1200)
+  expect(page1.resultTruncated).toBe(true)
+  expect(page1.nextOffset).toBe(500)
+
+  const page2 = (await (
+    await source.post('read', { id: childA.id, offset: 500, maxChars: 1000 })
+  ).json()) as {
+    result: string
+    resultTruncated: boolean
+  }
+  expect(page2.result).toHaveLength(700)
+  expect(page2.resultTruncated).toBe(false)
+
+  // 5. Native child result is NOT duplicated inside nested `subagent`.
+  const nativeNow = new Date().toISOString()
+  source.s.store.updateTask(source.parent.id, (task) => ({
+    ...task,
+    subagents: [
+      ...(task.subagents ?? []),
+      {
+        id: 'native-1',
+        name: 'Native helper',
+        provider: 'codex' as const,
+        status: 'completed' as const,
+        startedAt: nativeNow,
+        updatedAt: nativeNow,
+        completionId: 'native-result:n1',
+        result: 'UNIQUE-NATIVE-OUTPUT',
+      },
+    ],
+  }))
+  const nativeRead = (await (await source.post('read', { id: 'native-result:n1' })).json()) as {
+    result?: string
+    subagent?: { result?: string }
+  }
+  expect(nativeRead.result).toBe('UNIQUE-NATIVE-OUTPUT')
+  expect(nativeRead.subagent?.result).toBeUndefined()
+})

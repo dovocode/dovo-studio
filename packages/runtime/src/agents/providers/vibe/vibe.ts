@@ -345,7 +345,25 @@ export function createVibeAdapter(): AgentAdapter {
         const response = decode(sessionResponse, rawSessionResponse)
         sessionId = response.state.session.id
         run.onSession(sessionId)
-        await request('session/ready/wait', { sessionId })
+        if (options.mcpServers.length > 0) {
+          try {
+            // Vibe 3.2+ discovers uncached MCP servers in the background after session/start.
+            // Wait for integrations so per-turn MCP tools are published before turn/start;
+            // older Vibe servers use extra="forbid" and reject the unknown flag.
+            await request('session/ready/wait', { sessionId, integrations: true })
+          } catch (error) {
+            if (
+              error instanceof Error &&
+              /invalid params|extra|unexpected|unknown field|integrations/i.test(error.message)
+            ) {
+              await request('session/ready/wait', { sessionId })
+            } else {
+              throw error
+            }
+          }
+        } else {
+          await request('session/ready/wait', { sessionId })
+        }
         // Session-only overrides: never change the host's saved model or reasoning preferences.
         const readConfig = async () =>
           decode(vibeConfig, await request('config/read', { sessionId })).config

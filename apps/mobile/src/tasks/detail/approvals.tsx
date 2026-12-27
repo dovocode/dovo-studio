@@ -7,13 +7,17 @@ import {
   runtimeComputerName,
   activitySchema,
   approvalActions,
+  approvalRemainingMs,
+  classifyApprovalFromDetail,
   formatApprovalCountdown,
   taskFamilyIds,
   taskInputOwner,
   taskInputVisible,
   taskRemoteHumanInputs,
+  type EditableApprovalField,
 } from '@dovo/protocol'
-import { ScrollView, View } from 'react-native'
+import { Pressable, ScrollView, TextInput, View } from 'react-native'
+import { taskHref } from '../../shell/task-route'
 import { Effect } from 'effect'
 import { Text } from '../../ui/content/text'
 import { responses } from '@dovo/protocol'
@@ -35,10 +39,47 @@ import {
 import { useConversationSelector } from '../conversation/state/provider'
 import { NotificationInputView } from '../../notifications/viewport-view'
 import { remoteInputHref } from '../../notifications/target'
+const editableApprovalKeys = [
+  'command',
+  'path',
+  'url',
+  'query',
+  'branch',
+  'recipient',
+  'channel',
+] as const
+
+function extractEditableFields(detail: string): EditableApprovalField[] {
+  try {
+    const parsed = JSON.parse(detail) as Record<string, unknown>
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return []
+    return editableApprovalKeys
+      .filter(
+        (key) =>
+          typeof parsed[key] === 'string' ||
+          typeof parsed[key] === 'boolean' ||
+          typeof parsed[key] === 'number',
+      )
+      .map((key) => ({
+        key,
+        label: key,
+        kind:
+          typeof parsed[key] === 'boolean'
+            ? ('boolean' as const)
+            : typeof parsed[key] === 'number'
+              ? ('number' as const)
+              : ('string' as const),
+        value: parsed[key] as string | boolean | number,
+      }))
+  } catch {
+    return []
+  }
+}
+
 export function TaskApprovals({ taskId }: { taskId: string }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
 
   const route = useLocalSearchParams<{ approvalId?: string }>()
   const inline = useContext(InlineThreadInputContext)
@@ -52,6 +93,9 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
     runtimeId,
     computerName,
     hasTask,
+    actionApprovalsSupported,
+    editableApprovalArgsSupported,
+    atomicEditApproveSupported,
     approvalsKey,
     remoteInputsKey,
     familyKey,
@@ -78,11 +122,17 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
         ? runtimeComputerName({ profile: runtime.profile, snapshot: snap })
         : '',
       hasTask: !!foundTask,
+      actionApprovalsSupported:
+        visibleApprovals.length > 0 && snap?.actionApprovalsSupported === true,
+      editableApprovalArgsSupported:
+        visibleApprovals.length > 0 && snap?.editableApprovalArgsSupported === true,
+      atomicEditApproveSupported:
+        visibleApprovals.length > 0 && snap?.atomicEditApproveSupported === true,
       approvalsKey: visibleApprovals.length
         ? visibleApprovals
             .map(
               (item) =>
-                `${item.id}:${item.taskId}:${item.title}:${item.expiresAt ?? ''}:${item.taskId !== taskId ? (tasks.find((child) => child.id === item.taskId)?.title ?? '') : ''}`,
+                `${item.id}:${item.taskId}:${item.title}:${item.editable ? '1' : '0'}:${item.expiresAt ?? ''}:${item.taskId !== taskId ? (tasks.find((child) => child.id === item.taskId)?.title ?? '') : ''}`,
             )
             .join('\0')
         : '',
@@ -181,9 +231,29 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
     remoteInputsKey && snapshot ? snapshot.workspace.tasks.find((t) => t.id === taskId) : undefined
   const remoteInputs = !approvalId && task ? taskRemoteHumanInputs(task) : []
   const pendingCount = approvals.length + remoteInputs.length
+  const [editingApprovalId, setEditingApprovalId] = useState<string | null>(null)
+  const [draftValues, setDraftValues] = useState<Record<string, Record<string, string | boolean>>>(
+    {},
+  )
+  const clearDraft = (id: string) => {
+    setEditingApprovalId((prev) => (prev === id ? null : prev))
+    setDraftValues((prev) => {
+      if (!(id in prev)) return prev
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
+  }
   const hasApprovalCountdown = approvals.some((item) => Boolean(item.expiresAt))
   const [countdownNow, setCountdownNow] = useState(() => Date.now())
-  useForegroundInterval(() => setCountdownNow(Date.now()), hasApprovalCountdown ? 15_000 : null)
+  const hasUrgentCountdown = approvals.some((item) => {
+    const remaining = approvalRemainingMs(item, countdownNow)
+    return remaining !== undefined && remaining > 0 && remaining <= 65_000
+  })
+  useForegroundInterval(
+    () => setCountdownNow(Date.now()),
+    hasApprovalCountdown ? (hasUrgentCountdown ? 1_000 : 15_000) : null,
+  )
   return (
     <>
       {pendingCount > 1 && (
@@ -213,6 +283,20 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
       {approvals.map((item) => {
         const actions = approvalActions(item)
         const countdown = formatApprovalCountdown(item, countdownNow)
+        const riskClass = actionApprovalsSupported
+          ? classifyApprovalFromDetail(item.title, item.detail)
+          : undefined
+        const editableFields =
+          editableApprovalArgsSupported && item.editable ? extractEditableFields(item.detail) : []
+        const editingThis = editingApprovalId === item.id && editableFields.length > 0
+        const currentDraft = draftValues[item.id] ?? {}
+        const childTaskTitle =
+          item.taskId !== taskId
+            ? (snapshot?.workspace.tasks.find((child) => child.id === item.taskId)?.title ??
+              item.taskId)
+            : undefined
+        const parentTaskTitle =
+          snapshot?.workspace.tasks.find((entry) => entry.id === taskId)?.title ?? taskId
         const immediate = actions.filter(
           ({ decision }) => decision === 'approve' || decision === 'deny',
         )
@@ -239,71 +323,324 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
             }
             enabled={visible && connected && !busy}
           >
-            <Text
-              style={[
-                styles.text,
-                {
-                  fontWeight: '600',
-                },
-              ]}
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+              }}
             >
-              {item.title}
-            </Text>
-            <Text style={styles.muted}>
-              <InterfaceText
-                values={{
-                  value0: computerName || runtimeComputerName({ profile, snapshot }),
-                  value1: `${
-                    item.taskId !== taskId
-                      ? uiText(' · For child thread: {value0}', {
-                          value0:
-                            snapshot?.workspace.tasks.find((child) => child.id === item.taskId)
-                              ?.title ?? item.taskId,
-                        })
-                      : ''
-                  }${countdown ? ` · ${countdown.label}` : ''}`,
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 6,
+                  flexShrink: 1,
                 }}
               >
-                {'Permission request · {value0}{value1}'}
-              </InterfaceText>
-            </Text>
-            <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled>
-              <ApprovalDetails key={item.id} detail={item.detail} />
-            </ScrollView>
-            <View style={{ gap: 4 }}>
-              {[immediate, scoped]
-                .filter((group) => group.length)
-                .map((group) => (
-                  <View key={group[0].decision} style={styles.row}>
-                    {group.map((action) => (
-                      <Action
-                        key={action.decision}
-                        label={uiText(action.label)}
-                        variant={action.decision === 'approve' ? 'default' : 'outline'}
-                        disabled={busy || !connected}
-                        onPress={() => {
-                          triggerImpactHaptic()
-                          act(() =>
-                            current() && connected
-                              ? withOutcomeHaptic(
-                                  callEffect(
-                                    '/api/approvals',
-                                    {
-                                      id: item.id,
-                                      allow: action.decision !== 'deny',
-                                      decision: action.decision,
-                                    },
-                                    responses.ok,
-                                  ),
-                                )
-                              : Effect.void,
-                          )
-                        }}
-                      />
-                    ))}
-                  </View>
-                ))}
+                <Text
+                  style={[
+                    styles.text,
+                    {
+                      fontWeight: '600',
+                      flexShrink: 1,
+                    },
+                  ]}
+                >
+                  {item.title}
+                </Text>
+                {riskClass && riskClass !== 'ordinary' && (
+                  <Text
+                    style={[
+                      styles.caption,
+                      {
+                        fontWeight: '600',
+                        textTransform: 'capitalize',
+                      },
+                    ]}
+                  >
+                    {riskClass}
+                  </Text>
+                )}
+              </View>
+              {editableFields.length > 0 && (
+                <Action
+                  compact
+                  variant="ghost"
+                  disabled={busy}
+                  label={editingThis ? uiText('Hide edits') : uiText('Edit args')}
+                  onPress={() => {
+                    if (editingThis) {
+                      setEditingApprovalId(null)
+                      return
+                    }
+                    setDraftValues((prev) =>
+                      prev[item.id]
+                        ? prev
+                        : {
+                            ...prev,
+                            [item.id]: Object.fromEntries(
+                              editableFields.map((field) => [
+                                field.key,
+                                field.kind === 'boolean'
+                                  ? Boolean(field.value)
+                                  : String(field.value),
+                              ]),
+                            ),
+                          },
+                    )
+                    setEditingApprovalId(item.id)
+                  }}
+                />
+              )}
             </View>
+            <View style={{ gap: 2 }}>
+              <Text style={styles.muted}>
+                <InterfaceText
+                  values={{
+                    value0: computerName || runtimeComputerName({ profile, snapshot }),
+                    value1: countdown ? ` · ${countdown.label}` : '',
+                  }}
+                >
+                  {'Permission request · {value0}{value1}'}
+                </InterfaceText>
+              </Text>
+              {childTaskTitle && profile?.id ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={uiText('Open child thread {value0}', {
+                    value0: childTaskTitle,
+                  })}
+                  onPress={() =>
+                    router.push(
+                      taskHref(
+                        profile.id,
+                        item.taskId,
+                        undefined,
+                        {
+                          runtimeId: profile.id,
+                          runtimeIdentity: snapshot?.runtimeId,
+                          taskId,
+                          title: parentTaskTitle,
+                        },
+                        snapshot?.runtimeId,
+                        undefined,
+                        item.id,
+                      ),
+                    )
+                  }
+                >
+                  <Text style={[styles.muted, { textDecorationLine: 'underline' }]}>
+                    {uiText(' · For child thread: {value0}', {
+                      value0: childTaskTitle,
+                    }).replace(/^\s*·\s*/, '')}
+                  </Text>
+                </Pressable>
+              ) : childTaskTitle ? (
+                <Text style={styles.muted}>
+                  {uiText(' · For child thread: {value0}', {
+                    value0: childTaskTitle,
+                  }).replace(/^\s*·\s*/, '')}
+                </Text>
+              ) : null}
+            </View>
+            {editingThis ? (
+              <View style={{ gap: 10 }}>
+                <Text style={styles.caption}>
+                  {uiText('Review or edit parameters before approving')}
+                </Text>
+                {editableFields.map((field) => {
+                  const rawValue =
+                    field.key in currentDraft
+                      ? currentDraft[field.key]
+                      : field.kind === 'boolean'
+                        ? Boolean(field.value)
+                        : String(field.value)
+                  const textValue = typeof rawValue === 'string' ? rawValue : String(rawValue)
+                  const multiline =
+                    field.kind === 'string' && (field.key === 'command' || textValue.includes('\n'))
+                  return (
+                    <View key={field.key} style={{ gap: 4 }}>
+                      <Text style={styles.caption}>{field.label}</Text>
+                      {field.kind === 'boolean' ? (
+                        <Action
+                          compact
+                          variant="outline"
+                          disabled={busy || !connected}
+                          label={rawValue ? uiText('Enabled') : uiText('Disabled')}
+                          onPress={() =>
+                            setDraftValues((prev) => ({
+                              ...prev,
+                              [item.id]: {
+                                ...(prev[item.id] ?? {}),
+                                [field.key]: !rawValue,
+                              },
+                            }))
+                          }
+                        />
+                      ) : (
+                        <TextInput
+                          accessibilityLabel={field.label}
+                          value={textValue}
+                          editable={!busy && connected}
+                          multiline={multiline}
+                          textAlignVertical={multiline ? 'top' : 'center'}
+                          keyboardType={field.kind === 'number' ? 'numeric' : 'default'}
+                          autoCorrect={false}
+                          autoCapitalize="none"
+                          spellCheck={false}
+                          style={[
+                            styles.input,
+                            multiline
+                              ? { minHeight: 84, fontFamily: 'monospace' }
+                              : { fontFamily: 'monospace' },
+                            { color: colors.text },
+                          ]}
+                          onChangeText={(nextText) =>
+                            setDraftValues((prev) => ({
+                              ...prev,
+                              [item.id]: {
+                                ...(prev[item.id] ?? {}),
+                                [field.key]: nextText,
+                              },
+                            }))
+                          }
+                        />
+                      )}
+                    </View>
+                  )
+                })}
+                <View style={styles.row}>
+                  <Action
+                    label={uiText('Allow with edits')}
+                    variant="default"
+                    disabled={busy || !connected}
+                    onPress={() => {
+                      const editedArgs: Record<string, string | boolean | number> = {}
+                      for (const field of editableFields) {
+                        const raw =
+                          field.key in currentDraft ? currentDraft[field.key] : field.value
+                        if (field.kind === 'boolean') {
+                          editedArgs[field.key] = Boolean(raw)
+                        } else if (field.kind === 'number') {
+                          const parsed = Number(raw)
+                          editedArgs[field.key] = Number.isFinite(parsed)
+                            ? parsed
+                            : Number(field.value)
+                        } else {
+                          editedArgs[field.key] = String(raw)
+                        }
+                      }
+                      triggerImpactHaptic()
+                      act(() => {
+                        if (!current() || !connected) return Effect.void
+                        const operation = atomicEditApproveSupported
+                          ? callEffect(
+                              '/api/approvals/edit-decide',
+                              {
+                                approvalId: item.id,
+                                decision: 'approve',
+                                editedArgs,
+                                applyDecision: true,
+                              },
+                              responses.ok,
+                            )
+                          : callEffect(
+                              '/api/approvals/edit-decide',
+                              {
+                                approvalId: item.id,
+                                decision: 'approve',
+                                editedArgs,
+                              },
+                              responses.ok,
+                            ).pipe(
+                              Effect.flatMap(() =>
+                                callEffect(
+                                  '/api/approvals',
+                                  {
+                                    id: item.id,
+                                    allow: true,
+                                    decision: 'approve',
+                                  },
+                                  responses.ok,
+                                ),
+                              ),
+                            )
+                        return withOutcomeHaptic(
+                          operation.pipe(Effect.tap(() => Effect.sync(() => clearDraft(item.id)))),
+                        )
+                      })
+                    }}
+                  />
+                  <Action
+                    label={uiText('Deny')}
+                    variant="outline"
+                    disabled={busy || !connected}
+                    onPress={() => {
+                      clearDraft(item.id)
+                      triggerImpactHaptic()
+                      act(() =>
+                        current() && connected
+                          ? withOutcomeHaptic(
+                              callEffect(
+                                '/api/approvals',
+                                {
+                                  id: item.id,
+                                  allow: false,
+                                  decision: 'deny',
+                                },
+                                responses.ok,
+                              ),
+                            )
+                          : Effect.void,
+                      )
+                    }}
+                  />
+                </View>
+              </View>
+            ) : (
+              <>
+                <ScrollView style={{ maxHeight: 220 }} nestedScrollEnabled>
+                  <ApprovalDetails key={item.id} detail={item.detail} />
+                </ScrollView>
+                <View style={{ gap: 4 }}>
+                  {[immediate, scoped]
+                    .filter((group) => group.length)
+                    .map((group) => (
+                      <View key={group[0].decision} style={styles.row}>
+                        {group.map((action) => (
+                          <Action
+                            key={action.decision}
+                            label={uiText(action.label)}
+                            variant={action.decision === 'approve' ? 'default' : 'outline'}
+                            disabled={busy || !connected}
+                            onPress={() => {
+                              triggerImpactHaptic()
+                              act(() =>
+                                current() && connected
+                                  ? withOutcomeHaptic(
+                                      callEffect(
+                                        '/api/approvals',
+                                        {
+                                          id: item.id,
+                                          allow: action.decision !== 'deny',
+                                          decision: action.decision,
+                                        },
+                                        responses.ok,
+                                      ),
+                                    )
+                                  : Effect.void,
+                              )
+                            }}
+                          />
+                        ))}
+                      </View>
+                    ))}
+                </View>
+              </>
+            )}
           </NotificationInputView>
         )
       })}

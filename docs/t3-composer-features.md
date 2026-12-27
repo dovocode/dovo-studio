@@ -11,6 +11,14 @@ Type `@` and at least two search characters. For example, type `@ne` and choose 
 Neon**. The picker, composer and sent message show the harness and model together. Hidden models and
 default aliases do not appear.
 
+On runtimes that advertise `modelMentionReasoningSupported`, models with reasoning levels also offer
+a reasoning level choice in the `@` picker. On desktop and web, click an inline reasoning level on
+the row, use `ArrowRight` and `ArrowLeft` before `Enter`, or type a reasoning level directly such as
+`@gpt-extra` or `@gpt:`. On mobile, tap the model pill to insert the provider default, tap its
+reasoning button to pick a level, or type a reasoning query directly. Selected reasoning levels
+appear on the inline chip and pass `"reasoning"` in the agent's model reference context so delegated
+subagents can apply it. Older runtimes hide reasoning selection and keep plain model references.
+
 On supported runtimes, the picker shows early matches while other catalogs load. Older runtimes
 return a single list. Narrowing a recent search can reuse a complete result on the same computer and
 project. A failed catalog can leave partial results with a notice.

@@ -362,19 +362,23 @@ export function ComposerActivity({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
       if (
-        event.target instanceof Element &&
-        event.target.closest('[role="listbox"], [role="dialog"], [role="menu"]')
+        (event.target instanceof Element &&
+          event.target.closest('[role="listbox"], [role="dialog"], [role="menu"]')) ||
+        document.querySelector(
+          '[role="menu"], [role="listbox"], [role="dialog"], [role="alertdialog"]',
+        )
       )
         return
+      event.preventDefault()
       setToggle({ key: face.id, open: false })
     }
     document.addEventListener('pointerdown', handlePointerDown, true)
     document.addEventListener('click', handleClick)
-    window.addEventListener('keydown', handleKeyDown)
+    document.addEventListener('keydown', handleKeyDown)
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown, true)
       document.removeEventListener('click', handleClick)
-      window.removeEventListener('keydown', handleKeyDown)
+      document.removeEventListener('keydown', handleKeyDown)
     }
   }, [closesOnOutside, face])
 

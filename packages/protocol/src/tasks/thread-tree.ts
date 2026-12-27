@@ -1,4 +1,5 @@
 import type { Task } from '../workspace.js'
+import { compareTimestampsDescending } from '../conversation/workflow/subagents.js'
 import { taskIsWorking, threadStatusTimestamp } from './task-working.js'
 import {
   compareThreadWatchSources,
@@ -528,10 +529,22 @@ export function buildThreadTree<Entry extends ThreadTreeEntry>(
     while (parents.has(root)) root = parents.get(root)!
     rootKeys.set(key, root)
   }
+  const nodeSortTime = (node: NestedThread) =>
+    entryByKey.get(node.key)?.task.createdAt || node.statusAt || node.lastSuccessAt
+  const sortDescending = (list: readonly NestedThread[]): NestedThread[] =>
+    list
+      .map((item, index) => ({ item, index }))
+      .sort(
+        (a, b) =>
+          compareTimestampsDescending(nodeSortTime(a.item), nodeSortTime(b.item)) ||
+          b.index - a.index,
+      )
+      .map(({ item }) => item)
   // Streaming one conversation should not re-render every other thread tree.
   const retain = (node: NestedThread, paused = false): NestedThread => {
     node.paused ||= paused
-    node.children = node.children.map((child) => retain(child, node.paused))
+    node.children = sortDescending(node.children.map((child) => retain(child, node.paused)))
+    if (node.linkedThreads?.length) node.linkedThreads = sortDescending(node.linkedThreads)
     const old = previous?.get(node.key)
     if (
       old &&

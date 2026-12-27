@@ -77,8 +77,14 @@ export async function runPiSession(run: AgentRun) {
       const available = object(
         (await rpc.request({ type: 'get_available_thinking_levels' }, run.signal)).data,
       )
-      if (!Array.isArray(available.levels) || !available.levels.includes(run.agent.reasoning))
-        throw new Error(`Pi thinking level is not available for this model: ${run.agent.reasoning}`)
+      if (!Array.isArray(available.levels) || !available.levels.includes(run.agent.reasoning)) {
+        const valid = Array.isArray(available.levels)
+          ? available.levels.filter((level): level is string => typeof level === 'string')
+          : []
+        throw new Error(
+          `Pi thinking level is not available for this model: ${run.agent.reasoning}${valid.length ? ` (available: ${valid.join(', ')})` : ''}`,
+        )
+      }
       await rpc.request({ type: 'set_thinking_level', level: run.agent.reasoning }, run.signal)
     }
     if (run.agent.model || run.agent.reasoning) {

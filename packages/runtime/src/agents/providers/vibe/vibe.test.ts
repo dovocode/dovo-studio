@@ -41,6 +41,12 @@ require('node:readline').createInterface({input:process.stdin}).on('line',line=>
   event('history/entryAdded',{entry:entry('old','message',{turnId:'old-turn',role:'assistant',content:[{type:'text',text:'HIDDEN OLD'}]})});
   return reply(v.id,{state:{session:{id:sid}}});
  }
+ if(v.method==='session/ready/wait'){
+  if(p.integrations!==undefined&&process.env.TEST_REJECT_INTEGRATIONS==='1'){
+   return send({id:v.id,error:{code:-32602,message:'Invalid params: Extra inputs are not permitted: integrations'}});
+  }
+  return reply(v.id,{ready:true});
+ }
  if(v.method==='config/write'){
   for(const op of p.ops){
    if(op.path==='/active_model'&&process.env.TEST_IGNORE_SETTING!=='model')alias=op.value;
@@ -333,6 +339,45 @@ it('enforces utility and read-only tool boundaries and maps native access modes'
   ).toMatchObject({ agent: 'auto-approve', autoApprove: true })
   await expect(f.adapter.run({ ...f.run, tools: 'none' })).rejects.toThrow('tool-free')
   expect(await f.messages()).toEqual([])
+})
+it('waits for MCP integrations on session/ready/wait and falls back on older Vibe servers', async () => {
+  const f = await fixture()
+  const mcpServer = {
+    id: 'dovo_task',
+    name: 'dovo_task',
+    transport: 'http' as const,
+    enabled: true,
+    command: '',
+    bearerTokenEnv: '',
+    url: 'http://127.0.0.1:43210/api/agent-tools/mcp',
+    headers: {},
+    headerEnv: {},
+    headerValues: { Authorization: 'Bearer tok' },
+    args: [],
+    env: {},
+  }
+  await f.adapter.run({
+    ...f.run,
+    agent: { ...f.run.agent, resources: { mcpServers: [mcpServer], skills: [] } },
+  })
+  const modernWait = (await f.messages()).filter((m) => m.method === 'session/ready/wait')
+  expect(modernWait).toHaveLength(1)
+  expect(modernWait[0]?.params).toEqual({ sessionId: 'vibe-session', integrations: true })
+
+  const legacy = await fixture()
+  await legacy.adapter.run({
+    ...legacy.run,
+    agent: {
+      ...legacy.run.agent,
+      env: { ...legacy.run.agent.env, TEST_REJECT_INTEGRATIONS: '1' },
+      resources: { mcpServers: [mcpServer], skills: [] },
+    },
+  })
+  const legacyWaits = (await legacy.messages()).filter((m) => m.method === 'session/ready/wait')
+  expect(legacyWaits.map((m) => m.params)).toEqual([
+    { sessionId: 'vibe-session', integrations: true },
+    { sessionId: 'vibe-session' },
+  ])
 })
 it('applies Vibe append plus standard patches without modifying the original or allowing prototype pollution', () => {
   const original = { content: [{ text: 'a' }], state: { status: 'running' } }

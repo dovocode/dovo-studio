@@ -36,14 +36,17 @@ export interface ActionClassificationInput {
   buttonLabel?: string
   urlPath?: string
   httpMethod?: string
+  command?: string
 }
 
 const PAYMENT_RE =
   /\b(pay|payment|checkout|charge|billing|invoice|refund|payout|purchase|subscribe|stripe|paypal|wire[\s_-]?transfer|place[\s_-]?order|buy[\s_-]?now)\b/i
 const CREDENTIALS_RE =
   /\b(password|passwd|secret|token|api[\s_-]?key|private[\s_-]?key|oauth|login|sign[\s_-]?in|ssh[\s_-]?key|totp|mfa|keychain|vault|credential|auth[\s_-]?header)\b/i
+const RAW_COMMAND_DELETE_RE =
+  /\brm\s+(?:-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|-[a-z]*r[a-z]*\s+-[a-z]*f[a-z]*|-[a-z]*f[a-z]*\s+-[a-z]*r[a-z]*)\b|\bgit\s+(?:push\b[^|;&\n]*(?:--force(?:-with-lease)?|\s-f(?:\s|$))|reset\s+--hard\b|clean\s+-[a-z]*f[a-z]*)|\b(?:drop\s+(?:table|database|schema)|truncate\s+table)\b/i
 const DELETE_RE =
-  /\b(delete|destroy|remove|drop|purge|wipe|revoke|terminate|rm\s+-rf|force[\s_-]?push|reset[\s_-]?hard|uninstall|truncate|erase)\b/i
+  /\b(delete|destroy|remove|drop|purge|wipe|revoke|terminate|rm\s+(?:rf|fr)|force[\s_-]?push|reset[\s_-]?hard|uninstall|truncate|erase)\b/i
 const EXTERNAL_SEND_RE =
   /\b(send[\s_-]?mail|send[\s_-]?email|email[\s_-]?send|post[\s_-]?message|send[\s_-]?message|publish|broadcast|tweet|dm|slack[\s_-]?post|telegram[\s_-]?send|whatsapp[\s_-]?send|submit[\s_-]?comment|create[\s_-]?comment|merge[\s_-]?pr|webhook[\s_-]?post)\b/i
 
@@ -52,18 +55,21 @@ function normalizeForTokenMatch(value: string): string {
 }
 
 /** Classify an approval purely from structured metadata (tool name, arg field names,
- * button label, URL path, HTTP method) — intentionally NEVER inspecting message body text
- * so untrusted chat content cannot spoof or downgrade risk classification. */
+ * button label, URL path, HTTP method, structured command) — intentionally NEVER inspecting
+ * untrusted chat body text so it cannot spoof or downgrade risk classification. */
 export function classifyApprovalActionKind(input: ActionClassificationInput): ApprovalActionKind {
   const tokens: string[] = [input.toolName]
   if (input.buttonLabel) tokens.push(input.buttonLabel)
   if (input.urlPath) tokens.push(input.urlPath)
   if (input.argFieldNames?.length) tokens.push(input.argFieldNames.join(' '))
+  if (input.command) tokens.push(input.command)
+  const rawCommandText = [input.toolName, input.command ?? ''].join(' ')
   const haystack = normalizeForTokenMatch(tokens.join(' '))
 
   if (PAYMENT_RE.test(haystack)) return 'payment'
   if (CREDENTIALS_RE.test(haystack)) return 'credentials'
   if (
+    RAW_COMMAND_DELETE_RE.test(rawCommandText) ||
     DELETE_RE.test(haystack) ||
     (input.httpMethod && input.httpMethod.trim().toUpperCase() === 'DELETE')
   ) {
@@ -71,6 +77,47 @@ export function classifyApprovalActionKind(input: ActionClassificationInput): Ap
   }
   if (EXTERNAL_SEND_RE.test(haystack)) return 'external-send'
   return 'ordinary'
+}
+
+/** Classify an approval from its title and structured detail JSON (extracting command, URL,
+ * HTTP method, and argument keys when present) with safe fallback to title-only classification. */
+export function classifyApprovalFromDetail(title: string, detail: string): ApprovalActionKind {
+  const baseInput: ActionClassificationInput = { toolName: title }
+  try {
+    const parsed = JSON.parse(detail) as unknown
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>
+      const command =
+        typeof record.command === 'string'
+          ? record.command
+          : typeof record.cmd === 'string'
+            ? record.cmd
+            : undefined
+      const urlPath =
+        typeof record.url === 'string'
+          ? record.url
+          : typeof record.urlPath === 'string'
+            ? record.urlPath
+            : undefined
+      const httpMethod =
+        typeof record.httpMethod === 'string'
+          ? record.httpMethod
+          : typeof record.method === 'string'
+            ? record.method
+            : undefined
+      return classifyApprovalActionKind({
+        ...baseInput,
+        argFieldNames: Object.keys(record),
+        command,
+        urlPath,
+        httpMethod,
+      })
+    }
+  } catch {
+    // Detail is plain text (for example a shell command preview); test raw destructive flags too.
+    if (RAW_COMMAND_DELETE_RE.test(detail)) return 'delete'
+  }
+  return classifyApprovalActionKind(baseInput)
 }
 
 /** Strict safety invariant: an "Always allow" or session grant on `ordinary` actions
@@ -129,12 +176,19 @@ export function formatHumanReadableApproval(
   rows: ApprovalDisplayRow[]
 } {
   const entries = args ? Object.entries(args) : []
+  const command =
+    typeof args?.command === 'string'
+      ? args.command
+      : typeof args?.cmd === 'string'
+        ? args.cmd
+        : undefined
   const actionKind = classifyApprovalActionKind({
     toolName,
     argFieldNames: entries.map(([k]) => k),
     buttonLabel: options?.buttonLabel,
     urlPath: options?.urlPath,
     httpMethod: options?.httpMethod,
+    command,
   })
   const rows: ApprovalDisplayRow[] = []
   if (options?.buttonLabel) {

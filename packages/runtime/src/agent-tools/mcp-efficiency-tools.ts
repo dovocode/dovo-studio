@@ -196,14 +196,88 @@ export async function runGitContextTool(
     const task = s.store.task(taskId)
     const tracked = task.files.find((f) => f.path === filePath)
     if (tracked) {
-      const hunks = buildUnifiedHunksFromTexts(tracked.before, tracked.after)
-      return { path: filePath, hunkCount: hunks.length, hunks }
+      const allHunks = buildUnifiedHunksFromTexts(tracked.before, tracked.after)
+      const hunkOffset = Math.min(allHunks.length, Math.max(0, command.hunkOffset ?? 0))
+      const maxHunks = command.limit ?? 20
+      const MAX_DIFF_BYTES = 16 * 1024
+      const selected: typeof allHunks = []
+      let usedBytes = 0
+      let truncatedByBytes = false
+      for (let i = hunkOffset; i < allHunks.length && selected.length < maxHunks; i++) {
+        const hunk = allHunks[i]!
+        const hunkBytes = Buffer.byteLength(JSON.stringify(hunk), 'utf8')
+        if (selected.length > 0 && usedBytes + hunkBytes > MAX_DIFF_BYTES) {
+          truncatedByBytes = true
+          break
+        }
+        selected.push(hunk)
+        usedBytes += hunkBytes
+      }
+      const nextHunkIndex = hunkOffset + selected.length
+      const hasMore = nextHunkIndex < allHunks.length
+      return {
+        path: filePath,
+        hunkCount: allHunks.length,
+        hunkOffset,
+        returnedHunks: selected.length,
+        hunks: selected,
+        ...(hasMore ? { hasMore: true, nextHunkIndex } : {}),
+        ...(truncatedByBytes ? { truncatedByBytes: true } : {}),
+      }
     }
     const patch = await runGitCmd(cwd, ['diff', 'HEAD', '--', filePath]).catch(() =>
       runGitCmd(cwd, ['diff', '--cached', '--', filePath]).catch(() =>
         runGitCmd(cwd, ['diff', '--', filePath]).catch(() => ''),
       ),
     )
+    const patchLines = patch.split('\n')
+    const headerLines: string[] = []
+    const patchHunks: string[] = []
+    let currentHunk: string[] | null = null
+    for (const line of patchLines) {
+      if (line.startsWith('@@ ')) {
+        if (currentHunk) patchHunks.push(currentHunk.join('\n'))
+        currentHunk = [line]
+      } else if (currentHunk) {
+        currentHunk.push(line)
+      } else {
+        headerLines.push(line)
+      }
+    }
+    if (currentHunk) patchHunks.push(currentHunk.join('\n'))
+    if (patchHunks.length > 0) {
+      const hunkOffset = Math.min(patchHunks.length, Math.max(0, command.hunkOffset ?? 0))
+      const maxHunks = command.limit ?? 20
+      const MAX_DIFF_BYTES = 16 * 1024
+      const header = headerLines.join('\n')
+      let usedBytes = Buffer.byteLength(header, 'utf8')
+      const selected: string[] = []
+      let truncatedByBytes = false
+      for (let i = hunkOffset; i < patchHunks.length && selected.length < maxHunks; i++) {
+        const hunkText = patchHunks[i]!
+        const hunkBytes = Buffer.byteLength(hunkText, 'utf8') + 1
+        if (selected.length > 0 && usedBytes + hunkBytes > MAX_DIFF_BYTES) {
+          truncatedByBytes = true
+          break
+        }
+        selected.push(hunkText)
+        usedBytes += hunkBytes
+      }
+      const nextHunkIndex = hunkOffset + selected.length
+      const hasMore = nextHunkIndex < patchHunks.length
+      const combined = [header, ...selected].filter(Boolean).join('\n')
+      const truncated = truncatedByBytes || Buffer.byteLength(combined, 'utf8') > MAX_DIFF_BYTES
+      return {
+        path: filePath,
+        hunkCount: patchHunks.length,
+        hunkOffset,
+        returnedHunks: selected.length,
+        patch: combined.slice(0, MAX_DIFF_BYTES),
+        truncated,
+        ...(hasMore ? { hasMore: true, nextHunkIndex } : {}),
+        ...(truncatedByBytes ? { truncatedByBytes: true } : {}),
+      }
+    }
     return { path: filePath, patch: patch.slice(0, 16_000), truncated: patch.length > 16_000 }
   }
 
@@ -1016,11 +1090,19 @@ export async function runForgeWorkTool(
         command.unresolvedOnly !== false
           ? comments.filter((c) => c.resolved !== true && c.outdated !== true)
           : comments
+      const offset = Math.min(filtered.length, Math.max(0, command.offset ?? 0))
+      const limit = command.limit ?? 10
+      const page = filtered.slice(offset, offset + limit)
+      const nextOffset = offset + page.length
+      const hasMore = nextOffset < filtered.length
       return {
         number: pull.number,
         totalComments: comments.length,
-        returnedComments: filtered.length,
-        comments: filtered.slice(0, command.limit ?? 30).map((c) => ({
+        filteredComments: filtered.length,
+        offset,
+        returnedComments: page.length,
+        ...(hasMore ? { hasMore: true, nextOffset } : {}),
+        comments: page.map((c) => ({
           id: c.id,
           author: c.author,
           path: c.path,

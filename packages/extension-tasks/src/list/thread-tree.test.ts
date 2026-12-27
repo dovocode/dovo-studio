@@ -635,16 +635,17 @@ it('keeps visible subagents behind an archived parent icon', () => {
     source('desktop', [
       task('parent', { archivedAt: '2026-11-09T09:00:00Z', threadWatches: [watch()] }),
       task('local-child', {
+        createdAt: '2026-11-09T08:00:00Z',
         delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'child' },
       }),
     ]),
-    source('server', [task('child')]),
+    source('server', [task('child', { createdAt: '2026-11-09T08:05:00Z' })]),
   ])
   const tree = buildThreadTree(entries, undefined, (entry) => !entry.task.archivedAt)
   expect(tree.roots.map((entry) => entry.task.id)).toEqual(['parent'])
   expect([...tree.contextKeys]).toEqual([key('desktop', 'parent')])
   expect(tree.nodes.get(key('desktop', 'parent'))?.children.map((child) => child.threadId)).toEqual(
-    ['local-child', 'child'],
+    ['child', 'local-child'],
   )
 })
 
@@ -1050,9 +1051,57 @@ it('retains overflow failures after all detailed agents are acknowledged and cle
   acknowledged.push(nativeAgentOverflow!.failureKey!)
   expect(visibleThreadChildren(children, true, acknowledged)).toEqual([])
   expect(threadTreeSummary(children, acknowledged).failed).toBe(0)
-  task.subagents[40].finishedAt = 'new attempt'
+  task.subagents[0].finishedAt = 'new attempt'
   children[0].nativeAgentOverflow = threadNativeAgentOverflow(task)
   expect(visibleThreadChildren(children, true, acknowledged)).toHaveLength(1)
+})
+
+it('orders nested subagents and linked threads descending by creation time while preserving memoization', () => {
+  const entries = collectTasks([
+    source('desktop', [
+      task('parent', {
+        createdAt: '2026-12-27T10:00:00Z',
+        threadWatches: [
+          watch({
+            threadId: 'linked-old',
+            relation: 'linked',
+            snapshot: {
+              ...watch().snapshot!,
+              title: 'Linked old',
+              statusAt: '2026-12-27T10:01:00Z',
+            },
+          }),
+          watch({
+            threadId: 'linked-new',
+            relation: 'linked',
+            snapshot: {
+              ...watch().snapshot!,
+              title: 'Linked new',
+              statusAt: '2026-12-27T10:04:00Z',
+            },
+          }),
+        ],
+      }),
+      task('first', {
+        createdAt: '2026-12-27T10:01:00Z',
+        delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'first' },
+      }),
+      task('second', {
+        createdAt: '2026-12-27T10:02:00Z',
+        delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'second' },
+      }),
+      task('third', {
+        createdAt: '2026-12-27T10:03:00Z',
+        delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'third' },
+      }),
+    ]),
+  ])
+  const firstTree = buildThreadTree(entries)
+  const parent = firstTree.nodes.get(key('desktop', 'parent'))!
+  expect(parent.children.map((child) => child.threadId)).toEqual(['third', 'second', 'first'])
+  expect(parent.linkedThreads?.map((child) => child.threadId)).toEqual(['linked-new', 'linked-old'])
+  const secondTree = buildThreadTree(entries, firstTree.nodes)
+  expect(secondTree.nodes.get(key('desktop', 'parent'))).toBe(parent)
 })
 
 it('keeps a finished parent with active native workers Working', () => {

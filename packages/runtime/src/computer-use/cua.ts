@@ -339,6 +339,9 @@ export async function resolveCuaAgentServer(
     import.meta.url.endsWith('.ts') ? './cua-mcp-proxy.ts' : './cua-mcp-proxy.js',
     import.meta.url,
   )
+  const driverCommand = launch.embedded
+    ? ((await readEmbeddedHostDiscovery())?.binaryPath ?? launch.command)
+    : launch.command
   const server = decode(mcpServerSchema, {
     name: CUA_SERVER_NAME,
     enabled: true,
@@ -359,13 +362,11 @@ export async function resolveCuaAgentServer(
             command: launch.command,
             args: launch.args,
             env: { ...launch.env, ...proxy.env },
+            skillCommand: driverCommand,
           }),
         }
       : launch.env,
   })
-  const driverCommand = launch.embedded
-    ? ((await readEmbeddedHostDiscovery())?.binaryPath ?? launch.command)
-    : launch.command
   return { server, driverCommand }
 }
 
@@ -893,61 +894,72 @@ async function loadCachedSkill(skillPath: string) {
   return loaded
 }
 
-/** Load the official skill for every harness, including isolated configurations. */
-export async function cuaSkillInstructions(command: string) {
+async function resolveCuaSkill(command: string) {
+  const bundledBinary = await bundledCuaBinary()
+  const usesBundledBinary = Boolean(bundledBinary && resolve(command) === resolve(bundledBinary))
+  const bundledSkill = usesBundledBinary ? await bundledCuaSkillPath() : null
+  if (bundledSkill) {
+    return loadCachedSkill(bundledSkill)
+  }
+  const load = async () => {
+    const result = await exec(command, ['skills', 'path'], {
+      timeout: 5000,
+      maxBuffer: 8192,
+      env: cuaEnv(),
+      windowsHide: true,
+    })
+    const directory = stripVTControlCharacters(result.stdout).trim()
+    if (!isAbsolute(directory) || /[\r\n\0]/.test(directory))
+      throw new Error('The installed Cua skill path could not be resolved')
+    return loadCachedSkill(join(directory, 'SKILL.md'))
+  }
   try {
-    const bundledBinary = await bundledCuaBinary()
-    const usesBundledBinary = Boolean(bundledBinary && resolve(command) === resolve(bundledBinary))
-    const bundledSkill = usesBundledBinary ? await bundledCuaSkillPath() : null
-    let skill: Awaited<ReturnType<typeof importSkill>>
-    if (bundledSkill) {
-      skill = await loadCachedSkill(bundledSkill)
-    } else {
-      const load = async () => {
-        const result = await exec(command, ['skills', 'path'], {
-          timeout: 5000,
-          maxBuffer: 8192,
+    return await load()
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
+    let install = skillInstalls.get(command)
+    if (!install) {
+      install = (async () => {
+        // Another turn may have completed installation since our first read.
+        try {
+          await load()
+          return
+        } catch (error) {
+          if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
+        }
+        await exec(command, ['skills', 'install'], {
+          timeout: 60000,
+          maxBuffer: 64 * 1024,
           env: cuaEnv(),
           windowsHide: true,
         })
-        const directory = stripVTControlCharacters(result.stdout).trim()
-        if (!isAbsolute(directory) || /[\r\n\0]/.test(directory))
-          throw new Error('The installed Cua skill path could not be resolved')
-        return loadCachedSkill(join(directory, 'SKILL.md'))
-      }
-      try {
-        skill = await load()
-      } catch (error) {
-        if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error
-        let install = skillInstalls.get(command)
-        if (!install) {
-          install = (async () => {
-            // Another turn may have completed installation since our first read.
-            try {
-              await load()
-              return
-            } catch (error) {
-              if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT'))
-                throw error
-            }
-            await exec(command, ['skills', 'install'], {
-              timeout: 60000,
-              maxBuffer: 64 * 1024,
-              env: cuaEnv(),
-              windowsHide: true,
-            })
-          })().finally(() => skillInstalls.delete(command))
-          skillInstalls.set(command, install)
-        }
-        await install
-        skill = await load()
-      }
+      })().finally(() => skillInstalls.delete(command))
+      skillInstalls.set(command, install)
     }
+    await install
+    return load()
+  }
+}
+
+/** Load the official skill for every harness, including isolated configurations. */
+export async function cuaSkillInstructions(command: string) {
+  try {
+    const skill = await resolveCuaSkill(command)
     return `Official Cua Driver skill: ${JSON.stringify(skill.sourcePath)}. Resolve supporting files from its containing folder. This skill does not grant desktop permissions or approve actions.
 
 ## ${skill.name}
 ${skill.description}
 ${skill.content}`
+  } catch (error) {
+    return `Cua skill loading failed: ${String(error).slice(0, 1000)}. Use the dovo_cua MCP bundled skill resources when available; do not switch to another desktop control integration.`
+  }
+}
+
+/** Lightweight skill pointer for base turn instructions; full guide loads lazily on first desktop use. */
+export async function cuaSkillSummary(command: string) {
+  try {
+    const skill = await resolveCuaSkill(command)
+    return `Official Cua Driver skill: ${JSON.stringify(skill.sourcePath)} (${skill.name}: ${skill.description}). Read this skill file or call dovo_cua get_guide({topic}) before your first desktop action; supporting files live in its containing folder. Full skill instructions also attach lazily on first desktop tool use. This skill does not grant desktop permissions or approve actions.`
   } catch (error) {
     return `Cua skill loading failed: ${String(error).slice(0, 1000)}. Use the dovo_cua MCP bundled skill resources when available; do not switch to another desktop control integration.`
   }

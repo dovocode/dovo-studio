@@ -35,8 +35,11 @@ import {
   insertRuntimeMention,
   runtimeComputerName,
   insertModelMention,
+  modelMentionReasoningLabel,
+  modelMentionWithReasoning,
   type Agent,
   type HarnessIconProvider,
+  type ModelMentionReasoningLevel,
   type RuntimeIcon,
   commandSuggestions,
   composerMention,
@@ -59,7 +62,7 @@ import {
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import {
-  modelMentionSuggestion,
+  modelMentionSuggestions,
   modelMentionScopeKey,
   useModelMentions,
 } from '@dovo/studio-core/model-mentions'
@@ -141,6 +144,8 @@ type Suggestion = {
   value: string
   detail?: string
   muted?: boolean
+  reasoningLevels?: readonly ModelMentionReasoningLevel[]
+  defaultReasoning?: string
 }
 export type ComposerCommandId = Exclude<ReturnType<typeof commandSuggestions>[number]['id'], 'goal'>
 const icons = {
@@ -221,6 +226,9 @@ export function useFileMentions({
   const modelMentionsSupported = useWorkspaceSelector(
     (state) => state.snapshot?.modelMentionsSupported === true,
   )
+  const modelMentionReasoningSupported = useWorkspaceSelector(
+    (state) => state.snapshot?.modelMentionReasoningSupported === true,
+  )
   const progressiveModelMentionsSupported = useWorkspaceSelector(
     (state) => state.snapshot?.progressiveModelMentionsSupported === true,
   )
@@ -249,9 +257,22 @@ export function useFileMentions({
   }>()
   const [retry, setRetry] = useState(0)
   const list = useRef<HTMLDivElement>(null)
+  const pointerPos = useRef<{ x: number; y: number } | null>(null)
   const menuId = useId()
   const [activeKey, setActiveKey] = useState('')
+  const [activeReasoningIndex, setActiveReasoningIndex] = useState<number | null>(null)
   const [dismissed, setDismissed] = useState<number | null>(null)
+  const hoverOption = (
+    event: { clientX: number; clientY: number },
+    key: string,
+    reasoningIndex: number | null,
+  ) => {
+    const previous = pointerPos.current
+    if (previous && previous.x === event.clientX && previous.y === event.clientY) return
+    pointerPos.current = { x: event.clientX, y: event.clientY }
+    setActiveKey(key)
+    setActiveReasoningIndex(reasoningIndex)
+  }
   const { showSkillsInSlashMenu } = useAppPreferences()
   const mention = composerMention(source, caret)
   const trigger = mention?.trigger
@@ -496,29 +517,69 @@ export function useFileMentions({
       documentSymbolsSupported &&
       symbolLookup?.key !== lookupKey)
   const searchingModels = modelMentions.loading && modelMentions.models.length === 0
+  const modelSuggestions = modelMentionSuggestions(
+    modelMentions.models,
+    modelMentionContext.agents,
+    {
+      query: modelQuery,
+      reasoningSupported: modelMentionReasoningSupported,
+    },
+  )
+  const normalizedQuery = (modelQuery ?? '').trim().toLowerCase()
+  const isExactHandle = (value: string | undefined, name?: string) => {
+    if (!normalizedQuery) return false
+    const cleanValue = (value ?? '').replace(/^@/, '').toLowerCase()
+    const cleanName = (name ?? '').trim().toLowerCase()
+    const withoutPrefix = cleanValue.replace(/^model:/, '')
+    const tail = withoutPrefix.split('/').at(-1)?.split('@')[0]
+    return (
+      cleanValue === normalizedQuery ||
+      withoutPrefix === normalizedQuery ||
+      cleanName === normalizedQuery ||
+      tail === normalizedQuery
+    )
+  }
+  const agentSuggestions: Suggestion[] = agents.map((agent) => ({
+    ...agent,
+    value: agent.reference,
+  }))
+  const botSuggestions: Suggestion[] = bots.map((bot) => ({
+    kind: bot.kind ?? ('bot' as const),
+    value: bot.reference,
+    name: bot.name,
+    detail: bot.detail,
+    avatar: bot.avatar,
+  }))
+  const runtimeSuggestions: Suggestion[] = runtimes.map((runtime) => ({
+    kind: 'runtime' as const,
+    value: runtime.reference,
+    name: runtime.name,
+    detail: runtime.detail,
+    runtimeIcon: runtime.runtimeIcon,
+    muted: runtime.muted,
+  }))
+  const entitySuggestions: Suggestion[] = [
+    ...agentSuggestions,
+    ...botSuggestions,
+    ...runtimeSuggestions,
+  ]
+  const exactEntitySuggestions = normalizedQuery
+    ? entitySuggestions.filter((item) => isExactHandle(item.value, item.name))
+    : []
+  const otherEntitySuggestions = normalizedQuery
+    ? entitySuggestions.filter((item) => !isExactHandle(item.value, item.name))
+    : entitySuggestions
+  const exactModelSuggestions = normalizedQuery
+    ? modelSuggestions.filter((item) => isExactHandle(item.value, item.name))
+    : []
+  const otherModelSuggestions = normalizedQuery
+    ? modelSuggestions.filter((item) => !isExactHandle(item.value, item.name))
+    : modelSuggestions
   const suggestions: Suggestion[] = [
-    ...agents.map((agent) => ({
-      ...agent,
-      value: agent.reference,
-    })),
-    ...bots.map((bot) => ({
-      kind: bot.kind ?? ('bot' as const),
-      value: bot.reference,
-      name: bot.name,
-      detail: bot.detail,
-      avatar: bot.avatar,
-    })),
-    ...runtimes.map((runtime) => ({
-      kind: 'runtime' as const,
-      value: runtime.reference,
-      name: runtime.name,
-      detail: runtime.detail,
-      runtimeIcon: runtime.runtimeIcon,
-      muted: runtime.muted,
-    })),
-    ...modelMentions.models.map((model) =>
-      modelMentionSuggestion(model, modelMentionContext.agents),
-    ),
+    ...exactModelSuggestions,
+    ...exactEntitySuggestions,
+    ...otherEntitySuggestions,
+    ...otherModelSuggestions,
     ...promptItems,
     ...commandItems,
     ...resourceItems,
@@ -537,12 +598,28 @@ export function useFileMentions({
     0,
     suggestions.findIndex((item) => itemKey(item) === activeKey),
   )
+  const activeItem = suggestions[active]
+  const activeLevels = activeItem?.reasoningLevels
+  const resolvedReasoningIndex =
+    activeReasoningIndex !== null &&
+    activeLevels &&
+    activeReasoningIndex >= 0 &&
+    activeReasoningIndex < activeLevels.length
+      ? activeReasoningIndex
+      : null
+  const showBareFileFallback =
+    trigger === '@' &&
+    Boolean(query && query.trim().length >= 2) &&
+    !searchingModels &&
+    suggestions.length === 0 &&
+    !modelError
   // A bare "#" always opens, so the saved prompts editor stays one keystroke away.
   const managing = mention?.trigger === '#' && !!onManagePrompts
   const open =
     !!mention &&
     dismissed !== mention.start &&
     (suggestions.length > 0 ||
+      showBareFileFallback ||
       searching ||
       searchingModels ||
       !!lookupError ||
@@ -612,11 +689,14 @@ export function useFileMentions({
       clearTimeout(timer)
     }
   }, [trigger, query, taskId, connected, documentSymbolsSupported, request, lookupKey])
-  useEffect(() => setActiveKey(''), [trigger, query])
+  useEffect(() => {
+    setActiveKey('')
+    setActiveReasoningIndex(null)
+  }, [trigger, query])
   useEffect(() => {
     if (open)
       list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
-  }, [open, activeKey, lookup, modelMentions.models, trigger, query])
+  }, [open, activeKey, resolvedReasoningIndex, lookup, modelMentions.models, trigger, query])
   const track = () => {
     if (rich) {
       const context = rich.current?.mentionContext()
@@ -660,8 +740,9 @@ export function useFileMentions({
     sourceInsertion.current = next
     setDraft(next.text)
   }
-  const choose = (item: Suggestion | undefined) => {
+  const choose = (item: Suggestion | undefined, reasoning?: string) => {
     if (!mention || !item) return
+    setActiveReasoningIndex(null)
     if (item.kind === 'bot' || item.kind === 'agent') {
       const insertIdentity = item.kind === 'bot' ? insertBotMention : insertAgentMention
       apply(
@@ -694,7 +775,8 @@ export function useFileMentions({
       return
     }
     if (item.kind === 'model') {
-      apply(insertModelMention(source, mention.start, caret, item.value), true)
+      const reference = reasoning ? modelMentionWithReasoning(item.value, reasoning) : item.value
+      apply(insertModelMention(source, mention.start, caret, reference), true)
       return
     }
     if (item.kind === 'prompt') {
@@ -736,15 +818,33 @@ export function useFileMentions({
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault()
       const step = event.key === 'ArrowDown' ? 1 : -1
-      if (suggestions.length)
+      if (suggestions.length) {
         setActiveKey(
           itemKey(suggestions[(active + step + suggestions.length) % suggestions.length]),
         )
+        setActiveReasoningIndex(null)
+      }
+    } else if (event.key === 'ArrowRight' && activeLevels?.length) {
+      event.preventDefault()
+      setActiveReasoningIndex(
+        resolvedReasoningIndex === null
+          ? 0
+          : Math.min(resolvedReasoningIndex + 1, activeLevels.length - 1),
+      )
+    } else if (event.key === 'ArrowLeft' && resolvedReasoningIndex !== null) {
+      event.preventDefault()
+      setActiveReasoningIndex(resolvedReasoningIndex > 0 ? resolvedReasoningIndex - 1 : null)
     } else if (event.key === 'Enter' || event.key === 'Tab') {
       event.preventDefault()
-      choose(suggestions[active] ?? suggestions[0])
+      const target = suggestions[active] ?? suggestions[0]
+      const level =
+        resolvedReasoningIndex !== null
+          ? target?.reasoningLevels?.[resolvedReasoningIndex]
+          : undefined
+      choose(target, level?.id)
     } else if (event.key === 'Escape') {
       event.preventDefault()
+      setActiveReasoningIndex(null)
       setDismissed(mention?.start ?? null)
     }
   }
@@ -788,19 +888,97 @@ export function useFileMentions({
                   : item.value
         const detail =
           item.kind === 'file' ? (slash > 0 ? item.value.slice(0, slash) : '') : item.detail
+        const levels = item.kind === 'model' ? item.reasoningLevels : undefined
+        if (levels?.length) {
+          const rowSelected = index === active && resolvedReasoningIndex === null
+          const rowHasActiveReasoning = index === active && resolvedReasoningIndex !== null
+          return (
+            <div
+              key={itemKey(item)}
+              className={cn(
+                'flex w-full min-w-0 flex-wrap items-center gap-x-1 gap-y-1 rounded-sm',
+                rowHasActiveReasoning && 'bg-accent/25',
+                item.muted && 'opacity-70',
+              )}
+            >
+              <button
+                id={`${menuId}-${index}`}
+                type="button"
+                role="option"
+                aria-selected={rowSelected}
+                onMouseDown={(event) => event.preventDefault()}
+                onMouseMove={(event) => hoverOption(event, itemKey(item), null)}
+                onClick={() => choose(item)}
+                className={cn(
+                  'flex min-w-0 flex-1 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs',
+                  rowSelected && 'bg-accent/55',
+                )}
+              >
+                {item.iconProvider || item.provider ? (
+                  <HarnessIcon
+                    provider={item.iconProvider ?? item.provider!}
+                    className="size-3.5 shrink-0"
+                  />
+                ) : (
+                  <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+                )}
+                <span className="shrink-0 font-medium">{label}</span>
+                {detail && <span className="min-w-0 truncate text-muted-foreground">{detail}</span>}
+              </button>
+              <div
+                role="group"
+                aria-label={`${uiText('Reasoning level')}: ${label}`}
+                className="flex shrink-0 flex-wrap items-center gap-0.5 pr-1"
+              >
+                {levels.map((level, levelIndex) => {
+                  const effortLabel = modelMentionReasoningLabel(level.id, level.name)
+                  const isSelected = index === active && resolvedReasoningIndex === levelIndex
+                  const isDefault = level.id === item.defaultReasoning
+                  return (
+                    <button
+                      key={level.id}
+                      id={`${menuId}-${index}-reasoning-${levelIndex}`}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      aria-label={`${label} · ${effortLabel}`}
+                      title={
+                        isDefault
+                          ? uiText('Default ({value0})', { value0: effortLabel })
+                          : effortLabel
+                      }
+                      onMouseDown={(event) => event.preventDefault()}
+                      onMouseMove={(event) => hoverOption(event, itemKey(item), levelIndex)}
+                      onClick={() => choose(item, level.id)}
+                      className={cn(
+                        'rounded-sm px-1.5 py-0.5 text-micro leading-tight transition-colors',
+                        isSelected
+                          ? 'bg-accent font-medium text-accent-foreground'
+                          : 'text-muted-foreground hover:bg-accent/45 hover:text-foreground',
+                        isDefault && !isSelected && 'text-foreground/80',
+                      )}
+                    >
+                      {effortLabel}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )
+        }
         return (
           <button
             key={itemKey(item)}
             id={`${menuId}-${index}`}
             type="button"
             role="option"
-            aria-selected={index === active}
+            aria-selected={index === active && resolvedReasoningIndex === null}
             onMouseDown={(event) => event.preventDefault()}
-            onMouseEnter={() => setActiveKey(itemKey(item))}
+            onMouseMove={(event) => hoverOption(event, itemKey(item), null)}
             onClick={() => choose(item)}
             className={cn(
               'flex w-full min-w-0 items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs',
-              index === active && 'bg-accent/55',
+              index === active && resolvedReasoningIndex === null && 'bg-accent/55',
               item.muted && 'opacity-70',
             )}
           >
@@ -828,6 +1006,33 @@ export function useFileMentions({
           </button>
         )
       })}
+      {activeLevels?.length ? (
+        <p className="border-t border-border-hairline px-2 py-1 text-micro text-muted-foreground">
+          Use ← / → or click a level to pick reasoning effort
+        </p>
+      ) : null}
+      {showBareFileFallback && query && (
+        <button
+          type="button"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            if (!mention) return
+            const replacement = `@file:${query}`
+            apply({
+              text: source.slice(0, mention.start) + replacement + source.slice(caret),
+              caret: mention.start + replacement.length,
+            })
+          }}
+          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs text-muted-foreground hover:bg-accent/55 hover:text-foreground"
+        >
+          <FileText className="size-3.5 shrink-0" />
+          <span className="truncate">
+            Search project files for{' '}
+            <strong className="font-medium text-foreground">{query}</strong>
+          </span>
+          <span className="ml-auto shrink-0 font-mono text-micro">@file:</span>
+        </button>
+      )}
       {searchingModels && (
         <p role="status" className="px-2 py-1.5 text-xs text-muted-foreground">
           Loading models…
@@ -879,7 +1084,11 @@ export function useFileMentions({
   ) : null
   return {
     menuId,
-    activeId: suggestions[active] ? `${menuId}-${active}` : undefined,
+    activeId: suggestions[active]
+      ? resolvedReasoningIndex !== null
+        ? `${menuId}-${active}-reasoning-${resolvedReasoningIndex}`
+        : `${menuId}-${active}`
+      : undefined,
     onKeyDown,
     track,
     menu,

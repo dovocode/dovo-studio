@@ -309,8 +309,8 @@ it('returns bounded conversation text and reads files, checkpoints and long mess
   expect(compact.history).toMatchObject({
     before: 'long',
     messages: [
-      { id: 'long', nextOffset: 8000 },
-      { id: 'newest', nextOffset: 8000 },
+      { id: 'long', nextOffset: 2000 },
+      { id: 'newest', nextOffset: 4000 },
     ],
   })
   expect((await read({ before: 'long' })).history.messages).toMatchObject([{ id: 'older' }])

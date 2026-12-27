@@ -190,7 +190,66 @@ it('reports bounded overflow facts with execution-specific failure acknowledgeme
     subagents: task.subagents.map((agent) => ({ ...agent, name: 'Renamed', updatedAt: 'later' })),
   }
   expect(threadNativeAgentOverflow(renamed)).toEqual(overflow)
-  task.subagents[41].finishedAt = 'retry'
+  task.subagents[0].finishedAt = 'retry'
   expect(threadNativeAgentOverflow(task)?.failureKey).not.toBe(overflow.failureKey)
   expect(threadNativeAgents(task)).toHaveLength(40)
+})
+
+it('orders native agents newest-first within each status tier and keeps the newest 40', async () => {
+  const { threadNativeAgents, threadNativeAgentOverflow } = await import('./subagent-failures.js')
+  const agents = Array.from({ length: 42 }, (_, i) => ({
+    ...failed,
+    id: `done-${i}`,
+    name: `Done ${i}`,
+    status: 'completed' as const,
+    startedAt: `2026-12-27T10:${String(i).padStart(2, '0')}:00.000Z`,
+    updatedAt: `2026-12-27T10:${String(i).padStart(2, '0')}:05.000Z`,
+    finishedAt: `2026-12-27T10:${String(i).padStart(2, '0')}:05.000Z`,
+  }))
+  const olderFail = {
+    ...failed,
+    id: 'fail-old',
+    name: 'Fail old',
+    startedAt: '2026-12-27T09:00:00.000Z',
+  }
+  const newerFail = {
+    ...failed,
+    id: 'fail-new',
+    name: 'Fail new',
+    startedAt: '2026-12-27T11:00:00.000Z',
+  }
+  const olderWorking = {
+    ...failed,
+    id: 'work-old',
+    name: 'Work old',
+    status: 'working' as const,
+    sessionLive: true,
+    finishedAt: undefined,
+    startedAt: '2026-12-27T09:30:00.000Z',
+  }
+  const newerWorking = {
+    ...failed,
+    id: 'work-new',
+    name: 'Work new',
+    status: 'working' as const,
+    sessionLive: true,
+    finishedAt: undefined,
+    startedAt: '2026-12-27T11:30:00.000Z',
+  }
+  const task = {
+    id: 'owner',
+    subagents: [olderFail, newerFail, olderWorking, newerWorking, ...agents],
+  }
+  const summaries = threadNativeAgents(task)
+  expect(summaries).toHaveLength(40)
+  expect(summaries.slice(0, 6).map((agent) => agent.name)).toEqual([
+    'Fail new',
+    'Fail old',
+    'Work new',
+    'Work old',
+    'Done 41',
+    'Done 40',
+  ])
+  expect(summaries.at(-1)?.name).toBe('Done 6')
+  expect(threadNativeAgentOverflow(task)).toMatchObject({ total: 6, failed: 0, working: 0 })
 })

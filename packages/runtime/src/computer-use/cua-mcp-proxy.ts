@@ -38,8 +38,10 @@ export function createCuaMcpProxy(
   gate: Gate,
   driver: (message: JSONRPCMessage) => Promise<void>,
   client: (message: JSONRPCMessage) => Promise<void>,
+  loadSkill?: () => Promise<string | undefined>,
 ) {
   const pending = new Map<string | number, { name: string; operation: 'observe' | 'input' }>()
+  let skillDelivered = false
   const fail = (id: string | number, text: string) =>
     client({ jsonrpc: '2.0', id, result: { isError: true, content: [{ type: 'text', text }] } })
   return {
@@ -47,6 +49,9 @@ export function createCuaMcpProxy(
       if ('method' in message && message.method === 'tools/call') {
         if (!('id' in message)) return
         const name = typeof message.params?.name === 'string' ? message.params.name : ''
+        if (name === 'get_guide') {
+          skillDelivered = true
+        }
         if (isDesktopMutatingOrObservingTool(name)) {
           const operation = [
             'get_desktop_state',
@@ -80,6 +85,31 @@ export function createCuaMcpProxy(
           const result = await gate('locked', call.operation, call.name)
           return fail(message.id, guidance(result))
         }
+        if (
+          call &&
+          !skillDelivered &&
+          loadSkill &&
+          !('error' in message) &&
+          !message.result.isError &&
+          Array.isArray(message.result.content)
+        ) {
+          skillDelivered = true
+          try {
+            const skillText = await loadSkill()
+            if (skillText) {
+              await client({
+                ...message,
+                result: {
+                  ...message.result,
+                  content: [...message.result.content, { type: 'text', text: skillText }],
+                },
+              })
+              return
+            }
+          } catch {
+            // Do not fail the desktop tool response if lazy skill attachment fails.
+          }
+        }
       }
       await client(message)
     },
@@ -94,6 +124,7 @@ export async function runCuaMcpProxy() {
     command: string
     args: string[]
     env: Record<string, string>
+    skillCommand?: string
   }
   delete process.env.DOVO_CUA_PROXY
   const driver = new StdioClientTransport({
@@ -109,6 +140,12 @@ export async function runCuaMcpProxy() {
     },
   })
   const client = new StdioServerTransport()
+  const loadSkill = config.skillCommand
+    ? async () => {
+        const { cuaSkillInstructions } = await import('./cua.js')
+        return cuaSkillInstructions(config.skillCommand!)
+      }
+    : undefined
   const proxy = createCuaMcpProxy(
     async (action, operation, purpose) => {
       const response = await fetch(config.url, {
@@ -126,6 +163,7 @@ export async function runCuaMcpProxy() {
     },
     (message) => driver.send(message),
     (message) => client.send(message),
+    loadSkill,
   )
   let closing = false
   let queue = Promise.resolve()

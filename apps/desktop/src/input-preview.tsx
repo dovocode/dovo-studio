@@ -157,7 +157,7 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
             aria-label={state.request.kind === 'approval' ? state.request.value.title : undefined}
             aria-keyshortcuts={approvalShortcutKeys(actions) || undefined}
             aria-busy={busy}
-            className="flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            className="group/approval flex min-h-0 flex-1 flex-col focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           >
             {state.request.kind === 'question' ? (
               <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">

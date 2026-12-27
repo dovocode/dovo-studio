@@ -430,6 +430,35 @@ describe('MCP efficiency tools end-to-end runtime handlers', () => {
     ) as { result: { content: Array<{ text: string }> } }
     expect(cappedCall.result.content[0]!.text).toContain('truncated oversized upstream response')
 
+    // Aggregate UTF-8 byte-safe cap across multiple large blocks, multibyte emoji, and structuredContent
+    s.mcpGateway.setToolPruningPolicy('srv-1', null)
+    const multiBlockRaw = Buffer.from(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id: 22,
+        result: {
+          content: [
+            { type: 'text', text: '😀'.repeat(5_000) },
+            { type: 'text', text: 'B'.repeat(40_000) },
+            { type: 'text', text: 'C'.repeat(40_000) },
+            { type: 'text', text: 'D'.repeat(40_000) },
+          ],
+          structuredContent: {
+            items: Array.from({ length: 400 }, (_, i) => ({ id: i, v: 'x'.repeat(50) })),
+          },
+        },
+      }),
+    )
+    const multiBlockCappedBuf = s.mcpGateway.applyGatewayTokenDiet('srv-1', multiBlockRaw)
+    expect(multiBlockCappedBuf.byteLength).toBeLessThan(18 * 1024)
+    const multiBlockCapped = JSON.parse(multiBlockCappedBuf.toString('utf8')) as {
+      result: { content: Array<{ text: string }>; structuredContent: { truncated?: boolean } }
+    }
+    expect(multiBlockCapped.result.content[0]!.text).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/,
+    )
+    expect(multiBlockCapped.result.structuredContent.truncated).toBe(true)
+
     // Reversible opt-out restores raw pass-through AND persists in SQLite across store restarts
     s.mcpGateway.setToolPruningPolicy('srv-1', { enabled: false })
     const raw = Buffer.from(
@@ -568,5 +597,124 @@ describe('MCP efficiency tools end-to-end runtime handlers', () => {
     }
     expect(result.pools.codex?.[0]?.resetsAt).toBe('2026-12-12T01:00:00.000Z')
     expect(result.pools.claude?.[0]?.resetsAt).toBe('2026-12-13T02:00:00.000Z')
+  })
+
+  it('bounds read_symbol to 12 KiB, paginates git_context diff_file hunks, and reports saved vs handover vs active session context', async () => {
+    const { s, dir } = createHarness()
+
+    // Large symbol (> 12 KiB) returns line-aligned truncated contents with continuation metadata
+    const bodyLines = Array.from(
+      { length: 260 },
+      (_, index) => `  const line${index} = '${'x'.repeat(60)}'`,
+    )
+    writeFileSync(
+      join(dir, 'huge.ts'),
+      ['export function hugeFunction() {', ...bodyLines, '  return 1', '}'].join('\n'),
+      'utf8',
+    )
+    const symbolResult = (await runCodeIntelTool(s, 'task-1', {
+      action: 'read_symbol',
+      path: 'huge.ts',
+      symbol: 'hugeFunction',
+    })) as {
+      contents: string
+      truncated?: boolean
+      endLine: number
+      totalLines?: number
+      nextStartLine?: number
+      hint?: string
+    }
+    expect(symbolResult.truncated).toBe(true)
+    expect(Buffer.byteLength(symbolResult.contents, 'utf8')).toBeLessThanOrEqual(12 * 1024)
+    expect(symbolResult.nextStartLine).toBe(symbolResult.endLine + 1)
+    expect(symbolResult.totalLines).toBeGreaterThan(symbolResult.endLine)
+    expect(symbolResult.hint).toContain(`startLine:${symbolResult.nextStartLine}`)
+
+    // Multi-hunk file diff paginates cleanly via hunkOffset and limit
+    execFileSync('git', ['init'], { cwd: dir })
+    execFileSync('git', ['config', 'user.email', 'test@dovo.local'], { cwd: dir })
+    execFileSync('git', ['config', 'user.name', 'Dovo Test'], { cwd: dir })
+    const baseFileLines = Array.from({ length: 80 }, (_, idx) => `const row_${idx} = ${idx}`)
+    writeFileSync(join(dir, 'multi.ts'), `${baseFileLines.join('\n')}\n`, 'utf8')
+    execFileSync('git', ['add', 'multi.ts'], { cwd: dir })
+    execFileSync('git', ['commit', '-m', 'base'], { cwd: dir })
+    const editedLines = [...baseFileLines]
+    editedLines[2] = 'const row_2 = 200'
+    editedLines[25] = 'const row_25 = 2500'
+    editedLines[55] = 'const row_55 = 5500'
+    writeFileSync(join(dir, 'multi.ts'), `${editedLines.join('\n')}\n`, 'utf8')
+
+    const page1 = (await runGitContextTool(s, 'task-1', {
+      action: 'diff_file',
+      path: 'multi.ts',
+      hunkOffset: 0,
+      limit: 2,
+    })) as {
+      hunkCount?: number
+      returnedHunks?: number
+      hasMore?: boolean
+      nextHunkIndex?: number
+      patch?: string
+    }
+    expect(page1.hunkCount).toBe(3)
+    expect(page1.returnedHunks).toBe(2)
+    expect(page1.hasMore).toBe(true)
+    expect(page1.nextHunkIndex).toBe(2)
+    expect(page1.patch).toContain('row_2 = 200')
+    expect(page1.patch).not.toContain('row_55 = 5500')
+
+    const page2 = (await runGitContextTool(s, 'task-1', {
+      action: 'diff_file',
+      path: 'multi.ts',
+      hunkOffset: 2,
+      limit: 2,
+    })) as {
+      hunkCount?: number
+      returnedHunks?: number
+      hasMore?: boolean
+      patch?: string
+    }
+    expect(page2.hunkCount).toBe(3)
+    expect(page2.returnedHunks).toBe(1)
+    expect(page2.hasMore).toBeUndefined()
+    expect(page2.patch).toContain('row_55 = 5500')
+
+    // context_control inspect distinguishes saved transcript, next handover, and active resumed session
+    s.store.updateTaskHistory('task-1', (current) => ({
+      ...current,
+      sessionId: 'sess-active-1',
+      contextUsage: { used: 42_000, limit: 200_000, updatedAt: '2026-12-11T20:05:00Z' },
+    }))
+    const withCompetitive = {
+      ...s,
+      competitive: {
+        listSelectiveCompactions: () => [
+          {
+            id: 'cmp-1',
+            taskId: 'task-1',
+            direction: 'up_to_here' as const,
+            anchorMessageId: 'm2',
+            replacedMessageIds: ['m1', 'm2'],
+            summaryText: 'Short summary',
+            restored: false,
+            createdAt: '2026-12-11T20:05:00Z',
+          },
+        ],
+      },
+    } as unknown as Services
+    const inspect = runContextControlTool(withCompetitive, 'task-1', {
+      action: 'inspect',
+    }) as {
+      savedTranscriptBytes?: number
+      nextHandoverBytes?: number
+      activeSessionTokens?: number
+      activeCompactionCount?: number
+      compactionNote?: string
+    }
+    expect(inspect.savedTranscriptBytes).toBeGreaterThan(0)
+    expect(inspect.nextHandoverBytes).toBeLessThan(inspect.savedTranscriptBytes!)
+    expect(inspect.activeSessionTokens).toBe(42_000)
+    expect(inspect.activeCompactionCount).toBe(1)
+    expect(inspect.compactionNote).toContain('future handovers')
   })
 })

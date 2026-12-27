@@ -339,12 +339,42 @@ export function ConversationHistory({
 }
 export function useConversationHistory() {
   const ready = useContext(HistoryReady)
-  const { scrollRef } = useStickToBottomContext()
-  return { ready, scrollRef }
+  const { scrollRef, isAtBottom } = useStickToBottomContext()
+  return { ready, scrollRef, isAtBottom }
 }
 
-export function ConversationScrollButton() {
-  return <SharedConversationScrollButton reduceMotion={reducedMotion()} />
+export function ConversationScrollButton({
+  label,
+  attention = false,
+  newReplySignal,
+  newReplyLabel,
+}: {
+  label?: string
+  attention?: boolean
+  newReplySignal?: string
+  newReplyLabel?: string
+} = {}) {
+  const { isAtBottom } = useStickToBottomContext()
+  const [hasNewReply, setHasNewReply] = useState(false)
+  const seenSignalRef = useRef(newReplySignal)
+  useEffect(() => {
+    if (isAtBottom) {
+      seenSignalRef.current = newReplySignal
+      setHasNewReply(false)
+      return
+    }
+    if (newReplySignal && newReplySignal !== seenSignalRef.current) {
+      setHasNewReply(true)
+    }
+  }, [isAtBottom, newReplySignal])
+  const effectiveLabel = attention ? label : hasNewReply && newReplyLabel ? newReplyLabel : label
+  return (
+    <SharedConversationScrollButton
+      reduceMotion={reducedMotion()}
+      label={effectiveLabel}
+      attention={attention}
+    />
+  )
 }
 
 // Kept inside the conversation context so jumping also suspends automatic following.
@@ -401,7 +431,10 @@ export function ConversationRail({
         aria-label="Conversation turns"
         onPointerLeave={() => setHovered(null)}
         onKeyDown={(event) => {
-          if (event.key === 'Escape') setHovered(null)
+          if (event.key === 'Escape' && hovered !== null) {
+            event.preventDefault()
+            setHovered(null)
+          }
         }}
         className="absolute bottom-6 left-0 top-6 hidden w-12 flex-col items-start justify-center overflow-visible py-1 md:flex"
       >

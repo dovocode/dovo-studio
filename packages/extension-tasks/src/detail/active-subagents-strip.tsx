@@ -22,15 +22,18 @@ import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
 import { Button } from '@dovo/studio-ui'
 import {
+  AlertTriangle,
   Bot,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   GitPullRequest,
   LoaderCircle,
   Square,
   Terminal,
+  X,
 } from 'lucide-react'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 
 const EMPTY_TASKS: readonly Task[] = []
 const EMPTY_TERMINALS: readonly TerminalInfo[] = []
@@ -167,11 +170,13 @@ function pullAttentionRank(status: NonNullable<Task['pullStatus']>): number {
 export function ActiveSubagentsStrip({
   task,
   onOpenAgents,
+  onOpenChild,
   onOpenTerminal,
   onOpenPull,
 }: {
   task: Task
   onOpenAgents?: () => void
+  onOpenChild?: (child: { taskId: string; agent?: Subagent }) => void
   onOpenTerminal?: (terminalId: string) => void
   onOpenPull?: (url: string) => void
 }) {
@@ -237,11 +242,34 @@ export function ActiveSubagentsStrip({
   const [now, setNow] = useState(Date.now)
   const [expanded, setExpanded] = useState(false)
   const [tails, setTails] = useState<Record<string, string>>({})
+  const [recentFinish, setRecentFinish] = useState<{
+    taskId: string
+    count: number
+    names: string[]
+  } | null>(null)
+  const prevActiveRef = useRef<{ taskId: string; count: number; names: string[] }>({
+    taskId: task.id,
+    count: 0,
+    names: [],
+  })
   const confirmStop = useConfirmStopSubagents(task)
   const uiText = useInterfaceText()
   const [failure, setFailure] = useState<{ taskId: string; message: string }>()
   const error = failure?.taskId === task.id ? failure.message : undefined
   const [stopping, setStopping] = useState(false)
+
+  useEffect(() => {
+    const prev = prevActiveRef.current
+    const names = active.map((agent) => agent.name)
+    if (prev.taskId === task.id && prev.count > 0 && active.length === 0) {
+      setRecentFinish({ taskId: task.id, count: prev.count, names: prev.names })
+    } else if (active.length > 0 || prev.taskId !== task.id) {
+      setRecentFinish((current) =>
+        current && (current.taskId !== task.id || active.length > 0) ? null : current,
+      )
+    }
+    prevActiveRef.current = { taskId: task.id, count: active.length, names }
+  }, [task.id, active])
 
   useEffect(() => {
     if (!active.length && !activeTerminals.length) return
@@ -279,11 +307,75 @@ export function ActiveSubagentsStrip({
 
   const hasSubagents = active.length > 0
   const hasCommands = activeTerminals.length > 0
-  const hasAttentionPulls = watchedPulls.some(
-    (entry) => entry.checks === 'failed' || entry.checks === 'pending',
-  )
+  const hasFailedPulls = watchedPulls.some((entry) => entry.checks === 'failed')
+  const hasPendingPulls = watchedPulls.some((entry) => entry.checks === 'pending')
+  const hasAttentionPulls = hasFailedPulls || hasPendingPulls
   const hasWork = children.length > 0 || hasCommands || hasAttentionPulls
-  if (!hasWork) return error ? <span role="alert">{error}</span> : null
+  if (!hasWork) {
+    if (recentFinish && recentFinish.taskId === task.id) {
+      return (
+        <div
+          role="region"
+          aria-label="Finished subagents"
+          className="mx-auto mb-1.5 flex w-full max-w-[var(--chat-max)] flex-col gap-1.5 px-5 text-xs"
+        >
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-[var(--radius-card)] border border-border-hairline bg-card/80 px-3 py-1.5">
+            <CheckCircle2 aria-hidden="true" className="size-3.5 shrink-0 text-status-success" />
+            <span role="status" className="shrink-0 font-medium text-foreground">
+              {recentFinish.count === 1
+                ? '1 subagent finished'
+                : `${recentFinish.count} subagents finished`}
+            </span>
+            {recentFinish.names.slice(0, 2).map((name, index) => (
+              <span
+                key={`${name}:${index}`}
+                className="max-w-44 truncate rounded-full bg-control-bg/75 px-2 py-0.5 text-micro text-muted-foreground"
+              >
+                {name}
+              </span>
+            ))}
+            <div className="ml-auto flex items-center gap-0.5">
+              {onOpenAgents && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-micro text-foreground"
+                  onClick={() => {
+                    setRecentFinish(null)
+                    onOpenAgents()
+                  }}
+                >
+                  Review
+                </Button>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label={uiText('Dismiss')}
+                className="h-6 w-6 p-0 text-muted-foreground hover:text-foreground"
+                onClick={() => setRecentFinish(null)}
+              >
+                <X aria-hidden="true" className="size-3" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      )
+    }
+    return error ? <span role="alert">{error}</span> : null
+  }
+
+  const openChild = (child: ChildRow) => {
+    const childTaskId =
+      child.agent?.source === 'dovo' ? (child.agent.taskId ?? child.agent.id) : undefined
+    if (childTaskId && onOpenChild) {
+      onOpenChild({ taskId: childTaskId, agent: child.agent })
+      return
+    }
+    onOpenAgents?.()
+  }
 
   const stopAll = async () => {
     if (stopping) return
@@ -306,6 +398,7 @@ export function ActiveSubagentsStrip({
     }
   }
 
+  const attentionCount = children.filter((child) => Boolean(child.attention)).length
   const summaryParts: string[] = []
   if (hasSubagents)
     summaryParts.push(
@@ -316,6 +409,10 @@ export function ActiveSubagentsStrip({
       remote.length === 1
         ? '1 remote subagent waiting'
         : `${remote.length} remote subagents waiting`,
+    )
+  if (attentionCount > 0)
+    summaryParts.push(
+      attentionCount === 1 ? '1 needs attention' : `${attentionCount} need attention`,
     )
   if (hasCommands)
     summaryParts.push(
@@ -330,25 +427,34 @@ export function ActiveSubagentsStrip({
         : `${watchedPulls.length} watched PRs`,
     )
 
+  const showWarningIcon =
+    !hasSubagents && !hasCommands && !remote.length && hasFailedPulls && !hasPendingPulls
+
   return (
     <div
-      role="status"
+      role="region"
       aria-label="Running subagents"
       className="mx-auto mb-1.5 flex w-full max-w-[var(--chat-max)] flex-col gap-1.5 px-5 text-xs"
     >
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 rounded-[var(--radius-card)] border border-border-hairline bg-card/80 px-3 py-1.5">
-        <LoaderCircle
-          aria-hidden="true"
-          className="size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none"
-        />
-        <span className="shrink-0 font-medium text-foreground">{summaryParts.join(' · ')}</span>
+        {showWarningIcon ? (
+          <AlertTriangle aria-hidden="true" className="size-3.5 shrink-0 text-status-warning" />
+        ) : (
+          <LoaderCircle
+            aria-hidden="true"
+            className="size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none"
+          />
+        )}
+        <span role="status" className="shrink-0 font-medium text-foreground">
+          {summaryParts.join(' · ')}
+        </span>
         {children.slice(0, 3).map((child) => {
           const elapsed = child.agent && subagentElapsed(child.agent, now)
           return (
             <button
               key={child.key}
               type="button"
-              onClick={() => onOpenAgents?.()}
+              onClick={() => openChild(child)}
               className="inline-flex max-w-56 items-center gap-1 truncate rounded-full bg-control-bg/75 px-2 py-0.5 text-micro text-foreground transition-colors hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-primary"
               title={[child.name, child.attention, child.access, child.activity, elapsed]
                 .filter(Boolean)
@@ -374,7 +480,7 @@ export function ActiveSubagentsStrip({
         {children.length > 3 && (
           <button
             type="button"
-            onClick={() => onOpenAgents?.()}
+            onClick={() => setExpanded((value) => !value)}
             className="rounded-full px-1.5 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-control-hover hover:text-foreground"
           >
             +{children.length - 3} more
@@ -397,17 +503,6 @@ export function ActiveSubagentsStrip({
             )}
             Details
           </Button>
-          {onOpenAgents && children.length > 0 && (
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-6 px-2 text-micro text-muted-foreground hover:text-foreground"
-              onClick={onOpenAgents}
-            >
-              Inspect
-            </Button>
-          )}
           {hasSubagents && (
             <Button
               type="button"
@@ -431,9 +526,20 @@ export function ActiveSubagentsStrip({
         >
           {children.length > 0 && (
             <div className="space-y-0.5">
-              <p className="px-1.5 text-micro font-medium text-muted-foreground">
-                Subagents · {children.length}
-              </p>
+              <div className="flex items-center justify-between gap-2 px-1.5">
+                <p className="text-micro font-medium text-muted-foreground">
+                  Subagents · {children.length}
+                </p>
+                {onOpenAgents && (
+                  <button
+                    type="button"
+                    className="text-micro text-muted-foreground hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary"
+                    onClick={onOpenAgents}
+                  >
+                    Open Agents panel
+                  </button>
+                )}
+              </div>
               {children.map((child) => {
                 const elapsed = child.agent && subagentElapsed(child.agent, now)
                 return (
@@ -445,7 +551,7 @@ export function ActiveSubagentsStrip({
                     <button
                       type="button"
                       className="min-w-0 flex-1 truncate text-left font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-                      onClick={() => onOpenAgents?.()}
+                      onClick={() => openChild(child)}
                     >
                       {child.name}
                     </button>

@@ -4,7 +4,7 @@ import type { WorkspaceControls } from '../chat/composer/composer-workspace'
 import { InlineThreadSuggestions } from '../chat/thread-sharing'
 import { CodeReviewCard } from '../review/code-review-card'
 import type { CodeFinding } from '@dovo/protocol'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { LoaderCircle } from 'lucide-react'
 import { useApplicationState } from '@dovo/studio-core/state'
@@ -52,6 +52,7 @@ import {
 import { Schema } from 'effect'
 import {
   useAppPreferences,
+  useStudioHost,
   responses,
   type Task,
   type WorkspaceContextValue,
@@ -71,6 +72,7 @@ import { PreparationProgress } from '../chat/thread/preparation-progress'
 import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
 import { ReviewFindings } from '../chat/thread/review-findings'
 import { ActiveSubagentsStrip } from './active-subagents-strip'
+import { useUserAction } from './use-user-action'
 import { useTaskViewed } from '../chat/thread/use-task-viewed'
 import { Button } from '@dovo/studio-ui'
 import { ArtifactOpenContext } from '../chat/artifact-open-context'
@@ -197,6 +199,9 @@ export function TaskConversation({
   onComposerInsertApplied?: () => void
 }) {
   const uiText = useInterfaceText()
+  const host = useStudioHost()
+  const userAction = useUserAction(task.id)
+  const [showAllNotices, setShowAllNotices] = useState(false)
 
   const { collapseComposerOnScroll, minimalComposer } = useAppPreferences(
     conversationPreferenceKeys,
@@ -862,6 +867,14 @@ export function TaskConversation({
                 revealMessage={revealMessage}
                 onRevealHandled={onRevealHandled}
                 pending={threadPending.length ? threadPending : undefined}
+                onRetryPending={(item) => {
+                  setComposerCollapsed(false)
+                  window.dispatchEvent(
+                    new CustomEvent('dovo:retry-pending-message', {
+                      detail: { taskId: task.id, messageId: item.message.id },
+                    }),
+                  )
+                }}
               />
             </ArtifactOpenContext>
           )}
@@ -874,49 +887,38 @@ export function TaskConversation({
               retryError={retryError}
             />
           ) : null}
-          <SpendPauseNotice task={task} />
-          {actionApprovalsSupported && activeSessionGrants.length > 0 && (
-            <div className="mx-auto w-full max-w-[var(--chat-max)] px-5 pb-1.5">
-              <ActiveSessionGrantsBanner
-                grants={activeSessionGrants}
-                onRevoke={(grantId) => {
-                  void request(
-                    '/api/approvals/session-grants/revoke',
-                    { grantId },
-                    responses.ok,
-                  ).catch(() => {})
-                }}
-              />
-            </div>
-          )}
-          {selectiveCompactionSupported && compactionRecords.length > 0 && (
-            <div className="mx-auto w-full max-w-[var(--chat-max)] px-5 pb-1.5">
-              <SelectiveCompactionBanner
-                supported
-                records={compactionRecords}
-                onRestore={(compactionId) => {
-                  void request(
-                    '/api/tasks/selective-compact',
-                    { action: 'restore', taskId: task.id, compactionId },
-                    Schema.Unknown,
-                  )
-                    .then((res) => {
-                      const updated = (res as { record?: SelectiveCompactionRecord })?.record
-                      if (updated) {
-                        setCompactionRecords((prev) =>
-                          prev.map((r) => (r.id === updated.id ? updated : r)),
-                        )
-                      }
-                    })
-                    .catch(() => {})
-                }}
-              />
+          {userAction.error && (
+            <div
+              role="alert"
+              className="mx-auto mb-1.5 flex w-full max-w-[var(--chat-max)] items-center justify-between gap-2 px-5 text-xs text-status-danger"
+            >
+              <span className="min-w-0 truncate">
+                Could not {userAction.error.label}: {userAction.error.message}
+              </span>
+              <div className="flex shrink-0 items-center gap-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-xs [@media(pointer:coarse)]:min-h-9"
+                  disabled={userAction.busyKey === userAction.error.key}
+                  onClick={() => void userAction.error?.retry()}
+                >
+                  {uiText('Retry')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-6 px-2 text-xs text-muted-foreground [@media(pointer:coarse)]:min-h-9"
+                  onClick={userAction.clear}
+                >
+                  {uiText('Dismiss')}
+                </Button>
+              </div>
             </div>
           )}
           <RunControls task={task} showFailure={!preparation?.failed} mode="non-approvals" />
-          {(task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) && (
-            <QuotaResumeNotice task={task} command={visible && quotaCommand} />
-          )}
           {!temporary &&
             !welcome &&
             (() => {
@@ -952,11 +954,16 @@ export function TaskConversation({
                     }
                     onSpawnSharedWorktree={() => {
                       if (!connected) return
-                      void request(
-                        '/api/tasks/spawn-shared-worktree',
-                        { sourceTaskId: task.id },
-                        Schema.Unknown,
-                      ).catch(() => undefined)
+                      void userAction.run(
+                        'spawn-shared-worktree',
+                        'start shared worktree thread',
+                        () =>
+                          request(
+                            '/api/tasks/spawn-shared-worktree',
+                            { sourceTaskId: task.id },
+                            Schema.Unknown,
+                          ),
+                      )
                     }}
                     onGroupUnderThread={
                       threadParentLinkingSupported && !task.groupedParent && connected
@@ -967,15 +974,18 @@ export function TaskConversation({
                         : undefined
                     }
                     onCancelWatch={(watchId) => {
-                      void request(
-                        '/api/tasks/completion-watch/cancel',
-                        { watchId },
-                        Schema.Unknown,
+                      void userAction.run(
+                        `cancel-watch:${watchId}`,
+                        'cancel completion watch',
+                        () =>
+                          request(
+                            '/api/tasks/completion-watch/cancel',
+                            { watchId },
+                            Schema.Unknown,
+                          ).then(() =>
+                            setCompletionWatches((prev) => prev.filter((w) => w.id !== watchId)),
+                          ),
                       )
-                        .then(() =>
-                          setCompletionWatches((prev) => prev.filter((w) => w.id !== watchId)),
-                        )
-                        .catch(() => undefined)
                     }}
                   />
                 </div>
@@ -988,31 +998,212 @@ export function TaskConversation({
                 </div>
               )
             })()}
+          {(() => {
+            const rankedNotices: Array<{ key: string; node: ReactNode }> = []
+            if (task.spendPause) {
+              rankedNotices.push({
+                key: 'spend-pause',
+                node: <SpendPauseNotice task={task} />,
+              })
+            }
+            if (task.quotaContinuation || task.turns?.at(-1)?.quotaRetryAt) {
+              rankedNotices.push({
+                key: 'quota-resume',
+                node: <QuotaResumeNotice task={task} command={visible && quotaCommand} />,
+              })
+            }
+            if (actionApprovalsSupported && activeSessionGrants.length > 0) {
+              rankedNotices.push({
+                key: 'session-grants',
+                node: (
+                  <div className="mx-auto w-full max-w-[var(--chat-max)] px-5 pb-1.5">
+                    <ActiveSessionGrantsBanner
+                      grants={activeSessionGrants}
+                      onRevoke={(grantId) => {
+                        void userAction.run(`revoke-grant:${grantId}`, 'revoke session grant', () =>
+                          request(
+                            '/api/approvals/session-grants/revoke',
+                            { grantId },
+                            responses.ok,
+                          ),
+                        )
+                      }}
+                    />
+                  </div>
+                ),
+              })
+            }
+            if (selectiveCompactionSupported && compactionRecords.length > 0) {
+              rankedNotices.push({
+                key: 'selective-compaction',
+                node: (
+                  <div className="mx-auto w-full max-w-[var(--chat-max)] px-5 pb-1.5">
+                    <SelectiveCompactionBanner
+                      supported
+                      records={compactionRecords}
+                      onRestore={(compactionId) => {
+                        void userAction.run(
+                          `restore-compaction:${compactionId}`,
+                          'restore compacted messages',
+                          () =>
+                            request(
+                              '/api/tasks/selective-compact',
+                              { action: 'restore', taskId: task.id, compactionId },
+                              Schema.Unknown,
+                            ).then((res) => {
+                              const updated = (res as { record?: SelectiveCompactionRecord })
+                                ?.record
+                              if (updated) {
+                                setCompactionRecords((prev) =>
+                                  prev.map((r) => (r.id === updated.id ? updated : r)),
+                                )
+                              }
+                            }),
+                        )
+                      }}
+                    />
+                  </div>
+                ),
+              })
+            }
+            if (!hasBlockingInput && (budget.tokenExceeded || budget.timeExceeded)) {
+              rankedNotices.push({
+                key: 'thread-budget',
+                node: (
+                  <p
+                    role="status"
+                    className="mx-auto w-full max-w-[var(--chat-max)] px-5 py-1.5 text-micro text-status-warning"
+                  >
+                    Thread budget reached ·{' '}
+                    {budget.tokens !== undefined
+                      ? `${budget.tokens.toLocaleString()} tokens`
+                      : 'tokens unavailable'}{' '}
+                    · {Math.round(budget.minutes)}m
+                  </p>
+                ),
+              })
+            }
+            if (!hasBlockingInput && viewed.error) {
+              rankedNotices.push({
+                key: 'viewed-error',
+                node: (
+                  <div
+                    role="status"
+                    className="mx-auto flex w-full max-w-[var(--chat-max)] items-center gap-2 px-5 text-xs text-muted-foreground"
+                  >
+                    <span title={viewed.error}>Couldn’t update read status.</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-7 text-xs"
+                      onClick={viewed.retry}
+                    >
+                      {uiText('Retry')}
+                    </Button>
+                  </div>
+                ),
+              })
+            }
+            if (!hasBlockingInput && !temporary && !welcome && threadBarriers.length > 0) {
+              rankedNotices.push({
+                key: 'thread-barriers',
+                node: (
+                  <div className="mx-auto w-full max-w-[var(--chat-max)] px-5 pb-1.5">
+                    <ActiveThreadBarriersBanner
+                      barriers={threadBarriers}
+                      onTriggerNow={(barrierId) => {
+                        void userAction.run(
+                          `trigger-barrier:${barrierId}`,
+                          'trigger waiting barrier',
+                          () =>
+                            request(
+                              '/api/tasks/barriers/trigger-now',
+                              { barrierId },
+                              threadWaitBarrierSingleResponseSchema,
+                            ).then(() =>
+                              window.dispatchEvent(new CustomEvent('dovo:barriers-changed')),
+                            ),
+                        )
+                      }}
+                      onCancel={(barrierId) => {
+                        void userAction.run(
+                          `cancel-barrier:${barrierId}`,
+                          'cancel waiting barrier',
+                          () =>
+                            request(
+                              '/api/tasks/barriers/cancel',
+                              { barrierId },
+                              threadWaitBarrierSingleResponseSchema,
+                            ).then(() =>
+                              window.dispatchEvent(new CustomEvent('dovo:barriers-changed')),
+                            ),
+                        )
+                      }}
+                    />
+                  </div>
+                ),
+              })
+            }
+            if (!hasBlockingInput && !temporary && !welcome && reasoningWarning) {
+              rankedNotices.push({
+                key: 'reasoning-warning',
+                node: (
+                  <div className="mx-auto w-full max-w-[var(--chat-max)] px-5 pb-1.5">
+                    <ReasoningBudgetWarningBanner
+                      warning={reasoningWarning}
+                      onDismiss={() => latestTurn && setDismissedReasoningWarnTurn(latestTurn.id)}
+                      onRetryLowerEffort={(effort) => {
+                        if (!connected) return
+                        void userAction.run(
+                          `retry-lower-effort:${effort}`,
+                          `retry with ${effort} reasoning effort`,
+                          () =>
+                            request(
+                              '/api/tasks/message',
+                              {
+                                id: task.id,
+                                messageId: randomUUID(),
+                                text: `Please retry the last step with ${effort} reasoning effort and provide a concise final answer.`,
+                                attachmentIds: [],
+                              },
+                              responses.ok,
+                            ),
+                        )
+                      }}
+                    />
+                  </div>
+                ),
+              })
+            }
+            if (!rankedNotices.length) return null
+            const displayed = showAllNotices ? rankedNotices : rankedNotices.slice(0, 1)
+            const hiddenCount = rankedNotices.length - 1
+            return (
+              <div data-ranked-notices="" className="space-y-1">
+                {displayed.map((notice) => (
+                  <div key={notice.key}>{notice.node}</div>
+                ))}
+                {hiddenCount > 0 && (
+                  <div className="mx-auto flex w-full max-w-[var(--chat-max)] justify-end px-5 pb-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-expanded={showAllNotices}
+                      className="h-6 px-2 text-micro text-muted-foreground hover:text-foreground [@media(pointer:coarse)]:min-h-9"
+                      onClick={() => setShowAllNotices((prev) => !prev)}
+                    >
+                      {showAllNotices
+                        ? 'Show fewer notices'
+                        : `+${hiddenCount} more ${hiddenCount === 1 ? 'notice' : 'notices'}`}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )
+          })()}
           {!hasBlockingInput && (
             <>
-              {(budget.tokenExceeded || budget.timeExceeded) && (
-                <p
-                  role="status"
-                  className="mx-auto w-full max-w-[var(--chat-max)] px-5 py-1.5 text-micro text-status-warning"
-                >
-                  Thread budget reached ·{' '}
-                  {budget.tokens !== undefined
-                    ? `${budget.tokens.toLocaleString()} tokens`
-                    : 'tokens unavailable'}{' '}
-                  · {Math.round(budget.minutes)}m
-                </p>
-              )}
-              {viewed.error && (
-                <div
-                  role="status"
-                  className="flex items-center gap-2 px-5 text-xs text-muted-foreground"
-                >
-                  <span title={viewed.error}>Couldn’t update read status.</span>
-                  <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={viewed.retry}>
-                    {uiText('Retry')}
-                  </Button>
-                </div>
-              )}
               {onCodeReview && (
                 <CodeReviewCard task={task} onOpen={onCodeReview} visible={visible} />
               )}
@@ -1021,31 +1212,13 @@ export function TaskConversation({
               <ActiveSubagentsStrip
                 task={task}
                 onOpenAgents={onOpenAgents}
+                onOpenChild={({ taskId }) =>
+                  onAside ? onAside(taskId) : host.navigate({ viewId: 'tasks', entityId: taskId })
+                }
                 onOpenTerminal={onTerminal}
               />
               {!temporary && !welcome && (
                 <div className="mx-auto w-full max-w-[var(--chat-max)] space-y-2 px-5 pb-2 empty:hidden">
-                  <ActiveThreadBarriersBanner
-                    barriers={threadBarriers}
-                    onTriggerNow={(barrierId) => {
-                      void request(
-                        '/api/tasks/barriers/trigger-now',
-                        { barrierId },
-                        threadWaitBarrierSingleResponseSchema,
-                      )
-                        .then(() => window.dispatchEvent(new CustomEvent('dovo:barriers-changed')))
-                        .catch(() => undefined)
-                    }}
-                    onCancel={(barrierId) => {
-                      void request(
-                        '/api/tasks/barriers/cancel',
-                        { barrierId },
-                        threadWaitBarrierSingleResponseSchema,
-                      )
-                        .then(() => window.dispatchEvent(new CustomEvent('dovo:barriers-changed')))
-                        .catch(() => undefined)
-                    }}
-                  />
                   {!task.sideThread &&
                     task.delegation?.role !== 'agent-thread' &&
                     taskHasParentLink(task) &&
@@ -1066,7 +1239,7 @@ export function TaskConversation({
                           type="button"
                           size="sm"
                           variant="ghost"
-                          className="h-5 px-1.5 text-micro"
+                          className="h-6 px-2 text-micro [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:px-2.5"
                           disabled={
                             !connected ||
                             (task.status === 'running' && Boolean(task.delegation)) ||
@@ -1082,17 +1255,27 @@ export function TaskConversation({
                           onClick={() => {
                             if (!connected) return
                             if (subthreadPromotionSupported) {
-                              void request(
-                                '/api/tasks/promote-subthread',
-                                { taskIds: [task.id] },
-                                promoteSubthreadResultSchema,
-                              ).catch(() => undefined)
+                              void userAction.run(
+                                `promote-subthread:${task.id}`,
+                                'promote subthread',
+                                () =>
+                                  request(
+                                    '/api/tasks/promote-subthread',
+                                    { taskIds: [task.id] },
+                                    promoteSubthreadResultSchema,
+                                  ),
+                              )
                             } else if (task.groupedParent) {
-                              void request(
-                                '/api/tasks/group-parent/unlink',
-                                { taskIds: [task.id] },
-                                Schema.Unknown,
-                              ).catch(() => undefined)
+                              void userAction.run(
+                                `unlink-parent:${task.id}`,
+                                'unlink parent thread',
+                                () =>
+                                  request(
+                                    '/api/tasks/group-parent/unlink',
+                                    { taskIds: [task.id] },
+                                    Schema.Unknown,
+                                  ),
+                              )
                             }
                           }}
                         >
@@ -1112,14 +1295,16 @@ export function TaskConversation({
                         type="button"
                         size="sm"
                         variant="outline"
-                        className="h-5 px-1.5 text-micro"
+                        className="h-6 px-2 text-micro [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:px-2.5"
                         disabled={!connected}
                         onClick={() => {
-                          void request(
-                            '/api/bot-intel/thread/adopt',
-                            { taskId: task.id },
-                            Schema.Unknown,
-                          ).catch(() => undefined)
+                          void userAction.run(`adopt-bot:${task.id}`, 'adopt Bot thread', () =>
+                            request(
+                              '/api/bot-intel/thread/adopt',
+                              { taskId: task.id },
+                              Schema.Unknown,
+                            ),
+                          )
                         }}
                       >
                         Adopt as thread
@@ -1128,14 +1313,19 @@ export function TaskConversation({
                         type="button"
                         size="sm"
                         variant="ghost"
-                        className="h-5 px-1.5 text-micro"
+                        className="h-6 px-2 text-micro [@media(pointer:coarse)]:min-h-9 [@media(pointer:coarse)]:px-2.5"
                         disabled={!connected}
                         onClick={() => {
-                          void request(
-                            '/api/bot-intel/tier/escalate',
-                            { taskId: task.id },
-                            Schema.Unknown,
-                          ).catch(() => undefined)
+                          void userAction.run(
+                            `escalate-bot:${task.id}`,
+                            'escalate Bot thread',
+                            () =>
+                              request(
+                                '/api/bot-intel/tier/escalate',
+                                { taskId: task.id },
+                                Schema.Unknown,
+                              ),
+                          )
                         }}
                       >
                         Escalate to Closer
@@ -1171,23 +1361,6 @@ export function TaskConversation({
                       }}
                     />
                   )}
-                  <ReasoningBudgetWarningBanner
-                    warning={reasoningWarning}
-                    onDismiss={() => latestTurn && setDismissedReasoningWarnTurn(latestTurn.id)}
-                    onRetryLowerEffort={(effort) => {
-                      if (!connected) return
-                      void request(
-                        '/api/tasks/message',
-                        {
-                          id: task.id,
-                          messageId: randomUUID(),
-                          text: `Please retry the last step with ${effort} reasoning effort and provide a concise final answer.`,
-                          attachmentIds: [],
-                        },
-                        responses.ok,
-                      ).catch(() => undefined)
-                    }}
-                  />
                   <ThreadMediaFilmstripDrawer
                     open={mediaOpen}
                     items={mediaItems}
@@ -1309,13 +1482,15 @@ export function TaskConversation({
               collapseComposerOnScroll &&
               composerCollapsed,
             )}
-            onSend={(text) => {
-              if (!connected || !text.trim()) return
-              void request(
+            onSend={async (text) => {
+              const trimmed = text.trim()
+              if (!trimmed) return
+              if (!connected) throw new Error('Disconnected. Reconnect to send.')
+              await request(
                 '/api/tasks/message',
-                { id: task.id, messageId: randomUUID(), text: text.trim(), attachmentIds: [] },
+                { id: task.id, messageId: randomUUID(), text: trimmed, attachmentIds: [] },
                 responses.ok,
-              ).catch(() => {})
+              )
             }}
           />
           {managePullTask === task.id && (

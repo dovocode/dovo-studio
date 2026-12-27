@@ -103,8 +103,15 @@ export class ProjectFiles {
   async all(cwd: string, plain = false, fresh = false) {
     return this.list(cwd, plain, fresh)
   }
-  directory(cwd: string, directory = '', cursor?: string, plain = false, signal?: AbortSignal) {
-    return new ProjectBrowser(this.git).directory(cwd, directory, cursor, plain, signal)
+  directory(
+    cwd: string,
+    directory = '',
+    cursor?: string,
+    plain = false,
+    signal?: AbortSignal,
+    pageSize?: number,
+  ) {
+    return new ProjectBrowser(this.git).directory(cwd, directory, cursor, plain, signal, pageSize)
   }
   contentSearch(cwd: string, query: string, plain = false, signal?: AbortSignal) {
     return new ProjectBrowser(this.git).search(cwd, query, plain, signal)

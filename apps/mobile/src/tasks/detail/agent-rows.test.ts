@@ -77,6 +77,21 @@ describe('agent rows', () => {
       '  b',
     ])
   })
+
+  it('orders sibling agents newest-first while preserving parent nesting and attention priority', () => {
+    expect(
+      outline(
+        [
+          agent('older', { startedAt: '2026-12-27T10:00:00Z' }),
+          agent('older-child-1', { parentId: 'older', startedAt: '2026-12-27T10:01:00Z' }),
+          agent('older-child-2', { parentId: 'older', startedAt: '2026-12-27T10:02:00Z' }),
+          agent('newer', { startedAt: '2026-12-27T10:03:00Z' }),
+          agent('approval-oldest', { startedAt: '2026-12-27T09:59:00Z' }),
+        ],
+        { approval: ['approval-oldest'] },
+      ),
+    ).toEqual(['approval-oldest', 'newer', 'older', '  older-child-2', '  older-child-1'])
+  })
 })
 
 const prompt = { title: 'Which API?', questions: [] }
