@@ -1,5 +1,6 @@
 import { appleSpeechBinary, prepareDictationEngine } from './dictation-engine.mjs'
 import { prepareCuaDriver } from './cua-driver.mjs'
+import { lockedUseSigningEntries, prepareLockedUse } from './locked-use.mjs'
 import { prepareRipgrep } from './ripgrep.mjs'
 import { verifyMacIconToolchain } from './mac-icon-toolchain.mjs'
 import { runtimeSmoke } from './runtime-smoke.mjs'
@@ -38,6 +39,7 @@ export function createDesktopBuilderConfig({
   application,
   dictationBundle,
   cuaBundle,
+  lockedUseBundle,
   ripgrepBundle,
   macSigningIdentity,
   env = process.env,
@@ -61,6 +63,7 @@ export function createDesktopBuilderConfig({
     extraResources: [
       { from: dictationBundle, to: 'dictation' },
       { from: cuaBundle, to: 'cua' },
+      ...(lockedUseBundle ? [{ from: lockedUseBundle, to: 'locked-use' }] : []),
       { from: ripgrepBundle, to: 'ripgrep' },
       ...(target.platform === 'linux'
         ? [{ from: join(root, 'apps/desktop/build/icon.png'), to: 'icon.png' }]
@@ -104,6 +107,9 @@ export function createDesktopBuilderConfig({
         `Contents/Resources/dictation/${appleSpeechBinary}`,
         'Contents/Resources/cua/cua-driver',
         'Contents/Resources/cua/cua-cursor-theme',
+        ...(lockedUseBundle
+          ? lockedUseSigningEntries('', root).map((entry) => entry.relativePath)
+          : []),
         'Contents/Resources/ripgrep/rg',
       ],
       extendInfo: {
@@ -297,6 +303,14 @@ async function main() {
     const cuaBundle = await timing.measure('Bundled Cua Driver', () =>
       prepareCuaDriver(root, target),
     )
+    const lockedUse = await timing.measure('macOS Locked-Use helpers', () =>
+      prepareLockedUse({
+        rootDir: root,
+        platform: target.platform,
+        arch: target.arch,
+        signIdentity: macSigningIdentity,
+      }),
+    )
     const ripgrepBundle = await timing.measure('Bundled ripgrep', () =>
       prepareRipgrep(root, target),
     )
@@ -316,6 +330,7 @@ async function main() {
         application,
         dictationBundle,
         cuaBundle,
+        lockedUseBundle: lockedUse.available ? lockedUse.bundle : undefined,
         ripgrepBundle,
         macSigningIdentity,
         beforePack: () => {

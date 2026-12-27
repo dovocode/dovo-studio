@@ -7,6 +7,7 @@ import {
 import { sshAddressSchema } from './ssh-address.js'
 import { localCommitsSchema } from '../../scm/local-commits.js'
 import { remoteDesktopSessionSchema } from '../remote-desktop.js'
+import { computerUseTaskStatusSchema, lockedUseChallengeSchema } from '../locked-use.js'
 import { peerConfigSchema, peerRelayIdentitySchema, peerRelayProviderSchema } from './peer.js'
 import { projectTransferSchema } from '../../scm/repositories/project-transfer.js'
 import { studioExtensionPageLinkSchema } from '../studio-extensions.js'
@@ -993,6 +994,22 @@ export const snapshotSchema = mutableStruct({
   agentDesktopCuaSupported: Schema.optional(Schema.Literal(true)),
   /** Opt-in signed install/remove of the Cua Perception visual-grounding extension. */
   cuaPerceptionSupported: Schema.optional(Schema.Literal(true)),
+  /** Shared runtime Computer Use broker and lock-aware readiness reporting. */
+  cuaLockAwarenessSupported: Schema.optional(Schema.Literal(true)),
+  /** Scoped display-sleep prevention while active Computer Use operations run. */
+  cuaDisplaySleepGuardSupported: Schema.optional(Schema.Literal(true)),
+  /** Thread-level waiting and human remote-unlock handoff for locked desktops. */
+  cuaUnlockRecoverySupported: Schema.optional(Schema.Literal(true)),
+  /** Linux opt-in isolated private Xvfb desktop for running Cua while the physical screen is locked. */
+  cuaPrivateDesktopSupported: Schema.optional(Schema.Literal(true)),
+  /** macOS opt-in device-signed unattended locked computer use with privacy overlay and HID re-lock. */
+  cuaLockedUseSupported: Schema.optional(Schema.Literal(true)),
+  /** Install/uninstall and device-key enrollment endpoints for locked computer use. */
+  cuaLockedUseSetupSupported: Schema.optional(Schema.Literal(true)),
+  /** Transient task-scoped computer-use waiting/approval statuses on this runtime. */
+  computerUseTasks: Schema.optional(mutableArray(computerUseTaskStatusSchema)),
+  /** Active single-use device-signed unlock challenges awaiting paired-device signature. */
+  lockedUseChallenges: Schema.optional(mutableArray(lockedUseChallengeSchema)),
   /** Review-card proposals for MCP servers, Bots, redacted problem reports, and guest shares. */
   agentPrepareProposalsSupported: Schema.optional(Schema.Literal(true)),
   /** Project-scoped Briefs for durable decisions, living specs, work items, and prototypes. */

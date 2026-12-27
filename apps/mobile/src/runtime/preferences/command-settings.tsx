@@ -1,3 +1,4 @@
+import * as SecureStore from 'expo-secure-store'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useSettingsDraft } from './settings-target'
 import { SettingsSaveBar } from '../../screens/settings-save-bar'
@@ -16,6 +17,10 @@ import {
   commandSettingsResponse,
   cuaCheckResponse,
   cuaActionResponse,
+  responses,
+  lockedUseCanonicalPayload,
+  cuaComputerUseStatusSchema,
+  type LockedUseChallenge,
   cuaActions,
   cuaActionDisabled,
   cuaInstallHelp,
@@ -28,6 +33,72 @@ import { SettingsField as Field } from '../../screens/settings-controls'
 import { SettingsAction as Action } from '../../screens/settings-controls'
 import { useAction } from '../../ui/controls/use-action'
 import { useTheme } from '../../ui/theme'
+type ComputerSwitch =
+  | 'cuaEnabled'
+  | 'cuaPrivateDesktop'
+  | 'cuaPreventDisplaySleep'
+  | 'cuaLockedUseEnabled'
+function base64(bytes: ArrayBuffer) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
+}
+async function signingKey(id: string, enroll: boolean) {
+  const storage =
+    'dovo.locked.' +
+    base64(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(id))).replace(
+      /[^a-zA-Z0-9]/g,
+      '',
+    )
+  const saved = await SecureStore.getItemAsync(storage)
+  if (saved) {
+    const key = JSON.parse(saved) as { publicKey: string; privateKey: string }
+    return {
+      publicKey: key.publicKey,
+      privateKey: await crypto.subtle.importKey(
+        'pkcs8',
+        Uint8Array.from(atob(key.privateKey), (c) => c.charCodeAt(0)),
+        'Ed25519',
+        false,
+        ['sign'],
+      ),
+    }
+  }
+  if (!enroll) throw new Error('Enroll this device while the Mac is unlocked.')
+  const pair = (await crypto.subtle.generateKey('Ed25519', true, [
+    'sign',
+    'verify',
+  ])) as CryptoKeyPair
+  const publicKey = base64(await crypto.subtle.exportKey('spki', pair.publicKey))
+  await SecureStore.setItemAsync(
+    storage,
+    JSON.stringify({
+      publicKey,
+      privateKey: base64(await crypto.subtle.exportKey('pkcs8', pair.privateKey)),
+    }),
+    { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY },
+  )
+  return { publicKey, privateKey: pair.privateKey }
+}
+async function signedRequest(runtimeId: string, challenge?: LockedUseChallenge) {
+  if (
+    challenge &&
+    (challenge.runtimeId !== runtimeId || !(Date.parse(challenge.expiresAt) > Date.now()))
+  )
+    throw new Error('Unlock request expired or belongs to another Mac.')
+  try {
+    const key = await signingKey(runtimeId, !challenge)
+    if (!challenge) return { algorithm: 'ed25519', publicKey: key.publicKey }
+    const bytes = new TextEncoder().encode(lockedUseCanonicalPayload(challenge))
+    return {
+      challengeId: challenge.challengeId,
+      signature: base64(await crypto.subtle.sign('Ed25519', key.privateKey, bytes)),
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Enroll')) throw error
+    throw new Error(
+      'Secure Ed25519 signing unavailable. Use another enrolled device or unlock locally.',
+    )
+  }
+}
 export function CommandSettings({ computerUse = false }: { computerUse?: boolean }) {
   const uiText = useInterfaceText()
 
@@ -105,7 +176,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
       cuaGeneration.current++
     }
   }, [read, connected, computerUse, retry])
-  const toggleComputerUse = (value: boolean) =>
+  const toggleComputerUse = (value: boolean, field: ComputerSwitch = 'cuaEnabled') =>
     act(() =>
       mobileWorkflow(function* () {
         if (!settings || !baseline) return
@@ -113,12 +184,12 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
         const draftCua = settings.cua
         const generation = ++cuaGeneration.current
         setSaved(false)
-        setSettings({ ...settings, cuaEnabled: value })
+        setSettings({ ...settings, [field]: value })
         const result = yield* callEffect(
           '/api/commands/save',
           {
             before: previousBaseline,
-            after: { ...previousBaseline, cuaEnabled: value },
+            after: { ...previousBaseline, [field]: value },
           },
           commandSettingsResponse,
         ).pipe(
@@ -146,6 +217,78 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
         if (refreshed && generation === cuaGeneration.current) setCua(refreshed)
       }),
     )
+  const monitor = computerUse && connected && !busy && snapshot?.cuaLockAwarenessSupported && !!cua
+  useEffect(() => {
+    if (!monitor) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      try {
+        const computerUse = await runClientEffect(
+          readEffect('/api/commands/cua/computer-use', {}, cuaComputerUseStatusSchema),
+        )
+        if (!stopped) setCua((current) => (current ? { ...current, computerUse } : current))
+      } catch {
+        if (!stopped) setCua((current) => (current ? { ...current, computerUse: null } : current))
+      } finally {
+        if (!stopped) timer = setTimeout(refresh, 5000)
+      }
+    }
+    timer = setTimeout(refresh, 5000)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [monitor, readEffect, snapshot?.runtimeId])
+  const status = cua?.computerUse
+  const locked = status?.lockedUse
+  const signing = Boolean(
+    globalThis.crypto?.subtle && typeof btoa === 'function' && typeof atob === 'function',
+  )
+  const switches = [
+    [
+      snapshot?.cuaDisplaySleepGuardSupported,
+      'cuaPreventDisplaySleep',
+      'Keep display awake during computer use',
+    ],
+    [
+      snapshot?.cuaPrivateDesktopSupported && cua?.platform === 'linux',
+      'cuaPrivateDesktop',
+      'Private virtual desktop (Xvfb)',
+    ],
+    [
+      snapshot?.cuaLockedUseSupported && cua?.platform === 'darwin',
+      'cuaLockedUseEnabled',
+      'Locked computer access (device-signed)',
+    ],
+  ] as const
+  const lockedAction = (
+    action: 'enroll' | 'unenroll' | 'approve' | 'deny',
+    deviceId?: string,
+    challenge?: LockedUseChallenge,
+  ) => {
+    const runtimeId = snapshot?.runtimeId
+    if (!runtimeId || !settings || busy || !connected) return
+    const generation = ++cuaGeneration.current
+    const work = async () => {
+      if (action === 'approve' && !challenge) return
+      const body =
+        action === 'enroll' || action === 'approve'
+          ? await signedRequest(runtimeId, challenge)
+          : action === 'deny'
+            ? { challengeId: challenge?.challengeId }
+            : { deviceId }
+      if (generation !== cuaGeneration.current) return
+      const path = '/api/commands/cua/locked-use/' + action
+      await runClientEffect(callEffect(path, body, responses.ok))
+      const computerUse = await runClientEffect(
+        readEffect('/api/commands/cua/computer-use', {}, cuaComputerUseStatusSchema),
+      )
+      if (generation === cuaGeneration.current)
+        setCua((current) => (current ? { ...current, computerUse } : current))
+    }
+    act(work)
+  }
   const runAction = (action: CuaAction) =>
     act(() =>
       mobileWorkflow(function* () {
@@ -215,6 +358,105 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   }
                 </InterfaceText>
               </Text>
+              {snapshot?.cuaLockAwarenessSupported && status && (
+                <Text style={styles.text}>
+                  Desktop readiness · {status.readiness.state} · {status.readiness.target}
+                </Text>
+              )}
+              {switches.map(
+                ([supported, field, label]) =>
+                  supported && (
+                    <View key={field} style={styles.row}>
+                      <Text style={styles.text}>{label}</Text>
+                      <Switch
+                        accessibilityLabel={label}
+                        value={settings[field]}
+                        disabled={busy || !connected}
+                        onValueChange={(value) => toggleComputerUse(value, field)}
+                      />
+                    </View>
+                  ),
+              )}
+              {snapshot?.cuaLockedUseSupported && cua?.platform === 'darwin' && locked && (
+                <View style={styles.card}>
+                  <Text style={styles.text}>
+                    Locked computer access (device-signed) · {locked.state}
+                  </Text>
+                  <Text style={styles.text}>
+                    Plug-in {locked.pluginInstalled ? 'installed' : 'missing'} · Broker{' '}
+                    {locked.brokerRunning ? 'running' : 'stopped'} · Grant {locked.grant.state}
+                  </Text>
+                  {locked.error && <Text style={styles.text}>{locked.error}</Text>}
+                  {!signing && (
+                    <Text style={styles.text}>
+                      Secure Ed25519 signing unavailable. Use an enrolled device or unlock locally.
+                    </Text>
+                  )}
+                  <Action
+                    label={'Enroll this device'}
+                    onPress={() => lockedAction('enroll')}
+                    disabled={
+                      busy ||
+                      !connected ||
+                      !signing ||
+                      status?.readiness.state !== 'ready' ||
+                      locked.grant.state !== 'none'
+                    }
+                  />
+                  {locked.enrolledDevices.map((device) => (
+                    <View key={device.deviceId}>
+                      <Text style={styles.text}>
+                        {device.deviceName || device.deviceId} · {device.keyFingerprint}
+                      </Text>
+                      <Action
+                        label={'Unenroll'}
+                        onPress={() => lockedAction('unenroll', device.deviceId)}
+                        disabled={busy || !connected}
+                      />
+                    </View>
+                  ))}
+                  {cuaActions
+                    .filter(
+                      (a) =>
+                        a.group === 'locked-use' &&
+                        (snapshot.cuaLockedUseSetupSupported ||
+                          a.id === 'locked-use-revoke' ||
+                          a.id === 'locked-use-status'),
+                    )
+                    .map((a) => (
+                      <Action
+                        key={a.id}
+                        label={a.label}
+                        onPress={() => runAction(a.id)}
+                        disabled={busy || !connected || cuaActionDisabled(a.id, cua)}
+                      />
+                    ))}
+                  {snapshot.lockedUseChallenges
+                    ?.filter((c) => c.runtimeId === snapshot.runtimeId)
+                    .map((c) => (
+                      <View key={c.challengeId} style={styles.card}>
+                        <Text style={styles.text}>
+                          Unlock this Mac for {c.scope} · Task {c.taskId}
+                        </Text>
+                        <Text style={styles.text}>
+                          {c.purpose} · Expires {new Date(c.expiresAt).toLocaleString()}
+                        </Text>
+                        <Action
+                          label={'Approve & Sign'}
+                          onPress={() => lockedAction('approve', undefined, c)}
+                          disabled={
+                            busy || !connected || !signing || Date.parse(c.expiresAt) <= Date.now()
+                          }
+                        />
+                        <Action
+                          label={'Deny'}
+                          onPress={() => lockedAction('deny', undefined, c)}
+                          disabled={busy || !connected}
+                        />
+                      </View>
+                    ))}
+                </View>
+              )}
               {cua?.bundled && cua.embeddedHost && (
                 <View style={styles.card}>
                   <Text style={styles.muted}>

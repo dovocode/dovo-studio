@@ -484,6 +484,50 @@ describe('agent-primitives end-to-end', () => {
     expect(noGrantRes.status).toBe(403)
     expect(await noGrantRes.text()).toContain('APPROVAL_REQUIRED')
 
+    s.sessionGrants.grantForSession({ taskId, toolPattern: 'desktop_cua', actionKind: 'ordinary' })
+    const original = Object.getOwnPropertyDescriptor(s, 'computerUseBroker')
+    Object.assign(s, {
+      computerUseBroker: {
+        waitForReady: async ({ timeoutMs }: { timeoutMs: number }) => ({
+          state: 'locked',
+          recovery: 'device-signed',
+          timeoutMs,
+          computerUse: { readiness: { state: 'locked' } },
+        }),
+        acquire: async () => ({
+          kind: 'locked',
+          recovery: 'device-signed',
+          challenge: { challengeId: 'challenge' },
+        }),
+      },
+    })
+    const locked = await post('/api/agent/desktop-cua', {
+      taskId,
+      parentRunId: runId,
+      command: { action: 'screenshot' },
+    })
+    expect(locked.status).toBe(409)
+    const body = await locked.text()
+    expect(body).toContain('DESKTOP_LOCKED')
+    expect(body).toContain('device-signed')
+    expect(body).toContain('challengeId')
+    for (const action of ['desktop_readiness', 'wait_for_desktop_ready']) {
+      const response = await post('/api/studio/tools', {
+        taskId,
+        parentRunId: runId,
+        part: 'diagnostics',
+        command: { action },
+      })
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({
+        state: 'locked',
+        recovery: 'device-signed',
+        timeoutMs: action === 'desktop_readiness' ? 0 : 10000,
+        computerUse: { readiness: { state: 'locked' } },
+      })
+    }
+    if (original) Object.defineProperty(s, 'computerUseBroker', original)
+    else Reflect.deleteProperty(s, 'computerUseBroker')
     // Prepare proposal redacts secret keys
     const propRes = await post('/api/agent/prepare-proposal', {
       taskId,

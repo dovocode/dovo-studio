@@ -47,6 +47,7 @@ await test('desktop electron-builder config matches the installed schema across 
         application: '/fixture/application',
         dictationBundle: '/fixture/dictation',
         cuaBundle: '/fixture/cua',
+        lockedUseBundle: target.platform === 'darwin' ? '/fixture/locked-use' : undefined,
         ripgrepBundle: '/fixture/ripgrep',
         macSigningIdentity:
           target.platform === 'darwin' ? 'Developer ID Application: Dovocode (TEAMID)' : undefined,
@@ -65,6 +66,19 @@ await test('desktop electron-builder config matches the installed schema across 
       await validateConfiguration(config, noopLogger)
       assert.equal(config.deb.compression, 'gz')
       assert.equal(config.rpm.compression, 'gzip')
+      if (target.platform === 'darwin') {
+        assert.ok(
+          config.mac.binaries.includes('Contents/Resources/locked-use/dovo-locked-use-broker'),
+        )
+        assert.ok(
+          config.mac.binaries.includes('Contents/Resources/locked-use/dovo-locked-use-guard'),
+        )
+        assert.ok(
+          config.mac.binaries.includes(
+            'Contents/Resources/locked-use/DovoLockedUse.bundle/Contents/MacOS/DovoLockedUse',
+          ),
+        )
+      }
     }
   }
 })

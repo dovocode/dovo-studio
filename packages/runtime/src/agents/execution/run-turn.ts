@@ -1,3 +1,4 @@
+import { turnBroker, type ComputerUseBroker } from '../../computer-use/computer-use-broker.js'
 import {
   acpHarnessName,
   analyzeThreadContext,
@@ -46,7 +47,7 @@ import { ProgressBuffer } from './progress-buffer.js'
 import { reportedUsageAccount } from '../tasks/usage-account.js'
 import { browserCdpInstructions } from './browser-cdp.js'
 import {
-  cuaAgentServer,
+  resolveCuaAgentServer,
   cuaInstructions,
   cuaSkillInstructions,
   CUA_SERVER_NAME,
@@ -157,6 +158,7 @@ export function resolveCompactTaskTools(
 }
 
 export class TaskTurnRunner {
+  computerUseBroker?: ComputerUseBroker
   serverEnvironment: (taskId: string) => Record<string, string> = () => ({})
   serverProcessTracker?: (taskId: string, child: import('node:child_process').ChildProcess) => void
   private commandListeners = new Set<(event: CompletedCommand) => void>()
@@ -568,17 +570,34 @@ export class TaskTurnRunner {
           Boolean(sandboxes),
           Boolean(task.delegation),
         )
-        const [enabledSkills, cuaServer, githubEnvironment, inspectedCheckout] =
+        const broker = this.computerUseBroker ?? turnBroker(this.commands)
+        const owner = { taskId: id, turnId, source: 'dovo_cua' }
+        const commands = this.commands.get()
+        const eligible = broker && !sandboxes
+        if (eligible) {
+          yield* Effect.acquireRelease(
+            Effect.sync(() => broker.registerTurn(owner)),
+            () => Effect.promise(() => broker.releaseTurn(turnId, 'turn finished')),
+          )
+        }
+        const [enabledSkills, cuaLaunch, githubEnvironment, inspectedCheckout] =
           yield* runtimeOperation(() =>
             Promise.all([
               this.sharedSkills.materialize(resources.skills.filter((skill) => skill.enabled)),
               sandboxes
                 ? Promise.resolve(undefined)
-                : cuaAgentServer(this.commands.get(), configured.permission),
+                : resolveCuaAgentServer(
+                    commands,
+                    configured.permission,
+                    eligible && commands.cuaEnabled && configured.permission !== 'read-only'
+                      ? broker.proxyConfig(owner)
+                      : undefined,
+                  ),
               checkoutContext.githubEnvironment,
               checkoutContext.inspectedCheckout,
             ]),
           )
+        const cuaServer = cuaLaunch?.server
         const materializedSkills = new Map(enabledSkills.map((skill) => [skill.name, skill]))
         resources.skills = resources.skills.map(
           (skill) => materializedSkills.get(skill.name) ?? skill,
@@ -615,8 +634,8 @@ export class TaskTurnRunner {
         // launched directly by the provider and follows its per-session lifecycle.
         if (cuaServer) resources.mcpServers.push(cuaServer)
         const skills = resources.skills.filter((skill) => skill.enabled)
-        const cuaSkill = cuaServer
-          ? yield* runtimeOperation(() => cuaSkillInstructions(cuaServer.command))
+        const cuaSkill = cuaLaunch
+          ? yield* runtimeOperation(() => cuaSkillInstructions(cuaLaunch.driverCommand))
           : ''
         const baseInstructions = cuaServer
           ? `${configured.instructions}\n\n${cuaInstructions}\n${cuaSkill}`
@@ -665,7 +684,6 @@ export class TaskTurnRunner {
             400,
             `${configuredAgent.provider} does not support access mode ${configuredAgent.permission}`,
           )
-        const commands = this.commands.get()
         const branch = inspectedCheckout?.branch
         const acpLaunch = this.registry.launch(configuredAgent)
         const compactTools = resolveCompactTaskTools(

@@ -1,5 +1,6 @@
 import { mutableArray, mutableStruct } from './schema.js'
 import { maxValue, refine, minValue } from './schema.js'
+import { cuaComputerUseStatusSchema } from '../runtime/locked-use.js'
 import { Schema, Effect } from 'effect'
 const executable = refine(
   maxValue(Schema.String.pipe(Schema.decodeTo(Schema.Trim)), 4096),
@@ -34,6 +35,13 @@ export const commandsSchema = mutableStruct({
   acp: executable.pipe(Schema.withDecodingDefaultType(Effect.sync(() => ''))),
   cua: executable.pipe(Schema.withDecodingDefaultType(Effect.sync(() => ''))),
   cuaEnabled: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),
+  cuaPreventDisplaySleep: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => false)),
+  ),
+  cuaPrivateDesktop: Schema.Boolean.pipe(Schema.withDecodingDefaultType(Effect.sync(() => false))),
+  cuaLockedUseEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => false)),
+  ),
 })
 export type CommandSettings = Schema.Schema.Type<typeof commandsSchema>
 export const cuaCheckRequest = mutableStruct({ path: executable })
@@ -115,6 +123,9 @@ export const cuaCheckResponse = mutableStruct({
     Schema.withDecodingDefaultType(Effect.sync(() => null)),
   ),
   mcpArgs: Schema.NullOr(mutableArray(Schema.String)).pipe(
+    Schema.withDecodingDefaultType(Effect.sync(() => null)),
+  ),
+  computerUse: Schema.NullOr(cuaComputerUseStatusSchema).pipe(
     Schema.withDecodingDefaultType(Effect.sync(() => null)),
   ),
 })
@@ -221,6 +232,10 @@ export const cuaActions = [
   { id: 'extensions', label: 'Check extensions', group: 'setup' },
   { id: 'extension-install-perception', label: 'Install Cua Perception', group: 'extensions' },
   { id: 'extension-remove-perception', label: 'Remove Cua Perception', group: 'extensions' },
+  { id: 'locked-use-install', label: 'Install locked-use plug-in', group: 'locked-use' },
+  { id: 'locked-use-uninstall', label: 'Remove locked-use plug-in', group: 'locked-use' },
+  { id: 'locked-use-status', label: 'Check locked-use status', group: 'locked-use' },
+  { id: 'locked-use-revoke', label: 'End active locked session', group: 'locked-use' },
   { id: 'autostart-enable', label: 'Enable logon autostart', group: 'setup' },
   { id: 'autostart-disable', label: 'Disable logon autostart', group: 'setup' },
   { id: 'skills-install', label: 'Install agent skills', group: 'skills' },
@@ -258,6 +273,21 @@ export function cuaActionDisabled(action: CuaAction, check: CuaCheck) {
   }
   if (action === 'extension-remove-perception') {
     return check.extensions?.some((ext) => ext.id === 'cua-perception' && ext.installed) !== true
+  }
+  if (action === 'locked-use-install') {
+    return (
+      check.computerUse?.lockedUse.provider === 'none' ||
+      check.computerUse?.lockedUse.pluginInstalled === true
+    )
+  }
+  if (action === 'locked-use-uninstall') {
+    return check.computerUse?.lockedUse.pluginInstalled !== true
+  }
+  if (action === 'locked-use-revoke') {
+    const grantState = check.computerUse?.lockedUse.grant.state
+    return (
+      grantState !== 'active' && grantState !== 'preparing' && grantState !== 'pending_signature'
+    )
   }
   return false
 }

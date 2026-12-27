@@ -325,18 +325,36 @@ export class RemoteDesktop {
     private report: (error: unknown) => void,
     private connect: (command: string) => Promise<DesktopDriver> = connectDesktopDriver,
     private isLocked: () => Promise<boolean> = desktopLocked,
+    private isLockedUseActive: () => boolean = () => false,
+    private agentWaitingForUnlock: () => boolean = () => false,
   ) {}
+  async releaseAgentSession(taskId?: string) {
+    const device = this.session?.deviceId
+    if (!device?.startsWith('agent:') || (taskId !== undefined && device !== 'agent:' + taskId))
+      return false
+    await this.stop()
+    return true
+  }
   status() {
     const session = this.session
+    const reserved = this.isLockedUseActive()
     return session && this.enabled()
       ? {
           id: session.id,
           viewer: session.viewer,
-          control: session.control,
+          controlOwner: session.deviceId.startsWith('agent:')
+            ? ('agent' as const)
+            : ('human' as const),
+          ...(this.agentWaitingForUnlock() ? { agentWaitingForUnlock: true } : {}),
+          ...(reserved ? { lockedUseActive: true, locked: true, unlockSupported: false } : {}),
+          control: !reserved && session.control,
           ...(session.locked
-            ? { locked: true, unlockSupported: process.platform === 'darwin' }
+            ? {
+                locked: true,
+                unlockSupported: !reserved && process.platform === 'darwin',
+              }
             : {}),
-          ...(session.locked && process.platform === 'darwin'
+          ...(!reserved && session.locked && process.platform === 'darwin'
             ? { unlockUsername: userInfo().username }
             : {}),
           ...(session.unlock ? { unlocking: true } : {}),
@@ -355,7 +373,7 @@ export class RemoteDesktop {
       throw new HttpError(410, 'Desktop session ended. Start a new session.')
   }
   private async refreshLockState(session: Session, authorize: () => void) {
-    const locked = await this.isLocked()
+    const locked = (await this.isLocked()) || this.isLockedUseActive()
     this.assert(session, authorize)
     if (locked !== session.locked) {
       session.locked = locked
@@ -374,6 +392,7 @@ export class RemoteDesktop {
     this.assert(session, authorize)
     if (session.deviceId !== deviceId)
       throw new HttpError(403, 'This desktop session belongs to another device.')
+    if (this.isLockedUseActive()) throw new HttpError(409, 'Locked computer use is active.')
     if (!session.locked && !session.unlock)
       throw new HttpError(409, 'The desktop is no longer locked.')
     return session

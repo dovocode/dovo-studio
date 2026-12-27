@@ -1,5 +1,6 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { resolve, sep } from 'node:path'
+import { lockedUseEntitlementsForPath } from './locked-use.mjs'
 
 const machOMagic = new Set([
   0xfeedface,
@@ -35,6 +36,11 @@ export function configureMacSigning(packager) {
       {
         ...options,
         signingConcurrency: 4,
+        optionsForFile: (file) => {
+          const base = options.optionsForFile?.(file)
+          const entitlements = lockedUseEntitlementsForPath(file)
+          return entitlements ? { ...base, entitlements, hardenedRuntime: true } : base
+        },
         ignore: (file) => {
           if (options.ignore?.(file)) return true
           const path = resolve(file)

@@ -29,7 +29,7 @@ import { HttpError } from '../errors.js'
 import { importSkill } from '../agents/configuration/resources.js'
 
 export const CUA_SERVER_NAME = 'dovo_cua'
-export const BUNDLED_CUA_SKILL_VERSION = '0.82.1'
+export const BUNDLED_CUA_SKILL_VERSION = '0.87.0'
 export const CUA_PERCEPTION_VERSION = '0.2.1'
 export const CUA_PERCEPTION_TAG = `cua-perception-v${CUA_PERCEPTION_VERSION}`
 const CUA_PERCEPTION_DEFAULT_DOWNLOAD_BASE_URL = `https://github.com/trycua/cua/releases/download/${CUA_PERCEPTION_TAG}`
@@ -67,7 +67,8 @@ const cuaPerceptionCatalogSchema = mutableStruct({
   signature_algorithm: Schema.String,
   signature: Schema.String,
 })
-export const cuaInstructions = `This computer has opted in to desktop computer use through the dovo_cua MCP server. Use Cua Driver as the only desktop computer-use integration for this turn, following its official skill below or its bundled get_guide({topic}) / skill://cua-driver/* MCP resources. Do not load or use the OpenAI/ChatGPT bundled computer-use skill, @oai/sky, or another desktop control bridge. When the tool list exposes packed tools (apps, computer), select one app with apps and batch known actions in computer; on the full tool list (embedded/socket hosts), inspect narrowly with list_apps, list_windows, and targeted get_window_state({pid, window_id, query}) or since:"latest" diffs, prefer accessibility element_token targets, invoke_menu, hotkey, and background delivery, batch predictable sequences with run_steps({steps, observe:{}}), use run_script when a flow needs loops, branches, or retries, and confirm outcomes at checkpoints with verify_state or a fresh snapshot. Use parse_visual_regions when the Perception extension is installed. Unsupported background actions must not silently fall back to foreground input. Do not blindly replay an action after a timeout. The desktop and app state are shared with the user and other agents. Use existing task browser CDP and simulator tools for those surfaces. Do not target the Dovo application UI. Reuse one explicit session label and call end_session when finished.`
+export const cuaInstructions = `This computer has opted in to desktop computer use through the dovo_cua MCP server. Use Cua Driver as the only desktop computer-use integration for this turn, following its official skill below or its bundled get_guide({topic}) / skill://cua-driver/* MCP resources. Do not load or use the OpenAI/ChatGPT bundled computer-use skill, @oai/sky, or another desktop control bridge. When the tool list exposes packed tools (apps, computer), select one app with apps and batch known actions in computer; on the full tool list (embedded/socket hosts), inspect narrowly with list_apps, list_windows, and targeted get_window_state({pid, window_id, query}) or since:"latest" diffs, prefer accessibility element_token targets, invoke_menu, hotkey, and background delivery, batch predictable sequences with run_steps({steps, observe:{}}), use run_script when a flow needs loops, branches, or retries, and confirm outcomes at checkpoints with verify_state or a fresh snapshot. Use parse_visual_regions when the Perception extension is installed. Unsupported background actions must not silently fall back to foreground input. Do not blindly replay an action after a timeout. The desktop and app state are shared with the user and other agents. Use existing task browser CDP and simulator tools for those surfaces. Do not target the Dovo application UI. Reuse one explicit session label and call end_session when finished.
+On screen_locked, stop desktop actions. Never ask for OS passwords in chat. Ask the user to approve the unlock request on an enrolled paired device for device-signed recovery, or unlock in Remote Desktop or locally. Wait via studio_diagnostics wait_for_desktop_ready and take a fresh observation before continuing. On macOS, use locked_input: true only for type_text or press_key targeting a sole on-screen window when the user explicitly requested locked typing. Never bypass broker approval.`
 
 const manifestMcpSchema = mutableStruct({
   mcp: Schema.optional(
@@ -286,14 +287,17 @@ export async function bundledCuaBinary(
   return null
 }
 
-export async function resolveCuaMcpLaunch(command: string): Promise<{
+export async function resolveCuaMcpLaunch(
+  command: string,
+  privateDesktop = false,
+): Promise<{
   command: string
   args: string[]
   env: Record<string, string>
   embedded: boolean
 } | null> {
-  if (!command) {
-    const embedded = await requestEmbeddedCuaHost('POST', '/start')
+  if (!command && !privateDesktop) {
+    const embedded = await requestEmbeddedCuaHost('POST', '/start', { allowUnavailable: true })
     if (embedded?.connection) {
       return {
         command: embedded.connection.mcp.command,
@@ -315,20 +319,54 @@ export async function resolveCuaMcpLaunch(command: string): Promise<{
 }
 
 export async function cuaAgentServer(settings: CommandSettings, permission: Agent['permission']) {
+  return (await resolveCuaAgentServer(settings, permission))?.server
+}
+
+type CuaProxyConfig = { url: string; token: string; env: Record<string, string> }
+export async function resolveCuaAgentServer(
+  settings: CommandSettings,
+  permission: Agent['permission'],
+  config?: CuaProxyConfig | Promise<CuaProxyConfig>,
+) {
   if (!settings.cuaEnabled || permission === 'read-only') return undefined
-  const launch = await resolveCuaMcpLaunch(settings.cua)
+  const proxy = await config
+  const launch = await resolveCuaMcpLaunch(settings.cua, Boolean(proxy?.env.DISPLAY))
   if (!launch)
     throw new Error(
       'Computer use is enabled, but Cua Driver was not found. Configure its path in this computer’s Computer use settings, or disable computer use.',
     )
-  return decode(mcpServerSchema, {
+  const moduleUrl = new URL(
+    import.meta.url.endsWith('.ts') ? './cua-mcp-proxy.ts' : './cua-mcp-proxy.js',
+    import.meta.url,
+  )
+  const server = decode(mcpServerSchema, {
     name: CUA_SERVER_NAME,
     enabled: true,
     transport: 'stdio',
-    command: launch.command,
-    args: launch.args,
-    ...(Object.keys(launch.env).length > 0 ? { envValues: launch.env } : {}),
+    command: proxy ? process.execPath : launch.command,
+    args: proxy
+      ? [
+          '--input-type=module',
+          '-e',
+          `import {runCuaMcpProxy} from ${JSON.stringify(moduleUrl.href)}; await runCuaMcpProxy()`,
+        ]
+      : launch.args,
+    envValues: proxy
+      ? {
+          ELECTRON_RUN_AS_NODE: '1',
+          DOVO_CUA_PROXY: JSON.stringify({
+            ...proxy,
+            command: launch.command,
+            args: launch.args,
+            env: { ...launch.env, ...proxy.env },
+          }),
+        }
+      : launch.env,
   })
+  const driverCommand = launch.embedded
+    ? ((await readEmbeddedHostDiscovery())?.binaryPath ?? launch.command)
+    : launch.command
+  return { server, driverCommand }
 }
 
 export async function detectCua(command: string) {
@@ -380,6 +418,7 @@ export async function checkCua(command: string): Promise<CuaCheck> {
       : null
   const embeddedHost = toProtocolEmbeddedHost(embeddedSnapshot)
   const result: CuaCheck = {
+    computerUse: null,
     path,
     available: false,
     bundled,
@@ -516,7 +555,13 @@ export async function checkCua(command: string): Promise<CuaCheck> {
 }
 
 const actionArguments: Record<
-  Exclude<CuaAction, 'start' | 'extension-install-perception' | 'extension-remove-perception'>,
+  Exclude<
+    CuaAction,
+    | `locked-use-${string}`
+    | 'start'
+    | 'extension-install-perception'
+    | 'extension-remove-perception'
+  >,
   string[]
 > = {
   stop: ['stop'],
@@ -632,6 +677,13 @@ export async function syncCuaDaemonForSettings(
 // Serialize desktop-wide setup changes, including requests from other paired clients.
 let activeAction = false
 export async function cuaAction(command: string, action: CuaAction) {
+  if (
+    action === 'locked-use-install' ||
+    action === 'locked-use-uninstall' ||
+    action === 'locked-use-status' ||
+    action === 'locked-use-revoke'
+  )
+    throw new HttpError(409, 'Locked computer access requires the runtime provider.')
   if (activeAction)
     throw new HttpError(409, 'Another Cua setup action is running. Wait for it to finish.')
   activeAction = true

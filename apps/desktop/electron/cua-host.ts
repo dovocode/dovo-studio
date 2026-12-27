@@ -3,6 +3,7 @@ import { accessSync, constants, statSync } from 'node:fs'
 import { mkdir, rename, rm, writeFile } from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname, join } from 'node:path'
+import { createLockedUseHost, type LockedUseHost } from './locked-use-host.js'
 
 export type EmbeddedCuaMcpConfig = {
   command: string
@@ -216,6 +217,8 @@ export type CreateCuaHostOptions = {
   platform?: NodeJS.Platform
   loadSdk?: () => Promise<CuaSdkBridge>
   checkBinary?: (path: string) => boolean
+  /** Serves /locked-use/* on the control server. Omit it where locked use is unavailable. */
+  lockedUse?: LockedUseHost
 }
 
 export function createCuaHostController(options: CreateCuaHostOptions): CuaHostController {
@@ -455,9 +458,13 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
         return
       }
       const method = request.method ?? 'GET'
-      const path = (request.url ?? '/').split('?')[0]
-      request.resume()
+      const path = (request.url ?? '/').split('?')[0] ?? '/'
       const handle = async () => {
+        if (options.lockedUse && path.startsWith('/locked-use/')) {
+          const result = await options.lockedUse.handle(method, path, request)
+          if (result) return result
+        }
+        request.resume()
         if (method === 'GET' && path === '/status') return snapshot()
         if (method === 'POST' && path === '/start') return start()
         if (method === 'POST' && path === '/stop') return stop()
@@ -512,6 +519,8 @@ export function createCuaHostController(options: CreateCuaHostOptions): CuaHostC
     dispose: async () => {
       if (disposed) return
       disposed = true
+      // Lock the Mac first, so stopping the driver never leaves an unattended desktop open.
+      await options.lockedUse?.dispose()
       await stop()
       if (host) {
         try {
@@ -538,10 +547,15 @@ export function registerCuaHost(
   bundleDirectory: string,
   hostBundleId: string,
   stateFilePath?: string,
+  lockedUseDirectory?: string,
 ) {
   return createCuaHostController({
     bundleDirectory,
     hostBundleId,
     stateFilePath,
+    lockedUse:
+      process.platform === 'darwin' && lockedUseDirectory
+        ? createLockedUseHost({ directory: lockedUseDirectory })
+        : undefined,
   })
 }

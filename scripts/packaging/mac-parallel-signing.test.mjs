@@ -99,6 +99,38 @@ await test('signs native runtime files individually and seals data with the app'
   assert.ok(execute.mock.calls.some(({ arguments: [, args] }) => args.includes('--verify')))
 })
 
+await test('overrides Electron entitlements for macOS locked-use native binaries', async (t) => {
+  const f = await fixture(t)
+  const broker = join(f.app, 'Contents/Resources/locked-use/dovo-locked-use-broker')
+  const guard = join(f.app, 'Contents/Resources/locked-use/dovo-locked-use-guard')
+  const plugin = join(
+    f.app,
+    'Contents/Resources/locked-use/DovoLockedUse.bundle/Contents/MacOS/DovoLockedUse',
+  )
+  for (const file of [broker, guard, plugin]) {
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, Buffer.from('cffaedfe00000000', 'hex'))
+  }
+  const entitlementsByFile = new Map()
+  const execute = mock.method(transport, 'execFileAsync', async (_command, args) => {
+    if (args.includes('--sign')) {
+      const idx = args.indexOf('--entitlements')
+      entitlementsByFile.set(args.at(-1), idx >= 0 ? args[idx + 1] : null)
+    }
+    return ''
+  })
+  t.after(() => execute.mock.restore())
+  const packager = { doSign: signAsync }
+  configureMacSigning(packager)
+  const opts = options(f)
+  opts.binaries = [broker, guard, plugin]
+  await packager.doSign(opts)
+  assert.match(entitlementsByFile.get(broker) ?? '', /entitlements\.broker\.plist$/)
+  assert.match(entitlementsByFile.get(guard) ?? '', /entitlements\.guard\.plist$/)
+  assert.match(entitlementsByFile.get(plugin) ?? '', /entitlements\.broker\.plist$/)
+  assert.equal(entitlementsByFile.get(f.app), '/fixture/main.plist')
+})
+
 await test(
   'installed scanner handles a wide runtime tree with a low file descriptor limit',
   { skip: process.platform === 'win32' },
@@ -370,9 +402,17 @@ await test('desktop opt-in preserves installed builder identity resolution, opti
       ...opts,
       identity: identity.name,
       signingConcurrency: 4,
+      optionsForFile: received.optionsForFile,
       ignore: received.ignore,
     })
     assert.equal(received.ignore('/fixture/Dovo.app/Contents/MacOS/Dovo'), false)
+    assert.equal(received.optionsForFile('/fixture/Dovo.app/Contents/MacOS/Dovo'), undefined)
+    assert.match(
+      received.optionsForFile(
+        '/fixture/Dovo.app/Contents/Resources/locked-use/dovo-locked-use-broker',
+      )?.entitlements ?? '',
+      /entitlements\.broker\.plist$/,
+    )
     if (attempt++) throw failure
     return 'signed'
   })

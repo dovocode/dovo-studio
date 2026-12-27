@@ -70,13 +70,6 @@ minimumReleaseAgeExclude:
   - effect@4.1.0
   - '@microsoft/copilot-sdk@2.0.12'
   - dompurify@3.5.2
-  - '@trycua/cua-driver-darwin-arm64@0.82.1'
-  - '@trycua/cua-driver-darwin-x64@0.82.1'
-  - '@trycua/cua-driver-linux-arm64-gnu@0.82.1'
-  - '@trycua/cua-driver-linux-x64-gnu@0.82.1'
-  - '@trycua/cua-driver-win32-arm64-msvc@0.82.1'
-  - '@trycua/cua-driver-win32-x64-msvc@0.82.1'
-  - '@trycua/cua-driver@0.82.1'
   - '@agentclientprotocol/sdk@2.16.0'
   - '@anthropic-ai/claude-agent-sdk@0.3.357'
   - '@cursor/sdk-darwin-arm64@1.7.0'
@@ -86,6 +79,13 @@ minimumReleaseAgeExclude:
   - '@cursor/sdk-win32-x64@1.7.0'
   - '@cursor/sdk@1.7.0'
   - '@muse-code/sdk@1.5.4'
+  - '@trycua/cua-driver-darwin-arm64@0.87.0'
+  - '@trycua/cua-driver-darwin-x64@0.87.0'
+  - '@trycua/cua-driver-linux-arm64-gnu@0.87.0'
+  - '@trycua/cua-driver-linux-x64-gnu@0.87.0'
+  - '@trycua/cua-driver-win32-arm64-msvc@0.87.0'
+  - '@trycua/cua-driver-win32-x64-msvc@0.87.0'
+  - '@trycua/cua-driver@0.87.0'
 
 overrides:
   # A2UI's schema generator uses Zod 3. v3.24 avoids the union peer range that

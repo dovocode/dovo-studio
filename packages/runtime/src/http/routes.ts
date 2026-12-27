@@ -141,8 +141,18 @@ import { agentPipeline } from '../scm/tasks/agent-pipeline.js'
 import { pipelineWatchRequestSchema } from '../scm/tasks/pipeline-watch.js'
 import { runtimeDiagnostics } from './diagnostics.js'
 import { cuaCheckRequest, cuaActionRequest } from '@dovo/protocol'
+import {
+  lockedUseApproveRequestSchema,
+  lockedUseDenyRequestSchema,
+  lockedUseEnrollRequestSchema,
+  lockedUseRevokeRequestSchema,
+  lockedUseUnenrollRequestSchema,
+  type CommandSettings,
+} from '@dovo/protocol'
+import { isIP } from 'node:net'
 import { pullRequestWatchRequestSchema } from '../scm/tasks/pull-request-watch.js'
 import { checkCua, cuaAction, syncCuaDaemonForSettings } from '../computer-use/cua.js'
+import { brokerExchange } from '../computer-use/computer-use-broker.js'
 import { subagentsRoute } from './endpoints/subagents-routes.js'
 import { artifactsRoute } from './endpoints/artifacts-routes.js'
 import { compactActivityEvents } from '@dovo/protocol'
@@ -213,6 +223,23 @@ import { hashSecret, equalSecret } from '../auth/devices.js'
 import { clearLastCrash } from '../storage/last-crash.js'
 import { StateProtocolError, STATE_MAX_EXCHANGE_BYTES } from '@dovo/durable-connections'
 const idSchema = maxValue(minValue(Schema.String, 1), 200)
+const lockedUseCommandKeys = [
+  'cuaPreventDisplaySleep',
+  'cuaPrivateDesktop',
+  'cuaLockedUseEnabled',
+] as const
+function preserveOmittedCommandFields(raw: unknown, current: CommandSettings): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
+  const record = raw as Record<string, unknown>
+  let merged: Record<string, unknown> | undefined
+  for (const key of lockedUseCommandKeys) {
+    if (!(key in record)) {
+      merged ??= { ...record }
+      merged[key] = current[key]
+    }
+  }
+  return merged ?? raw
+}
 const roomMembers = mutableArray(
   mutableStruct({
     runtimeId: botRoomMemberSchema.fields.runtimeId,
@@ -496,6 +523,28 @@ export function route(
         return yield* serviceResult({
           id: s.jobs.start(id, `webhook:${key}`, payload),
         })
+      }
+      if (method === 'POST' && path === '/api/commands/cua/broker') {
+        const normalizedRemote = remoteAddress?.toLowerCase()
+        const ipv4Remote = normalizedRemote?.replace(/^::ffff:/, '')
+        const loopback =
+          !peer &&
+          (normalizedRemote === '::1' ||
+            (ipv4Remote !== undefined && isIP(ipv4Remote) === 4 && ipv4Remote.startsWith('127.')))
+        if (!loopback) throw new HttpError(403, 'Computer use broker is loopback-only.')
+        if (!token) throw new HttpError(401, 'Missing computer use turn token.')
+        const input = yield* serviceResult(body(request, 64 * 1024))
+        return yield* serviceResult(
+          brokerExchange(s.computerUseBroker, token, input).catch((error: unknown) => {
+            if (error instanceof HttpError) throw error
+            const message = error instanceof Error ? error.message : String(error)
+            if (message === 'Invalid turn token') throw new HttpError(401, message)
+            if (message === 'Invalid broker request' || message === 'Invalid broker action')
+              throw new HttpError(400, message)
+            if (message === 'Computer use authorization ended') throw new HttpError(409, message)
+            throw error
+          }),
+        )
       }
       if (method === 'POST' && path === '/api/mcp-apps/proxy') {
         s.mcpApps.authenticateProxy(token)
@@ -1446,6 +1495,7 @@ export function route(
       if (method === 'POST' && path === '/api/devices/revoke-self') {
         if (device.owner) throw new HttpError(403, 'The host credential cannot revoke itself')
         s.devices.revoke(device.id)
+        void s.lockedUseProvider.unenroll(device.id).catch(() => {})
         return yield* serviceResult({ ok: true })
       }
       // Untracked: the request carries the report text, and the started thread records it.
@@ -3490,13 +3540,110 @@ export function route(
         }
         return yield* serviceResult({ ...settings, ...profileStatus })
       }
+      if (method === 'POST' && path === '/api/commands/cua/computer-use') {
+        return yield* serviceResult(s.computerUseBroker.inspect())
+      }
+      if (method === 'POST' && path === '/api/commands/cua/locked-use/enroll') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Locked computer access requires a paired human client.')
+        const input = decode(
+          lockedUseEnrollRequestSchema,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
+        const deviceName =
+          input.deviceName?.trim() ||
+          s.devices.list().find((entry) => entry.id === device.id)?.name ||
+          'Paired device'
+        yield* serviceResult(s.lockedUseProvider.enroll(device.id, { ...input, deviceName }))
+        return yield* serviceResult({ ok: true })
+      }
+      if (method === 'POST' && path === '/api/commands/cua/locked-use/unenroll') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Locked computer access requires a paired human client.')
+        const input = decode(
+          lockedUseUnenrollRequestSchema,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
+        const targetDeviceId = input.deviceId ?? device.id
+        if (targetDeviceId !== device.id && !device.owner)
+          throw new HttpError(403, 'Only the host can unenroll another paired device.')
+        yield* serviceResult(s.lockedUseProvider.unenroll(targetDeviceId))
+        return yield* serviceResult({ ok: true })
+      }
+      if (method === 'POST' && path === '/api/commands/cua/locked-use/approve') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Locked computer access requires a paired human client.')
+        const input = decode(
+          lockedUseApproveRequestSchema,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
+        yield* serviceResult(s.lockedUseProvider.approve(device.id, input))
+        return yield* serviceResult({ ok: true })
+      }
+      if (method === 'POST' && path === '/api/commands/cua/locked-use/deny') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Locked computer access requires a paired human client.')
+        const input = decode(
+          lockedUseDenyRequestSchema,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
+        yield* serviceResult(s.lockedUseProvider.deny(device.id, input))
+        return yield* serviceResult({ ok: true })
+      }
+      if (method === 'POST' && path === '/api/commands/cua/locked-use/revoke') {
+        if (agentDeviceAccess)
+          throw new HttpError(403, 'Locked computer access requires a paired human client.')
+        const input = decode(
+          lockedUseRevokeRequestSchema,
+          yield* serviceResult(body(request, 16 * 1024)),
+        )
+        yield* serviceResult(s.lockedUseProvider.revoke(input))
+        return yield* serviceResult({ ok: true })
+      }
       if (method === 'POST' && path === '/api/commands/cua/action') {
         const input = decode(cuaActionRequest, yield* serviceResult(body(request)))
-        return yield* serviceResult(cuaAction(input.path, input.action))
+        if (
+          input.action === 'locked-use-install' ||
+          input.action === 'locked-use-uninstall' ||
+          input.action === 'locked-use-status' ||
+          input.action === 'locked-use-revoke'
+        ) {
+          if (agentDeviceAccess)
+            throw new HttpError(403, 'Locked computer access setup requires a paired human client.')
+          let output: string
+          if (input.action === 'locked-use-install') {
+            yield* serviceResult(s.lockedUseProvider.install())
+            output = 'Locked computer access plug-in installed.'
+          } else if (input.action === 'locked-use-uninstall') {
+            yield* serviceResult(s.lockedUseProvider.uninstall())
+            output = 'Locked computer access plug-in removed.'
+          } else if (input.action === 'locked-use-revoke') {
+            yield* serviceResult(
+              s.lockedUseProvider.revoke({ reason: 'Revoked from Computer use settings.' }),
+            )
+            output = 'Locked computer access revoked.'
+          } else {
+            const status = yield* serviceResult(s.lockedUseProvider.status())
+            output = status.error ?? `Locked computer access state: ${status.state}.`
+          }
+          const [check, computerUse] = yield* serviceResult(
+            Promise.all([checkCua(input.path), s.computerUseBroker.inspect()]),
+          )
+          return yield* serviceResult({ output, check: { ...check, computerUse } })
+        }
+        const result = yield* serviceResult(cuaAction(input.path, input.action))
+        const computerUse = yield* serviceResult(s.computerUseBroker.inspect())
+        return yield* serviceResult({
+          ...result,
+          check: { ...result.check, computerUse },
+        })
       }
       if (method === 'POST' && path === '/api/commands/cua/check') {
         const input = decode(cuaCheckRequest, yield* serviceResult(body(request)))
-        return yield* serviceResult(checkCua(input.path))
+        const [check, computerUse] = yield* serviceResult(
+          Promise.all([checkCua(input.path), s.computerUseBroker.inspect()]),
+        )
+        return yield* serviceResult({ ...check, computerUse })
       }
       if (method === 'POST' && path === '/api/commands/read')
         return yield* serviceResult({
@@ -3509,8 +3656,21 @@ export function route(
         const checked =
           input !== null && typeof input === 'object' && 'before' in input && 'after' in input
         const settings = checked
-          ? s.commands.saveChecked(input.before, input.after)
-          : s.commands.save(input)
+          ? s.commands.saveChecked(
+              preserveOmittedCommandFields(input.before, previous),
+              preserveOmittedCommandFields(input.after, previous),
+            )
+          : s.commands.save(preserveOmittedCommandFields(input, previous))
+        yield* serviceResult(
+          Promise.all([
+            s.displaySleepGuard.setEnabled(settings.cuaEnabled && settings.cuaPreventDisplaySleep),
+            s.privateDesktop.setEnabled(settings.cuaEnabled && settings.cuaPrivateDesktop),
+            s.lockedUseProvider.setEnabled(settings.cuaEnabled && settings.cuaLockedUseEnabled),
+            ...(!settings.cuaEnabled
+              ? [s.computerUseBroker.revokeAll('Computer use was disabled.')]
+              : []),
+          ]),
+        )
         if (settings.cuaEnabled || previous.cuaEnabled) {
           yield* serviceResult(syncCuaDaemonForSettings(settings, previous))
         }
@@ -3760,6 +3920,7 @@ export function route(
         owner()
         const { id } = decode(mutableStruct({ id: idSchema }), yield* serviceResult(body(request)))
         s.devices.revoke(id)
+        void s.lockedUseProvider.unenroll(id).catch(() => {})
         return yield* serviceResult({
           ok: true,
         })

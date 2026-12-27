@@ -34,6 +34,11 @@ import { indexTaskInputOwners, taskRemoteHumanInputs } from '@dovo/protocol'
 import { indexTaskFamilyWorking, taskIsWorking } from '@dovo/protocol'
 import { PeerConnections } from './http/peer-connections.js'
 import { RemoteDesktop } from './computer-use/remote-desktop.js'
+import { desktopReadiness } from './computer-use/desktop-lock.js'
+import { DisplaySleepGuard } from './computer-use/display-sleep-guard.js'
+import { PrivateDesktopManager } from './computer-use/private-desktop.js'
+import { LockedUseProvider } from './computer-use/locked-use-provider.js'
+import { bindTurnBroker, ComputerUseBroker } from './computer-use/computer-use-broker.js'
 import { familyWatchCounts } from './studio/thread-snapshot.js'
 import type { ThreadWatchEntry } from '@dovo/protocol'
 import { ThreadWatch } from './studio/thread-watch.js'
@@ -157,7 +162,14 @@ import { SessionLifecycleStore } from './terminal/chat-handoff.js'
 import { SocketTickets } from './http/support/socket-tickets.js'
 import { SimulatorPreviews } from './previews/simulators.js'
 import { RemoteBrowsers } from './previews/browser.js'
-import { browserSessionEndSchema, decode, mutableArray, nextScheduleTime } from '@dovo/protocol'
+import {
+  browserSessionEndSchema,
+  decode,
+  lockedUseEnrolledDeviceSchema,
+  mutableArray,
+  nextScheduleTime,
+  type LockedUseEnrolledDevice,
+} from '@dovo/protocol'
 import { BrowserTransferStorage } from './previews/browser-transfer-storage.js'
 import { errorMessage, HttpError } from './errors.js'
 import { CheckpointApps } from './previews/checkpoint-app.js'
@@ -1334,17 +1346,103 @@ export function createServices(
   )
   harnessPlugins.setSourcePolicyChecker((spec) => competitive.verifyPluginSource(spec))
   tasks.setClaudePlugins((resources) => services.harnessPlugins.claudePluginPaths(resources))
+  const loadLockedUseDevices = (): LockedUseEnrolledDevice[] => {
+    const raw = db
+      .prepare("SELECT value FROM documents WHERE id = 'cua_locked_use_devices'")
+      .pluck()
+      .get()
+    if (typeof raw !== 'string') return []
+    try {
+      return decode(mutableArray(lockedUseEnrolledDeviceSchema), JSON.parse(raw))
+    } catch {
+      return []
+    }
+  }
+  const saveLockedUseDevices = (next: LockedUseEnrolledDevice[]) => {
+    if (!db.open) return
+    db.prepare(
+      'INSERT INTO documents VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value',
+    ).run('cua_locked_use_devices', JSON.stringify(next))
+  }
+  let localHttpOrigin = 'http://127.0.0.1:8787'
+  const notifyComputerUseChanged = () => {
+    if (db.open) store.bumpRevision()
+  }
+  const initialCommands = commands.get()
+  const displaySleepGuard = new DisplaySleepGuard({
+    enabled: initialCommands.cuaEnabled && initialCommands.cuaPreventDisplaySleep,
+    onChange: notifyComputerUseChanged,
+  })
+  const privateDesktop = new PrivateDesktopManager({
+    enabled: initialCommands.cuaEnabled && initialCommands.cuaPrivateDesktop,
+    onChange: notifyComputerUseChanged,
+  })
+  const lockedUseProvider = new LockedUseProvider({
+    runtimeId,
+    enabled: initialCommands.cuaEnabled && initialCommands.cuaLockedUseEnabled,
+    loadDevices: loadLockedUseDevices,
+    saveDevices: saveLockedUseDevices,
+    onChange: notifyComputerUseChanged,
+  })
+  let remoteDesktop!: RemoteDesktop
+  const computerUseBroker = new ComputerUseBroker({
+    settings: () => commands.get(),
+    readiness: (target) =>
+      desktopReadiness({
+        target,
+        privateDesktopRunning: privateDesktop.status().running,
+      }),
+    displaySleep: displaySleepGuard,
+    privateDesktop,
+    lockedUseProvider,
+    recovery: () => ({
+      remoteDesktopEnabled: preferences.get().enableRemoteDesktop,
+      remoteUnlockSupported: process.platform === 'darwin' && preferences.get().enableRemoteDesktop,
+    }),
+    onReleaseAgentViewer: (taskId) => remoteDesktop.releaseAgentSession(taskId),
+    changed: notifyComputerUseChanged,
+    humanViewerActive: () => remoteDesktop.status()?.controlOwner === 'human',
+    proxyUrl: () => `${localHttpOrigin}/api/commands/cua/broker`,
+  })
+  bindTurnBroker(commands, computerUseBroker)
+  remoteDesktop = new RemoteDesktop(
+    () => preferences.get().enableRemoteDesktop,
+    () => commands.get().cua,
+    () => {
+      activity.add('integration', 'remote-desktop', 'Remote desktop session changed', {})
+      notifyComputerUseChanged()
+    },
+    (error) => console.error('Remote desktop cleanup failed:', error),
+    undefined,
+    () => computerUseBroker.isLockedForRemoteDesktop(),
+    () => computerUseBroker.isLockedUseActive(),
+    () =>
+      computerUseBroker
+        .listTaskStatuses()
+        .some(
+          (status) =>
+            status.state === 'waiting_for_unlock' || status.state === 'waiting_for_approval',
+        ),
+  )
   const services: Services = {
     dictation: new RuntimeDictation(db.name === ':memory:' ? tmpdir() : dirname(resolve(db.name))),
     policy,
     projectTransfers: new ProjectTransfers(() => services, db),
     threadWatch,
-    remoteDesktop: new RemoteDesktop(
-      () => preferences.get().enableRemoteDesktop,
-      () => commands.get().cua,
-      () => activity.add('integration', 'remote-desktop', 'Remote desktop session changed', {}),
-      (error) => console.error('Remote desktop cleanup failed:', error),
-    ),
+    displaySleepGuard,
+    privateDesktop,
+    lockedUseProvider,
+    computerUseBroker,
+    setLocalHttpOrigin: (origin: string) => {
+      try {
+        const parsed = new URL(origin)
+        if (parsed.protocol === 'http:' && ['127.0.0.1', '[::1]'].includes(parsed.hostname))
+          localHttpOrigin = parsed.origin
+      } catch {
+        // Ignore invalid local origin strings.
+      }
+    },
+    remoteDesktop,
     runCredentials: runCredentials(store),
     secureInputs,
     fileReviews,
@@ -1775,6 +1873,11 @@ export interface Services {
   threadArchive: LegacyThreadArchive
   policy: ManagedPolicy
   projectTransfers: ProjectTransfers
+  displaySleepGuard: DisplaySleepGuard
+  privateDesktop: PrivateDesktopManager
+  lockedUseProvider: LockedUseProvider
+  computerUseBroker: ComputerUseBroker
+  setLocalHttpOrigin: (origin: string) => void
   remoteDesktop: RemoteDesktop
   threadWatch: ThreadWatch
   runCredentials: RunCredentials

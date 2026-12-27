@@ -8,6 +8,10 @@ import { useSelectedWorkspace } from './workspace-selector'
 function selectRemoteDesktopWorkspace(store: WorkspaceContextValue) {
   return {
     request: store.request,
+    agentWaitingForUnlock:
+      store.snapshot?.remoteDesktopSession?.agentWaitingForUnlock ??
+      store.snapshot?.computerUseTasks?.some((task) => task.state === 'waiting_for_unlock'),
+    lockedUseActive: store.snapshot?.remoteDesktopSession?.lockedUseActive,
     connected: store.connected,
     connection: store.connection,
     remoteDesktopEnabled: store.snapshot?.remoteDesktopEnabled,
@@ -31,6 +35,8 @@ export default function RemoteDesktopView({ entityId }: { entityId?: string }) {
 export function RemoteDesktopViewer() {
   const {
     request,
+    agentWaitingForUnlock,
+    lockedUseActive,
     connected,
     connection,
     remoteDesktopEnabled,
@@ -41,6 +47,8 @@ export function RemoteDesktopViewer() {
   return (
     <DesktopViewer
       request={request}
+      agentWaitingForUnlock={agentWaitingForUnlock}
+      lockedUseActive={lockedUseActive}
       connected={connected}
       enabled={remoteDesktopEnabled === true}
       multiDisplaySupported={remoteDesktopMultiDisplaySupported === true}

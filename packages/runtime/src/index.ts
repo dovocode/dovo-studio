@@ -147,6 +147,10 @@ export const runtimeLayer = (options: RuntimeOptions) =>
         () => services.studioExtensions.dispose(),
         () => services.sharedThreads.dispose(),
         () => services.mcpApps.dispose(),
+        () => services.computerUseBroker.dispose(),
+        () => services.lockedUseProvider.dispose(),
+        () => services.displaySleepGuard.dispose(),
+        () => services.privateDesktop.dispose(),
         () => services.remoteDesktop.dispose(),
         () => services.backups.settle(),
         () => services.attachments.dispose(),
@@ -241,6 +245,10 @@ export const runtimeLayer = (options: RuntimeOptions) =>
                         () => services.dictation.dispose(),
                         () => services.checkouts.dispose(),
                         closeTasks,
+                        () => services.computerUseBroker.dispose(),
+                        () => services.lockedUseProvider.dispose(),
+                        () => services.displaySleepGuard.dispose(),
+                        () => services.privateDesktop.dispose(),
                         // Stops sandbox admission and drains startup cleanup before SQLite
                         // closes and a replacement runtime can start its own cleanup.
                         () => services.sandboxes.dispose(),
@@ -284,6 +292,7 @@ export const runtimeLayer = (options: RuntimeOptions) =>
           }),
         )
       services.terminalBrowserOpen.setOrigin(`http://127.0.0.1:${address.port}`)
+      services.setLocalHttpOrigin(`http://127.0.0.1:${address.port}`)
       if (options.waitForActivation) {
         yield* options.waitForActivation(address.port, services)
         for (const start of afterActivation) start()

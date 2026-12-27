@@ -3,6 +3,10 @@ import { useConfirmation } from '@dovo/studio-core'
 import {
   settingsChangeCount,
   settingsChanges,
+  responses,
+  lockedUseCanonicalPayload,
+  cuaComputerUseStatusSchema,
+  type LockedUseChallenge,
   cuaActions,
   cuaActionDisabled,
   cuaActionResponse,
@@ -34,18 +38,79 @@ import {
 function selectCommandSettingsWorkspace(store: WorkspaceContextValue) {
   return {
     request: store.request,
+    snapshot: store.snapshot,
     connected: store.connected,
     bundledCuaSupported: Boolean(store.snapshot?.bundledCuaSupported),
     cuaPerceptionSupported: Boolean(store.snapshot?.cuaPerceptionSupported),
   }
 }
 
+type ComputerSwitch =
+  | 'cuaEnabled'
+  | 'cuaPrivateDesktop'
+  | 'cuaPreventDisplaySleep'
+  | 'cuaLockedUseEnabled'
+function base64(bytes: ArrayBuffer) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes)))
+}
+async function signingKey(id: string, enroll: boolean) {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const open = indexedDB.open('dovo-locked-use', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('keys')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => resolve(open.result)
+  })
+  try {
+    const saved = await new Promise<CryptoKeyPair | undefined>((resolve, reject) => {
+      const read = db.transaction('keys').objectStore('keys').get(id)
+      read.onsuccess = () => resolve(read.result)
+      read.onerror = () => reject(read.error)
+    })
+    if (!saved && !enroll) throw new Error('Enroll this browser while the Mac is unlocked.')
+    const pair =
+      saved ??
+      ((await crypto.subtle.generateKey('Ed25519', false, ['sign', 'verify'])) as CryptoKeyPair)
+    if (!saved)
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction('keys', 'readwrite')
+        tx.objectStore('keys').add(pair, id)
+        tx.oncomplete = () => resolve()
+        tx.onabort = () => reject(tx.error)
+      })
+    return {
+      publicKey: base64(await crypto.subtle.exportKey('spki', pair.publicKey)),
+      privateKey: pair.privateKey,
+    }
+  } finally {
+    db.close()
+  }
+}
+async function signedRequest(runtimeId: string, challenge?: LockedUseChallenge) {
+  if (
+    challenge &&
+    (challenge.runtimeId !== runtimeId || !(Date.parse(challenge.expiresAt) > Date.now()))
+  )
+    throw new Error('Unlock request expired or belongs to another Mac.')
+  try {
+    const key = await signingKey(runtimeId, !challenge)
+    if (!challenge) return { algorithm: 'ed25519', publicKey: key.publicKey }
+    const bytes = new TextEncoder().encode(lockedUseCanonicalPayload(challenge))
+    return {
+      challengeId: challenge.challengeId,
+      signature: base64(await crypto.subtle.sign('Ed25519', key.privateKey, bytes)),
+    }
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Enroll')) throw error
+    throw new Error(
+      'Secure Ed25519 signing unavailable. Use another enrolled device or unlock locally.',
+    )
+  }
+}
 export function CommandSettings({ computerUse = false }: { computerUse?: boolean }) {
   const uiText = useInterfaceText()
 
-  const { request, connected, bundledCuaSupported, cuaPerceptionSupported } = useSelectedWorkspace(
-    selectCommandSettingsWorkspace,
-  )
+  const { request, snapshot, connected, bundledCuaSupported, cuaPerceptionSupported } =
+    useSelectedWorkspace(selectCommandSettingsWorkspace)
   const [settings, setSettings] = useApplicationState<Settings | null>(null)
   const [baseline, setBaseline] = useApplicationState<Settings | null>(null)
   const [defaultShell, setDefaultShell] = useApplicationState('')
@@ -119,7 +184,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
     setSettings(next)
     setSaved(false)
   }
-  const toggleComputerUse = (checked: boolean) => {
+  const toggleComputerUse = (checked: boolean, field: ComputerSwitch = 'cuaEnabled') => {
     if (!settings || !baseline || busy || !connected) return
     const previousBaseline = baseline
     const draftCua = settings.cua
@@ -128,12 +193,12 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
     setBusy(true)
     setError('')
     setSaved(false)
-    setSettings({ ...settings, cuaEnabled: checked })
+    setSettings({ ...settings, [field]: checked })
     void request(
       '/api/commands/save',
       {
         before: previousBaseline,
-        after: { ...previousBaseline, cuaEnabled: checked },
+        after: { ...previousBaseline, [field]: checked },
       },
       commandSettingsResponse,
     )
@@ -163,6 +228,88 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
           actionPending.current = false
           setBusy(false)
         }
+      })
+  }
+  const monitor = computerUse && connected && !busy && snapshot?.cuaLockAwarenessSupported && !!cua
+  useEffect(() => {
+    if (!monitor) return
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const refresh = async () => {
+      try {
+        const computerUse = await request(
+          '/api/commands/cua/computer-use',
+          {},
+          cuaComputerUseStatusSchema,
+        )
+        if (!stopped) setCua((current) => (current ? { ...current, computerUse } : current))
+      } catch {
+        if (!stopped) setCua((current) => (current ? { ...current, computerUse: null } : current))
+      } finally {
+        if (!stopped) timer = setTimeout(refresh, 5000)
+      }
+    }
+    timer = setTimeout(refresh, 5000)
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+    }
+  }, [monitor, request, snapshot?.runtimeId])
+  const status = cua?.computerUse
+  const locked = status?.lockedUse
+  const signing = Boolean(globalThis.crypto?.subtle && typeof indexedDB !== 'undefined')
+  const switches = [
+    [
+      snapshot?.cuaDisplaySleepGuardSupported,
+      'cuaPreventDisplaySleep',
+      'Keep display awake during computer use',
+    ],
+    [
+      snapshot?.cuaPrivateDesktopSupported && cua?.platform === 'linux',
+      'cuaPrivateDesktop',
+      'Private virtual desktop (Xvfb)',
+    ],
+    [
+      snapshot?.cuaLockedUseSupported && cua?.platform === 'darwin',
+      'cuaLockedUseEnabled',
+      'Locked computer access (device-signed)',
+    ],
+  ] as const
+  const lockedAction = (
+    action: 'enroll' | 'unenroll' | 'approve' | 'deny',
+    deviceId?: string,
+    challenge?: LockedUseChallenge,
+  ) => {
+    const runtimeId = snapshot?.runtimeId
+    if (!runtimeId || !settings || busy || !connected) return
+    const generation = ++cuaGeneration.current
+    const work = async () => {
+      if (action === 'approve' && !challenge) return
+      const body =
+        action === 'enroll' || action === 'approve'
+          ? await signedRequest(runtimeId, challenge)
+          : action === 'deny'
+            ? { challengeId: challenge?.challengeId }
+            : { deviceId }
+      if (generation !== cuaGeneration.current) return
+      const path = '/api/commands/cua/locked-use/' + action
+      await request(path, body, responses.ok)
+      const computerUse = await request(
+        '/api/commands/cua/computer-use',
+        {},
+        cuaComputerUseStatusSchema,
+      )
+      if (generation === cuaGeneration.current)
+        setCua((current) => (current ? { ...current, computerUse } : current))
+    }
+    setBusy(true)
+    setError('')
+    void work()
+      .catch((error) => {
+        if (generation === cuaGeneration.current) setError(String(error))
+      })
+      .finally(() => {
+        if (generation === cuaGeneration.current) setBusy(false)
       })
   }
   const runAction = (action: CuaAction) => {
@@ -251,6 +398,117 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                   />
                 </SettingRow>
               </SettingsGroup>
+              {snapshot?.cuaLockAwarenessSupported && status && (
+                <p className="text-sm">
+                  Desktop readiness · {status.readiness.state} · {status.readiness.target}
+                </p>
+              )}
+              {switches.map(
+                ([supported, field, label]) =>
+                  supported && (
+                    <SettingRow key={field} label={label}>
+                      <Toggle
+                        label={label}
+                        checked={settings[field]}
+                        disabled={busy || !connected}
+                        onChange={(value) => toggleComputerUse(value, field)}
+                      />
+                    </SettingRow>
+                  ),
+              )}
+              {snapshot?.cuaLockedUseSupported && cua?.platform === 'darwin' && locked && (
+                <div className="space-y-2 rounded-md border p-3">
+                  <p className="text-sm">Locked computer access (device-signed) · {locked.state}</p>
+                  <p className="text-sm">
+                    Plug-in {locked.pluginInstalled ? 'installed' : 'missing'} · Broker{' '}
+                    {locked.brokerRunning ? 'running' : 'stopped'} · Grant {locked.grant.state}
+                  </p>
+                  {locked.error && <p className="text-sm">{locked.error}</p>}
+                  {!signing && (
+                    <p className="text-sm">
+                      Secure Ed25519 signing unavailable. Use an enrolled device or unlock locally.
+                    </p>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => lockedAction('enroll')}
+                    disabled={
+                      busy ||
+                      !connected ||
+                      !signing ||
+                      status?.readiness.state !== 'ready' ||
+                      locked.grant.state !== 'none'
+                    }
+                  >
+                    {'Enroll this browser/device'}
+                  </Button>
+                  {locked.enrolledDevices.map((device) => (
+                    <div key={device.deviceId}>
+                      <p className="text-sm">
+                        {device.deviceName || device.deviceId} · {device.keyFingerprint}
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => lockedAction('unenroll', device.deviceId)}
+                        disabled={busy || !connected}
+                      >
+                        {'Unenroll'}
+                      </Button>
+                    </div>
+                  ))}
+                  {cuaActions
+                    .filter(
+                      (a) =>
+                        a.group === 'locked-use' &&
+                        (snapshot.cuaLockedUseSetupSupported ||
+                          a.id === 'locked-use-revoke' ||
+                          a.id === 'locked-use-status'),
+                    )
+                    .map((a) => (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        key={a.id}
+                        onClick={() => runAction(a.id)}
+                        disabled={busy || !connected || cuaActionDisabled(a.id, cua)}
+                      >
+                        {a.label}
+                      </Button>
+                    ))}
+                  {snapshot.lockedUseChallenges
+                    ?.filter((c) => c.runtimeId === snapshot.runtimeId)
+                    .map((c) => (
+                      <div key={c.challengeId} className="space-y-2 rounded-md border p-3">
+                        <p className="text-sm">
+                          Unlock this Mac for {c.scope} · Task {c.taskId}
+                        </p>
+                        <p className="text-sm">
+                          {c.purpose} · Expires {new Date(c.expiresAt).toLocaleString()}
+                        </p>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => lockedAction('approve', undefined, c)}
+                          disabled={
+                            busy || !connected || !signing || Date.parse(c.expiresAt) <= Date.now()
+                          }
+                        >
+                          {'Approve & Sign'}
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => lockedAction('deny', undefined, c)}
+                          disabled={busy || !connected}
+                        >
+                          {'Deny'}
+                        </Button>
+                      </div>
+                    ))}
+                </div>
+              )}
               {bundledCuaSupported && cua?.bundled && (
                 <div className="space-y-2 rounded-lg border bg-card p-4 text-xs leading-relaxed">
                   <p className="font-medium">1. Bundled Cua Driver ready</p>

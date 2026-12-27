@@ -14,6 +14,8 @@ import {
   cuaPerceptionTarget,
   detectCua,
   cuaAgentServer,
+  resolveCuaAgentServer,
+  cuaInstructions,
   cuaAction,
   cuaSkillInstructions,
   syncCuaDaemonForSettings,
@@ -590,7 +592,7 @@ it('uses the Electron embedded Cua host for MCP server config, status checks, an
   }
 })
 
-it('loads the bundled 0.82.1 Cua Driver skill pack offline when using the bundled binary', async () => {
+it('loads the bundled 0.87.0 Cua Driver skill pack offline when using the bundled binary', async () => {
   const bundledSkill = await bundledCuaSkillPath()
   expect(bundledSkill).toBeTruthy()
   const skillDir = dirname(bundledSkill!)
@@ -618,8 +620,7 @@ it('loads the bundled 0.82.1 Cua Driver skill pack offline when using the bundle
   expect(instructions).toContain(JSON.stringify(await realpath(bundledSkill!)))
   expect(instructions).toContain('## cua-driver')
   expect(instructions).toContain('run_steps')
-  expect(instructions).toContain('run_script')
-  expect(instructions).toContain('get_guide')
+  expect(instructions).toContain('get_window_state')
   expect(exec).not.toHaveBeenCalled()
 })
 
@@ -788,4 +789,33 @@ it('installs and removes Cua Perception via signed catalog with SHA-256 verifica
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
+})
+it('preserves the driver path for skill discovery behind the proxy', async () => {
+  const path = join(directory, binary())
+  await writeFile(path, '', { mode: 0o755 })
+  const result = await resolveCuaAgentServer(
+    decode(commandsSchema, { cua: path, cuaEnabled: true }),
+    'auto',
+    { url: 'http://127.0.0.1/gate', token: 'test', env: { DISPLAY: ':55' } },
+  )
+  expect(result?.driverCommand).toBe(path)
+  expect(result?.server.command).toBe(process.execPath)
+  expect(result?.server.args.join(' ')).not.toContain('test')
+  expect(cuaInstructions).toContain('wait_for_desktop_ready')
+})
+
+it('falls back to the detected driver when an embedded desktop host endpoint is unreachable', async () => {
+  const path = join(directory, binary())
+  await writeFile(path, '', { mode: 0o755 })
+  vi.stubEnv('DOVO_CUA_HOST_URL', 'http://127.0.0.1:1')
+  vi.stubEnv('DOVO_CUA_HOST_TOKEN', 'stale-token')
+  const server = await cuaAgentServer(
+    decode(commandsSchema, { cua: '', cuaEnabled: true }),
+    'full-access',
+  )
+  expect(server).toMatchObject({
+    name: 'dovo_cua',
+    command: path,
+    args: ['mcp'],
+  })
 })

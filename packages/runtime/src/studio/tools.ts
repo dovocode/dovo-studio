@@ -1,3 +1,4 @@
+import { computerUseBroker } from '../computer-use/computer-use-broker.js'
 import { isDeepStrictEqual } from 'node:util'
 import { forkFromMessage } from '../agents/tasks/message-fork.js'
 import { promoteSubthreadsToNormal } from '../agents/tasks/thread-grouping.js'
@@ -1781,6 +1782,20 @@ export async function studioTool(
   if (part === 'diagnostics') {
     const command = decodeStudioPart('diagnostics', studioDiagnosticsCommandSchema, value)
     if (command.action === 'health') return runtimeDiagnostics(s)
+    const broker = computerUseBroker(s)
+    if (
+      broker &&
+      (command.action === 'desktop_readiness' || command.action === 'wait_for_desktop_ready')
+    ) {
+      const result = await broker.waitForReady({
+        taskId,
+        timeoutMs: command.action === 'desktop_readiness' ? 0 : (command.timeoutMs ?? 10000),
+        check,
+        signal: policy?.signal,
+      })
+      check()
+      return result
+    }
     if (command.action === 'desktop_readiness') {
       const result = await desktopReadiness()
       check()

@@ -1,3 +1,4 @@
+import { computerUseBroker } from '../computer-use/computer-use-broker.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import {
@@ -2051,17 +2052,19 @@ export async function runDesktopCuaTool(
 ) {
   const command = decode(desktopCuaToolInputSchema, unwrapCommand(raw))
   const enabled = s.preferences.get().enableRemoteDesktop
-  const readiness = await desktopReadiness()
+  const broker = computerUseBroker(s)
   const activeGrants = s.sessionGrants
     .list(taskId)
     .filter((grant) => grant.toolPattern === 'desktop_cua' || grant.toolPattern === '*')
 
   if (command.action === 'status') {
+    const computerUse = await broker?.inspect('physical')
     return {
+      ...(computerUse ? { computerUse } : {}),
       enabled,
       hasSessionGrant: activeGrants.length > 0,
       grantIds: activeGrants.map((g) => g.id),
-      readiness,
+      readiness: computerUse?.readiness ?? (await desktopReadiness()),
       remoteDesktop: s.remoteDesktop.status(),
     }
   }
@@ -2084,13 +2087,6 @@ export async function runDesktopCuaTool(
   if (readOnly && command.action !== 'screenshot') {
     throw new HttpError(403, `[READ_ONLY] desktop_cua.${command.action} requires write access.`)
   }
-  if (readiness.state === 'locked') {
-    throw new HttpError(
-      409,
-      `[RESOURCE_BUSY] Desktop is locked (${readiness.platform}); unlock the display before running desktop_cua.`,
-    )
-  }
-
   // Validate action-specific parameters before touching the desktop driver.
   let desktopInput: RemoteDesktopInput | undefined
   if (command.action === 'click' || command.action === 'double_click') {
@@ -2140,7 +2136,49 @@ export async function runDesktopCuaTool(
   const sessionId = `cua-${taskId}`
   const deviceId = `agent:${taskId}`
   const viewer = `Agent (${taskId.slice(0, 8)})`
-  const authorize = () => {}
+  const owner = {
+    taskId,
+    turnId: broker ? (s.store.taskSummary(taskId).activeRunId ?? '') : '',
+    source: 'desktop_cua',
+    operation: command.action === 'screenshot' ? ('observe' as const) : ('input' as const),
+    purpose: command.action,
+  }
+  const lockedError = async (result?: {
+    recovery: string
+    challenge?: { challengeId: string }
+  }): Promise<never> => {
+    await s.remoteDesktop.releaseAgentSession(taskId)
+    throw new HttpError(
+      409,
+      '[RESOURCE_BUSY] Desktop is locked. ' +
+        JSON.stringify({
+          code: 'RESOURCE_BUSY',
+          reason: 'DESKTOP_LOCKED',
+          recovery: result?.recovery ?? 'local-unlock',
+          challengeId: result?.challenge?.challengeId,
+        }),
+    )
+  }
+  const access = await broker?.acquire(owner)
+  if (access?.kind === 'locked') return lockedError(access)
+  if (access?.kind === 'unavailable') throw new HttpError(409, '[RESOURCE_BUSY] ' + access.reason)
+  const readiness = broker ? (await broker.inspect('physical')).readiness : await desktopReadiness()
+  const checkLock = async () => {
+    const result = await broker?.handleDriverLockedError(owner)
+    return lockedError(result?.kind === 'locked' ? result : undefined)
+  }
+  if (readiness.state === 'locked') return checkLock()
+  const grantId = command.grantId ?? activeGrants[0]?.id
+  const authorize = () => {
+    if (
+      !s.preferences.get().enableRemoteDesktop ||
+      (access && !access.lease.valid()) ||
+      !s.sessionGrants
+        .list(taskId)
+        .some((g) => g.id === grantId && (g.toolPattern === 'desktop_cua' || g.toolPattern === '*'))
+    )
+      throw new HttpError(403, '[APPROVAL_REQUIRED] Desktop authorization ended.')
+  }
   const store = agentPrimitiveStore(s)
 
   try {
@@ -2167,6 +2205,7 @@ export async function runDesktopCuaTool(
       )
     }
 
+    if (s.remoteDesktop.status()?.locked) return checkLock()
     if (command.action === 'screenshot') {
       if (!frameResult.frame) {
         throw new HttpError(
@@ -2218,6 +2257,7 @@ export async function runDesktopCuaTool(
       viewer,
       authorize,
     )
+    if (s.remoteDesktop.status()?.locked) return checkLock()
     const afterInput = (await s.remoteDesktop.request(
       {
         action: 'input',
@@ -2231,6 +2271,7 @@ export async function runDesktopCuaTool(
       authorize,
     )) as typeof frameResult
 
+    if (s.remoteDesktop.status()?.locked) return checkLock()
     const op = store.createOperation({
       taskId,
       kind: `desktop_cua_${command.action}`,
@@ -2254,6 +2295,7 @@ export async function runDesktopCuaTool(
     }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
+    if (/screen_locked/i.test(message)) return checkLock()
     store.createOperation({
       taskId,
       kind: `desktop_cua_${command.action}`,

@@ -457,6 +457,7 @@ export * from './tasks/thread-navigation.js'
 export * from './desktop-dictation.js'
 
 export * from './runtime/remote-desktop.js'
+export * from './runtime/locked-use.js'
 export * from './runtime/dashboards.js'
 export {
   isStudioDataSource,

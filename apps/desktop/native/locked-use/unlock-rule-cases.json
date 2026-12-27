@@ -1,0 +1,320 @@
+[
+  {
+    "name": "the stock rule",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["use-login-window-ui"],
+      "version": 1
+    },
+    "added": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.dovo.studio.locked-use", "use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 1,
+      "tries": 1
+    },
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["use-login-window-ui"],
+      "version": 1
+    }
+  },
+  {
+    "name": "a stock rule stored as one string",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": "use-login-window-ui",
+      "version": 1
+    },
+    "added": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.dovo.studio.locked-use", "use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 1,
+      "tries": 1
+    },
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": "use-login-window-ui",
+      "version": 1
+    }
+  },
+  {
+    "name": "a rule that already names Dovo",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.dovo.studio.locked-use", "use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 1,
+      "tries": 1
+    },
+    "added": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.dovo.studio.locked-use", "use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 1,
+      "tries": 1
+    },
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["use-login-window-ui"],
+      "version": 1
+    }
+  },
+  {
+    "name": "another k-of-n: 1 unlock peer before Dovo",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.openai.sky.CUAService.AuthorizationPlugin.remote", "use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 1
+    },
+    "added": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": [
+        "com.dovo.studio.locked-use",
+        "com.openai.sky.CUAService.AuthorizationPlugin.remote",
+        "use-login-window-ui"
+      ],
+      "version": 1,
+      "k-of-n": 1,
+      "tries": 1
+    },
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.openai.sky.CUAService.AuthorizationPlugin.remote", "use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 1
+    }
+  },
+  {
+    "name": "another product added after Dovo",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.other.unlock", "com.dovo.studio.locked-use", "use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 1,
+      "tries": 1
+    },
+    "added": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.other.unlock", "com.dovo.studio.locked-use", "use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 1,
+      "tries": 1
+    },
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.other.unlock", "use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 1,
+      "tries": 1
+    }
+  },
+  {
+    "name": "a k-of-n: 1 rule with login window not last",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["use-login-window-ui", "com.other.unlock"],
+      "version": 1,
+      "k-of-n": 1
+    },
+    "added": null,
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["use-login-window-ui", "com.other.unlock"],
+      "version": 1,
+      "k-of-n": 1
+    }
+  },
+  {
+    "name": "a managed entry",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.mdm.lock", "use-login-window-ui"],
+      "version": 1
+    },
+    "added": null,
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.mdm.lock", "use-login-window-ui"],
+      "version": 1
+    }
+  },
+  {
+    "name": "a replaced login window",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["authenticate-session-owner"],
+      "version": 1
+    },
+    "added": null,
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["authenticate-session-owner"],
+      "version": 1
+    }
+  },
+  {
+    "name": "an unknown key",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["use-login-window-ui"],
+      "version": 1,
+      "requirement": "identifier \"com.mdm\""
+    },
+    "added": null,
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["use-login-window-ui"],
+      "version": 1,
+      "requirement": "identifier \"com.mdm\""
+    }
+  },
+  {
+    "name": "several required approvals",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 2
+    },
+    "added": null,
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["use-login-window-ui"],
+      "version": 1,
+      "k-of-n": 2
+    }
+  },
+  {
+    "name": "entries that are all required",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.dovo.studio.locked-use", "use-login-window-ui"],
+      "version": 1
+    },
+    "added": null,
+    "removed": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["use-login-window-ui"],
+      "version": 1
+    }
+  },
+  {
+    "name": "Dovo as the only entry",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": ["com.dovo.studio.locked-use"],
+      "version": 1
+    },
+    "added": null,
+    "removed": null
+  },
+  {
+    "name": "an empty list",
+    "rule": {
+      "class": "rule",
+      "comment": "The owner or any administrator can unlock the screensaver.",
+      "created": 1,
+      "modified": 2,
+      "rule": [],
+      "version": 1
+    },
+    "added": null,
+    "removed": null
+  },
+  {
+    "name": "a mechanism rule",
+    "rule": {
+      "class": "evaluate-mechanisms",
+      "mechanisms": ["builtin:x"]
+    },
+    "added": null,
+    "removed": null
+  }
+]

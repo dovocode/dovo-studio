@@ -21,7 +21,7 @@ afterEach(async () => {
   vi.useRealTimers()
   for (const close of cleanup.splice(0).reverse()) await close()
 })
-async function fixture() {
+async function fixture(isLockedUseActive?: () => boolean) {
   const png = await sharp({
     create: { width: 200, height: 100, channels: 3, background: '#123456' },
   })
@@ -50,6 +50,7 @@ async function fixture() {
     () => {},
     connect,
     isLocked,
+    isLockedUseActive,
   )
   cleanup.push(() => desktop.dispose())
   const id = randomUUID()
@@ -873,4 +874,31 @@ it('streams raw binary WebP frames over /ws/remote-desktop/stream, deduplicates 
   await post({ enableRemoteDesktop: false }, '/api/runtime/preferences/save')
   await closedPromise
   expect(runtime.services.remoteDesktop.status()).toBeNull()
+})
+it('hands an agent viewer to a human without stopping other owners', async () => {
+  const f = await fixture()
+  await f.request({ action: 'start', id: f.id }, 'agent:task')
+  expect(f.desktop.status()?.controlOwner).toBe('agent')
+  expect(await f.desktop.releaseAgentSession('other')).toBe(false)
+  expect(await f.desktop.releaseAgentSession('task')).toBe(true)
+  await f.start()
+  expect(f.desktop.status()?.controlOwner).toBe('human')
+  expect(await f.desktop.releaseAgentSession()).toBe(false)
+  expect(f.desktop.status()?.id).toBe(f.id)
+})
+
+it('blocks capture and unlock tickets for unattended grants even if the physical screen reports ready', async () => {
+  let active = true
+  const f = await fixture(() => active)
+  await f.start()
+  expect(f.desktop.status()).toMatchObject({
+    locked: true,
+    lockedUseActive: true,
+    control: false,
+    unlockSupported: false,
+  })
+  expect(f.connect).not.toHaveBeenCalled()
+  expect(() => f.desktop.authorizeUnlock(f.id, 'device', () => {})).toThrow('Locked computer use')
+  active = false
+  expect(await f.request({ action: 'frame', id: f.id })).toHaveProperty('frame')
 })

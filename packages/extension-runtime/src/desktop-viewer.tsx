@@ -24,6 +24,8 @@ import { DesktopUnlock } from './desktop-unlock'
 export type DesktopViewerProps = {
   request: WorkspaceContextValue['request']
   connected: boolean
+  agentWaitingForUnlock?: boolean
+  lockedUseActive?: boolean
   enabled: boolean
   unlockUrl: (id: string) => Promise<string>
   streamUrl?: (id: string) => Promise<string>
@@ -63,6 +65,8 @@ export function DesktopViewer({
   streamUrl,
   multiDisplaySupported = true,
   autoResume,
+  agentWaitingForUnlock,
+  lockedUseActive,
 }: DesktopViewerProps) {
   const uiText = useInterfaceText()
 
@@ -81,6 +85,8 @@ export function DesktopViewer({
   const [stickyMods, setStickyMods] = useState<Array<'cmd' | 'ctrl' | 'alt' | 'shift'>>([])
   const streamRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const autoResumed = useRef(false)
+  const [waiting, setWaiting] = useState(false)
+  const [reserved, setReserved] = useState(false)
   const [locked, setLocked] = useState(false)
   const [unlocking, setUnlocking] = useState(false)
   const [unlockUsername, setUnlockUsername] = useState<string | undefined>()
@@ -182,6 +188,8 @@ export function DesktopViewer({
       | {
           control: boolean
           locked?: boolean
+          agentWaitingForUnlock?: boolean
+          lockedUseActive?: boolean
           unlockUsername?: string
           unlockSupported?: boolean
           capabilities?: RemoteDesktopCapabilities
@@ -194,7 +202,9 @@ export function DesktopViewer({
     hasFrame: boolean,
   ) => {
     const state = live.current
-    const isLocked = session?.locked === true
+    setWaiting(session?.agentWaitingForUnlock === true)
+    setReserved(session?.lockedUseActive === true)
+    const isLocked = session?.locked === true || session?.lockedUseActive === true
     setLocked(isLocked)
     setUnlockUsername(session?.unlockUsername)
     setUnlockSupported(session?.unlockSupported !== false)
@@ -545,6 +555,8 @@ export function DesktopViewer({
       state.id = null
       state.frame = null
       setId(null)
+      setReserved(false)
+      setWaiting(false)
       setFrame(null)
       revokeBlob(blobUrlRef.current)
       blobUrlRef.current = null
@@ -1269,7 +1281,21 @@ export function DesktopViewer({
           )}
         </div>
       )}
-      {locked && (
+      {lockedUseActive || reserved ? (
+        <p role="status">Locked computer-use session in progress on this Mac</p>
+      ) : (
+        (agentWaitingForUnlock || waiting) && (
+          <div role="status">
+            Agent paused waiting for unlock
+            {id && !locked && frame && (
+              <Button disabled={stopping || !connected} onClick={() => void stop()}>
+                Return control to agent
+              </Button>
+            )}
+          </div>
+        )
+      )}
+      {locked && !(lockedUseActive || reserved) && (
         <div className="space-y-2 rounded-md border bg-muted/30 p-3">
           <p role="status" className="text-sm">
             {unlockSupported ? 'This Mac is locked.' : 'Unlock this desktop on its computer.'}{' '}
@@ -1286,7 +1312,7 @@ export function DesktopViewer({
           )}
         </div>
       )}
-      {unlocking && id && connected && !stopping && (
+      {unlocking && !(lockedUseActive || reserved) && id && connected && !stopping && (
         <DesktopUnlock
           id={id}
           username={unlockUsername}

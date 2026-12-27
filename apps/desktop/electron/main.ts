@@ -231,6 +231,9 @@ const cuaHost = registerCuaHost(
     : join(__dirname, '../../../work/cua', `${process.platform}-${process.arch}`, 'bundle'),
   nightly ? 'com.dovo.studio.nightly' : 'com.dovo.studio',
   join(dataDirectory, 'cua-host.json'),
+  app.isPackaged
+    ? join(process.resourcesPath, 'locked-use')
+    : join(__dirname, '../../../work/locked-use', `${process.platform}-${process.arch}`, 'bundle'),
 )
 configureCuaHostEnvironment(() => cuaHost.env())
 app.once('will-quit', () => {

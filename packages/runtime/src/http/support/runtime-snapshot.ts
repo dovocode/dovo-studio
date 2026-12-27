@@ -599,6 +599,10 @@ export function runtimeSnapshot(
     const agentWidgets = markImmutableSnapshotValue(s.agentWidgets.list())
     const mdxSignals = markImmutableSnapshotValue(s.mdxSignals.listAll())
     const terminalBrowserOpens = markImmutableSnapshotValue(s.terminalBrowserOpen.list())
+    const computerUseTasks = markImmutableSnapshotValue(s.computerUseBroker.listTaskStatuses())
+    const lockedUseChallenges = markImmutableSnapshotValue(
+      s.computerUseBroker.listPendingChallenges(),
+    )
     const activeSessionGrants = markImmutableSnapshotValue(s.sessionGrants.list())
     let publicDefaults = publicDefaultsCache.get(currentDefaults)
     if (!publicDefaults) {
@@ -1035,6 +1039,15 @@ export function runtimeSnapshot(
       agentDesktopCuaSupported: true,
       bundledCuaSupported: true,
       cuaPerceptionSupported: true,
+      cuaLockAwarenessSupported: true,
+      cuaDisplaySleepGuardSupported: true,
+      cuaUnlockRecoverySupported: true,
+      ...(process.platform === 'linux' ? { cuaPrivateDesktopSupported: true as const } : {}),
+      ...(process.platform === 'darwin'
+        ? { cuaLockedUseSupported: true as const, cuaLockedUseSetupSupported: true as const }
+        : {}),
+      ...(computerUseTasks.length ? { computerUseTasks } : {}),
+      ...(lockedUseChallenges.length ? { lockedUseChallenges } : {}),
       mdxArtifactsSupported: true,
       mdxSignalsSupported: true,
       agentPrepareProposalsSupported: true,
@@ -1182,10 +1195,23 @@ export function reprojectRuntimeSnapshot(
     const nextTasks = storedWorkspace.tasks.map((task) =>
       withArtifactCount(task, artifactCounts.get(task.id) ?? 0),
     )
-    const { olderSettled: _olderSettled, detailTaskIds: _detailTaskIds, ...rest } = base
+    const {
+      olderSettled: _olderSettled,
+      detailTaskIds: _detailTaskIds,
+      computerUseTasks: _computerUseTasks,
+      lockedUseChallenges: _lockedUseChallenges,
+      ...rest
+    } = base
+    const computerUseTasks = markImmutableSnapshotValue(s.computerUseBroker.listTaskStatuses())
+    const lockedUseChallenges = markImmutableSnapshotValue(
+      s.computerUseBroker.listPendingChallenges(),
+    )
     const reprojected: RuntimeSnapshot = {
       ...rest,
       revision,
+      remoteDesktopSession: s.remoteDesktop.status(),
+      ...(computerUseTasks.length ? { computerUseTasks } : {}),
+      ...(lockedUseChallenges.length ? { lockedUseChallenges } : {}),
       detailTaskIds: stableDetailTaskIds(s, taskIds),
       ...(page && settledLimit !== undefined
         ? {

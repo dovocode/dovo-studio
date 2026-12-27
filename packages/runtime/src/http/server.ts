@@ -830,6 +830,13 @@ export function createRuntimeServer(
     sockets.close()
     syncSockets.close()
   }
+  if (!tunnel) {
+    server.on('listening', () => {
+      const addr = server.address()
+      if (addr && typeof addr !== 'string')
+        services.setLocalHttpOrigin(`http://127.0.0.1:${addr.port}`)
+    })
+  }
   return {
     server,
     closeSockets,
