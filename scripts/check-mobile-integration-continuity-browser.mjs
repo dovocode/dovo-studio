@@ -527,7 +527,10 @@ try {
     window.releasePipeline('discussion')
     window.releasePipeline('issue-options')
   })
-  await page.getByRole('alert').filter({ hasText: 'discussion temporarily unavailable' }).waitFor()
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'Discussion: discussion temporarily unavailable' })
+    .waitFor()
   await page
     .getByText('Issue actions: issue-options temporarily unavailable', { exact: true })
     .waitFor()

@@ -1146,3 +1146,29 @@ it('keeps sandbox-only restrictions distinct from the saved permission for stale
     sandboxMode: 'read-only',
   })
 })
+
+it('keeps Codex ask runs writable for Dovo tools while blocking unrestricted host terminals', async () => {
+  const { s, taskId, runId, token, post } = await setup({
+    permissions: { provider: 'codex', permission: 'ask' },
+    readOnly: false,
+    sandboxMode: 'read-only',
+  })
+  expect(s.runCredentials.authenticate(token)).toMatchObject({
+    readOnly: false,
+    sandboxMode: 'read-only',
+  })
+  expect(
+    (
+      await post('/api/artifacts/create', {
+        taskId,
+        parentRunId: runId,
+        title: 'Ask report',
+        format: 'markdown',
+        content: 'Allowed in ask mode',
+      })
+    ).status,
+  ).toBe(200)
+  expect(
+    (await post('/api/terminals/run', { taskId, command: 'pwd', newTerminal: true })).status,
+  ).toBe(403)
+})

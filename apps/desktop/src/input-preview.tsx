@@ -72,7 +72,11 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
       await bridge.answer({
         key: state.key,
         answer: value,
-        ...details,
+        ...(details?.outcomes ? { outcomes: details.outcomes } : {}),
+        ...(details?.secretReferencesByQuestion &&
+        Object.keys(details.secretReferencesByQuestion).length > 0
+          ? { secretReferencesByQuestion: details.secretReferencesByQuestion }
+          : {}),
         ...(decision ? { decision } : {}),
       })
     } catch (cause) {

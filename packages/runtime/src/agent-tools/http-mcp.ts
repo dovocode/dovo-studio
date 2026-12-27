@@ -5,6 +5,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { isMcpTransportSecret, isRunToken } from '../auth/run-credentials.js'
+import { isUnrestrictedCommandGrant } from '../auth/agent-operation-policies.js'
 import { body } from '../http/support/body.js'
 import { McpSessionStates } from './mcp-session-states.js'
 import { createTaskToolsMcpServer } from './mcp-server.js'
@@ -79,8 +80,8 @@ export async function handleAgentToolsMcpRequest(
       address,
       token: activeToken,
       parentRunId,
-      readOnly: grant.readOnly || grant.sandboxMode === 'read-only',
-      terminalsDisabled: !!grant.sandboxMode && grant.sandboxMode !== 'danger-full-access',
+      readOnly: grant.readOnly,
+      terminalsDisabled: !isUnrestrictedCommandGrant(grant),
       memoryScopes: grant.memoryScopes,
       deviceHubEnabled: grant.deviceHub,
       studioTools: grant.studioTools ?? noStudioTools(),

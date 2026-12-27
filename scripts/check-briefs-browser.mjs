@@ -245,7 +245,7 @@ export { cn } from '${root}packages/studio-ui/src/lib/utils'
   // 7. Create & revoke per-Brief external MCP grant.
   await page.getByRole('tab', { name: 'MCP & Share' }).click()
   await page.getByRole('button', { name: 'Create grant' }).click()
-  await page.getByText(/dovo_brief_/).waitFor()
+  await page.getByText(/^dovo_brief_/).waitFor()
   await page.getByRole('button', { name: 'Revoke' }).click()
   await page.getByText('Revoked').first().waitFor()
 

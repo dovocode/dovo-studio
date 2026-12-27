@@ -1327,7 +1327,7 @@ it('isolates agent commands from the user shell and closes only terminals opened
       {
         taskId: task.id,
         runId,
-        permissions: { provider: 'codex', permission: 'ask' },
+        permissions: { provider: 'codex', permission: 'full-access' },
         readOnly: false,
         artifacts: false,
         pipelineWatching: false,

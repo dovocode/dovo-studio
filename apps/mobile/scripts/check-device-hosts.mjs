@@ -24,6 +24,7 @@ const mocks = {
   `,
   'expo-crypto': `export const randomUUID=()=> 'host-new';`,
   '../runtime/connection/provider': `export const useRuntime=()=>window.runtime;`,
+  '../runtime/preferences/settings-target': `export const useSettingsDraft=()=>{};`,
   '../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
   '../ui/content/text': `export const Text=({children,accessibilityRole,style})=><span role={accessibilityRole} style={{fontSize:17*(window.fontScale??1),...(Array.isArray(style)?Object.assign({},...style):style)}}>{children}</span>;`,
   '../ui/controls/icon': `export const Icon=()=>null;`,

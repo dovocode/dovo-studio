@@ -37,15 +37,15 @@ function parseOverrides(raw: string | null): PinnedRuntimeOverrides {
 }
 
 export function readPinnedRuntimeOverrides(): PinnedRuntimeOverrides {
-  if (typeof localStorage === 'undefined') return cachedOverrides
   try {
+    if (typeof localStorage === 'undefined') return cachedOverrides
     const raw = localStorage.getItem(PINNED_RUNTIMES_STORAGE_KEY)
     if (raw === cachedRaw) return cachedOverrides
     cachedRaw = raw
     cachedOverrides = parseOverrides(raw)
     return cachedOverrides
   } catch {
-    return {}
+    return cachedOverrides
   }
 }
 

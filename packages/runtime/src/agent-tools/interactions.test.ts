@@ -53,7 +53,7 @@ async function setup(readOnly = false, skills: ManagedSkill[] = [], provider?: A
     agents: f.workspace.agents.map((agent) => ({
       ...agent,
       ...(provider ? { provider } : {}),
-      permission: readOnly ? 'read-only' : 'ask',
+      permission: readOnly ? 'read-only' : 'full-access',
       resources: { ...agent.resources, mcpServers: [], skills },
     })),
   }))

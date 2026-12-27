@@ -174,7 +174,7 @@ it('advertises screen reads and limits run credentials to terminals the run owns
         taskId: task.id,
         runId: 'screen-run',
         readOnly: false,
-        permissions: { provider: 'codex', permission: 'ask' },
+        permissions: { provider: 'codex', permission: 'full-access' },
         artifacts: false,
         pipelineWatching: false,
         pullRequestWatching: false,

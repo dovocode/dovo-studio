@@ -78,7 +78,9 @@ export class RunCredentials {
     const expiryTimer = setTimeout(() => this.revoke(token), Math.max(0, ttlMs))
     expiryTimer.unref()
     const effective = effectivePermissionPolicy(policy.permissions)
-    const readOnly = policy.readOnly || effective.readOnly || policy.sandboxMode === 'read-only'
+    const explicitReadOnlySandbox =
+      policy.sandboxMode === 'read-only' && effective.sandboxMode !== 'read-only'
+    const readOnly = policy.readOnly || effective.readOnly || explicitReadOnlySandbox
     this.grants.set(hashSecret(token), {
       ...policy,
       studioTools: policy.studioTools && { ...policy.studioTools },

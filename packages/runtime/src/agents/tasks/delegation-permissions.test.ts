@@ -3,13 +3,13 @@ import { defaultTaskHarness, resolveTaskAgent, type Task } from '@dovo/protocol'
 import { openDatabase } from '../../storage/database.js'
 import { WorkspaceStore } from '../../storage/workspace.js'
 
-function task(id: string, parentTaskId?: string): Task {
+function task(id: string, parentTaskId?: string, status: Task['status'] = 'draft'): Task {
   return {
     id,
     title: id,
     agentId: '',
     repositoryId: '',
-    status: 'done',
+    status,
     createdAt: '',
     draft: '',
     files: [],
@@ -221,4 +221,22 @@ it('reconciles legacy children already above their parent ceiling without requir
   }
   // An older unsupported child remains available for history reads, with no new authority.
   expect(propagateDelegatedPermissions(unsupported, unsupported)[1]).toBe(unsupported.tasks[1])
+})
+
+it('preserves ended children when only the parent permission changes', () => {
+  const db = openDatabase(':memory:')
+  try {
+    const store = new WorkspaceStore(db)
+    store.update((workspace) => ({
+      ...workspace,
+      tasks: [task('parent'), task('ended-child', 'parent', 'done')],
+    }))
+    store.updateTask('parent', (current) => ({
+      ...current,
+      harness: { ...current.harness!, permission: 'read-only' },
+    }))
+    expect(resolveTaskAgent(store.taskSummary('ended-child'), [])?.permission).toBe('full-access')
+  } finally {
+    db.close()
+  }
 })

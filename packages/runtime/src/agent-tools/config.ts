@@ -60,7 +60,7 @@ export function taskToolsServer(
       ...(credentialFile
         ? { DOVO_TASK_CREDENTIAL_FILE: credentialFile }
         : { DOVO_TASK_TOKEN: token }),
-      DOVO_TASK_READ_ONLY: readOnly || sandboxMode === 'read-only' ? '1' : '0',
+      DOVO_TASK_READ_ONLY: readOnly ? '1' : '0',
       DOVO_TASK_TERMINALS_DISABLED: sandboxMode && sandboxMode !== 'danger-full-access' ? '1' : '0',
       DOVO_TASK_MEMORY_SCOPES: JSON.stringify(memoryScopes),
       DOVO_TASK_DEVICE_HUB_ENABLED: deviceHubEnabled ? '1' : '0',
