@@ -1,6 +1,6 @@
 import type { RuntimeSnapshot } from '@dovo/protocol'
 import type { RunPolicy } from './run-credentials.js'
-import { AGENT_BRIEF_READ_ACTIONS } from '@dovo/protocol'
+import { AGENT_BRIEF_READ_ACTIONS, effectivePermissionPolicy } from '@dovo/protocol'
 import { agentDashboardAction, agentDashboardReadActions } from '../dashboards/agent-command.js'
 
 export type AgentDenialReason =
@@ -651,9 +651,14 @@ function extractCommandAction(path: string, command: unknown): string | undefine
 }
 
 export function isUnrestrictedCommandGrant(
-  grant: Pick<RunPolicy, 'readOnly' | 'sandboxMode'>,
+  grant: Pick<RunPolicy, 'readOnly' | 'sandboxMode'> & Partial<Pick<RunPolicy, 'permissions'>>,
 ): boolean {
-  return !grant.readOnly && (!grant.sandboxMode || grant.sandboxMode === 'danger-full-access')
+  return (
+    !grant.readOnly &&
+    (!grant.permissions ||
+      effectivePermissionPolicy(grant.permissions).sandboxMode === 'danger-full-access') &&
+    (!grant.sandboxMode || grant.sandboxMode === 'danger-full-access')
+  )
 }
 
 export function evaluateAgentEndpointPolicy(

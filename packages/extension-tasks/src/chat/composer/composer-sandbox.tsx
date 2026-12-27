@@ -82,6 +82,7 @@ export function ComposerSandbox({ task, disabled }: { task: Task; disabled: bool
           variant="ghost"
           className="h-6 gap-1.5 px-2 text-micro font-normal"
           aria-label={uiText('Container sandbox')}
+          data-sandbox-trigger=""
           data-value={enabled ? 'mise' : 'off'}
           disabled={disabled}
           title={detail || undefined}

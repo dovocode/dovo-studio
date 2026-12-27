@@ -533,7 +533,8 @@ export class TaskTurnRunner {
         const planIssue = planTurn ? planModeIssue(selectedAgent) : undefined
         if (planIssue) throw new HttpError(409, planIssue)
         const turnAgent = planTurn ? planModeAgent(selectedAgent) : selectedAgent
-        const configured = effectivePermissionPolicy(turnAgent).readOnly
+        const effective = effectivePermissionPolicy(turnAgent)
+        const configured = effective.readOnly
           ? { ...turnAgent, permission: 'read-only' as const }
           : turnAgent
         const captureChanges = !task.delegation || configured.permission !== 'read-only'
@@ -676,11 +677,8 @@ export class TaskTurnRunner {
           this.taskTools && compactTools.enabled && compactTools.profile === 'lazy'
             ? lazyCompactDeferredToolsNotice({
                 isSubagent: task.origin === 'dovo-subagent' || Boolean(task.delegation),
-                readOnly:
-                  configured.permission === 'read-only' || configured.sandboxMode === 'read-only',
-                terminalsDisabled:
-                  Boolean(configured.sandboxMode) &&
-                  configured.sandboxMode !== 'danger-full-access',
+                readOnly: effective.readOnly,
+                terminalsDisabled: effective.sandboxMode !== 'danger-full-access',
                 deviceHubEnabled: this.deviceHubEnabled(),
                 artifactsEnabled,
                 linkedProjectsEnabled,
@@ -870,14 +868,13 @@ export class TaskTurnRunner {
               taskId: id,
               runId: task.activeRunId,
               permissions: {
-                provider: configured.provider,
-                permission: configured.permission,
-                approvalPolicy: configured.approvalPolicy,
-                sandboxMode: configured.sandboxMode,
+                provider: turnAgent.provider,
+                permission: turnAgent.permission,
+                approvalPolicy: turnAgent.approvalPolicy,
+                sandboxMode: turnAgent.sandboxMode,
               },
-              readOnly:
-                configured.permission === 'read-only' || configured.sandboxMode === 'read-only',
-              sandboxMode: configured.sandboxMode,
+              readOnly: effective.readOnly,
+              sandboxMode: effective.sandboxMode,
               studioTools,
               skills: enabledSkills,
               artifacts: artifactsEnabled,
@@ -915,7 +912,7 @@ export class TaskTurnRunner {
               pipelineWatchingEnabled,
               memoryScopes,
               this.deviceHubEnabled(),
-              configured.sandboxMode,
+              effective.sandboxMode,
               credentialFile,
               studioTools,
               linkedProjectsEnabled,

@@ -27,6 +27,7 @@ const mocks = {
   '../../ui/controls/field': controls,
   '../../ui/controls/choice': `export const Choice=({label,value,items,onChange,disabled})=><label>{label}<select aria-label={label} value={value} disabled={disabled} onChange={event=>onChange(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;`,
   '../../ui/layout/sheet': controls,
+  '../../ui/layout/surface': `export const Surface=({children,testID,style})=><div data-testid={testID} style={Array.isArray(style)?Object.assign({},...style):style}>{children}</div>;`,
   '../../ui/theme': controls,
   '../../runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
   '../../runtime/connection/provider': `export const useRuntime=()=>window.runtime;export const useRuntimeSelector=(select)=>select(useRuntime());export const sameRuntimeFields=(a,b)=>Object.keys(a).length===Object.keys(b).length&&Object.keys(b).every(k=>Object.is(a[k],b[k]));export const RuntimeScope=({children,runtimeId})=><div data-runtime={runtimeId}>{children}</div>;`,

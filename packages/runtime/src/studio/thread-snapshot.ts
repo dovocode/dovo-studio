@@ -7,7 +7,7 @@ import {
   mergeThreadWatchEntries,
   sumThreadWatchEntries,
   permissionPolicyReadOnly,
-  resolveTaskAgent,
+  effectiveAccessFields,
   nativeAgentWorking,
   taskFailureVersion,
   threadNativeAgents,
@@ -54,7 +54,9 @@ export function threadSnapshot(s: Services, id: string): ThreadWatchSnapshot {
         .filter((q) => q.taskId === item.id)
         .map((q) => `secure-input:${q.id}`),
     ].slice(0, 100)
-    const writable = !permissionPolicyReadOnly(resolveTaskAgent(item, s.store.get().agents))
+    const agent = s.tasks.delegationCeiling(item)
+    const access = agent && effectiveAccessFields(agent)
+    const writable = !permissionPolicyReadOnly(agent)
     const watches = {
       pipelines: writable ? pipelines.active : 0,
       pullRequests: writable ? pulls.active : 0,
@@ -77,6 +79,7 @@ export function threadSnapshot(s: Services, id: string): ThreadWatchSnapshot {
         : undefined)
     return {
       title: item.title.slice(0, 1000),
+      ...access,
       requestedModel: item.history.latestTurn?.requestedModel?.slice(0, 500),
       executedModel: item.history.latestTurn?.executedModel?.slice(0, 500),
       repositoryId: item.repositoryId || undefined,
@@ -109,6 +112,7 @@ export function threadSnapshot(s: Services, id: string): ThreadWatchSnapshot {
               ? 'waiting'
               : 'completed',
       revision: JSON.stringify([
+        access,
         item.activeRunId,
         item.historyRevision,
         item.runAttempt,
@@ -143,6 +147,9 @@ export function threadSnapshot(s: Services, id: string): ThreadWatchSnapshot {
             threadId: watch.threadId,
             title: snapshot.title,
             projectName: snapshot.projectName,
+            permission: snapshot.permission,
+            approvalPolicy: snapshot.approvalPolicy,
+            sandboxMode: snapshot.sandboxMode,
             requestedModel: snapshot.requestedModel,
             executedModel: snapshot.executedModel,
             repositoryId: snapshot.repositoryId,
@@ -281,6 +288,9 @@ export function threadSnapshot(s: Services, id: string): ThreadWatchSnapshot {
       .slice(0, 100),
     runtimeId: s.runtimeId,
     title: task.title.slice(0, 1000),
+    permission: local[0]?.permission,
+    approvalPolicy: local[0]?.approvalPolicy,
+    sandboxMode: local[0]?.sandboxMode,
     requestedModel: task.history.latestTurn?.requestedModel?.slice(0, 500),
     executedModel: task.history.latestTurn?.executedModel?.slice(0, 500),
     repositoryId: task.repositoryId || undefined,

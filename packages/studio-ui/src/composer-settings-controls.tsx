@@ -24,6 +24,8 @@ import {
   effectivePermissionPolicy,
   permissionPolicyCapabilities,
   permissionPolicyIssue,
+  permissionPolicyWithinCeiling,
+  resolveTaskAgent,
   permissionPolicySummary,
 } from '@dovo/protocol'
 import {
@@ -77,6 +79,27 @@ export function ComposerSettingsControls({
   const policySupported = useSelectedWorkspaceExact(
     (store) => store.snapshot?.permissionPolicySupported === true,
   )
+  const parentTask = useSelectedWorkspaceExact((store) => {
+    const parentId = store.workspace.tasks.find((task) => task.id === taskId)?.delegation
+      ?.parentTaskId
+    return parentId ? store.workspace.tasks.find((task) => task.id === parentId) : undefined
+  })
+  const checkoutId = useSelectedWorkspaceExact(
+    (store) => store.workspace.tasks.find((task) => task.id === taskId)?.delegation?.checkoutId,
+  )
+  const workspaceAgents = useSelectedWorkspaceExact((store) => store.workspace.agents)
+  const parentAgent = parentTask && resolveTaskAgent(parentTask, workspaceAgents)
+  const readOnlyCheckout =
+    !!checkoutId &&
+    parentTask?.linkedCheckouts?.find((link) => link.id === checkoutId)?.access === 'read-only'
+  const aboveParent = (next: typeof value) =>
+    !!parentAgent && !permissionPolicyWithinCeiling(parentAgent, next, readOnlyCheckout)
+  const aboveParentText = uiText(
+    readOnlyCheckout
+      ? 'Above the linked checkout access (Read only)'
+      : 'Above the parent thread access ({access})',
+    { access: parentAgent && uiText(permissionPolicyLabel(parentAgent)) },
+  )
   const capabilities = permissionPolicyCapabilities(value.provider)
   const policy = effectivePermissionPolicy(value)
   const policyIssue = permissionPolicyIssue(value)
@@ -126,6 +149,7 @@ export function ComposerSettingsControls({
             )}
             disabled={locked}
             aria-label={uiText('Configure thread permissions')}
+            data-permission-trigger=""
             title={`${permissionPolicyLabel(value)} · ${permissionPolicySummary(value)}`}
           >
             <AccessIcon className="size-3.5 shrink-0 opacity-85" />
@@ -159,13 +183,16 @@ export function ComposerSettingsControls({
           >
             {availableAccessModes.map((mode) => {
               const ModeIcon = accessIcon[mode.id]
+              const modeAboveParent = aboveParent(selectPermissionPreset(value, mode.id))
               return (
                 <DropdownMenu.RadioItem
                   key={mode.id}
                   value={mode.id}
                   data-value={mode.id}
                   disabled={
-                    !supportsAccess(value.provider, mode.id) || (mode.id === 'auto' && !!autoLimit)
+                    !supportsAccess(value.provider, mode.id) ||
+                    (mode.id === 'auto' && !!autoLimit) ||
+                    modeAboveParent
                   }
                   className={cn(itemClass, 'gap-2.5')}
                 >
@@ -178,9 +205,11 @@ export function ComposerSettingsControls({
                   <span className="min-w-0">
                     <span className="block">{mode.name}</span>
                     <span className="mt-0.5 block text-xs text-ink-secondary">
-                      {mode.id === 'auto' && autoLimit
-                        ? uiText(claudeAutoRestrictionText[autoLimit])
-                        : mode.description}
+                      {modeAboveParent
+                        ? aboveParentText
+                        : mode.id === 'auto' && autoLimit
+                          ? uiText(claudeAutoRestrictionText[autoLimit])
+                          : mode.description}
                     </span>
                   </span>
                   <DropdownMenu.ItemIndicator className="absolute right-3">
@@ -198,7 +227,9 @@ export function ComposerSettingsControls({
           {(value.approvalPolicy || value.sandboxMode) && (
             <DropdownMenu.Item
               className={itemClass}
-              disabled={!policySupported}
+              disabled={
+                !policySupported || aboveParent(selectPermissionPreset(value, value.permission))
+              }
               onSelect={() => void onChange(selectPermissionPreset(value, value.permission))}
             >
               {uiText('Reset to access mode')}
@@ -235,7 +266,11 @@ export function ComposerSettingsControls({
                   })
                 }
               >
-                <DropdownMenu.RadioItem value="" className={itemClass}>
+                <DropdownMenu.RadioItem
+                  value=""
+                  disabled={aboveParent({ ...value, approvalPolicy: undefined })}
+                  className={itemClass}
+                >
                   Inherit from access mode
                   <DropdownMenu.ItemIndicator className="absolute right-3">
                     <Check size={14} />
@@ -245,11 +280,18 @@ export function ComposerSettingsControls({
                   <DropdownMenu.RadioItem
                     key={id}
                     value={id}
-                    disabled={!capabilities.approvalPolicies.includes(id)}
+                    disabled={
+                      !capabilities.approvalPolicies.includes(id) ||
+                      aboveParent({ ...value, approvalPolicy: id })
+                    }
                     className={itemClass}
                   >
                     {approvalPolicyNames[id]}
-                    {capabilities.approvalPolicies.includes(id) ? '' : ' · Not supported'}
+                    {!capabilities.approvalPolicies.includes(id)
+                      ? ' · Not supported'
+                      : aboveParent({ ...value, approvalPolicy: id })
+                        ? ' · Above parent access'
+                        : ''}
                     <DropdownMenu.ItemIndicator className="absolute right-3">
                       <Check size={14} />
                     </DropdownMenu.ItemIndicator>
@@ -288,7 +330,11 @@ export function ComposerSettingsControls({
                   })
                 }
               >
-                <DropdownMenu.RadioItem value="" className={itemClass}>
+                <DropdownMenu.RadioItem
+                  value=""
+                  disabled={aboveParent({ ...value, sandboxMode: undefined })}
+                  className={itemClass}
+                >
                   Inherit from access mode
                   <DropdownMenu.ItemIndicator className="absolute right-3">
                     <Check size={14} />
@@ -298,11 +344,18 @@ export function ComposerSettingsControls({
                   <DropdownMenu.RadioItem
                     key={id}
                     value={id}
-                    disabled={!capabilities.sandboxModes.includes(id)}
+                    disabled={
+                      !capabilities.sandboxModes.includes(id) ||
+                      aboveParent({ ...value, sandboxMode: id })
+                    }
                     className={itemClass}
                   >
                     {sandboxModeNames[id]}
-                    {capabilities.sandboxModes.includes(id) ? '' : ' · Not supported'}
+                    {!capabilities.sandboxModes.includes(id)
+                      ? ' · Not supported'
+                      : aboveParent({ ...value, sandboxMode: id })
+                        ? ' · Above parent access'
+                        : ''}
                     <DropdownMenu.ItemIndicator className="absolute right-3">
                       <Check size={14} />
                     </DropdownMenu.ItemIndicator>

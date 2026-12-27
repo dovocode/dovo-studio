@@ -1,3 +1,4 @@
+import { checkCodeAccess } from '../../agent-tools/code-access'
 import { runtimeIntegration, waitForRuntime as waitForTask } from '../../testing/integration'
 import { randomUUID } from 'node:crypto'
 import {
@@ -952,4 +953,43 @@ it('uses scoped skill_read instead of inlining full skill bodies on ACP read-onl
   expect(observedSkillsEnabled).toBe('1')
   expect(observedInstructions).toContain('scoped-acp-skill')
   expect(observedInstructions).not.toContain(secretBody)
+})
+
+it('keeps sandbox-only read access valid for code tools until the saved policy changes', async () => {
+  const s = await setup()
+  const issued = vi.spyOn(s.runCredentials, 'issue')
+  const task = s.tasks.create({
+    title: 'Sandbox only',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Inspect',
+    agentOverrides: { sandboxMode: 'read-only' },
+  })
+  let checked = false
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      const token = issued.mock.results.at(-1)?.value
+      const grant = s.runCredentials.authenticate(token)
+      expect(grant).toMatchObject({
+        readOnly: true,
+        sandboxMode: 'read-only',
+        permissions: { permission: 'full-access', sandboxMode: 'read-only' },
+      })
+      expect(checkCodeAccess(s.store, grant)).toEqual(grant.codeDirectories)
+      expect(() =>
+        checkCodeAccess(s.store, {
+          ...grant,
+          permissions: { ...grant.permissions, sandboxMode: undefined },
+        }),
+      ).toThrow('Agent access changed')
+      checked = true
+      run.onText('Reviewed')
+    },
+  })
+  await (
+    await s.tasks.start(task.id)
+  ).done
+  expect(s.store.task(task.id).error).toBeUndefined()
+  expect(checked).toBe(true)
 })

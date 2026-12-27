@@ -2,11 +2,14 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, expect, it, vi } from 'vite-plus/test'
 import type { Task } from '@dovo/protocol'
-import { ActiveSubagentsStrip } from './active-subagents-strip'
+import type { RuntimeSnapshot } from '@dovo/protocol'
+import { ActiveSubagentsStrip, remoteChildFacts } from './active-subagents-strip'
 
 const state = vi.hoisted(() => ({
   connected: true,
   tasks: [] as Task[],
+  approvals: [] as RuntimeSnapshot['approvals'],
+  questions: [] as RuntimeSnapshot['questions'],
   request: vi.fn<() => Promise<{ ok: true }>>(async () => ({ ok: true })),
 }))
 
@@ -14,11 +17,18 @@ vi.mock('@dovo/studio-core', () => ({
   useConfirmation: () => async () => true,
   responses: { ok: {} },
   useWorkspaceSelector: (
-    select: (store: typeof state & { workspace: { tasks: Task[] } }) => unknown,
+    select: (
+      store: typeof state & { workspace: { tasks: Task[]; agents: [] }; snapshot: unknown },
+    ) => unknown,
   ) =>
     select({
       ...state,
-      workspace: { tasks: state.tasks },
+      workspace: { tasks: state.tasks, agents: [] },
+      snapshot: {
+        approvals: state.approvals,
+        questions: state.questions,
+        subagentPermissionMetadataSupported: true,
+      },
     }),
   sameWorkspaceFields: (a: Record<string, unknown>, b: Record<string, unknown>) =>
     Object.keys(a).length === Object.keys(b).length &&
@@ -49,6 +59,8 @@ function makeTask(id: string, subagents: Task['subagents']): Task {
 beforeEach(() => {
   state.connected = true
   state.tasks = []
+  state.approvals = []
+  state.questions = []
 })
 
 it('renders nothing when subagents have finished', () => {
@@ -101,4 +113,125 @@ it('still shows the live indicator while subagents are actively running', () => 
   expect(html).toContain('Astra: Clarity')
   expect(html).toContain('Inspect')
   expect(html).toContain('Stop all subagents')
+})
+
+const createdAt = '2026-12-08T20:00:00Z'
+const question = {
+  id: 'question',
+  taskId: 'child',
+  createdAt,
+  prompt: { title: 'Which API?', questions: [] },
+}
+
+function renderStrip(threadWatches?: Task['threadWatches'], localChild = true) {
+  const parent: Task = {
+    ...makeTask(
+      'parent',
+      localChild
+        ? [
+            {
+              id: 'child',
+              taskId: 'child',
+              source: 'dovo',
+              name: 'Review',
+              provider: 'codex',
+              status: 'working',
+              startedAt: createdAt,
+              updatedAt: createdAt,
+            },
+          ]
+        : [],
+    ),
+    threadWatches,
+  }
+  const child: Task = {
+    ...makeTask('child', []),
+    harness: {
+      provider: 'codex',
+      model: '',
+      reasoning: '',
+      instructions: '',
+      permission: 'read-only',
+      endpoint: '',
+    },
+    delegation: { parentTaskId: 'parent', parentRunId: 'run', key: 'review' },
+  }
+  state.tasks = localChild ? [parent, child] : [parent]
+  return renderToStaticMarkup(createElement(ActiveSubagentsStrip, { task: parent }))
+}
+
+const remoteWatch: NonNullable<Task['threadWatches']>[number] = {
+  runtimeId: 'profile',
+  threadId: 'remote',
+  computerName: 'Laptop',
+  relation: 'spawned',
+  status: 'watching',
+  offline: false,
+  delegated: true,
+  snapshot: {
+    runtimeId: 'laptop',
+    title: 'Remote build',
+    permission: 'full-access',
+    phase: 'needs-input',
+    revision: '1',
+    attention: ['approval'],
+    watches: { pipelines: 0, pullRequests: 0, failures: 0 },
+    humanInputs: [
+      {
+        id: 'approval',
+        runtimeId: 'laptop',
+        taskId: 'remote',
+        title: 'Run tests',
+        threadTitle: 'Remote build',
+        kind: 'approval',
+      },
+    ],
+  },
+}
+
+it('shows a pending approval and the access of a local child', () => {
+  state.approvals = [
+    { id: 'approval', taskId: 'child', title: 'Run tests', detail: 'pnpm test', createdAt },
+  ]
+  state.questions = [question]
+  const html = renderStrip()
+  expect(html).toContain('Review · Needs approval · Read only')
+  expect(html).not.toContain('Needs input')
+})
+
+it('nudges the user only for questions the parent agent does not handle', () => {
+  state.questions = [question]
+  expect(renderStrip()).toContain('Needs input')
+  state.questions = [{ ...question, routing: 'parent' }]
+  expect(renderStrip()).not.toContain('Needs input')
+})
+
+it('shows a remote approval without a local child and hides it while paused', () => {
+  const html = renderStrip([remoteWatch], false)
+  expect(html).toContain('1 remote subagent waiting')
+  expect(html).toContain('Remote build · Needs approval · Full access')
+  expect(renderStrip([{ ...remoteWatch, paused: true }], false)).toBe('')
+})
+
+it('reports remote access and pause reasons only when the runtime sends them', () => {
+  const factsFor = (watch: typeof remoteWatch) => [
+    ...remoteChildFacts([{ ...makeTask('parent', []), threadWatches: [watch] }], 'here').values(),
+  ]
+  expect(
+    factsFor({ ...remoteWatch, paused: true, pauseReason: 'parent-permissions-changed' }),
+  ).toEqual([{ access: 'Full access', pauseReason: 'Parent permissions changed' }])
+  expect(
+    factsFor({
+      ...remoteWatch,
+      paused: true,
+      snapshot: { ...remoteWatch.snapshot!, permission: undefined },
+    }),
+  ).toEqual([{ access: undefined, pauseReason: undefined }])
+  expect([
+    ...remoteChildFacts(
+      [{ ...makeTask('parent', []), threadWatches: [{ ...remoteWatch, paused: true }] }],
+      'here',
+      false,
+    ).values(),
+  ]).toEqual([])
 })

@@ -532,7 +532,16 @@ it('permits read-only General coordinators to launch and read strictly read-only
     permission: 'full-access',
   })
   expect(created.status).toBe(200)
-  const child = decode(childSchema, await created.json())
+  const raw = await created.json()
+  const child = decode(childSchema, raw)
+  const access = {
+    permission: 'read-only',
+    approvalPolicy: 'never',
+    sandboxMode: 'read-only',
+    permissionClampedFrom: 'full-access',
+  }
+  expect(raw).toMatchObject(access)
+  expect(await (await source.post('list')).json()).toMatchObject({ agents: [access] })
   await waitForRuntime(() => {
     expect(target.s.store.taskSummary(child.threadId).status).toBe('review')
     // Review is persisted before the run releases its reservation; results wait for both.
@@ -543,6 +552,10 @@ it('permits read-only General coordinators to launch and read strictly read-only
       ?.permission,
   ).toBe('read-only')
   expect((await source.post('read', { id: child.id })).status).toBe(200)
+  source.s.preferences.save({ enableStudioThreads: false })
+  expect(source.s.threadWatch.list(source.parent.id)[0].pauseReason).toBe('studio-tools-disabled')
+  source.s.preferences.save({ enableStudioThreads: true })
+  expect(source.s.threadWatch.list(source.parent.id)[0].pauseReason).toBeUndefined()
   expect(source.s.threadWatch.list(source.parent.id)[0].paused).toBeUndefined()
 })
 
@@ -873,12 +886,20 @@ it('returns background grandchildren and acknowledges a remote failure without l
   const watch = source.s.threadWatch.list(source.parent.id)[0]
   expect(watch.snapshot?.threads?.find((entry) => entry.threadId === grandchild.id)).toMatchObject({
     title: 'Grandchild input',
+    permission: 'ask',
+    approvalPolicy: 'on-request',
     attention: ['approval:input'],
   })
   expect(watch.snapshot?.phase).toBe('needs-input')
   const reply = await source.post('wait', { id: child.id, timeoutMs: 3000 })
   expect(reply.status).toBe(200)
-  expect(await reply.json()).toMatchObject({ running: true, pendingApprovals: 1 })
+  expect(await reply.json()).toMatchObject({
+    running: true,
+    pendingApprovals: 1,
+    pendingApprovalDetails: [
+      { id: 'input', taskId: grandchild.id, title: 'Allow', threadTitle: 'Grandchild input' },
+    ],
+  })
   const snapshot = threadSnapshot(source.s, source.parent.id)
   expect(snapshot.threads?.find((entry) => entry.threadId === grandchild.id)?.parent).toMatchObject(
     { threadId: child.threadId, runtimeId: target.s.runtimeId },

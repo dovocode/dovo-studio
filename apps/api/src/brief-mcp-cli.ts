@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { runExternalBriefMcpStdio } from '@dovo/runtime'
+import type { runExternalBriefMcpStdio } from '@dovo/runtime'
 
 export const briefMcpCliOptions = {
   url: { type: 'string' },
@@ -35,7 +35,6 @@ export async function runBriefMcpCli(
 ): Promise<number> {
   const command = options.command ?? 'dovo-brief-mcp'
   const env = options.env ?? process.env
-  const run = options.run ?? runExternalBriefMcpStdio
   const stderr = options.stderr ?? process.stderr
   if (values.help) {
     stderr.write(briefMcpHelp(command) + '\n')
@@ -48,6 +47,7 @@ export async function runBriefMcpCli(
     stderr.write('Missing --url (or DOVO_RUNTIME_URL) and --token (or DOVO_BRIEF_TOKEN).\n')
     return 1
   }
+  const run = options.run ?? (await import('@dovo/runtime')).runExternalBriefMcpStdio
   await run({ runtimeUrl, token, briefId })
   return 0
 }

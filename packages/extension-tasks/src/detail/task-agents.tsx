@@ -1,6 +1,7 @@
 import { useConfirmStopSubagents } from './confirm-stop'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { ChildThreadName } from './child-thread-name'
+import { childAccessLabel, childAttention, remoteChildFacts } from './active-subagents-strip'
 import { TaskWorkflows } from './task-workflows'
 import {
   buildThreadTree,
@@ -14,6 +15,7 @@ import {
   taskFailureVersion,
   subagentVisible,
   taskFamilyIds,
+  taskThreadInputSummary,
   threadDescendants,
   unlistedThreadBranches,
   visibleThreadChildren,
@@ -314,6 +316,15 @@ export function TaskAgents({
       }),
     )
   }, [workspace.tasks, workspace.repositories, snapshot, activeRuntimeId, connected])
+  const remoteFacts = useMemo(
+    () =>
+      remoteChildFacts(
+        workspace.tasks,
+        activeRuntimeId,
+        snapshot?.subagentPermissionMetadataSupported === true,
+      ),
+    [workspace.tasks, activeRuntimeId, snapshot?.subagentPermissionMetadataSupported],
+  )
   const thread = tree.nodes.get(JSON.stringify([activeRuntimeId, task.id]))
   const agents = indexed(task)
   const listed = new Set(
@@ -633,6 +644,7 @@ export function TaskAgents({
             threads={branch.children}
             parent={branch}
             showFinished={!hideFinishedSubagents}
+            remoteFacts={remoteFacts}
             acknowledgedFailures={task.acknowledgedSubagentFailures}
             onAcknowledgeFailure={acknowledgeFailure}
           />
@@ -642,6 +654,11 @@ export function TaskAgents({
           const childId = agent.source === 'dovo' ? (agent.taskId ?? agent.id) : undefined
           const child = childId ? workspace.tasks.find((item) => item.id === childId) : undefined
           const owner = workspace.tasks.find((item) => item.subagents?.includes(agent))
+          const access = child && childAccessLabel(child, workspace.agents)
+          const attention =
+            connected && childId
+              ? childAttention(taskThreadInputSummary(snapshot, childId))
+              : undefined
           const state =
             !active && agent.status === 'working'
               ? 'Last seen working'
@@ -687,10 +704,17 @@ export function TaskAgents({
                     </span>
                   </div>
                   <p className="mt-1 truncate text-micro text-muted-foreground">
+                    {attention && (
+                      <span className="font-medium text-status-warning">
+                        {uiText(attention)} ·{' '}
+                      </span>
+                    )}
                     {agent.queued ? 'Queued' : active ? agent.activity || 'Working' : state}
                   </p>
                   <p className="mt-0.5 truncate font-mono text-micro text-muted-foreground">
-                    {subagentMetadata(agent) || agent.provider}
+                    {[subagentMetadata(agent) || agent.provider, access && uiText(access)]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </p>
                 </div>
                 <ChevronRight className="mt-0.5 size-3 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />

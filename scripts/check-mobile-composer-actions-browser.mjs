@@ -1895,10 +1895,20 @@ try {
       name: 'Configure thread permissions',
       exact: true,
     })
-    const serverPill = agentTray.getByRole('button', { name: 'Task server', exact: true })
+    const runtimeControls = start.getByTestId('Start thread runtime controls')
+    const serverPill = runtimeControls.getByRole('button', { name: 'Task server', exact: true })
+    assert.equal(
+      await agentTray.getByRole('button', { name: 'Task server', exact: true }).count(),
+      0,
+    )
+    const scopeBox = await scopeBar.boundingBox()
     const drawerBox = await drawerLip.boundingBox()
     const modelBox = await modelPill.boundingBox()
     const serverBox = await serverPill.boundingBox()
+    assert.ok(
+      serverBox.y >= scopeBox.y + scopeBox.height - 1,
+      'Start thread server control sits beneath the glass scope bar',
+    )
     assert.ok(
       drawerBox.y + drawerBox.height <= surfaceBox.y + 1,
       'Start thread project row sits above the rounded composer surface',
@@ -1906,10 +1916,6 @@ try {
     assert.ok(
       modelBox.y >= surfaceBox.y + surfaceBox.height - 1,
       'Start thread model and access sit beneath the rounded composer surface',
-    )
-    assert.ok(
-      serverBox.y >= surfaceBox.y + surfaceBox.height - 1,
-      'Start thread server control sits beneath the rounded composer surface',
     )
     for (const button of [drawerLip, modelPill, permsPill, serverPill]) {
       await button.scrollIntoViewIfNeeded()

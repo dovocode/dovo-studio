@@ -4,10 +4,11 @@ import {
   decode,
   decodeResult,
   defaultTaskHarness,
-  delegatedAccess,
+  agentSchema,
+  effectiveAccessFields,
+  resolveDelegatedPermission,
   modelReasoningLevels,
   noStudioTools,
-  permissionPolicyCapabilities,
   permissionPolicyReadOnly,
   permissionPolicyWithinCeiling,
   providerSchema,
@@ -16,16 +17,15 @@ import {
   subagentSendSchema,
   subagentWaitSchema,
   subagentAnswerSchema,
-  taskBudgetUsage,
   taskFamilyBudgetUsage,
   taskHarnessSchema,
   threadWatchSnapshotSchema,
   type SubagentSpawn,
-  type ThreadWatchSummary,
   type ThreadWatchSnapshot,
   SCRATCH_PROJECT_ID,
   botProjectThread,
 } from '@dovo/protocol'
+import type { ChildWatch } from './thread-watch.js'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { routedStudioTool, studioComputer, studioComputerName } from './peers.js'
@@ -59,12 +59,23 @@ function parentPolicy(s: Services, taskId: string, supplied?: StudioPolicy): Stu
   }
 }
 function targetResult(
-  watch: ThreadWatchSummary,
+  watch: ChildWatch,
   snapshot = watch.snapshot,
   offline = watch.offline,
   includeResult = true,
 ) {
+  const pendingApprovalDetails =
+    offline || watch.paused
+      ? undefined
+      : snapshot?.humanInputs
+          ?.filter((input) => input.kind === 'approval')
+          .map(({ id, taskId, title, threadTitle }) => ({ id, taskId, title, threadTitle }))
   return {
+    permissionClampedFrom: watch.launchAccess?.permissionClampedFrom,
+    permission: snapshot?.permission ?? watch.launchAccess?.permission,
+    approvalPolicy: snapshot?.approvalPolicy ?? watch.launchAccess?.approvalPolicy,
+    sandboxMode: snapshot?.sandboxMode ?? watch.launchAccess?.sandboxMode,
+    pauseReason: watch.pauseReason,
     id: targetedChildId(watch),
     runtimeId: watch.runtimeId,
     threadId: watch.threadId,
@@ -84,10 +95,8 @@ function targetResult(
     stopRequested: watch.stopRequested,
     error: snapshot?.error,
     questions: snapshot?.questions,
-    pendingApprovals:
-      offline || watch.paused
-        ? undefined
-        : snapshot?.humanInputs?.filter((input) => input.kind === 'approval').length,
+    pendingApprovalDetails,
+    pendingApprovals: pendingApprovalDetails?.length,
     result:
       includeResult && !watch.paused && snapshot?.phase === 'completed'
         ? snapshot.result
@@ -230,48 +239,23 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
           // agent when neither agentId nor provider is chosen, rather than constructing an empty ACP harness.
           const inheritTarget =
             !input.agentId && !input.provider && policy.permissions.provider === 'acp'
-          const requestedPermission = delegatedAccess(
-            policy.permissions.permission,
-            input.permission ?? policy.permissions.permission,
-          )
           const parsedPresetProvider = preset
             ? decodeResult(providerSchema, preset.provider).data
             : undefined
           const targetProvider =
             parsedPresetProvider ?? input.provider ?? policy.permissions.provider
-          const sameTargetProvider = targetProvider === policy.permissions.provider
-          const targetCapabilities = permissionPolicyCapabilities(targetProvider)
-          const strippedTargetApproval = sameTargetProvider
-            ? policy.permissions.approvalPolicy
-            : policy.permissions.approvalPolicy &&
-                targetCapabilities.approvalPolicies.includes(policy.permissions.approvalPolicy)
-              ? policy.permissions.approvalPolicy
-              : policy.permissions.approvalPolicy === 'on-failure' &&
-                  targetCapabilities.approvalPolicies.includes('on-request')
-                ? ('on-request' as const)
-                : undefined
-          const strippedTargetSandbox =
-            sameTargetProvider ||
-            (policy.permissions.sandboxMode &&
-              targetCapabilities.sandboxModes.includes(policy.permissions.sandboxMode))
-              ? policy.permissions.sandboxMode
-              : undefined
-          const canDropTargetControls =
-            !sameTargetProvider &&
-            !input.approvalPolicy &&
-            !input.sandboxMode &&
-            permissionPolicyWithinCeiling(policy.permissions, {
-              provider: targetProvider,
-              permission: requestedPermission,
-              approvalPolicy: strippedTargetApproval,
-              sandboxMode: strippedTargetSandbox,
-            })
-          const effectiveApproval =
-            input.approvalPolicy ??
-            (canDropTargetControls ? strippedTargetApproval : policy.permissions.approvalPolicy)
-          const effectiveSandbox =
-            input.sandboxMode ??
-            (canDropTargetControls ? strippedTargetSandbox : policy.permissions.sandboxMode)
+          const resolved = resolveDelegatedPermission(
+            policy.permissions,
+            targetProvider,
+            input,
+            preset?.permission,
+          )
+          if (!resolved.policy) throw new HttpError(resolved.status, resolved.error)
+          const {
+            permission: requestedPermission,
+            approvalPolicy: effectiveApproval,
+            sandboxMode: effectiveSandbox,
+          } = resolved.policy
           const harness =
             input.agentId || inheritTarget
               ? undefined
@@ -283,17 +267,6 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
                   ...(input.model !== undefined ? { model: input.model } : {}),
                   ...(input.reasoning !== undefined ? { reasoning: input.reasoning } : {}),
                 })
-          if (
-            (harness && !permissionPolicyWithinCeiling(policy.permissions, harness)) ||
-            (inheritTarget &&
-              !permissionPolicyWithinCeiling(policy.permissions, {
-                ...policy.permissions,
-                permission: requestedPermission,
-                approvalPolicy: effectiveApproval,
-                sandboxMode: effectiveSandbox,
-              }))
-          )
-            throw new HttpError(403, 'Child permissions cannot exceed their parent')
           scope.signal.throwIfAborted()
           const created = decode(
             Schema.Struct({ id: Schema.String, startError: Schema.optional(Schema.String) }),
@@ -352,11 +325,18 @@ export async function spawnChild(s: Services, input: SubagentSpawn, supplied?: S
             'spawned',
             true,
             steering,
+            {
+              ...effectiveAccessFields(resolved.policy),
+              permissionClampedFrom: resolved.clampedFrom,
+            },
           )
           const target = { runtimeId, threadId: created.id }
           if (scope.signal.aborted)
             s.threadWatch.requestChildStop(input.taskId, targetedChildId(target))
-          return { ...target, startError: created.startError }
+          return {
+            ...target,
+            startError: created.startError,
+          }
         } finally {
           pending.set(input.taskId, Math.max(0, (pending.get(input.taskId) ?? 1) - 1))
         }
@@ -600,7 +580,11 @@ export async function waitChild(
   return result
 }
 type DiscoveredTarget = {
-  readonly agents: readonly { readonly id: string; readonly provider: string }[]
+  readonly agents: readonly {
+    readonly id: string
+    readonly provider: string
+    readonly permission?: SubagentSpawn['permission']
+  }[]
   readonly capabilities?: { readonly targetedSubagents: number }
 }
 const DISCOVER_CACHE_TTL_MS = 30_000
@@ -642,7 +626,13 @@ function discoverTargetCached(
     (raw) => {
       const value = decode(
         Schema.Struct({
-          agents: Schema.Array(Schema.Struct({ id: Schema.String, provider: Schema.String })),
+          agents: Schema.Array(
+            Schema.Struct({
+              id: Schema.String,
+              provider: Schema.String,
+              permission: Schema.optional(agentSchema.fields.permission),
+            }),
+          ),
           capabilities: Schema.optional(Schema.Struct({ targetedSubagents: Schema.Number })),
         }),
         raw,

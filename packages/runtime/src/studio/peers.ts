@@ -14,6 +14,7 @@ import { runClientEffect } from '@dovo/client-runtime'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import {
+  approvePairedThreadCommand,
   forwardedThreadScope,
   requireStudioPart,
   studioReadAction,
@@ -179,7 +180,8 @@ export async function routedStudioTool(
   if (reference?.kind && reference.kind !== (part === 'threads' ? 'thread' : 'browser'))
     throw new HttpError(400, 'The Studio reference kind does not match this tool')
   const input = reference ? { ...decoded, id: reference.id } : decoded
-  const routedCommand = reference ? input : command
+  let approvedAccess: StudioPolicy['permissions'] | undefined
+  let routedCommand = reference ? input : command
   runtimeId ??= reference?.runtimeId
   if (policy?.readOnly && !studioReadAction(part, input.action, input))
     throw new HttpError(403, 'This agent has read-only Studio Tools access')
@@ -237,6 +239,26 @@ export async function routedStudioTool(
       command = decode(studioThreadsCommandSchema, normalized)
     } catch (cause) {
       throw new HttpError(400, formatStudioValidationError('threads', normalized, cause))
+    }
+    if (
+      owner !== 'local' &&
+      computer?.peer &&
+      policy &&
+      'allowPermissionIncrease' in command &&
+      command.allowPermissionIncrease
+    ) {
+      const approved = await approvePairedThreadCommand(
+        s,
+        taskId,
+        policy,
+        command,
+        `${computer.peer.name} (${owner})`,
+        (part, query) => routedStudioTool(s, taskId, part, query, owner, authorize, policy, signal),
+      )
+      approvedAccess = approved.permissions
+      routedCommand = approved.command
+      authorize()
+      requireStudioPart(s, part, policy)
     }
     if (command.action === 'watches') return { watches: s.threadWatch.list(taskId) }
     if (command.action === 'send' || command.action === 'resume') {
@@ -301,7 +323,7 @@ export async function routedStudioTool(
       'Paired computer unavailable. Open Studio on this computer and refresh its saved connections.',
     )
   const forwardedPolicy = policy && {
-    permissions: policy.permissions,
+    permissions: approvedAccess ?? policy.permissions,
     readOnly: policy.readOnly,
     studioTools: { ...(policy.studioTools ?? noStudioTools()), ui: false },
   }

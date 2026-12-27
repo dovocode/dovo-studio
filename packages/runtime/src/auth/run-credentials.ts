@@ -1,4 +1,5 @@
 import { type StudioTools, nativeAgentWorking } from '@dovo/protocol'
+import { effectivePermissionPolicy } from '@dovo/protocol'
 import type { MemoryScope, SandboxMode, PermissionPolicy } from '@dovo/protocol'
 import { mkdirSync, mkdtempSync, writeFileSync, renameSync, rmSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -76,11 +77,18 @@ export class RunCredentials {
     const controller = new AbortController()
     const expiryTimer = setTimeout(() => this.revoke(token), Math.max(0, ttlMs))
     expiryTimer.unref()
+    const effective = effectivePermissionPolicy(policy.permissions)
+    const readOnly = policy.readOnly || effective.readOnly || policy.sandboxMode === 'read-only'
     this.grants.set(hashSecret(token), {
       ...policy,
       studioTools: policy.studioTools && { ...policy.studioTools },
       permissions: { ...policy.permissions },
-      readOnly: policy.readOnly || policy.sandboxMode === 'read-only',
+      readOnly,
+      sandboxMode: readOnly
+        ? 'read-only'
+        : effective.sandboxMode === 'danger-full-access'
+          ? (policy.sandboxMode ?? effective.sandboxMode)
+          : effective.sandboxMode,
       memoryScopes: [...policy.memoryScopes],
       skills: policy.skills?.map((skill) => ({ ...skill })),
       signal: AbortSignal.any([signal, controller.signal]),

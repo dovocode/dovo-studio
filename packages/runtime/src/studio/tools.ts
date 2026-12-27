@@ -12,6 +12,7 @@ import { runClientEffect } from '@dovo/client-runtime'
 import {
   decode,
   mutableStruct,
+  agentSchema,
   studioThreadsCommandSchema,
   studioAutomationsCommandSchema,
   studioUICommandSchema,
@@ -19,9 +20,9 @@ import {
   enabledStudioTools,
   resolveTaskAgent,
   permissionPolicyWithinCeiling,
-  inheritedPermissionPolicy,
-  narrowerPermissionLimits,
-  changeAgentProvider,
+  resolveDelegatedPermission,
+  permissionPolicySummary,
+  type PermissionPolicy,
   studioReference,
   studioReferenceId,
   permissionPolicyIssue,
@@ -73,7 +74,7 @@ import { describeEffectiveAgentCapabilities } from '../auth/agent-operation-poli
 import { agentPrimitiveStore } from '../agent-tools/operation-store.js'
 
 export type StudioPolicy = Pick<RunPolicy, 'permissions' | 'readOnly' | 'studioTools'> &
-  Partial<Pick<RunPolicy, 'taskId' | 'codeDirectories'>>
+  Partial<Pick<RunPolicy, 'taskId' | 'codeDirectories'>> & { signal?: AbortSignal }
 
 /** A routine change from Studio Tools is always an agent change. Only a local run token that
  * names this thread can point at its owner message; forwarded and integration calls cannot. */
@@ -152,6 +153,13 @@ const safeReference = (s: Services, kind: 'thread' | 'browser', id: string) => {
   } catch {
     return undefined
   }
+}
+
+function threadAccess(s: Services, task: TaskSummary) {
+  const agent = resolveTaskAgent(task, s.store.get().agents)
+  if (!agent) return undefined
+  const { provider, permission, approvalPolicy, sandboxMode } = agent
+  return { provider, permission, approvalPolicy, sandboxMode }
 }
 
 function threadBrief(s: Services, task: TaskSummary) {
@@ -274,13 +282,139 @@ export function studioReadAction(part: string, action: unknown, input?: Record<s
     part === 'diagnostics'
   )
 }
+async function approveThreadAccess(
+  s: Services,
+  taskId: string,
+  policy: StudioPolicy,
+  requested: PermissionPolicy,
+  action: string,
+  destination: { computer: string; thread: string; project?: string },
+) {
+  if (permissionPolicyWithinCeiling(policy.permissions, requested)) return policy
+  const signal = policy.signal ?? AbortSignal.timeout(120000)
+  const detail = JSON.stringify(
+    {
+      ...destination,
+      current: permissionPolicySummary(policy.permissions),
+      requested: permissionPolicySummary(requested),
+      provider: requested.provider,
+    },
+    null,
+    2,
+  )
+  let decision
+  try {
+    decision = await s.approvals.request(
+      taskId,
+      `studio_threads ${action}: increase access on ${destination.computer}?`,
+      detail,
+      signal,
+    )
+  } catch {
+    throw new HttpError(403, 'Human approval unavailable for studio_threads permission increase')
+  }
+  if (signal.aborted || decision !== 'approve')
+    throw new HttpError(403, 'Human approval required for studio_threads permission increase')
+  const { provider, permission, approvalPolicy, sandboxMode } = requested
+  return { ...policy, permissions: { provider, permission, approvalPolicy, sandboxMode } }
+}
+
+// Only forward a bounded policy. A paired runtime must never treat the flag as consent.
+export async function approvePairedThreadCommand(
+  s: Services,
+  taskId: string,
+  policy: StudioPolicy,
+  command: Extract<typeof studioThreadsCommandSchema.Type, { allowPermissionIncrease?: boolean }>,
+  computer: string,
+  read: (part: 'threads' | 'discover', query: unknown) => Promise<unknown>,
+) {
+  const accessSchema = Schema.Struct({
+    provider: agentSchema.fields.provider,
+    permission: agentSchema.fields.permission,
+    approvalPolicy: agentSchema.fields.approvalPolicy,
+    sandboxMode: agentSchema.fields.sandboxMode,
+  })
+  if (command.action === 'create') {
+    let base: typeof accessSchema.Type | undefined = command.harness
+    if (!base) {
+      const catalog = decode(
+        Schema.Struct({
+          agents: Schema.Array(Schema.Struct({ id: Schema.String, ...accessSchema.fields })),
+          projects: Schema.Array(
+            Schema.Struct({
+              id: Schema.String,
+              defaults: Schema.Struct({ harness: Schema.optional(accessSchema) }),
+            }),
+          ),
+        }),
+        await read('discover', {
+          repositoryId: command.repositoryId,
+          include: ['agents', 'projects'],
+        }),
+      )
+      base = command.agentId
+        ? catalog.agents.find((agent) => agent.id === command.agentId)
+        : catalog.projects.find((project) => project.id === command.repositoryId)?.defaults.harness
+    }
+    if (!base)
+      throw new HttpError(403, 'Choose an explicit harness to request access on this computer')
+    const merged = { ...base, ...command.agentOverrides }
+    const requested = {
+      provider: base.provider,
+      permission: merged.permission,
+      approvalPolicy: merged.approvalPolicy ?? undefined,
+      sandboxMode: merged.sandboxMode ?? undefined,
+    }
+    const permissions = (
+      await approveThreadAccess(s, taskId, policy, requested, command.action, {
+        computer,
+        thread: command.title,
+        project: command.repositoryId,
+      })
+    ).permissions
+    return {
+      permissions,
+      command: {
+        ...command,
+        allowPermissionIncrease: false,
+        agentOverrides: {
+          ...command.agentOverrides,
+          permission: requested.permission,
+          approvalPolicy: requested.approvalPolicy ?? null,
+          sandboxMode: requested.sandboxMode ?? null,
+        },
+      },
+    }
+  } else {
+    const { thread } = decode(
+      Schema.Struct({
+        thread: Schema.Struct({
+          id: Schema.String,
+          title: Schema.String,
+          repositoryId: Schema.String,
+          access: Schema.optional(accessSchema),
+        }),
+      }),
+      await read('threads', { action: 'wait', id: command.id, timeoutMs: 0 }),
+    )
+    if (!thread.access || thread.id !== command.id)
+      throw new HttpError(403, 'Target thread access unavailable. Update the paired runtime.')
+    const permissions = (
+      await approveThreadAccess(s, taskId, policy, thread.access, command.action, {
+        computer,
+        thread: `${thread.title} (${thread.id})`,
+        project: thread.repositoryId,
+      })
+    ).permissions
+    return { permissions, command: { ...command, allowPermissionIncrease: false } }
+  }
+}
 function withinPolicy(
   s: Services,
   task: Pick<Task, 'id' | 'agentId' | 'harness' | 'agentOverrides'>,
   policy?: StudioPolicy,
-  allowPermissionIncrease = false,
 ) {
-  if (!policy || allowPermissionIncrease) return
+  if (!policy) return
   const agent = resolveTaskAgent(task, s.store.get().agents)
   if (!agent || !permissionPolicyWithinCeiling(policy.permissions, agent))
     throw new HttpError(403, 'Target thread or automation exceeds this agent’s permissions')
@@ -515,13 +649,17 @@ export async function studioTool(
         : {}),
       ...(wants('agents')
         ? {
-            agents: agents.map(({ id, name, provider, model, permission }) => ({
-              id,
-              name,
-              provider,
-              model,
-              permission,
-            })),
+            agents: agents.map(
+              ({ id, name, provider, model, permission, approvalPolicy, sandboxMode }) => ({
+                approvalPolicy,
+                sandboxMode,
+                id,
+                name,
+                provider,
+                model,
+                permission,
+              }),
+            ),
           }
         : {}),
       note: 'IDs are local to this runtime. UI sessions are live desktop/web sessions. Native mobile UI uses Device Hub.',
@@ -634,9 +772,9 @@ export async function studioTool(
     }
     if (command.action === 'search') return s.store.searchHistory(command.query, command.id)
     if (command.action === 'create') {
-      if (command.repositoryId === SCRATCH_PROJECT_ID) await s.scratch.ensure()
       if (
         command.repositoryId &&
+        command.repositoryId !== SCRATCH_PROJECT_ID &&
         !s.store.get().repositories.some((repo) => repo.id === command.repositoryId)
       )
         throw new HttpError(404, 'Project not found')
@@ -650,16 +788,22 @@ export async function studioTool(
       }
       const agent = resolveTaskAgent(selected, s.store.agentsFor(command.repositoryId))
       if (!agent) throw new HttpError(400, 'Choose an available agent or harness')
-      const parentPolicy =
-        policy && changeAgentProvider({ ...agent, ...policy.permissions }, agent.provider)
-      const inherited =
-        parentPolicy && !command.allowPermissionIncrease
-          ? inheritedPermissionPolicy(
-              parentPolicy,
-              agent,
-              narrowerPermissionLimits(parentPolicy, agent),
+      const resolved =
+        policy && !command.allowPermissionIncrease
+          ? resolveDelegatedPermission(
+              policy.permissions,
+              agent.provider,
+              {
+                permission: command.agentOverrides?.permission ?? command.harness?.permission,
+                approvalPolicy:
+                  command.agentOverrides?.approvalPolicy ?? command.harness?.approvalPolicy,
+                sandboxMode: command.agentOverrides?.sandboxMode ?? command.harness?.sandboxMode,
+              },
+              command.agentId ? agent.permission : undefined,
             )
-          : agent
+          : undefined
+      if (resolved && !resolved.policy) throw new HttpError(resolved.status, resolved.error)
+      const inherited = resolved?.policy ?? agent
       const issue = permissionPolicyIssue(inherited)
       if (issue) throw new HttpError(400, issue)
       if (!supportsAccess(inherited.provider, inherited.permission))
@@ -673,15 +817,17 @@ export async function studioTool(
         approvalPolicy: inherited.approvalPolicy ?? null,
         sandboxMode: inherited.sandboxMode ?? null,
       }
-      withinPolicy(
-        s,
-        { ...selected, harness: agent, agentOverrides: overrides },
-        policy,
-        command.allowPermissionIncrease,
-      )
       if (command.start && !command.prompt?.trim())
         throw new HttpError(400, 'Add a prompt to create and start a thread')
       const create = async () => {
+        if (policy && command.allowPermissionIncrease) {
+          await approveThreadAccess(s, taskId, policy, inherited, command.action, {
+            computer: hostname(),
+            thread: command.title,
+            project: command.repositoryId,
+          })
+        }
+        if (command.repositoryId === SCRATCH_PROJECT_ID) await s.scratch.ensure()
         check()
         const localCaller = forwardedCaller ? undefined : studioThreadCaller(s, taskId)
         const caller = forwardedCaller ?? localCaller
@@ -787,7 +933,7 @@ export async function studioTool(
       )
       const running = working(thread)
       return {
-        thread: threadBrief(s, thread),
+        thread: { ...threadBrief(s, thread), access: threadAccess(s, thread) },
         running,
         ...(running ? {} : { history: threadHistory(s, thread.id) }),
       }
@@ -841,12 +987,18 @@ export async function studioTool(
         409,
         'Use this conversation’s normal reply and lifecycle controls for its own run',
       )
-    withinPolicy(
-      s,
-      target,
-      policy,
-      'allowPermissionIncrease' in command && command.allowPermissionIncrease,
-    )
+    let ceiling = policy
+    if (policy && 'allowPermissionIncrease' in command && command.allowPermissionIncrease) {
+      const requested = threadAccess(s, target)
+      if (!requested) throw new HttpError(403, 'Target thread access unavailable')
+      ceiling = await approveThreadAccess(s, taskId, policy, requested, command.action, {
+        computer: hostname(),
+        thread: `${target.title} (${target.id})`,
+        project: target.repositoryId,
+      })
+      check()
+    }
+    withinPolicy(s, s.store.taskSummary(target.id), ceiling)
     if (command.action === 'send') {
       if (!command.text.trim()) throw new HttpError(400, 'Add a message')
       const caller = forwardedCaller ?? studioThreadCaller(s, taskId)
@@ -868,7 +1020,7 @@ export async function studioTool(
             if (!bot || current.replica || current.archivedAt)
               throw new HttpError(404, 'This Bot is unavailable on this computer')
             if (bot.state === 'paused') throw new HttpError(409, 'Resume the Bot before calling it')
-            withinPolicy(s, current, policy, command.allowPermissionIncrease)
+            withinPolicy(s, current, ceiling)
             const agent = resolveTaskAgent(current, s.store.get().agents)
             if (!agent) throw new HttpError(400, 'Select an agent for this Bot first')
             const task = s.tasks.create({

@@ -162,6 +162,43 @@ describe('mobile design tokens & hardcoded-color guard (#34)', () => {
     expect(missing).toEqual([])
   })
 
+  it('keeps Storybook runtime provider boundary exports in sync with mobile imports', () => {
+    const runtimeStub = readFileSync(
+      join(SOURCE_DIR, '../../design-system/.storybook/mobile-screen-runtime.tsx'),
+      'utf8',
+    )
+    const exported = new Set<string>()
+    for (const match of runtimeStub.matchAll(/^export (?:const|function|class) (\w+)\b/gm))
+      exported.add(match[1]!)
+    for (const match of runtimeStub.matchAll(/^export (?!type\b)\{([^}]+)\}/gm)) {
+      for (const specifier of match[1]!.split(',')) {
+        const cleaned = specifier.trim()
+        if (!cleaned || cleaned.startsWith('type ')) continue
+        const parts = cleaned.split(/\s+as\s+/)
+        exported.add((parts[1] ?? parts[0])!.trim())
+      }
+    }
+    const missing = readdirSync(SOURCE_DIR, { recursive: true, encoding: 'utf8' })
+      .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file) && file !== 'App.tsx')
+      .flatMap((file) => {
+        const source = readFileSync(join(SOURCE_DIR, file), 'utf8')
+        return [
+          ...source.matchAll(
+            /^import\s+(?!type\b)\{([^}]+)\}\s+from\s+['"](?:\.\.?\/)+runtime\/connection\/provider['"]/gms,
+          ),
+        ].flatMap((match) =>
+          match[1]!
+            .split(',')
+            .map((specifier) => specifier.trim())
+            .filter((specifier) => specifier && !specifier.startsWith('type '))
+            .map((specifier) => specifier.split(/\s+as\s+/)[0]!.trim())
+            .filter((name) => !exported.has(name))
+            .map((name) => `${file}: ${name}`),
+        )
+      })
+    expect(missing).toEqual([])
+  })
+
   it('uses fill or scale changes instead of opacity fades when pressed', () => {
     const pressOpacityViolations = readdirSync(SOURCE_DIR, { recursive: true, encoding: 'utf8' })
       .filter((file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file))

@@ -140,7 +140,17 @@ it('selects one PR policy and preserves opt-outs, manual merge and remaining wor
   expect(mdx.length).toBeGreaterThan(0)
   expect(mdx.length).toBeLessThan(1700)
   expect(automatic.startsWith('Thread replies default to MDX:')).toBe(true)
-  expect(automatic.length - code.length - vision.length - mdx.length).toBeLessThan(8300)
+  const access = automatic.split('\n\n').find((line) => line.startsWith('Subagent access:')) ?? ''
+  expect(access).toContain('saved read-only presets stay read-only')
+  expect(access).toContain('capped by the parent, read-only linked checkouts and plan mode')
+  expect(access).toContain('rejected when the selected provider cannot enforce it')
+  expect(access).toContain('Child results include effective access and pending approval details.')
+  expect(access).toContain('human approval prompt on the calling computer')
+  expect(modelToolInstructions(disabled).join('\n')).not.toContain('allowPermissionIncrease')
+  expect(access.length).toBeLessThan(600)
+  expect(automatic.length - code.length - vision.length - mdx.length - access.length).toBeLessThan(
+    8300,
+  )
 })
 
 it.each([false, true])(

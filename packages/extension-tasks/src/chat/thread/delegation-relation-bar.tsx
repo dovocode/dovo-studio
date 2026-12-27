@@ -2,7 +2,9 @@ import { useState } from 'react'
 import { ArrowUpLeft, Play } from 'lucide-react'
 import { resumeParentResponseSchema, type Task } from '@dovo/protocol'
 import { useWorkspaceSelector } from '@dovo/studio-core'
+import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Button } from '@dovo/studio-ui'
+import { childAccessLabel } from '../../detail/active-subagents-strip'
 
 /**
  * Surfaces explicit parent↔child thread relationships and recovery controls:
@@ -18,6 +20,7 @@ export function DelegationRelationBar({
   task: Task
   onOpenParent: (parentId: string) => void
 }) {
+  const uiText = useInterfaceText()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
@@ -26,6 +29,7 @@ export function DelegationRelationBar({
   const parent = useWorkspaceSelector((state) =>
     parentId ? state.workspace.tasks.find((item) => item.id === parentId) : undefined,
   )
+  const agents = useWorkspaceSelector((state) => state.workspace.agents)
   const request = useWorkspaceSelector((state) => state.request)
   const connected = useWorkspaceSelector((state) => state.connected)
   const parentChildResumeSupported = useWorkspaceSelector(
@@ -38,6 +42,7 @@ export function DelegationRelationBar({
 
   if (!showChildBar && !showParentInboxBar) return null
 
+  const access = showChildBar ? childAccessLabel(task, agents) : undefined
   const childFinished = task.status !== 'running' && task.status !== 'draft'
   const parentIdle = parent ? parent.status !== 'running' : false
   const canResumeFromChild =
@@ -97,6 +102,7 @@ export function DelegationRelationBar({
               : parent.queuePaused
                 ? 'Parent paused'
                 : 'Parent idle'}
+            {access ? ` · ${uiText('Access')}: ${uiText(access)}` : ''}
             {notice ? ` · ${notice}` : ''}
           </span>
           <Button

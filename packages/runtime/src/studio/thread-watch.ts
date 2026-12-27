@@ -26,6 +26,14 @@ import { targetedChildId } from './subagent-target.js'
 
 const stateSchema = mutableStruct({
   ...threadWatchSummarySchema.fields,
+  launchAccess: Schema.optional(
+    mutableStruct({
+      permission: agentSchema.fields.permission,
+      permissionClampedFrom: Schema.optional(agentSchema.fields.permission),
+      sandboxMode: agentSchema.fields.sandboxMode,
+      approvalPolicy: agentSchema.fields.approvalPolicy,
+    }),
+  ),
   parentId: Schema.String,
   stoppedAt: Schema.optional(Schema.String),
   completedAt: Schema.optional(Schema.String),
@@ -42,6 +50,7 @@ const stateSchema = mutableStruct({
   }),
 })
 type State = typeof stateSchema.Type
+export type ChildWatch = ThreadWatchSummary & Pick<State, 'launchAccess'>
 type Dependencies = Pick<Services, 'store' | 'preferences' | 'tasks'>
 type Read = (
   parentId: string,
@@ -63,7 +72,7 @@ const summary = ({
   permissions: _permissions,
   generation: _generation,
   ...value
-}: State): ThreadWatchSummary => value
+}: State): ChildWatch => value
 
 /** Persist references and delivery receipts, never pairing credentials or authorization closures. */
 export class ThreadWatch {
@@ -146,14 +155,16 @@ export class ThreadWatch {
     state: State,
     parent = this.s.store.get().tasks.find((task) => task.id === state.parentId),
     agents = this.s.store.get().agents,
-  ): ThreadWatchSummary {
+  ): ChildWatch {
     const agent = parent && resolveTaskAgent(parent, agents)
-    const paused =
-      !this.s.preferences.get().enableStudioThreads ||
-      !agent ||
-      (permissionPolicyReadOnly(agent) && !state.delegated) ||
-      !permissionPolicyWithinCeiling(agent, state.permissions)
-    return { ...summary(state), paused: paused || undefined }
+    const pauseReason = !this.s.preferences.get().enableStudioThreads
+      ? 'studio-tools-disabled'
+      : !agent ||
+          (permissionPolicyReadOnly(agent) && !state.delegated) ||
+          !permissionPolicyWithinCeiling(agent, state.permissions)
+        ? 'parent-permissions-changed'
+        : undefined
+    return { ...summary(state), pauseReason, paused: pauseReason ? true : undefined }
   }
   list(parentId: string) {
     return this.states()
@@ -206,6 +217,7 @@ export class ThreadWatch {
     relation: State['relation'] = 'linked',
     delegated = false,
     steering = false,
+    launchAccess?: State['launchAccess'],
   ) {
     const parent = this.s.store.taskSummary(parentId)
     const agent = resolveTaskAgent(parent, this.s.store.get().agents)
@@ -230,6 +242,7 @@ export class ThreadWatch {
       throw new HttpError(429, 'At most 40 thread watches per parent')
     const state: State = {
       ...previous,
+      launchAccess: launchAccess ?? previous?.launchAccess,
       parentId,
       runtimeId,
       threadId,

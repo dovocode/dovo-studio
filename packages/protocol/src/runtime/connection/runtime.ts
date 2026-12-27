@@ -425,6 +425,7 @@ export const snapshotSchema = mutableStruct({
   scopedAgentsSupported: Schema.optional(Schema.Boolean),
   harnessInstructionsSupported: Schema.optional(Schema.Boolean),
   permissionPolicySupported: Schema.optional(Schema.Boolean),
+  subagentPermissionMetadataSupported: Schema.optional(Schema.Boolean),
   secretReferencesSupported: Schema.optional(Schema.Boolean),
   databaseSpaceRecoverySupported: Schema.optional(Schema.Literal(true)),
   selectedWorkingChangeSupported: Schema.optional(Schema.Literal(true)),

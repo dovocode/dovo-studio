@@ -27,6 +27,7 @@ export const Pressable=({children,onPress,disabled,accessibilityLabel,accessibil
   '../../ui/layout/screen-header': `export const ScreenHeader=()=>null;`,
   '../../ui/theme': `export const useTheme=()=>({colors:{text:'#fff',border:'#444',accent:'#fff',surface:'#222',muted:'#999'},styles:{screen:{},content:{},muted:{},error:{}},reduceMotion:false});`,
   '../../ui/layout/sheet': `export const Sheet=({title,onClose,children})=><div role="dialog" aria-label={title}>{children}<button onClick={onClose}>Close</button></div>;`,
+  '../../ui/layout/surface': `export const Surface=({children,testID})=><div data-testid={testID}>{children}</div>;`,
   '../../ui/controls/icon': `export const Icon=()=>null;`,
   '../../agents/harness-icon': `export const HarnessIcon=()=>null;`,
   '../../ui/controls/choice': `export const Choice=()=>null;`,

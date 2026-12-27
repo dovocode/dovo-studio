@@ -3,9 +3,8 @@ import {
   samePermissionPolicy,
   narrowerPermissionLimits,
   inheritedPermissionPolicy,
-  permissionPolicyIssue,
+  resolveDelegatedPermission,
   permissionPolicyWithinCeiling,
-  resolveProviderAccess,
   type WorkspaceSummary,
   type TaskSummary,
 } from '@dovo/protocol'
@@ -54,8 +53,19 @@ export function propagateDelegatedPermissions(before: WorkspaceSummary, next: Wo
         old?.delegation &&
         (parentChanged || childChanged || legacyOverCeiling)
       ) {
+        const childName = `${task.title} (${task.id})`
+        const inactive =
+          task.archivedAt ||
+          task.archived ||
+          delegation.completion === 'disposed' ||
+          ['review', 'done', 'failed', 'cancelled'].includes(task.status)
+        if (parentChanged && !childChanged && inactive) {
+          resolving.delete(task.id)
+          resolved.add(task.id)
+          return task
+        }
         if (delegation.checkoutId && !checkout)
-          throw new HttpError(403, 'Child checkout no longer exists')
+          throw new HttpError(403, `Child checkout no longer exists for ${childName}`)
         const limits = childChanged
           ? narrowerPermissionLimits(parentAgent, childAgent)
           : (delegation.permissionLimits ??
@@ -68,7 +78,7 @@ export function propagateDelegatedPermissions(before: WorkspaceSummary, next: Wo
         )
           throw new HttpError(
             403,
-            'Child permissions cannot exceed their parent or checkout access',
+            `Child permissions cannot exceed their parent or checkout access for ${childName}`,
           )
         const inherited = inheritedPermissionPolicy(
           parentAgent,
@@ -76,15 +86,18 @@ export function propagateDelegatedPermissions(before: WorkspaceSummary, next: Wo
           limits,
           checkout?.access === 'read-only',
         )
-        const policy = {
-          ...inherited,
-          permission: resolveProviderAccess(childAgent.provider, inherited.permission),
-        }
-        const issue = permissionPolicyIssue(policy)
-        if (
-          issue ||
-          !permissionPolicyWithinCeiling(parentAgent, policy, checkout?.access === 'read-only')
-        ) {
+        const { policy, error } = resolveDelegatedPermission(
+          parentAgent,
+          childAgent.provider,
+          {
+            permission: inherited.permission,
+            approvalPolicy: limits.approvalPolicy ? inherited.approvalPolicy : undefined,
+            sandboxMode: limits.sandboxMode ? inherited.sandboxMode : undefined,
+          },
+          undefined,
+          checkout?.access === 'read-only',
+        )
+        if (!policy) {
           // Unsupported historical configurations must remain readable. Admission still
           // rejects their authority; an intentional policy change cannot silently widen it.
           if (!parentChanged && !childChanged) {
@@ -92,7 +105,7 @@ export function propagateDelegatedPermissions(before: WorkspaceSummary, next: Wo
             resolved.add(task.id)
             return task
           }
-          throw new HttpError(403, issue ?? 'This child harness cannot enforce the parent access')
+          throw new HttpError(403, `${childName}: ${error}`)
         }
         task = {
           ...task,

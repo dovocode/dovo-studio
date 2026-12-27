@@ -65,6 +65,7 @@ import {
   type ComposerAgentSummary,
 } from './composer-agent-controls'
 import { Surface } from '../../ui/layout/surface'
+import { RuntimeIcon } from '../../ui/content/runtime-icon'
 import { MessageAttachments } from '../conversation/components/message-attachments'
 import { MobileStagedUploadsStrip } from './staged-uploads-strip'
 import type { StagedAttachment } from '@dovo/protocol'
@@ -1361,55 +1362,165 @@ export function Composer({
       }}
     />
   )
-  const machineSelector = showStartModes ? null : targetSelector()
-  const startModes = showStartModes ? targetSelector((_project, _server, scope) => scope) : null
-  const dockedStartDetails = showStartModes
-    ? targetSelector(
-        (project) => (
-          <StartThreadDetailsDrawer
-            task={task}
-            repository={repository}
-            snapshot={snapshot}
-            connected={connected}
-            focused={focused}
-            busy={startModeDisabled}
-            hasGit={hasGit}
-            checkoutLabel={checkoutLabel}
-            permissionLabel={
-              composerAgent ? uiText(permissionPolicyLabel(composerAgent)) : undefined
-            }
-            projectControl={project}
-            sheetRef={setupSheet}
-            onOpenLinkProjects={() => afterSetup(() => setLinkingProjects(true))}
-            onOpenCheckout={() => afterSetup(() => setCheckout(true))}
-            onOpenPermissions={
-              canDirectPermissions
-                ? () =>
-                    afterSetup(() => {
-                      setPermissionsError('')
-                      setPermissionsOpen(true)
-                    })
-                : undefined
-            }
-            onChangeAutoExecution={(value) =>
-              void checkoutAction.run(() =>
-                patch({
-                  autoProjectExecution: {
-                    before: task.autoProjectExecution ?? null,
-                    after: value ?? null,
-                  },
-                }),
-              )
-            }
-          />
-        ),
-        serverPickerRef,
-      )
-    : null
   const startSandboxSupported = showStartModes && snapshot?.containerSandboxSupported === true
   const startSandboxEnabled =
     startSandboxSupported &&
     containerSandboxEnabled(taskContainerSandbox(task, snapshot?.defaults, repository))
+  const startRuntimeVisible = showStartModes && (multipleMachines || !!machineName)
+  const startSandboxColor = startSandboxEnabled ? colors.accent : colors.muted
+  const machineSelector = showStartModes ? null : targetSelector()
+  const startModes = showStartModes
+    ? targetSelector(
+        (_project, _server, scope) => (
+          <View style={{ width: '100%', maxWidth: 420, alignItems: 'center', gap: 10 }}>
+            {scope}
+            {(startRuntimeVisible || startSandboxSupported) && (
+              <View
+                testID="Start thread runtime controls"
+                style={{
+                  flexDirection: 'row',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                }}
+              >
+                {startRuntimeVisible && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={uiText('Task server')}
+                    accessibilityValue={{ text: machineName }}
+                    accessibilityState={{ disabled: startModeDisabled }}
+                    disabled={startModeDisabled}
+                    onPress={() => {
+                      if (dictation.active) dictation.stop()
+                      dismissComposerKeyboard()
+                      serverPickerRef.current?.()
+                    }}
+                    style={{ minHeight: 44, minWidth: 44, justifyContent: 'center', flexShrink: 1 }}
+                  >
+                    <Surface glass interactive={!startModeDisabled} borderRadius={999}>
+                      <View
+                        style={{
+                          minWidth: 44,
+                          minHeight: 34,
+                          opacity: startModeDisabled ? 0.5 : 1,
+                          paddingHorizontal: 12,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                        }}
+                      >
+                        <RuntimeIcon icon={snapshot?.runtimeIcon} size={13} color={colors.muted} />
+                        <Text
+                          numberOfLines={1}
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '500',
+                            color: colors.muted,
+                            flexShrink: 1,
+                          }}
+                        >
+                          {machineName}
+                        </Text>
+                        <Icon name="down" size={10} color={colors.muted} />
+                      </View>
+                    </Surface>
+                  </Pressable>
+                )}
+                {startSandboxSupported && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={uiText('Container sandbox')}
+                    accessibilityValue={{
+                      text: startSandboxEnabled ? uiText('Mise sandbox') : uiText('Host'),
+                    }}
+                    accessibilityState={{ disabled: startModeDisabled || !connected }}
+                    disabled={startModeDisabled || !connected}
+                    onPress={() => {
+                      if (dictation.active) dictation.stop()
+                      dismissComposerKeyboard()
+                      setSandboxOpen(true)
+                    }}
+                    style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}
+                  >
+                    <Surface
+                      glass
+                      interactive={!(startModeDisabled || !connected)}
+                      borderRadius={999}
+                    >
+                      <View
+                        style={{
+                          minWidth: 44,
+                          minHeight: 34,
+                          opacity: startModeDisabled || !connected ? 0.5 : 1,
+                          paddingHorizontal: 12,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                        }}
+                      >
+                        <Icon
+                          name={startSandboxEnabled ? 'stack' : 'device'}
+                          size={13}
+                          color={startSandboxColor}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={{ fontSize: 12, fontWeight: '500', color: startSandboxColor }}
+                        >
+                          {startSandboxEnabled ? uiText('Sandbox') : uiText('Host')}
+                        </Text>
+                        <Icon name="down" size={10} color={startSandboxColor} />
+                      </View>
+                    </Surface>
+                  </Pressable>
+                )}
+              </View>
+            )}
+          </View>
+        ),
+        serverPickerRef,
+      )
+    : null
+  const dockedStartDetails = showStartModes
+    ? targetSelector((project) => (
+        <StartThreadDetailsDrawer
+          task={task}
+          repository={repository}
+          snapshot={snapshot}
+          connected={connected}
+          focused={focused}
+          busy={startModeDisabled}
+          hasGit={hasGit}
+          checkoutLabel={checkoutLabel}
+          permissionLabel={composerAgent ? uiText(permissionPolicyLabel(composerAgent)) : undefined}
+          projectControl={project}
+          sheetRef={setupSheet}
+          onOpenLinkProjects={() => afterSetup(() => setLinkingProjects(true))}
+          onOpenCheckout={() => afterSetup(() => setCheckout(true))}
+          onOpenPermissions={
+            canDirectPermissions
+              ? () =>
+                  afterSetup(() => {
+                    setPermissionsError('')
+                    setPermissionsOpen(true)
+                  })
+              : undefined
+          }
+          onChangeAutoExecution={(value) =>
+            void checkoutAction.run(() =>
+              patch({
+                autoProjectExecution: {
+                  before: task.autoProjectExecution ?? null,
+                  after: value ?? null,
+                },
+              }),
+            )
+          }
+        />
+      ))
+    : null
   const setup =
     checkoutEditable ||
     (!task.bot && task.execution === 'worktree' && task.pullRequest && !task.checkoutBranch) ? (
@@ -2468,33 +2579,6 @@ export function Composer({
             setPermissionsError('')
             setPermissionsOpen(true)
           }}
-          runtime={
-            showStartModes && (multipleMachines || !!machineName)
-              ? {
-                  name: machineName,
-                  icon: snapshot?.runtimeIcon,
-                  disabled: startModeDisabled,
-                  onPress: () => {
-                    if (dictation.active) dictation.stop()
-                    dismissComposerKeyboard()
-                    serverPickerRef.current?.()
-                  },
-                }
-              : undefined
-          }
-          sandbox={
-            startSandboxSupported
-              ? {
-                  enabled: startSandboxEnabled,
-                  disabled: startModeDisabled || !connected,
-                  onPress: () => {
-                    if (dictation.active) dictation.stop()
-                    dismissComposerKeyboard()
-                    setSandboxOpen(true)
-                  },
-                }
-              : undefined
-          }
           onFocusChange={setTrayFocused}
         />
       )}

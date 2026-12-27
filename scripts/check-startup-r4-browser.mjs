@@ -190,6 +190,7 @@ const flat = (style) => {
   return out;
 };
 export const View = ({ children, style, testID }) => <div data-testid={testID} style={{ display: 'flex', flexDirection: 'column', boxSizing: 'border-box', ...flat(style) }}>{children}</div>;
+export const Surface = ({ children, style, testID, glass, borderRadius }) => <div data-testid={testID} data-glass={glass ? 'true' : undefined} style={{ display: 'flex', flexDirection: 'column', boxSizing: 'border-box', border: '1px solid #2a2d35', background: 'rgba(24,26,31,0.78)', ...(typeof borderRadius === 'number' ? { borderRadius } : {}), ...flat(style) }}>{children}</div>;
 export const ScrollView = ({ children, style, contentContainerStyle, accessibilityLabel }) => <div aria-label={accessibilityLabel} style={{ display: 'flex', flexDirection: 'column', overflowY: 'auto', ...flat(style) }}><div style={{ display: 'flex', flexDirection: 'column', ...flat(contentContainerStyle) }}>{children}</div></div>;
 export const Keyboard = { dismiss: () => {} };
 export const Image = ({ source, style }) => <img src={source.uri} style={flat(style)} alt="" />;
@@ -290,7 +291,32 @@ const mobileBuilt = await build({
         return (
           <div style={{ width: 390, height: 844, background: '#0e1013', color: '#f3f4f6', fontFamily: '-apple-system, BlinkMacSystemFont, system-ui, sans-serif', display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: 14, boxSizing: 'border-box', overflow: 'hidden' }}>
             <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <TaskEmptyState />
+              <TaskEmptyState
+                startModes={
+                  <FolderPicker
+                    prominent={false}
+                    repositories={repos}
+                    value={repoId}
+                    autoProject={autoProject}
+                    openServersRef={openServersRef}
+                    onAuto={async () => { setAutoProject(true); setRepoId('scratch'); }}
+                    onChange={(id, _r, _rt, preserve) => { if (!preserve) setAutoProject(false); setRepoId(id); }}
+                    renderControls={(_project, _server, scope) => (
+                      <div style={{ width: '100%', maxWidth: 420, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                        {scope}
+                        <div data-testid="Start thread runtime controls" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
+                          <button type="button" aria-label="Task server" onClick={() => openServersRef.current?.()} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 34, padding: '0 12px', borderRadius: 999, border: '1px solid #2a2d35', background: '#181a1f', color: '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
+                            🖥 cod ▾
+                          </button>
+                          <button type="button" aria-label="Container sandbox" onClick={() => setSandboxOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 34, padding: '0 12px', borderRadius: 999, border: '1px solid #2a2d35', background: '#181a1f', color: sandboxMode === 'mise' ? '#60a5fa' : '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
+                            {sandboxMode === 'mise' ? '▣ Sandbox ▾' : '🖥 Host ▾'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  />
+                }
+              />
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               <FolderPicker
@@ -298,7 +324,6 @@ const mobileBuilt = await build({
                 repositories={repos}
                 value={repoId}
                 autoProject={autoProject}
-                openServersRef={openServersRef}
                 onAuto={async () => { setAutoProject(true); setRepoId('scratch'); }}
                 onChange={(id, _r, _rt, preserve) => { if (!preserve) setAutoProject(false); setRepoId(id); }}
                 renderControls={(project) => (
@@ -337,21 +362,11 @@ const mobileBuilt = await build({
                   </div>
                 </div>
               </div>
-              <div data-testid="Composer AI tray" style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '2px 4px', fontSize: 12.5 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
-                  <span style={{ color: '#f3f4f6', fontWeight: 500 }}>6.1 Sol <span style={{ color: '#9ca3af', fontWeight: 400 }}>High</span></span>
-                  <button type="button" aria-label="Configure thread permissions" onClick={() => setPermOpen(true)} style={{ background: 'transparent', border: 'none', color: agent.permission === 'full-access' ? '#f59e0b' : '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
-                    {permissionPolicyLabel(agent)}
-                  </button>
-                </div>
-                <div data-testid="Composer runtime tray" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <button type="button" aria-label="Task server" onClick={() => openServersRef.current?.()} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 34, padding: '0 10px', borderRadius: 999, border: '1px solid #2a2d35', background: '#181a1f', color: '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
-                    🖥 cod ▾
-                  </button>
-                  <button type="button" aria-label="Container sandbox" onClick={() => setSandboxOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 34, padding: '0 10px', borderRadius: 999, border: '1px solid #2a2d35', background: '#181a1f', color: sandboxMode === 'mise' ? '#60a5fa' : '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
-                    {sandboxMode === 'mise' ? '▣ Sandbox ▾' : '🖥 Host ▾'}
-                  </button>
-                </div>
+              <div data-testid="Composer AI tray" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 40, padding: '2px 4px', fontSize: 12.5 }}>
+                <span style={{ color: '#f3f4f6', fontWeight: 500 }}>6.1 Sol <span style={{ color: '#9ca3af', fontWeight: 400 }}>High</span></span>
+                <button type="button" aria-label="Configure thread permissions" onClick={() => setPermOpen(true)} style={{ background: 'transparent', border: 'none', color: agent.permission === 'full-access' ? '#f59e0b' : '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
+                  {permissionPolicyLabel(agent)}
+                </button>
               </div>
             </div>
             {permOpen && (
@@ -393,6 +408,7 @@ const mobileBuilt = await build({
           '../controls/icon': mobileControls,
           '../../ui/controls/field': mobileControls,
           '../../ui/layout/sheet': mobileControls,
+          '../../ui/layout/surface': mobileControls,
           '../../ui/theme': mobileControls,
           '../ui/content/text': mobileControls,
           '../ui/controls/icon': mobileControls,
@@ -653,24 +669,40 @@ try {
   await drawerToggle.waitFor()
   assert.equal(await drawerToggle.getAttribute('aria-expanded'), 'false')
   assert.doesNotMatch(await drawerToggle.innerText(), /\bcod\b|Sandbox/i)
+  const mScope = mPage.getByTestId('Thread scope')
+  const mRuntimeControls = mPage.getByTestId('Start thread runtime controls')
   const mTray = mPage.getByTestId('Composer AI tray')
+  await mScope.waitFor()
+  assert.equal(await mScope.getAttribute('data-glass'), 'true')
+  await mRuntimeControls.waitFor()
   await mTray.waitFor()
-  await mTray.getByRole('button', { name: 'Task server', exact: true }).waitFor()
-  await mTray.getByRole('button', { name: 'Container sandbox', exact: true }).waitFor()
+  await mRuntimeControls.getByRole('button', { name: 'Task server', exact: true }).waitFor()
+  await mRuntimeControls.getByRole('button', { name: 'Container sandbox', exact: true }).waitFor()
+  assert.equal(await mTray.getByRole('button', { name: 'Task server', exact: true }).count(), 0)
+  assert.equal(
+    await mTray.getByRole('button', { name: 'Container sandbox', exact: true }).count(),
+    0,
+  )
+  const mScopeBox = await mScope.boundingBox()
+  const mRuntimeBox = await mRuntimeControls.boundingBox()
   const mDrawerBox = await mPage.getByTestId('Start thread details drawer').boundingBox()
   const mSurfaceBox = await mPage.getByTestId('Composer input surface').boundingBox()
   const mTrayBox = await mTray.boundingBox()
+  assert.ok(
+    mRuntimeBox.y >= mScopeBox.y + mScopeBox.height - 1,
+    'Mobile server and sandbox controls sit beneath the glass scope bar',
+  )
   assert.ok(
     mDrawerBox.y + mDrawerBox.height <= mSurfaceBox.y + 1,
     'Mobile project drawer sits above the rounded composer',
   )
   assert.ok(
     mTrayBox.y >= mSurfaceBox.y + mSurfaceBox.height - 1,
-    'Mobile model, server, sandbox, and access rail sits beneath the rounded composer',
+    'Mobile model and access rail sits beneath the rounded composer',
   )
   if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-collapsed.png' })
 
-  await mTray.getByRole('button', { name: 'Container sandbox', exact: true }).click()
+  await mRuntimeControls.getByRole('button', { name: 'Container sandbox', exact: true }).click()
   const sandboxSheet = mPage.getByRole('dialog', { name: 'Environment', exact: true })
   await sandboxSheet.waitFor()
   if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-sandbox.png' })
@@ -679,7 +711,7 @@ try {
   assert.equal(await mPage.evaluate(() => window.state.sandboxMode), 'mise')
   assert.equal(await mPage.evaluate(() => window.state.draft), 'Keep mobile draft safe')
 
-  await mTray.getByRole('button', { name: 'Task server', exact: true }).click()
+  await mRuntimeControls.getByRole('button', { name: 'Task server', exact: true }).click()
   const serverSheet = mPage.getByRole('dialog', { name: 'Server', exact: true })
   await serverSheet.waitFor()
   await serverSheet.getByRole('button', { name: 'Done', exact: true }).click()

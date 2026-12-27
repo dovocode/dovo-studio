@@ -21,6 +21,7 @@ const mocks = {
   '../../ui/controls/action': `export const Action=({label,onPress,disabled})=><button onClick={onPress} disabled={disabled}>{label}</button>;`,
   '../../ui/controls/choice': `export const Choice=({label,value,disabled,onChange,items})=><label>{label}<select aria-label={label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>;`,
   '../../ui/layout/sheet': `export const useSheetNavigation=()=>navigate=>{window.settingsDismissals++;navigate()};import {useImperativeHandle} from 'react';export const Sheet=({children,title,ref,onClose})=>{useImperativeHandle(ref,()=>({dismiss:after=>{onClose();after?.()}}));return <section role="dialog"><h2>{title}</h2>{children}</section>};`,
+  '../../ui/layout/surface': `export const Surface=({children,testID})=><div data-testid={testID}>{children}</div>;`,
   '../../scm/connections/project-transfer': `export const ProjectTransferDialog=()=>null;`,
   './repository-dialog': `export const RepositoryDialog=()=>null;`,
   './create-github': `export const CreateGithub=()=>null;`,

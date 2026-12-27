@@ -1712,6 +1712,8 @@ it('deduplicates remote creation and supports an explicitly authorized permissio
   const source = await setup()
   const target = await setup()
   const pairing = await pairComputers(source, target)
+  const approval = vi.spyOn(source.s.approvals, 'request').mockResolvedValue('approve')
+  const remoteApproval = vi.spyOn(target.s.approvals, 'request')
   const command = {
     action: 'create',
     title: 'Explicit full-access child',
@@ -1728,6 +1730,15 @@ it('deduplicates remote creation and supports an explicitly authorized permissio
     requestId: 'durable-child-request',
     prompt: 'Do the task',
   }
+  approval.mockResolvedValueOnce('deny')
+  expect((await source.post('threads', command, pairing.peer.id)).status).toBe(403)
+  expect(target.s.store.get().tasks.some((task) => task.title === command.title)).toBe(false)
+  expect(approval).toHaveBeenCalledWith(
+    source.parent.id,
+    expect.stringContaining('studio_threads create'),
+    expect.stringContaining('Full access'),
+    expect.any(AbortSignal),
+  )
   const responses = await Promise.all([
     source.post('threads', command, pairing.peer.id),
     source.post('threads', command, pairing.peer.id),
@@ -1757,6 +1768,17 @@ it('deduplicates remote creation and supports an explicitly authorized permissio
   expect(
     (await source.post('threads', { action: 'resume', id: child.id }, pairing.peer.id)).status,
   ).toBe(403)
+  approval.mockResolvedValueOnce('deny')
+  expect(
+    (
+      await source.post(
+        'threads',
+        { action: 'resume', id: child.id, allowPermissionIncrease: true },
+        pairing.peer.id,
+      )
+    ).status,
+  ).toBe(403)
+  expect(remoteApproval).not.toHaveBeenCalled()
   const run = vi.fn<AgentAdapter['run']>().mockResolvedValue(undefined)
   vi.spyOn(target.s.agents, 'get').mockResolvedValue({
     probe: async () => ({ provider: 'codex', available: true, detail: '' }),
@@ -2341,4 +2363,63 @@ it('detaches an idle child thread to a normal top-level thread via studio_thread
   const reader = await setup(undefined, true)
   const denied = await reader.post('threads', { action: 'detach', id: child.id })
   expect(denied.status).toBe(403)
+})
+
+it('asks locally only for increases and fails closed on cancellation', async () => {
+  const { s, post } = await setup()
+  const approval = vi
+    .spyOn(s.approvals, 'request')
+    .mockRejectedValueOnce(new Error('cancelled'))
+    .mockResolvedValue('approve')
+  const command = {
+    action: 'create',
+    title: 'Access check',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    allowPermissionIncrease: true,
+  }
+  expect((await post('threads', command)).status).toBe(200)
+  expect(approval).not.toHaveBeenCalled()
+  const increase = { ...command, agentOverrides: { permission: 'full-access' } }
+  expect((await post('threads', increase)).status).toBe(403)
+  expect((await post('threads', increase)).status).toBe(200)
+  expect(approval).toHaveBeenCalledTimes(2)
+})
+
+it('checks paired preset access before forwarding a send', async () => {
+  const source = await setup(),
+    target = await setup()
+  const pairing = await pairComputers(source, target)
+  const approval = vi.spyOn(source.s.approvals, 'request').mockResolvedValue('deny')
+  const create = {
+    action: 'create',
+    title: 'Paired preset',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    allowPermissionIncrease: true,
+  }
+  expect((await source.post('threads', create, pairing.peer.id)).status).toBe(200)
+  expect(approval).not.toHaveBeenCalled()
+  const child = target.s.tasks.create({
+    title: 'Private work',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    agentOverrides: { permission: 'full-access' },
+    objective: '',
+  })
+  const send = {
+    action: 'send',
+    id: child.id,
+    text: 'Work',
+    messageId: randomUUID(),
+    allowPermissionIncrease: true,
+  }
+  expect((await source.post('threads', send, pairing.peer.id)).status).toBe(403)
+  expect(approval).toHaveBeenCalledWith(
+    source.parent.id,
+    expect.stringContaining('studio_threads send'),
+    expect.stringContaining(child.id),
+    expect.any(AbortSignal),
+  )
+  expect(target.s.store.task(child.id).messages).toHaveLength(0)
 })

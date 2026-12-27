@@ -21,6 +21,7 @@ import {
 
 import { ThreadRowStatus } from './thread-row-status'
 import { useThreadAge } from './task-clock'
+import { remoteChildKey, type RemoteChildFacts } from '../detail/active-subagents-strip'
 
 function ChildStatus({ child, label }: { child: NestedThread; label: string }) {
   const age = useThreadAge(child.statusAt)
@@ -67,6 +68,7 @@ function NestedThreadsView({
   hideSummary = false,
   flat = false,
   showFinished,
+  remoteFacts,
 }: {
   threads: readonly NestedThread[]
   parent: ThreadTarget
@@ -78,6 +80,8 @@ function NestedThreadsView({
   hideSummary?: boolean
   flat?: boolean
   showFinished?: boolean
+  /** Adds access, approval and pause details to child rows. */
+  remoteFacts?: ReadonlyMap<string, RemoteChildFacts>
 }) {
   const uiText = useInterfaceText()
   threads = threadChildRows({
@@ -144,6 +148,20 @@ function NestedThreadsView({
     ]
       .filter(Boolean)
       .join(' · ')
+    const facts = remoteFacts?.get(
+      remoteChildKey(child.runtimeIdentity ?? child.runtimeId, child.threadId),
+    )
+    const details =
+      remoteFacts && !child.nativeAgentKey
+        ? [
+            child.paused
+              ? uiText(facts?.pauseReason ?? 'Paused')
+              : child.online && child.approvals && uiText('Needs approval'),
+            facts?.access && uiText(facts.access),
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : ''
     const canPromoteChild =
       !child.nativeAgentKey &&
       child.online &&
@@ -179,9 +197,12 @@ function NestedThreadsView({
             {child.computerName}
             {child.projectName ? ` · ${child.projectName}` : ''}
             {child.executedModel ? ` · ${modelDisplayName(child.executedModel)}` : ''}
-            {child.nativeAgentKey ? ' · Read only' : ''}
+            {child.nativeAgentKey ? ' · Transcript only' : ''}
           </span>
         </span>
+        {details && (
+          <span className="block truncate text-micro text-muted-foreground">{details}</span>
+        )}
         {!child.online && child.lastSuccessAt && (
           <span className="block text-micro text-muted-foreground">
             Updated {new Date(child.lastSuccessAt).toLocaleString()}
@@ -303,6 +324,7 @@ function NestedThreadsView({
           selectedKey={selectedKey}
           searching={searching}
           showFinished={showFinished}
+          remoteFacts={remoteFacts}
           acknowledgedFailures={acknowledgedFailures}
           onAcknowledgeFailure={onAcknowledgeFailure}
         />

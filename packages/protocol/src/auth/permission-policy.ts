@@ -1,5 +1,5 @@
 import type { Agent, ApprovalPolicy, SandboxMode, ProjectTaskDefaults } from '../workspace.js'
-import { accessLabel } from './access.js'
+import { accessLabel, resolveProviderAccess } from './access.js'
 import { delegatedAccess } from '../tasks/delegation.js'
 
 export type PermissionPolicy = Pick<
@@ -115,7 +115,7 @@ export function permissionPolicyCapabilities(provider: Agent['provider']) {
 export function permissionPolicyIssue(agent: PermissionPolicy): string | undefined {
   const capabilities = permissionPolicyCapabilities(agent.provider)
   if (agent.approvalPolicy && !capabilities.approvalPolicies.includes(agent.approvalPolicy))
-    return `${agent.provider} does not support approval policy ${agent.approvalPolicy}`
+    return `${agent.provider} does not support approval policy ${agent.approvalPolicy}. Omit approvalPolicy or choose a supported access mode.`
   if (agent.sandboxMode && !capabilities.sandboxModes.includes(agent.sandboxMode))
     return `${agent.provider} does not support sandbox mode ${agent.sandboxMode} (only codex supports sandboxMode; use permission: "read-only" instead)`
   return undefined
@@ -278,6 +278,8 @@ export function permissionPolicyWithinCeiling(
 ) {
   const access = readOnlyCheckout ? 'read-only' : parent.permission
   if (delegatedAccess(access, child.permission) !== child.permission) return false
+  if (permissionPolicyReadOnly(child)) return true
+  if (permissionPolicyReadOnly(parent)) return false
   if (
     (parent.approvalPolicy || child.approvalPolicy) &&
     approvalRank[child.approvalPolicy ?? defaultApproval(child)] >
@@ -291,4 +293,57 @@ export function permissionPolicyWithinCeiling(
   )
     return false
   return true
+}
+
+export function effectiveAccessFields(agent: PermissionPolicy) {
+  const { readOnly, approvalPolicy, sandboxMode } = effectivePermissionPolicy(agent)
+  return {
+    permission: readOnly ? ('read-only' as const) : agent.permission,
+    approvalPolicy,
+    sandboxMode,
+  }
+}
+
+export function resolveDelegatedPermission(
+  parent: PermissionPolicy,
+  provider: PermissionPolicy['provider'],
+  request: PermissionLimits,
+  presetPermission?: PermissionPolicy['permission'],
+  readOnlyCheckout = false,
+) {
+  const ceiling =
+    readOnlyCheckout || permissionPolicyReadOnly(parent) ? 'read-only' : parent.permission
+  const requested = request.permission ?? (presetPermission === 'read-only' ? 'read-only' : ceiling)
+  const limited = delegatedAccess(ceiling, requested)
+  const permission = resolveProviderAccess(provider, limited)
+  if (limited === 'read-only' && permission !== limited)
+    return {
+      error: `${provider} cannot enforce read-only access. Choose Claude, Codex or OpenCode.`,
+      status: 400,
+    } as const
+  const capabilities = permissionPolicyCapabilities(provider)
+  const approvalPolicy =
+    request.approvalPolicy ??
+    (parent.approvalPolicy && capabilities.approvalPolicies.includes(parent.approvalPolicy)
+      ? parent.approvalPolicy
+      : parent.approvalPolicy === 'on-failure' &&
+          capabilities.approvalPolicies.includes('on-request')
+        ? 'on-request'
+        : undefined)
+  const sandboxMode =
+    request.sandboxMode ??
+    (parent.sandboxMode && capabilities.sandboxModes.includes(parent.sandboxMode)
+      ? parent.sandboxMode
+      : undefined)
+  const policy = { provider, permission, approvalPolicy, sandboxMode }
+  const issue = permissionPolicyIssue(policy)
+  if (issue) return { error: issue, status: 400 } as const
+  if (!permissionPolicyWithinCeiling(parent, policy, readOnlyCheckout)) {
+    const unsupported = permissionPolicyIssue({ ...parent, provider })
+    return {
+      error: unsupported ?? 'Child permissions cannot exceed their parent or checkout access',
+      status: unsupported ? 400 : 403,
+    } as const
+  }
+  return { policy, clampedFrom: requested !== permission ? requested : undefined }
 }

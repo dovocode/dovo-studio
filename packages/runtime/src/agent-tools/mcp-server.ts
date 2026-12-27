@@ -997,7 +997,8 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             enum: ['read-only', 'workspace-write', 'danger-full-access'],
           },
           permission: {
-            description: 'Narrower access; omit to inherit.',
+            description:
+              'Narrower access; read-only presets stay read-only, others inherit parent max.',
             type: 'string' as const,
             enum: ['read-only', 'ask', 'workspace-write', 'auto', 'full-access'],
           },

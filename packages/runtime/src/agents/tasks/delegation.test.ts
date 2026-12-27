@@ -25,7 +25,7 @@ function taskId(run: AgentRun) {
   if (!run.taskId) throw new Error('Expected a task execution')
   return run.taskId
 }
-it('updates an ended child to narrowed parent access and stops the running parent', async () => {
+it('preserves an ended child on narrowed parent access and stops the running parent', async () => {
   const s = await setup()
   const childFinished = barrier()
   const parentRelease = barrier()
@@ -67,9 +67,7 @@ it('updates an ended child to narrowed parent access and stops the running paren
       ...task,
       harness: { ...defaultTaskHarness('codex'), permission: 'read-only' },
     }))
-    expect(resolveTaskAgent(s.store.task(childId), s.store.get().agents)?.permission).toBe(
-      'read-only',
-    )
+    expect(resolveTaskAgent(s.store.task(childId), s.store.get().agents)?.permission).toBe('ask')
   } finally {
     parentRelease.resolve()
     expect(await stopped).toMatchObject({
@@ -1423,7 +1421,7 @@ it('rejects unsupported child access before creation and chooses a safe supporte
         permission: 'read-only' as const,
       }
       expect(() => s.tasks.subagentSpawn({ ...input, provider: 'hermes' })).toThrow(
-        'has no access mode',
+        'hermes cannot enforce read-only',
       )
       expect(s.store.get().tasks).toHaveLength(before)
       childId = s.tasks.subagentSpawn({ ...input, provider: 'cursor', permission: 'ask' }).id
@@ -1483,7 +1481,7 @@ it.each(['read-only', 'ask', 'workspace-write', 'auto', 'full-access'] as const)
           })
           await s.tasks.subagentWait(taskId(run), child.id)
           expect(s.store.task(child.id).harness?.permission).toBe(
-            key === 'narrowed' ? 'read-only' : permission,
+            key === 'builtin' ? permission : 'read-only',
           )
         }
         run.onText('Parent done')
@@ -1501,7 +1499,7 @@ it.each(['read-only', 'ask', 'workspace-write', 'auto', 'full-access'] as const)
     ).done
     expect(children.map((child) => child.agent.permission)).toEqual([
       permission,
-      permission,
+      'read-only',
       'read-only',
     ])
     expect(s.store.task(parent.id).error).toBeUndefined()
@@ -1605,7 +1603,7 @@ it('inherits both advanced controls from the parent rather than a named preset a
 })
 
 it.each(['approvalPolicy', 'sandboxMode'] as const)(
-  'propagates tightened %s to ended children and revokes the running parent',
+  'preserves ended children when tightening %s and revokes the running parent',
   async (dimension) => {
     const s = await setup()
     const childFinished = barrier(),
@@ -1661,8 +1659,8 @@ it.each(['approvalPolicy', 'sandboxMode'] as const)(
         },
       }))
       expect(resolveTaskAgent(s.store.task(childId), s.store.get().agents)).toMatchObject({
-        approvalPolicy: dimension === 'approvalPolicy' ? 'untrusted' : 'on-request',
-        sandboxMode: dimension === 'sandboxMode' ? 'read-only' : 'workspace-write',
+        approvalPolicy: 'on-request',
+        sandboxMode: 'workspace-write',
       })
     } finally {
       parentRelease.resolve()
@@ -1941,6 +1939,15 @@ it('resets inherited ACP preset reasoning when overriding model and strips Codex
   expect(seen[0]?.agent.approvalPolicy).toBe('on-request')
   expect(seen[0]?.agent.sandboxMode).toBeUndefined()
 
+  expect(() =>
+    s.tasks.spawnManualSubagent({
+      taskId: parent.id,
+      name: 'Read only',
+      prompt: 'Review',
+      permission: 'read-only',
+      provider: 'grok',
+    }),
+  ).toThrow('grok cannot enforce read-only')
   const manual = s.tasks.spawnManualSubagent({
     taskId: parent.id,
     name: 'Manual Antigravity',

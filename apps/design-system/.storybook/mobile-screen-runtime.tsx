@@ -1,12 +1,18 @@
-import { type ReactNode } from 'react'
+import { createContext, type ReactNode } from 'react'
+import type { Effect } from 'effect'
 import {
   RuntimeContext,
   useRuntime,
+  useRuntimeRef,
   type Runtime,
 } from '../../mobile/src/runtime/connection/context'
 
-export { RuntimeContext, useRuntime }
+export { RuntimeContext, useRuntime, useRuntimeRef }
 export type { Runtime }
+
+export const ToggleRuntimePin = createContext<((id: string) => Effect.Effect<void, Error>) | null>(
+  null,
+)
 
 export function RuntimeValueProvider({ value, children }: { value: Runtime; children: ReactNode }) {
   return <RuntimeContext.Provider value={value}>{children}</RuntimeContext.Provider>

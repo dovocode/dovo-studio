@@ -2,12 +2,21 @@ import { useConfirmStopSubagents } from './confirm-stop'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import {
   indexTaskSubagents,
+  permissionPolicyLabel,
   pullStatusLabel,
+  resolveTaskAgent,
   subagentElapsed,
+  taskFamilyIds,
   taskFamilyRunToken,
+  taskThreadInputSummary,
   terminalScreenSchema,
+  type Agent,
+  type RuntimeSnapshot,
+  type Subagent,
   type Task,
   type TerminalInfo,
+  type ThreadWatchEntry,
+  type ThreadWatchSummary,
 } from '@dovo/protocol'
 import { responses, type WorkspaceContextValue } from '@dovo/studio-core'
 import { useSelectedWorkspace } from '../workspace-selector'
@@ -25,13 +34,124 @@ import { useEffect, useMemo, useState } from 'react'
 
 const EMPTY_TASKS: readonly Task[] = []
 const EMPTY_TERMINALS: readonly TerminalInfo[] = []
+const EMPTY_AGENTS: readonly Agent[] = []
+const EMPTY_APPROVALS: RuntimeSnapshot['approvals'] = []
+const EMPTY_QUESTIONS: RuntimeSnapshot['questions'] = []
+
+export type ChildAttention = 'Needs approval' | 'Needs input'
+
+/** Questions routed to the parent agent are already absent from the input summary. */
+export function childAttention(
+  inputs: ReturnType<typeof taskThreadInputSummary>,
+): ChildAttention | undefined {
+  if (inputs?.approvals) return 'Needs approval'
+  return inputs?.questions || inputs?.otherInputs ? 'Needs input' : undefined
+}
+
+export function childAccessLabel(task: Task, agents: readonly Agent[]) {
+  const agent = resolveTaskAgent(task, agents)
+  return agent && permissionPolicyLabel(agent)
+}
+
+export type RemoteChildFacts = { access?: string; pauseReason?: string }
+
+const pauseReasonLabels: Record<NonNullable<ThreadWatchSummary['pauseReason']>, string> = {
+  'studio-tools-disabled': 'Studio Threads turned off',
+  'parent-permissions-changed': 'Parent permissions changed',
+}
+
+function remoteAccessLabel(
+  facts: Pick<ThreadWatchEntry, 'permission' | 'approvalPolicy' | 'sandboxMode'> | undefined,
+) {
+  if (!facts?.permission) return undefined
+  // Snapshots omit the provider. Only Pi names an access mode differently.
+  return permissionPolicyLabel({ ...facts, provider: 'codex', permission: facts.permission })
+}
+
+export const remoteChildKey = (runtimeId: string | null | undefined, threadId: string) =>
+  JSON.stringify([runtimeId ?? null, threadId])
+
+/** Access and pause details that the shared thread tree does not carry. */
+export function remoteChildFacts(
+  tasks: readonly Task[],
+  localRuntimeId: string | null,
+  supported = true,
+): ReadonlyMap<string, RemoteChildFacts> {
+  const facts = new Map<string, RemoteChildFacts>()
+  if (!supported) return facts
+  const watches = tasks.flatMap((task) => task.threadWatches ?? [])
+  for (const { snapshot } of watches)
+    for (const entry of snapshot?.threads ?? snapshot?.entries ?? [])
+      facts.set(remoteChildKey(entry.runtimeId, entry.threadId), {
+        access: remoteAccessLabel(entry),
+      })
+  for (const watch of watches) {
+    const key = remoteChildKey(
+      watch.snapshot?.runtimeId ?? (watch.runtimeId === 'local' ? localRuntimeId : watch.runtimeId),
+      watch.threadId,
+    )
+    const known = facts.get(key)
+    facts.set(key, {
+      access: remoteAccessLabel(watch.snapshot) ?? known?.access,
+      pauseReason: watch.pauseReason ? pauseReasonLabels[watch.pauseReason] : known?.pauseReason,
+    })
+  }
+  return facts
+}
+
+type ChildRow = {
+  key: string
+  name: string
+  activity?: string
+  access?: string
+  attention?: ChildAttention
+  agent?: Subagent
+}
+
+/** Children on other computers that wait for a person, grouped by thread. */
+function remoteChildrenNeedingUser(
+  tasks: readonly Task[],
+  taskId: string,
+  subagentPermissionMetadataSupported: boolean,
+): ChildRow[] {
+  const family = taskFamilyIds(tasks, taskId)
+  const facts = remoteChildFacts(tasks, null, subagentPermissionMetadataSupported)
+  const rows = new Map<string, ChildRow>()
+  for (const owner of tasks) {
+    if (!family.has(owner.id)) continue
+    for (const watch of owner.threadWatches ?? []) {
+      if (!watch.delegated || watch.offline || watch.paused || watch.status !== 'watching') continue
+      for (const input of watch.snapshot?.humanInputs ?? []) {
+        if (family.has(input.taskId)) continue
+        const key = remoteChildKey(input.runtimeId, input.taskId)
+        rows.set(key, {
+          key,
+          name: input.threadTitle,
+          access: facts.get(key)?.access,
+          attention:
+            input.kind === 'approval' || rows.get(key)?.attention === 'Needs approval'
+              ? 'Needs approval'
+              : 'Needs input',
+        })
+      }
+    }
+  }
+  return [...rows.values()]
+}
+
+const attentionRank = (row: ChildRow) =>
+  row.attention === 'Needs approval' ? 0 : row.attention ? 1 : 2
 
 const selectActiveSubagentsWorkspace = (store: WorkspaceContextValue) => ({
   connected: store.connected,
   tasks: store.workspace?.tasks ?? EMPTY_TASKS,
   terminals: store.snapshot?.terminals ?? EMPTY_TERMINALS,
-  questions: store.snapshot?.questions ?? [],
+  agents: store.workspace?.agents ?? EMPTY_AGENTS,
+  approvals: store.snapshot?.approvals ?? EMPTY_APPROVALS,
+  questions: store.snapshot?.questions ?? EMPTY_QUESTIONS,
+  secureInputs: store.snapshot?.secureInputs,
   terminalScreenSupported: store.snapshot?.terminalScreenSupported === true,
+  subagentPermissionMetadataSupported: store.snapshot?.subagentPermissionMetadataSupported === true,
   request: store.request,
 })
 
@@ -55,22 +175,47 @@ export function ActiveSubagentsStrip({
   onOpenTerminal?: (terminalId: string) => void
   onOpenPull?: (url: string) => void
 }) {
-  const { connected, tasks, terminals, questions, terminalScreenSupported, request } =
-    useSelectedWorkspace(selectActiveSubagentsWorkspace)
-  const active = useMemo(() => {
-    if (!connected) return []
-    const list = indexTaskSubagents(tasks)(task, true)
-    const waitingChildIds = new Set(
-      questions
-        .map((q) => q.taskId)
-        .concat(tasks.filter((t) => t.waitingForFeedback).map((t) => t.id)),
-    )
-    return [...list].sort((a, b) => {
-      const aWaiting = waitingChildIds.has(a.taskId ?? a.id) ? 0 : 1
-      const bWaiting = waitingChildIds.has(b.taskId ?? b.id) ? 0 : 1
-      return aWaiting - bWaiting
+  const {
+    connected,
+    tasks,
+    agents,
+    terminals,
+    approvals,
+    questions,
+    secureInputs,
+    terminalScreenSupported,
+    subagentPermissionMetadataSupported,
+    request,
+  } = useSelectedWorkspace(selectActiveSubagentsWorkspace)
+  const active = useMemo(
+    () => (connected ? indexTaskSubagents(tasks)(task, true) : []),
+    [connected, tasks, task],
+  )
+  const remote = useMemo(
+    () =>
+      connected
+        ? remoteChildrenNeedingUser(tasks, task.id, subagentPermissionMetadataSupported)
+        : [],
+    [connected, tasks, task.id, subagentPermissionMetadataSupported],
+  )
+  const children = useMemo(() => {
+    const inputs = { runtimeId: undefined, approvals, questions, secureInputs }
+    const local = active.map((agent, index): ChildRow => {
+      const child =
+        agent.source === 'dovo'
+          ? tasks.find((item) => item.id === (agent.taskId ?? agent.id))
+          : undefined
+      return {
+        key: `${agent.provider}:${agent.id}:${index}`,
+        name: agent.name,
+        activity: agent.activity,
+        access: child && childAccessLabel(child, agents),
+        attention: childAttention(taskThreadInputSummary(inputs, agent.taskId ?? agent.id)),
+        agent,
+      }
     })
-  }, [connected, tasks, task, questions])
+    return [...local, ...remote].sort((a, b) => attentionRank(a) - attentionRank(b))
+  }, [active, remote, tasks, agents, approvals, questions, secureInputs])
   const activeTerminals = useMemo(
     () =>
       connected
@@ -137,7 +282,7 @@ export function ActiveSubagentsStrip({
   const hasAttentionPulls = watchedPulls.some(
     (entry) => entry.checks === 'failed' || entry.checks === 'pending',
   )
-  const hasWork = hasSubagents || hasCommands || hasAttentionPulls
+  const hasWork = children.length > 0 || hasCommands || hasAttentionPulls
   if (!hasWork) return error ? <span role="alert">{error}</span> : null
 
   const stopAll = async () => {
@@ -166,6 +311,12 @@ export function ActiveSubagentsStrip({
     summaryParts.push(
       active.length === 1 ? '1 subagent running' : `${active.length} subagents running`,
     )
+  if (remote.length)
+    summaryParts.push(
+      remote.length === 1
+        ? '1 remote subagent waiting'
+        : `${remote.length} remote subagents waiting`,
+    )
   if (hasCommands)
     summaryParts.push(
       activeTerminals.length === 1
@@ -191,20 +342,28 @@ export function ActiveSubagentsStrip({
           className="size-3.5 shrink-0 animate-spin text-primary motion-reduce:animate-none"
         />
         <span className="shrink-0 font-medium text-foreground">{summaryParts.join(' · ')}</span>
-        {active.slice(0, 3).map((agent, index) => {
-          const elapsed = subagentElapsed(agent, now)
+        {children.slice(0, 3).map((child) => {
+          const elapsed = child.agent && subagentElapsed(child.agent, now)
           return (
             <button
-              key={`${agent.provider}:${agent.id}:${index}`}
+              key={child.key}
               type="button"
               onClick={() => onOpenAgents?.()}
               className="inline-flex max-w-56 items-center gap-1 truncate rounded-full bg-control-bg/75 px-2 py-0.5 text-micro text-foreground transition-colors hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-primary"
-              title={[agent.name, agent.activity, elapsed].filter(Boolean).join(' · ')}
+              title={[child.name, child.attention, child.access, child.activity, elapsed]
+                .filter(Boolean)
+                .join(' · ')}
             >
               <Bot aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
-              <span className="truncate font-medium">{agent.name}</span>
-              {agent.activity && (
-                <span className="truncate text-muted-foreground">· {agent.activity}</span>
+              <span className="truncate font-medium">{child.name}</span>
+              {child.attention ? (
+                <span className="shrink-0 font-medium text-status-warning">
+                  · {uiText(child.attention)}
+                </span>
+              ) : (
+                child.activity && (
+                  <span className="truncate text-muted-foreground">· {child.activity}</span>
+                )
               )}
               {elapsed && (
                 <span className="shrink-0 tabular-nums text-muted-foreground">{elapsed}</span>
@@ -212,13 +371,13 @@ export function ActiveSubagentsStrip({
             </button>
           )
         })}
-        {active.length > 3 && (
+        {children.length > 3 && (
           <button
             type="button"
             onClick={() => onOpenAgents?.()}
             className="rounded-full px-1.5 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-control-hover hover:text-foreground"
           >
-            +{active.length - 3} more
+            +{children.length - 3} more
           </button>
         )}
         <div className="ml-auto flex items-center gap-0.5">
@@ -238,7 +397,7 @@ export function ActiveSubagentsStrip({
             )}
             Details
           </Button>
-          {onOpenAgents && hasSubagents && (
+          {onOpenAgents && children.length > 0 && (
             <Button
               type="button"
               size="sm"
@@ -270,17 +429,16 @@ export function ActiveSubagentsStrip({
           aria-label="Background work details"
           className="ml-3 space-y-2.5 border-l border-border-hairline pl-3 pt-0.5 text-xs"
         >
-          {active.length > 0 && (
+          {children.length > 0 && (
             <div className="space-y-0.5">
               <p className="px-1.5 text-micro font-medium text-muted-foreground">
-                Subagents · {active.length}
+                Subagents · {children.length}
               </p>
-              {active.map((agent, index) => {
-                const elapsed = subagentElapsed(agent, now)
-                const waiting = questions.some((q) => q.taskId === (agent.taskId ?? agent.id))
+              {children.map((child) => {
+                const elapsed = child.agent && subagentElapsed(child.agent, now)
                 return (
                   <div
-                    key={`${agent.provider}:${agent.id}:${index}`}
+                    key={child.key}
                     className="flex items-center gap-2 rounded-[var(--radius-sm)] px-1.5 py-1 transition-colors hover:bg-control-hover/65"
                   >
                     <Bot size={12} className="shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -289,16 +447,19 @@ export function ActiveSubagentsStrip({
                       className="min-w-0 flex-1 truncate text-left font-medium text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-primary"
                       onClick={() => onOpenAgents?.()}
                     >
-                      {agent.name}
+                      {child.name}
                     </button>
-                    {waiting && (
-                      <span className="rounded-full bg-status-warning/15 px-1.5 py-0.5 text-micro font-medium text-status-warning">
-                        Needs input
+                    {child.attention && (
+                      <span className="shrink-0 rounded-full bg-status-warning/15 px-1.5 py-0.5 text-micro font-medium text-status-warning">
+                        {uiText(child.attention)}
                       </span>
                     )}
-                    {agent.activity && (
+                    {child.access && (
+                      <span className="shrink-0 text-muted-foreground">{uiText(child.access)}</span>
+                    )}
+                    {child.activity && (
                       <span className="max-w-60 truncate text-muted-foreground">
-                        {agent.activity}
+                        {child.activity}
                       </span>
                     )}
                     {elapsed && (

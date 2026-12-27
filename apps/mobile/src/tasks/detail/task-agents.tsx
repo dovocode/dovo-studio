@@ -11,6 +11,7 @@ import {
   taskFailureVersion,
   subagentVisible,
   taskFamilyIds,
+  taskThreadInputSummary,
   threadDescendants,
   unlistedThreadBranches,
   visibleThreadChildren,
@@ -54,7 +55,13 @@ import { useAction } from '../../ui/controls/use-action'
 import { Switch } from '../../ui/controls/switch'
 import { Icon } from '../../ui/controls/icon'
 import { CodeText, CodeWell } from '../../ui/content/code-well'
-import { agentRows } from './agent-rows'
+import {
+  agentRows,
+  childAccessLabel,
+  childAttention,
+  remoteChildFacts,
+  withRemoteFacts,
+} from './agent-rows'
 
 const selectMobileTaskAgentsRuntime = (runtime: Runtime) => ({
   connected: runtime.connected,
@@ -208,12 +215,25 @@ export function TaskAgents({
   )
   const branches = thread ? unlistedThreadBranches(thread, listed) : []
   const remote = branches.flatMap((branch) => threadDescendants(branch.children))
+  const remoteFacts = useMemo(
+    () =>
+      remoteChildFacts(
+        snapshot?.workspace.tasks ?? [],
+        profile?.id ?? null,
+        snapshot?.subagentPermissionMetadataSupported === true,
+      ),
+    [snapshot?.workspace.tasks, profile?.id, snapshot?.subagentPermissionMetadataSupported],
+  )
   const visibleBranches = branches.map((branch) => ({
     ...branch,
-    children: visibleThreadChildren(
-      branch.children,
-      hideFinishedSubagents,
-      task.acknowledgedSubagentFailures,
+    children: withRemoteFacts(
+      visibleThreadChildren(
+        branch.children,
+        hideFinishedSubagents,
+        task.acknowledgedSubagentFailures,
+      ),
+      remoteFacts,
+      uiText,
     ),
   }))
   const visibleRemote = visibleBranches.flatMap((branch) => threadDescendants(branch.children))
@@ -232,19 +252,10 @@ export function TaskAgents({
         )
       : nativeFailureKey(ownerFor(agent)?.id ?? task.id, agent)
   }
-  const waitingChildIds = useMemo(
-    () =>
-      new Set(
-        (snapshot?.questions ?? [])
-          .map((q) => q.taskId)
-          .concat(
-            (snapshot?.workspace.tasks ?? [])
-              .filter((item) => item.waitingForFeedback)
-              .map((item) => item.id),
-          ),
-      ),
-    [snapshot?.questions, snapshot?.workspace.tasks],
-  )
+  const attentionFor = (agent: Subagent) =>
+    connected
+      ? childAttention(taskThreadInputSummary(snapshot, agent.taskId ?? agent.id))
+      : undefined
   const visibleAgents = agentRows(
     agents.filter((agent) =>
       subagentVisible(
@@ -254,7 +265,7 @@ export function TaskAgents({
       ),
     ),
     (agent) => ownerFor(agent)?.id,
-    (agent) => waitingChildIds.has(agent.taskId ?? agent.id),
+    attentionFor,
   )
   const activeTerminals = useMemo(
     () => (snapshot?.terminals ?? []).filter((term) => term.taskId === task.id && !term.exited),
@@ -573,6 +584,8 @@ export function TaskAgents({
             ? snapshot?.workspace.tasks.find((item) => item.id === childId)
             : undefined
           const status = uiText(subagentListStatus(agent, active))
+          const access = child && childAccessLabel(child, snapshot?.workspace.agents ?? [])
+          const attention = childId ? attentionFor(agent) : undefined
           return (
             <View key={key} style={{ paddingLeft: Math.min(depth, 4) * 16 }}>
               <Pressable
@@ -630,10 +643,20 @@ export function TaskAgents({
                     numberOfLines={open ? undefined : 1}
                     style={[styles.muted, agent.status === 'failed' && { color: colors.error }]}
                   >
+                    {attention && (
+                      <Text style={{ color: colors.warning, fontWeight: '600' }}>
+                        {`${uiText(attention)} · `}
+                      </Text>
+                    )}
                     {active && !agent.queued ? agent.activity || status : status}
                   </Text>
                   <Text numberOfLines={1} style={[styles.muted, { fontSize: 12, lineHeight: 16 }]}>
-                    {subagentMetadata(agent) || providerLabel(agent.provider)}
+                    {[
+                      subagentMetadata(agent) || providerLabel(agent.provider),
+                      access && uiText(access),
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </Text>
                 </View>
                 <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />

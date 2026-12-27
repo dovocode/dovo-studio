@@ -59,13 +59,11 @@ import {
   defaultTaskHarness,
   resolveTaskAgent,
   taskHarnessSchema,
-  delegatedAccess,
+  resolveDelegatedPermission,
+  effectiveAccessFields,
   delegatedResultId,
   stoppedChildVersion,
   permissionPolicyWithinCeiling,
-  permissionPolicyCapabilities,
-  permissionPolicyIssue,
-  resolveProviderAccess,
   supportsAccess,
   permissionPolicyTightened,
   samePermissionPolicy,
@@ -6363,10 +6361,23 @@ export class Tasks {
     const record = parent.subagents?.find((agent) => agent.taskId === id)
     const approvals = this.approvals.list()
     const family = approvals.length ? taskFamilyIds(this.store.get().tasks, child.id) : null
+    const pendingApprovalDetails = approvals
+      .filter((approval) => family?.has(approval.taskId))
+      .map(({ id, taskId, title }) => ({
+        id,
+        taskId,
+        title,
+        threadTitle: this.store.taskSummary(taskId).title,
+      }))
+    const agent = this.delegationCeiling(child)
+    const requested = child.delegation?.permissionLimits?.permission
     return {
       id,
       name: child.title,
-      provider: child.harness?.provider,
+      provider: agent?.provider,
+      ...(agent && effectiveAccessFields(agent)),
+      permissionClampedFrom:
+        requested && agent && requested !== agent.permission ? requested : undefined,
       requestedModel: child.history.latestTurn?.requestedModel,
       executedModel: child.history.latestTurn?.executedModel,
       status: child.status,
@@ -6376,7 +6387,8 @@ export class Tasks {
         !includeResult &&
         !!parent.subagentInbox?.some((message) => message.subagentResultId === id),
       error: child.error,
-      pendingApprovals: approvals.filter((approval) => family?.has(approval.taskId)).length,
+      pendingApprovals: pendingApprovalDetails.length,
+      pendingApprovalDetails,
       questions: this.questions
         .list()
         .filter((question) => question.taskId === child.id && question.routing === 'parent'),
@@ -6802,68 +6814,26 @@ export class Tasks {
       ? parent.linkedCheckouts?.find((item) => item.id === input.checkoutId)
       : undefined
     if (input.checkoutId && !selectedCheckout) throw new HttpError(404, 'Linked checkout not found')
-    const ceiling = selectedCheckout?.access === 'read-only' ? 'read-only' : parentAgent.permission
-    const permission = resolveProviderAccess(
-      base.provider,
-      delegatedAccess(ceiling, input.permission ?? parentAgent.permission),
-    )
-    if (delegatedAccess(ceiling, permission) !== permission)
-      throw new HttpError(
-        400,
-        `${base.provider} has no access mode within the parent's ${ceiling} access`,
-      )
     const modelChanged = input.model !== undefined && input.model !== base.model
     const resolvedModel = input.model ?? base.model
     // Do not inherit a preset's saved reasoning level (e.g. xhigh for gemini-4-neon) onto a
     // different overridden model that may not support it (e.g. gemini-4-carbon / gemini-3.1-pro).
     const resolvedReasoning = input.reasoning ?? (modelChanged ? '' : base.reasoning)
-    const sameProvider = base.provider === parentAgent.provider
-    const childCapabilities = permissionPolicyCapabilities(base.provider)
-    const strippedApproval =
-      sameProvider ||
-      (parentAgent.approvalPolicy &&
-        childCapabilities.approvalPolicies.includes(parentAgent.approvalPolicy))
-        ? parentAgent.approvalPolicy
-        : parentAgent.approvalPolicy === 'on-failure' &&
-            childCapabilities.approvalPolicies.includes('on-request')
-          ? 'on-request'
-          : undefined
-    const strippedSandbox =
-      sameProvider ||
-      (parentAgent.sandboxMode && childCapabilities.sandboxModes.includes(parentAgent.sandboxMode))
-        ? parentAgent.sandboxMode
-        : undefined
-    const readOnlyCheckout = selectedCheckout?.access === 'read-only'
-    const candidateStripped = decode(taskHarnessSchema, {
+    const presetPermission = input.agentId ? preset?.permission : undefined
+    const resolved = resolveDelegatedPermission(
+      parentAgent,
+      base.provider,
+      input,
+      presetPermission,
+      selectedCheckout?.access === 'read-only',
+    )
+    if (!resolved.policy) throw new HttpError(resolved.status, resolved.error)
+    const harness = decode(taskHarnessSchema, {
       ...base,
       model: resolvedModel,
       reasoning: resolvedReasoning,
-      permission,
-      approvalPolicy: input.approvalPolicy ?? strippedApproval,
-      sandboxMode: input.sandboxMode ?? strippedSandbox,
+      ...resolved.policy,
     })
-    // Only drop provider-specific parent controls when the child's resolved policy still stays
-    // within the parent's ceiling; otherwise keep them so permissionPolicyIssue reports the
-    // exact unsupported-control reason instead of silently masking it as an escalation error.
-    const canDropUnsupportedControls =
-      !sameProvider &&
-      !input.approvalPolicy &&
-      !input.sandboxMode &&
-      permissionPolicyWithinCeiling(parentAgent, candidateStripped, readOnlyCheckout)
-    const harness = canDropUnsupportedControls
-      ? candidateStripped
-      : decode(taskHarnessSchema, {
-          ...base,
-          model: resolvedModel,
-          reasoning: resolvedReasoning,
-          permission,
-          approvalPolicy: input.approvalPolicy ?? parentAgent.approvalPolicy,
-          sandboxMode: input.sandboxMode ?? parentAgent.sandboxMode,
-        })
-    const policyIssue = permissionPolicyIssue(harness)
-    if (policyIssue) throw new HttpError(400, policyIssue)
-    if (!permissionPolicyWithinCeiling(parentAgent, harness, readOnlyCheckout))
-      throw new HttpError(403, 'Child permissions cannot exceed their parent or checkout access')
     const isolatedWorktree = input.execution === 'worktree'
     if (isolatedWorktree) {
       if (input.checkoutId)
@@ -6897,7 +6867,8 @@ export class Tasks {
         key: input.key,
         fingerprint,
         permissionLimits: {
-          permission: input.permission,
+          permission:
+            input.permission ?? (presetPermission === 'read-only' ? presetPermission : undefined),
           approvalPolicy: input.approvalPolicy,
           sandboxMode: input.sandboxMode,
         },
@@ -7039,59 +7010,24 @@ export class Tasks {
         400,
         'Choose a named ACP agentId (for example dovo:antigravity) or configure an ACP executable',
       )
-    const ceiling = parentAgent.permission
-    const permission = resolveProviderAccess(
-      base.provider,
-      delegatedAccess(ceiling, input.permission ?? parentAgent.permission),
-    )
-    if (delegatedAccess(ceiling, permission) !== permission)
-      throw new HttpError(
-        400,
-        `${base.provider} has no access mode within the parent's ${ceiling} access`,
-      )
     const modelChanged = input.model !== undefined && input.model !== base.model
     const resolvedModel = input.model ?? base.model
     const resolvedReasoning = input.reasoning ?? (modelChanged ? '' : base.reasoning)
-    const sameProvider = base.provider === parentAgent.provider
-    const childCapabilities = permissionPolicyCapabilities(base.provider)
-    const strippedApproval =
-      sameProvider ||
-      (parentAgent.approvalPolicy &&
-        childCapabilities.approvalPolicies.includes(parentAgent.approvalPolicy))
-        ? parentAgent.approvalPolicy
-        : parentAgent.approvalPolicy === 'on-failure' &&
-            childCapabilities.approvalPolicies.includes('on-request')
-          ? 'on-request'
-          : undefined
-    const strippedSandbox =
-      sameProvider ||
-      (parentAgent.sandboxMode && childCapabilities.sandboxModes.includes(parentAgent.sandboxMode))
-        ? parentAgent.sandboxMode
-        : undefined
-    const candidateStripped = decode(taskHarnessSchema, {
+    const presetPermission = input.agentId ? preset?.permission : undefined
+    const resolved = resolveDelegatedPermission(
+      parentAgent,
+      base.provider,
+      input,
+      presetPermission,
+      false,
+    )
+    if (!resolved.policy) throw new HttpError(resolved.status, resolved.error)
+    const harness = decode(taskHarnessSchema, {
       ...base,
       model: resolvedModel,
       reasoning: resolvedReasoning,
-      permission,
-      approvalPolicy: strippedApproval,
-      sandboxMode: strippedSandbox,
+      ...resolved.policy,
     })
-    const canDropUnsupportedControls =
-      !sameProvider && permissionPolicyWithinCeiling(parentAgent, candidateStripped, false)
-    const harness = canDropUnsupportedControls
-      ? candidateStripped
-      : decode(taskHarnessSchema, {
-          ...base,
-          model: resolvedModel,
-          reasoning: resolvedReasoning,
-          permission,
-          approvalPolicy: parentAgent.approvalPolicy,
-          sandboxMode: parentAgent.sandboxMode,
-        })
-    const policyIssue = permissionPolicyIssue(harness)
-    if (policyIssue) throw new HttpError(400, policyIssue)
-    if (!permissionPolicyWithinCeiling(parentAgent, harness, false))
-      throw new HttpError(403, 'Child permissions cannot exceed their parent access')
     const isolatedWorktree = input.execution === 'worktree'
     if (isolatedWorktree) {
       const repo = this.store.get().repositories.find((item) => item.id === parent.repositoryId)
@@ -7117,7 +7053,8 @@ export class Tasks {
         ...(isolatedWorktree ? { isolatedWorktree: true } : {}),
         key,
         permissionLimits: {
-          permission: input.permission,
+          permission:
+            input.permission ?? (presetPermission === 'read-only' ? presetPermission : undefined),
         },
         completion: 'read',
       },

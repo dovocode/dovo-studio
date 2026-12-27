@@ -1263,7 +1263,7 @@
     box-shadow: none;
   }
   .startup-destination button[aria-label='Link projects'],
-  .startup-runtime-controls button[aria-label='Container sandbox'] {
+  .startup-runtime-controls button[data-sandbox-trigger] {
     flex: none;
   }
   :is(.startup-destination, .startup-runtime-controls)
@@ -1271,7 +1271,7 @@
     background-color: var(--control-bg-hover);
     color: var(--ink-primary);
   }
-  .startup-r4-main .studio-composer-below [aria-label='Configure thread permissions'] {
+  .startup-r4-main .studio-composer-below [data-permission-trigger] {
     border-radius: var(--radius-control);
     background: transparent;
     &:is(:hover:not(:disabled), [aria-expanded='true'], [data-popup-open]) {

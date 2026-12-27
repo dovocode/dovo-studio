@@ -134,6 +134,17 @@ describe('agent-operation-policies', () => {
     })
     expect(deniedVerify).toMatchObject({ allowed: false, reason: 'COMMAND_ACCESS_REQUIRED' })
 
+    expect(
+      evaluateAgentEndpointPolicy(
+        '/api/agent/verify-run',
+        {
+          ...sandboxedGrant,
+          sandboxMode: undefined,
+          permissions: { provider: 'codex', permission: 'workspace-write' },
+        },
+        { kind: 'typecheck' },
+      ),
+    ).toMatchObject({ allowed: false, reason: 'COMMAND_ACCESS_REQUIRED' })
     const deniedBot = evaluateAgentEndpointPolicy('/api/agent/bot-item', sandboxedGrant, {
       action: 'list',
     })

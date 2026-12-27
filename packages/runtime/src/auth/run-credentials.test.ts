@@ -64,7 +64,7 @@ async function setup(overrides: Partial<RunPolicy> = {}) {
   s.preferences.save({ enableArtifacts: true })
   s.memory.configure({ scope: 'system', enabled: true })
   const policy: RunPolicy = {
-    permissions: { provider: 'codex', permission: 'ask' },
+    permissions: { provider: 'codex', permission: 'full-access' },
     taskId,
     runId,
     readOnly: false,
@@ -1131,4 +1131,18 @@ it('reads one referenced response without loading the thread and excludes privat
     ).status,
   ).toBe(403)
   expect((await post('/api/agent/conversation', { taskId, messageId: 'reply' })).status).toBe(403)
+})
+
+it('keeps sandbox-only restrictions distinct from the saved permission for stale checks', async () => {
+  const permissions = {
+    provider: 'codex',
+    permission: 'full-access',
+    sandboxMode: 'read-only',
+  } as const
+  const { s, token } = await setup({ permissions })
+  expect(s.runCredentials.authenticate(token)).toMatchObject({
+    permissions,
+    readOnly: true,
+    sandboxMode: 'read-only',
+  })
 })

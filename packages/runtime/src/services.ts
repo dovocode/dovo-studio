@@ -1699,16 +1699,19 @@ export function createServices(
     summary: string,
     message: string,
   ) => {
+    if (!db.open || services.acpController.signal.aborted) return
     void tasks
       .send(watch.callerTaskId, `completion-watch:${watch.id}`, message, [], {
         kind: 'system',
         label: 'Thread completion',
       })
       .then(() => {
+        if (!db.open || services.acpController.signal.aborted) return
         tasks.clearWakeRetry(`completion-watch:${watch.id}`)
         dailyErgonomics.completeCompletionWatchDelivery(watch.id, summary)
       })
       .catch((error: unknown) => {
+        if (!db.open || services.acpController.signal.aborted) return
         const callerExists = store
           .get()
           .tasks.some(
@@ -1737,6 +1740,7 @@ export function createServices(
       })
   }
   const evaluateCompletionWatches = () => {
+    if (!db.open || services.acpController.signal.aborted) return
     if (!dailyErgonomics.hasActiveCompletionWatches()) return
     for (const task of store.get().tasks) {
       if (task.status === 'running' || task.status === 'draft') continue

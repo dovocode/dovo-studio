@@ -56,6 +56,10 @@ vi.mock('react', async (original) => ({
   useMemo,
   useCallback: <T>(callback: T, deps: readonly unknown[]) => useMemo(() => callback, deps),
   useRef: <T>(initial: T) => useState({ current: initial })[0],
+  useSyncExternalStore: <T>(
+    _subscribe: (onStoreChange: () => void) => () => void,
+    getSnapshot: () => T,
+  ) => getSnapshot(),
   useEffect: (effect: () => void | (() => void), deps: readonly unknown[]) => {
     const index = slot++
     const previous = effects.get(index)

@@ -9,6 +9,7 @@ import {
 } from '../workspace.js'
 import { changeAgentProvider } from '../tasks/agent-configuration.js'
 import {
+  resolveDelegatedPermission,
   effectivePermissionPolicy,
   permissionPolicyCapabilities,
   permissionPolicyIssue,
@@ -178,4 +179,34 @@ it('describes native confinement and legacy automatic approval modes without pro
   expect(
     permissionPolicySummary({ ...agent, permission: 'auto', approvalPolicy: 'on-request' }),
   ).toContain('approvals: on-request')
+})
+
+it('keeps read-only presets, clamps explicit access and translates controls independently', () => {
+  const parent = {
+    ...agent,
+    permission: 'workspace-write' as const,
+    approvalPolicy: 'on-request' as const,
+    sandboxMode: 'workspace-write' as const,
+  }
+  expect(
+    resolveDelegatedPermission(parent, 'claude', { approvalPolicy: 'never' }, 'read-only'),
+  ).toMatchObject({ policy: { permission: 'read-only', sandboxMode: undefined } })
+  expect(resolveDelegatedPermission(parent, 'codex', {}, 'ask')).toMatchObject({
+    policy: { permission: 'workspace-write' },
+  })
+  expect(resolveDelegatedPermission(parent, 'codex', { permission: 'full-access' })).toMatchObject({
+    clampedFrom: 'full-access',
+    policy: { permission: 'workspace-write' },
+  })
+  expect(resolveDelegatedPermission(parent, 'pi', {})).toMatchObject({
+    policy: { permission: 'read-only' },
+  })
+  for (const provider of ['grok', 'hermes', 'muse'] as const) {
+    expect(resolveDelegatedPermission(parent, provider, {}, 'read-only')).toMatchObject({
+      status: 400,
+    })
+    expect(resolveDelegatedPermission(parent, provider, { permission: 'read-only' })).toMatchObject(
+      { status: 400 },
+    )
+  }
 })

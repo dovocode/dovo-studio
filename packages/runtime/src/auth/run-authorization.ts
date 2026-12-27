@@ -7,7 +7,11 @@ import { Schema } from 'effect'
 import type { Services } from '../services.js'
 import { HttpError } from '../errors.js'
 import { isRunToken } from './run-credentials.js'
-import { AGENT_RUN_ALLOWED_PATHS, evaluateAgentEndpointPolicy } from './agent-operation-policies.js'
+import {
+  AGENT_RUN_ALLOWED_PATHS,
+  evaluateAgentEndpointPolicy,
+  isUnrestrictedCommandGrant,
+} from './agent-operation-policies.js'
 
 const allowed = AGENT_RUN_ALLOWED_PATHS
 const denied = (message = 'Operation is outside this agent run’s scope') => {
@@ -174,12 +178,7 @@ export function authorizeRunRoute(
         : readBrowserActions.some((action) => action === command.action)
     if (grant.readOnly && !isReadOnlyBrowser) denied()
   } else if (path === '/api/terminals/run') {
-    if (
-      grant.readOnly ||
-      (grant.sandboxMode && grant.sandboxMode !== 'danger-full-access') ||
-      input.newTerminal !== true
-    )
-      denied()
+    if (!isUnrestrictedCommandGrant(grant) || input.newTerminal !== true) denied()
   } else {
     if (!grant.deviceHub) denied()
     // The task tool promises loopback-only forwarding; exposing the SSH host to
@@ -209,8 +208,7 @@ export function authorizeRunRoute(
 export function authorizeRunTerminal(s: Services, token: string, id: string) {
   const grant = s.runCredentials.authenticate(token)
   if (
-    grant.readOnly ||
-    (grant.sandboxMode && grant.sandboxMode !== 'danger-full-access') ||
+    !isUnrestrictedCommandGrant(grant) ||
     !grant.terminals.has(id) ||
     s.terminals.get(id).info.taskId !== grant.taskId
   )

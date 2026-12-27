@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
-import { Pressable, View } from 'react-native'
+import { Pressable } from 'react-native'
 import { designTokens } from '@dovo/design'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Icon, type IconName } from '../../ui/controls/icon'
 import { Text } from '../../ui/content/text'
+import { Surface } from '../../ui/layout/surface'
 import { useTheme } from '../../ui/theme'
 
 export type ThreadScope = 'project' | 'auto' | 'none'
@@ -47,8 +48,8 @@ function ScopeSegment({
         alignItems: 'center',
         justifyContent: 'center',
         gap: 5,
-        paddingHorizontal: 6,
-        borderRadius: designTokens.radius.control,
+        paddingHorizontal: 10,
+        borderRadius: 999,
         backgroundColor: selected || pressed ? colors.selection : 'transparent',
         opacity: disabled ? 0.45 : 1,
         transform: [{ scale: pressed ? 0.98 : 1 }],
@@ -93,22 +94,21 @@ export function ThreadScopeBar({
   onNone?: () => void
 }) {
   const uiText = useInterfaceText()
-  const { colors, highContrast } = useTheme()
+  const { colors } = useTheme()
   const project = scope === 'project'
   return (
-    <View
+    <Surface
+      glass
+      interactive={!disabled}
+      borderRadius={999}
       testID="Thread scope"
       style={{
         width: '100%',
         maxWidth: 420,
         alignSelf: 'center',
         flexDirection: 'row',
-        padding: 3,
+        padding: 4,
         gap: 2,
-        borderRadius: designTokens.radius.control + 3,
-        borderWidth: highContrast ? 1 : 0.5,
-        borderColor: colors.border,
-        backgroundColor: colors.surface,
       }}
     >
       <ScopeSegment
@@ -140,6 +140,6 @@ export function ThreadScopeBar({
           onPress={onNone}
         />
       )}
-    </View>
+    </Surface>
   )
 }

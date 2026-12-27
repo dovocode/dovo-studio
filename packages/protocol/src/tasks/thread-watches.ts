@@ -31,6 +31,15 @@ const threadPresentationFields = {
   statusAt: Schema.optional(maxValue(Schema.String, 80)),
   requestedModel: Schema.optional(maxValue(Schema.String, 500)),
   executedModel: Schema.optional(maxValue(Schema.String, 500)),
+  permission: Schema.optional(
+    Schema.Literals(['read-only', 'ask', 'workspace-write', 'auto', 'full-access']),
+  ),
+  approvalPolicy: Schema.optional(
+    Schema.Literals(['untrusted', 'on-failure', 'on-request', 'never']),
+  ),
+  sandboxMode: Schema.optional(
+    Schema.Literals(['read-only', 'workspace-write', 'danger-full-access']),
+  ),
   repositoryId: Schema.optional(id),
   projectIdentity: Schema.optional(maxValue(Schema.String, 2000)),
   projectKind: Schema.optional(Schema.Literals(['scratch', 'project'])),
@@ -109,6 +118,9 @@ export const threadWatchSummarySchema = mutableStruct({
   lastSuccessAt: Schema.optional(Schema.String),
   offline: Schema.Boolean,
   paused: Schema.optional(Schema.Boolean),
+  pauseReason: Schema.optional(
+    Schema.Literals(['studio-tools-disabled', 'parent-permissions-changed']),
+  ),
   delegated: Schema.optional(Schema.Boolean),
   steering: Schema.optional(Schema.Boolean),
   stopRequested: Schema.optional(Schema.Boolean),

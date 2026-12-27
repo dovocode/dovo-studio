@@ -156,7 +156,7 @@ export const NestedThreads = memo(function NestedThreads({
                 : threadInputLabel(threadInputSummary(child, false), uiText) ||
                   threadPhaseLabel(child) ||
                   (child.statusAt && formatThreadAge(Date.now() - Date.parse(child.statusAt))),
-              child.nativeAgentKey ? 'Read only' : '',
+              child.nativeAgentKey ? 'Transcript only' : '',
               !child.online
                 ? 'Offline · saved state'
                 : child.paused && !child.nativeAgentKey

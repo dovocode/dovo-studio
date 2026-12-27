@@ -15,8 +15,8 @@ export const THREAD_GROUP_COLOR_CLASSES: Record<ThreadGroupColor, string> = {
   green: 'bg-status-success',
   amber: 'bg-status-warning',
   rose: 'bg-status-error',
-  purple: 'bg-purple-500',
-  teal: 'bg-teal-500',
+  purple: 'bg-chart-3',
+  teal: 'bg-chart-4',
 }
 
 /**

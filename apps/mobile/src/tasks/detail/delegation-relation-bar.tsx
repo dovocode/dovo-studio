@@ -6,6 +6,7 @@ import * as runtimeProvider from '../../runtime/connection/provider'
 import type { Runtime } from '../../runtime/connection/context'
 import { mobileWorkflow } from '../../runtime/state/native-effect'
 import { useAction } from '../../ui/controls/use-action'
+import { childAccessLabel } from './agent-rows'
 import { ThreadNotice, type ThreadNoticeAction } from './thread-notice'
 
 type PromoteRun = Parameters<ReturnType<typeof useAction>['act']>[0]
@@ -31,12 +32,13 @@ export function DelegationRelationBar({
   const [resumedNotice, setResumedNotice] = useState(false)
 
   const parentId = task.delegation?.parentTaskId
-  const { parent, connected, callEffect, parentChildResumeSupported } = useSelectedRuntime(
+  const { parent, agents, connected, callEffect, parentChildResumeSupported } = useSelectedRuntime(
     runtimeProvider,
     (runtime: Runtime) => ({
       parent: parentId
         ? runtime.snapshot?.workspace.tasks.find((item) => item.id === parentId)
         : undefined,
+      agents: runtime.snapshot?.workspace.agents,
       connected: runtime.connected,
       callEffect: runtime.callEffect,
       parentChildResumeSupported: runtime.snapshot?.parentChildResumeSupported === true,
@@ -83,6 +85,7 @@ export function DelegationRelationBar({
       ]
     : []
   const delegator = showChildBar ? parent : undefined
+  const access = delegator ? childAccessLabel(task, agents ?? []) : undefined
   const parentTitle = delegator ? delegator.title || delegator.id : (link?.title ?? link?.id)
   const openId = delegator?.id ?? (link?.title ? link.id : undefined)
   const state = delegator
@@ -98,7 +101,13 @@ export function DelegationRelationBar({
       {parentTitle && (
         <ThreadNotice
           icon="stack"
-          message={[uiText('Parent thread'), parentTitle, link?.label, state]
+          message={[
+            uiText('Parent thread'),
+            parentTitle,
+            link?.label,
+            state,
+            access && `${uiText('Access')}: ${uiText(access)}`,
+          ]
             .filter(Boolean)
             .join(' · ')}
           messageLines={2}

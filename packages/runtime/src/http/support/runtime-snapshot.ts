@@ -1063,6 +1063,7 @@ export function runtimeSnapshot(
       desktopPhoneLayoutSupported: true,
       terminalExportBufferSupported: true,
       inboxStateSyncSupported: true,
+      subagentPermissionMetadataSupported: true,
       threadHandoffSupported: true,
       appearanceSyncSupported: true,
       artifactsEnabled: preferences.enableArtifacts,
