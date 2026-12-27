@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from 'vite-plus/test'
 import { decode, mcpServerSchema, type AgentDiscovery } from '@dovo/protocol'
 import { Tasks } from '../agents/tasks/tasks.js'
 import { startRuntime } from '../index.js'
-import type { CliRunner } from './container-cli.js'
+import { detectContainerCli, runCli, type CliRunner } from './container-cli.js'
 import { resolveGitLayout } from './git-mounts.js'
 import { Sandboxes, type SandboxesOptions } from './sandboxes.js'
 
@@ -362,6 +362,44 @@ describe('Sandboxes', () => {
     expect(restarted.service.current('task-1')).toBeUndefined()
     await restarted.service.reconcile()
     expect(fake.calls.slice(calls).map((call) => call.args[0])).toEqual(['ps'])
+  })
+
+  it('aborts read-only startup probes during shutdown instead of holding runtime close', async () => {
+    const fake = fakeRunner()
+    const cwd = temp('dovo-checkout-')
+    const first = sandboxes({}, fake)
+    await first.service.ensure(request(cwd))
+    await first.service.dispose()
+    let probeStarted = () => {}
+    const started = new Promise<void>((resolve) => (probeStarted = resolve))
+    let probeSignal: AbortSignal | undefined
+    const runner: CliRunner = (command, args, run) => {
+      if (args[0] === 'ps') {
+        probeSignal = run?.signal
+        probeStarted()
+        return runCli(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], {
+          signal: run?.signal,
+        })
+      }
+      return fake.runner(command, args, run)
+    }
+    const restarted = sandboxes({ root: first.root }, { ...fake, runner })
+    const cleanup = restarted.service.reconcile()
+    await started
+    const begin = performance.now()
+    await Promise.all([restarted.service.dispose(), cleanup])
+    expect(probeSignal?.aborted).toBe(true)
+    expect(performance.now() - begin).toBeLessThan(5000)
+
+    const detectAbort = new AbortController()
+    const seenKinds: string[] = []
+    const detected = await detectContainerCli(async (command) => {
+      seenKinds.push(command)
+      detectAbort.abort()
+      return { stdout: '', stderr: 'aborted', code: 1 }
+    }, detectAbort.signal)
+    expect(detected.cli).toBeUndefined()
+    expect(seenKinds).toEqual(['docker'])
   })
 
   it('starts sandbox cleanup before the runtime accepts requests or resumes turns', async () => {

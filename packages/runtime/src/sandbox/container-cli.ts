@@ -12,7 +12,12 @@ export interface ContainerCli {
 export type CliRunner = (
   command: string,
   args: readonly string[],
-  options?: { input?: string; timeout?: number; onLine?: (line: string) => void },
+  options?: {
+    input?: string
+    timeout?: number
+    signal?: AbortSignal
+    onLine?: (line: string) => void
+  },
 ) => Promise<{ stdout: string; stderr: string; code: number }>
 
 class ContainerCommandError extends Error {
@@ -29,6 +34,10 @@ class ContainerCommandError extends Error {
 /** Run a container CLI command, streaming lines when asked, and resolve with its exit code. */
 export const runCli: CliRunner = (command, args, options = {}) =>
   new Promise((resolve, reject) => {
+    if (options.signal?.aborted) {
+      resolve({ stdout: '', stderr: 'Aborted', code: 1 })
+      return
+    }
     const child = spawn(command, [...args], {
       env: processEnvironment(),
       stdio: [options.input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
@@ -52,15 +61,21 @@ export const runCli: CliRunner = (command, args, options = {}) =>
       stderr = (stderr + text).slice(-1024 * 1024)
       line(text)
     })
+    const abort = () => child.kill('SIGKILL')
+    options.signal?.addEventListener('abort', abort, { once: true })
     const timer = options.timeout
       ? setTimeout(() => child.kill('SIGKILL'), options.timeout)
       : undefined
-    child.once('error', (error) => {
+    const cleanup = () => {
       clearTimeout(timer)
+      options.signal?.removeEventListener('abort', abort)
+    }
+    child.once('error', (error) => {
+      cleanup()
       reject(error)
     })
     child.once('close', (code) => {
-      clearTimeout(timer)
+      cleanup()
       if (pending.trim()) options.onLine?.(pending)
       resolve({ stdout, stderr, code: code ?? 1 })
     })
@@ -91,7 +106,12 @@ export const sandboxSetupMessage =
 /** Find a working container CLI. Docker comes first; Podman works through the same commands. */
 export async function detectContainerCli(
   runner: CliRunner = (command, args, options) =>
-    exec(command, args, { timeout: options?.timeout ?? 10000, env: processEnvironment() }).then(
+    exec(command, args, {
+      timeout: options?.timeout ?? 10000,
+      signal: options?.signal,
+      killSignal: 'SIGKILL',
+      env: processEnvironment(),
+    }).then(
       (result) => ({ ...result, code: 0 }),
       (error: unknown) => ({
         stdout: '',
@@ -99,7 +119,9 @@ export async function detectContainerCli(
         code: 1,
       }),
     ),
+  signal?: AbortSignal,
 ): Promise<{ cli?: ContainerCli; message?: string }> {
+  if (signal?.aborted) return { message: sandboxSetupMessage }
   if (process.platform === 'win32')
     return { message: 'Sandboxes need a Linux or macOS runtime host in this version.' }
   if (existsSync('/.dockerenv') || existsSync('/run/.containerenv'))
@@ -109,8 +131,9 @@ export async function detectContainerCli(
     }
   const failures: string[] = []
   for (const kind of ['docker', 'podman'] as const) {
+    if (signal?.aborted) return { message: sandboxSetupMessage }
     // Docker and Podman report different `info` templates; plain output works for both.
-    const result = await runner(kind, ['info'], { timeout: 10000 })
+    const result = await runner(kind, ['info'], { timeout: 10000, signal })
     if (result.code === 0)
       return {
         cli: {

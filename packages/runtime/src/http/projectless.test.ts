@@ -15,6 +15,14 @@ import { startRuntime } from '../index'
 import type { AgentAdapter, AgentRun } from '../agents/execution/types'
 import { runtimeIntegration } from '../testing/integration'
 import { Effect } from 'effect'
+
+// These tests create synthetic sandbox folders to verify local file cleanup and DB rollback
+// without probing host Docker/Podman binaries (whose rootless setup can block runtime.close()).
+vi.mock('../sandbox/container-cli.js', async (original) => ({
+  ...(await original<typeof import('../sandbox/container-cli.js')>()),
+  detectContainerCli: async () => ({ message: 'Container CLI disabled in projectless tests' }),
+}))
+
 vi.setConfig(runtimeIntegration)
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {

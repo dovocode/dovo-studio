@@ -197,6 +197,8 @@ export class Sandboxes {
   /** Resolves when shutdown starts, so a sandbox start stops waiting for startup cleanup. */
   private shutdownStarted = () => {}
   private readonly shutdown = new Promise<void>((resolve) => (this.shutdownStarted = resolve))
+  /** Cancels read-only startup probes (`info`, `ps`) once shutdown begins. */
+  private readonly shutdownAbort = new AbortController()
   private threads = new Map<string, ContainerSandboxThreadStatus>()
   private containers = new Map<string, Container>()
   private pending = new Map<string, Promise<SandboxSession>>()
@@ -291,9 +293,13 @@ export class Sandboxes {
 
   /** Detect the container CLI. A failed detection runs again on the next request. */
   detect(force = false) {
+    if (this.closed) return Promise.resolve()
     if (this.cli && !force) return Promise.resolve()
-    this.detecting ??= (this.options.detect ?? (() => detectContainerCli()))()
+    this.detecting ??= (
+      this.options.detect ?? (() => detectContainerCli(undefined, this.shutdownAbort.signal))
+    )()
       .then((result) => {
+        if (this.closed) return
         this.cli = result.cli
         this.unavailable = result.cli ? undefined : (result.message ?? sandboxSetupMessage)
         this.changed()
@@ -1188,8 +1194,12 @@ export class Sandboxes {
         '--format',
         `{{.Names}}\t{{.Label "${LABEL}.thread"}}\t{{.State}}`,
       ],
-      { timeout: CLEANUP_TIMEOUT_MS },
-    )
+      { timeout: CLEANUP_TIMEOUT_MS, signal: this.shutdownAbort.signal },
+    ).catch((error) => {
+      if (this.closed) return undefined
+      throw error
+    })
+    if (!listed || this.closed) return
     for (const line of listed.stdout.split('\n')) {
       // The next runtime process repeats the cleanup that this one leaves.
       if (this.closed) return
@@ -1222,6 +1232,7 @@ export class Sandboxes {
     this.disposing ??= (async () => {
       this.closed = true
       this.shutdownStarted()
+      this.shutdownAbort.abort()
       for (const timer of this.idle.values()) clearTimeout(timer)
       this.idle.clear()
       for (const server of this.sockets.values()) server.close()
