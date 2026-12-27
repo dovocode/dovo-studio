@@ -128,25 +128,17 @@ export async function prepareCuaDriver(
 
   const extractedRoot = asset.topDir ? join(extractDir, asset.topDir) : extractDir
   if (platform === 'darwin') {
-    // Ship the raw Mach-O binaries inside Resources/cua rather than nesting a third-party .app
-    // bundle with its own signature/provisioning profile, so Dovo signs & notarizes them directly.
+    // Ship the raw Mach-O binary inside Resources/cua rather than nesting a third-party .app
+    // bundle with its own signature/provisioning profile, so Dovo signs & notarizes it directly.
     const macOsBinDir = join(extractedRoot, 'CuaDriver.app/Contents/MacOS')
     await cp(join(macOsBinDir, 'cua-driver'), join(bundle, 'cua-driver'))
     await chmod(join(bundle, 'cua-driver'), 0o755)
-    if (
-      await copyIfPresent(join(macOsBinDir, 'cua-cursor-theme'), join(bundle, 'cua-cursor-theme'))
-    )
-      await chmod(join(bundle, 'cua-cursor-theme'), 0o755)
   } else if (platform === 'linux') {
     await cp(join(extractedRoot, 'cua-driver'), join(bundle, 'cua-driver'))
     await chmod(join(bundle, 'cua-driver'), 0o755)
-    if (
-      await copyIfPresent(join(extractedRoot, 'cua-cursor-theme'), join(bundle, 'cua-cursor-theme'))
-    )
-      await chmod(join(bundle, 'cua-cursor-theme'), 0o755)
     await copyIfPresent(join(extractedRoot, 'wayland-helper'), join(bundle, 'wayland-helper'))
   } else if (platform === 'win32') {
-    for (const exe of ['cua-driver.exe', 'cua-driver-uia.exe', 'cua-cursor-theme.exe']) {
+    for (const exe of ['cua-driver.exe', 'cua-driver-uia.exe']) {
       const dest = join(bundle, exe)
       const copied = await copyIfPresent(join(extractedRoot, exe), dest)
       if (!copied && exe === 'cua-driver.exe')

@@ -105,7 +105,6 @@ test('prepareCuaDriver extracts macOS standalone binary out of CuaDriver.app whe
     const appMacOs = join(fixture, asset.topDir, 'CuaDriver.app/Contents/MacOS')
     await mkdir(appMacOs, { recursive: true })
     await writeFile(join(appMacOs, 'cua-driver'), 'mach-o-driver', { mode: 0o755 })
-    await writeFile(join(appMacOs, 'cua-cursor-theme'), 'mach-o-theme', { mode: 0o755 })
     await writeFile(join(fixture, asset.topDir, 'LICENSE'), 'MIT\n')
     await writeFile(join(fixture, asset.topDir, 'THIRD_PARTY_NOTICES.md'), 'Notices\n')
     const archive = join(root, 'synthetic.tar.gz')

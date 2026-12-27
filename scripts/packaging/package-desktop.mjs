@@ -106,7 +106,6 @@ export function createDesktopBuilderConfig({
         'Contents/Resources/dictation/dovo-dictation',
         `Contents/Resources/dictation/${appleSpeechBinary}`,
         'Contents/Resources/cua/cua-driver',
-        'Contents/Resources/cua/cua-cursor-theme',
         ...(lockedUseBundle
           ? lockedUseSigningEntries('', root).map((entry) => entry.relativePath)
           : []),

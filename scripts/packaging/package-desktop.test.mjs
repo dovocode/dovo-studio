@@ -67,6 +67,8 @@ await test('desktop electron-builder config matches the installed schema across 
       assert.equal(config.deb.compression, 'gz')
       assert.equal(config.rpm.compression, 'gzip')
       if (target.platform === 'darwin') {
+        assert.ok(config.mac.binaries.includes('Contents/Resources/cua/cua-driver'))
+        assert.ok(!config.mac.binaries.includes('Contents/Resources/cua/cua-cursor-theme'))
         assert.ok(
           config.mac.binaries.includes('Contents/Resources/locked-use/dovo-locked-use-broker'),
         )

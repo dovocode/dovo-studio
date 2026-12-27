@@ -129,6 +129,14 @@ void test('Windows release artifacts run on the nightly schedule (or stable/opt-
     /(?:!cancelled\(\)|\balways\(\))/,
     'publication-ready must use a status function so skipped Windows ancestors do not cause implicit success() to skip it',
   )
+  const macVerify = release.mac.steps.find(
+    (step) => step.name === 'Verify Mac signature and notarization',
+  )?.run
+  assert.ok(macVerify?.includes('cua/cua-driver'), 'Mac verification checks bundled cua-driver')
+  assert.ok(
+    !macVerify?.includes('cua-cursor-theme'),
+    'Mac verification does not require removed cua-cursor-theme binary',
+  )
 })
 
 const release = parse(workflow).jobs
