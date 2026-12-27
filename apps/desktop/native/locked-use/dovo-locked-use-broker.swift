@@ -216,10 +216,10 @@ final class Broker {
     lockAttempts = 0
   }
 
-  /// Runs every second. Without a live guard it sleeps the display until macOS reports a lock.
-  /// Installation requires an immediate password, so display sleep locks the Mac. After a reboot
-  /// nobody is signed in, so a grant left open has nothing to lock. The attempt limit keeps the
-  /// Mac usable when its owner turned the lock off while a grant was open.
+  /// Runs every second. Without a live guard it locks the console via `SACLockScreenImmediate`
+  /// until macOS reports a lock. After a reboot nobody is signed in, so a grant left open has
+  /// nothing to lock. The attempt limit keeps the Mac usable when its owner turned the lock off
+  /// while a grant was open.
   private func watch() {
     guard state.openGrantId != nil else { return }
     if let grant, !grant.readiness.mustLock(now: Date()) { return }

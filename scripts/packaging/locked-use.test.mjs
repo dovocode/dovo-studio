@@ -500,3 +500,22 @@ test('every property list is valid', { skip: !plistCheck }, async (t) => {
     assert.equal(result.status, 0, result.stderr || result.stdout)
   }
 })
+
+test('guard submits loginwindow unlock unattended and never triggers display-dim grace period during relock', () => {
+  const guard = source('dovo-locked-use-guard.swift')
+  const activateBlock = guard.slice(
+    guard.indexOf('private func activate()'),
+    guard.indexOf('private func waitForUnlock('),
+  )
+  assert.ok(activateBlock.includes('scheduleLoginWindowSubmit('))
+  assert.ok(activateBlock.includes('canSubmitUnlock'))
+  assert.ok(activateBlock.includes('CGEvent(keyboardEventSource:'))
+  assert.ok(!activateBlock.includes('"/usr/bin/pmset"'))
+
+  const endBlock = guard.slice(
+    guard.indexOf('func end(_ reason: String)'),
+    guard.indexOf('private func lockScreen()'),
+  )
+  assert.ok(endBlock.includes('finish(self.grantId)'))
+  assert.ok(!endBlock.includes('"/usr/bin/pmset"'))
+})

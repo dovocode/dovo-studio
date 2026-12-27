@@ -303,20 +303,66 @@ final class Session {
     if phase == .active, consoleIsLocked() != false { end("This Mac locked.") }
   }
 
-  /// The login window evaluates the unlock rule when the display wakes, so sleep it first.
+  /// Wakes the display and submits the lock screen so macOS evaluates `system.login.screensaver`
+  /// while the broker grant is armed. With `use-login-window-ui`, waking the display alone only
+  /// shows `LWDefaultScreenLockUI` and never invokes `authd` until an unlock attempt is submitted.
   private func activate() {
     phase = .activating
     let error: String?? = broker.wait { broker, done in broker.arm(self.grantId, reply: done) }
     guard case .some(.none) = error else {
       return end((error ?? nil) ?? "The locked-use broker did not answer.")
     }
-    run("/usr/bin/pmset", ["displaysleepnow"])
-    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-      guard let self, self.phase == .activating else { return }
-      IOPMAssertionDeclareUserActivity(
-        "Dovo Studio locked use" as CFString, kIOPMUserActiveLocal, &self.activity)
-      self.waitForUnlock(until: Date() + 25)
+    wakeDisplay()
+    waitForUnlock(until: Date() + 25)
+    scheduleLoginWindowSubmit(after: 1.5, attempt: 1)
+  }
+
+  private func wakeDisplay() {
+    if activity != 0 {
+      IOPMAssertionRelease(activity)
+      activity = 0
     }
+    IOPMAssertionDeclareUserActivity(
+      "Dovo Studio locked use" as CFString, kIOPMUserActiveLocal, &activity)
+  }
+
+  /// Sends a synthetic key sequence to `LWDefaultScreenLockUI` so `loginwindow` evaluates
+  /// `system.login.screensaver`. Only runs while the broker grant is armed and unconsumed, so
+  /// `DovoLockedUse:consume,privileged` approves before `use-login-window-ui` checks credentials.
+  /// Events posted with `CGEvent.post` carry this process ID, so `LocalInputMonitor` passes them
+  /// through without treating them as local hardware input.
+  private func scheduleLoginWindowSubmit(after delay: TimeInterval, attempt: Int) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+      guard let self, self.canSubmitUnlock else { return }
+      if attempt > 1 { self.wakeDisplay() }
+      // First key reveals the password field when Touch ID hides it; second ensures non-empty text
+      // before Return submits to `loginwindow`.
+      self.postSyntheticKey(0x00)  // 'a'
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+        guard let self, self.canSubmitUnlock else { return }
+        self.postSyntheticKey(0x00)  // 'a'
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+          guard let self, self.canSubmitUnlock else { return }
+          self.postSyntheticKey(0x24)  // Return
+          if attempt < 2 {
+            self.scheduleLoginWindowSubmit(after: 3.0, attempt: attempt + 1)
+          }
+        }
+      }
+    }
+  }
+
+  private var canSubmitUnlock: Bool {
+    phase == .activating && consoleIsLocked() == true && !consumed
+  }
+
+  private func postSyntheticKey(_ keyCode: CGKeyCode) {
+    guard let source = CGEventSource(stateID: .hidSystemState),
+      let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
+      let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
+    else { return }
+    down.post(tap: .cghidEventTap)
+    up.post(tap: .cghidEventTap)
   }
 
   private func waitForUnlock(until deadline: Date) {
@@ -342,6 +388,9 @@ final class Session {
     phase = .locking
     say("relocking", reason)
     beat()
+    // Tell the root broker to begin closing immediately so its watchdog also enforces
+    // `SACLockScreenImmediate` in the console user's Aqua session if this guard cannot.
+    broker.proxy { _ in }?.finish(self.grantId) { _ in }
     lockScreen()
     var checks = 0
     let giveUpOnBroker = Date() + 10
@@ -357,9 +406,11 @@ final class Session {
         self.say("ended", reason)
         exit(0)
       }
+      // Do not fall back to `pmset displaysleepnow` when `SACLockScreenImmediate` is available:
+      // display sleep starts a `kLWLockFromDisplayDim` grace period that makes `loginwindow`
+      // ignore subsequent `SACLockScreenImmediate` requests until the Lock Screen delay expires.
       if checks % 8 == 0 {
         self.lockScreen()
-        run("/usr/bin/pmset", ["displaysleepnow"])
       }
     }
   }
