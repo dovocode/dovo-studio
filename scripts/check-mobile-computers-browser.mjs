@@ -45,8 +45,13 @@ const stubs = [
     path,
     importer: mobile + importer,
     contents:
-      'export const useRuntime=()=>window.runtime;export const RuntimeScope=({children})=>children;',
+      "import {createContext} from 'react';export const ToggleRuntimePin=createContext(null);export const useRuntime=()=>window.runtime;export const RuntimeScope=({children})=>children;",
   })),
+  {
+    path: '../runtime/connection/mutation-storage',
+    importer: mobile + 'screens/',
+    contents: 'export const lastCorruptRecoveryCount=()=>0;',
+  },
   {
     path: '../runtime/state/application-state',
     importer: mobile + 'screens/',
