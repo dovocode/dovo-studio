@@ -56,12 +56,27 @@ for (const origin of ['normal', 'automation'] as const)
     const prepare = async (input: BotRunInput) => {
       const tools = await connect(input)
       try {
-        const available = await tools.client.listTools()
-        const deferred = available.tools.find((tool) => tool.name === 'code')?.description ?? ''
-        expect(
-          available.tools.some((tool) => tool.name === 'thread_prepare') ||
-            deferred.includes('thread_prepare'),
-        ).toBe(true)
+        const available = (await tools.client.listTools()).tools.map((tool) => tool.name)
+        let discoverable = available
+        if (!available.includes('thread_prepare')) {
+          const search = CallToolResultSchema.parse(
+            await tools.client.callTool({
+              name: 'code',
+              arguments: {
+                code: 'return (await tools.search({ source: "dovo", query: "thread_prepare" })).tools.map(tool => tool.name)',
+              },
+            }),
+          )
+          const searchBlock = search.content.find((part) => part.type === 'text')
+          if (search.isError || !searchBlock || searchBlock.type !== 'text')
+            throw Error('Expected thread_prepare search result')
+          const parsed = decode(
+            mutableStruct({ result: Schema.Array(Schema.String) }),
+            JSON.parse(searchBlock.text),
+          )
+          discoverable = [...available, ...parsed.result]
+        }
+        expect(discoverable).toContain('thread_prepare')
         const before = s.store.get().tasks.length
         const runs = s.jobs.list().length
         const result = CallToolResultSchema.parse(

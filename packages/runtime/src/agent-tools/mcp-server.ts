@@ -319,6 +319,14 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       'Agent run credential expired or runtime restarted. Start a fresh turn to refresh tool credentials.',
     )
   }
+  class RuntimeHttpError extends Error {
+    constructor(
+      readonly status: number,
+      message: string,
+    ) {
+      super(message)
+    }
+  }
   async function post(path: string, input: unknown): Promise<unknown> {
     const current = credentialFile
       ? await readCredentialFile(credentialFile)
@@ -350,7 +358,8 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     } catch {
       if (!response.ok) {
         const snippet = rawBody.trim().slice(0, 240)
-        throw new Error(
+        throw new RuntimeHttpError(
+          response.status,
           `Runtime request ${path} failed with HTTP ${response.status}${snippet ? `: ${snippet}` : ''}`,
         )
       }
@@ -359,23 +368,17 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       )
     }
     if (!response.ok) {
+      let errorMessage: string | undefined
       try {
-        const message = decode(mutableStruct({ error: Schema.String }), result)
-        throw new Error(message.error)
-      } catch (decodeError) {
-        if (
-          decodeError instanceof Error &&
-          decodeError.message &&
-          result &&
-          typeof result === 'object' &&
-          'error' in result
-        ) {
-          throw decodeError
-        }
-        throw new Error(
-          `Runtime request ${path} failed with HTTP ${response.status}: ${rawBody.trim().slice(0, 240) || response.statusText}`,
-        )
+        errorMessage = decode(mutableStruct({ error: Schema.String }), result).error
+      } catch {
+        errorMessage = undefined
       }
+      throw new RuntimeHttpError(
+        response.status,
+        errorMessage ??
+          `Runtime request ${path} failed with HTTP ${response.status}: ${rawBody.trim().slice(0, 240) || response.statusText}`,
+      )
     }
     return result
   }
@@ -3355,8 +3358,10 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
       const shapeHint = requiredFields.length ? ` Required: ${requiredFields.join(', ')}.` : ''
       const alreadyGuidesRecovery =
         rawMessage.includes('tools.search(') || rawMessage.includes(`[${name}]`)
+      const isRuntimeStateError =
+        error instanceof RuntimeHttpError && error.status !== 400 && error.status !== 422
       const enriched =
-        toolDef && !alreadyGuidesRecovery
+        toolDef && !alreadyGuidesRecovery && !isRuntimeStateError
           ? `[${name}] ${rawMessage}${shapeHint} Next: call tools.search({query:${JSON.stringify(name)}}) for exact parameters.`
           : rawMessage
       return {

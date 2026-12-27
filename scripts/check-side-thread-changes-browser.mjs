@@ -8,6 +8,7 @@ const mocks = {
   '@dovo/studio-ui': `
     export const Button=({children,size,variant,...props})=><button {...props}>{children}</button>;
     export const Input=props=><input {...props}/>;
+    export const Textarea=props=><textarea {...props}/>;
     export const Checkbox=({checked,onCheckedChange,...props})=><input type="checkbox" checked={Boolean(checked)} onChange={e=>onCheckedChange?.(e.target.checked)} {...props}/>;
     export const Dialog=({open,children})=>open?<div role="dialog">{children}</div>:null;
     const Box=({children,...props})=><div {...props}>{children}</div>;

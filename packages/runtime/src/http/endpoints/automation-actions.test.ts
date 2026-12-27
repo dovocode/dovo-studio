@@ -200,16 +200,22 @@ for (const kind of ['normal', 'automation', 'bot'] as const) {
       runToken = tools.credential.token
       const before = t.s().jobs.list().length
       const threads = t.s().store.get().tasks.length
-      const available = await tools.list()
-      const deferred = available.find((tool) => tool.name === 'code')?.description ?? ''
-      expect(
-        available.some((tool) => tool.name === 'automation_list') ||
-          deferred.includes('automation_list'),
-      ).toBe(true)
-      expect(
-        available.some((tool) => tool.name === 'automation_prepare') ||
-          deferred.includes('automation_prepare'),
-      ).toBe(true)
+      const available = (await tools.list()).map((tool) => tool.name)
+      let discoverable = available
+      if (!available.includes('automation_list') || !available.includes('automation_prepare')) {
+        const search = await tools.call('code', {
+          code: 'return (await tools.search({ source: "dovo", query: "automation" })).tools.map(tool => tool.name)',
+        })
+        if (search.error) throw new Error(`Expected automation discovery: ${search.text}`)
+        const parsed = decode(
+          mutableStruct({ result: Schema.Array(Schema.String) }),
+          JSON.parse(search.text),
+        )
+        discoverable = [...available, ...parsed.result]
+      }
+      expect(discoverable).toEqual(
+        expect.arrayContaining(['automation_list', 'automation_prepare']),
+      )
       const listed = await tools.call('automation_list', {})
       expect(listed.error).toBe(false)
       const catalog: unknown = JSON.parse(listed.text)

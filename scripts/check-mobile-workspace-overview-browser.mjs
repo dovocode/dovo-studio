@@ -524,7 +524,7 @@ try {
   const parentRow = page.getByTestId('Workspace thread Thread A')
   await parentRow.waitFor()
   await page.getByRole('button', { name: 'Needs input, 1 items', exact: true }).waitFor()
-  assert.equal(await parentRow.getAttribute('data-children'), 'Delegated worker,Remote worker')
+  assert.equal(await parentRow.getAttribute('data-children'), 'Remote worker,Delegated worker')
   for (const title of ['Delegated worker', 'Nested worker', 'Remote worker'])
     assert.equal(
       await page.getByTestId('Workspace thread ' + title).count(),
@@ -543,7 +543,7 @@ try {
     0,
     'Computer filters keep subagents under the parent',
   )
-  assert.equal(await parentRow.getAttribute('data-children'), 'Delegated worker,Remote worker')
+  assert.equal(await parentRow.getAttribute('data-children'), 'Remote worker,Delegated worker')
   await page.evaluate(() => {
     window.runtime.overviews = window.runtime.overviews.map((owner) => ({
       ...owner,
@@ -560,7 +560,7 @@ try {
     window.publish()
   })
   await parentRow.waitFor()
-  assert.equal(await parentRow.getAttribute('data-children'), 'Delegated worker,Remote worker')
+  assert.equal(await parentRow.getAttribute('data-children'), 'Remote worker,Delegated worker')
   assert.equal(await page.getByTestId('Workspace thread Remote worker').count(), 0)
   assert.deepEqual(errors, [])
   assert.deepEqual(await page.evaluate(() => window.alerts), [])

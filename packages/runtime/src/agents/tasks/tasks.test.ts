@@ -202,10 +202,10 @@ it('refreshes harness sessions when optional MCP features change and favors repl
     DOVO_TASK_MEMORY_SCOPES: '["system","project"]',
   })
   expect(runs[1]?.agent.instructions).toContain('Do not poll with sleeps or CLI checks')
-  expect(runs[1]?.agent.instructions).toContain('Prefer replies/repository files')
+  expect(runs[1]?.agent.instructions).toContain('prefer replies/repo files')
   expect(runs[1]?.agent.instructions).toContain('pipeline_watch')
-  expect(runs[1]?.agent.instructions).toContain('register relevant runs with pipeline_watch')
-  expect(runs[1]?.agent.instructions).toContain('Register each replacement run')
+  expect(runs[1]?.agent.instructions).toContain('register runs via pipeline_watch')
+  expect(runs[1]?.agent.instructions).toContain('Register replacement runs')
   expect(runs[1]?.agent.instructions).toContain('If registration fails, say monitoring is inactive')
   expect(runs[1]?.agent.instructions).not.toContain(
     'register merely because you triggered a pipeline',
@@ -223,7 +223,7 @@ it('refreshes harness sessions when optional MCP features change and favors repl
   expect(runs[3]?.sessionId).toBeUndefined()
   expect(runs[3]?.agent.instructions).toContain('PR follow-up is enabled')
   expect(runs[3]?.agent.instructions).toContain('Keep merge approval manual')
-  expect(runs[3]?.agent.instructions).toContain('Never force-push/rebase as a fallback')
+  expect(runs[3]?.agent.instructions).toContain('never force-push/rebase')
 
   s.preferences.save({ enablePullRequestWatching: false, enableLinkedProjectsTool: false })
   await (

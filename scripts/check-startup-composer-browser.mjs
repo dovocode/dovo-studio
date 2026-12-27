@@ -267,11 +267,11 @@ try {
   assert.equal(await draftHeader.locator('.studio-pane-shoulder').count(), 1)
   const editor = page.getByLabel('Message thread', { exact: true })
   await editor.waitFor()
-  await page.waitForFunction(() => window.commandVersion === 9)
+  await page.waitForFunction(() => window.commandVersion === 10)
   assert.deepEqual(
     await page.evaluate(() => [window.commandRegistrations, window.commandDisposals]),
-    [9, 0],
-    'Palette invalidation and a recreated host settle after the nine thread commands register',
+    [10, 0],
+    'Palette invalidation and a recreated host settle after the ten thread commands register',
   )
   assert.equal(
     await page.locator('[data-composer-project]').getAttribute('data-auto-project'),
@@ -680,7 +680,7 @@ try {
   }
   assert.deepEqual(
     await page.evaluate(() => [window.commandRegistrations, window.commandDisposals]),
-    [9, 0],
+    [10, 0],
     'Navigation, hydration and continued typing do not churn command subscriptions',
   )
   await page.evaluate(() =>
@@ -747,12 +747,12 @@ try {
     'Opening the review closes More without leaving an inline trigger',
   )
   await page.evaluate(() => window.replaceCommandRegistry())
-  await page.waitForFunction(() => window.commandRegistrations === 18)
-  assert.equal(await page.evaluate(() => window.commandDisposals), 9)
+  await page.waitForFunction(() => window.commandRegistrations === 20)
+  assert.equal(await page.evaluate(() => window.commandDisposals), 10)
   await page.evaluate(() => window.unmount())
   assert.deepEqual(
     await page.evaluate(() => [window.commands.size, window.commandDisposals]),
-    [0, 18],
+    [0, 20],
     'Replacing the registry and unmounting both release their command subscriptions',
   )
   assert.deepEqual(errors, [])

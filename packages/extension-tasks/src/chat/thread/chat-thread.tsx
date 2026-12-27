@@ -418,8 +418,12 @@ export function ChatThread({
     () => retainTurnKeys(timeline.groups, timeline.index),
     [timeline, retainTurnKeys],
   )
+  const groupsRef = useRef(groups)
+  groupsRef.current = groups
   useEffect(() => {
     if (!bookmarkJump) return
+    const prefix = `message-${task.id}-`
+    if (!bookmarkJump.startsWith(prefix)) return
     const behavior = reducedMotion() ? 'instant' : 'smooth'
     let secondFrame: number | undefined
     const frame = requestAnimationFrame(() => {
@@ -430,10 +434,11 @@ export function ChatThread({
       }
       // If the quoted message lives inside a deferred turn that was just pinned,
       // land on its turn wrapper immediately and refine on the next frame once mounted.
-      const prefix = `message-${task.id}-`
-      const messageId = bookmarkJump.startsWith(prefix) ? bookmarkJump.slice(prefix.length) : ''
+      const messageId = bookmarkJump.slice(prefix.length)
       const containingGroup = messageId
-        ? groups.find((group) => group.messages.some((message) => message.id === messageId))
+        ? groupsRef.current.find((group) =>
+            group.messages.some((message) => message.id === messageId),
+          )
         : undefined
       if (containingGroup) {
         document
@@ -448,11 +453,13 @@ export function ChatThread({
       cancelAnimationFrame(frame)
       if (secondFrame !== undefined) cancelAnimationFrame(secondFrame)
     }
-  }, [bookmarkJump, groups, task.id])
+  }, [bookmarkJump, task.id])
   const openTurnIds = useMemo(
     () => groups.map((group) => `turn-${task.id}-${group.id}`),
     [groups, task.id],
   )
+  const openTurnIdsRef = useRef(openTurnIds)
+  openTurnIdsRef.current = openTurnIds
   const openedAtLastMessageRef = useRef<string | null>(null)
   useEffect(() => {
     if (!active || !openThreadsAtLastMessage || revealId || !openTurnIds.length) return
@@ -470,9 +477,9 @@ export function ChatThread({
     turnCursorRef.current = openTurnIds.length - 1
   }, [task.id, openTurnIds.length])
   useEffect(() => {
-    if (!active || !openTurnIds.length) return
-    const findVisibleTurnIndex = (): number => {
-      const elements = openTurnIds.map((id) => document.getElementById(id))
+    if (!active) return
+    const findVisibleTurnIndex = (ids: readonly string[]): number => {
+      const elements = ids.map((id) => document.getElementById(id))
       const first = elements.find((el): el is HTMLElement => el !== null)
       const scroller = first?.closest<HTMLElement>('.studio-conversation-scroll')
       const topEdge = (scroller?.getBoundingClientRect().top ?? 0) + 72
@@ -484,22 +491,22 @@ export function ChatThread({
         else break
       }
       if (candidate >= 0) return candidate
-      if (turnCursorRef.current >= 0 && turnCursorRef.current < openTurnIds.length) {
+      if (turnCursorRef.current >= 0 && turnCursorRef.current < ids.length) {
         return turnCursorRef.current
       }
-      return openTurnIds.length - 1
+      return ids.length - 1
     }
     const onKeyDown = (event: KeyboardEvent) => {
+      const ids = openTurnIdsRef.current
+      if (!ids.length) return
       const prev = matchesApplicationShortcut(event, 'prevTurn', shortcutOverrides)
       const next = !prev && matchesApplicationShortcut(event, 'nextTurn', shortcutOverrides)
       if (!prev && !next) return
       event.preventDefault()
-      const current = findVisibleTurnIndex()
-      const nextIndex = prev
-        ? Math.max(0, current - 1)
-        : Math.min(openTurnIds.length - 1, current + 1)
+      const current = findVisibleTurnIndex(ids)
+      const nextIndex = prev ? Math.max(0, current - 1) : Math.min(ids.length - 1, current + 1)
       turnCursorRef.current = nextIndex
-      const id = openTurnIds[nextIndex]
+      const id = ids[nextIndex]
       if (!id) return
       document
         .getElementById(id)
@@ -507,7 +514,7 @@ export function ChatThread({
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [active, shortcutOverrides, task.id, openTurnIds])
+  }, [active, shortcutOverrides, task.id])
   const handoffTask = useMemo(
     () => ({
       ...task,

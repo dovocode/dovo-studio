@@ -503,6 +503,9 @@ function TaskListRowView({
     />
   )
   const subthreadCount = thread ? threadChildCount(thread) : 0
+  const subthreadLabel = subthreadCount
+    ? `${uiText('Subthreads for {value0}', { value0: task.title })}, ${subthreadCount}`
+    : ''
   const subthreadIndicator = subthreadCount > 0 && (
     <View
       testID="Subthread count"
@@ -772,18 +775,18 @@ function TaskListRowView({
         <Pressable
           testID={testID}
           accessibilityRole="button"
-          accessibilityLabel={[
-            task.bot ? uiText('Bot') : '',
-            task.pinned ? uiText('Pinned') : '',
+          accessibilityLabel={`${task.bot ? uiText('Bot, ') : ''}${task.pinned ? uiText('Pinned, ') : ''}${[
             projectName,
             task.title,
             inputLabel || status,
             waitingFor,
             unread ? uiText('Unread') : '',
             row.online ? '' : uiText('Offline'),
+            subthreadLabel,
+            subagentsLabel,
           ]
             .filter(Boolean)
-            .join(', ')}
+            .join(', ')}`}
           accessibilityHint={
             car
               ? uiText('Open conversation.')

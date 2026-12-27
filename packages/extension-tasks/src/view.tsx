@@ -1147,8 +1147,20 @@ export default function TasksView({
     [registerCommand, toggleTerminal, uiText],
   )
   const mruHistoryRef = useRef<string[]>([])
-  const splitContextRef = useRef({ tasks: workspace.tasks, taskId: task?.id, splitId })
-  splitContextRef.current = { tasks: workspace.tasks, taskId: task?.id, splitId }
+  const splitContextRef = useRef({
+    tasks: workspace.tasks,
+    taskId: task?.id,
+    splitId,
+    activeRuntimeId,
+    threadKey,
+  })
+  splitContextRef.current = {
+    tasks: workspace.tasks,
+    taskId: task?.id,
+    splitId,
+    activeRuntimeId,
+    threadKey,
+  }
   const toggleSplitPane = useCallback(() => {
     const current = splitContextRef.current
     if (current.splitId) {
@@ -1171,14 +1183,16 @@ export default function TasksView({
         entry.groupedParent?.threadId === current.taskId,
     )
     const byKey = new Map(
-      eligible.map((entry) => [taskCollectionKey(activeRuntimeId, entry.id), entry] as const),
+      eligible.map(
+        (entry) => [taskCollectionKey(current.activeRuntimeId, entry.id), entry] as const,
+      ),
     )
     const mruCandidate = mruHistoryRef.current
       .map((key) => byKey.get(key))
       .find((entry): entry is Task => Boolean(entry))
     const candidate = relatedParent ?? relatedChild ?? mruCandidate ?? eligible[0]
     if (candidate) setSplitId(candidate.id)
-  }, [setSplitId, activeRuntimeId])
+  }, [setSplitId])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat) return
@@ -1247,9 +1261,10 @@ export default function TasksView({
         shortcut: applicationShortcutLabel('spawnSubagent', readAppPreferences().shortcutOverrides),
         aliases: ['subagent', 'delegate', 'worker', 'parallel', 'spawn'],
         run: () => {
-          if (!splitContextRef.current.taskId) return
+          const { taskId: currentTaskId, threadKey: currentThreadKey } = splitContextRef.current
+          if (!currentTaskId) return
           setSpawnSubagentTick((tick) => tick + 1)
-          setThreadSurfaces((current) => ({ ...current, [threadKey]: 'agents' }))
+          setThreadSurfaces((current) => ({ ...current, [currentThreadKey]: 'agents' }))
         },
       }),
       registerCommand({

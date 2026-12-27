@@ -79,7 +79,7 @@ function extractEditableFields(detail: string): EditableApprovalField[] {
 export function TaskApprovals({ taskId }: { taskId: string }) {
   const uiText = useInterfaceText()
 
-  const { colors, styles } = useTheme()
+  const { colors, styles, typography } = useTheme()
 
   const route = useLocalSearchParams<{ approvalId?: string }>()
   const inline = useContext(InlineThreadInputContext)
@@ -494,8 +494,8 @@ export function TaskApprovals({ taskId }: { taskId: string }) {
                           style={[
                             styles.input,
                             multiline
-                              ? { minHeight: 84, fontFamily: 'monospace' }
-                              : { fontFamily: 'monospace' },
+                              ? { minHeight: 84, fontFamily: typography?.monospaceFontFamily }
+                              : { fontFamily: typography?.monospaceFontFamily },
                             { color: colors.text },
                           ]}
                           onChangeText={(nextText) =>

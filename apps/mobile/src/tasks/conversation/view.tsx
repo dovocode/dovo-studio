@@ -656,7 +656,9 @@ const Message = memo(function Message() {
               hitSlop={6}
               onPress={() => send(undefined)}
               style={({ pressed }) => ({
-                opacity: !canSend ? 0.45 : pressed ? 0.7 : 1,
+                opacity: !canSend ? 0.45 : 1,
+                backgroundColor: pressed ? colors.selection : 'transparent',
+                borderRadius: 6,
                 paddingVertical: 2,
                 paddingHorizontal: 4,
               })}

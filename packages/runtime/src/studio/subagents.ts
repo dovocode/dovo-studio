@@ -406,7 +406,13 @@ export async function listChildren(
             s,
             input.taskId,
             'discover',
-            { repositoryId: input.repositoryId },
+            {
+              repositoryId: input.repositoryId,
+              include: [
+                ...(wantConfigurations ? ['agents'] : []),
+                ...(wantProjects ? ['projects'] : []),
+              ],
+            },
             runtimeId,
             () => {},
             parentPolicy(s, input.taskId, policy),
@@ -738,7 +744,10 @@ function discoverTargetCached(
     s,
     taskId,
     'discover',
-    { repositoryId: repositoryId === SCRATCH_PROJECT_ID ? undefined : repositoryId },
+    {
+      repositoryId: repositoryId === SCRATCH_PROJECT_ID ? undefined : repositoryId,
+      include: ['agents', 'capabilities'],
+    },
     runtimeId,
     () => {},
     control,

@@ -453,7 +453,7 @@ export function FileMentions({
                 {effortLabel}
               </Text>
               {isDefault && (
-                <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 11 }}>
+                <Text numberOfLines={1} style={{ color: colors.muted, fontSize: 12 }}>
                   {uiText('Default')}
                 </Text>
               )}

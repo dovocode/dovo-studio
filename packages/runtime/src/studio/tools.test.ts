@@ -2299,6 +2299,24 @@ it('supports thread list filters, read limit, batch snapshots, diagnostic filter
   expect(discData.computers).toBeUndefined()
   expect(discData.capabilities).toBeUndefined()
 
+  // Omitted include keeps minimal targetedSubagents capability for older peer runtimes
+  const defaultDiscRes = await post('discover', {})
+  expect(defaultDiscRes.status).toBe(200)
+  const defaultDiscData = (await defaultDiscRes.json()) as Record<string, unknown>
+  expect(defaultDiscData.capabilities).toEqual({ targetedSubagents: 1 })
+  expect(defaultDiscData.operationCapabilities).toBeUndefined()
+
+  // Explicit include=['capabilities'] returns the full capability set
+  const capDiscRes = await post('discover', { include: ['capabilities'] })
+  expect(capDiscRes.status).toBe(200)
+  const capDiscData = (await capDiscRes.json()) as {
+    capabilities?: Record<string, number>
+    operationCapabilities?: unknown
+  }
+  expect(capDiscData.capabilities?.targetedSubagents).toBe(1)
+  expect(capDiscData.capabilities?.agentOperationCapabilities).toBe(1)
+  expect(capDiscData.operationCapabilities).toBeDefined()
+
   // Read-only agent cannot run mutating browser batch
   const reader = await setup(undefined, true)
   const deniedBatch = await reader.post('browsers', {

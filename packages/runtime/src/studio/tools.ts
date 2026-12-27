@@ -617,7 +617,9 @@ export async function studioTool(
                 }
               : {}),
           }
-        : {}),
+        : !explicitInclude
+          ? { capabilities: { targetedSubagents: 1 } }
+          : {}),
       ...(wants('computers') || wants('capabilities')
         ? {
             hostLoad: {

@@ -14,6 +14,7 @@ const workspaceCommands = [
   'tasks.new',
   'tasks.search',
   'tasks.switch',
+  'tasks.next-waiting',
   'tasks.terminal',
   'tasks.split-toggle',
   'tasks.split-swap',

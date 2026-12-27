@@ -118,7 +118,23 @@ async function setup(readOnly = false, skills: ManagedSkill[] = [], provider?: A
 
 it('publishes A2UI through the scoped MCP tool and rejects cross-thread or stale requests', async () => {
   const { client, s, task, post, credential } = await setup()
-  expect((await client.listTools()).tools.map((tool) => tool.name)).toContain('a2ui')
+  const listed = (await client.listTools()).tools.map((tool) => tool.name)
+  let discoverable = listed
+  if (!listed.includes('a2ui')) {
+    const found = await client.callTool({
+      name: 'code',
+      arguments: {
+        code: 'return (await tools.search({ source: "dovo", query: "a2ui" })).tools.map(tool => tool.name)',
+      },
+    })
+    if (found.isError) throw new Error(`Expected a2ui discovery: ${resultText(found)}`)
+    const parsed = decode(
+      mutableStruct({ result: Schema.Array(Schema.String) }),
+      JSON.parse(resultText(found)),
+    )
+    discoverable = [...listed, ...parsed.result]
+  }
+  expect(discoverable).toContain('a2ui')
   const catalog = await client.callTool({ name: 'a2ui', arguments: { action: 'catalog' } })
   expect(catalog.isError).not.toBe(true)
   expect(JSON.parse(resultText(catalog))).toMatchObject({ protocolVersion: '1.0' })
