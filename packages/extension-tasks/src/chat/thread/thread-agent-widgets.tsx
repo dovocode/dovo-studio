@@ -25,6 +25,13 @@ const interactResponseSchema = mutableStruct({
   widget: agentWidgetSchema,
 })
 
+const deleteWidgetResponseSchema = Schema.Union([
+  mutableStruct({ removed: Schema.Boolean }),
+  responses.ok,
+])
+
+export { deleteWidgetResponseSchema }
+
 const EMPTY_WIDGETS: readonly AgentWidget[] = []
 
 export const ThreadAgentWidgets = memo(function ThreadAgentWidgets({ taskId }: { taskId: string }) {
@@ -75,7 +82,7 @@ export const ThreadAgentWidgets = memo(function ThreadAgentWidgets({ taskId }: {
       setBusyId(widgetId)
       setError('')
       try {
-        await request('/api/widgets/delete', { id: widgetId }, responses.ok)
+        await request('/api/widgets/delete', { id: widgetId }, deleteWidgetResponseSchema)
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : String(cause))
       } finally {

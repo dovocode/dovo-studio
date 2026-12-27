@@ -637,8 +637,14 @@ export function labsRoute(
           }),
           yield* serviceResult(body(request, 8192)),
         )
-        if (input.action === 'enable')
-          return s.browserLiveTools.enableRewind(input.tabId, input.isPrivate ?? false)
+        if (input.action === 'enable') {
+          const result = s.browserLiveTools.enableRewind(input.tabId, input.isPrivate ?? false)
+          if (result.enabled) {
+            void s.browsers.captureRewindNow(input.tabId).catch(() => {})
+            void s.desktopBrowsers.captureRewindNow(input.tabId).catch(() => {})
+          }
+          return result
+        }
         if (input.action === 'clear') {
           s.browserLiveTools.clearRewind(input.tabId)
           return { ok: true }
@@ -698,6 +704,12 @@ export function labsRoute(
         return s.browserLiveTools.releaseForkTab(input.scenarioId, input.tabId)
       }
       if (method === 'GET' && path === '/api/previews/browser/region-bindings') {
+        yield* serviceResult(
+          Promise.allSettled([
+            s.browsers.sampleRegionBindings(),
+            s.desktopBrowsers.sampleRegionBindings(),
+          ]),
+        )
         return { bindings: s.browserLiveTools.listRegionBindings() }
       }
       if (method === 'POST' && path === '/api/previews/browser/region-bindings') {
@@ -713,8 +725,16 @@ export function labsRoute(
           }),
           yield* serviceResult(body(request, 8192)),
         )
+        const binding = s.browserLiveTools.upsertRegionBinding({ ...input, status: 'active' })
+        yield* serviceResult(
+          Promise.allSettled([
+            s.browsers.sampleRegionBindings(),
+            s.desktopBrowsers.sampleRegionBindings(),
+          ]),
+        )
         return {
-          binding: s.browserLiveTools.upsertRegionBinding({ ...input, status: 'active' }),
+          binding:
+            s.browserLiveTools.listRegionBindings().find((b) => b.id === binding.id) ?? binding,
         }
       }
       if (method === 'POST' && path === '/api/previews/browser/locate-edit') {

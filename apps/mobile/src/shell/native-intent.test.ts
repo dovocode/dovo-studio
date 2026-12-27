@@ -85,5 +85,12 @@ it('routes Siri Shortcut deep links for agents, automations, new threads, and id
     expect(redirectSystemPath({ path: 'dovo://thread?id=task-9&draft=hi', initial })).toBe(
       '/open-thread?threadId=task-9&draft=hi',
     )
+    expect(redirectSystemPath({ path: 'dovo://keyboard-dictate', initial })).toBe('/')
+    expect(
+      redirectSystemPath({
+        path: 'dovo://keyboard-thread?runtimeId=mac-1&taskId=task-42',
+        initial,
+      }),
+    ).toBe('/')
   }
 })

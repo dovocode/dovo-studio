@@ -50,6 +50,42 @@ export interface AttachedWaitCondition {
 }
 
 /**
+ * Filters initial wait targets down to threads present in the dialog's visible candidate list
+ * so excluded archived or replica threads cannot remain hidden, unremovable wait targets.
+ */
+export function initialWaitSelection(
+  initialTargets: readonly ThreadBarrierTargetInput[] | undefined,
+  candidates: readonly WaitForCandidateThread[],
+): Record<string, ThreadDesiredState> {
+  const candidateIds = new Set(candidates.map((c) => c.taskId))
+  const map: Record<string, ThreadDesiredState> = {}
+  for (const t of initialTargets ?? []) {
+    if (!candidateIds.has(t.taskId)) continue
+    map[t.taskId] = t.desiredStates[0] ?? 'done'
+  }
+  return map
+}
+
+export function resolveSelectedWaitTargets(
+  selectedMap: Readonly<Record<string, ThreadDesiredState>>,
+  candidates: readonly WaitForCandidateThread[],
+): ThreadBarrierTargetInput[] {
+  const byId = new Map(candidates.map((c) => [c.taskId, c]))
+  const targets: ThreadBarrierTargetInput[] = []
+  for (const [taskId, state] of Object.entries(selectedMap)) {
+    const candidate = byId.get(taskId)
+    if (!candidate) continue
+    targets.push({
+      taskId,
+      ...(candidate.runtimeId ? { runtimeId: candidate.runtimeId } : {}),
+      ...(candidate.title ? { title: candidate.title } : {}),
+      desiredStates: [state],
+    })
+  }
+  return targets
+}
+
+/**
  * Unified dialog used from both:
  * 1. Sidebar multi-select ("When all done, start prompt…") with `showPromptInput = true`
  * 2. Composer `+` menu ("Wait for threads…") with `showPromptInput = false`
@@ -92,13 +128,9 @@ export function WaitForThreadsDialog({
 
   const [search, setSearch] = useState('')
   const [mode, setMode] = useState<ThreadBarrierMode>(initialMode)
-  const [selectedMap, setSelectedMap] = useState<Record<string, ThreadDesiredState>>(() => {
-    const map: Record<string, ThreadDesiredState> = {}
-    for (const t of initialTargets ?? []) {
-      map[t.taskId] = t.desiredStates[0] ?? 'done'
-    }
-    return map
-  })
+  const [selectedMap, setSelectedMap] = useState<Record<string, ThreadDesiredState>>(() =>
+    initialWaitSelection(initialTargets, candidates),
+  )
   const [destination, setDestination] = useState<'new-thread' | 'send'>(defaultDestination)
   const [destinationTaskId, setDestinationTaskId] = useState(defaultDestinationTaskId ?? '')
   const [title, setTitle] = useState('')
@@ -115,18 +147,10 @@ export function WaitForThreadsDialog({
     )
   }, [candidates, search])
 
-  const selectedTargets = useMemo<ThreadBarrierTargetInput[]>(() => {
-    const byId = new Map(candidates.map((c) => [c.taskId, c]))
-    return Object.entries(selectedMap).map(([taskId, state]) => {
-      const candidate = byId.get(taskId)
-      return {
-        taskId,
-        ...(candidate?.runtimeId ? { runtimeId: candidate.runtimeId } : {}),
-        ...(candidate?.title ? { title: candidate.title } : {}),
-        desiredStates: [state],
-      }
-    })
-  }, [selectedMap, candidates])
+  const selectedTargets = useMemo<ThreadBarrierTargetInput[]>(
+    () => resolveSelectedWaitTargets(selectedMap, candidates),
+    [selectedMap, candidates],
+  )
 
   const toggleCandidate = (taskId: string, checked: boolean) => {
     setSelectedMap((prev) => {

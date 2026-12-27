@@ -71,6 +71,7 @@ export class BotMemoryReaddGuard {
   }
 
   recordTombstone(botId: string, key: string, content: string, nowMs = Date.now()): void {
+    this.pruneExpired(nowMs)
     const normalizedKey = key.trim().toLowerCase()
     const tokens = extractMemoryTokens(content)
     const removedAt = new Date(nowMs).toISOString()
@@ -98,6 +99,7 @@ export class BotMemoryReaddGuard {
   ):
     | { allowed: true }
     | { allowed: false; matchedKey: string; similarity: number; reason: string } {
+    this.pruneExpired(nowMs)
     if (hasVerifiedOwnerRequest) {
       this.clearMatching(botId, key, content, nowMs)
       return { allowed: true }

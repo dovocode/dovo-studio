@@ -41,7 +41,7 @@ describe('Memory re-add guard, isolated provider accounts, MCP skills 2026-07-28
       )
       expect(ownerOverride.allowed).toBe(true)
 
-      // After 14-day expiry, tombstones expire cleanly
+      // After 14-day expiry, tombstones expire cleanly and are pruned from the table
       guard.recordTombstone('bot-1', 'old-pref', 'Use legacy webpack build flag', t0)
       const after15Days = guard.checkWrite(
         'bot-1',
@@ -51,6 +51,10 @@ describe('Memory re-add guard, isolated provider accounts, MCP skills 2026-07-28
         t0 + MEMORY_READD_GUARD_TTL_MS + 1000,
       )
       expect(after15Days.allowed).toBe(true)
+      const remainingRows = db
+        .prepare<[], { count: number }>('SELECT COUNT(*) as count FROM bot_memory_tombstones')
+        .get()
+      expect(remainingRows?.count).toBe(0)
     } finally {
       db.close()
     }

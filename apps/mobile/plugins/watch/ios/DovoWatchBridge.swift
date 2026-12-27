@@ -32,50 +32,12 @@ private enum DovoBridgeTokenKeychain {
   }
 }
 
-// MARK: - Shared Catalog Models (reads group.com.dovo.studio/dovo-keyboard/catalog.json)
-
-private struct WatchProjectItem: Codable {
-  let id: String
-  let name: String
-  let branch: String?
-  let kind: String
-  let pinned: Bool
-}
-
-private struct WatchModelItem: Codable {
-  let id: String
-  let label: String
-  let agentId: String
-  let provider: String
-  let model: String
-  let reasoning: String
-  let acpInstallationId: String?
-  let instructions: String
-  let endpoint: String
-  let permission: String
-  let approvalPolicy: String?
-  let sandboxMode: String?
-}
-
-private struct WatchMachineItem: Codable {
-  let id: String
-  let name: String
-  let address: String
-  let token: String
-  let online: Bool
-  let quickAiSupported: Bool
-  let threadStartSupported: Bool
-  let autoProjectSupported: Bool
-  let scratchRepositoryId: String
-  let projects: [WatchProjectItem]
-  let models: [WatchModelItem]
-  let defaultModelId: String?
-}
+// MARK: - Shared Catalog (reads group.com.dovo.studio/dovo-keyboard/catalog.json)
 
 private struct WatchRuntimeCatalog: Codable {
   let updatedAt: String
   let selectedMachineId: String?
-  let machines: [WatchMachineItem]
+  let machines: [DovoWatchMachine]
 }
 
 // MARK: - Shared Thread Start Runner (used by Watch AppIntent + WatchConnectivity bridge)
@@ -85,8 +47,6 @@ enum DovoWatchError: LocalizedError {
   case noOnlineMachine
   case peerOnlyMachine(String)
   case emptyPrompt
-  case invalidAddress
-  case server(String)
 
   var errorDescription: String? {
     switch self {
@@ -95,13 +55,9 @@ enum DovoWatchError: LocalizedError {
     case .noOnlineMachine:
       return "No paired Dovo Studio computer is online right now."
     case .peerOnlyMachine(let name):
-      return "\(name) uses Dovo Connect — pair over LAN or VPN to start from Apple Watch."
+      return "\(name) uses Dovo Connect. Pair it over LAN or VPN to use it from Apple Watch."
     case .emptyPrompt:
       return "Say or type what you want the thread to work on."
-    case .invalidAddress:
-      return "Computer address is invalid."
-    case .server(let detail):
-      return detail
     }
   }
 }
@@ -200,7 +156,8 @@ enum DovoWatchStore {
     projectId: String?,
     modelId: String?,
     taskId providedTaskId: String? = nil,
-    messageId providedMessageId: String? = nil
+    messageId providedMessageId: String? = nil,
+    createdAt: String? = nil
   ) async throws -> DovoWatchStartResult {
     let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { throw DovoWatchError.emptyPrompt }
@@ -208,7 +165,7 @@ enum DovoWatchStore {
       throw DovoWatchError.missingCatalog
     }
 
-    let resolvedMachine: WatchMachineItem? = {
+    let resolvedMachine: DovoWatchMachine? = {
       if let id = machineId, let exact = catalog.machines.first(where: { $0.id == id }) {
         return exact
       }
@@ -224,15 +181,12 @@ enum DovoWatchStore {
     guard let machine = resolvedMachine, !machine.address.isEmpty else {
       throw DovoWatchError.noOnlineMachine
     }
-    if machine.address.hasPrefix("dovo-peer://") {
-      throw DovoWatchError.peerOnlyMachine(machine.name)
-    }
 
-    let project: WatchProjectItem =
+    let project: DovoWatchProject =
       (projectId.flatMap { pid in machine.projects.first(where: { $0.id == pid }) })
       ?? machine.projects.first(where: { $0.kind == "scratch" })
       ?? machine.projects.first
-      ?? WatchProjectItem(
+      ?? DovoWatchProject(
         id: machine.scratchRepositoryId,
         name: "No Project",
         branch: nil,
@@ -240,11 +194,11 @@ enum DovoWatchStore {
         pinned: true
       )
 
-    let model: WatchModelItem =
+    let model: DovoWatchModel =
       (modelId.flatMap { mid in machine.models.first(where: { $0.id == mid }) })
       ?? (machine.defaultModelId.flatMap { mid in machine.models.first(where: { $0.id == mid }) })
       ?? machine.models.first
-      ?? WatchModelItem(
+      ?? DovoWatchModel(
         id: "default",
         label: "Default",
         agentId: "",
@@ -252,6 +206,7 @@ enum DovoWatchStore {
         model: "",
         reasoning: "",
         acpInstallationId: nil,
+        args: nil,
         instructions: "",
         endpoint: "",
         permission: "workspace-write",
@@ -267,77 +222,18 @@ enum DovoWatchStore {
       providedMessageId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
       ? providedMessageId!.trimmingCharacters(in: .whitespacesAndNewlines)
       : UUID().uuidString.lowercased()
-    let title = String(trimmed.prefix(80))
-    let iso = ISO8601DateFormatter()
-    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let now = iso.string(from: Date())
-    let isAuto = project.kind == "auto"
-    let repoId = project.kind == "project" ? project.id : machine.scratchRepositoryId
-
-    var harness: [String: Any] = [
-      "provider": model.provider,
-      "model": model.model,
-      "reasoning": model.reasoning,
-      "instructions": model.instructions,
-      "endpoint": model.endpoint,
-      "permission": model.permission,
-    ]
-    if let acp = model.acpInstallationId, !acp.isEmpty { harness["acpInstallationId"] = acp }
-    if let ap = model.approvalPolicy, !ap.isEmpty { harness["approvalPolicy"] = ap }
-    if let sm = model.sandboxMode, !sm.isEmpty { harness["sandboxMode"] = sm }
-
-    var taskObj: [String: Any] = [
-      "id": taskId,
-      "repositoryId": repoId,
-      "title": title,
-      "agentId": model.agentId,
-      "harness": harness,
-      "execution": "main",
-      "status": "draft",
-      "createdAt": now,
-      "messages": [],
-      "files": [],
-      "draft": "",
-      "example": false,
-    ]
-    if isAuto { taskObj["autoProject"] = true }
-
-    var turnSettings: [String: Any] = [
-      "provider": model.provider,
-      "model": model.model,
-      "reasoning": model.reasoning,
-    ]
-    if let acp = model.acpInstallationId, !acp.isEmpty {
-      turnSettings["acpInstallationId"] = acp
-    }
-
-    if machine.threadStartSupported {
-      let body: [String: Any] = [
-        "id": taskId,
-        "messageId": messageId,
-        "text": trimmed,
-        "attachmentIds": [],
-        "turnSettings": turnSettings,
-        "createTask": taskObj,
-      ]
-      try await sendJSON(machine: machine, path: "/api/tasks/message", method: "POST", body: body)
-    } else {
-      let patchBody: [String: Any] = [
-        "collection": "tasks",
-        "id": taskId,
-        "create": taskObj,
-        "changes": [:],
-      ]
-      try await sendJSON(machine: machine, path: "/api/workspace", method: "PATCH", body: patchBody)
-      let msgBody: [String: Any] = [
-        "id": taskId,
-        "messageId": messageId,
-        "text": trimmed,
-        "attachmentIds": [],
-        "turnSettings": turnSettings,
-      ]
-      try await sendJSON(machine: machine, path: "/api/tasks/message", method: "POST", body: msgBody)
-    }
+    try await send(
+      WatchRuntimeRequest.startThread(
+        taskId: taskId,
+        messageId: messageId,
+        createdAt: createdAt ?? WatchPendingDraft.timestamp(Date()),
+        prompt: trimmed,
+        machine: machine,
+        project: project,
+        model: model
+      ),
+      to: machine
+    )
 
     let projectDisplay = project.kind == "scratch" ? "No Project" : project.name
     return DovoWatchStartResult(
@@ -363,27 +259,13 @@ enum DovoWatchStore {
     else {
       throw DovoWatchError.noOnlineMachine
     }
-    if machine.address.hasPrefix("dovo-peer://") {
-      throw DovoWatchError.peerOnlyMachine(machine.name)
-    }
-    let base = machine.address.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-    guard let url = URL(string: "\(base)/api/notifications/answer") else {
-      throw DovoWatchError.invalidAddress
-    }
-    var req = URLRequest(url: url, timeoutInterval: 12)
-    req.httpMethod = "POST"
-    req.setValue("Bearer \(machine.token)", forHTTPHeaderField: "Authorization")
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.httpBody = try JSONSerialization.data(withJSONObject: [
-      "taskId": taskId,
-      "id": questionId,
-      "fieldId": resolvedFieldId,
-      "value": trimmed,
-    ])
-    let (_, response) = try await URLSession.shared.data(for: req)
-    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-      throw DovoWatchError.server("Could not send question reply.")
-    }
+    try await send(
+      [
+        .answer(
+          taskId: taskId, questionId: questionId, fieldId: resolvedFieldId, value: trimmed)
+      ],
+      to: machine
+    )
   }
 
   static func respondToApproval(
@@ -397,42 +279,16 @@ enum DovoWatchStore {
     else {
       throw DovoWatchError.noOnlineMachine
     }
-    if machine.address.hasPrefix("dovo-peer://") {
-      throw DovoWatchError.peerOnlyMachine(machine.name)
-    }
-    let body: [String: Any] = [
-      "id": requestId,
-      "allow": allow,
-      "decision": allow ? "once" : "deny",
-    ]
-    try await sendJSON(machine: machine, path: "/api/approvals", method: "POST", body: body)
+    try await send([.approval(requestId: requestId, allow: allow)], to: machine)
   }
 
-  private static func sendJSON(
-    machine: WatchMachineItem,
-    path: String,
-    method: String,
-    body: [String: Any]
-  ) async throws {
-    let base = machine.address.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-    guard let url = URL(string: "\(base)\(path)") else {
-      throw DovoWatchError.invalidAddress
-    }
-    var req = URLRequest(url: url, timeoutInterval: 30)
-    req.httpMethod = method
-    req.setValue("Bearer \(machine.token)", forHTTPHeaderField: "Authorization")
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.httpBody = try JSONSerialization.data(withJSONObject: body)
-    let (data, response) = try await URLSession.shared.data(for: req)
-    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    guard (200..<300).contains(status) else {
-      if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-        let msg = (json["error"] as? String) ?? (json["message"] as? String),
-        !msg.isEmpty
-      {
-        throw DovoWatchError.server(msg)
-      }
-      throw DovoWatchError.server("Request failed (HTTP \(status)).")
+  private static func send(_ requests: [WatchRuntimeRequest], to machine: DovoWatchMachine)
+    async throws
+  {
+    do {
+      try await WatchRuntimeRequest.send(requests, to: machine, token: machine.token)
+    } catch KeyboardRuntimeRoute.Failure.connectOnly {
+      throw DovoWatchError.peerOnlyMachine(machine.name)
     }
   }
 }
@@ -761,6 +617,7 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
     let modelId = message["modelId"] as? String
     let taskId = message["taskId"] as? String
     let messageId = message["messageId"] as? String
+    let createdAt = message["createdAt"] as? String
     Task {
       do {
         let result = try await DovoWatchStore.startThread(
@@ -769,7 +626,8 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
           projectId: projectId,
           modelId: modelId,
           taskId: taskId,
-          messageId: messageId
+          messageId: messageId,
+          createdAt: createdAt
         )
         replyHandler([
           "ok": true,
@@ -793,11 +651,15 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
       let requestId = userInfo["requestId"] as? String ?? ""
       let allow = (userInfo["allow"] as? Bool) ?? false
       Task {
-        _ = try? await DovoWatchStore.respondToApproval(
-          machineId: machineId,
-          requestId: requestId,
-          allow: allow
-        )
+        do {
+          try await DovoWatchStore.respondToApproval(
+            machineId: machineId,
+            requestId: requestId,
+            allow: allow
+          )
+        } catch {
+          reportQueuedInputFailure(session, itemId: requestId, error: error)
+        }
       }
       return
     }
@@ -808,13 +670,17 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
       let fieldId = userInfo["fieldId"] as? String ?? "0"
       let answer = userInfo["answer"] as? String ?? ""
       Task {
-        _ = try? await DovoWatchStore.answerQuestion(
-          machineId: machineId,
-          taskId: taskId,
-          questionId: questionId,
-          fieldId: fieldId,
-          answer: answer
-        )
+        do {
+          try await DovoWatchStore.answerQuestion(
+            machineId: machineId,
+            taskId: taskId,
+            questionId: questionId,
+            fieldId: fieldId,
+            answer: answer
+          )
+        } catch {
+          reportQueuedInputFailure(session, itemId: questionId, error: error)
+        }
       }
       return
     }
@@ -825,6 +691,7 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
     let modelId = userInfo["modelId"] as? String
     let taskId = userInfo["taskId"] as? String
     let messageId = userInfo["messageId"] as? String
+    let createdAt = userInfo["createdAt"] as? String
     Task {
       do {
         let result = try await DovoWatchStore.startThread(
@@ -833,7 +700,8 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
           projectId: projectId,
           modelId: modelId,
           taskId: taskId,
-          messageId: messageId
+          messageId: messageId,
+          createdAt: createdAt
         )
         session.transferUserInfo([
           "action": "queuedStartStatus",
@@ -851,5 +719,14 @@ public final class DovoWatchSessionBridge: NSObject, WCSessionDelegate {
         ])
       }
     }
+  }
+
+  /// The Watch hid the request when it queued the reply, so it must show the request again.
+  private func reportQueuedInputFailure(_ session: WCSession, itemId: String, error: Error) {
+    session.transferUserInfo([
+      "action": "queuedInputFailed",
+      "itemId": itemId,
+      "error": error.localizedDescription,
+    ])
   }
 }

@@ -445,6 +445,28 @@ export function usePullDetail(
         : tab === 'discussion'
           ? discussion
           : overview
+  const { readEffect } = reader
+  const artifacts = useMemo(
+    () => ({
+      list: (commitScope: PullArtifactCommitScope = 'current', expectedDestination?: string) =>
+        runClientEffect(
+          readEffect(
+            '/api/scm/pulls/artifacts/list',
+            { repositoryId, number, connectionId, commitScope, expectedDestination },
+            pullArtifactsListResponseSchema,
+          ),
+        ),
+      detail: (artifactNumber: number, expectedDestination?: string) =>
+        runClientEffect(
+          readEffect(
+            '/api/scm/pulls/artifacts/detail',
+            { repositoryId, number, connectionId, artifactNumber, expectedDestination },
+            pullArtifactDetailResponseSchema,
+          ),
+        ),
+    }),
+    [readEffect, repositoryId, number, connectionId],
+  )
   return {
     ...overview,
     detail,
@@ -456,24 +478,7 @@ export function usePullDetail(
           pullRevisionComparisonSchema,
         ),
       ),
-    artifacts: {
-      list: (commitScope: PullArtifactCommitScope = 'current', expectedDestination?: string) =>
-        runClientEffect(
-          reader.readEffect(
-            '/api/scm/pulls/artifacts/list',
-            { repositoryId, number, connectionId, commitScope, expectedDestination },
-            pullArtifactsListResponseSchema,
-          ),
-        ),
-      detail: (artifactNumber: number, expectedDestination?: string) =>
-        runClientEffect(
-          reader.readEffect(
-            '/api/scm/pulls/artifacts/detail',
-            { repositoryId, number, connectionId, artifactNumber, expectedDestination },
-            pullArtifactDetailResponseSchema,
-          ),
-        ),
-    },
+    artifacts,
     sections,
     refreshing: overview.refreshing || active.refreshing,
     refresh: () => {

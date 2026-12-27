@@ -23,6 +23,7 @@ import {
   DialogDescription,
 } from '@dovo/studio-ui'
 import { PairingClient } from './pairing-client'
+import { orderRuntimeProfiles, usePinnedRuntimeOverrides } from './runtime-pins'
 import { DeviceManager } from './device-manager'
 import { WindowsRuntimeSettings } from './windows-runtime'
 function selectRuntimeViewWorkspace(store: WorkspaceContextValue) {
@@ -64,6 +65,7 @@ export default function RuntimeView({
   threadConnection,
 }: StudioViewProps) {
   const uiText = useInterfaceText()
+  const pinOverrides = usePinnedRuntimeOverrides()
 
   const sources = useRuntimeSources()
   const studio = useStudioHost()
@@ -150,7 +152,7 @@ export default function RuntimeView({
                 This older thread link has no computer identity. Choose its owning computer
                 explicitly after pairing.
               </p>
-              {runtimeRegistry.profiles.map((profile) => (
+              {orderRuntimeProfiles(runtimeRegistry.profiles, pinOverrides).map((profile) => (
                 <Button
                   key={profile.id}
                   onClick={() =>

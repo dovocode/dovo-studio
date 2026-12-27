@@ -1590,6 +1590,7 @@ final class KeyboardViewController: UIInputViewController {
     didSet {
       guard quickAiCustomMode != oldValue else { return }
       if dictationSessionId != nil { cancelDictation() }
+      rebuildKeyLayer(force: false)
       updateReturnKeyAppearance(force: true)
       updateTopBarLeftContent()
       scheduleSuggestionsRefresh(immediate: false)
@@ -1605,6 +1606,7 @@ final class KeyboardViewController: UIInputViewController {
     didSet {
       guard emojiSearchActive != oldValue else { return }
       if dictationSessionId != nil { cancelDictation() }
+      rebuildKeyLayer(force: false)
       updateReturnKeyAppearance(force: true)
       updateTopBarLeftContent()
     }
@@ -1717,7 +1719,7 @@ final class KeyboardViewController: UIInputViewController {
     }
     store.writeHeartbeat(hasFullAccess: hasFullAccess)
     syncFieldPolicy(applyPreferredLayer: true)
-    if renderedShowNumberRow != config.showNumberRow || renderedBottomVariant != fieldPolicy.bottomVariant {
+    if renderedShowNumberRow != config.showNumberRow || renderedBottomVariant != activeBottomVariant {
       rebuildKeyLayer(force: true)
     } else if renderedKeyHeight != config.keyHeight || renderedLandscape != isCompactLandscape {
       updateHeights()
@@ -2286,11 +2288,8 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func resolvedAppleSpeechLocale() -> String {
-    let lang = resolvedDictationLanguage().lowercased()
-    if lang.hasPrefix("nl") { return "nl-NL" }
-    if lang.hasPrefix("en") { return "en-US" }
-    if lang == "auto" { return activeLanguage == "nl" ? "nl-NL" : "en-US" }
-    return lang.contains("-") ? lang : (activeLanguage == "nl" ? "nl-NL" : "en-US")
+    KeyboardSpeechLocale.identifier(
+      dictationLanguage: resolvedDictationLanguage(), keyboardLanguage: activeLanguage)
   }
 
   private func handleMicrophoneEvent(_ event: KeyboardMicrophone.Event) {
@@ -2412,6 +2411,11 @@ final class KeyboardViewController: UIInputViewController {
       micWakeTimeoutWorkItem?.cancel()
       micWakeTimeoutWorkItem = nil
       showDictationError(detail)
+      guard microphone?.isPageReady == true else {
+        // The page never loads again after a crash or a failed load. The next tap needs a new one.
+        teardownMicrophone()
+        return
+      }
       microphone?.abort()
       syncMicrophoneAvailability()
       scheduleMicrophoneIdleTeardown()
@@ -3232,9 +3236,14 @@ final class KeyboardViewController: UIInputViewController {
     }
   }
 
+  /// A prompt panel takes the typed text, so the row for the field behind it does not apply.
+  private var activeBottomVariant: BottomRowVariant {
+    isTypingInInlinePrompt ? .standard : fieldPolicy.bottomVariant
+  }
+
   private func rebuildKeyLayer(force: Bool) {
     let showNum = config.showNumberRow
-    let bottomVariant = isTypingInInlinePrompt ? .standard : fieldPolicy.bottomVariant
+    let bottomVariant = activeBottomVariant
     if !force && renderedLayerMode == layerMode && renderedShowNumberRow == showNum && renderedBottomVariant == bottomVariant { return }
     renderedLayerMode = layerMode
     renderedShowNumberRow = showNum
@@ -4437,7 +4446,6 @@ final class KeyboardViewController: UIInputViewController {
           runGifSearch(query: emojiSearchQuery, force: false)
         }
       } else if panel == .clipboard {
-        let beforeIds = Set(store.loadClipboardHistory().map(\.id))
         clipboardEntries = store.captureSystemClipboardIfNeeded(
           hasFullAccess: hasFullAccess,
           enabled: config.clipboardCaptureEnabled
@@ -4445,10 +4453,11 @@ final class KeyboardViewController: UIInputViewController {
         clipboardSyncConfig = store.loadClipboardSyncConfig()
         clipboardSyncStatus = nil
         if hasFullAccess, let sync = clipboardSyncConfig, sync.enabled {
-          let newlyCaptured = sync.autoShare
-            ? clipboardEntries.filter { $0.source == "local" && !beforeIds.contains($0.id) }
-            : []
-          triggerClipboardSync(pushEntries: newlyCaptured, removeIds: [])
+          triggerClipboardSync(
+            pushEntries: KeyboardClipboardRules.clipsToShare(
+              clipboardEntries, autoShare: sync.autoShare),
+            removeIds: []
+          )
         }
       } else if panel == .snippets {
         snippets = store.loadSnippets()
@@ -4469,6 +4478,7 @@ final class KeyboardViewController: UIInputViewController {
         quickAiError = nil
       }
     }
+    rebuildKeyLayer(force: false)
     updateReturnKeyAppearance(force: true)
     rebuildOverlay()
     updateTopBarLeftContent()

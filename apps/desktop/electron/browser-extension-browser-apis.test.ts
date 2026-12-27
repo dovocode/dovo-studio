@@ -397,11 +397,31 @@ it('captures the active web tab for extensions with host access or activeTab (1P
     adapter.dispose()
   }
 })
+it('polls idle state before the first API call and stops on disposal', () => {
+  vi.useFakeTimers()
+  const { adapter, sendEvent } = fixture('work')
+  try {
+    f.idleState = 'idle'
+    vi.advanceTimersByTime(5000)
+    expect(sendEvent).toHaveBeenCalledWith('allowed', 'idle.onStateChanged', 'idle')
+    adapter.dispose()
+    sendEvent.mockClear()
+    f.idleState = 'active'
+    vi.advanceTimersByTime(5000)
+    expect(sendEvent).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
 it('bridges idle, topSites, browsingData, sessions, and extra tabs APIs with permission checks', async () => {
   const { call, callArgs, sendEvent, adapter, makeTab, clearCache, clearStorageData, createdTabs } =
     fixture('work')
   try {
-    // idle
+    // Listener-only extensions must receive the first lock before querying state.
+    for (const listener of f.powerListeners.get('lock-screen') ?? []) listener()
+    expect(sendEvent).toHaveBeenCalledWith('allowed', 'idle.onStateChanged', 'locked')
+    sendEvent.mockClear()
     expect(call('idle.queryState', 60)).toBe('active')
     f.idleState = 'idle'
     expect(call('idle.queryState', 60)).toBe('idle')
@@ -428,8 +448,21 @@ it('bridges idle, topSites, browsingData, sessions, and extra tabs APIs with per
     })
     await callArgs('browsingData.remove', [
       { origins: ['https://example.com/path'] },
-      { cache: true, cookies: true, localStorage: true, history: true },
+      { cookies: true, localStorage: true },
     ])
+    await expect(
+      callArgs('browsingData.remove', [
+        { origins: ['https://example.com'] },
+        { history: true, downloads: true, cache: true },
+      ]),
+    ).rejects.toThrow('Origin filtering')
+    await expect(
+      callArgs('browsingData.remove', [{ since: 500 }, { cookies: true, localStorage: true }]),
+    ).rejects.toThrow('Time filtering')
+    expect(clearStorageData).toHaveBeenCalledOnce()
+    expect(clearCache).not.toHaveBeenCalled()
+    expect(call('topSites.get')).not.toEqual([])
+    await callArgs('browsingData.remove', [{}, { cache: true, history: true }])
     expect(clearCache).toHaveBeenCalledOnce()
     expect(clearStorageData).toHaveBeenCalledWith({
       origin: 'https://example.com',
@@ -515,6 +548,8 @@ it('bridges alarms, contextMenus.update, action enable/disable, zoomSettings, se
     expect(callArgs('browserAction.isEnabled', [])).toBe(true)
     callArgs('browserAction.disable', [1])
     expect(callArgs('browserAction.isEnabled', [1])).toBe(false)
+    expect(adapter.isActionEnabled('allowed', 1)).toBe(false)
+    expect(adapter.isActionEnabled('allowed', 2)).toBe(true)
     expect(callArgs('browserAction.isEnabled', [2])).toBe(true)
     callArgs('browserAction.disable', [])
     expect(callArgs('browserAction.isEnabled', [2])).toBe(false)

@@ -18,7 +18,7 @@ import {
 } from '../connections/source-readers'
 import { useIssueSources, workRemoteKey } from './work-sources'
 import { integrationMutationError } from '../connections/mutation-error'
-import { readWorkDetailCache, workDetailCacheKeys } from './work-detail-cache'
+import { readWorkDetailCache, sectionCacheScope, workDetailCacheKeys } from './work-detail-cache'
 import { useApplicationState } from '@dovo/studio-core/state'
 import { WorkForm } from './work-form'
 import { IssueDetail } from './issue-detail'
@@ -346,8 +346,7 @@ export function WorkContent({
   const pipelineSections = usePipelineSections({
     overview:
       mode === 'pipelines' && pipelineOverview?.run.id === selected ? pipelineOverview : undefined,
-    cacheKey: detailKey,
-    readCache,
+    ...sectionCacheScope(mode === 'pipelines', detailKey, readCache),
     enabled: mode === 'pipelines' && !!selected && readConnected,
     refreshToken: sectionRevision,
     load: loadPipelineSection,
@@ -396,8 +395,7 @@ export function WorkContent({
       jiraSourceId && issueOverview?.issue.id === selected && !!issueOverview.issue.revision
         ? issueOverview
         : undefined,
-    cacheKey: detailKey,
-    readCache,
+    ...sectionCacheScope(!!jiraSourceId && mode === 'issues', detailKey, readCache),
     enabled: !!jiraSourceId && mode === 'issues' && !!selected && readConnected,
     refreshToken: sectionRevision,
     load: loadIssueDiscussion,

@@ -32,8 +32,27 @@ const runExec = promisify(execFile)
  * - Signed-in Browser Region bindings (private profiles excluded)
  * - Live-page text edit -> exact `file:line` source locator
  */
+function normalizeComparableUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw)
+    const pathname = parsed.pathname.replace(/\/+$/, '') || '/'
+    return `${parsed.origin}${pathname}`
+  } catch {
+    return raw.replace(/\/+$/, '')
+  }
+}
+
+function urlMatchesBinding(pageUrl: string, bindingUrl: string): boolean {
+  if (!pageUrl || !bindingUrl) return false
+  if (pageUrl === bindingUrl) return true
+  const pageNorm = normalizeComparableUrl(pageUrl)
+  const bindingNorm = normalizeComparableUrl(bindingUrl)
+  return pageNorm === bindingNorm || pageUrl.startsWith(bindingUrl)
+}
+
 export class BrowserLiveTools {
   private readonly rewindBuffers = new Map<string, TabRewindBuffer>()
+  private readonly rewindSequences = new Map<string, number>()
   private readonly leases = new Map<string, BrowserControllerLease>()
   private readonly forkScenarios = new Map<string, ResponseForkScenario>()
   private readonly regionBindings = new Map<string, BrowserRegionBinding>()
@@ -46,8 +65,45 @@ export class BrowserLiveTools {
     }
     if (!this.rewindBuffers.has(tabId)) {
       this.rewindBuffers.set(tabId, new TabRewindBuffer(tabId, false))
+      this.rewindSequences.set(tabId, 0)
     }
     return { enabled: true }
+  }
+
+  isRewindEnabled(tabId: string): boolean {
+    return this.rewindBuffers.has(tabId)
+  }
+
+  captureRewindFrame(
+    tabId: string,
+    data: Uint8Array | Buffer | string,
+    url: string,
+    drawnByViewer: boolean,
+    mimeType = 'image/jpeg',
+  ): boolean {
+    if (!this.rewindBuffers.has(tabId)) return false
+    let dataUrl: string
+    let byteLength: number
+    if (typeof data === 'string') {
+      dataUrl = data.startsWith('data:') ? data : `data:${mimeType};base64,${data}`
+      const payload = data.startsWith('data:') ? (data.split(',')[1] ?? '') : data
+      byteLength = Buffer.byteLength(payload, 'base64')
+    } else {
+      const buf = Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+      dataUrl = `data:${mimeType};base64,${buf.toString('base64')}`
+      byteLength = buf.byteLength
+    }
+    if (byteLength <= 0) return false
+    const seq = (this.rewindSequences.get(tabId) ?? 0) + 1
+    this.rewindSequences.set(tabId, seq)
+    return this.recordRewindFrame(tabId, {
+      seq,
+      drawnAt: Date.now(),
+      drawnByViewer,
+      byteLength,
+      dataUrl,
+      url,
+    })
   }
 
   recordRewindFrame(tabId: string, frame: RewindFrame): boolean {
@@ -69,6 +125,7 @@ export class BrowserLiveTools {
   clearRewind(tabId: string): void {
     this.rewindBuffers.get(tabId)?.clear()
     this.rewindBuffers.delete(tabId)
+    this.rewindSequences.delete(tabId)
   }
 
   // --- Continue on Phone (Controller Lease) ---
@@ -140,6 +197,17 @@ export class BrowserLiveTools {
 
   listRegionBindings(): BrowserRegionBinding[] {
     return [...this.regionBindings.values()]
+  }
+
+  matchingRegionBindings(url: string, profileId?: string): BrowserRegionBinding[] {
+    if (!url) return []
+    const out: BrowserRegionBinding[] = []
+    for (const binding of this.regionBindings.values()) {
+      if (binding.isPrivate) continue
+      if (profileId && binding.profileId !== 'default' && binding.profileId !== profileId) continue
+      if (urlMatchesBinding(url, binding.url)) out.push(binding)
+    }
+    return out
   }
 
   removeRegionBinding(id: string): boolean {

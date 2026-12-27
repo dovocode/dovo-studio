@@ -1,5 +1,19 @@
-import { HStack, Link, Text, VStack } from '@expo/ui/swift-ui'
 import {
+  AccessoryWidgetBackground,
+  HStack,
+  Image,
+  Label,
+  Link,
+  Spacer,
+  Text,
+  VStack,
+  ZStack,
+} from '@expo/ui/swift-ui'
+import {
+  background,
+  cornerRadius,
+  frame,
+  padding,
   containerBackground,
   font,
   foregroundStyle,
@@ -25,85 +39,125 @@ export default createWidget<LauncherWidgetProps>(
       text: '#e7eaec',
       muted: '#b5b8bc',
       accent: '#76bee9',
+      surface: '#1a1c20',
+      selection: '#152c39',
+      success: '#71d29d',
     }
     const family = environment.widgetFamily
+    const plain =
+      environment.isLuminanceReduced ||
+      environment.widgetRenderingMode === 'accented' ||
+      environment.widgetRenderingMode === 'vibrant'
+    const card = (color: string, radius = 12) =>
+      plain ? [] : [background(color), cornerRadius(radius)]
+    const caption = [font({ size: 11 }), foregroundStyle(palette.muted), lineLimit(1)]
+    const brand = <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
     const modifiers = [
       widgetURL('dovo://quick-ai'),
       foregroundStyle(palette.text),
-      containerBackground(palette.background, 'widget'),
+      containerBackground(plain ? 'transparent' : palette.background, 'widget'),
     ]
     const status = props.total > 0 ? `${props.online}/${props.total} online` : 'Tap to ask'
-
-    if (family === 'accessoryCircular') {
+    if (family === 'accessoryCircular')
       return (
-        <VStack alignment="center" spacing={1} modifiers={modifiers}>
-          <Text modifiers={[font({ weight: 'bold', size: 12 })]}>Dovo</Text>
-          <Text modifiers={[font({ weight: 'semibold', size: 11 })]}>AI</Text>
+        <ZStack modifiers={modifiers}>
+          <AccessoryWidgetBackground />
+          <VStack spacing={2}>
+            <Image
+              systemName="sparkles"
+              modifiers={[font({ size: 18 }), foregroundStyle(palette.accent)]}
+            />
+            <Text modifiers={[font({ size: 11, weight: 'bold' })]}>Dovo</Text>
+          </VStack>
+        </ZStack>
+      )
+    if (family === 'accessoryRectangular')
+      return (
+        <VStack alignment="leading" spacing={3} modifiers={modifiers}>
+          <Label
+            title="Dovo Quick AI"
+            systemImage="sparkles"
+            modifiers={[font({ size: 13, weight: 'bold' }), lineLimit(1)]}
+          />
+          <Text modifiers={caption}>{status}</Text>
         </VStack>
       )
-    }
-
-    if (family === 'accessoryRectangular') {
-      return (
-        <VStack alignment="leading" spacing={2} modifiers={modifiers}>
-          <Text modifiers={[font({ weight: 'bold', size: 13 }), lineLimit(1)]}>Dovo Quick AI</Text>
-          <Text modifiers={[font({ size: 11 }), lineLimit(1), foregroundStyle(palette.muted)]}>
-            {status}
+    const small = family === 'systemSmall'
+    const header = (
+      <HStack spacing={4}>
+        {brand}
+        <Spacer />
+        <HStack
+          spacing={4}
+          modifiers={
+            small ? [] : [padding({ horizontal: 8, vertical: 4 }), ...card(palette.surface)]
+          }
+        >
+          <Image
+            systemName="circle.fill"
+            modifiers={[
+              font({ size: 7 }),
+              foregroundStyle(props.online ? palette.success : palette.muted),
+            ]}
+          />
+          <Text modifiers={caption}>
+            {small && props.total ? `${props.online}/${props.total}` : status}
           </Text>
-        </VStack>
-      )
-    }
-
-    if (family === 'systemSmall') {
+        </HStack>
+      </HStack>
+    )
+    if (small)
       return (
-        <VStack alignment="leading" spacing={6} modifiers={modifiers}>
-          <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
-          <Text modifiers={[font({ weight: 'semibold', size: 14 })]}>Quick AI</Text>
-          <Text modifiers={[font({ size: 11 }), lineLimit(1), foregroundStyle(palette.muted)]}>
-            {status}
-          </Text>
+        <VStack alignment="leading" spacing={9} modifiers={modifiers}>
+          {header}
+          <VStack
+            alignment="leading"
+            spacing={4}
+            modifiers={[
+              frame({ maxWidth: Infinity, maxHeight: Infinity, alignment: 'leading' }),
+              padding({ all: 10 }),
+              ...card(palette.surface),
+            ]}
+          >
+            <Image
+              systemName="sparkles"
+              modifiers={[font({ size: 23 }), foregroundStyle(palette.accent)]}
+            />
+            <Text modifiers={[font({ size: 17, weight: 'bold' })]}>Quick AI</Text>
+            <Text modifiers={caption}>Ask &amp; review</Text>
+          </VStack>
         </VStack>
       )
-    }
-
+    const tiles = [
+      { title: 'Quick AI', icon: 'sparkles', url: 'dovo://quick-ai' },
+      { title: 'Search', icon: 'magnifyingglass', url: 'dovo://search' },
+      { title: 'Start a task', icon: 'square.and.pencil', url: 'dovo://launch' },
+    ] as const
     return (
       <VStack alignment="leading" spacing={10} modifiers={modifiers}>
-        <HStack spacing={6}>
-          <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
-          <Text modifiers={[font({ size: 11 }), foregroundStyle(palette.muted)]}>{status}</Text>
-        </HStack>
-        <HStack spacing={14}>
-          <Link destination="dovo://quick-ai">
-            <VStack alignment="leading" spacing={2}>
-              <Text
-                modifiers={[
-                  font({ weight: 'semibold', size: 13 }),
-                  foregroundStyle(palette.accent),
-                ]}
-              >
-                Quick AI
-              </Text>
-              <Text modifiers={[font({ size: 11 }), foregroundStyle(palette.muted)]}>
-                Ask & review
-              </Text>
-            </VStack>
-          </Link>
-          <Link destination="dovo://search">
-            <VStack alignment="leading" spacing={2}>
-              <Text modifiers={[font({ weight: 'semibold', size: 13 })]}>Search</Text>
-              <Text modifiers={[font({ size: 11 }), foregroundStyle(palette.muted)]}>
-                Threads & more
-              </Text>
-            </VStack>
-          </Link>
-          <Link destination="dovo://launch">
-            <VStack alignment="leading" spacing={2}>
-              <Text modifiers={[font({ weight: 'semibold', size: 13 })]}>Start a task</Text>
-              <Text modifiers={[font({ size: 11 }), foregroundStyle(palette.muted)]}>
-                New thread
-              </Text>
-            </VStack>
-          </Link>
+        {header}
+        <HStack spacing={7}>
+          {tiles.map((tile) => {
+            const primary = tile.icon === 'sparkles'
+            return (
+              <Link key={tile.url} destination={tile.url}>
+                <VStack
+                  spacing={7}
+                  modifiers={[
+                    frame({ maxWidth: Infinity }),
+                    padding({ vertical: 14 }),
+                    foregroundStyle(primary ? palette.accent : palette.text),
+                    ...card(primary ? palette.selection : palette.surface),
+                  ]}
+                >
+                  <Image systemName={tile.icon} modifiers={[font({ size: 19 })]} />
+                  <Text modifiers={[font({ size: 12, weight: 'semibold' }), lineLimit(1)]}>
+                    {tile.title}
+                  </Text>
+                </VStack>
+              </Link>
+            )
+          })}
         </HStack>
       </VStack>
     )

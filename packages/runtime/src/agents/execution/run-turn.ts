@@ -59,11 +59,14 @@ import { estimatedTurnCost } from '../tasks/estimated-cost.js'
 import { providerSupportsBackgroundCompaction } from '@dovo/protocol'
 import { compactBotSession, completedCompaction } from '../tasks/compaction.js'
 import type { BackgroundCompactionCoordinator } from '../tasks/background-compaction.js'
+import type { McpGatewayStore } from '../../mcp-oauth/gateway.js'
 import { updateSubagents } from './subagents.js'
 import { ReasoningEvents, safeReasoningEvent } from './reasoning-event.js'
 import type { AcpLaunch, AgentSteer, AgentRun, NativeAgentSession } from './types.js'
 import {
+  decode,
   decodeResult,
+  mcpServerSchema,
   minValue,
   maxValue,
   claudeProviderRetry,
@@ -175,6 +178,12 @@ export class TaskTurnRunner {
   setBackgroundCompaction(coordinator: BackgroundCompactionCoordinator) {
     this.backgroundCompaction = coordinator
   }
+  private mcpGateway?: McpGatewayStore
+  private mcpGatewayEnabled: () => boolean = () => false
+  setMcpGateway(gateway: McpGatewayStore, isEnabled: () => boolean) {
+    this.mcpGateway = gateway
+    this.mcpGatewayEnabled = isEnabled
+  }
   setNativeSessions(
     callback: NonNullable<TaskTurnRunner['onNativeSession']>,
     owns: TaskTurnRunner['ownsNativeSession'],
@@ -208,6 +217,7 @@ export class TaskTurnRunner {
     error?: string
     parentTaskId?: string
     storedAnswer?: string
+    compacted?: boolean
   }) => void
   setTurnObserver(observer: NonNullable<TaskTurnRunner['turnObserver']>) {
     this.turnObserver = observer
@@ -921,6 +931,41 @@ export class TaskTurnRunner {
               server.name === 'dovo_task' ? sandboxes.toolServer(id, server) : server,
             )
         }
+        // Expose enabled MCP Gateway servers directly over Streamable HTTP with a scoped session token.
+        if (this.mcpGateway && this.mcpGatewayEnabled() && this.taskTools) {
+          const gatewayServers = this.mcpGateway.list().filter((srv) => srv.enabled)
+          if (gatewayServers.length > 0) {
+            const gatewayToken = this.mcpGateway.issueSessionToken(id)
+            const gwHost =
+              this.taskTools.host === '0.0.0.0' || this.taskTools.host === '::'
+                ? '127.0.0.1'
+                : this.taskTools.host
+            const formattedHost = gwHost.includes(':') ? `[${gwHost}]` : gwHost
+            const existingNames = new Set(resources.mcpServers.map((server) => server.name))
+            for (const gwServer of gatewayServers) {
+              const serverName = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(gwServer.name)
+                ? gwServer.name
+                : gwServer.id
+              if (
+                existingNames.has(serverName) ||
+                serverName === 'dovo_task' ||
+                serverName === CUA_SERVER_NAME
+              ) {
+                continue
+              }
+              let entry = decode(mcpServerSchema, {
+                name: serverName,
+                enabled: true,
+                transport: 'http',
+                url: `http://${formattedHost}:${this.taskTools.port}/api/mcp/up/${encodeURIComponent(gwServer.id)}`,
+                headerValues: { Authorization: `Bearer ${gatewayToken}` },
+              })
+              if (sandboxes) entry = sandboxes.toolServer(id, entry)
+              resources.mcpServers.push(entry)
+              existingNames.add(serverName)
+            }
+          }
+        }
         // Warm providers retain MCP connections with their native children. Bind tools to
         // the provider session; resolve the active attempt at admission without a restart.
         let toolBinding: { id: string; fingerprint: string } | undefined
@@ -1473,7 +1518,48 @@ export class TaskTurnRunner {
                 usageRatio: used / limit,
                 enabled: true,
               },
-              async () => undefined,
+              async (mode, trigger) => {
+                const bgAdapter = await prefetchedAdapterPromise
+                const bgSignal = AbortSignal.any([controller.signal, AbortSignal.timeout(120_000)])
+                if (mode === 'start-fork') {
+                  let forkSessionId: string | undefined
+                  await bgAdapter.run({
+                    agent,
+                    cwd,
+                    prompt: '/compact',
+                    sessionId: trigger.sessionId,
+                    forkSession: true,
+                    compact: true,
+                    tools: 'none',
+                    signal: bgSignal,
+                    onSession: (nextSessionId) => {
+                      if (nextSessionId && nextSessionId !== trigger.sessionId) {
+                        forkSessionId = nextSessionId
+                      }
+                    },
+                    onActivity: () => {},
+                    onText: () => {},
+                    approve: async () => 'deny',
+                    ask: async () => null,
+                  })
+                  return forkSessionId ? { forkSessionId } : undefined
+                }
+                await bgAdapter.run({
+                  agent,
+                  cwd,
+                  prompt: '/compact',
+                  sessionId: trigger.sessionId,
+                  compact: true,
+                  tools: 'none',
+                  signal: bgSignal,
+                  onSession: () => {},
+                  onActivity: () => {},
+                  onText: () => {},
+                  approve: async () => 'deny',
+                  ask: async () => null,
+                })
+                return undefined
+              },
             )
           }
         }
@@ -2922,6 +3008,7 @@ export class TaskTurnRunner {
                   contextWindowSize: latestSummary.contextUsage?.limit,
                   error: latestSummary.error,
                   parentTaskId: latestSummary.delegation?.parentTaskId,
+                  compacted: compactRequested,
                 })
               }
             }),

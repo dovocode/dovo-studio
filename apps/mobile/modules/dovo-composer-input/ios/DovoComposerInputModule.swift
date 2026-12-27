@@ -96,6 +96,7 @@ final class ReferenceAttachment: NSTextAttachment {
 
 final class ComposerTextView: UITextView {
   var richContentImageReceived: ((String, String, String) -> Void)?
+  private static let maxPasteImageBytes = 12 * 1024 * 1024
   private static let pasteImageTypes: [(uti: String, mime: String, ext: String)] = [
     ("com.compuserve.gif", "image/gif", "gif"),
     ("org.webmproject.webp", "image/webp", "webp"),
@@ -123,9 +124,14 @@ final class ComposerTextView: UITextView {
   override func paste(_ sender: Any?) {
     guard isEditable else { return }
     let pb = UIPasteboard.general
+    var skippedLargeImage = false
     if let handler = richContentImageReceived, !pb.hasStrings || pb.hasImages {
       for candidate in Self.pasteImageTypes {
-        if let data = pb.data(forPasteboardType: candidate.uti), !data.isEmpty, data.count <= 12 * 1024 * 1024 {
+        if let data = pb.data(forPasteboardType: candidate.uti), !data.isEmpty {
+          guard data.count <= Self.maxPasteImageBytes else {
+            skippedLargeImage = true
+            continue
+          }
           let filename = "pasted-\(UUID().uuidString.prefix(8).lowercased()).\(candidate.ext)"
           let dest = FileManager.default.temporaryDirectory.appendingPathComponent("dovo-\(UUID().uuidString).\(candidate.ext)")
           if (try? data.write(to: dest, options: .atomic)) != nil {
@@ -135,8 +141,23 @@ final class ComposerTextView: UITextView {
         }
       }
     }
-    guard let text = pb.string, let range = selectedTextRange else { return }
+    guard let text = pb.string else {
+      if skippedLargeImage { showLargeImageAlert() }
+      return
+    }
+    guard let range = selectedTextRange else { return }
     replace(range, withText: text)
+  }
+  private func showLargeImageAlert() {
+    var presenter = window?.rootViewController
+    while let presented = presenter?.presentedViewController, !presented.isBeingDismissed { presenter = presented }
+    let alert = UIAlertController(
+      title: "Image not pasted",
+      message: "The image is larger than 12 MB. Copy a smaller image and try again.",
+      preferredStyle: .alert
+    )
+    alert.addAction(UIAlertAction(title: "OK", style: .default))
+    presenter?.present(alert, animated: true)
   }
   func source(in range: NSRange? = nil) -> String {
     let attributed = attributedText ?? NSAttributedString()

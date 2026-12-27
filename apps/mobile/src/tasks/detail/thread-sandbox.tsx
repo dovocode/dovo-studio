@@ -12,6 +12,7 @@ import * as runtimeProvider from '../../runtime/connection/provider'
 import { useSelectedRuntime } from '../../runtime/connection/selector'
 import { Text } from '../../ui/content/text'
 import { Icon } from '../../ui/controls/icon'
+import { Sheet } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
 
 function useThreadSandbox(task: Task) {
@@ -126,5 +127,94 @@ export function ThreadSandboxChoice({
         </Text>
       )}
     </View>
+  )
+}
+
+/** Bottom-sheet picker for Host vs Mise sandbox on Start Thread. */
+export function ThreadSandboxSheet({
+  task,
+  disabled,
+  onChange,
+  onClose,
+}: {
+  task: Task
+  disabled: boolean
+  onChange: (value: ContainerSandbox) => void
+  onClose: () => void
+}) {
+  const uiText = useInterfaceText()
+  const { colors, styles } = useTheme()
+  const { supported, sandbox, projectDefault, status } = useThreadSandbox(task)
+  if (!supported) return null
+  const enabled = containerSandboxEnabled(sandbox)
+  const choose = (mode: ContainerSandbox['mode']) => {
+    onChange({
+      ...(task.containerSandbox ?? projectDefault ?? { mode: 'off' }),
+      mode,
+    })
+    onClose()
+  }
+  return (
+    <Sheet title={uiText('Environment')} onClose={onClose}>
+      <View style={{ gap: 8 }}>
+        {(
+          [
+            [
+              'off',
+              uiText('Host'),
+              uiText('The agent runs on this computer with your user account.'),
+            ],
+            [
+              'mise',
+              uiText('Mise sandbox'),
+              uiText(
+                'The agent, its commands and its terminals run in a container. Only this checkout and the harness login are mounted.',
+              ),
+            ],
+          ] as const
+        ).map(([mode, label, description]) => {
+          const selected = mode === 'mise' ? enabled : !enabled
+          return (
+            <Pressable
+              key={mode}
+              accessibilityRole="radio"
+              accessibilityLabel={label}
+              accessibilityState={{ checked: selected, disabled }}
+              disabled={disabled}
+              onPress={() => choose(mode)}
+              style={({ pressed }) => ({
+                minHeight: 56,
+                borderRadius: 12,
+                padding: 12,
+                flexDirection: 'row',
+                alignItems: 'flex-start',
+                gap: 10,
+                backgroundColor: pressed || selected ? colors.selection : colors.surface,
+                opacity: disabled ? 0.5 : 1,
+              })}
+            >
+              <Icon
+                name={mode === 'mise' ? 'stack' : 'device'}
+                size={16}
+                color={selected ? colors.accent : colors.muted}
+              />
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={[styles.text, { fontWeight: '500' }]}>{label}</Text>
+                <Text style={[styles.muted, { fontSize: 12 }]}>{description}</Text>
+              </View>
+              {selected && <Icon name="check" size={16} color={colors.accent} />}
+            </Pressable>
+          )
+        })}
+        {enabled && sandbox?.network === 'none' && (
+          <Text style={[styles.muted, { fontSize: 12 }]}>{uiText(sandboxNetworkWarning)}</Text>
+        )}
+        {enabled && status && !status.available && !!status.message && (
+          <Text accessibilityRole="alert" style={{ color: colors.error, fontSize: 12 }}>
+            {status.message}
+          </Text>
+        )}
+      </View>
+    </Sheet>
   )
 }

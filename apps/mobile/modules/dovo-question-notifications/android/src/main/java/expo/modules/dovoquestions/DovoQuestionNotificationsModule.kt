@@ -15,6 +15,8 @@ import android.util.AtomicFile
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.RemoteInput
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.google.firebase.messaging.RemoteMessage
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -111,7 +113,12 @@ class QuestionMessagingService : ExpoFirebaseMessagingService() {
     val data = JSONObject(remoteMessage.data)
     val kind = data.optString("kind")
     val inputType = data.optString("inputType")
-    if (kind == "input" && inputType == "question" && data.has("question")) {
+    val finished = kind in listOf("done", "finished", "failed", "checks-passed", "checks-failed")
+    // In the foreground the app's JavaScript rules hide a push for a visible card or a computer
+    // whose notifications are off.
+    if (isAppInForeground() && (finished || kind == "input" && inputType == "approval")) {
+      super.onMessageReceived(remoteMessage)
+    } else if (kind == "input" && inputType == "question" && data.has("question")) {
       try {
         if (QuestionVault.read(this, "connections").has(data.getString("runtimeId"))) QuestionNotification.show(this, data)
       } catch (_: Exception) {
@@ -123,10 +130,13 @@ class QuestionMessagingService : ExpoFirebaseMessagingService() {
       } catch (_: Exception) {
         QuestionNotification.showApproval(this, data, "Open Dovo to review this approval.")
       }
-    } else if (kind in listOf("done", "finished", "failed", "checks-passed", "checks-failed")) {
+    } else if (finished) {
       QuestionNotification.showFinished(this, data)
     } else super.onMessageReceived(remoteMessage)
   }
+
+  private fun isAppInForeground() =
+    ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
 }
 
 private object QuestionNotification {

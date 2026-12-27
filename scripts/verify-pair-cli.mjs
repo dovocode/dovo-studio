@@ -99,9 +99,17 @@ try {
     assert.equal(code.address, 'http://example.internal.dovo.network:8787')
     assert.match(code.code, /^\d{8}$/)
     assert.ok(!JSON.stringify(code).includes(connection.token))
-    const pending = await post('/api/pair/request', { code: code.code, name: `Phone ${decision}` })
+    const pending = await post('/api/pair/request', {
+      protocolVersion: 2,
+      code: code.code,
+      name: `Phone ${decision}`,
+    })
     assert.equal(pending.status, 200)
-    assert.equal((await post('/api/pair/request', { code: code.code, name: 'Replay' })).status, 400)
+    assert.equal(
+      (await post('/api/pair/request', { protocolVersion: 2, code: code.code, name: 'Replay' }))
+        .status,
+      400,
+    )
     assert.ok((await cli(['devices'])).pending.some((device) => device.id === pending.body.id))
     await cli([decision, pending.body.id])
     const claim = await post('/api/pair/claim', pending.body)
@@ -112,7 +120,11 @@ try {
   const automatic = await cli(['code'])
   assert.equal(automatic.autoApprove, true)
   for (const name of ['Automatic phone', 'Automatic web']) {
-    const request = await post('/api/pair/request', { code: automatic.code, name })
+    const request = await post('/api/pair/request', {
+      protocolVersion: 2,
+      code: automatic.code,
+      name,
+    })
     assert.equal(request.status, 200)
     const claimed = await post('/api/pair/claim', request.body)
     assert.equal(claimed.body.status, 'approved')

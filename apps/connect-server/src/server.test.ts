@@ -288,6 +288,9 @@ describe('optional account discovery', () => {
     expect(
       (await (await f.request('/v1/servers', { headers: b.headers })).json()).servers[0].name,
     ).toBe('Second')
+    expect(
+      (await f.request('/v1/servers/%E0%A4%A', { method: 'DELETE', headers: a.headers })).status,
+    ).toBe(400)
   })
   it('rejects missing browser state, cross-origin confirmation, expiry and cancelled login', async () => {
     const f = await fixture(),

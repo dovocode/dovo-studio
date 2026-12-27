@@ -1,15 +1,17 @@
-import { afterEach, expect, it } from 'vite-plus/test'
+import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { publishConnection } from './connection'
 import { setupServer } from './server-config'
-import { serverStatus } from './server-manager'
+import { processExists, serverStatus } from './server-manager'
 
 const directories: string[] = []
 const servers: Server[] = []
 afterEach(async () => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   for (const server of servers.splice(0)) {
     server.closeAllConnections()
     await new Promise<void>((resolve, reject) =>
@@ -51,4 +53,22 @@ it.each([
   expect(result.running).toBe(fixture.running)
   expect(JSON.stringify(result)).not.toContain(token)
   expect(Boolean(result.error)).toBe(!fixture.running)
+})
+
+it('treats EPERM from process.kill(pid, 0) as not an owned runtime process', () => {
+  vi.spyOn(process, 'kill').mockImplementation(() => {
+    throw Object.assign(new Error('kill EPERM'), { code: 'EPERM' })
+  })
+  expect(processExists(1)).toBe(false)
+})
+
+it('uses dovo-server commands in stopped status messages for packaged installs', async () => {
+  vi.stubEnv('DOVO_SERVER_DISTRIBUTION', 'archive')
+  const directory = mkdtempSync(join(tmpdir(), 'dovo-server-status-pkg-'))
+  directories.push(directory)
+  setupServer(directory, { host: '127.0.0.1', port: '51464' })
+  const status = await serverStatus(directory)
+  expect(status.running).toBe(false)
+  expect(status.error).toContain('Run dovo-server start')
+  expect(status.error).not.toContain('pnpm server')
 })

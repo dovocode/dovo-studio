@@ -6,7 +6,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { PullReadinessPanel } from './readiness'
 import { MobilePullCodeReview } from './code-review'
 import { MobileQuickApprovePullButton } from '../../../tasks/daily-ergonomics-mobile'
-import { prQuickApproveResponseSchema } from '@dovo/protocol'
+import { quickApprove } from './quick-approve'
 import { PullAgentChat } from './agent-chat'
 import { PullLinkedThreads } from './linked-threads'
 import { AutomationSubjectRuns } from '../../../jobs/automation-subject-runs'
@@ -64,7 +64,7 @@ import {
   integrationDraftKey,
   useDetailDraft,
 } from '../../../runtime/state/detail-drafts'
-import { pullDestination, type PullTab } from './pull-destination'
+import { pullDestination, pullFragment, type PullTab } from './pull-destination'
 const pullNavigation = createDetailDrafts<{ tab: PullTab; metadataOpen: boolean }>({
   isClean: () => true,
 })
@@ -313,7 +313,7 @@ export function PullDetail({
         ) ?? detail?.comments.find((comment) => comment.kind === 'inline')
       if (inline) {
         anchored.current = false
-        setFragment(new URL(inline.url).hash || `#${inline.id}`)
+        setFragment(pullFragment(inline.url))
         setTab('changes')
         setChangesOpened(true)
         return
@@ -903,28 +903,21 @@ export function PullDetail({
                 <PullSectionStatus label={uiText('Checks')} section={sections.checks} />
                 <PullSectionStatus label={uiText('Reviews')} section={sections.discussion} />
                 <MobileQuickApprovePullButton
+                  key={discussionScope}
                   supported={snapshot?.prQuickApproveSupported === true}
                   headSha={detail.pull.headSha}
                   state={detail.pull.state}
                   draft={detail.pull.draft}
-                  busy={quickApproveBusy || !connected}
+                  busy={quickApproveBusy || actionDisabled}
                   onApprove={(expectedHeadSha) => {
                     setQuickApproveBusy(true)
                     void runClientEffect(
-                      callEffect(
-                        '/api/scm/pulls/quick-approve',
-                        { repositoryId, number, expectedHeadSha },
-                        prQuickApproveResponseSchema,
-                      ),
+                      quickApprove(callEffect, repositoryId, detail, account, expectedHeadSha),
                     )
                       .then((res) => {
-                        if (res.staleHead) {
-                          Alert.alert(
-                            uiText('New commits pushed'),
-                            uiText('Refresh and review the latest commits before approving.'),
-                          )
-                        }
-                        refresh()
+                        if (res.pendingReviewDecision)
+                          Alert.alert(uiText('Approval failed'), res.message)
+                        onPosted()
                       })
                       .catch((cause) => {
                         Alert.alert(

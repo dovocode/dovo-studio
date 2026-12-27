@@ -43,15 +43,15 @@ export function extractTranslatableSegments(
   const state = (
     globalThis as unknown as {
       __dovoTranslate?: {
-        nodes: Map<number, Text>
+        nodes: Map<Text, number[]>
         originals: Map<Text, string>
       }
     }
-  ).__dovoTranslate ?? { nodes: new Map<number, Text>(), originals: new Map<Text, string>() }
+  ).__dovoTranslate ?? { nodes: new Map<Text, number[]>(), originals: new Map<Text, string>() }
   ;(
     globalThis as unknown as {
       __dovoTranslate?: {
-        nodes: Map<number, Text>
+        nodes: Map<Text, number[]>
         originals: Map<Text, string>
       }
     }
@@ -81,12 +81,26 @@ export function extractTranslatableSegments(
     const original = state.originals.get(textNode) ?? textNode.nodeValue ?? ''
     const trimmed = original.trim()
     if (trimmed.length < 2 || /^[\d\s.,:;!?@#$%^&*()_+\-=[\]{}|\\/<>~`'"]+$/.test(trimmed)) continue
-    if (!state.originals.has(textNode)) state.originals.set(textNode, original)
-    const id = nextId++
-    state.nodes.set(id, textNode)
-    const bounded = trimmed.slice(0, 1200)
-    segments.push({ id, text: bounded })
-    totalChars += bounded.length
+    if (totalChars + trimmed.length > maxChars) continue
+    const chunks: string[] = []
+    let remaining = trimmed
+    while (remaining.length > 1200) {
+      const space = remaining.lastIndexOf(' ', 1199)
+      let end = space > 600 ? space + 1 : 1200
+      if (/[\uD800-\uDBFF]/.test(remaining[end - 1]!)) end--
+      chunks.push(remaining.slice(0, end))
+      remaining = remaining.slice(end)
+    }
+    chunks.push(remaining)
+    if (segments.length + chunks.length > maxSegments) continue
+    state.originals.set(textNode, original)
+    const ids = chunks.map((text) => {
+      const id = nextId++
+      segments.push({ id, text })
+      return id
+    })
+    state.nodes.set(textNode, ids)
+    totalChars += trimmed.length
   }
   return segments
 }
@@ -96,20 +110,20 @@ export function applyTranslatedSegments(translations: TranslateSegment[]): numbe
   const state = (
     globalThis as unknown as {
       __dovoTranslate?: {
-        nodes: Map<number, Text>
+        nodes: Map<Text, number[]>
         originals: Map<Text, string>
       }
     }
   ).__dovoTranslate
   if (!state) return 0
   let applied = 0
-  for (const item of translations) {
-    const node = state.nodes.get(item.id)
-    if (!node || !node.isConnected) continue
+  const byId = new Map(translations.map(({ id, text }) => [id, text.trim()]))
+  for (const [node, ids] of state.nodes) {
+    if (!node.isConnected || !ids.every((id) => byId.get(id))) continue
     const original = state.originals.get(node) ?? node.nodeValue ?? ''
     const leading = original.match(/^\s*/)?.[0] ?? ''
     const trailing = original.match(/\s*$/)?.[0] ?? ''
-    node.nodeValue = `${leading}${item.text.trim()}${trailing}`
+    node.nodeValue = leading + ids.map((id) => byId.get(id)).join(' ') + trailing
     applied++
   }
   return applied
@@ -120,7 +134,7 @@ export function restoreTranslatedPage(): number {
   const state = (
     globalThis as unknown as {
       __dovoTranslate?: {
-        nodes: Map<number, Text>
+        nodes: Map<Text, number[]>
         originals: Map<Text, string>
       }
     }

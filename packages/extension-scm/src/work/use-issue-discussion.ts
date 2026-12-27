@@ -164,16 +164,17 @@ function useSection(input: Input, section: Section) {
     }
     // Cache reads may finish after the live section. Cache invalidation stays ordered with writes.
     const hydration = (async () => {
+      if (!cacheKey || !readCache) return
       try {
         if (invalidated) {
-          await readCache?.remove(key)
-          const legacy = await readCache?.read(cacheKey, cachedSchema)
-          if (legacy && !legacy.value.overviewOnly) await readCache?.remove(cacheKey)
+          await readCache.remove(key)
+          const legacy = await readCache.read(cacheKey, cachedSchema)
+          if (legacy && !legacy.value.overviewOnly) await readCache.remove(cacheKey)
         }
         const saved = invalidated
           ? undefined
-          : ((await readCache?.read(key, cachedSchema)) ??
-            (await readCache?.read(cacheKey, cachedSchema)))
+          : ((await readCache.read(key, cachedSchema)) ??
+            (await readCache.read(cacheKey, cachedSchema)))
         if (stopped || liveLoaded) return
         if (saved && !saved.value.overviewOnly && matchingIssueSection(overview, saved.value)) {
           depth.current = saved.value.loadedPages ?? 1

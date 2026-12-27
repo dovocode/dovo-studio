@@ -1,6 +1,7 @@
 import { configureBrowserDoNotTrack } from './browser-user-agent'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vite-plus/test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { decode, desktopBrowserHostSchema } from '@dovo/protocol'
@@ -171,6 +172,7 @@ const mocks = vi.hoisted(() => {
     menu: vi.fn<(items: import('electron').MenuItemConstructorOptions[]) => { popup: () => void }>(
       () => ({ popup: () => {} }),
     ),
+    readClipboard: vi.fn<() => Promise<string> | string>(() => ''),
     clipboard: vi.fn<(value: string) => void>(),
     view,
     window,
@@ -277,7 +279,7 @@ vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => visibilityDirectory },
   Menu: { buildFromTemplate: mocks.menu },
   dialog: { showMessageBox: mocks.chooseAccount, showMessageBoxSync: mocks.showMessageBoxSync },
-  clipboard: { writeText: mocks.clipboard },
+  clipboard: { writeText: mocks.clipboard, readText: mocks.readClipboard },
   BrowserWindow: { fromWebContents: () => mocks.windowFor ?? mocks.window },
   WebContentsView: class {
     constructor(options: unknown) {
@@ -302,13 +304,20 @@ import {
   readHostMemoryHeadroom,
   registerBrowser,
 } from './browser'
+const originalMemoryInfo = Object.getOwnPropertyDescriptor(process, 'getSystemMemoryInfo')
 afterEach(async () => {
   for (const registration of registrations.splice(0)) await registration.dispose()
+  if (originalMemoryInfo) Object.defineProperty(process, 'getSystemMemoryInfo', originalMemoryInfo)
+  else Reflect.deleteProperty(process, 'getSystemMemoryInfo')
   vi.unstubAllEnvs()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
 beforeEach(() => {
+  Object.defineProperty(process, 'getSystemMemoryInfo', {
+    configurable: true,
+    value: () => ({ total: 16_777_216, available: 8_388_608, free: 8_388_608 }),
+  })
   vi.clearAllMocks()
   mocks.linkProfile.mockReturnValue(undefined)
   mocks.windowFor = undefined
@@ -4852,6 +4861,40 @@ it('captures page health without logging request URLs and discards a late captur
   await expect(call(event, command)).rejects.toThrow('changed during capture')
 })
 
+it('accepts a passkey choice across load completion but cancels on reload', async () => {
+  const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+  try {
+    const call = handler()
+    await call(event, workspaceShow)
+    const choose = mocks.contents.session.on.mock.calls.find(
+      ([name]) => name === 'select-webauthn-authenticator',
+    )?.[1]
+    if (typeof choose !== 'function') throw new Error('Missing authenticator chooser')
+    const details = {
+      frame: mocks.contents.mainFrame,
+      relyingPartyId: 'example.com',
+      authenticators: ['platformPasskeys', 'touchID'],
+    }
+    const reply = vi.fn<(id?: string) => void>()
+    mocks.chooseAccount.mockImplementationOnce(async () => {
+      listener('did-finish-load')?.()
+      await Promise.resolve()
+      await Promise.resolve()
+      return { response: 2 }
+    })
+    await choose(details, reply)
+    expect(reply).toHaveBeenLastCalledWith('touchID')
+    mocks.chooseAccount.mockImplementationOnce(async () => {
+      listener('did-start-navigation')?.({}, workspaceShow.url, false, true)
+      return { response: 2 }
+    })
+    await choose(details, reply)
+    expect(reply).toHaveBeenLastCalledWith(undefined)
+  } finally {
+    platform.mockRestore()
+  }
+})
+
 it('lets the active website choose a security key account and cancels after navigation', async () => {
   const call = handler()
   await call(event, workspaceShow)
@@ -5044,6 +5087,42 @@ it('routes openRoutedLink, open-tab, and focus-detached-browser links to the det
   expect(mainStatus.focusedTabKey).toBeUndefined()
 })
 
+it('opens a local PDF with escaped characters and returns only its filename', async () => {
+  const call = handler()
+  await call(event, workspaceShow)
+  const filename = 'local report #2.pdf'
+  const path = join(visibilityDirectory, filename)
+  writeFileSync(path, '%PDF-1.6')
+  const url = pathToFileURL(path).href
+  const getURL = vi.spyOn(mocks.contents, 'getURL').mockReturnValue(url)
+  try {
+    expect(await call(event, { action: 'pdf-read', key: workspaceShow.key })).toMatchObject({
+      pdfDocument: { filename, url },
+    })
+  } finally {
+    getURL.mockRestore()
+  }
+})
+
+it('reads the current clipboard without enabling history', async () => {
+  const call = handler()
+  await call(event, workspaceShow)
+  mocks.readClipboard.mockResolvedValueOnce('482910')
+  await listener('context-menu')?.(
+    {},
+    {
+      isEditable: true,
+      formControlType: 'input-text',
+      selectionText: '',
+      linkURL: '',
+      srcURL: '',
+    },
+  )
+  expect(mocks.menu.mock.calls.at(-1)?.[0]).toContainEqual(
+    expect.objectContaining({ label: 'Fill OTP · 482910' }),
+  )
+})
+
 it('offers OTP fill/copy and sends links and images to a thread from the context menu', async () => {
   registrations.push(
     registerBrowser('/app/index.html', undefined, undefined, {
@@ -5194,6 +5273,7 @@ it('computes host memory headroom using reclaimable macOS/Linux memory instead o
     idleMs: 30_000,
   })
 
+  Reflect.deleteProperty(process, 'getSystemMemoryInfo')
   // macOS outside Electron (e.g. unit tests) must not mistake low os.freemem() for pressure.
   const macNoElectron = readHostMemoryHeadroom({
     platform: 'darwin',

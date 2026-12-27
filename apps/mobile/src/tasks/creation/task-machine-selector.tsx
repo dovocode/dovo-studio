@@ -29,6 +29,7 @@ export function TaskMachineSelector({
   onAuto,
   onSelectRemote,
   renderControls,
+  openServersRef,
   present,
 }: {
   task: Task
@@ -36,6 +37,7 @@ export function TaskMachineSelector({
   readText?: () => Promise<string>
   disabled: boolean
   renderControls?: ComponentProps<typeof FolderPicker>['renderControls']
+  openServersRef?: ComponentProps<typeof FolderPicker>['openServersRef']
   present?: ComponentProps<typeof FolderPicker>['present']
   onMoving: (moving: boolean) => void
   onAuto: () => Promise<void>
@@ -60,6 +62,7 @@ export function TaskMachineSelector({
         allowOffline={!!onSelectRemote}
         stacked
         renderControls={renderControls}
+        openServersRef={openServersRef}
         present={present}
         autoProject={task.autoProject}
         onAuto={runtime.snapshot?.autoProjectSelectionEnabled === true ? onAuto : undefined}

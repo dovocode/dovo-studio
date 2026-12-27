@@ -63,7 +63,11 @@ export function CreateGithub({
               if (alive) setAvailable(!result.remotes.length)
             }),
           ),
-          Effect.catch(() => nativeEffect(() => undefined)),
+          Effect.catch((cause: unknown) =>
+            nativeEffect(() => {
+              if (alive) setStatus(cause instanceof Error ? cause.message : String(cause))
+            }),
+          ),
         ),
       )
     }, 300)

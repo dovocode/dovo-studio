@@ -103,4 +103,6 @@ appId: com.dovo.studio
       id: Search PRs
     timeout: 15000
 - assertNotVisible: Pipelines
+- tapOn:
+    id: Tab Tasks
 - runFlow: reset-computers.yaml

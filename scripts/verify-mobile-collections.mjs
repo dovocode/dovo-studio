@@ -156,7 +156,7 @@ try {
     `appId: com.dovo.studio
 ---
 - tapOn:
-    id: Tab More
+    text: More actions
 - tapOn: Issues
 - extendedWaitUntil:
     visible: '.*First issue.*'
@@ -212,7 +212,9 @@ try {
 - assertVisible: '.*First pipeline.*'
 - assertVisible: '.*Second pipeline.*'
 - tapOn:
-    id: Tab Automations
+    id: Tab Tasks
+- runFlow: open-settings.yaml
+- tapOn: Automations
 - extendedWaitUntil:
     visible: '.*First automation.*'
     timeout: 15000
@@ -228,7 +230,7 @@ try {
 - assertVisible: '.*Second automation.*'
 - takeScreenshot: dovo-mobile-unified-automations
 - tapOn:
-    id: Tab More
+    text: More actions
 - tapOn: Issues
 - assertVisible: '.*First issue.*'
 - assertVisible: '.*Second issue.*'
@@ -267,7 +269,7 @@ try {
     centerElement: true
 - tapOn: Forget computer
 - tapOn:
-    id: Tab More
+    text: More actions
 - tapOn: Issues
 - assertVisible: '.*Second issue.*'
 - assertNotVisible: '.*First issue.*'

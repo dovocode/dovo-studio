@@ -496,6 +496,21 @@ describe('Safe previews and non-executable open protections', () => {
 })
 
 describe('Platform-specific native search, reveal, and open', () => {
+  it('finds Keynote archives but excludes private keys and checks again on open', async () => {
+    const root = await makeTempDir()
+    const deck = join(root, 'deck.key')
+    const secret = join(root, 'deck-private.key')
+    await writeFile(deck, 'PK\x03\x04Index/Document.iwa')
+    await writeFile(secret, '-----BEGIN PRIVATE KEY-----')
+    configureLauncherFilesPrivacy({ allowedRoots: [root] })
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
+    state.exec.mockResolvedValueOnce({ stdout: deck + '\0' + secret + '\0', stderr: '' })
+    const results = await searchFiles('deck')
+    expect(results.map((entry) => entry.path)).toEqual([deck])
+    await writeFile(deck, '-----BEGIN PRIVATE KEY-----')
+    await expect(fileAction(results[0]!.id, 'open')).rejects.toThrow(/privacy/)
+  })
+
   it('macOS: uses mdfind with -0/-onlyin/-name and /usr/bin/open for reveal and safe open', async () => {
     const root = await makeTempDir()
     const docPath = join(root, 'design-spec.md')

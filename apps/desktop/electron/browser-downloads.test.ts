@@ -130,6 +130,20 @@ it('releases a destination when native setup fails', async () => {
   next.emit('done', {}, 'cancelled')
 })
 
+it('keeps verified file identity when a neighboring download is corrupt', async () => {
+  const work = profile('work')
+  const native = item()
+  const id = await start(work, native)
+  await writeFile(native.getSavePath(), 'saved')
+  native.emit('done', {}, 'completed')
+  work.tracker.dispose()
+  const file = join(f.root, 'browser-downloads', 'work.json')
+  const store = JSON.parse(await readFile(file, 'utf8'))
+  await writeFile(file, JSON.stringify({ ...store, items: [null, ...store.items] }))
+  profile('work').tracker.removeFile(id)
+  await expect(readFile(native.getSavePath())).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
 it('preserves a different file at a saved download path after restart', async () => {
   const work = profile('work')
   const native = item()

@@ -4,6 +4,7 @@ import {
   type BrowserTabGroupColor,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
+import type { RemoteBrowserTargetRequest } from './browser-remote-target'
 import {
   decode,
   mutableStruct,
@@ -237,6 +238,70 @@ export function visitTab(state: BrowserState, id: string, now = Date.now()): Bro
 export function addTab(state: BrowserState, tab: BrowserTab): BrowserState {
   if (state.tabs.length >= 100) throw new Error('Close a tab before opening more than 100 tabs.')
   return visitTab({ ...state, tabs: [...state.tabs, tab] }, tab.id)
+}
+/** Opens a tab of a computer by its Studio ID, or selects and wakes the tab that shows it. */
+export function openRemoteTarget(
+  state: BrowserState,
+  target: RemoteBrowserTargetRequest,
+  id: string,
+  now = Date.now(),
+): BrowserState {
+  const bareId = target.browserId.replace(/^(?:desktop|workspace):/i, '')
+  const existing = state.tabs.find(
+    (tab) =>
+      tab.kind === 'remote' &&
+      tab.runtimeId === target.runtimeId &&
+      (tab.remoteTargetId === target.browserId || tab.id === bareId),
+  )
+  if (existing) {
+    const visited = visitTab(state, existing.id, now)
+    return {
+      ...visited,
+      tabs: visited.tabs.map((tab) => (tab.id === existing.id ? { ...tab, visitedAt: now } : tab)),
+    }
+  }
+  return addTab(state, {
+    id,
+    kind: 'remote',
+    runtimeId: target.runtimeId,
+    profileId: 'default',
+    remoteTargetId: target.browserId,
+    url: '',
+    title: target.title ?? '',
+    visitedAt: now,
+  })
+}
+/** A saved page opens as a regular tab, even when it was saved while its tab was pinned. */
+export function tabFromSavedPage(saved: BrowserTab, id: string, now = Date.now()): BrowserTab {
+  return {
+    ...saved,
+    id,
+    folder: undefined,
+    pinned: undefined,
+    homeUrl: undefined,
+    settledAt: undefined,
+    snoozedUntil: undefined,
+    visitedAt: now,
+  }
+}
+/** A window that a computer page opened. It has its own page, so it never keeps the opener's target. */
+export function remotePreviewTab(
+  opener: Extract<BrowserTab, { kind: 'remote' }>,
+  child: { id: string; url: string },
+  now = Date.now(),
+): BrowserTab {
+  return {
+    ...opener,
+    id: child.id,
+    url: child.url,
+    title: '',
+    pinned: false,
+    homeUrl: undefined,
+    // The computer finds a targeted child by its ID, because the opener's profile is unknown here.
+    remoteTargetId: opener.remoteTargetId ? `workspace:${child.id}` : undefined,
+    visitedAt: now,
+    previewOf: opener.id,
+  }
 }
 export function moveBrowserTab(
   state: BrowserState,

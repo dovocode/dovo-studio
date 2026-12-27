@@ -32,6 +32,15 @@ import { useTheme } from '../../../ui/theme'
 import { DiffView } from '../../../tasks/preview/diff-view'
 import { PullComments } from './pull-comments'
 import type { PullActionTarget } from '../list/pull-actions'
+type PatchState =
+  | { status: 'loading' }
+  | { status: 'loaded'; file: PullDetail['files'][number] }
+  | { status: 'failed'; error: string }
+
+function patchKey(revision: string, path: string) {
+  return JSON.stringify([revision, path])
+}
+
 const changeDrafts = createDetailDrafts<{
   selected: string
   related: boolean
@@ -75,21 +84,22 @@ export function PullChanges({
   const [feedbackPath, setFeedbackPath] = useState('')
   const [controlsHeight, setControlsHeight] = useState(88)
   const { headSha, baseSha } = detail.pull
-  const revision = JSON.stringify([repositoryId, detail.destination, headSha, baseSha])
-  const [loaded, setLoaded] = useState<{ revision: string; files: PullDetail['files'] }>({
-    revision,
-    files: [],
-  })
-  const [loadingFile, setLoadingFile] = useState(false)
-  const [loadError, setLoadError] = useState('')
+  const revision = JSON.stringify([
+    repositoryId,
+    detail.pull.number,
+    detail.destination,
+    detail.pull.connectionId,
+    headSha,
+    baseSha,
+  ])
+  const [patches, setPatches] = useState<Record<string, PatchState>>({})
   const reviewFiles = useMemo(
     () =>
-      detail.files.map(
-        (file) =>
-          (loaded.revision === revision && loaded.files.find((item) => item.path === file.path)) ||
-          file,
-      ),
-    [detail.files, loaded, revision],
+      detail.files.map((file) => {
+        const patch = patches[patchKey(revision, file.path)]
+        return patch?.status === 'loaded' ? patch.file : file
+      }),
+    [detail.files, patches, revision],
   )
   const fingerprints = useMemo(
     () =>
@@ -206,6 +216,10 @@ export function PullChanges({
         </Text>
       </View>
     )
+  const key = patchKey(revision, file.path)
+  const patchState = patches[key]
+  const loadingFile = patchState?.status === 'loading'
+  const setPatch = (state: PatchState) => setPatches((current) => ({ ...current, [key]: state }))
   const reason = file.attributes?.generated
     ? 'Generated file'
     : file.attributes?.vendored
@@ -333,8 +347,7 @@ export function PullChanges({
                 label={loadingFile ? uiText('Loading patch…') : uiText('Load this patch')}
                 disabled={loadingFile || !!detail.stale}
                 onPress={() => {
-                  setLoadingFile(true)
-                  setLoadError('')
+                  setPatch({ status: 'loading' })
                   void call(
                     '/api/scm/pulls/detail',
                     {
@@ -347,30 +360,20 @@ export function PullChanges({
                       expectedDestination: detail.destination,
                     },
                     pullDetailSchema,
-                  )
-                    .then(
-                      (result) => {
-                        const patch = result.files.find((item) => item.path === file.path)
-                        if (!patch?.patch) {
-                          setLoadError(
+                  ).then(
+                    (result) => {
+                      const patch = result.files.find((item) => item.path === file.path)
+                      if (patch?.patch) setPatch({ status: 'loaded', file: patch })
+                      else
+                        setPatch({
+                          status: 'failed',
+                          error:
                             result.warnings.join(' ') ||
-                              'GitLab did not return this patch. Open it on GitLab.',
-                          )
-                          return
-                        }
-                        setLoaded((current) => ({
-                          revision,
-                          files: [
-                            ...(current.revision === revision
-                              ? current.files.filter((item) => item.path !== file.path)
-                              : []),
-                            patch,
-                          ],
-                        }))
-                      },
-                      (cause: unknown) => setLoadError(String(cause)),
-                    )
-                    .finally(() => setLoadingFile(false))
+                            uiText('No text patch available. Open this PR on its server.'),
+                        })
+                    },
+                    (cause: unknown) => setPatch({ status: 'failed', error: String(cause) }),
+                  )
                 }}
               />
             ) : (
@@ -378,7 +381,7 @@ export function PullChanges({
                 {uiText('Update this computer to load omitted patches.')}
               </Text>
             ))}
-          {!!loadError && <Text style={styles.error}>{loadError}</Text>}
+          {patchState?.status === 'failed' && <Text style={styles.error}>{patchState.error}</Text>}
         </View>
       )}
       {onAskAgent && (

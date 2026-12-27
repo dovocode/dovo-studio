@@ -45,44 +45,6 @@ private enum WatchTokenKeychain {
 
 // MARK: - Watch Catalog Models
 
-struct DovoWatchProject: Codable, Identifiable, Equatable {
-  let id: String
-  let name: String
-  let branch: String?
-  let kind: String
-  let pinned: Bool
-}
-
-struct DovoWatchModel: Codable, Identifiable, Equatable {
-  let id: String
-  let label: String
-  let agentId: String
-  let provider: String
-  let model: String
-  let reasoning: String
-  let acpInstallationId: String?
-  let instructions: String
-  let endpoint: String
-  let permission: String
-  let approvalPolicy: String?
-  let sandboxMode: String?
-}
-
-struct DovoWatchMachine: Codable, Identifiable, Equatable {
-  let id: String
-  let name: String
-  let address: String
-  let token: String
-  let online: Bool
-  let quickAiSupported: Bool
-  let threadStartSupported: Bool
-  let autoProjectSupported: Bool
-  let scratchRepositoryId: String
-  let projects: [DovoWatchProject]
-  let models: [DovoWatchModel]
-  let defaultModelId: String?
-}
-
 struct DovoWatchAttentionItem: Codable, Identifiable, Equatable {
   let id: String
   let kind: String
@@ -101,6 +63,8 @@ struct DovoWatchRecentThread: Codable, Identifiable, Equatable {
   let title: String
   let projectName: String
   let machineName: String
+  let status: String?
+  let queueCount: Int?
 }
 
 struct DovoWatchCatalog: Codable {
@@ -111,10 +75,48 @@ struct DovoWatchCatalog: Codable {
   let recentThreads: [DovoWatchRecentThread]?
 }
 
-struct WatchPendingDraft: Codable, Equatable {
-  let taskId: String
-  let messageId: String
-  let prompt: String
+/// Summary the app writes for its widgets. `DovoWatchComplication.swift` declares the same fields
+/// because the widget extension is a separate target.
+struct DovoWatchWidgetSnapshot: Codable, Equatable {
+  let waitingCount: Int
+  let runningCount: Int
+  let onlineMachines: Int
+  let totalMachines: Int
+  let selectedMachineName: String?
+  let topAttentionTitle: String?
+  let topAttentionThread: String?
+  let topAttentionMachine: String?
+  let topAttentionKind: String?
+  let topRunningTitle: String?
+  let topRunningProject: String?
+  let topRunningMachine: String?
+  let updatedAt: String
+
+  init(
+    catalog: DovoWatchCatalog?,
+    attentionItems: [DovoWatchAttentionItem],
+    selectedMachineName: String?,
+    updatedAt: String
+  ) {
+    let machines = catalog?.machines ?? []
+    let threads = catalog?.recentThreads ?? []
+    let running = threads.filter { $0.status == "running" }
+    let topAttention = attentionItems.first
+    let topThread = running.first ?? threads.first
+    self.waitingCount = attentionItems.count
+    self.runningCount = running.count
+    self.onlineMachines = machines.filter { $0.online }.count
+    self.totalMachines = machines.count
+    self.selectedMachineName = selectedMachineName
+    self.topAttentionTitle = topAttention?.title
+    self.topAttentionThread = topAttention?.threadTitle
+    self.topAttentionMachine = topAttention?.machineName
+    self.topAttentionKind = topAttention?.kind
+    self.topRunningTitle = topThread?.title
+    self.topRunningProject = topThread?.projectName
+    self.topRunningMachine = topThread?.machineName
+    self.updatedAt = updatedAt
+  }
 }
 
 struct WatchStartedThread: Identifiable, Codable {
@@ -125,6 +127,26 @@ struct WatchStartedThread: Identifiable, Codable {
   let createdAt: Date
   var queued: Bool
   var error: String?
+  var status: String? = nil
+}
+
+/// Part of the app that a widget tap brings into view.
+enum WatchFocusTarget: String {
+  case start
+  case attention
+
+  init?(url: URL) {
+    guard url.scheme == "dovo-watch", let host = url.host else { return nil }
+    self.init(rawValue: host)
+  }
+}
+
+/// One reply to an attention item, in the forms that the iPhone and the runtime accept.
+private struct WatchAttentionReply {
+  let relayMessage: [String: Any]
+  let request: WatchRuntimeRequest
+  let sentStatus: String
+  let queuedStatus: String
 }
 
 // MARK: - WatchConnectivity + Direct HTTP(S) Session Manager
@@ -145,6 +167,7 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
   @Published var pendingDraft: WatchPendingDraft?
   @Published var dismissedAttentionIds: Set<String> = []
   @Published var busyAttentionId: String?
+  @Published var focusTarget: WatchFocusTarget?
 
   private static let catalogStorageKey = "dovo.watch.catalogJson"
   private static let recentStorageKey = "dovo.watch.recentThreads"
@@ -152,6 +175,8 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
   private static let selectedMachineStorageKey = "dovo.watch.selectedMachineId"
   private static let selectedProjectStorageKey = "dovo.watch.selectedProjectId"
   private static let selectedModelStorageKey = "dovo.watch.selectedModelId"
+  private static let widgetSnapshotKey = "dovo.watch.widgetSnapshot"
+  // Widgets from earlier builds read these two keys.
   private static let complicationWaitingKey = "dovo.watch.waitingCount"
   private static let complicationSummaryKey = "dovo.watch.complicationSummary"
 
@@ -172,16 +197,16 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
     selectedMachineId = UserDefaults.standard.string(forKey: Self.selectedMachineStorageKey)
     selectedProjectId = UserDefaults.standard.string(forKey: Self.selectedProjectStorageKey)
     selectedModelId = UserDefaults.standard.string(forKey: Self.selectedModelStorageKey)
+    if let data = UserDefaults.standard.data(forKey: Self.recentStorageKey),
+      let items = try? JSONDecoder().decode([WatchStartedThread].self, from: data)
+    {
+      recentThreads = items
+    }
     if let json = UserDefaults.standard.string(forKey: Self.catalogStorageKey),
       let data = json.data(using: .utf8),
       let decoded = try? JSONDecoder().decode(DovoWatchCatalog.self, from: data)
     {
       applyCatalog(decoded)
-    }
-    if let data = UserDefaults.standard.data(forKey: Self.recentStorageKey),
-      let items = try? JSONDecoder().decode([WatchStartedThread].self, from: data)
-    {
-      recentThreads = items
     }
     if let data = UserDefaults.standard.data(forKey: Self.pendingDraftStorageKey),
       let draft = try? JSONDecoder().decode(WatchPendingDraft.self, from: data)
@@ -203,16 +228,26 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
     UserDefaults.standard.set(selectedMachineId, forKey: Self.selectedMachineStorageKey)
     UserDefaults.standard.set(selectedProjectId, forKey: Self.selectedProjectStorageKey)
     UserDefaults.standard.set(selectedModelId, forKey: Self.selectedModelStorageKey)
+    updateComplicationSummary()
   }
 
   private func updateComplicationSummary() {
-    let waiting = visibleAttentionItems.count
+    let snapshot = DovoWatchWidgetSnapshot(
+      catalog: catalog,
+      attentionItems: visibleAttentionItems,
+      selectedMachineName: selectedMachine?.name,
+      updatedAt: ISO8601DateFormatter().string(from: Date())
+    )
+    let waiting = snapshot.waitingCount
     let summary = waiting > 0 ? "\(waiting) need you" : "All clear"
-    UserDefaults.standard.set(waiting, forKey: Self.complicationWaitingKey)
-    UserDefaults.standard.set(summary, forKey: Self.complicationSummaryKey)
-    if let shared = UserDefaults(suiteName: "group.com.dovo.studio") {
-      shared.set(waiting, forKey: Self.complicationWaitingKey)
-      shared.set(summary, forKey: Self.complicationSummaryKey)
+    let snapshotJson = (try? JSONEncoder().encode(snapshot)).flatMap {
+      String(data: $0, encoding: .utf8)
+    }
+    let stores = [UserDefaults.standard, UserDefaults(suiteName: "group.com.dovo.studio")]
+    for store in stores.compactMap({ $0 }) {
+      store.set(waiting, forKey: Self.complicationWaitingKey)
+      store.set(summary, forKey: Self.complicationSummaryKey)
+      store.set(snapshotJson, forKey: Self.widgetSnapshotKey)
     }
     WidgetCenter.shared.reloadAllTimelines()
   }
@@ -230,13 +265,23 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
             machineName: item.machineName,
             createdAt: Date(),
             queued: false,
-            error: nil
+            error: nil,
+            status: item.status
           )
         )
       }
       if recentThreads.count > 12 {
         recentThreads = Array(recentThreads.prefix(12))
       }
+    }
+    let statuses = Dictionary(
+      (next.recentThreads ?? []).map { ($0.id, $0.status) },
+      uniquingKeysWith: { first, _ in first }
+    )
+    recentThreads = recentThreads.map { thread in
+      var updated = thread
+      updated.status = statuses[thread.id] ?? nil
+      return updated
     }
     ensureValidSelection()
     updateComplicationSummary()
@@ -247,27 +292,13 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
     guard let data = json.data(using: .utf8),
       let decoded = try? JSONDecoder().decode(DovoWatchCatalog.self, from: data)
     else { return }
-    var sanitizedMachines: [DovoWatchMachine] = []
-    for m in decoded.machines {
-      if !m.token.isEmpty {
-        WatchTokenKeychain.save(token: m.token, for: m.id)
-      }
-      sanitizedMachines.append(
-        DovoWatchMachine(
-          id: m.id,
-          name: m.name,
-          address: m.address,
-          token: "",
-          online: m.online,
-          quickAiSupported: m.quickAiSupported,
-          threadStartSupported: m.threadStartSupported,
-          autoProjectSupported: m.autoProjectSupported,
-          scratchRepositoryId: m.scratchRepositoryId,
-          projects: m.projects,
-          models: m.models,
-          defaultModelId: m.defaultModelId
-        )
-      )
+    for machine in decoded.machines where !machine.token.isEmpty {
+      WatchTokenKeychain.save(token: machine.token, for: machine.id)
+    }
+    let sanitizedMachines = decoded.machines.map { machine in
+      var sanitized = machine
+      sanitized.token = ""
+      return sanitized
     }
     let sanitized = DovoWatchCatalog(
       updatedAt: decoded.updatedAt,
@@ -371,6 +402,12 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
     WKInterfaceDevice.current().play(.click)
   }
 
+  func selectModel(_ model: DovoWatchModel) {
+    selectedModelId = model.id
+    persistSelections()
+    WKInterfaceDevice.current().play(.click)
+  }
+
   func requestSyncFromPhone() {
     guard WCSession.isSupported() else { return }
     let session = WCSession.default
@@ -409,22 +446,20 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
     statusMessage = "Starting…"
     defer { isSending = false }
 
-    // Generate taskId & messageId ONCE per draft attempt and reuse across all routes & retries.
-    let draft =
-      existingDraft
-      ?? WatchPendingDraft(
-        taskId: UUID().uuidString.lowercased(),
-        messageId: UUID().uuidString.lowercased(),
-        prompt: prompt
-      )
-    savePendingDraft(draft)
-
     let machine = selectedMachine
     let project = selectedProject
     let model = selectedModel
     let machineId = machine?.id
     let projectId = project?.id
     let modelId = model?.id
+    // Every route and retry of this start repeats the same IDs and creation time.
+    let now = Date()
+    let draft =
+      existingDraft?.continuing(
+        machineId: machineId, projectId: projectId, modelId: modelId, now: now)
+      ?? WatchPendingDraft(
+        prompt: prompt, machineId: machineId, projectId: projectId, modelId: modelId, now: now)
+    savePendingDraft(draft)
     let projectLabel = project?.kind == "scratch" ? "No Project" : (project?.name ?? "No Project")
     let machineLabel = machine?.name ?? "Computer"
 
@@ -437,6 +472,7 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
         "prompt": prompt,
         "taskId": draft.taskId,
         "messageId": draft.messageId,
+        "createdAt": draft.createdAt,
       ]
       if let machineId { payload["machineId"] = machineId }
       if let projectId { payload["projectId"] = projectId }
@@ -489,16 +525,22 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
     }
 
     // Route 2: Direct HTTP(S) from Apple Watch on Wi-Fi (preserves HTTP for LAN/VPN; treats `online` as a hint only).
-    if let machine, !machine.address.isEmpty,
-      !machine.address.hasPrefix("dovo-peer://"), let project, let model,
+    if let machine, machine.route.isDirect, let project, let model,
       !tokenForMachine(machine).isEmpty
     {
       do {
-        let taskId = try await startDirectlyOverHTTP(
-          machine: machine,
-          project: project,
-          model: model,
-          draft: draft
+        try await WatchRuntimeRequest.send(
+          WatchRuntimeRequest.startThread(
+            taskId: draft.taskId,
+            messageId: draft.messageId,
+            createdAt: draft.createdAt,
+            prompt: prompt,
+            machine: machine,
+            project: project,
+            model: model
+          ),
+          to: machine,
+          token: tokenForMachine(machine)
         )
         savePendingDraft(nil)
         statusIsError = false
@@ -506,7 +548,7 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
           projectLabel == "No Project" ? "Started on \(machine.name)" : "Started in \(projectLabel)"
         recordStartedThread(
           WatchStartedThread(
-            id: taskId,
+            id: draft.taskId,
             prompt: prompt,
             projectName: projectLabel,
             machineName: machine.name,
@@ -517,6 +559,8 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
         )
         WKInterfaceDevice.current().play(.success)
         return
+      } catch is KeyboardRuntimeRoute.Failure {
+        // Nothing was sent, so the iPhone can still deliver the start later.
       } catch {
         statusIsError = true
         statusMessage = error.localizedDescription
@@ -532,6 +576,7 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
         "prompt": prompt,
         "taskId": draft.taskId,
         "messageId": draft.messageId,
+        "createdAt": draft.createdAt,
       ]
       if let machineId { userInfo["machineId"] = machineId }
       if let projectId { userInfo["projectId"] = projectId }
@@ -561,287 +606,117 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
   }
 
   func respondToApproval(_ item: DovoWatchAttentionItem, allow: Bool) async {
-    guard busyAttentionId == nil else { return }
-    busyAttentionId = item.id
-    defer { busyAttentionId = nil }
-
-    // Try iPhone relay first.
-    if WCSession.isSupported(), WCSession.default.activationState == .activated,
-      WCSession.default.isReachable
-    {
-      let reply: Result<[String: Any], Error> = await withCheckedContinuation { continuation in
-        WCSession.default.sendMessage(
-          [
-            "action": "respondApproval",
-            "machineId": item.runtimeId,
-            "requestId": item.id,
-            "allow": allow,
-          ],
-          replyHandler: { continuation.resume(returning: .success($0)) },
-          errorHandler: { continuation.resume(returning: .failure($0)) }
-        )
-      }
-      if case .success(let res) = reply, (res["ok"] as? Bool) == true {
-        dismissedAttentionIds.insert(item.id)
-        statusIsError = false
-        statusMessage = allow ? "Allowed" : "Denied"
-        WKInterfaceDevice.current().play(.success)
-        requestSyncFromPhone()
-        return
-      }
-    }
-
-    // Fallback: direct HTTP(S) from Watch.
-    if let machine = catalog?.machines.first(where: { $0.id == item.runtimeId }),
-      !machine.address.isEmpty,
-      !machine.address.hasPrefix("dovo-peer://")
-    {
-      let token = tokenForMachine(machine)
-      if !token.isEmpty {
-        do {
-          try await sendWatchJSON(
-            baseAddress: machine.address,
-            token: token,
-            path: "/api/approvals",
-            method: "POST",
-            body: ["id": item.id, "allow": allow, "decision": allow ? "approve" : "deny"]
-          )
-          dismissedAttentionIds.insert(item.id)
-          updateComplicationSummary()
-          statusIsError = false
-          statusMessage = allow ? "Allow once sent" : "Denied"
-          WKInterfaceDevice.current().play(.success)
-          return
-        } catch {
-          statusIsError = true
-          statusMessage = error.localizedDescription
-          WKInterfaceDevice.current().play(.failure)
-          return
-        }
-      }
-    }
-
-    // Offline fallback: queue approval via WCSession.transferUserInfo so iPhone delivers it on reconnect (#43).
-    if WCSession.isSupported(), WCSession.default.activationState == .activated {
-      WCSession.default.transferUserInfo([
-        "action": "respondApproval",
-        "machineId": item.runtimeId,
-        "requestId": item.id,
-        "allow": allow,
-      ])
-      dismissedAttentionIds.insert(item.id)
-      updateComplicationSummary()
-      statusIsError = false
-      statusMessage = allow ? "Allow once queued for iPhone" : "Deny queued for iPhone"
-      WKInterfaceDevice.current().play(.notification)
-      return
-    }
-
-    statusIsError = true
-    statusMessage = "iPhone not reachable."
-    WKInterfaceDevice.current().play(.failure)
+    await deliver(
+      WatchAttentionReply(
+        relayMessage: [
+          "action": "respondApproval",
+          "machineId": item.runtimeId,
+          "requestId": item.id,
+          "allow": allow,
+        ],
+        request: .approval(requestId: item.id, allow: allow),
+        sentStatus: allow ? "Allowed" : "Denied",
+        queuedStatus: allow ? "Allow once queued for iPhone" : "Deny queued for iPhone"
+      ),
+      for: item
+    )
   }
 
   /// Answer a pending agent question via Watch quick-reply or dictation, with offline transferUserInfo queue (#43).
   func answerQuestion(_ item: DovoWatchAttentionItem, answer: String) async {
     let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, busyAttentionId == nil else { return }
+    guard !trimmed.isEmpty else { return }
+    let fieldId = item.fieldId ?? "0"
+    await deliver(
+      WatchAttentionReply(
+        relayMessage: [
+          "action": "answerQuestion",
+          "machineId": item.runtimeId,
+          "taskId": item.taskId,
+          "questionId": item.id,
+          "fieldId": fieldId,
+          "answer": trimmed,
+        ],
+        request: .answer(
+          taskId: item.taskId, questionId: item.id, fieldId: fieldId, value: trimmed),
+        sentStatus: "Reply sent",
+        queuedStatus: "Reply queued for iPhone"
+      ),
+      for: item
+    )
+  }
+
+  /// Tries the iPhone, then a direct connection, then the iPhone queue.
+  private func deliver(_ reply: WatchAttentionReply, for item: DovoWatchAttentionItem) async {
+    guard busyAttentionId == nil else { return }
     busyAttentionId = item.id
     defer { busyAttentionId = nil }
+    let session: WCSession? =
+      WCSession.isSupported() && WCSession.default.activationState == .activated
+      ? WCSession.default : nil
 
-    if WCSession.isSupported(), WCSession.default.activationState == .activated,
-      WCSession.default.isReachable
-    {
-      let reply: Result<[String: Any], Error> = await withCheckedContinuation { continuation in
-        WCSession.default.sendMessage(
-          [
-            "action": "answerQuestion",
-            "machineId": item.runtimeId,
-            "taskId": item.taskId,
-            "questionId": item.id,
-            "fieldId": item.fieldId ?? "0",
-            "answer": trimmed,
-          ],
-          replyHandler: { continuation.resume(returning: .success($0)) },
-          errorHandler: { continuation.resume(returning: .failure($0)) }
+    var phoneError: String?
+    if let session, session.isReachable {
+      let response: [String: Any]? = await withCheckedContinuation { continuation in
+        session.sendMessage(
+          reply.relayMessage,
+          replyHandler: { continuation.resume(returning: $0) },
+          errorHandler: { _ in continuation.resume(returning: nil) }
         )
       }
-      if case .success(let res) = reply, (res["ok"] as? Bool) == true {
-        dismissedAttentionIds.insert(item.id)
-        updateComplicationSummary()
-        statusIsError = false
-        statusMessage = "Reply sent"
-        WKInterfaceDevice.current().play(.success)
+      if (response?["ok"] as? Bool) == true {
+        finishAttention(item, status: reply.sentStatus, haptic: .success)
         requestSyncFromPhone()
         return
       }
+      phoneError = response.map { ($0["error"] as? String) ?? "Could not send from iPhone." }
     }
 
     if let machine = catalog?.machines.first(where: { $0.id == item.runtimeId }),
-      !machine.address.isEmpty,
-      !machine.address.hasPrefix("dovo-peer://")
+      machine.route.isDirect
     {
       let token = tokenForMachine(machine)
       if !token.isEmpty {
         do {
-          try await sendWatchJSON(
-            baseAddress: machine.address,
-            token: token,
-            path: "/api/notifications/answer",
-            method: "POST",
-            body: ["taskId": item.taskId, "id": item.id, "fieldId": item.fieldId ?? "0", "value": trimmed]
-          )
-          dismissedAttentionIds.insert(item.id)
-          updateComplicationSummary()
-          statusIsError = false
-          statusMessage = "Reply sent"
-          WKInterfaceDevice.current().play(.success)
+          try await WatchRuntimeRequest.send([reply.request], to: machine, token: token)
+          finishAttention(item, status: reply.sentStatus, haptic: .success)
           return
+        } catch is KeyboardRuntimeRoute.Failure {
+          // Nothing was sent, so the iPhone can still deliver the reply later.
         } catch {
-          statusIsError = true
-          statusMessage = error.localizedDescription
-          WKInterfaceDevice.current().play(.failure)
+          showFailure(error.localizedDescription)
           return
         }
       }
     }
 
-    if WCSession.isSupported(), WCSession.default.activationState == .activated {
-      WCSession.default.transferUserInfo([
-        "action": "answerQuestion",
-        "machineId": item.runtimeId,
-        "taskId": item.taskId,
-        "questionId": item.id,
-        "fieldId": item.fieldId ?? "0",
-        "answer": trimmed,
-      ])
-      dismissedAttentionIds.insert(item.id)
-      updateComplicationSummary()
-      statusIsError = false
-      statusMessage = "Reply queued for iPhone"
-      WKInterfaceDevice.current().play(.notification)
+    // The iPhone already tried and failed, so a queued copy would fail in the same way.
+    if let phoneError {
+      showFailure(phoneError)
       return
     }
+    guard let session else {
+      showFailure("iPhone not reachable.")
+      return
+    }
+    session.transferUserInfo(reply.relayMessage)
+    finishAttention(item, status: reply.queuedStatus, haptic: .notification)
   }
 
-  private func sendWatchJSON(
-    baseAddress: String,
-    token: String,
-    path: String,
-    method: String,
-    body: [String: Any]
-  ) async throws {
-    let base = baseAddress.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-    guard let url = URL(string: "\(base)\(path)") else {
-      throw NSError(domain: "DovoWatch", code: 1, userInfo: [NSLocalizedDescriptionKey: "Invalid computer address."])
-    }
-    var req = URLRequest(url: url, timeoutInterval: 25)
-    req.httpMethod = method
-    req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    req.httpBody = try JSONSerialization.data(withJSONObject: body)
-    let (_, response) = try await URLSession.shared.data(for: req)
-    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    guard (200..<300).contains(status) else {
-      throw NSError(domain: "DovoWatch", code: status, userInfo: [NSLocalizedDescriptionKey: "HTTP \(status)"])
-    }
+  private func finishAttention(
+    _ item: DovoWatchAttentionItem, status: String, haptic: WKHapticType
+  ) {
+    dismissedAttentionIds.insert(item.id)
+    updateComplicationSummary()
+    statusIsError = false
+    statusMessage = status
+    WKInterfaceDevice.current().play(haptic)
   }
 
-  private func startDirectlyOverHTTP(
-    machine: DovoWatchMachine,
-    project: DovoWatchProject,
-    model: DovoWatchModel,
-    draft: WatchPendingDraft
-  ) async throws -> String {
-    let taskId = draft.taskId
-    let messageId = draft.messageId
-    let prompt = draft.prompt
-    let token = tokenForMachine(machine)
-    let iso = ISO8601DateFormatter()
-    iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-    let now = iso.string(from: Date())
-    let isAuto = project.kind == "auto"
-    let repoId = project.kind == "project" ? project.id : machine.scratchRepositoryId
-
-    var harness: [String: Any] = [
-      "provider": model.provider,
-      "model": model.model,
-      "reasoning": model.reasoning,
-      "instructions": model.instructions,
-      "endpoint": model.endpoint,
-      "permission": model.permission,
-    ]
-    if let acp = model.acpInstallationId, !acp.isEmpty { harness["acpInstallationId"] = acp }
-    if let ap = model.approvalPolicy, !ap.isEmpty { harness["approvalPolicy"] = ap }
-    if let sm = model.sandboxMode, !sm.isEmpty { harness["sandboxMode"] = sm }
-
-    var taskObj: [String: Any] = [
-      "id": taskId,
-      "repositoryId": repoId,
-      "title": String(prompt.prefix(80)),
-      "agentId": model.agentId,
-      "harness": harness,
-      "execution": "main",
-      "status": "draft",
-      "createdAt": now,
-      "messages": [],
-      "files": [],
-      "draft": "",
-      "example": false,
-    ]
-    if isAuto { taskObj["autoProject"] = true }
-
-    var turnSettings: [String: Any] = [
-      "provider": model.provider,
-      "model": model.model,
-      "reasoning": model.reasoning,
-    ]
-    if let acp = model.acpInstallationId, !acp.isEmpty { turnSettings["acpInstallationId"] = acp }
-
-    // Gate atomic `createTask` on `threadStartSupported` so older runtimes fall back cleanly.
-    if machine.threadStartSupported {
-      try await sendWatchJSON(
-        baseAddress: machine.address,
-        token: token,
-        path: "/api/tasks/message",
-        method: "POST",
-        body: [
-          "id": taskId,
-          "messageId": messageId,
-          "text": prompt,
-          "attachmentIds": [],
-          "turnSettings": turnSettings,
-          "createTask": taskObj,
-        ]
-      )
-    } else {
-      try await sendWatchJSON(
-        baseAddress: machine.address,
-        token: token,
-        path: "/api/workspace",
-        method: "PATCH",
-        body: [
-          "collection": "tasks",
-          "id": taskId,
-          "create": taskObj,
-          "changes": [:],
-        ]
-      )
-      try await sendWatchJSON(
-        baseAddress: machine.address,
-        token: token,
-        path: "/api/tasks/message",
-        method: "POST",
-        body: [
-          "id": taskId,
-          "messageId": messageId,
-          "text": prompt,
-          "attachmentIds": [],
-          "turnSettings": turnSettings,
-        ]
-      )
-    }
-    return taskId
+  private func showFailure(_ message: String) {
+    statusIsError = true
+    statusMessage = message
+    WKInterfaceDevice.current().play(.failure)
   }
 
   // MARK: - WCSessionDelegate
@@ -883,6 +758,16 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
   }
 
   nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
+    if (userInfo["action"] as? String) == "queuedInputFailed" {
+      let itemId = userInfo["itemId"] as? String ?? ""
+      let message = userInfo["error"] as? String ?? "Could not send from iPhone."
+      Task { @MainActor in
+        self.dismissedAttentionIds.remove(itemId)
+        self.updateComplicationSummary()
+        self.showFailure(message)
+      }
+      return
+    }
     guard (userInfo["action"] as? String) == "queuedStartStatus" else { return }
     let taskId = userInfo["taskId"] as? String ?? ""
     let ok = (userInfo["ok"] as? Bool) ?? false
@@ -971,6 +856,9 @@ struct DovoWatchApp: App {
   var body: some Scene {
     WindowGroup {
       WatchStartThreadView(manager: manager)
+        .onOpenURL { url in
+          manager.focusTarget = WatchFocusTarget(url: url)
+        }
     }
   }
 }

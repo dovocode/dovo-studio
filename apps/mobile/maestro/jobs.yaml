@@ -4,7 +4,7 @@ appId: com.dovo.studio
     stopApp: true
 - extendedWaitUntil:
     visible:
-      id: Tab More
+      id: Tab Tasks
     timeout: 15000
 - runFlow: reset-computers.yaml
 - tapOn:
@@ -47,10 +47,10 @@ appId: com.dovo.studio
     id: Connect
 - extendedWaitUntil:
     visible:
-      id: Connected computer
+      id: Tab Tasks
     timeout: 20000
-- tapOn:
-    id: Tab Automations
+- runFlow: open-settings.yaml
+- tapOn: Automations
 - assertVisible:
     id: Automation row jobs-fixture
 - assertNotVisible: Run automation
@@ -102,8 +102,6 @@ appId: com.dovo.studio
 - tapOn: Open task Preflight
 - assertVisible: Automation step verified.
 - tapOn: Back
-- tapOn:
-    id: Tab Automations
 - tapOn:
     id: Back to automations
 - tapOn:
@@ -200,4 +198,6 @@ appId: com.dovo.studio
 - takeScreenshot: dovo-mobile-jobs
 - tapOn:
     id: Back to automations
+- tapOn: Back
+- tapOn: Back
 - runFlow: reset-computers.yaml

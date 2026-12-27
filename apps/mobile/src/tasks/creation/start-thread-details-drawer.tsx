@@ -1,21 +1,13 @@
 import { useEffect, useState, type ReactNode, type Ref } from 'react'
 import { Pressable, View } from 'react-native'
 import { designTokens } from '@dovo/design'
-import {
-  containerSandboxEnabled,
-  taskContainerSandbox,
-  type ContainerSandbox,
-  type Repository,
-  type RuntimeSnapshot,
-  type Task,
-} from '@dovo/protocol'
+import type { Repository, RuntimeSnapshot, Task } from '@dovo/protocol'
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { Icon } from '../../ui/controls/icon'
 import { Sheet, type SheetHandle } from '../../ui/layout/sheet'
 import { useTheme } from '../../ui/theme'
-import { ThreadSandboxChoice } from '../detail/thread-sandbox'
 import { ProjectMark } from './folder-picker'
 
 function SetupSection({ title, children }: { title: string; children: ReactNode }) {
@@ -34,8 +26,6 @@ function SetupSection({ title, children }: { title: string; children: ReactNode 
 export function StartThreadDetailsDrawer({
   task,
   repository,
-  machineName,
-  multipleMachines,
   snapshot,
   connected,
   focused,
@@ -44,18 +34,14 @@ export function StartThreadDetailsDrawer({
   checkoutLabel,
   permissionLabel,
   projectControl,
-  serverControl,
   sheetRef,
   onOpenLinkProjects,
   onOpenCheckout,
   onOpenPermissions,
   onChangeAutoExecution,
-  onChangeSandbox,
 }: {
   task: Task
   repository?: Repository
-  machineName?: string
-  multipleMachines: boolean
   snapshot?: RuntimeSnapshot | null
   connected: boolean
   focused: boolean
@@ -64,14 +50,12 @@ export function StartThreadDetailsDrawer({
   checkoutLabel: string
   permissionLabel?: string
   projectControl: ReactNode
-  serverControl: ReactNode
   /** Lets a row close this sheet before it opens another one. */
   sheetRef?: Ref<SheetHandle>
   onOpenLinkProjects: () => void
   onOpenCheckout: () => void
   onOpenPermissions?: () => void
   onChangeAutoExecution: (value: Task['autoProjectExecution']) => void
-  onChangeSandbox: (value: ContainerSandbox) => void
 }) {
   const uiText = useInterfaceText()
   const { colors, styles, highContrast } = useTheme()
@@ -104,16 +88,6 @@ export function StartThreadDetailsDrawer({
       : linkedCount
         ? uiText('{value0} linked', { value0: linkedCount })
         : undefined
-  const sandboxSupported = snapshot?.containerSandboxSupported === true
-  const sandboxOn =
-    sandboxSupported &&
-    containerSandboxEnabled(taskContainerSandbox(task, snapshot?.defaults, repository))
-  const environment = [
-    multipleMachines || !isScratch ? machineName : undefined,
-    sandboxOn ? uiText('Sandbox') : undefined,
-  ]
-    .filter(Boolean)
-    .join(' · ')
 
   return (
     <View testID="Start thread details drawer">
@@ -122,7 +96,7 @@ export function StartThreadDetailsDrawer({
         accessibilityRole="button"
         accessibilityLabel={uiText('Thread setup details')}
         accessibilityValue={{
-          text: [scopeTitle, execution, environment].filter(Boolean).join(' · '),
+          text: [scopeTitle, execution].filter(Boolean).join(' · '),
         }}
         accessibilityState={{ expanded, disabled: busy }}
         disabled={busy}
@@ -157,22 +131,6 @@ export function StartThreadDetailsDrawer({
           </Text>
         )}
         <View style={{ flex: 1 }} />
-        {!!environment && (
-          <Text
-            numberOfLines={1}
-            style={[
-              styles.muted,
-              {
-                fontSize: 12,
-                maxWidth: 130,
-                flexShrink: 1,
-                color: sandboxOn ? colors.accent : colors.muted,
-              },
-            ]}
-          >
-            {environment}
-          </Text>
-        )}
         <Icon name="tune" size={14} color={colors.muted} />
       </Pressable>
 
@@ -266,19 +224,6 @@ export function StartThreadDetailsDrawer({
                 </Pressable>
               )}
             </SetupSection>
-
-            {(serverControl || sandboxSupported) && (
-              <SetupSection title={uiText('Computer & environment')}>
-                {serverControl}
-                {sandboxSupported && (
-                  <ThreadSandboxChoice
-                    task={task}
-                    disabled={busy || !connected}
-                    onChange={onChangeSandbox}
-                  />
-                )}
-              </SetupSection>
-            )}
 
             {permissionLabel && onOpenPermissions && (
               <Pressable

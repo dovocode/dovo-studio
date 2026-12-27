@@ -17,6 +17,7 @@ import { Button, useHarnessAvailability } from '@dovo/studio-ui'
 import { ComposerWorkspace } from '../chat/composer/composer-workspace'
 import { Composer } from '../chat/composer/composer'
 import type { SelectRemoteProject } from '../chat/composer/composer-project'
+import { StartupShelf } from './startup-shelf'
 import { TaskEmptyState } from './task-empty-state'
 import type { TaskSource } from '../list/task-collection'
 import type { Repository } from '@dovo/studio-core'
@@ -63,11 +64,14 @@ const QUICK_START_CLI_COMMANDS = [
 ] as const
 const SCRATCH_SANDBOX_PROMPT =
   'Create a small self-contained interactive demo (HTML/JS or TypeScript) in this scratch workspace so I can try Dovo Studio threads, diffs, and preview.'
-const STARTER_PROMPTS = [
-  'Map this codebase and its key entry points',
-  'Review uncommitted changes for bugs or regressions',
-  'Find the highest-impact performance wins here',
-] as const
+type StarterInsert = { id: string; text: string; replaceKey?: string }
+
+/** What Start Thread adds to a conversation until its first message is sent. */
+export type StartupLaunch = {
+  content: ReactNode
+  insert: StarterInsert | null
+  onInsertApplied: () => void
+}
 
 export function StartupDraft({
   onProject,
@@ -90,6 +94,7 @@ export function StartupDraft({
     temporary: boolean,
     onSelectRemote?: SelectRemoteProject,
     onStartBackground?: (task: Task) => void,
+    launch?: StartupLaunch,
   ) => ReactNode
 }) {
   const uiText = useInterfaceText()
@@ -254,6 +259,7 @@ function StartupComposer({
     temporary: boolean,
     onSelectRemote?: SelectRemoteProject,
     onStartBackground?: (task: Task) => void,
+    launch?: StartupLaunch,
   ) => ReactNode
   onDraftChange?: (task: Task | null, runtimeId: string | null) => void
   onStartRace?: (initialPrompt?: string, initialRepositoryId?: string) => void
@@ -275,11 +281,7 @@ function StartupComposer({
   const host = useStudioHost()
   const store = useWorkspace()
   const [switching, setSwitching] = useState(false)
-  const [starterInsert, setStarterInsert] = useState<{
-    id: string
-    text: string
-    replaceKey?: string
-  } | null>(null)
+  const [starterInsert, setStarterInsert] = useState<StarterInsert | null>(null)
   const [dismissedQuickStart, setDismissedQuickStart] = useState(() => {
     try {
       return window.localStorage.getItem(QUICK_START_DISMISSED_KEY) === '1'
@@ -395,14 +397,6 @@ function StartupComposer({
     [store.activeRuntimeId, onDraftChange],
   )
   if (!task) return null
-  if (renderThread)
-    return renderThread(
-      task,
-      undefined,
-      temporary,
-      temporary ? onSelectRemote : undefined,
-      onStartBackground,
-    )
   const workspaceControls: WorkspaceControls = (access) => (
     <ComposerWorkspace
       task={task}
@@ -415,80 +409,32 @@ function StartupComposer({
   )
   const showQuickStart = (needsProject || noAvailableHarnesses) && !dismissedQuickStart
   const hasMigrationCandidate = discoveredRepos.some((repo) => repo.hasOrca || repo.hasConductor)
-  return (
-    <div
-      data-startup-draft=""
-      className="startup-draft flex h-full min-h-0 flex-col overflow-y-auto"
-    >
-      <TaskEmptyState
-        task={task}
-        disabled={switching}
-        onMoving={setSwitching}
-        onSelectRemote={temporary ? onSelectRemote : undefined}
-        welcome
-        onBrowse={onBrowse}
-        projectName={
-          store.workspace.repositories.find(
-            (repo) => repo.id === task.repositoryId && repo.kind !== 'scratch',
-          )?.name
-        }
-      />
-      <div className="mb-auto w-full shrink-0 pb-8">
-        <Composer
-          startup
-          composerInsert={starterInsert}
-          onComposerInsertApplied={() => setStarterInsert(null)}
-          onStartBackground={onStartBackground}
-          onSelectRemote={temporary ? onSelectRemote : undefined}
-          task={task}
-          temporary={temporary}
-          workspaceMoving={switching}
-          onPending={() => {}}
-          workspaceControls={workspaceControls}
+  const insertStarter = (text: string) =>
+    setStarterInsert({ id: randomUUID(), text, replaceKey: 'startup-starter-prompt' })
+  const canRace =
+    onStartRace && store.snapshot?.modelRaceSupported === true && realRepositories.length > 0
+  const launch: StartupLaunch = {
+    insert: starterInsert,
+    onInsertApplied: () => setStarterInsert(null),
+    content: (
+      <>
+        <StartupShelf
+          hidden={!!task.draft.trim()}
+          onPrompt={insertStarter}
+          onRace={
+            canRace
+              ? () =>
+                  onStartRace(
+                    undefined,
+                    realRepositories.some((repo) => repo.id === task.repositoryId)
+                      ? task.repositoryId
+                      : realRepositories[0]?.id,
+                  )
+              : undefined
+          }
         />
-        {temporary && !task.draft.trim() && (
-          <div
-            className="mx-auto mt-3 flex max-w-3xl flex-wrap items-center justify-center gap-1.5 px-4"
-            aria-label={uiText('Starter prompts')}
-          >
-            {STARTER_PROMPTS.map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() =>
-                  setStarterInsert({
-                    id: randomUUID(),
-                    text: prompt,
-                    replaceKey: 'startup-starter-prompt',
-                  })
-                }
-                className="rounded-full border border-border-hairline bg-control-bg/70 px-3 py-1 text-xs text-ink-secondary transition-colors hover:border-border-default hover:bg-control-hover hover:text-ink-primary"
-              >
-                {uiText(prompt)}
-              </button>
-            ))}
-            {onStartRace &&
-              store.snapshot?.modelRaceSupported === true &&
-              realRepositories.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    onStartRace(
-                      task.draft.trim() || undefined,
-                      realRepositories.some((repo) => repo.id === task.repositoryId)
-                        ? task.repositoryId
-                        : realRepositories[0]?.id,
-                    )
-                  }
-                  className="rounded-full border border-primary/40 bg-primary/5 px-3 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
-                >
-                  {uiText('Race models…')}
-                </button>
-              )}
-          </div>
-        )}
         {showQuickStart && (
-          <section aria-label={uiText('Quick start')} className="mx-auto mt-4 max-w-3xl px-4">
+          <section aria-label={uiText('Quick start')} className="startup-quick-start">
             <div className="rounded-xl border border-border/70 bg-card/60 p-3.5 text-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -571,11 +517,7 @@ function StartupComposer({
                           variant="secondary"
                           onClick={() => {
                             onSelectLocalRepository(scratchRepository.id)
-                            setStarterInsert({
-                              id: randomUUID(),
-                              text: SCRATCH_SANDBOX_PROMPT,
-                              replaceKey: 'startup-starter-prompt',
-                            })
+                            insertStarter(SCRATCH_SANDBOX_PROMPT)
                           }}
                         >
                           {uiText('Try in Scratch Sandbox')}
@@ -626,6 +568,50 @@ function StartupComposer({
             </button>
           </div>
         )}
+      </>
+    ),
+  }
+  if (renderThread)
+    return renderThread(
+      task,
+      undefined,
+      temporary,
+      temporary ? onSelectRemote : undefined,
+      onStartBackground,
+      launch,
+    )
+  return (
+    <div
+      data-startup-draft=""
+      className="startup-draft flex h-full min-h-0 flex-col overflow-y-auto"
+    >
+      <TaskEmptyState
+        task={task}
+        disabled={switching}
+        onMoving={setSwitching}
+        onSelectRemote={temporary ? onSelectRemote : undefined}
+        welcome
+        onBrowse={onBrowse}
+        projectName={
+          store.workspace.repositories.find(
+            (repo) => repo.id === task.repositoryId && repo.kind !== 'scratch',
+          )?.name
+        }
+      />
+      <div className="mb-auto w-full shrink-0 pb-8">
+        <Composer
+          startup
+          composerInsert={launch.insert}
+          onComposerInsertApplied={launch.onInsertApplied}
+          onStartBackground={onStartBackground}
+          onSelectRemote={temporary ? onSelectRemote : undefined}
+          task={task}
+          temporary={temporary}
+          workspaceMoving={switching}
+          onPending={() => {}}
+          workspaceControls={workspaceControls}
+        />
+        {launch.content}
       </div>
     </div>
   )

@@ -85,10 +85,21 @@ private enum DovoShortcutURLRouter {
     return launcherURL(components)
   }
 
-  static func automationURL(flowId: String) -> URL? {
+  /// Automations belong to one computer, so only a link with a computer opens the automation itself.
+  static func automationURL(flowId: String, runtimeId: String?) -> URL? {
     guard let cleanedId = clamped(flowId, limit: 200) else { return nil }
     var components = URLComponents()
     components.scheme = "dovo"
+    var segment = CharacterSet.urlPathAllowed
+    segment.remove("/")
+    if let cleanedRuntimeId = clamped(runtimeId, limit: 200),
+      let runtime = cleanedRuntimeId.addingPercentEncoding(withAllowedCharacters: segment),
+      let flow = cleanedId.addingPercentEncoding(withAllowedCharacters: segment)
+    {
+      components.host = "settings"
+      components.percentEncodedPath = "/automations/\(runtime)/\(flow)"
+      return components.url
+    }
     components.host = "automation"
     components.queryItems = [URLQueryItem(name: "id", value: cleanedId)]
     return launcherURL(components)
@@ -233,9 +244,22 @@ struct RunAutomationIntent: AppIntent {
   @Parameter(title: "Automation ID")
   var automationId: String
 
+  @Parameter(title: "Computer")
+  var computer: DovoWatchMachineEntity?
+
   @MainActor
   func perform() async throws -> some IntentResult {
-    if let url = DovoShortcutURLRouter.automationURL(flowId: automationId) {
+    let computers = try await DovoWatchMachineQuery().suggestedEntities()
+    let owner: DovoWatchMachineEntity?
+    if let computer {
+      owner = computer
+    } else if computers.count > 1 {
+      owner = try await $computer.requestDisambiguation(
+        among: computers, dialog: "Which computer has this automation?")
+    } else {
+      owner = computers.first
+    }
+    if let url = DovoShortcutURLRouter.automationURL(flowId: automationId, runtimeId: owner?.id) {
       DovoShortcutURLRouter.open(url)
     }
     return .result()

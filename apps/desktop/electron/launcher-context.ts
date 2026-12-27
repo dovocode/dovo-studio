@@ -3,6 +3,7 @@ import { win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   decodeWindowIdentity,
+  parseXpropQuotedValues,
   verifyLinuxIdentity,
   WindowManagementError,
 } from './launcher-windows.js'
@@ -462,35 +463,6 @@ function assertLinuxX11Supported() {
   if (!process.env.DISPLAY) {
     throw new ApplicationContextError('unsupported', 'No X11 display is available.')
   }
-}
-
-function decodeXpropQuotedString(raw: string): string {
-  const bytes: number[] = []
-  for (let i = 0; i < raw.length; i++) {
-    if (raw[i] === '\\' && i + 1 < raw.length) {
-      const next = raw[i + 1]
-      if (/^[0-7]$/.test(next)) {
-        const octal = raw.slice(i + 1, i + 4).match(/^[0-7]{1,3}/)?.[0] ?? next
-        bytes.push(Number.parseInt(octal, 8) & 0xff)
-        i += octal.length
-        continue
-      }
-      if (next === 'n') bytes.push(0x0a)
-      else if (next === 'r') bytes.push(0x0d)
-      else if (next === 't') bytes.push(0x09)
-      else bytes.push(...Buffer.from(next, 'utf8'))
-      i++
-      continue
-    }
-    bytes.push(...Buffer.from(raw[i], 'utf8'))
-  }
-  return Buffer.from(bytes).toString('utf8')
-}
-
-function parseXpropQuotedValues(lineValue: string): string[] {
-  return [...lineValue.matchAll(/"((?:\\.|[^"\\])*)"/g)].map((match) =>
-    decodeXpropQuotedString(match[1]),
-  )
 }
 
 function parseLinuxContextProps(stdout: string) {

@@ -787,7 +787,7 @@ export function ComposerModelPicker({
             if (!open && hoverWarm) setHoverWarm(false)
           }}
           title={triggerTitle || undefined}
-          className="h-8 min-w-0 shrink gap-1.5 rounded-lg px-2 text-xs font-normal"
+          className="h-7 min-w-0 shrink gap-1.5 rounded-full border border-transparent bg-transparent px-2 text-xs font-normal text-ink-primary transition-colors hover:bg-control-hover"
         >
           {ModeIcon ? (
             <ModeIcon className="size-4 shrink-0" aria-hidden="true" />

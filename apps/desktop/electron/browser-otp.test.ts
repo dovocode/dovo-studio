@@ -8,6 +8,17 @@ import {
 
 describe('browser-otp', () => {
   it('extracts EN and NL OTP codes across pure, prefixed, grouped, and sentence formats', () => {
+    for (const message of [
+      'Shipping 12345678',
+      'Shopping cart 1250',
+      'Postcode 1012 AB',
+      '1250 postcode',
+    ]) {
+      expect(extractOtpCode(message)).toBeUndefined()
+    }
+    for (const host of ['webmail.example.com', 'mail.zoho.com', 'roundcube.example.nl']) {
+      expect(shouldAutoScanTabForOtp('https://' + host, 'Inbox')).toBe(true)
+    }
     expect(extractOtpCode('482910')).toBe('482910')
     expect(extractOtpCode('123 456')).toBe('123456')
     expect(extractOtpCode('12-34-56')).toBe('123456')

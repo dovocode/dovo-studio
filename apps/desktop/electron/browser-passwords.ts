@@ -40,7 +40,7 @@ export function normalizeCredentialOrigin(urlOrOrigin: string): string | undefin
     const localhost =
       parsed.hostname === 'localhost' ||
       parsed.hostname === '127.0.0.1' ||
-      parsed.hostname === '::1'
+      parsed.hostname === '[::1]'
     if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && localhost))
       return undefined
     return parsed.origin
@@ -60,7 +60,7 @@ export function fillBrowserCredential(origin: string, username: string, password
   const localhost =
     location.hostname === 'localhost' ||
     location.hostname === '127.0.0.1' ||
-    location.hostname === '::1'
+    location.hostname === '[::1]'
   if (!isSecureContext && !localhost) return -1
 
   const isFillable = (input: HTMLInputElement) =>

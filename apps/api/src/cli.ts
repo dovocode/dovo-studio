@@ -39,8 +39,10 @@ async function main() {
       },
     },
   })
+  const pairCli =
+    process.env.DOVO_SERVER_DISTRIBUTION === 'archive' ? 'dovo-server pair' : 'pnpm pair'
   if (values.help) {
-    console.log(`Usage: pnpm pair [code | devices | internet on|off|status | relay-key | approve <request-id> | deny <request-id>]
+    console.log(`Usage: ${pairCli} [code | devices | internet on|off|status | relay-key | approve <request-id> | deny <request-id>]
   --connection <file>       Select a runtime-connection.json file
   --public-address <url>    Address to display for the phone (does not change runtime binding)
   --network <name>         Choose local, tailscale or netbird address
@@ -48,7 +50,7 @@ async function main() {
   --json                   Print machine-readable results
 
 Codes expire after two minutes and automatically approve one device. Each code is single-use.
-With --manual, approve a request with pnpm pair approve <id>.
+With --manual, approve a request with ${pairCli} approve <id>.
 Bind the runtime with DOVO_HOST=0.0.0.0, a local IP, local, tailscale or netbird.
 Use internet on to sign in and enable account-authorized Dovo Connect,
 internet off to disable it, or internet status to inspect it. LAN/VPN pairing stays separate.
@@ -68,7 +70,7 @@ Device listings show paired devices, not live network presence.`)
         ? !id
         : !!id)
   )
-    throw new Error('Invalid command. Run pnpm pair --help.')
+    throw new Error(`Invalid command. Run ${pairCli} --help.`)
   const publicAddress = values['public-address'] ? new URL(values['public-address']) : undefined
   if (
     publicAddress &&
@@ -185,7 +187,7 @@ Device listings show paired devices, not live network presence.`)
     if (values.json) console.log(JSON.stringify(result))
     else {
       console.log(
-        `Runtime: ${result.address}\nPairing code: ${result.code}\nExpires: ${result.expiresAt}\n${addresses.map((entry) => `${entry.name}: ${entry.address}`).join('\n')}\n\nIn the mobile app, choose Scan pairing QR code or enter the address and code.\n${values.manual ? 'Then run pnpm pair devices and pnpm pair approve <request-id>.' : 'This single-use code automatically approves one device.'}`,
+        `Runtime: ${result.address}\nPairing code: ${result.code}\nExpires: ${result.expiresAt}\n${addresses.map((entry) => `${entry.name}: ${entry.address}`).join('\n')}\n\nIn the mobile app, choose Scan pairing QR code or enter the address and code.\n${values.manual ? `Then run ${pairCli} devices and ${pairCli} approve <request-id>.` : 'This single-use code automatically approves one device.'}`,
       )
       if (!['localhost', '127.0.0.1', '[::1]'].includes(new URL(result.address).hostname)) {
         try {

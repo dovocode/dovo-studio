@@ -74,7 +74,8 @@ export function RestoreDefinition({
     try {
       await operation(version)
     } catch (cause) {
-      if (version === generation.current) setError(String(cause))
+      if (version === generation.current)
+        setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
       lock.current = false
       if (version === generation.current) setBusy(false)

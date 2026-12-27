@@ -191,36 +191,10 @@ internal object DovoKeyboardClient {
     }
   }
 
-  fun downloadGifBytes(primaryUrl: String, fallbackUrl: String?): ByteArray? {
-    val maxBytes = 12 * 1024 * 1024
-    fun fetchOne(urlStr: String): ByteArray? = runCatching {
-      val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-        requestMethod = "GET"
-        connectTimeout = 10000
-        readTimeout = 12000
-      }
-      try {
-        if (conn.responseCode !in 200..299) return@runCatching null
-        val buf = java.io.ByteArrayOutputStream()
-        conn.inputStream.use { input ->
-          val chunk = ByteArray(16384)
-          var total = 0
-          while (true) {
-            val read = input.read(chunk)
-            if (read <= 0) break
-            total += read
-            if (total > maxBytes) return@runCatching null
-            buf.write(chunk, 0, read)
-          }
-        }
-        buf.toByteArray().takeIf { it.isNotEmpty() }
-      } finally {
-        conn.disconnect()
-      }
-    }.getOrNull()
-
-    return fetchOne(primaryUrl) ?: fallbackUrl?.takeIf { it.isNotEmpty() && it != primaryUrl }?.let { fetchOne(it) }
-  }
+  fun downloadGifBytes(primaryUrl: String, fallbackUrl: String?): ByteArray? =
+    downloadImageBytes(primaryUrl, timeoutMs = 12000)
+      ?: fallbackUrl?.takeIf { it.isNotEmpty() && it != primaryUrl }
+        ?.let { downloadImageBytes(it, timeoutMs = 12000) }
 
   private val clipboardRandom = SecureRandom()
 
@@ -258,7 +232,10 @@ internal object DovoKeyboardClient {
   ) {
     executor.execute {
       val result = runCatching {
-        val sync = DovoKeyboardStore.loadClipboardSyncConfig(context)
+        // Stored before the request, so no failure can lose a removal.
+        val sync = DovoKeyboardStore.updateClipboardSyncConfig(context) { saved ->
+          saved.copy(pendingRemove = (saved.pendingRemove + removeIds).filter { isUuid(it) }.distinct())
+        }
         if (sync == null || !sync.enabled || sync.endpoint.isBlank() || sync.token.isBlank() || sync.vault.isBlank()) {
           return@runCatching DovoKeyboardStore.loadClipboard(context)
         }
@@ -268,7 +245,7 @@ internal object DovoKeyboardClient {
         val nowMs = System.currentTimeMillis()
         val ttlMs = sync.retentionDays.coerceIn(1, 30).toLong() * 86_400_000L
 
-        val combinedRemoves = (sync.pendingRemove + removeIds).filter { isUuid(it) }.distinct().take(200)
+        val combinedRemoves = sync.pendingRemove.take(200)
         val envelopes = JSONArray()
         val pushedMap = mutableMapOf<String, String>()
         for (entry in pushEntries.take(25)) {
@@ -326,25 +303,21 @@ internal object DovoKeyboardClient {
           conn.disconnect()
         }
         if (status !in 200..299) {
-          if (removeIds.isNotEmpty()) {
-            DovoKeyboardStore.saveClipboardSyncConfig(
-              context,
-              sync.copy(pendingRemove = (sync.pendingRemove + removeIds).filter { isUuid(it) }.distinct()),
-            )
-          }
           throw IllegalStateException(requestError(status, resp))
         }
 
         val json = JSONObject(resp)
-        val nextCursor = json.optString("cursor").takeIf { it.isNotEmpty() } ?: sync.cursor
-        DovoKeyboardStore.saveClipboardSyncConfig(
-          context,
-          sync.copy(
-            cursor = nextCursor,
-            pendingRemove = sync.pendingRemove.filterNot { combinedRemoves.contains(it) },
+        val nextCursor = json.optString("cursor").takeIf { it.isNotEmpty() }
+        // The user can delete another clip, or change the sharing settings, during the request.
+        val latest = DovoKeyboardStore.updateClipboardSyncConfig(context) { saved ->
+          if (saved.vault != sync.vault) return@updateClipboardSyncConfig saved
+          saved.copy(
+            cursor = nextCursor ?: saved.cursor,
+            pendingRemove = saved.pendingRemove.filterNot { combinedRemoves.contains(it) },
             lastSyncedAt = DovoKeyboardStore.nowIso(),
-          ),
-        )
+          )
+        }
+        if (latest?.vault != sync.vault) return@runCatching DovoKeyboardStore.loadClipboard(context)
 
         var current = DovoKeyboardStore.loadClipboard(context).map { item ->
           val newId = pushedMap[item.id]
@@ -367,6 +340,7 @@ internal object DovoKeyboardClient {
             val ct = row.optString("ciphertext")
             val expires = row.optLong("expires", 0L)
             if (id.isEmpty() || ct.isEmpty() || expires <= 0L) continue
+            if (latest.pendingRemove.contains(id)) continue
             val opened = runCatching {
               val combined = decodeBase64Flexible(ct)
               if (combined.size < 28) return@runCatching null

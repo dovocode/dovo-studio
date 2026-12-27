@@ -524,6 +524,24 @@ function finishWake(session: WarmClaude, status?: 'completed' | 'failed' | 'stop
   wake.finish()
 }
 
+function matchesNativeAgentId(agent: Subagent, agentId: string): boolean {
+  if (agent.id === agentId) return true
+  if (agent.workflowId && agent.threadId) {
+    if (agent.threadId === agentId) return true
+    const suffix = `agent-${agentId}.jsonl`
+    if (agent.threadId.endsWith(`/${suffix}`) || agent.threadId.endsWith(`\\${suffix}`)) return true
+  }
+  return false
+}
+
+function isWorkingNativeAgent(agents: readonly Subagent[], agentId: string): boolean {
+  const matched = agents.filter((agent) => matchesNativeAgentId(agent, agentId))
+  if (matched.length > 0) return matched.some(nativeAgentWorking)
+  // Workflow member agents can invoke tools before the first workflow_progress event
+  // records their member entry, so allow while a workflow coordinator is still working.
+  return agents.some((agent) => !!agent.workflow && nativeAgentWorking(agent))
+}
+
 export function createClaudeAdapter(): AgentAdapter {
   const idle = new IdleProviders<WarmClaude>(
     (session) => close(session),
@@ -663,10 +681,7 @@ export function createClaudeAdapter(): AgentAdapter {
         if (
           !signal ||
           !owner.nativeAgentInteractions?.active?.() ||
-          (agentId &&
-            !session.nativeAgents.some(
-              (agent) => agent.id === agentId && nativeAgentWorking(agent),
-            ))
+          (agentId && !isWorkingNativeAgent(session.nativeAgents, agentId))
         )
           return
         const interactions = owner.nativeAgentInteractions

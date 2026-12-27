@@ -79,7 +79,7 @@ vi.mock('expo-crypto', () => ({
     return createHash('sha256').update(value).digest('hex')
   },
 }))
-import { mobileMutationStorage } from './mutation-storage'
+import { lastCorruptRecoveryCount, mobileMutationStorage } from './mutation-storage'
 const connection = { address: 'http://host.lan:4310', token: 'device' }
 const edit = (id: string): WorkspaceRecovery => ({
   id,
@@ -247,4 +247,18 @@ it('retains the previous committed queue if an empty-queue commit is interrupted
   fs.failMoveAt = undefined
   await mobileMutationStorage.clear(connection)
   expect(await mobileMutationStorage.read(connection)).toEqual([])
+})
+
+it('counts skipped records only for the affected pairing and resets after repair', async () => {
+  await mobileMutationStorage.recoverWorkspaceEdit!(connection, edit('kept'))
+  const directory = (await legacyPath()).replace(/\.json$/, '')
+  fs.files.set(directory + '/broken.json', '{')
+  fs.files.set(directory + '/invalid.json', '{}')
+  expect(await mobileMutationStorage.workspaceRecoveries!(connection)).toEqual([edit('kept')])
+  expect(lastCorruptRecoveryCount(connection)).toBe(2)
+  expect(lastCorruptRecoveryCount({ ...connection, token: 'other' })).toBe(0)
+  fs.files.delete(directory + '/broken.json')
+  fs.files.delete(directory + '/invalid.json')
+  await mobileMutationStorage.workspaceRecoveries!(connection)
+  expect(lastCorruptRecoveryCount(connection)).toBe(0)
 })

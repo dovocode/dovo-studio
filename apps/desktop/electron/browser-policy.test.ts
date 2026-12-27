@@ -183,7 +183,13 @@ describe('validation and fail-closed security behavior', () => {
         },
       }),
     )
+    const refusal = vi.spyOn(console, 'error').mockImplementation(() => {})
     const typo = createBrowserPolicyController({ policyPath: typoPath })
+    expect(refusal).toHaveBeenCalledWith(
+      'Managed browser policy refused:',
+      typo.getSnapshot().error,
+    )
+    refusal.mockRestore()
     expect(typo.getSnapshot()).toMatchObject({ status: 'invalid' })
     expect(typo.evaluateMainFrameUrl('https://example.com')).toMatchObject({
       allowed: false,
@@ -682,7 +688,13 @@ describe('opt-in offline reputation integration and hot-reload', () => {
         },
       }),
     )
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
     controller.reload()
+    expect(warning).toHaveBeenCalledWith(
+      'Browser reputation feed errors:',
+      controller.getSnapshot().reputation.errors,
+    )
+    warning.mockRestore()
     expect(controller.getSnapshot().reputation.status).toBe('degraded')
     expect(controller.getSnapshot().reputation.errors.length).toBe(1)
     expect(controller.evaluateMainFrameUrl('https://intranet.corp.example/')).toEqual({

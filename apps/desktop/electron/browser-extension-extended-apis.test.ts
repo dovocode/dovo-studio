@@ -428,6 +428,8 @@ it('implements tabGroups + tabs.group/ungroup with permissions, details enrichme
     // Move group triggers host hook & event
     fx.call('tabGroups.move', [groupId, { windowId: 2, index: 0 }])
     expect(moveTab).toHaveBeenCalledTimes(2)
+    expect(moveTab).toHaveBeenNthCalledWith(1, 'work', fx.tab1, { windowId: 2, index: 0 })
+    expect(moveTab).toHaveBeenNthCalledWith(2, 'work', fx.tab2, { windowId: 2, index: 1 })
     expect(fx.sendEvent).toHaveBeenCalledWith(
       fx.ids.extAllowed,
       'tabGroups.onMoved',
@@ -809,7 +811,7 @@ it('enforces cookies permission and host-origin boundaries on API calls and onCh
         session: true,
         hostOnly: true,
       },
-      'explicit',
+      'inserted',
       false,
     )
     expect(fx.upstreamCookieChanged).not.toHaveBeenCalled()

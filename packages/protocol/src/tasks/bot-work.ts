@@ -2,7 +2,7 @@ import type { Automation } from '../workspace.js'
 import { automationRunNeedsReview, type JobRun } from '../runtime/connection/runtime.js'
 import type { TaskMetadata } from './task-summary.js'
 import { taskSubagents, indexTaskFamilyWorking } from './delegation.js'
-import { automationScheduleChoices } from '../automation/triggers.js'
+import { automationRruleChoices, automationScheduleChoices } from '../automation/triggers.js'
 import { invokedBotId } from './thread-parent.js'
 
 export const botRunStatusLabels = {
@@ -42,6 +42,7 @@ export function botRoutines(
           if (data.trigger === 'schedule') {
             const label =
               automationScheduleChoices.find((choice) => choice.id === data.schedule)?.name ??
+              automationRruleChoices.find((choice) => choice.id === data.schedule)?.name ??
               `Cron ${data.schedule}`
             return `${label} · ${data.timezone}`
           }

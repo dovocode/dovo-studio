@@ -21,6 +21,9 @@ describe('browser-protocol-handlers', () => {
       urlTemplate: 'https://mail.example.com/compose?to=%s',
       origin: 'https://mail.example.com',
     })
+    expect(
+      validateProtocolHandlerTemplate('http://[::1]:3000', 'mailto', '/c?to=%s'),
+    ).toMatchObject({ origin: 'http://[::1]:3000' })
     // Rejects cross-origin templates, missing %s, and unsafe schemes.
     expect(
       validateProtocolHandlerTemplate(

@@ -202,35 +202,37 @@ function useSection(input: Input, section: Section) {
       try {
         if (!hydrated) {
           hydrated = true
-          try {
-            if (invalidated) {
-              await readCache?.remove(key)
-              const legacy = await readCache?.read(cacheKey, cachedSchema)
-              if (legacy && !legacy.value.overviewOnly) await readCache?.remove(cacheKey)
+          if (cacheKey && readCache) {
+            try {
+              if (invalidated) {
+                await readCache.remove(key)
+                const legacy = await readCache.read(cacheKey, cachedSchema)
+                if (legacy && !legacy.value.overviewOnly) await readCache.remove(cacheKey)
+              }
+              const saved = invalidated
+                ? undefined
+                : ((await readCache.read(key, cachedSchema)) ??
+                  (await readCache.read(cacheKey, cachedSchema)))
+              if (stopped) return
+              if (
+                saved &&
+                !saved.value.overviewOnly &&
+                matchingPipelineSection(overview, saved.value)
+              ) {
+                depth.current = saved.value.loadedPages ?? 1
+                if (!latestValue.current) latestValue.current = { ...saved.value, stale: true }
+                setState((current) => ({
+                  ...current,
+                  value: current.value ?? { ...saved.value, stale: true },
+                  error: '',
+                }))
+              }
+            } catch {
+              hydrationError = invalidated
+                ? `Saved ${section} could not be cleared. Live data is still available.`
+                : `Saved ${section} could not be read from this device.`
+              if (!stopped) setState((current) => ({ ...current, cacheError: hydrationError }))
             }
-            const saved = invalidated
-              ? undefined
-              : ((await readCache?.read(key, cachedSchema)) ??
-                (await readCache?.read(cacheKey, cachedSchema)))
-            if (stopped) return
-            if (
-              saved &&
-              !saved.value.overviewOnly &&
-              matchingPipelineSection(overview, saved.value)
-            ) {
-              depth.current = saved.value.loadedPages ?? 1
-              if (!latestValue.current) latestValue.current = { ...saved.value, stale: true }
-              setState((current) => ({
-                ...current,
-                value: current.value ?? { ...saved.value, stale: true },
-                error: '',
-              }))
-            }
-          } catch {
-            hydrationError = invalidated
-              ? `Saved ${section} could not be cleared. Live data is still available.`
-              : `Saved ${section} could not be read from this device.`
-            if (!stopped) setState((current) => ({ ...current, cacheError: hydrationError }))
           }
         }
         if (!enabled || !overview || !(document.visibilityState === 'visible')) return

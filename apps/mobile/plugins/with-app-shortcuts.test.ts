@@ -1,11 +1,14 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { AndroidConfig, XcodeProject } from 'expo/config-plugins'
+import { approvalDecisionSchema, decode } from '@dovo/protocol'
 import { describe, expect, it } from 'vite-plus/test'
+import { redirectSystemPath } from '../src/app/+native-intent'
 import {
+  ANDROID_SHARE_TARGET_CATEGORY,
   ANDROID_SHORTCUTS_METADATA_NAME,
   ANDROID_SHORTCUTS_RESOURCE,
   ANDROID_SHORTCUT_DRAWABLES,
@@ -114,6 +117,19 @@ describe('iOS App Shortcuts and SceneDelegate', () => {
     }
   })
 
+  it('opens the automation on the computer that owns it', () => {
+    const swift = readFileSync(join(pluginsDir, IOS_APP_SHORTCUTS_FILENAME), 'utf8')
+    expect(swift).toContain('components.percentEncodedPath = "/automations/\\(runtime)/\\(flow)"')
+    expect(swift).toContain('automationURL(flowId: automationId, runtimeId: owner?.id)')
+    const link = 'dovo://settings/automations/runtime-1/flow-1'
+    expect(redirectSystemPath({ path: link, initial: true })).toBe(link)
+    expect(
+      existsSync(
+        join(mobileRoot, 'src/app/(more)/settings/automations/[runtimeId]/[automationId].tsx'),
+      ),
+    ).toBe(true)
+  })
+
   it('maps cold-start iOS Home Screen quick actions to their deep links in SceneDelegate', () => {
     const sceneDelegate = readFileSync(join(pluginsDir, 'SceneDelegate.swift'), 'utf8')
     expect(sceneDelegate).toContain('"dovo.launch": "dovo://launch"')
@@ -145,6 +161,24 @@ describe('Android static app shortcuts', () => {
     }
     expect(() => buildAndroidShortcutsXml('invalid-package')).toThrow(
       'Invalid Android package name for app shortcuts',
+    )
+  })
+
+  it('declares the share target that the published thread shortcuts use', () => {
+    const xml = buildAndroidShortcutsXml('com.dovo.studio')
+    expect(xml).toContain('<share-target android:targetClass="com.dovo.studio.MainActivity">')
+    expect(xml).toContain(`<category android:name="${ANDROID_SHARE_TARGET_CATEGORY}" />`)
+    const shareInbox = readFileSync(
+      join(
+        mobileRoot,
+        'modules/dovo-share-inbox/android/src/main/java/expo/modules/dovoshareinbox/DovoShareInboxModule.kt',
+      ),
+      'utf8',
+    )
+    expect(shareInbox).toContain(`val shareCategories = setOf("${ANDROID_SHARE_TARGET_CATEGORY}")`)
+    // A second writer would replace the file, and the last one would win.
+    expect(readFileSync(join(pluginsDir, 'with-share-extension.ts'), 'utf8')).not.toContain(
+      'shortcuts.xml',
     )
   })
 
@@ -259,8 +293,25 @@ describe('mobile Expo config wiring', () => {
       join(mobileRoot, 'plugins/watch/watchos/DovoWatchApp.swift'),
       'utf8',
     )
-    expect(watchSwift).toContain('"fieldId": item.fieldId ?? "0"')
-    expect(watchSwift).toContain('allow ? "approve" : "deny"')
+    expect(watchSwift).toContain('let fieldId = item.fieldId ?? "0"')
+    const watchRequests = readFileSync(
+      join(mobileRoot, 'plugins/watch/shared/WatchRuntimeRequests.swift'),
+      'utf8',
+    )
+    const decisions = watchRequests.match(/"decision": allow \? "(\w+)" : "(\w+)"/)?.slice(1)
+    expect(decisions).toEqual(['approve', 'deny'])
+    for (const decision of decisions!) {
+      expect(decode(approvalDecisionSchema, decision)).toBe(decision)
+    }
+    // The iPhone bridge and the Watch app must send the same decision.
+    const watchBridge = readFileSync(
+      join(mobileRoot, 'plugins/watch/ios/DovoWatchBridge.swift'),
+      'utf8',
+    )
+    for (const source of [watchSwift, watchBridge]) {
+      expect(source).toContain('.approval(requestId:')
+      expect(source).not.toContain('/api/approvals')
+    }
 
     const watchComplication = readFileSync(
       join(mobileRoot, 'plugins/watch/watchos/DovoWatchComplication.swift'),

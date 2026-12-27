@@ -235,7 +235,12 @@ export class DailyErgonomicsStore {
     }))
   }
 
+  private readonly deliveringWatchIds = new Set<string>()
+  private readonly watchBackoffUntil = new Map<string, number>()
+
   cancelCompletionWatch(watchId: string): boolean {
+    this.deliveringWatchIds.delete(watchId)
+    this.watchBackoffUntil.delete(watchId)
     const info = this.db
       .prepare(
         `UPDATE thread_completion_watches SET status = 'cancelled' WHERE id = ? AND status = 'watching'`,
@@ -243,6 +248,56 @@ export class DailyErgonomicsStore {
       .run(watchId)
     if (info.changes > 0) this.activeWatchTargets = undefined
     return info.changes > 0
+  }
+
+  /** Begin delivering active watches for `targetTaskId` without marking them notified in SQLite yet. */
+  beginCompletionWatchDelivery(targetTaskId: string, nowMs = Date.now()): ThreadCompletionWatch[] {
+    if (!this.hasActiveCompletionWatchFor(targetTaskId)) return []
+    const active = this.listCompletionWatches({ targetTaskId, onlyActive: true })
+    if (active.length === 0) {
+      this.activeWatchTargets?.delete(targetTaskId)
+      return []
+    }
+    const ready: ThreadCompletionWatch[] = []
+    for (const watch of active) {
+      if (this.deliveringWatchIds.has(watch.id)) continue
+      const retryAfter = this.watchBackoffUntil.get(watch.id) ?? 0
+      if (retryAfter > nowMs) continue
+      this.deliveringWatchIds.add(watch.id)
+      this.watchBackoffUntil.delete(watch.id)
+      ready.push(watch)
+    }
+    return ready
+  }
+
+  /** Mark a watch notified in SQLite only after the completion notice was actually delivered. */
+  completeCompletionWatchDelivery(watchId: string, summary: string): boolean {
+    this.deliveringWatchIds.delete(watchId)
+    this.watchBackoffUntil.delete(watchId)
+    const now = new Date().toISOString()
+    const info = this.db
+      .prepare(
+        `UPDATE thread_completion_watches
+         SET status = 'notified', summary = ?, notified_at = ?
+         WHERE id = ? AND status = 'watching'`,
+      )
+      .run(summary.slice(0, 1200), now, watchId)
+    if (info.changes > 0) this.activeWatchTargets = undefined
+    return info.changes > 0
+  }
+
+  /** Release an in-flight delivery lease while keeping the watch `watching` in SQLite for future retry/recovery. */
+  releaseCompletionWatchDelivery(watchId: string, backoffMs = 0, nowMs = Date.now()): void {
+    this.deliveringWatchIds.delete(watchId)
+    if (backoffMs > 0) this.watchBackoffUntil.set(watchId, nowMs + backoffMs)
+    else this.watchBackoffUntil.delete(watchId)
+  }
+
+  /** Clear retry backoff for watches waiting on a caller thread that is ready to receive again. */
+  clearCallerWatchBackoff(callerTaskId: string): void {
+    if (!this.watchBackoffUntil.size) return
+    const watches = this.listCompletionWatches({ callerTaskId, onlyActive: true })
+    for (const watch of watches) this.watchBackoffUntil.delete(watch.id)
   }
 
   /** Atomically claim any active completion watches for `targetTaskId` once its run finishes. */

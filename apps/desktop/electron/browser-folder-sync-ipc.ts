@@ -1,4 +1,5 @@
 import { BrowserWindow, dialog, ipcMain, safeStorage } from 'electron'
+import { Schema } from 'effect'
 import { randomUUID } from 'node:crypto'
 import {
   closeSync,
@@ -12,6 +13,7 @@ import {
 import { join } from 'node:path'
 import {
   asSecret,
+  browserWebLink,
   createHlcClock,
   deriveSyncKeyHierarchy,
   formatHlc,
@@ -29,6 +31,8 @@ type SyncedRecordState = {
   digest: string
   hlc: string
   deleted?: boolean
+  localId?: string
+  pendingImport?: string
 }
 
 type StoredFolderSyncConfig = {
@@ -49,6 +53,63 @@ function stableSyncDigest(value: unknown): string {
   } catch {
     return ''
   }
+}
+
+const isBookmark = Schema.is(
+  Schema.Struct({
+    url: Schema.String,
+    title: Schema.String,
+    folder: Schema.optional(Schema.String),
+  }),
+)
+
+function bookmarkKey(payload: unknown) {
+  return isBookmark(payload) ? JSON.stringify(browserWebLink(payload)) : undefined
+}
+
+function bindBookmarkIds(
+  bookmarks: Extract<BrowserFolderSyncCommand, { action: 'sync-now' }>['bookmarks'],
+  prevSynced: Record<string, SyncedRecordState>,
+) {
+  // The renderer imports a new link into its selected profile with a fresh local ID.
+  // Bind that ID once, without exporting the receiving profile back to the sender.
+  const localIds = new Set(bookmarks.map((item) => item.id))
+  const aliases = new Map<string, string>()
+  const pending = new Map<string, string>()
+  for (const [key, prev] of Object.entries(prevSynced)) {
+    if (!key.startsWith('bookmarks:') || prev.deleted) continue
+    const id = key.slice('bookmarks:'.length)
+    if (localIds.has(id)) continue
+    if (prev.localId) aliases.set(prev.localId, id)
+    if (prev.pendingImport) pending.set(prev.pendingImport, id)
+  }
+  const bySyncId = new Map<string, (typeof bookmarks)[number]>()
+  const canonical = bookmarks.map((item) => {
+    const link = bookmarkKey(item.payload)
+    const imported =
+      link && !aliases.has(item.id) && !prevSynced['bookmarks:' + item.id]
+        ? pending.get(link)
+        : undefined
+    const id = aliases.get(item.id) ?? imported ?? item.id
+    if (imported && link) pending.delete(link)
+    bySyncId.set(id, item)
+    if (id === item.id || !isBookmark(item.payload)) return item
+    let previous: unknown
+    try {
+      previous = JSON.parse(prevSynced['bookmarks:' + id]!.digest)
+    } catch {
+      throw new Error('Cannot read the previous bookmark. Check the folder sync configuration.')
+    }
+    return {
+      ...item,
+      id,
+      payload:
+        isBookmark(previous) && link !== bookmarkKey(previous)
+          ? { ...previous, folder: undefined, ...browserWebLink(item.payload), id }
+          : previous,
+    }
+  })
+  return { canonical, bySyncId }
 }
 
 function atomicWritePrivateJson(targetPath: string, value: unknown) {
@@ -149,7 +210,7 @@ export function registerBrowserFolderSyncIpc(rendererTarget: string, dataDirecto
 
   ipcMain.handle('browser:folder-sync', async (event, raw: unknown) => {
     const senderUrl = event.senderFrame?.url ?? ''
-    if (!trustedRendererUrl(senderUrl, rendererTarget)) {
+    if (!trustedRendererUrl(senderUrl, rendererTarget, process.env.VITE_DEV_SERVER_URL)) {
       throw new Error('Untrusted browser folder-sync caller.')
     }
     if (!raw || typeof raw !== 'object' || !('action' in raw)) {
@@ -314,6 +375,8 @@ export function registerBrowserFolderSyncIpc(rendererTarget: string, dataDirecto
           const prefix = `${scope}:`
           for (const [key, prev] of Object.entries(prevSynced)) {
             if (!key.startsWith(prefix) || prev.deleted || seenKeys.has(key)) continue
+            // An unconfirmed import may have been skipped by the profile's duplicate filter.
+            if (prev.pendingImport && !prev.localId) continue
             const remote = remoteOutcome.records.get(key)
             if (remote?.kind === 'tombstone') continue
             if (remote && remote.hlc !== prev.hlc) continue
@@ -334,7 +397,8 @@ export function registerBrowserFolderSyncIpc(rendererTarget: string, dataDirecto
           }
         }
 
-        await reconcileScope('bookmarks', command.bookmarks ?? [])
+        const { canonical, bySyncId } = bindBookmarkIds(command.bookmarks ?? [], prevSynced)
+        await reconcileScope('bookmarks', canonical)
         await reconcileScope('pins', command.pins ?? [])
 
         const outcome = await adapter.pullAndMerge<unknown>(currentMap)
@@ -348,11 +412,20 @@ export function registerBrowserFolderSyncIpc(rendererTarget: string, dataDirecto
             ...(record.kind === 'tombstone' ? { deleted: true } : {}),
           }
           if (record.scope === 'bookmarks') {
-            mergedBookmarks.push({
-              id: record.id,
-              payload: record.data,
-              deleted: record.kind === 'tombstone',
-            })
+            const local = bySyncId.get(record.id)
+            if (record.kind === 'tombstone') {
+              mergedBookmarks.push({ id: local?.id ?? record.id, payload: null, deleted: true })
+              continue
+            }
+            const link = bookmarkKey(record.data)
+            if (!link) continue
+            if (local) {
+              nextSynced[key]!.localId = local.id
+              if (bookmarkKey(local.payload) === link) continue
+              mergedBookmarks.push({ id: local.id, payload: null, deleted: true })
+            }
+            nextSynced[key]!.pendingImport = link
+            mergedBookmarks.push({ id: record.id, payload: record.data, deleted: false })
           } else if (record.scope === 'pins') {
             mergedPins.push({
               id: record.id,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test'
 import type { PullComment } from '@dovo/protocol'
-import { pullDestination } from './pull-destination'
+import { pullDestination, pullFragment } from './pull-destination'
 const comments: PullComment[] = [
   {
     id: '1',
@@ -30,6 +30,20 @@ describe('native PR destinations', () => {
       tab: 'changes',
       path: 'src/old.ts',
       comment: comments[1],
+    })
+  })
+  it('targets Azure inline discussions even when several threads use comment ID 1', () => {
+    const azure = ['a.ts', 'b.ts'].map((path, index) => ({
+      ...comments[1],
+      id: '1',
+      path,
+      url: 'https://dev.azure.com/org/proj/_git/repo/pullrequest/7?discussionId=' + index,
+    }))
+    const fragment = pullFragment(azure[1].url)
+    expect(pullDestination({ comments: azure }, 'overview', fragment)).toMatchObject({
+      tab: 'changes',
+      path: 'b.ts',
+      comment: azure[1],
     })
   })
   it('preserves requested tabs and does not guess destinations for missing fragments', () => {

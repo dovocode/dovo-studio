@@ -5,6 +5,8 @@ import type { Repository } from '../../workspace.js'
 /** Canonical remote identity only: never expose embedded credentials to paired clients. */
 export function gitRemoteIdentity(remote: string): string | undefined {
   const value = remote.trim()
+  // Reject local Windows drive paths like C:/repos/App or C:\repos\App before SCP matching.
+  if (/^[A-Za-z]:/.test(value)) return undefined
   const scp = !value.includes('://') && value.match(/^(?:[^/@:]+@)?([^/:]+):(.+)$/)
   let url: URL
   try {
@@ -27,10 +29,19 @@ export function gitRemoteIdentity(remote: string): string | undefined {
     return undefined
   }
   const ssh = url.protocol === 'ssh:'
-  if (ssh && host === 'ssh.github.com' && (!url.port || url.port === '443')) host = 'github.com'
-  if (ssh && host === 'altssh.gitlab.com' && (!url.port || url.port === '443')) host = 'gitlab.com'
-  if (ssh && host === 'altssh.bitbucket.org' && (!url.port || url.port === '443'))
+  let altSshHost = false
+  if (ssh && host === 'ssh.github.com' && (!url.port || url.port === '443')) {
+    host = 'github.com'
+    altSshHost = true
+  }
+  if (ssh && host === 'altssh.gitlab.com' && (!url.port || url.port === '443')) {
+    host = 'gitlab.com'
+    altSshHost = true
+  }
+  if (ssh && host === 'altssh.bitbucket.org' && (!url.port || url.port === '443')) {
     host = 'bitbucket.org'
+    altSshHost = true
+  }
   if (host.endsWith('.visualstudio.com')) {
     const org = host.slice(0, -'.visualstudio.com'.length)
     path = `${org}/${path.replace(/^DefaultCollection\//i, '')}`
@@ -44,8 +55,7 @@ export function gitRemoteIdentity(remote: string): string | undefined {
   }
   if (['github.com', 'gitlab.com', 'bitbucket.org', 'dev.azure.com'].includes(host))
     path = path.toLowerCase()
-  const standardSshPort =
-    ssh && (url.port === '22' || (url.port === '443' && host !== url.hostname))
+  const standardSshPort = ssh && (url.port === '22' || (url.port === '443' && altSshHost))
   const port = url.port && !standardSshPort ? `:${url.port}` : ''
   return `${host}${port}/${path}`
 }

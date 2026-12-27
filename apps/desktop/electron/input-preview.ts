@@ -1,9 +1,12 @@
+import { Schema } from 'effect'
 import { studioContents } from './studio-window.js'
 import {
   createRuntimeClient,
   decode,
   inputPreviewSyncSchema,
   inputPreviewAnswerSchema,
+  questionOutcomesSchema,
+  questionSecretReferencesSchema,
   inputPreviewApprovalDecision,
   inputPreviewKey,
   RuntimeRequestError,
@@ -17,6 +20,12 @@ import { requireTrustedRenderer, trustedRendererUrl } from './renderer-trust.js'
 import { defaultWindowColors, readWindowColors } from './window-colors.js'
 
 /** Popups open before their renderer paints; match the main window's last palette. */
+const desktopAnswerSchema = Schema.Struct({
+  ...inputPreviewAnswerSchema.fields,
+  outcomes: Schema.optional(questionOutcomesSchema),
+  secretReferencesByQuestion: Schema.optional(questionSecretReferencesSchema),
+})
+
 const popupBackground = () =>
   (
     readWindowColors(app.getPath('userData')) ??
@@ -179,7 +188,7 @@ export function registerInputPreview(rendererPath: string, preload: string) {
   })
   ipcMain.handle('input-preview:answer', async (event, value: unknown) => {
     requirePopup(event)
-    const input = decode(inputPreviewAnswerSchema, value)
+    const input = decode(desktopAnswerSchema, value)
     const item = current()
     if (!item || inputPreviewKey(item) !== input.key)
       throw new Error('This request is no longer waiting')
@@ -197,7 +206,12 @@ export function registerInputPreview(rendererPath: string, preload: string) {
       await createRuntimeClient(item.connection).request(
         question ? '/api/tasks/answer' : '/api/approvals',
         question
-          ? { id: item.request.value.id, answers: input.answer }
+          ? {
+              id: item.request.value.id,
+              answers: input.answer,
+              outcomes: input.outcomes,
+              secretReferencesByQuestion: input.secretReferencesByQuestion,
+            }
           : { id: item.request.value.id, allow: decision !== 'deny', decision },
         responses.ok,
       )

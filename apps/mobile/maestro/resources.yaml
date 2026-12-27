@@ -3,7 +3,7 @@ appId: com.dovo.studio
 - launchApp
 - extendedWaitUntil:
     visible:
-      id: Tab More
+      id: Tab Tasks
     timeout: 15000
 - runFlow: reset-computers.yaml
 - tapOn:
@@ -46,8 +46,9 @@ appId: com.dovo.studio
     id: Connect
 - extendedWaitUntil:
     visible:
-      id: Connected computer
+      id: Tab Tasks
     timeout: 20000
+- runFlow: open-devices.yaml
 - waitForAnimationToEnd
 - takeScreenshot: dovo-mobile-computers-settings
 - scrollUntilVisible:
@@ -61,10 +62,12 @@ appId: com.dovo.studio
     id: Close
 - tapOn:
     id: Close
+- tapOn: Back
+- tapOn: Back
 - runFlow: open-settings.yaml
 - waitForAnimationToEnd
 - takeScreenshot: dovo-mobile-settings-home
-- tapOn: MCP & skills
+- tapOn: MCP, skills & hooks
 - tapOn:
     id: Resource scope
 - tapOn:
@@ -192,6 +195,8 @@ appId: com.dovo.studio
     direction: DOWN
     centerElement: true
 - takeScreenshot: dovo-mobile-resources
+- tapOn: Back
+- tapOn: Back
 - tapOn:
     id: Tab Tasks
 - tapOn:

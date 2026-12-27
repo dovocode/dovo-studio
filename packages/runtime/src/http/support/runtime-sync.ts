@@ -1027,9 +1027,10 @@ class RuntimeSync {
           pending,
         }
         this.inflightBase = inflight
-        void pending.finally(() => {
+        const clearInflight = () => {
           if (this.inflightBase === inflight) this.inflightBase = undefined
-        })
+        }
+        void pending.then(clearInflight, clearInflight)
       }
       nextProjection.pending.then(
         (resolved) => {

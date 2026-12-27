@@ -50,6 +50,10 @@ export function HookSettings({
     previousName?: string
   } | null>(null)
   const blocked = disabled || busy
+  const openEditor = (hook: { value: AgentHook; previousName?: string }) => {
+    setTestResult('')
+    setEditing(hook)
+  }
   const change = (update: (hooks: AgentHook[]) => AgentHook[]) =>
     save((value) => ({ ...value, hooks: update(value.hooks ?? []) }))
   const label = (hook: AgentHook) =>
@@ -70,7 +74,7 @@ export function HookSettings({
         label={uiText('Add hook')}
         disabled={blocked}
         onPress={() =>
-          setEditing({
+          openEditor({
             value: {
               name: '',
               enabled: true,
@@ -113,7 +117,7 @@ export function HookSettings({
               secondary
               label={uiText('Edit hook {value0}', { value0: hook.name })}
               disabled={blocked}
-              onPress={() => setEditing({ value: hook, previousName: hook.name })}
+              onPress={() => openEditor({ value: hook, previousName: hook.name })}
             />
             <Action
               secondary

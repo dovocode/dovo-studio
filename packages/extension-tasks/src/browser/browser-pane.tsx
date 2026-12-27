@@ -39,7 +39,13 @@ import { BrowserSiteControls } from './browser-site-controls'
 import { BrowserHistoryButton } from './browser-history-button'
 import type { BrowserNavigationHistory } from '@dovo/protocol'
 import { BrowserExtensions } from './browser-extensions'
-import { mergeBrowserHistory, mergeBookmarks, restoredLinkTabs } from './bookmark-transfer'
+import {
+  applySyncedBookmarks,
+  applySyncedPins,
+  mergeBrowserHistory,
+  mergeBookmarks,
+  restoredLinkTabs,
+} from './bookmark-transfer'
 import { BrowserGroups, GroupedTabs } from './browser-groups'
 import { BrowserPayment } from './browser-payment'
 import { applyExtensionChanges } from './shared-browser-tabs'
@@ -5389,7 +5395,7 @@ function BrowserContent({
                 onMergeBookmarks={(incoming) =>
                   changeLibrary((state) => ({
                     ...state,
-                    bookmarks: mergeBookmarks(state.bookmarks, incoming, selectedTab),
+                    bookmarks: applySyncedBookmarks(state.bookmarks, incoming, [], selectedTab),
                   }))
                 }
                 onApplySync={({
@@ -5398,42 +5404,25 @@ function BrowserContent({
                   pins: incomingPins,
                   removedPinIds,
                 }) => {
-                  const removedBookmarkSet = new Set(removedBookmarkIds)
-                  if (incomingBookmarks.length || removedBookmarkSet.size) {
-                    changeLibrary((state) => {
-                      const remaining = removedBookmarkSet.size
-                        ? state.bookmarks.filter((item) => !removedBookmarkSet.has(item.id))
-                        : state.bookmarks
-                      return {
-                        ...state,
-                        bookmarks: incomingBookmarks.length
-                          ? mergeBookmarks(remaining, incomingBookmarks, selectedTab)
-                          : remaining,
-                      }
-                    })
+                  if (incomingBookmarks.length || removedBookmarkIds.length) {
+                    changeLibrary((state) => ({
+                      ...state,
+                      bookmarks: applySyncedBookmarks(
+                        state.bookmarks,
+                        incomingBookmarks,
+                        removedBookmarkIds,
+                        selectedTab,
+                      ),
+                    }))
                   }
-                  const removedPinSet = new Set(removedPinIds)
-                  if (incomingPins.length || removedPinSet.size) {
+                  if (incomingPins.length || removedPinIds.length) {
                     setTabs((previous) => {
-                      const updated = previous.map((tab) =>
-                        removedPinSet.has(tab.id) && tab.pinned ? { ...tab, pinned: false } : tab,
+                      const next = applySyncedPins(
+                        previous,
+                        incomingPins,
+                        removedPinIds,
+                        selectedTab,
                       )
-                      const existingIds = new Set(updated.map((tab) => tab.id))
-                      const existingKeys = new Set(updated.map((tab) => browserPageKey(tab)))
-                      const added: BrowserTab[] = []
-                      for (const pin of incomingPins) {
-                        if (existingIds.has(pin.id) || existingKeys.has(browserPageKey(pin))) {
-                          continue
-                        }
-                        added.push({
-                          ...pin,
-                          kind: pin.kind === 'remote' ? 'remote' : 'web',
-                          profileId: pin.profileId || selectedTab.profileId,
-                          pinned: true,
-                          homeUrl: pin.homeUrl || pin.url,
-                        })
-                      }
-                      const next = added.length ? [...updated, ...added] : updated
                       currentTabs.current = next
                       return next
                     })

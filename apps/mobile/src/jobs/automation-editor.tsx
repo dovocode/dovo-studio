@@ -31,7 +31,13 @@ import { Icon } from '../ui/controls/icon'
 import { IconButton } from '../ui/controls/icon-button'
 import { useSettingsTheme as useTheme } from '../screens/settings-theme'
 import { useAction } from '../ui/controls/use-action'
-import { linearNodes, newAutomationNode, withLinearNodes, scheduleChoices } from './linear-flow'
+import {
+  automationChanges,
+  linearNodes,
+  newAutomationNode,
+  withLinearNodes,
+  scheduleChoices,
+} from './linear-flow'
 import { StepFields } from './step-fields'
 import { DryRun } from './dry-run'
 import { useNavigation } from '../shell/navigation'
@@ -563,11 +569,11 @@ export function AutomationEditor({ flow, onClose }: { flow?: Automation; onClose
                   </View>
                   <Icon name={open ? 'down' : 'next'} size={14} color={colors.muted} />
                 </Pressable>
-                {open && flow && (
+                {open && (
                   <>
                     <StepFields
                       data={node.data}
-                      flow={flow}
+                      flow={draft}
                       nodeId={node.id}
                       workspace={workspace}
                       disabled={busy}
@@ -671,20 +677,7 @@ export function AutomationEditor({ flow, onClose }: { flow?: Automation; onClose
                       id: draft.id,
                       ...(baseline
                         ? {
-                            changes: {
-                              name: {
-                                before: baseline.name,
-                                after: draft.name.trim(),
-                              },
-                              nodes: {
-                                before: baseline.nodes,
-                                after: draft.nodes,
-                              },
-                              edges: {
-                                before: baseline.edges,
-                                after: draft.edges,
-                              },
-                            },
+                            changes: automationChanges(baseline, draft),
                           }
                         : {
                             create: {

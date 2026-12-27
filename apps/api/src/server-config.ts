@@ -86,7 +86,7 @@ export function readServerConfig(directory: string): ServerConfig {
   const path = join(directory, 'server.json')
   if (!existsSync(path))
     throw new Error(
-      `Server is not configured. Run pnpm server setup --data-dir ${JSON.stringify(directory)} first.`,
+      `Server is not configured. Run ${process.env.DOVO_SERVER_DISTRIBUTION === 'archive' ? 'dovo-server' : 'pnpm server'} setup --data-dir ${JSON.stringify(directory)} first.`,
     )
   return validateServerConfig(JSON.parse(readFileSync(path, 'utf8')), directory)
 }

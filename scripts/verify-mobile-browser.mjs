@@ -275,7 +275,9 @@ try {
 - takeScreenshot: dovo-mobile-final-pull-files
 - tapOn: Back
 - tapOn:
-    id: Tab Automations
+    id: Tab Tasks
+- runFlow: open-settings.yaml
+- tapOn: Automations
 - assertVisible: Manual · 1 step
 - takeScreenshot: dovo-mobile-final-jobs
 - runFlow: reset-computers.yaml

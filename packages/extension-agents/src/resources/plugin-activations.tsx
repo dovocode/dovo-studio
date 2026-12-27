@@ -18,6 +18,18 @@ import {
 
 type Choice = 'inherit' | 'on' | 'off'
 
+/** Saved plugin choices that are confirmed absent from a loaded installed-plugins list. */
+export function missingPluginChoices(
+  settings: ResourceSettings,
+  installed: readonly InstalledHarnessPlugin[] | undefined,
+): string[] {
+  if (!installed) return []
+  const installedIds = new Set(installed.map((plugin) => plugin.id))
+  return [...new Set((settings.plugins ?? []).map((plugin) => plugin.name))].filter(
+    (name) => !installedIds.has(name),
+  )
+}
+
 /**
  * Turns installed agent plugins on or off at the selected scope, such as an organization. Each
  * choice overrides earlier scopes by plugin; Inherit removes the choice at this scope.
@@ -46,6 +58,8 @@ export function PluginActivations({
   const [error, setError] = useState('')
   const headingId = useId()
   useEffect(() => {
+    setInstalled(undefined)
+    setError('')
     if (!supported || !connected) return
     let active = true
     void request('/api/agents/plugins', { action: 'list' }, harnessPluginStateSchema).then(
@@ -64,9 +78,7 @@ export function PluginActivations({
 
   const here = new Map((settings.plugins ?? []).map((plugin) => [plugin.name, plugin.enabled]))
   const above = new Map((inherited?.plugins ?? []).map((plugin) => [plugin.name, plugin.enabled]))
-  const missing = [...here.keys()].filter(
-    (name) => !installed?.some((plugin) => plugin.id === name),
-  )
+  const missing = missingPluginChoices(settings, installed)
   const choose = (name: string, choice: Choice) =>
     change((value) => ({
       ...value,
@@ -94,6 +106,11 @@ export function PluginActivations({
       {error && (
         <p role="alert" className="border-t border-border/50 px-5 py-2.5 text-xs text-destructive">
           {error}
+        </p>
+      )}
+      {!installed && !error && connected && (
+        <p className="border-t border-border/50 px-5 py-3 text-xs text-muted-foreground">
+          {uiText('Loading installed plugins…')}
         </p>
       )}
       {installed && !installed.length && !missing.length && (
@@ -142,7 +159,7 @@ export function PluginActivations({
           )
         })}
         {missing.map((name) => (
-          <li key={name} className="flex flex-wrap items-center gap-2 text-xs">
+          <li key={name} className="flex flex-wrap items-center gap-2 px-5 py-3 text-xs">
             <div className="min-w-0 flex-1">
               <div className="font-medium">{name.split('@')[0]}</div>
               <div className="text-muted-foreground">

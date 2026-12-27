@@ -6,10 +6,11 @@ import {
 } from '@dovo/protocol'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useState } from 'react'
-import { View } from 'react-native'
+import { Platform, View } from 'react-native'
 import { Text } from '../ui/content/text'
 import { Sheet } from '../ui/layout/sheet'
 import { useTheme } from '../ui/theme'
+import { certificateNotice } from './browser-page-tools'
 import { DovoWebKitBrowser } from './native-browser'
 
 export function BrowserCertificateSheet({
@@ -53,12 +54,13 @@ export function BrowserCertificateSheet({
       active = false
     }
   }, [available, http, documentId, origin, tabId])
-  let message = 'Reading the website certificate…'
-  if (http) message = 'This page uses HTTP and has no TLS certificate.'
-  else if (!nativeAvailable) message = 'This device browser does not expose website certificates.'
-  else if (!available)
-    message = 'Update Dovo Studio to inspect website certificates on this device.'
-  else if (!documentId) message = 'Wait for the page to load, then open the certificate again.'
+  const message = certificateNotice({
+    http,
+    nativeAvailable,
+    canRead: available,
+    documentLoaded: !!documentId,
+    platform: Platform.OS,
+  })
   return (
     <Sheet title={uiText('Website certificate')} onClose={onClose}>
       <Text selectable style={styles.title}>

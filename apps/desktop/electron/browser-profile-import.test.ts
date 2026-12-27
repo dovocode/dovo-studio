@@ -752,6 +752,7 @@ describe('Chrome SNSS Session_* and Tabs_* binary import', () => {
   it('parses Tabs_* restorable tabs, excludes restored entries, and preserves pinned and group metadata', () => {
     const commands: Buffer[] = [
       // Tab 101: recently closed, grouped, selected index = 0
+      snssCommand(4, int32Pair(101, 0)),
       snssCommand(
         1,
         navigationPickle({
@@ -762,11 +763,9 @@ describe('Chrome SNSS Session_* and Tabs_* binary import', () => {
           encodedPageState: 'SENSITIVE_FORM_DRAFT=do_not_leak',
         }),
       ),
-      snssCommand(4, int32Pair(101, 0)),
       snssCommand(
-        9,
+        10,
         new PickleBuilder()
-          .writeInt32(101)
           .writeUint64(0x1n)
           .writeUint64(0x2n)
           .writeString16('Reading')
@@ -794,6 +793,8 @@ describe('Chrome SNSS Session_* and Tabs_* binary import', () => {
       ),
 
       // Tab 103: pinned closed tab
+      snssCommand(4, int32Pair(103, 0)),
+      snssCommand(5, Buffer.from([1])),
       snssCommand(
         1,
         navigationPickle({
@@ -803,10 +804,9 @@ describe('Chrome SNSS Session_* and Tabs_* binary import', () => {
           title: 'Pinned App',
         }),
       ),
-      snssCommand(5, pinnedPayload(103, true)),
     ]
 
-    const result = parseChromeSnssBuffer(snssFile(commands), 'tabs')
+    const result = parseChromeSnssBuffer(snssFile(commands, 3), 'tabs')
     expect(result.tabs).toEqual([
       {
         url: 'https://pinned-closed.example.test/',
@@ -825,9 +825,28 @@ describe('Chrome SNSS Session_* and Tabs_* binary import', () => {
     expect(JSON.stringify(result)).not.toContain('already-restored.example.test')
   })
 
-  it('rejects encrypted SNSS v3 files, non-SNSS files, and tolerates a truncated trailing record with warning', () => {
-    // Version 3 encrypted SNSS
-    expect(() => parseChromeSnssBuffer(snssFile([], 3), 'session')).toThrow(
+  it('reads v3 range pruning and ignores user agent overrides', () => {
+    const range = Buffer.concat([int32Pair(7, 1), Buffer.from([2, 0, 0, 0])])
+    const file = snssFile(
+      [
+        ...[0, 1, 2, 3].map((index) =>
+          snssCommand(
+            6,
+            navigationPickle({ tabId: 7, index, url: 'https://test.dev/' + index, title: 'Page' }),
+          ),
+        ),
+        snssCommand(24, range),
+        snssCommand(29, new PickleBuilder().writeInt32(7).writeInt32(1).writeInt32(1).build()),
+        snssCommand(7, int32Pair(7, 1)),
+      ],
+      3,
+    )
+    expect(parseChromeSnssBuffer(file, 'session').tabs[0]?.url).toBe('https://test.dev/3')
+  })
+
+  it('rejects encrypted SNSS v5 files, non-SNSS files, and tolerates a truncated trailing record with warning', () => {
+    // Version 5 encrypted SNSS
+    expect(() => parseChromeSnssBuffer(snssFile([], 5), 'session')).toThrow(
       /Encrypted Chrome session files cannot be imported/i,
     )
     // Invalid header

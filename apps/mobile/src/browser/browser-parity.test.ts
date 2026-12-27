@@ -435,6 +435,27 @@ describe('mobile browser parity DOM and screen verification', () => {
         }),
       ).toBe(false)
 
+      // Reload keeps the open page when the address bar has text that was never submitted
+      const reloads = () =>
+        page.evaluate(
+          () =>
+            (window as unknown as { calls: { reload?: boolean }[] }).calls.filter(
+              (call) => call.reload,
+            ).length,
+        )
+      expect(await reloads()).toBe(0)
+      await address.fill('foo')
+      await address.blur()
+      await page.getByRole('button', { name: 'Browser options', exact: true }).click()
+      await page
+        .getByRole('dialog', { name: 'Browser options' })
+        .getByRole('button', { name: 'Reload', exact: true })
+        .click()
+      await expect.poll(reloads).toBe(1)
+      expect(await page.locator('iframe').getAttribute('data-url')).toBe(
+        'http://192.168.1.7:3000/dev',
+      )
+
       // Reversible Desktop site on iOS WebView (contentMode: desktop <-> recommended)
       await page.getByRole('button', { name: 'Browser options', exact: true }).click()
       await page.getByRole('button', { name: 'Request desktop site', exact: true }).click()

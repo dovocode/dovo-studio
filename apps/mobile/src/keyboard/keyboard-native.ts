@@ -170,8 +170,21 @@ export async function readKeyboardSnippets(): Promise<readonly KeyboardSnippet[]
   return parseSnippets(await readStoreFile(FILE_NAMES.snippets))
 }
 
-export async function writeKeyboardSnippets(snippets: readonly KeyboardSnippet[]): Promise<void> {
-  await writeStoreFile(FILE_NAMES.snippets, JSON.stringify(snippets))
+let snippetUpdates: Promise<unknown> = Promise.resolve()
+
+/** Keyboard settings and the saved prompt sync write the same file, so updates run one at a time. */
+export function updateKeyboardSnippets(
+  update: (snippets: readonly KeyboardSnippet[]) => readonly KeyboardSnippet[],
+): Promise<readonly KeyboardSnippet[]> {
+  const operation = snippetUpdates.then(async () => {
+    const current = await readKeyboardSnippets()
+    const next = update(current)
+    if (JSON.stringify(next) !== JSON.stringify(current))
+      await writeStoreFile(FILE_NAMES.snippets, JSON.stringify(next))
+    return next
+  })
+  snippetUpdates = operation.catch(() => undefined)
+  return operation
 }
 
 export async function writeKeyboardCatalog(catalog: KeyboardRuntimeCatalog): Promise<void> {

@@ -116,17 +116,17 @@ export function ComposerSettingsControls({
             type="button"
             variant="ghost"
             className={cn(
-              'h-7 min-w-0 gap-1.5 rounded-[var(--radius-control)] px-2 text-xs font-normal transition-colors',
+              'h-7 min-w-0 gap-1.5 rounded-full border border-transparent bg-transparent px-2 text-xs font-normal transition-colors',
               directAccess && 'max-w-44',
               policyIssue
                 ? 'text-destructive hover:bg-destructive/10'
                 : value.permission === 'full-access'
-                  ? 'text-status-warning hover:bg-control-hover/70'
-                  : 'text-ink-secondary hover:bg-control-hover/70 hover:text-ink-primary',
+                  ? 'text-status-warning hover:bg-status-warning/10'
+                  : 'text-ink-secondary hover:bg-control-hover hover:text-ink-primary',
             )}
             disabled={locked}
             aria-label={uiText('Configure thread permissions')}
-            title={`Agent access: ${permissionPolicyLabel(value)}`}
+            title={`${permissionPolicyLabel(value)} · ${permissionPolicySummary(value)}`}
           >
             <AccessIcon className="size-3.5 shrink-0 opacity-85" />
             <span className="min-w-0 flex-1 truncate text-left">

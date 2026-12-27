@@ -23,6 +23,22 @@ describe('Wave 4 protocol helpers (#84, #86, #89, #90, #92)', () => {
     expect(hits[0]?.snippet).toContain('OAuth')
   })
 
+  it('#84 matches diacritic-insensitive and multi-word queries consistently with web search', () => {
+    const messages = [
+      { id: 'm1', role: 'assistant', text: 'Café is open for everyone.' },
+      { id: 'm2', role: 'assistant', text: 'Closed for renovation.' },
+    ]
+    const diacriticHits = searchThreadMessages(messages, 'cafe')
+    expect(diacriticHits).toHaveLength(1)
+    expect(diacriticHits[0]).toMatchObject({ messageId: 'm1', matchIndex: 0 })
+    expect(diacriticHits[0]?.snippet).toContain('Café')
+
+    const multiWordHits = searchThreadMessages(messages, 'open cafe')
+    expect(multiWordHits).toHaveLength(1)
+    expect(multiWordHits[0]?.messageId).toBe('m1')
+    expect(multiWordHits[0]?.snippet).toContain('Café is open')
+  })
+
   it('#86 extracts unique @symbol: mentions from composer drafts', () => {
     expect(
       extractSymbolMentions(

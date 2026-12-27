@@ -11,6 +11,7 @@ import {
   briefWorkItemResponseSchema,
   canTransitionBriefWorkStatus,
   randomUUID,
+  type BriefCommentTargetKind,
   type BriefDecision,
   type BriefDetail,
   type BriefSummary,
@@ -36,17 +37,23 @@ export default function BriefsScreen() {
 
   const [briefs, setBriefs] = useState<BriefSummary[]>([])
   const [selectedId, setSelectedId] = useState<string>('')
-  const [detail, setDetail] = useState<BriefDetail | null>(null)
+  const [loadedDetail, setDetail] = useState<BriefDetail | null>(null)
+  const detail = loadedDetail?.brief.id === selectedId ? loadedDetail : null
+  const selection = useRef(selectedId)
+  const detailRequest = useRef(0)
   const [tab, setTab] = useState<MobileBriefTab>('decisions')
-  const [loading, setLoading] = useState(false)
+  const [listing, setListing] = useState(false)
+  const [loadingDetail, setLoadingDetail] = useState(false)
+  const loading = listing || loadingDetail
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const [commentBody, setCommentBody] = useState('')
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [commentTarget, setCommentTarget] = useState('')
   const runAgentRequestIds = useRef<Map<string, string>>(new Map())
 
   const loadList = useCallback(async () => {
     if (!connected || !supported) return
-    setLoading(true)
+    setListing(true)
     try {
       const res = await read('/api/briefs/list', {}, briefListResponseSchema)
       setBriefs(res.briefs)
@@ -59,26 +66,30 @@ export default function BriefsScreen() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : uiText('Could not load Briefs.'))
     } finally {
-      setLoading(false)
+      setListing(false)
     }
   }, [connected, supported, read, uiText])
 
   const loadDetail = useCallback(
     async (id: string, syncGit = false) => {
+      if (selection.current !== id) return
+      const request = ++detailRequest.current
       if (!supported || !id) {
         setDetail(null)
         return
       }
       if (!connected) return
-      setLoading(true)
+      setLoadingDetail(true)
       try {
         const res = await read('/api/briefs/get', { id, syncGit }, briefDetailSchema)
+        if (request !== detailRequest.current) return
         setDetail(res)
         setError(undefined)
       } catch (cause) {
+        if (request !== detailRequest.current) return
         setError(cause instanceof Error ? cause.message : uiText('Could not load Brief.'))
       } finally {
-        setLoading(false)
+        if (request === detailRequest.current) setLoadingDetail(false)
       }
     },
     [connected, supported, read, uiText],
@@ -89,7 +100,13 @@ export default function BriefsScreen() {
   }, [loadList])
 
   useEffect(() => {
-    if (selectedId) void loadDetail(selectedId)
+    selection.current = selectedId
+    setLoadingDetail(false)
+    void loadDetail(selectedId)
+    return () => {
+      detailRequest.current++
+      selection.current = ''
+    }
   }, [selectedId, loadDetail])
 
   const saveDecisionStatus = async (
@@ -143,27 +160,47 @@ export default function BriefsScreen() {
     }
   }
 
-  const addBriefComment = async () => {
-    if (!detail || !connected || !commentBody.trim()) return
-    setBusy(true)
-    try {
-      await read(
-        '/api/briefs/comment/add',
-        {
-          briefId: detail.brief.id,
-          targetKind: 'brief',
-          targetId: detail.brief.id,
-          body: commentBody.trim(),
-        },
-        briefCommentResponseSchema,
-      )
-      setCommentBody('')
-      await loadDetail(detail.brief.id)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusy(false)
+  const commentEditor = (targetKind: BriefCommentTargetKind, targetId: string) => {
+    const key = JSON.stringify([activeId, selectedId, targetKind, targetId])
+    if (commentTarget !== key)
+      return <Action secondary label={uiText('Comment')} onPress={() => setCommentTarget(key)} />
+
+    const body = drafts[key] ?? ''
+    const send = async () => {
+      if (!detail || !connected || !body.trim() || busy) return
+      setBusy(true)
+      try {
+        await read(
+          '/api/briefs/comment/save',
+          { briefId: detail.brief.id, targetKind, targetId, body: body.trim() },
+          briefCommentResponseSchema,
+        )
+        setDrafts((current) => (current[key] === body ? { ...current, [key]: '' } : current))
+        await loadDetail(detail.brief.id)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : String(cause))
+      } finally {
+        setBusy(false)
+      }
     }
+    return (
+      <>
+        <Field
+          label={uiText('Comment')}
+          value={body}
+          onChangeText={(text) => setDrafts((current) => ({ ...current, [key]: text }))}
+          maxLength={16000}
+          multiline
+        />
+        <Action
+          secondary
+          label={uiText('Send')}
+          disabled={busy || !connected || !body.trim()}
+          onPress={() => void send()}
+        />
+        <Action secondary label={uiText('Cancel')} onPress={() => setCommentTarget('')} />
+      </>
+    )
   }
 
   const transitionWork = async (
@@ -246,7 +283,7 @@ export default function BriefsScreen() {
         </View>
       ) : null}
 
-      {loading && !detail ? (
+      {listing && !briefs.length ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <ActivityIndicator color={colors.text} />
         </View>
@@ -274,9 +311,17 @@ export default function BriefsScreen() {
                 count: entry.counts.acceptedDecisions,
               }),
             }))}
-            onChange={(value) => setSelectedId(value)}
+            onChange={(value) => {
+              if (value === selectedId) return
+              detailRequest.current++
+              selection.current = value
+              setDetail(null)
+              setError(undefined)
+              setSelectedId(value)
+            }}
           />
 
+          {loadingDetail && !detail && <ActivityIndicator color={colors.text} />}
           {detail ? (
             <>
               {detail.brief.summary ? (
@@ -314,6 +359,7 @@ export default function BriefsScreen() {
                       {`#${decision.decisionKey} · ${decision.title} (${decision.status})`}
                     </Text>
                     <Text>{decision.ruling}</Text>
+                    {commentEditor('decision', decision.decisionKey)}
                     {decision.supersededBy ? (
                       <Text style={{ color: colors.muted }}>
                         {uiText('Superseded by #{id}', { id: decision.supersededBy })}
@@ -341,6 +387,7 @@ export default function BriefsScreen() {
                   <View key={`${page.source ?? 'local'}:${page.slug}`} style={styles.card}>
                     <Text style={{ fontWeight: '600' }}>{page.title}</Text>
                     <Text style={{ color: colors.muted }}>{page.body}</Text>
+                    {commentEditor('page', page.id)}
                   </View>
                 ))}
 
@@ -393,6 +440,7 @@ export default function BriefsScreen() {
                         kb: Math.round(proto.byteSize / 1024),
                       })}
                     </Text>
+                    {commentEditor('prototype', proto.id)}
                     {proto.status !== 'approved' ? (
                       <Action
                         label={uiText('Approve version')}
@@ -415,18 +463,6 @@ export default function BriefsScreen() {
                     </Text>
                   </View>
                 ))}
-                <Field
-                  label={uiText('Comment')}
-                  value={commentBody}
-                  onChangeText={setCommentBody}
-                  multiline
-                />
-                <Action
-                  secondary
-                  label={uiText('Send')}
-                  disabled={busy || !connected || !commentBody.trim()}
-                  onPress={() => void addBriefComment()}
-                />
               </View>
             </>
           ) : null}

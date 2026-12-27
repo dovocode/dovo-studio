@@ -377,9 +377,9 @@ export function CatalogPicker({
                     (entry.variants.find((item) => item.server) ?? entry.variants[0])?.id ?? '',
                   )
                   if (entry.provider !== 'smithery') return
-                  const id = generation.current
-                  setDetailsLoading(true)
                   act(async () => {
+                    // A search reload can start now, but this sheet still waits for the details.
+                    setDetailsLoading(true)
                     try {
                       const result = await call(
                         '/api/agents/catalogs/mcp',
@@ -388,7 +388,6 @@ export function CatalogPicker({
                       )
                       if (result.source !== 'smithery')
                         throw new Error('Update this computer’s runtime to use Smithery.')
-                      if (id !== generation.current) return
                       const detail = result.entries[0]
                       if (!detail) throw new Error('The registry did not return this server.')
                       setSelected({ ...entry, variants: detail.variants })
@@ -397,7 +396,7 @@ export function CatalogPicker({
                           '',
                       )
                     } finally {
-                      if (id === generation.current) setDetailsLoading(false)
+                      setDetailsLoading(false)
                     }
                   })
                 }}

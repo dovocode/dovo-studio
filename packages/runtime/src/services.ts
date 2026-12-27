@@ -132,10 +132,16 @@ import { LeapfrogStore } from './runtime-leapfrog.js'
 import { BotIntelligenceStore } from './runtime-bot-intelligence.js'
 import { ThreadWaitBarrierStore } from './agents/tasks/thread-barriers.js'
 import { applyRuntimeOomProtection } from './diagnostics/oom-protect.js'
-import { TerminalAccountFailoverCoordinator } from './terminal/account-failover.js'
+import {
+  detectTerminalUsageLimit,
+  TerminalAccountFailoverCoordinator,
+} from './terminal/account-failover.js'
 import { OutputSecretScrubber } from './agents/execution/secret-scrubber.js'
 import { BrowserTakeoverRegistry } from './previews/browser-takeover.js'
-import { WarmCacheCompactionCoordinator } from './agents/tasks/warm-cache-compaction.js'
+import {
+  shouldCompactWhileCacheWarm,
+  WarmCacheCompactionCoordinator,
+} from './agents/tasks/warm-cache-compaction.js'
 import { BrowserCookieImportStore } from './previews/browser-cookie-import.js'
 import { LineAttributionStore } from './scm/reviews/line-attribution.js'
 import { BotRoomStore } from './storage/bot-rooms.js'
@@ -151,7 +157,7 @@ import { SessionLifecycleStore } from './terminal/chat-handoff.js'
 import { SocketTickets } from './http/support/socket-tickets.js'
 import { SimulatorPreviews } from './previews/simulators.js'
 import { RemoteBrowsers } from './previews/browser.js'
-import { browserSessionEndSchema, decode, mutableArray } from '@dovo/protocol'
+import { browserSessionEndSchema, decode, mutableArray, nextScheduleTime } from '@dovo/protocol'
 import { BrowserTransferStorage } from './previews/browser-transfer-storage.js'
 import { errorMessage, HttpError } from './errors.js'
 import { CheckpointApps } from './previews/checkpoint-app.js'
@@ -551,6 +557,31 @@ export function createServices(
   const encryptedBrowserLinks = new BrowserTransfers(db)
   const encryptedClipboard = new EncryptedClipboard(db)
   const dailyErgonomics = new DailyErgonomicsStore(db)
+  const terminalFailover = new TerminalAccountFailoverCoordinator()
+  const secretScrubber = new OutputSecretScrubber()
+  const browserTakeover = new BrowserTakeoverRegistry()
+  const warmCacheCompaction = new WarmCacheCompactionCoordinator()
+  const applyTerminalAccountSwitch = (
+    terminalId: string,
+    toAccountId: string,
+    toAccountLabel: string,
+    provider: string,
+    deferred: boolean,
+  ) => {
+    try {
+      providerAccounts.setActiveAccount(toAccountId)
+      store.bumpRevision()
+      const info = terminals.getInfo(terminalId)
+      activity.add(
+        'terminal',
+        info?.taskId ?? 'global',
+        `Switched ${provider} account to "${toAccountLabel}" after usage limit`,
+        { terminalId, provider, toAccountId, deferred },
+      )
+    } catch {
+      // Ignore if the target account was removed before failover applied.
+    }
+  }
   terminals.setOutputObserver({
     onData: (id, chunk) => {
       round34.ptyReplay.append(id, chunk)
@@ -559,10 +590,54 @@ export function createServices(
         chunk,
         preferences.get().terminalShellIntegrationBlocks !== false,
       )
+      if (preferences.get().enableTerminalAccountFailover) {
+        const info = terminals.getInfo(id)
+        const program = info?.foregroundProcess?.name ?? info?.title
+        const signal = detectTerminalUsageLimit(chunk, program) ?? detectTerminalUsageLimit(chunk)
+        if (signal) {
+          const accounts = providerAccounts.list(signal.provider).map((account) => ({
+            id: account.id,
+            label: account.label,
+            active: account.active,
+            env: providerAccounts.launchEnvForAccount(account.id),
+          }))
+          const decision = terminalFailover.evaluate({
+            terminalId: id,
+            program: signal.provider,
+            output: chunk,
+            busy: info?.activity?.state === 'working',
+            enabled: preferences.get().enableTerminalAccountFailover,
+            accounts,
+          })
+          if (decision.action === 'switch-now' && decision.nextAccount && decision.state) {
+            applyTerminalAccountSwitch(
+              id,
+              decision.nextAccount.id,
+              decision.nextAccount.label,
+              decision.state.provider,
+              false,
+            )
+          }
+        }
+      }
+    },
+    onActivity: (id, info) => {
+      if (info.activity?.state === 'working') return
+      const deferred = terminalFailover.consumeDeferred(id)
+      if (deferred) {
+        applyTerminalAccountSwitch(
+          id,
+          deferred.toAccountId,
+          deferred.toAccountLabel,
+          deferred.provider,
+          true,
+        )
+      }
     },
     onClose: (id) => {
       round34.ptyReplay.remove(id)
       dailyErgonomics.clearTerminalOutput(id)
+      terminalFailover.clear(id)
     },
   })
   const leapfrog = new LeapfrogStore(db)
@@ -601,19 +676,84 @@ export function createServices(
       })
     }
     const stopTask = store.get().tasks.find((t) => t.id === event.taskId)
-    if (stopTask && event.model && event.model !== 'Multiple models') {
-      const resolvedAgent = resolveTaskAgent(stopTask, store.agentsFor(stopTask.repositoryId))
-      if (resolvedAgent) {
-        try {
-          const catalogKey = configuredModelCatalogKey(
-            resolvedAgent,
-            agents,
-            acpInstallations.list(),
-          )
-          modelCatalogs.observeExecutedModel(catalogKey, event.model)
-        } catch {
-          // Ignore unlaunchable or removed ACP installations.
+    const resolvedStopAgent = stopTask
+      ? resolveTaskAgent(stopTask, store.agentsFor(stopTask.repositoryId))
+      : undefined
+    if (stopTask && event.model && event.model !== 'Multiple models' && resolvedStopAgent) {
+      try {
+        const catalogKey = configuredModelCatalogKey(
+          resolvedStopAgent,
+          agents,
+          acpInstallations.list(),
+        )
+        modelCatalogs.observeExecutedModel(catalogKey, event.model)
+      } catch {
+        // Ignore unlaunchable or removed ACP installations.
+      }
+    }
+    if (event.status === 'completed' && !event.compacted && stopTask && resolvedStopAgent) {
+      const nowMs = Date.now()
+      const candidateDueTimes: number[] = []
+      if (stopTask.origin) {
+        const flow = store.get().automations.find((a) => a.id === stopTask.origin && a.enabled)
+        if (flow) {
+          for (const node of flow.nodes) {
+            if (node.data.kind === 'trigger' && node.data.trigger === 'schedule') {
+              try {
+                candidateDueTimes.push(
+                  nextScheduleTime(node.data.schedule, node.data.timezone, new Date(nowMs)),
+                )
+              } catch {
+                // Ignore invalid schedules.
+              }
+            }
+          }
         }
+      }
+      if (stopTask.bot) {
+        for (const wakeup of botWakeups.list(stopTask.id)) {
+          if (!wakeup.enabled) continue
+          const wakeMs = wakeup.wakeAt ? Date.parse(wakeup.wakeAt) : Number.NaN
+          if (Number.isFinite(wakeMs) && wakeMs > nowMs) {
+            candidateDueTimes.push(wakeMs)
+          } else if (wakeup.kind === 'recurring' && wakeup.schedule && wakeup.timezone) {
+            try {
+              candidateDueTimes.push(
+                nextScheduleTime(wakeup.schedule, wakeup.timezone, new Date(nowMs)),
+              )
+            } catch {
+              // Ignore invalid recurring schedules.
+            }
+          }
+        }
+      }
+      const nextDueMs = candidateDueTimes.length ? Math.min(...candidateDueTimes) : undefined
+      const summary = store.taskSummary(stopTask.id)
+      const warmDecision = shouldCompactWhileCacheWarm({
+        enabled: preferences.get().enableWarmCacheCompaction,
+        provider: resolvedStopAgent.provider,
+        task: {
+          ...summary,
+          messageCount: summary.history.messages,
+        },
+        nextDueMs,
+        nowMs,
+      })
+      if (warmDecision.shouldCompact && warmCacheCompaction.claim(stopTask.id, event.runId)) {
+        activity.add(
+          'agent',
+          stopTask.id,
+          'Running quiet warm-cache compaction before prompt cache expires',
+          { runId: event.runId, nextDueMs },
+        )
+        void tasks
+          .send(stopTask.id, `warm-compact:${event.runId}`, '/compact', [], {
+            kind: 'system',
+            label: 'Warm-cache compaction',
+          })
+          .catch(() => {
+            warmCacheCompaction.clear(stopTask.id)
+          })
       }
     }
     const stopCwd = stopTask?.repositoryId
@@ -645,10 +785,6 @@ export function createServices(
   if (preferences.get().oomProtectRuntime) {
     applyRuntimeOomProtection()
   }
-  const terminalFailover = new TerminalAccountFailoverCoordinator()
-  const secretScrubber = new OutputSecretScrubber()
-  const browserTakeover = new BrowserTakeoverRegistry()
-  const warmCacheCompaction = new WarmCacheCompactionCoordinator()
   const browserCookieImports = new BrowserCookieImportStore(db)
   const lineAttributions = new LineAttributionStore(db)
   const botRooms = new BotRoomStore(db)
@@ -702,6 +838,8 @@ export function createServices(
   const pullCodeReviews = new PullCodeReviews(db, { store, pulls, titles, activity, git })
   const taskReviews = new TaskReviews(db, { store, tasks, git, checkouts, activity })
   tasks.setMcpApps(mcpApps)
+  tasks.setMcpGateway(mcpGateway, () => preferences.get().enableMcpGateway)
+  mcpApps.setConnectionPooling(mcpGateway, () => preferences.get().enableMcpConnectionPooling)
   tasks.setServerEnvironment(
     (id) => threadServers.environment(id, 'agent'),
     (id, child) => {
@@ -1375,9 +1513,10 @@ export function createServices(
         },
       },
       (profileId) => browserCookieImports.listCookies(profileId),
+      browserLiveTools,
     ),
     browserTickets: new SocketTickets(),
-    desktopBrowsers: new DesktopBrowserStream(),
+    desktopBrowsers: new DesktopBrowserStream(browserLiveTools),
     checkouts,
     projectFiles: new ProjectFiles(git),
     sandboxes,
@@ -1557,6 +1696,7 @@ export function createServices(
   // Auto-deliver opt-in cross-thread completion watches & evaluate Thread Wait Barriers.
   const deliverCompletionWatch = (
     watch: { id: string; callerTaskId: string; targetTaskId: string },
+    summary: string,
     message: string,
   ) => {
     void tasks
@@ -1566,6 +1706,7 @@ export function createServices(
       })
       .then(() => {
         tasks.clearWakeRetry(`completion-watch:${watch.id}`)
+        dailyErgonomics.completeCompletionWatchDelivery(watch.id, summary)
       })
       .catch((error: unknown) => {
         const callerExists = store
@@ -1580,12 +1721,14 @@ export function createServices(
         }
         if (
           tasks.scheduleWakeRetry(`completion-watch:${watch.id}`, error, () =>
-            deliverCompletionWatch(watch, message),
+            deliverCompletionWatch(watch, summary, message),
           )
         ) {
           return
         }
-        dailyErgonomics.cancelCompletionWatch(watch.id)
+        // Keep the watch in `watching` state in SQLite (never mark `notified` when delivery failed)
+        // and apply a short backoff so future commits or a host restart can still wake the caller.
+        dailyErgonomics.releaseCompletionWatchDelivery(watch.id, 60_000)
         activity.add('task', watch.callerTaskId, 'Could not deliver thread completion notice', {
           watchId: watch.id,
           targetTaskId: watch.targetTaskId,
@@ -1593,8 +1736,7 @@ export function createServices(
         })
       })
   }
-  store.onCommitted(() => {
-    void threadBarriers.evaluateAll()
+  const evaluateCompletionWatches = () => {
     if (!dailyErgonomics.hasActiveCompletionWatches()) return
     for (const task of store.get().tasks) {
       if (task.status === 'running' || task.status === 'draft') continue
@@ -1602,13 +1744,24 @@ export function createServices(
       if (!dailyErgonomics.hasActiveCompletionWatchFor(task.id)) continue
       const summary =
         store.latestAssistantText(task.id) || `Thread "${task.title}" finished (${task.status}).`
-      const claimed = dailyErgonomics.claimCompletionWatchesForTarget(task.id, summary)
-      for (const watch of claimed) {
+      const ready = dailyErgonomics.beginCompletionWatchDelivery(task.id)
+      for (const watch of ready) {
         const message = `[Completion Notice] Thread "${task.title}" (${task.id}) finished (${task.status}).\n\n${summary.slice(0, 600)}`
-        deliverCompletionWatch(watch, message)
+        deliverCompletionWatch(watch, summary, message)
       }
     }
+  }
+  store.onCommitted(() => {
+    void threadBarriers.evaluateAll()
+    for (const task of store.get().tasks) {
+      if (task.status !== 'running' && task.status !== 'draft') {
+        dailyErgonomics.clearCallerWatchBackoff(task.id)
+      }
+    }
+    evaluateCompletionWatches()
   })
+  // Deliver any completion watches that remained `watching` across a host restart.
+  queueMicrotask(evaluateCompletionWatches)
   return services
 }
 export interface Services {

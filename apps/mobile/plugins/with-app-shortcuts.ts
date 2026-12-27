@@ -14,6 +14,8 @@ import { join } from 'node:path'
 export const IOS_APP_SHORTCUTS_FILENAME = 'DovoAppShortcuts.swift'
 export const ANDROID_SHORTCUTS_METADATA_NAME = 'android.app.shortcuts'
 export const ANDROID_SHORTCUTS_RESOURCE = '@xml/shortcuts'
+/** DovoShareInbox publishes thread shortcuts with this category. */
+export const ANDROID_SHARE_TARGET_CATEGORY = 'com.dovo.studio.category.SHARE_TARGET'
 
 export const ANDROID_SHORTCUT_STRINGS = [
   { name: 'dovo_shortcut_quick_ai_short', value: 'Quick AI' },
@@ -136,6 +138,10 @@ export function buildAndroidShortcutsXml(androidPackage: string): string {
   return `<?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
 ${entries}
+  <share-target android:targetClass="${targetClass}">
+    <data android:mimeType="*/*" />
+    <category android:name="${ANDROID_SHARE_TARGET_CATEGORY}" />
+  </share-target>
 </shortcuts>
 `
 }
@@ -179,7 +185,8 @@ export function registerIosAppShortcutsSource(
 
 /**
  * Configures native iOS App Shortcuts (AppIntents/Siri) and Android static App Shortcuts
- * (`res/xml/shortcuts.xml`) for Dovo Quick AI, launcher Search, and Start a task.
+ * (`res/xml/shortcuts.xml`) for Dovo Quick AI, launcher Search, and Start a task. Android reads one
+ * shortcuts file per app, so this plugin also declares the share target for thread shortcuts.
  */
 const withAppShortcuts: ConfigPlugin = (config) => {
   config = withDangerousMod(config, [

@@ -1,5 +1,19 @@
-import { HStack, Link, Text, VStack } from '@expo/ui/swift-ui'
 import {
+  AccessoryWidgetBackground,
+  HStack,
+  Image,
+  Label,
+  Link,
+  Spacer,
+  Text,
+  VStack,
+  ZStack,
+} from '@expo/ui/swift-ui'
+import {
+  background,
+  cornerRadius,
+  frame,
+  padding,
   containerBackground,
   font,
   foregroundStyle,
@@ -27,109 +41,178 @@ export default createWidget<Props>(
       text: '#e7eaec',
       muted: '#b5b8bc',
       accent: '#76bee9',
+      surface: '#1a1c20',
+      elevated: '#1e2124',
+      warning: '#e2b254',
+      selection: '#152c39',
+      success: '#71d29d',
     }
     const family = environment.widgetFamily
+    const plain =
+      environment.isLuminanceReduced ||
+      environment.widgetRenderingMode === 'accented' ||
+      environment.widgetRenderingMode === 'vibrant'
+    const card = (color: string, radius = 12) =>
+      plain ? [] : [background(color), cornerRadius(radius)]
+    const caption = [font({ size: 11 }), foregroundStyle(palette.muted), lineLimit(1)]
+    const brand = <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
     const top = props.items[0]
     const rootModifiers = [
       widgetURL(top?.url ?? 'dovo://launch'),
       foregroundStyle(palette.text),
-      containerBackground(palette.background, 'widget'),
+      containerBackground(plain ? 'transparent' : palette.background, 'widget'),
     ]
-    // Lock Screen accessory widgets showing waiting count (#47).
+    const waiting = props.waiting > 0
+    const working = props.running > 0
+    const count = waiting ? props.waiting : props.running
+    const label = waiting ? 'need you' : working ? 'working' : 'clear'
+    const summary = count ? `${count} ${label}` : 'All clear'
+    const symbol = waiting
+      ? 'hand.raised.fill'
+      : working
+        ? 'terminal.fill'
+        : 'checkmark.circle.fill'
+    const color = waiting ? palette.warning : working ? palette.accent : palette.success
+    const metadata = (item: Item) => [item.project, item.computer].filter(Boolean).join(' · ')
     if (family === 'accessoryCircular') {
       return (
-        <VStack alignment="center" spacing={1} modifiers={rootModifiers}>
-          <Text modifiers={[font({ weight: 'bold', size: 18 })]}>
-            {props.waiting > 0 ? String(props.waiting) : String(props.running)}
-          </Text>
-          <Text modifiers={[font({ size: 9 })]}>{props.waiting > 0 ? 'need you' : 'working'}</Text>
-        </VStack>
+        <ZStack modifiers={rootModifiers}>
+          <AccessoryWidgetBackground />
+          <VStack spacing={0}>
+            <Image systemName={symbol} modifiers={[font({ size: 11 }), foregroundStyle(color)]} />
+            <Text modifiers={[font({ weight: 'bold', size: 17 })]}>{String(count)}</Text>
+            <Text modifiers={[font({ size: 9 })]}>{label}</Text>
+          </VStack>
+        </ZStack>
       )
     }
-    if (family === 'accessoryInline') {
-      return (
-        <Text modifiers={rootModifiers}>
-          {props.waiting > 0
-            ? `Dovo · ${props.waiting} need you`
-            : props.running > 0
-              ? `Dovo · ${props.running} working`
-              : 'Dovo · All clear'}
-        </Text>
-      )
-    }
+    if (family === 'accessoryInline')
+      return <Label systemImage={symbol} title={`Dovo · ${summary}`} modifiers={rootModifiers} />
     if (family === 'accessoryRectangular') {
       return (
         <VStack alignment="leading" spacing={2} modifiers={rootModifiers}>
-          <Text modifiers={[font({ weight: 'bold', size: 12 })]}>
-            {props.waiting > 0 ? `${props.waiting} need you` : `${props.running} working`}
-          </Text>
-          <Text modifiers={[font({ size: 12 }), lineLimit(1)]}>
-            {top ? top.title : 'Open Dovo Studio'}
-          </Text>
-          {top && (top.project || top.computer) && (
-            <Text modifiers={[font({ size: 11 }), lineLimit(1)]}>
-              {[top.project, top.computer].filter(Boolean).join(' · ')}
-            </Text>
-          )}
+          <Label
+            systemImage={symbol}
+            title={summary}
+            modifiers={[font({ weight: 'bold', size: 12 }), foregroundStyle(color)]}
+          />
+          <Text modifiers={[font({ size: 12 }), lineLimit(1)]}>{top?.title ?? 'New thread'}</Text>
+          {top && !!metadata(top) && <Text modifiers={caption}>{metadata(top)}</Text>}
         </VStack>
       )
     }
     const small = family === 'systemSmall'
-    const rows = props.items.slice(0, small ? 1 : family === 'systemLarge' ? 5 : 2)
-    return (
-      <VStack alignment="leading" spacing={7} modifiers={rootModifiers}>
-        <HStack spacing={6}>
-          <Text modifiers={[font({ weight: 'bold', size: 15 })]}>Dovo</Text>
-          {!!props.updatedLabel && (
-            <Text modifiers={[font({ size: 11 }), foregroundStyle(palette.muted)]}>
-              {props.updatedLabel}
-            </Text>
-          )}
-        </HStack>
-        <HStack spacing={9}>
-          <Text modifiers={[font({ size: 12 })]}>{props.running} working</Text>
-          <Text modifiers={[font({ size: 12 })]}>{props.waiting} waiting</Text>
-          {!small && (
-            <Link destination="dovo://quick-ai">
-              <Text
-                modifiers={[
-                  font({ weight: 'semibold', size: 12 }),
-                  foregroundStyle(palette.accent),
-                ]}
-              >
-                Quick AI
-              </Text>
-            </Link>
-          )}
-          {!small && (
-            <Link destination="dovo://search">
-              <Text
-                modifiers={[font({ weight: 'semibold', size: 12 }), foregroundStyle(palette.text)]}
-              >
-                Search
-              </Text>
-            </Link>
-          )}
-        </HStack>
-        {rows.map((item) => (
+    const large = family === 'systemLarge'
+    const rows = props.items.slice(0, small ? 1 : large ? 5 : 2)
+    const rowStyle = [
+      frame({ maxWidth: Infinity, alignment: 'leading' }),
+      padding({ horizontal: 8, vertical: small || large ? 7 : 2 }),
+      ...card(palette.surface),
+    ]
+    const threads = rows.length ? (
+      rows.map((item) => {
+        const needsInput = item.status === 'Needs input'
+        return (
           <Link key={item.url} destination={item.url}>
-            <VStack alignment="leading" spacing={2}>
-              <Text modifiers={[font({ weight: 'semibold', size: 13 }), lineLimit(1)]}>
-                {item.title}
-              </Text>
-              <Text modifiers={[font({ size: 11 }), foregroundStyle(palette.muted), lineLimit(1)]}>
-                {[item.status, item.project, item.computer].filter(Boolean).join(' · ')}
-              </Text>
-            </VStack>
+            <HStack spacing={7} modifiers={rowStyle}>
+              {!small && (
+                <Image
+                  systemName={needsInput ? 'hand.raised.fill' : 'terminal.fill'}
+                  modifiers={[
+                    font({ size: 13 }),
+                    foregroundStyle(needsInput ? palette.warning : palette.accent),
+                  ]}
+                />
+              )}
+              <VStack alignment="leading" spacing={1}>
+                <Text
+                  modifiers={[font({ size: 13, weight: 'semibold' }), lineLimit(small ? 2 : 1)]}
+                >
+                  {item.title}
+                </Text>
+                {!!metadata(item) && <Text modifiers={caption}>{metadata(item)}</Text>}
+              </VStack>
+            </HStack>
           </Link>
-        ))}
-        {!rows.length && (
-          <Link destination="dovo://launch">
-            <Text modifiers={[font({ size: 12 }), foregroundStyle(palette.muted)]}>
-              Open Dovo · New thread
-            </Text>
+        )
+      })
+    ) : (
+      <Link destination="dovo://launch">
+        <Label
+          title="New thread"
+          systemImage="square.and.pencil"
+          modifiers={[
+            font({ size: 13, weight: 'semibold' }),
+            foregroundStyle(palette.accent),
+            ...rowStyle,
+          ]}
+        />
+      </Link>
+    )
+    if (small)
+      return (
+        <VStack alignment="leading" spacing={6} modifiers={rootModifiers}>
+          <HStack>
+            {brand}
+            <Spacer />
+            <Image systemName={symbol} modifiers={[foregroundStyle(color)]} />
+          </HStack>
+          <Text
+            modifiers={[font({ size: 18, weight: 'bold' }), foregroundStyle(color), lineLimit(1)]}
+          >
+            {summary}
+          </Text>
+          <Spacer />
+          {threads}
+        </VStack>
+      )
+    const pill = [
+      font({ size: 11, weight: 'semibold' }),
+      lineLimit(1),
+      padding({ horizontal: 6, vertical: 2 }),
+      ...card(palette.surface),
+    ]
+    const action = [
+      font({ size: 12, weight: 'semibold' }),
+      lineLimit(1),
+      frame({ maxWidth: Infinity }),
+      padding({ vertical: 5 }),
+    ]
+    return (
+      <VStack alignment="leading" spacing={large ? 8 : 4} modifiers={rootModifiers}>
+        <HStack spacing={5}>
+          {brand}
+          <Text
+            modifiers={[...pill, foregroundStyle(working ? palette.accent : palette.muted)]}
+          >{`${props.running} working`}</Text>
+          <Text
+            modifiers={[...pill, foregroundStyle(waiting ? palette.warning : palette.muted)]}
+          >{`${props.waiting} waiting`}</Text>
+          <Spacer />
+          {!!props.updatedLabel && <Text modifiers={caption}>{props.updatedLabel}</Text>}
+        </HStack>
+        {threads}
+        {(large || rows.length < 2) && <Spacer />}
+        <HStack spacing={8}>
+          <Link destination="dovo://quick-ai">
+            <Label
+              title="Quick AI"
+              systemImage="sparkles"
+              modifiers={[
+                ...action,
+                foregroundStyle(palette.accent),
+                ...card(palette.selection, 16),
+              ]}
+            />
           </Link>
-        )}
+          <Link destination="dovo://search">
+            <Label
+              title="Search"
+              systemImage="magnifyingglass"
+              modifiers={[...action, ...card(palette.elevated, 16)]}
+            />
+          </Link>
+        </HStack>
       </VStack>
     )
   },

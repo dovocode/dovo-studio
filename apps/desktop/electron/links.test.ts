@@ -182,8 +182,10 @@ it('shows only one fallback dialog while the app chooser is unavailable', async 
 })
 
 it('queues cold-start external links until Studio is ready and delivers once', async () => {
-  const { queueExternalLinks, flushExternalLinks, setLinkReceiver } = await import('./links')
+  const { queueExternalLinks, flushExternalLinks, setLinkReceiver, hasExternalLinks } =
+    await import('./links')
   const parent = new BrowserWindow()
+  expect(hasExternalLinks()).toBe(false)
   queueExternalLinks([
     '--flag',
     'javascript:alert(1)',
@@ -192,9 +194,11 @@ it('queues cold-start external links until Studio is ready and delivers once', a
     'dovo-studio://open?url=https%3A%2F%2Fteams.microsoft.com%2Fcall',
   ])
   await flushExternalLinks(parent)
+  expect(hasExternalLinks()).toBe(true)
   expect(fixture.sent).not.toHaveBeenCalled()
   setLinkReceiver(parent.webContents, true)
   await flushExternalLinks(parent)
+  expect(hasExternalLinks()).toBe(false)
   await flushExternalLinks(parent)
   expect(fixture.sent.mock.calls).toEqual([
     ['links:open', 'http://runtime.lan/call'],

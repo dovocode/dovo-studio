@@ -208,7 +208,7 @@ function HostSettingsExample() {
     <HostSettingsPage
       title="Computer settings"
       description="Settings that belong to one paired computer."
-      initialRuntimeId="preview-codex"
+      initialRuntimeId="http://preview.local:51464"
       localSettings={
         <SettingsGroup title="This device">
           <SettingRow

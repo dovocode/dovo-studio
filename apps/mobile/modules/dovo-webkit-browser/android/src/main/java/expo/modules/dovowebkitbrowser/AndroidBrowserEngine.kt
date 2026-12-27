@@ -1,9 +1,11 @@
 package expo.modules.dovowebkitbrowser
 
+import android.app.Activity
 import java.lang.ref.WeakReference
 import java.util.UUID
 
 interface BrowserHostContainer {
+  val hostActivity: Activity?
   fun refreshHostedTab()
 }
 
@@ -450,7 +452,8 @@ class AndroidBrowserEngine(
         profileId = profile.record.profileId,
         openerTabId = opener.id,
         webViewProfileName = profile.record.webViewProfileName,
-        desktopSite = opener.webView.desktopSite,
+        // The app shows desktop mode as off for a tab that it did not open itself.
+        desktopSite = false,
         backend = backend,
         engine = this,
       )

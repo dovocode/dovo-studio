@@ -711,10 +711,18 @@ it('checks online even with a downloaded release, preserving it only while still
   await updates.install()
   await updates.refresh()
   expect(updates.state().status).toBe('downloaded')
+  const ready = updates.state()
+  f.checks.mockImplementationOnce(() => {
+    const failure = new Error('Feed offline')
+    f.listeners.get('error')?.(failure)
+    throw failure
+  })
+  await expect(updates.refresh()).rejects.toThrow('Feed offline')
+  expect(updates.state()).toEqual(ready)
   f.next = 'newer'
   await updates.refresh()
   expect(updates.state()).toMatchObject({ status: 'available', version: 'newer' })
-  expect(f.checks).toHaveBeenCalledTimes(3)
+  expect(f.checks).toHaveBeenCalledTimes(4)
 })
 
 it('does not download a stale offer when the online recheck fails', async () => {

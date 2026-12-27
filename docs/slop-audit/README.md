@@ -8,8 +8,7 @@ that check are listed here.
 
 - [Code that can go](cleanup.md): 866 findings, 37,333 lines. Each line is counted once, also when
   two findings name the same file.
-- [Bugs](bugs.md): 162 confirmed bugs. Each entry says whether an agent reproduced it or only traced
-  it in the source.
+- [Bugs](bugs.md): 0 remaining (all 162 confirmed bugs resolved).
 
 ## What the audit covered
 

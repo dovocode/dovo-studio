@@ -134,7 +134,26 @@ const selectBriefTransport = (value: WorkspaceContextValue) => ({
   request: value.request,
   connected: value.connected,
   activeRuntimeId: value.activeRuntimeId,
+  runtimeAddress: value.connection?.address ?? null,
 })
+
+export function buildBriefMcpCommands({
+  runtimeAddress,
+  token,
+  briefId,
+}: {
+  runtimeAddress?: string | null
+  token?: string | null
+  briefId?: string
+}) {
+  const url = runtimeAddress?.trim() || 'http://127.0.0.1:41464'
+  const tokenArg = token?.trim() || '<brief-token>'
+  const briefFlag = briefId ? ` --brief ${briefId}` : ''
+  return {
+    serverCommand: `dovo-server brief-mcp --url ${url} --token ${tokenArg}${briefFlag}`,
+    standaloneCommand: `dovo-brief-mcp --url ${url} --token ${tokenArg}${briefFlag}`,
+  }
+}
 
 type BriefSection = 'decisions' | 'pages' | 'work' | 'prototypes' | 'access'
 
@@ -162,7 +181,10 @@ export function BriefPane({
 }) {
   const uiText = useInterfaceText()
 
-  const { request, connected } = useWorkspaceSelector(selectBriefTransport, sameWorkspaceFields)
+  const { request, connected, runtimeAddress } = useWorkspaceSelector(
+    selectBriefTransport,
+    sameWorkspaceFields,
+  )
   const [summaries, setSummaries] = useState<BriefSummary[]>([])
   const [selectedId, setSelectedId] = useState<string>(initialBriefId ?? '')
   const [detail, setDetail] = useState<BriefDetail | null>(() =>
@@ -1290,8 +1312,8 @@ export function BriefPane({
                   <div className="font-semibold">External local MCP grants</div>
                   <p className="text-ink-secondary">
                     Give Cursor, Claude Desktop, or terminal CLIs scoped access to this Brief only
-                    via <code>dovo-brief-mcp</code>. Grants never expose paired device tokens or
-                    shell execution.
+                    via <code>dovo-server brief-mcp</code> or <code>dovo-brief-mcp</code>. Grants
+                    never expose paired device tokens or shell execution.
                   </p>
                   <div className="flex gap-2">
                     <Input
@@ -1304,23 +1326,52 @@ export function BriefPane({
                       Create grant
                     </Button>
                   </div>
-                  {createdGrantToken && (
-                    <div className="rounded border border-border-hairline bg-surface-l1 p-2 font-mono text-micro">
-                      <div className="mb-1 flex items-center justify-between font-sans text-xs font-medium">
-                        <span>Copy token now (shown once)</span>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-6 px-2 text-micro"
-                          onClick={() => void copyTextToClipboard(createdGrantToken)}
-                        >
-                          <Copy className="mr-1 size-3" />
-                          {uiText('Copy')}
-                        </Button>
-                      </div>
-                      <div className="break-all">{createdGrantToken}</div>
-                    </div>
-                  )}
+                  {createdGrantToken &&
+                    (() => {
+                      const { serverCommand, standaloneCommand } = buildBriefMcpCommands({
+                        runtimeAddress,
+                        token: createdGrantToken,
+                        briefId: detail.brief.id,
+                      })
+                      return (
+                        <div className="space-y-2 rounded border border-border-hairline bg-surface-l1 p-2 font-mono text-micro">
+                          <div>
+                            <div className="mb-1 flex items-center justify-between font-sans text-xs font-medium">
+                              <span>Copy token now (shown once)</span>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 px-2 text-micro"
+                                onClick={() => void copyTextToClipboard(createdGrantToken)}
+                              >
+                                <Copy className="mr-1 size-3" />
+                                {uiText('Copy')}
+                              </Button>
+                            </div>
+                            <div className="break-all">{createdGrantToken}</div>
+                          </div>
+                          <div className="border-t border-border-hairline pt-2">
+                            <div className="mb-1 flex items-center justify-between font-sans text-xs font-medium">
+                              <span>Connect command</span>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-6 px-2 text-micro"
+                                onClick={() => void copyTextToClipboard(serverCommand)}
+                              >
+                                <Copy className="mr-1 size-3" />
+                                Copy command
+                              </Button>
+                            </div>
+                            <div className="break-all">{serverCommand}</div>
+                            <div className="mt-1 font-sans text-micro text-ink-tertiary">
+                              Or standalone binary:{' '}
+                              <code className="break-all">{standaloneCommand}</code>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    })()}
                   {(detail.grants ?? []).map((grant) => (
                     <div
                       key={grant.id}

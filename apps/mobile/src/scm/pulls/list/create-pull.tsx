@@ -272,7 +272,7 @@ export function CreatePull({
             body,
             head,
             base,
-            draft,
+            draft: supportsDraft && draft,
             ...(parent ? { parentNumber: parent.number, parentHeadSha: parent.headSha } : {}),
           })
           const result = yield* callEffect(

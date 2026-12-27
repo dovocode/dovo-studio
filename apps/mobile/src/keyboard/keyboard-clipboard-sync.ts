@@ -126,6 +126,17 @@ export async function disableClipboardSharing(): Promise<KeyboardClipboardSyncSt
   return next
 }
 
+/** Saves a removal before the request, so an offline computer still removes the clip later. */
+export async function queueClipboardRemoval(
+  id: string,
+): Promise<KeyboardClipboardSyncState | null> {
+  const current = await readKeyboardClipboardSyncState()
+  if (!current?.enabled || current.pendingRemove.includes(id)) return current
+  const next = { ...current, pendingRemove: [...current.pendingRemove, id] }
+  await writeKeyboardClipboardSyncState(next)
+  return next
+}
+
 export function mergeSyncedClipboardEntries(
   current: readonly KeyboardClipboardEntry[],
   pulled: readonly KeyboardClipboardEntry[],
@@ -176,7 +187,6 @@ export async function exchangeClipboardHistory(options: {
   readonly syncState: KeyboardClipboardSyncState
   readonly readRuntime: RuntimeRequestFn
   readonly pushEntries?: readonly KeyboardClipboardEntry[]
-  readonly removeIds?: readonly string[]
   readonly cipher?: ClipboardCipherBridge | null
   readonly nowMs?: number
 }): Promise<{
@@ -190,9 +200,7 @@ export async function exchangeClipboardHistory(options: {
   const sync = options.syncState
   const nowMs = options.nowMs ?? Date.now()
   const ttlMs = sync.retentionDays * 86_400_000
-  const removeIds = [...new Set([...sync.pendingRemove, ...(options.removeIds ?? [])])]
-    .filter((id) => UUID_PATTERN.test(id))
-    .slice(0, 200)
+  const removeIds = sync.pendingRemove.filter((id) => UUID_PATTERN.test(id)).slice(0, 200)
 
   const pushedIdMap = new Map<string, string>()
   const add = []
@@ -212,36 +220,33 @@ export async function exchangeClipboardHistory(options: {
     pushedIdMap.set(entry.id, id)
   }
 
-  let result: typeof clipboardResultSchema.Type
-  try {
-    result = await options.readRuntime(
-      options.profile,
-      '/api/desktop/clipboard',
-      {
-        vault: sync.vault,
-        cursor: add.length === 0 && removeIds.length === 0 ? sync.cursor : undefined,
-        add,
-        remove: removeIds,
-      },
-      clipboardResultSchema,
-      'POST',
-    )
-  } catch (error) {
-    if ((options.removeIds?.length ?? 0) > 0) {
-      await writeKeyboardClipboardSyncState({
-        ...sync,
-        pendingRemove: removeIds,
-      })
-    }
-    throw error
-  }
+  const result = await options.readRuntime(
+    options.profile,
+    '/api/desktop/clipboard',
+    {
+      vault: sync.vault,
+      cursor: add.length === 0 && removeIds.length === 0 ? sync.cursor : undefined,
+      add,
+      remove: removeIds,
+    },
+    clipboardResultSchema,
+    'POST',
+  )
 
+  // A clip can be deleted while this request runs. Keep its removal and hide its old copy.
+  const latest = await readKeyboardClipboardSyncState()
+  const pendingRemove = [
+    ...new Set([
+      ...sync.pendingRemove,
+      ...(latest?.vault === sync.vault ? latest.pendingRemove : []),
+    ]),
+  ].filter((id) => !removeIds.includes(id))
   const nextSyncState: KeyboardClipboardSyncState = {
     ...sync,
     endpoint: resolveProfileEndpoint(options.profile),
     token: options.profile.connection.token,
     cursor: result.cursor,
-    pendingRemove: sync.pendingRemove.filter((id) => !removeIds.includes(id)),
+    pendingRemove,
     lastSyncedAt: new Date(nowMs).toISOString(),
   }
   await writeKeyboardClipboardSyncState(nextSyncState)
@@ -250,6 +255,7 @@ export async function exchangeClipboardHistory(options: {
   if (result.entries) {
     const pulled: KeyboardClipboardEntry[] = []
     for (const env of result.entries) {
+      if (pendingRemove.includes(env.id)) continue
       try {
         const opened = await openSharedClipboardEnvelope(cipher, sync.keyBase64, sync.vault, env)
         const iso = new Date(opened.created).toISOString()

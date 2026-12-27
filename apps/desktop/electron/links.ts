@@ -124,6 +124,7 @@ export async function openBrowserLink(parent: BrowserWindow, raw: string) {
 }
 
 const externalLinks: string[] = []
+export const hasExternalLinks = () => externalLinks.length > 0
 const delivering = new WeakSet<BrowserWindow>()
 /** Accept OS launches and the explicit dovo-studio://open?url=... handoff. */
 export function queueExternalLinks(inputs: readonly string[]) {

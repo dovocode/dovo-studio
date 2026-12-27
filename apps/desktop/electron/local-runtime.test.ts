@@ -66,6 +66,29 @@ afterEach(() => {
   if (fixture.directory) rmSync(fixture.directory, { recursive: true, force: true })
 })
 
+it('allows connections after failed WSL pause and restart', async () => {
+  fixture.directory = mkdtempSync(join(tmpdir(), 'dovo-wsl-stop-'))
+  const windows = await import('./windows-runtime')
+  vi.spyOn(windows, 'stopWslRuntime').mockRejectedValue(new Error('WSL stop timed out'))
+  const runtime = await import('./local-runtime')
+  const connection = {
+    address: 'http://127.0.0.1:51464',
+    token: 'owner-token-at-least-thirty-two-characters',
+    pid: process.pid,
+    bindHost: '0.0.0.0',
+  }
+  writeFileSync(join(fixture.directory, 'runtime-connection.json'), JSON.stringify(connection))
+  vi.stubGlobal('fetch', async () => Response.json({ owner: true, protocolVersion: 2 }))
+  await expect(runtime.pauseLocalRuntime()).rejects.toThrow('WSL stop timed out')
+  await expect(runtime.startLocalRuntime('/unused')).resolves.toMatchObject({
+    address: connection.address,
+  })
+  await expect(runtime.restartLocalRuntime('/unused')).resolves.toMatchObject({ ok: false })
+  await expect(runtime.startLocalRuntime('/unused')).resolves.toMatchObject({
+    address: connection.address,
+  })
+})
+
 it('attaches to an authenticated existing server and leaves it running when desktop closes', async () => {
   fixture.directory = mkdtempSync(join(tmpdir(), 'dovo-desktop-attach-'))
   const connection = {

@@ -138,7 +138,7 @@
 - tapOn: Close
 - tapOn: Back
 - tapOn:
-    id: Tab More
+    text: More actions
 - tapOn: Issues
 - extendedWaitUntil:
     visible: '.*Verify compact mobile navigation.*'
@@ -147,6 +147,7 @@
 - tapOn: '.*Verify compact mobile navigation.*'
 - assertVisible: Check folder selection and source context.
 - takeScreenshot: dovo-mobile-walkthrough-issue
+- tapOn: Back
 - tapOn: Back
 - tapOn:
     id: Tab PRs
@@ -186,16 +187,20 @@
 - takeScreenshot: dovo-mobile-walkthrough-pipeline
 - tapOn: Back
 - tapOn:
-    id: Tab Automations
+    id: Tab Tasks
+- runFlow: open-settings.yaml
+- tapOn: Automations
 - assertVisible: Review repository changes
 - assertVisible: Manual · 1 step
 - takeScreenshot: dovo-mobile-walkthrough-jobs
+- tapOn: Review repository changes
 - tapOn: Edit Review repository changes
 - assertVisible:
     id: Automation name
 - takeScreenshot: dovo-mobile-walkthrough-job-editor
 - tapOn: Close
-- runFlow: open-settings.yaml
+- tapOn: Back to automations
+- tapOn: Back
 - takeScreenshot: dovo-mobile-walkthrough-settings
 - tapOn:
     id: Agents
@@ -206,8 +211,8 @@
 - takeScreenshot: dovo-mobile-walkthrough-agent
 - tapOn: Back
 - tapOn:
-    id: MCP & skills
-- assertVisible: MCP servers & skills
+    id: MCP, skills & hooks
+- assertVisible: MCP, skills & hooks
 - takeScreenshot: dovo-mobile-walkthrough-resources
 - tapOn: Add MCP server
 - assertVisible:
@@ -246,4 +251,6 @@
 - assertVisible:
     id: Connected computer
 - takeScreenshot: dovo-mobile-walkthrough-computers
+- tapOn: Back
+- tapOn: Back
 - runFlow: reset-computers.yaml

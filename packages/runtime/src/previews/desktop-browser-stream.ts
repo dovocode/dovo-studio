@@ -11,6 +11,7 @@ import { HttpError, errorMessage } from '../errors.js'
 import type { BrowserFrame, BrowserOutput } from './browser.js'
 import { browserScript } from './browser-script.js'
 import { DESKTOP_BROWSER_PREFIX, desktopBrowserTarget, desktopKeyInput } from './desktop-browser.js'
+import type { BrowserLiveTools } from './browser-live-tools.js'
 
 type Listener = (message: BrowserOutput) => void
 
@@ -77,6 +78,81 @@ const primaryModifier = process.platform === 'darwin' ? 'Meta' : 'Control'
  */
 export class DesktopBrowserStream {
   private sessions = new Map<string, Promise<DesktopStreamSession>>()
+
+  constructor(private readonly liveTools?: BrowserLiveTools) {}
+
+  private rewindTabIds(session: DesktopStreamSession): string[] {
+    if (!this.liveTools) return []
+    const ids: string[] = []
+    if (this.liveTools.isRewindEnabled(session.resourceId)) ids.push(session.resourceId)
+    if (session.id !== session.resourceId && this.liveTools.isRewindEnabled(session.id)) {
+      ids.push(session.id)
+    }
+    return ids
+  }
+
+  private recordRewindFrame(
+    session: DesktopStreamSession,
+    data: string | Buffer,
+    drawnByViewer: boolean,
+  ) {
+    if (!this.liveTools) return
+    const url = session.state.url || ''
+    for (const tabId of this.rewindTabIds(session)) {
+      this.liveTools.captureRewindFrame(tabId, data, url, drawnByViewer)
+    }
+  }
+
+  async captureRewindNow(tabId: string): Promise<boolean> {
+    if (!this.liveTools?.isRewindEnabled(tabId)) return false
+    const pending = this.sessions.get(tabId)
+    if (!pending) return false
+    const session = await pending.catch(() => undefined)
+    if (!session || session.closed) return false
+    try {
+      const result = (await this.send(session, 'Page.captureScreenshot', {
+        format: 'jpeg',
+        quality: 85,
+        fromSurface: true,
+      })) as { data?: string }
+      if (!result.data) return false
+      return this.liveTools.captureRewindFrame(
+        tabId,
+        result.data,
+        session.state.url || '',
+        session.visibleListeners.size > 0,
+      )
+    } catch {
+      return false
+    }
+  }
+
+  private async sampleSessionRegions(session: DesktopStreamSession): Promise<void> {
+    if (!this.liveTools || session.closed) return
+    const url = session.state.url || ''
+    const bindings = this.liveTools.matchingRegionBindings(url)
+    if (!bindings.length) return
+    for (const binding of bindings) {
+      try {
+        const res = (await this.send(session, 'Runtime.evaluate', {
+          expression: `(() => { const el = document.querySelector(${JSON.stringify(binding.selector)}); return el ? (el.textContent || '').trim() : null; })()`,
+          returnByValue: true,
+        })) as { result?: { value?: unknown } }
+        const val = res.result?.value
+        this.liveTools.recordRegionReading(binding.id, typeof val === 'string' ? val : null)
+      } catch {
+        // Ignore transient CDP evaluation errors.
+      }
+    }
+  }
+
+  async sampleRegionBindings(): Promise<void> {
+    if (!this.liveTools) return
+    for (const pending of this.sessions.values()) {
+      const session = await pending.catch(() => undefined)
+      if (session) await this.sampleSessionRegions(session)
+    }
+  }
 
   async open(resourceId: string) {
     if (!resourceId.startsWith(DESKTOP_BROWSER_PREFIX)) {
@@ -243,6 +319,9 @@ export class DesktopBrowserStream {
           session.width = Math.round(metadata.deviceWidth)
           session.height = Math.round(metadata.deviceHeight)
         }
+        if (data && (session.visibleListeners.size || this.rewindTabIds(session).length)) {
+          this.recordRewindFrame(session, data, session.visibleListeners.size > 0)
+        }
         if (data && session.visibleListeners.size) {
           session.frame = {
             type: 'frame',
@@ -287,6 +366,12 @@ export class DesktopBrowserStream {
         if (message.method === 'Page.loadEventFired') session.loading = false
         this.scheduleState(session)
         this.scheduleSharpFrame(session)
+        if (
+          message.method === 'Page.loadEventFired' ||
+          message.method === 'Page.domContentEventFired'
+        ) {
+          void this.sampleSessionRegions(session)
+        }
       }
     })
 
@@ -437,10 +522,17 @@ export class DesktopBrowserStream {
   private scheduleSharpFrame(session: DesktopStreamSession, delay = 150) {
     clearTimeout(session.sharpTimer)
     const version = ++session.sharpVersion
-    if (!session.visibleListeners.size || session.closed) return
+    const needsRewind = this.rewindTabIds(session).length > 0
+    if ((!session.visibleListeners.size && !needsRewind) || session.closed) return
     session.sharpTimer = setTimeout(() => {
       session.sharpTimer = undefined
-      if (!session.visibleListeners.size || session.closed || session.capturingSharpFrame) return
+      const stillNeedsRewind = this.rewindTabIds(session).length > 0
+      if (
+        (!session.visibleListeners.size && !stillNeedsRewind) ||
+        session.closed ||
+        session.capturingSharpFrame
+      )
+        return
       session.capturingSharpFrame = true
       void (async () => {
         await this.refreshDimensions(session).catch(() => {})
@@ -449,16 +541,23 @@ export class DesktopBrowserStream {
           quality: 85,
           fromSurface: true,
         })) as { data?: string }
-        if (!result.data || version !== session.sharpVersion || !session.visibleListeners.size)
+        if (
+          !result.data ||
+          version !== session.sharpVersion ||
+          (!session.visibleListeners.size && !this.rewindTabIds(session).length)
+        )
           return
-        session.frame = {
-          type: 'frame',
-          data: Buffer.from(result.data, 'base64'),
-          width: session.width,
-          height: session.height,
-          detail: true,
+        this.recordRewindFrame(session, result.data, session.visibleListeners.size > 0)
+        if (session.visibleListeners.size) {
+          session.frame = {
+            type: 'frame',
+            data: Buffer.from(result.data, 'base64'),
+            width: session.width,
+            height: session.height,
+            detail: true,
+          }
+          this.emit(session, session.frame)
         }
-        this.emit(session, session.frame)
       })()
         .catch(() => {})
         .finally(() => {

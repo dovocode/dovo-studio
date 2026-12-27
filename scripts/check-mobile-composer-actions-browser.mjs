@@ -235,7 +235,7 @@ export const GestureDetector=({gesture,children})=>{const state=useRef(null);if(
   {
     path: '../detail/thread-sandbox',
     importer: mobile,
-    contents: `export const ThreadSandboxChoice=()=>null;`,
+    contents: `export const ThreadSandboxChoice=()=>null;export const ThreadSandboxSheet=()=>null;`,
   },
 ]
 stubs.push({
@@ -1895,8 +1895,10 @@ try {
       name: 'Configure thread permissions',
       exact: true,
     })
+    const serverPill = agentTray.getByRole('button', { name: 'Task server', exact: true })
     const drawerBox = await drawerLip.boundingBox()
     const modelBox = await modelPill.boundingBox()
+    const serverBox = await serverPill.boundingBox()
     assert.ok(
       drawerBox.y + drawerBox.height <= surfaceBox.y + 1,
       'Start thread project row sits above the rounded composer surface',
@@ -1905,7 +1907,11 @@ try {
       modelBox.y >= surfaceBox.y + surfaceBox.height - 1,
       'Start thread model and access sit beneath the rounded composer surface',
     )
-    for (const button of [drawerLip, modelPill, permsPill]) {
+    assert.ok(
+      serverBox.y >= surfaceBox.y + surfaceBox.height - 1,
+      'Start thread server control sits beneath the rounded composer surface',
+    )
+    for (const button of [drawerLip, modelPill, permsPill, serverPill]) {
       await button.scrollIntoViewIfNeeded()
       const box = await button.boundingBox()
       assert.ok(

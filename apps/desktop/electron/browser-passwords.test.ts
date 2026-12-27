@@ -104,5 +104,8 @@ describe('browser-passwords', () => {
     expect(
       available.saveCredential('default', 'http://localhost:3000/login', 'dev', 'devpass').origin,
     ).toBe('http://localhost:3000')
+    expect(
+      available.saveCredential('default', 'http://[::1]:3000/login', 'dev', 'devpass').origin,
+    ).toBe('http://[::1]:3000')
   })
 })

@@ -2,7 +2,7 @@
 // Real native web APIs through Studio website permission handlers.
 // Only native dialog answers are supplied by the harness; no web API is replaced.
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -163,8 +163,9 @@ try {
     ok: false,
     error:
       (child.error?.message ?? 'No native result was written.') +
-      ' at ' +
-      readFileSync(join(work, 'stage.txt'), 'utf8'),
+      (existsSync(join(work, 'stage.txt'))
+        ? ' at ' + readFileSync(join(work, 'stage.txt'), 'utf8')
+        : ''),
   }
 }
 if (!result.ok) {

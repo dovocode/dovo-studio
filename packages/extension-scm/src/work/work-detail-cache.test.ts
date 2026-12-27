@@ -1,6 +1,6 @@
 import { expect, it } from 'vite-plus/test'
 import { createRuntimeReadCache, type CacheStorage, type Repository } from '@dovo/protocol'
-import { readWorkDetailCache, workDetailCacheKeys } from './work-detail-cache'
+import { readWorkDetailCache, sectionCacheScope, workDetailCacheKeys } from './work-detail-cache'
 
 const repository: Repository = { id: 'repo', name: 'Project', path: '/project', branch: 'main' }
 const detail = {
@@ -108,4 +108,44 @@ it('isolates independent Jira sites and projects', () => {
   expect(
     workDetailCacheKeys({ jira: { ...jira, project: 'OTHER' } }, 'issues', 'APP-1').detail,
   ).not.toBe(keys.detail)
+})
+
+it('preserves saved offline issue and pipeline entries and gates inactive section hooks (main-b3)', async () => {
+  const cache = fixture()()
+  const issueKeys = workDetailCacheKeys({ repository }, 'issues', '7')
+  const pipelineKeys = workDetailCacheKeys({ repository }, 'pipelines', '42')
+  const pipelineDetail = {
+    run: {
+      id: '42',
+      title: 'Run CI',
+      url: 'https://github.com/me/project/actions/runs/42',
+      ref: 'main',
+      sha: 'abc1234',
+      actor: 'me',
+      status: 'success',
+      createdAt: '2026-01-01T00:00:00Z',
+      updatedAt: '2026-01-01T00:05:00Z',
+    },
+    jobs: [],
+  }
+  await cache.write(issueKeys.detail, detail)
+  await cache.write(pipelineKeys.detail, pipelineDetail)
+
+  // Inactive mode receives an empty cacheKey and null readCache so it cannot read or evict the active mode's entry.
+  expect(sectionCacheScope(false, issueKeys.detail, cache)).toEqual({
+    cacheKey: '',
+    readCache: null,
+  })
+  expect(sectionCacheScope(true, issueKeys.detail, cache)).toEqual({
+    cacheKey: issueKeys.detail,
+    readCache: cache,
+  })
+
+  expect((await readWorkDetailCache(cache, issueKeys, 'issues')).issue?.issue.id).toBe('7')
+  expect((await readWorkDetailCache(cache, pipelineKeys, 'pipelines')).pipeline?.run.id).toBe('42')
+  // Reading again offline still finds both entries intact.
+  expect((await readWorkDetailCache(cache, issueKeys, 'issues')).issue?.issue.title).toBe('Fix')
+  expect((await readWorkDetailCache(cache, pipelineKeys, 'pipelines')).pipeline?.run.title).toBe(
+    'Run CI',
+  )
 })

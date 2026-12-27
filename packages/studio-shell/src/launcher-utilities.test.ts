@@ -504,3 +504,37 @@ it('preserves small products, microsecond boundaries and special permission bits
   expect(byId(launcherUtilities('chmod 7666'), 'chmod:symbolic')?.value).toBe('rwSrwSrwT')
   expect(byId(launcherUtilities('chmod 7755'), 'chmod:symbolic')?.value).toBe('rwsr-sr-t')
 })
+
+it('evaluates spaced multiplication as math instead of a cron schedule (186-b1)', () => {
+  expect(byId(launcherUtilities('2 * 3 * 4'), 'math:result')?.value).toBe('24')
+  expect(byId(launcherUtilities('2 * 3 * 4'), 'cron:explain')).toBeUndefined()
+  expect(byId(launcherUtilities('5 * 10 * 2'), 'math:result')?.value).toBe('100')
+  expect(byId(launcherUtilities('5 * 10 * 2'), 'cron:explain')).toBeUndefined()
+  expect(byId(launcherUtilities('0 9 * * 1-5'), 'cron:explain')?.value).toContain('09:00')
+})
+
+it('handles out-of-range dates in date math and JWT claims without throwing (186-b2)', () => {
+  expect(() => launcherUtilities('now + 99999999999 days')).not.toThrow()
+  expect(() => launcherUtilities('in 99999999999 days')).not.toThrow()
+  const toBase64Url = (value: string) =>
+    btoa(value).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '')
+  const header = toBase64Url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }))
+  const payload = toBase64Url(JSON.stringify({ sub: 'u1', iat: 9999999999999, exp: 9999999999999 }))
+  const token = `${header}.${payload}.sig`
+  const results = launcherUtilities(token)
+  expect(byId(results, 'jwt:payload')?.value).toContain('"sub": "u1"')
+  expect(byId(results, 'jwt:claims')?.value).toContain('out of range')
+})
+
+it('does not collide with Object.prototype keys in URL query JSON (186-b6)', () => {
+  const single = byId(
+    launcherUtilities('https://x.test/?constructor=1&toString=ok'),
+    'url:params-json',
+  )
+  expect(JSON.parse(single!.value)).toEqual({ constructor: '1', toString: 'ok' })
+  const multi = byId(
+    launcherUtilities('https://x.test/?constructor=1&constructor=2'),
+    'url:params-json',
+  )
+  expect(JSON.parse(multi!.value)).toEqual({ constructor: ['1', '2'] })
+})

@@ -221,4 +221,132 @@ describe('thread-cli', () => {
     expect(parsed.id).toBe('11111111-aaaa-4bbb-8ccc-000000000001')
     expect(parsed.terminalId).toBe('term-live-1')
   })
+
+  it('loads deferred/large file diffs via /api/tasks/file/preview instead of reporting added +0/-0', async () => {
+    const dir = makeDataDir()
+    const snapshot = makeSnapshot({
+      workspace: {
+        ...makeSnapshot().workspace,
+        tasks: [
+          {
+            ...makeSnapshot().workspace.tasks[0]!,
+            files: [
+              {
+                path: 'src/large.ts',
+                before: '',
+                after: '',
+                viewed: false,
+                preview: {
+                  kind: 'deferred',
+                  before: { hash: 'a'.repeat(40), size: 70_000, mode: '100644' },
+                  after: { hash: 'b'.repeat(40), size: 70_010, mode: '100644' },
+                },
+              },
+            ],
+          },
+        ],
+      },
+    })
+    const mockFetch = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input)
+      if (url.endsWith('/api/tasks/file/preview')) {
+        return Response.json({
+          before: { kind: 'text', size: 12, text: 'alpha\nbeta\n', truncated: false },
+          after: { kind: 'text', size: 18, text: 'alpha\ngamma\ndelta\n', truncated: false },
+        })
+      }
+      return Response.json(snapshot)
+    })
+    let out = ''
+    await runThreadCommand(dir, 'diff', ['11111111'], { json: true }, 'dovo-server', {
+      stdout: { write: (chunk: string) => ((out += chunk), true) },
+      fetch: mockFetch as typeof fetch,
+    })
+    const parsed = JSON.parse(out) as {
+      files: Array<{
+        path: string
+        status: string
+        additions: number
+        deletions: number
+        diff?: string
+      }>
+    }
+    expect(parsed.files[0]).toMatchObject({
+      path: 'src/large.ts',
+      status: 'modified',
+      additions: 2,
+      deletions: 1,
+    })
+    expect(parsed.files[0]?.diff).toContain('-beta')
+    expect(parsed.files[0]?.diff).toContain('+gamma')
+  })
+
+  it('counts exact lines for added and deleted files with trailing newlines', async () => {
+    const dir = makeDataDir()
+    const snapshot = makeSnapshot({
+      workspace: {
+        ...makeSnapshot().workspace,
+        tasks: [
+          {
+            ...makeSnapshot().workspace.tasks[0]!,
+            files: [
+              { path: 'added.txt', before: '', after: 'a\nb\n', viewed: false },
+              { path: 'deleted.txt', before: 'x\ny\nz\n', after: '', viewed: false },
+            ],
+          },
+        ],
+      },
+    })
+    const mockFetch = vi.fn(async () => Response.json(snapshot))
+    let out = ''
+    await runThreadCommand(dir, 'diff', ['11111111'], { stat: true }, 'dovo-server', {
+      stdout: { write: (chunk: string) => ((out += chunk), true) },
+      fetch: mockFetch as typeof fetch,
+    })
+    expect(out).toContain('added      +2 -0  added.txt')
+    expect(out).toContain('deleted    +0 -3  deleted.txt')
+  })
+
+  it('resolves Windows project subdirectories in thread start', async () => {
+    const dir = makeDataDir()
+    const base = makeSnapshot()
+    const snapshot = makeSnapshot({
+      workspace: {
+        ...base.workspace,
+        repositories: [
+          { id: 'repo-win', name: 'win-app', path: 'C:\\work\\app', branch: 'main' },
+          {
+            id: 'scratch',
+            name: 'General',
+            path: 'C:\\work\\scratch',
+            branch: '',
+            kind: 'scratch',
+          },
+        ],
+      },
+    })
+    const mockFetch = vi.fn(async (input: string | URL | Request) => {
+      if (String(input).includes('/api/snapshot')) return Response.json(snapshot)
+      return Response.json({ ok: true, revision: 7 })
+    })
+    let out = ''
+    await runThreadCommand(dir, 'start', ['Fix', 'the', 'test'], { json: true }, 'dovo-server', {
+      stdout: { write: (chunk: string) => ((out += chunk), true) },
+      cwd: 'C:\\work\\app\\src\\nested',
+      fetch: mockFetch as typeof fetch,
+    })
+    const started = JSON.parse(out) as { project: string; repositoryId: string }
+    expect(started.project).toBe('win-app')
+    expect(started.repositoryId).toBe('repo-win')
+  })
+
+  it('reports damaged runtime-connection.json distinctly from a stopped runtime', async () => {
+    const dir = makeDataDir()
+    writeFileSync(join(dir, 'runtime-connection.json'), '{not-valid-json')
+    await expect(
+      runThreadCommand(dir, 'threads', [], {}, 'dovo-server', {
+        stdout: { write: () => true },
+      }),
+    ).rejects.toThrow(/Could not read runtime connection file/)
+  })
 })

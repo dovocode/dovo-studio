@@ -61,7 +61,7 @@ const xml = (value: string) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
 const systemd = (value: string) =>
-  `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%').replaceAll('$', '$$')}"`
+  `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('%', '%%').replaceAll('$', '$$$$')}"`
 export function serviceDefinition(
   platform: ServicePlatform,
   name: string,
@@ -314,16 +314,25 @@ export async function runService(directory: string) {
         ELECTRON_RUN_AS_NODE: undefined,
         ...(selectedLauncher ? { DOVO_SERVER_LAUNCHER: selectedLauncher } : {}),
         // A redirected launcher is itself a supervisor and releases its runtime's children.
-        ...(redirect ? {} : { [CHILD_OOM_SCORE_ENV]: undefined }),
+        ...(redirect
+          ? { DOVO_SERVICE_REDIRECTED_PARENT_PID: String(process.pid) }
+          : { [CHILD_OOM_SCORE_ENV]: undefined, DOVO_SERVICE_REDIRECTED_PARENT_PID: undefined }),
       },
     },
   )
   // Set only by the opt-in protection drop-in. A redirected launcher does this itself.
+  // Never include systemd --user (process.ppid on direct launches) so abandoning protection
+  // only restores the Dovo supervisor and runtime, never the user service manager.
+  const redirectedParentPid = Number(process.env.DOVO_SERVICE_REDIRECTED_PARENT_PID)
+  const includeParent =
+    Number.isInteger(redirectedParentPid) && redirectedParentPid === process.ppid
   const childScore = Number(process.env[CHILD_OOM_SCORE_ENV])
   const stopReleasing =
     !redirect && process.env[CHILD_OOM_SCORE_ENV] && Number.isInteger(childScore)
       ? releaseChildOomProtection(childScore, () =>
-          [process.pid, process.ppid, child.pid].filter((pid) => pid !== undefined),
+          [process.pid, ...(includeParent ? [process.ppid] : []), child.pid].filter(
+            (pid) => pid !== undefined,
+          ),
         )
       : undefined
   let stopping = false
@@ -414,11 +423,27 @@ export async function installService(
     : [process.execPath, builtCli]
   const args = [...command, 'service', 'run', '--data-dir', directory]
   const envPath = persistRuntimeEnvironment(directory, process.env)
-  if (process.env.DOVO_SERVER_LAUNCHER) symlinkSync(launcher, join(directory, 'service-launcher'))
-  mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
-  writeFileSync(path, serviceDefinition(platform, name, directory, args, envPath), { mode: 0o600 })
-  if (platform === 'linux') await run('systemctl', ['--user', 'daemon-reload'])
-  writePrivateJson(recordPath(directory), record)
+  const launcherLink = join(directory, 'service-launcher')
+  let createdLauncherLink = false
+  let wroteServiceFile = false
+  try {
+    if (process.env.DOVO_SERVER_LAUNCHER) {
+      rmSync(launcherLink, { force: true })
+      symlinkSync(launcher, launcherLink)
+      createdLauncherLink = true
+    }
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 })
+    writeFileSync(path, serviceDefinition(platform, name, directory, args, envPath), {
+      mode: 0o600,
+    })
+    wroteServiceFile = true
+    if (platform === 'linux') await run('systemctl', ['--user', 'daemon-reload'])
+    writePrivateJson(recordPath(directory), record)
+  } catch (error) {
+    if (wroteServiceFile) rmSync(path, { force: true })
+    if (createdLauncherLink) rmSync(launcherLink, { force: true })
+    throw error
+  }
   try {
     await control(record, 'start', directory)
     return await waitForRuntime(directory)

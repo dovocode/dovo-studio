@@ -14,14 +14,15 @@ import {
 const decodeSingleRecovery = Schema.decodeUnknownResult(workspaceRecoveriesSchema)
 const corruptRecoveryCounts = new Map<string, number>()
 
+function recoveryScope(connection: RuntimeConnection) {
+  return JSON.stringify([new URL(connection.address).origin, connection.token])
+}
+
 export function lastCorruptRecoveryCount(connection: RuntimeConnection): number {
-  return corruptRecoveryCounts.get(new URL(connection.address).origin) ?? 0
+  return corruptRecoveryCounts.get(recoveryScope(connection)) ?? 0
 }
 async function fileFor(connection: RuntimeConnection, suffix = '') {
-  const key = await digestStringAsync(
-    CryptoDigestAlgorithm.SHA256,
-    JSON.stringify([new URL(connection.address).origin, connection.token]),
-  )
+  const key = await digestStringAsync(CryptoDigestAlgorithm.SHA256, recoveryScope(connection))
   const directory = new Directory(Paths.document, 'runtime-mutations')
   return { directory, file: new File(directory, `${key}${suffix}.json`) }
 }
@@ -85,9 +86,9 @@ export const mobileMutationStorage: MutationStorage = {
   workspaceRecoveries(connection) {
     return storageOperation(async () => {
       const directory = await recoveryEntries(connection)
-      const origin = new URL(connection.address).origin
+      const scope = recoveryScope(connection)
       if (!directory.exists) {
-        corruptRecoveryCounts.delete(origin)
+        corruptRecoveryCounts.delete(scope)
         return []
       }
       const files = directory
@@ -110,8 +111,8 @@ export const mobileMutationStorage: MutationStorage = {
           console.warn(`Skipping unreadable workspace recovery file ${file.name}:`, error)
         }
       }
-      if (corrupt > 0) corruptRecoveryCounts.set(origin, corrupt)
-      else corruptRecoveryCounts.delete(origin)
+      if (corrupt > 0) corruptRecoveryCounts.set(scope, corrupt)
+      else corruptRecoveryCounts.delete(scope)
       return valid
     })
   },

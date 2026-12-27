@@ -296,12 +296,13 @@ export const PermissionProviderBoundaries: StoryObj = {
 }
 
 function PermissionBoundaryPreview() {
-  const [policy, setPolicy] = useState<PermissionPolicy>({
+  const initialPolicy: PermissionPolicy = {
     provider: 'codex',
     permission: 'ask',
     approvalPolicy: 'on-request',
     sandboxMode: 'workspace-write',
-  })
+  }
+  const [policy, setPolicy] = useState(initialPolicy)
   return (
     <div className="grid max-w-xl gap-4 rounded-xl border bg-card p-4">
       <div>

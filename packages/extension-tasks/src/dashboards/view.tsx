@@ -48,7 +48,7 @@ import {
 import { lazy, Suspense, useId, useRef, useState } from 'react'
 import {
   STUDIO_BROWSER_SCOPE,
-  dashboardThreads,
+  pipelineSignal,
   taskThreadInputSummary,
   randomUUID,
   runtimeComputerName,
@@ -58,6 +58,7 @@ import {
   type StudioDataPanel,
   type Dashboard,
   type DashboardTile,
+  type Task,
 } from '@dovo/protocol'
 import {
   encodeWorkTarget,
@@ -204,12 +205,31 @@ const DASHBOARD_STARTERS: DashboardStarter[] = [
   },
 ]
 
-function pipelineStatusDot(status: string): string {
+export function pipelineStatusDot(status: string): string {
+  const signal = pipelineSignal(status)
+  if (signal.tone === 'success') return 'bg-status-success'
+  if (signal.tone === 'danger') return 'bg-status-error'
+  if (signal.tone === 'warning' || signal.tone === 'info') return 'bg-status-warning'
+  if (signal.phase !== 'unknown') return 'bg-ink-tertiary'
   const normalized = status.toLowerCase()
-  if (/(pass|success|succeed|complete|ok)/.test(normalized)) return 'bg-status-success'
-  if (/(fail|error|cancel|crash)/.test(normalized)) return 'bg-status-error'
-  if (/(run|pend|queue|progress|wait)/.test(normalized)) return 'bg-status-warning'
+  if (/(partial|action|wait|stale|expir)/.test(normalized)) return 'bg-status-warning'
+  if (/(fail|error|crash|timeout|timed_out|timed-out)/.test(normalized)) return 'bg-status-error'
+  if (/(pass|success|succeed|ok)/.test(normalized)) return 'bg-status-success'
+  if (/(run|pend|queue|progress)/.test(normalized)) return 'bg-status-warning'
   return 'bg-ink-tertiary'
+}
+
+/** Active primary threads shown by a dashboard tile (excluding archived, replicas, delegations, and bot runs). */
+export function dashboardActiveThreads(tasks: readonly Task[]): Task[] {
+  return tasks.filter(
+    (task) =>
+      !task.archived &&
+      !task.archivedAt &&
+      !task.replica &&
+      !task.delegation &&
+      !task.botJob &&
+      !task.botMention,
+  )
 }
 
 function taskStatusDot(status?: string, activeRunId?: string | null, needsInput = false): string {
@@ -1481,7 +1501,8 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
       </div>
     )
 
-  const tileTasks = dashboardThreads(workspace.tasks).map((entry) => ({
+  const activeTileTasks = dashboardActiveThreads(workspace.tasks)
+  const tileTasks = activeTileTasks.slice(0, 8).map((entry) => ({
     entry,
     input: connected ? taskThreadInputSummary(snapshot, entry.id) : undefined,
   }))
@@ -1746,7 +1767,7 @@ function TileContent({ dashboard, tile }: { dashboard: Dashboard; tile: Dashboar
         <>
           <TileHeaderActions>
             <span className="mr-1 text-micro tabular-nums text-ink-tertiary">
-              {tileTasks.length}
+              {activeTileTasks.length}
             </span>
             <Button
               size="sm"

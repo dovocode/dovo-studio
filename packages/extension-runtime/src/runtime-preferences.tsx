@@ -1,6 +1,6 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
-import { Effect } from 'effect'
+import { Effect, Schema } from 'effect'
 import { SlidersHorizontal, WandSparkles } from 'lucide-react'
 import {
   studioToolSettings,
@@ -11,6 +11,8 @@ import {
   artifactRetentionChoices,
   artifactRetentionSchema,
   decode,
+  mutableArray,
+  mutableStruct,
   DIAGNOSTIC_RETENTION_DAYS,
 } from '@dovo/protocol'
 import {
@@ -37,6 +39,40 @@ import {
 } from '@dovo/studio-ui'
 
 type Preferences = typeof runtimePreferencesSchema.Type
+
+export const mcpPoolStatsSchema = mutableStruct({
+  pools: mutableArray(
+    mutableStruct({
+      poolKey: Schema.String,
+      serverId: Schema.String,
+      activeThreads: Schema.Number,
+      lastUsedAt: Schema.Number,
+    }),
+  ),
+})
+
+export type McpPoolStat = (typeof mcpPoolStatsSchema.Type)['pools'][number]
+
+export function formatMcpPoolSummary(pools: readonly McpPoolStat[]): string {
+  if (!pools.length) return ''
+  let pooledCount = 0
+  let isolatedCount = 0
+  let activeThreads = 0
+  for (const pool of pools) {
+    if (pool.poolKey.startsWith('isolated:')) isolatedCount += 1
+    else pooledCount += 1
+    activeThreads += pool.activeThreads
+  }
+  const parts: string[] = []
+  if (pooledCount > 0) {
+    parts.push(`${pooledCount} pooled ${pooledCount === 1 ? 'connection' : 'connections'}`)
+  }
+  if (isolatedCount > 0) {
+    parts.push(`${isolatedCount} isolated ${isolatedCount === 1 ? 'connection' : 'connections'}`)
+  }
+  if (!parts.length) return ''
+  return `${parts.join(', ')} across ${activeThreads} ${activeThreads === 1 ? 'thread' : 'threads'}.`
+}
 
 function selectPreferencesRequest(store: WorkspaceContextValue) {
   return { requestEffect: store.requestEffect, connected: store.connected }
@@ -192,7 +228,46 @@ export function RunningTaskPreferences({
     lazySubdirInstructionsSupported,
     otlpExportSupported,
   } = useSelectedWorkspace(selectRunningTaskCapabilities)
-  const { value, save, error, busy, connected, disabled } = useRuntimePreferences()
+  const { requestEffect } = useSelectedWorkspace(selectPreferencesRequest)
+  const [mcpPoolStats, setMcpPoolStats] = useApplicationState<McpPoolStat[]>([])
+  const [poolStatsTick, setPoolStatsTick] = useApplicationState(0)
+  const { value, save, error, busy, connected, disabled } = useRuntimePreferences(() =>
+    setPoolStatsTick((tick) => tick + 1),
+  )
+  useEffect(() => {
+    if (!mcpConnectionPoolingSupported || !connected) {
+      setMcpPoolStats([])
+      return
+    }
+    let active = true
+    const scope = clientTaskScope()
+    void scope.run(
+      requestEffect('/api/mcp/pool/stats', undefined, mcpPoolStatsSchema, 'GET').pipe(
+        Effect.tap((result) =>
+          Effect.sync(() => {
+            if (active) setMcpPoolStats(result.pools)
+          }),
+        ),
+        Effect.asVoid,
+        Effect.catch(() =>
+          Effect.sync(() => {
+            if (active) setMcpPoolStats([])
+          }),
+        ),
+      ),
+    )
+    return () => {
+      active = false
+      void scope.stop()
+    }
+  }, [
+    mcpConnectionPoolingSupported,
+    connected,
+    requestEffect,
+    value?.enableMcpConnectionPooling,
+    poolStatsTick,
+  ])
+  const mcpPoolSummary = formatMcpPoolSummary(mcpPoolStats)
   return (
     <>
       <PreferencesStatus
@@ -304,7 +379,11 @@ export function RunningTaskPreferences({
         {mcpConnectionPoolingSupported && (
           <SettingRow
             label={uiText('Pool remote MCP connections')}
-            description="Share one connection per stateless remote HTTP MCP server across open threads and worktrees to cut latency and rate limits."
+            description={
+              mcpPoolSummary
+                ? `Share one connection per stateless remote HTTP MCP server across open threads and worktrees to cut latency and rate limits. Live: ${mcpPoolSummary}`
+                : 'Share one connection per stateless remote HTTP MCP server across open threads and worktrees to cut latency and rate limits.'
+            }
           >
             <Toggle
               label={uiText('Pool remote MCP connections')}

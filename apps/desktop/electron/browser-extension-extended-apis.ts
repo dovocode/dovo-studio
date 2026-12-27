@@ -406,6 +406,9 @@ export function detectTextLanguage(rawText: string): {
 }
 
 const onChangedCauseMap: Record<string, string> = {
+  inserted: 'explicit',
+  'inserted-no-change-overwrite': 'explicit',
+  'inserted-no-value-change-overwrite': 'explicit',
   'expired-overwrite': 'expired_overwrite',
 }
 
@@ -687,12 +690,24 @@ export function attachExtensionExtendedAPIs(ctx: ExtendedAPIContext) {
         }
         targetWindowId = resolvedId
       }
+      const order = [...syncWindowTabOrder(targetWindowId)]
+      const members = new Set(group.tabIds)
+      const others = order.filter((id) => !members.has(id))
+      // Anchor to the preceding tab so removing earlier members cannot shift the destination.
+      let previous = others[Math.min(move.index, others.length) - 1]
       for (const tabId of group.tabIds) {
         const tab = store.getTabById(tabId)
-        if (tab && !tab.isDestroyed() && isSameSessionTab(tab)) {
-          ctx.host?.moveTab?.(ctx.profileId, tab, { windowId: targetWindowId, index: move.index })
-        }
+        if (!tab || tab.isDestroyed() || !isSameSessionTab(tab)) continue
+        const from = order.indexOf(tabId)
+        if (from >= 0) order.splice(from, 1)
+        const index =
+          move.index < 0 ? order.length : previous === undefined ? 0 : order.indexOf(previous) + 1
+        ctx.host?.moveTab?.(ctx.profileId, tab, { windowId: targetWindowId, index })
+        order.splice(index, 0, tabId)
+        store.tabDetailsCache?.delete(tabId)
+        previous = tabId
       }
+      tabOrderByWindow.set(targetWindowId, order)
       group.windowId = targetWindowId
       const serialized = serializeGroup(group)
       emitWithPermission('tabGroups', 'tabGroups.onMoved', serialized)

@@ -188,11 +188,11 @@ final class Traffic {
 
 func client(
   _ address: String, alternates: [String]? = nil, runtimeId: String? = "mac",
-  threadStart: Bool = true
+  threadStart: Bool = true, quickAi: Bool = true
 ) throws -> KeyboardRuntimeClient {
   var fields: [String: Any] = [
     "id": "profile", "name": "Mac", "address": address, "token": "device-token", "online": true,
-    "quickAiSupported": true, "threadStartSupported": threadStart, "autoProjectSupported": false,
+    "quickAiSupported": quickAi, "threadStartSupported": threadStart, "autoProjectSupported": false,
     "scratchRepositoryId": "scratch", "projects": [Any](), "models": [Any](),
     "quickAiModels": [Any](),
   ]
@@ -300,6 +300,19 @@ func checkClient(_ computers: Computers) async throws {
   sent = try await traffic.next(computers.good)
   check(sent.allSatisfy { $0.path != "/health" }, "an older catalog sends no probe")
 
+  let withoutQuickAi = try client(computers.good, quickAi: false)
+  do {
+    _ = try await withoutQuickAi.runQuickAI(question: "Why?", context: nil)
+    check(false, "a computer without Quick AI is refused")
+  } catch {
+    check(
+      error.localizedDescription
+        == "Mac does not support Quick AI yet. Update Dovo Studio on that computer.",
+      "the user learns how to get Quick AI")
+  }
+  sent = try await traffic.next(computers.good)
+  check(sent.isEmpty, "a computer without Quick AI receives nothing")
+
   let recording = try KeyboardDictationRecording()
   try recording.append([Float](repeating: 0.5, count: 4_000))
   try recording.finish()
@@ -335,6 +348,33 @@ func checkHandoff() {
   check(
     KeyboardHandoff.quickAi(question: "Why?", context: nil, machineId: "mac")
       == "dovo://quick-ai?question=Why%3F&runtimeId=mac", "a question survives the link")
+}
+
+func checkClipboardRules() {
+  func clip(_ id: String, _ source: String) -> KeyboardClipboardEntry {
+    KeyboardClipboardEntry(
+      id: id, text: id, source: source, sourceLabel: nil, pinned: false, createdAt: "", updatedAt: "")
+  }
+  // The keyboard recorded both local clips when it appeared, before the panel opened.
+  let history = [clip("copied", "local"), clip("shared", "synced"), clip("earlier", "local")]
+  check(
+    KeyboardClipboardRules.clipsToShare(history, autoShare: true).map(\.id) == ["copied", "earlier"],
+    "auto share sends every clip that is only on this phone")
+  check(
+    KeyboardClipboardRules.clipsToShare(history, autoShare: false).isEmpty,
+    "nothing is sent without auto share")
+}
+
+func checkSpeechLocale() {
+  let cases = [
+    ("en-GB", "en", "en-GB"), ("nl-BE", "en", "nl-BE"), ("en_AU", "nl", "en-AU"),
+    ("en", "nl", "en-US"), ("nl", "en", "nl-NL"), ("auto", "nl", "nl-NL"), ("auto", "en", "en-US"),
+  ]
+  for (dictation, keyboard, expected) in cases {
+    let locale = KeyboardSpeechLocale.identifier(
+      dictationLanguage: dictation, keyboardLanguage: keyboard)
+    check(locale == expected, "\(dictation) on a \(keyboard) keyboard uses \(expected)")
+  }
 }
 
 #if os(Linux)
@@ -373,6 +413,8 @@ func checkHandoff() {
 await checkRoutes()
 try checkRecording()
 checkHandoff()
+checkClipboardRules()
+checkSpeechLocale()
 let computers = ProcessInfo.processInfo.environment["DOVO_KEYBOARD_COMPUTERS"] ?? "{}"
 try await checkClient(JSONDecoder().decode(Computers.self, from: Data(computers.utf8)))
 print("Keyboard runtime and dictation checks passed")

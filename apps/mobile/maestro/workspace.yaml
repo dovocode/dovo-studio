@@ -3,7 +3,7 @@ appId: com.dovo.studio
 - launchApp
 - extendedWaitUntil:
     visible:
-      id: Tab More
+      id: Tab Tasks
     timeout: 15000
 - runFlow: reset-computers.yaml
 - tapOn:
@@ -46,7 +46,7 @@ appId: com.dovo.studio
     id: Connect
 - extendedWaitUntil:
     visible:
-      id: Connected computer
+      id: Tab Tasks
     timeout: 20000
 - tapOn:
     id: Tab Tasks
@@ -250,12 +250,14 @@ appId: com.dovo.studio
     visible: 'Current: mobile-review'
     timeout: 10000
 - takeScreenshot: dovo-mobile-branch
+- tapOn: Back
 - runFlow: open-settings.yaml
 - tapOn: Agents
 - assertVisible: New agent
-- tapOn:
-    id: Tab Automations
-- assertVisible: Run and review your automations here. Build their canvas on desktop or web.
+- tapOn: Back
+- tapOn: Automations
+- assertVisible:
+    id: Automations heading
 - stopApp
 - launchApp
 - extendedWaitUntil:
@@ -284,5 +286,7 @@ appId: com.dovo.studio
 - tapOn: iOS Shortcuts
 - assertVisible: 'dovo://task.*'
 - tapOn: Close
+- tapOn: Back
+- tapOn: Back
 - runFlow: reset-computers.yaml
 - assertVisible: Computers

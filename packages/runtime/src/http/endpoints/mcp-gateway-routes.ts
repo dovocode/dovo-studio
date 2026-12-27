@@ -157,6 +157,18 @@ export async function handleMcpGatewayUpstream(
     chunks.push(buf)
   }
   try {
+    const gatewayServer = s.mcpGateway.get(serverId)
+    if (gatewayServer) {
+      const poolAllowed =
+        s.preferences.get().enableMcpConnectionPooling && s.mcpGateway.isPoolEnabled(serverId)
+      s.mcpGateway.acquirePooledConnection({
+        serverId: gatewayServer.id,
+        url: gatewayServer.upstreamUrl,
+        authFingerprint: `${gatewayServer.authSource}:${gatewayServer.secretRef ?? ''}`,
+        threadId: session?.taskId ?? 'owner',
+        statefulSession: !poolAllowed,
+      })
+    }
     const result = await s.mcpGateway.proxyRequest({
       serverId,
       method: request.method ?? 'POST',

@@ -40,6 +40,7 @@ export function browserPageCapabilities({
   url,
   nativeAvailable,
   nativeOpening = false,
+  nativeOpenFailed = false,
   nativeFind = false,
   remoteFind = false,
   nativeDesktop = false,
@@ -50,6 +51,7 @@ export function browserPageCapabilities({
   url: string
   nativeAvailable: boolean
   nativeOpening?: boolean
+  nativeOpenFailed?: boolean
   nativeFind?: boolean
   remoteFind?: boolean
   nativeDesktop?: boolean
@@ -69,6 +71,9 @@ export function browserPageCapabilities({
     }
   }
   if (nativeAvailable) {
+    const openingReason = nativeOpenFailed
+      ? browserCopy.nativeTabOpenFailed
+      : browserCopy.nativeTabOpening
     return {
       shareUrl,
       canShare,
@@ -77,14 +82,19 @@ export function browserPageCapabilities({
           ? { supported: true }
           : {
               supported: false,
-              reason: nativeFind
-                ? browserCopy.findUnavailableBlank
-                : browserCopy.findUnavailableNativeIos,
+              reason: !nativeFind
+                ? browserCopy.findUnavailableNativeIos
+                : nativeOpening
+                  ? openingReason
+                  : browserCopy.findUnavailableBlank,
             },
       desktopSite:
         nativeDesktop && !nativeOpening
           ? { supported: true, mode: 'contentMode' }
-          : { supported: false, reason: browserCopy.desktopSiteUnavailableNativeIos },
+          : {
+              supported: false,
+              reason: nativeDesktop ? openingReason : browserCopy.desktopSiteUnavailableNativeIos,
+            },
     }
   }
   if (profileId !== 'device') {
@@ -103,6 +113,28 @@ export function browserPageCapabilities({
       : { supported: false, reason: browserCopy.findUnavailableBlank },
     desktopSite: { supported: true, mode: platform === 'ios' ? 'contentMode' : 'userAgent' },
   }
+}
+
+/** Why the certificate sheet has no certificate yet. Android WebView never exposes one. */
+export function certificateNotice({
+  http,
+  nativeAvailable,
+  canRead,
+  documentLoaded,
+  platform,
+}: {
+  http: boolean
+  nativeAvailable: boolean
+  canRead: boolean
+  documentLoaded: boolean
+  platform: string
+}) {
+  if (http) return 'This page uses HTTP and has no TLS certificate.'
+  if (!nativeAvailable || (!canRead && platform === 'android'))
+    return 'This device browser does not expose website certificates.'
+  if (!canRead) return 'Update Dovo Studio to inspect website certificates on this device.'
+  if (!documentLoaded) return 'Wait for the page to load, then open the certificate again.'
+  return 'Reading the website certificate…'
 }
 
 export type SharePagePayload = {

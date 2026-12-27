@@ -5,6 +5,7 @@ import { Platform, View } from 'react-native'
 import {
   clearUnpinnedClipboard,
   DEFAULT_KEYBOARD_CONFIG,
+  isSavedPromptSnippet,
   removeClipboardEntry,
   removeSnippet,
   STARTER_SNIPPETS,
@@ -27,10 +28,10 @@ import {
   readKeyboardConfig,
   readKeyboardSnippets,
   showAndroidInputMethodPicker,
+  updateKeyboardSnippets,
   writeKeyboardClipboardHistory,
   writeKeyboardClipboardSyncState,
   writeKeyboardConfig,
-  writeKeyboardSnippets,
   writePendingKeyboardDictation,
   type KeyboardClipboardSyncState,
   type NativeKeyboardStatus,
@@ -40,6 +41,7 @@ import {
   enableClipboardSharing,
   exchangeClipboardHistory,
   listClipboardSyncRuntimes,
+  queueClipboardRemoval,
 } from '../keyboard/keyboard-clipboard-sync'
 import * as runtimeProvider from '../runtime/connection/provider'
 import { sameRuntimeSlice, useSelectedRuntime } from '../runtime/connection/selector'
@@ -152,21 +154,21 @@ export default function KeyboardSettingsScreen() {
       setClipboard(next)
       await writeKeyboardClipboardHistory(next)
       if (target?.source === 'synced' && clipboardSync?.enabled) {
-        const host = supportedSyncRuntimes.find(
-          (item) => item.runtimeId === clipboardSync.runtimeId,
-        )
+        const queued = await queueClipboardRemoval(id)
+        if (!queued?.enabled) return
+        setClipboardSync(queued)
+        const host = supportedSyncRuntimes.find((item) => item.runtimeId === queued.runtimeId)
         if (host?.online) {
           try {
             const res = await exchangeClipboardHistory({
               profile: host.profile,
-              syncState: clipboardSync,
+              syncState: queued,
               readRuntime,
-              removeIds: [id],
             })
             setClipboard(res.entries)
             setClipboardSync(res.syncState)
           } catch {
-            // Pending deletion is saved for retry on next sync.
+            // The queued removal goes with the next sync.
           }
         }
       }
@@ -357,41 +359,35 @@ export default function KeyboardSettingsScreen() {
     const title = snippetTitle.trim()
     const text = snippetBody.trim()
     if (!title || !text) return
-    const next = upsertSnippet(snippets, {
-      id: randomUUID(),
-      title,
-      text,
-      shortcut: snippetShortcut.trim() || undefined,
-    })
-    setSnippets(next)
     setSnippetTitle('')
     setSnippetShortcut('')
     setSnippetBody('')
-    await writeKeyboardSnippets(next)
-  }, [snippetTitle, snippetBody, snippetShortcut, snippets])
+    setSnippets(
+      await updateKeyboardSnippets((current) =>
+        upsertSnippet(current, {
+          id: randomUUID(),
+          title,
+          text,
+          shortcut: snippetShortcut.trim() || undefined,
+        }),
+      ),
+    )
+  }, [snippetTitle, snippetBody, snippetShortcut])
 
   const handleAddStarters = useCallback(async () => {
-    let next = [...snippets]
-    for (const starter of STARTER_SNIPPETS) {
-      next = upsertSnippet(next, {
-        id: randomUUID(),
-        title: starter.title,
-        text: starter.text,
-        shortcut: starter.shortcut,
-      })
-    }
-    setSnippets(next)
-    await writeKeyboardSnippets(next)
-  }, [snippets])
+    setSnippets(
+      await updateKeyboardSnippets((current) =>
+        STARTER_SNIPPETS.reduce(
+          (next, starter) => upsertSnippet(next, { ...starter, id: randomUUID() }),
+          current,
+        ),
+      ),
+    )
+  }, [])
 
-  const handleDeleteSnippet = useCallback(
-    async (id: string) => {
-      const next = removeSnippet(snippets, id)
-      setSnippets(next)
-      await writeKeyboardSnippets(next)
-    },
-    [snippets],
-  )
+  const handleDeleteSnippet = useCallback(async (id: string) => {
+    setSnippets(await updateKeyboardSnippets((current) => removeSnippet(current, id)))
+  }, [])
 
   const handleStartDictation = useCallback(async () => {
     setDictationNotice('')
@@ -861,7 +857,7 @@ export default function KeyboardSettingsScreen() {
                   label={uiText('Save snippet')}
                   onPress={() => void handleAddSnippet()}
                 />
-                {snippets.length === 0 ? (
+                {!snippets.some((snippet) => !isSavedPromptSnippet(snippet)) ? (
                   <SettingsAction
                     label={uiText('Add starter snippets')}
                     onPress={() => void handleAddStarters()}
@@ -886,10 +882,14 @@ export default function KeyboardSettingsScreen() {
                     {snippet.text}
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
-                    <SettingsAction
-                      label={uiText('Delete')}
-                      onPress={() => void handleDeleteSnippet(snippet.id)}
-                    />
+                    {isSavedPromptSnippet(snippet) ? (
+                      <Text style={styles.muted}>{uiText('Saved prompts')}</Text>
+                    ) : (
+                      <SettingsAction
+                        label={uiText('Delete')}
+                        onPress={() => void handleDeleteSnippet(snippet.id)}
+                      />
+                    )}
                   </View>
                 </View>
               ))}

@@ -3,6 +3,7 @@ import type { AgentThreadStore } from '../../storage/agent-thread.js'
 import type { BriefService } from '../../briefs/brief-service.js'
 import type { CompetitiveRuntimeStore } from '../../runtime-competitive.js'
 import type { BackgroundCompactionCoordinator } from './background-compaction.js'
+import type { McpGatewayStore } from '../../mcp-oauth/gateway.js'
 import { WorkerCapacity } from './worker-capacity.js'
 import { totalmem } from 'node:os'
 import { ToolLoopStop } from '../execution/tool-loop.js'
@@ -263,6 +264,9 @@ export class Tasks {
   private runner: TaskTurnRunner
   setBackgroundCompaction(coordinator: BackgroundCompactionCoordinator) {
     this.runner.setBackgroundCompaction(coordinator)
+  }
+  setMcpGateway(gateway: McpGatewayStore, isEnabled: () => boolean) {
+    this.runner.setMcpGateway(gateway, isEnabled)
   }
   setTurnObserver(observer: Parameters<TaskTurnRunner['setTurnObserver']>[0]) {
     this.runner.setTurnObserver(observer)

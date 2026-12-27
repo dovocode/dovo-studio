@@ -30,6 +30,8 @@ export const browserCopy = {
   mobileSiteEnabledNotice: 'Switched to mobile site.',
   desktopSiteUnavailableNativeIos:
     'Desktop site is not available in the native iOS WebKit browser yet.',
+  nativeTabOpening: 'Available when this tab has opened.',
+  nativeTabOpenFailed: 'This tab could not open. Retry the native tab first.',
   desktopSiteUnavailableRemote:
     'Remote tabs already run on the paired computer’s desktop browser. Use viewport presets to change size.',
   desktopSiteUnavailableProfile:

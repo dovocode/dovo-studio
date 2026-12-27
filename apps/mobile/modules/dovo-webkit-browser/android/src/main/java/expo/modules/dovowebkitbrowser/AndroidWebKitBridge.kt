@@ -1,12 +1,14 @@
 package expo.modules.dovowebkitbrowser
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.view.View
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.WebChromeClient
@@ -15,10 +17,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.EditText
 import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.net.URI
 import org.json.JSONArray
 
 interface ManagedWebView {
@@ -201,6 +205,7 @@ private class RealManagedWebView(
   private var currentDesktopSite: Boolean = false
   private var pendingFindCallback: ((Int, Int) -> Unit)? = null
   private var pendingFindTimeout: Runnable? = null
+  private var pageDialog: AlertDialog? = null
 
   override val profileBound: Boolean = true
   override val nativeView: WebView
@@ -308,14 +313,13 @@ private class RealManagedWebView(
         callbacks.onCloseRequested()
       }
 
-      // Suppress modal JS dialogs on detached tabs; allow clean cancellation otherwise.
       override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-        result?.cancel()
+        if (result != null) showPageDialog(url, message, result, cancellable = false)
         return true
       }
 
       override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
-        result?.cancel()
+        if (result != null) showPageDialog(url, message, result, cancellable = true)
         return true
       }
 
@@ -326,10 +330,58 @@ private class RealManagedWebView(
         defaultValue: String?,
         result: JsPromptResult?,
       ): Boolean {
-        result?.cancel()
+        if (result != null) showPageDialog(url, message, result, cancellable = true, defaultValue.orEmpty())
         return true
       }
     }
+
+    webView.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+      override fun onViewAttachedToWindow(view: View) = Unit
+      override fun onViewDetachedFromWindow(view: View) {
+        pageDialog?.dismiss()
+      }
+    })
+  }
+
+  /**
+   * The page waits until its dialog has an answer. Every way to close the dialog dismisses it, so the
+   * dismiss listener is the one place that answers. [input] is the initial text of a prompt.
+   */
+  private fun showPageDialog(
+    url: String?,
+    message: String?,
+    result: JsResult,
+    cancellable: Boolean,
+    input: String? = null,
+  ) {
+    val activity = (webView.parent as? BrowserHostContainer)?.hostActivity
+    // A hidden tab cannot raise a dialog over whatever the user is looking at.
+    if (destroyed || pageDialog != null || !webView.isShown || activity == null || activity.isFinishing) {
+      result.cancel()
+      return
+    }
+    val field = input?.let { text ->
+      EditText(activity).apply {
+        setSingleLine()
+        setText(text)
+      }
+    }
+    var accepted = false
+    val builder = AlertDialog.Builder(activity)
+      .setTitle(runCatching { URI(url.orEmpty()).host }.getOrNull().orEmpty().take(200))
+      .setMessage(message.orEmpty().take(2000))
+      .setPositiveButton(android.R.string.ok) { _, _ -> accepted = true }
+      .setOnDismissListener {
+        pageDialog = null
+        when {
+          !accepted -> result.cancel()
+          field != null && result is JsPromptResult -> result.confirm(field.text.toString())
+          else -> result.confirm()
+        }
+      }
+    if (cancellable) builder.setNegativeButton(android.R.string.cancel, null)
+    if (field != null) builder.setView(field)
+    pageDialog = builder.show()
   }
 
   private fun applyDesktopSettings(enabled: Boolean) {
@@ -455,6 +507,7 @@ private class RealManagedWebView(
   override fun destroy() {
     if (destroyed) return
     destroyed = true
+    pageDialog?.dismiss()
     clearPendingFindTimeout()
     pendingFindCallback = null
     webView.stopLoading()

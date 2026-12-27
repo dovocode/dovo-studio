@@ -290,9 +290,43 @@ export function useIssueDiscussion(input: Input) {
       refresh.current()
     }
   }, [discoveredKey])
-  const issue = useMemo(
-    () => combineIssueSections(input.overview, discussion.detail),
-    [input.overview, discussion.detail],
-  )
+  const previous = useRef<
+    | {
+        cacheKey: string
+        readCache: Input['readCache']
+        detail: ForgeIssueDetail
+      }
+    | undefined
+  >(undefined)
+  const { overview, cacheKey, readCache } = input
+  useEffect(() => {
+    if (discussion.ready && discussion.detail)
+      previous.current = { cacheKey, readCache, detail: discussion.detail }
+    else if (
+      !overview ||
+      previous.current?.cacheKey !== cacheKey ||
+      previous.current.readCache !== readCache
+    )
+      previous.current = undefined
+  }, [overview, cacheKey, readCache, discussion.ready, discussion.detail])
+  const issue = useMemo(() => {
+    const current = combineIssueSections(overview, discussion.detail)
+    const saved = previous.current
+    if (
+      !current ||
+      discussion.ready ||
+      saved?.cacheKey !== cacheKey ||
+      saved.readCache !== readCache
+    )
+      return current
+    const last = saved.detail
+    if (
+      current.destination !== last.destination ||
+      current.issue.id !== last.issue.id ||
+      current.issue.url !== last.issue.url
+    )
+      return current
+    return { ...current, comments: last.comments }
+  }, [overview, cacheKey, readCache, discussion.ready, discussion.detail])
   return { ...discussion, issue }
 }

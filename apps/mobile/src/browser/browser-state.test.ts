@@ -26,6 +26,9 @@ import {
   moveBookmarkFolder,
   saveProfileTabsAsBookmarks,
   clearBrowserHistory,
+  openRemoteTarget,
+  remotePreviewTab,
+  tabFromSavedPage,
   type BrowserTab,
 } from './browser-state'
 const remote: BrowserTab = {
@@ -644,4 +647,68 @@ it('retains the first address of a blank pin and migrates older mobile pins befo
     expect(later.tabs[0]).toMatchObject({ pinned: true, homeUrl: first.url, url: second.url })
     expect(togglePinnedTab(later, 'blank').tabs[0].homeUrl).toBeUndefined()
   }
+})
+
+it('opens a page saved from a pinned tab as a regular tab', () => {
+  const pinned = togglePinnedTab(
+    addTab(initialBrowserState('device'), { ...remote, folder: 'Work', settledAt: 5 }),
+    'remote',
+  )
+  const saved = toggleBookmark(
+    pinned,
+    pinned.tabs.find((tab) => tab.id === 'remote')!,
+  ).bookmarks[0]
+  expect(saved.pinned).toBe(true)
+  expect(tabFromSavedPage(saved, 'opened', 900)).toMatchObject({
+    ...remote,
+    id: 'opened',
+    visitedAt: 900,
+    pinned: undefined,
+    homeUrl: undefined,
+    folder: undefined,
+    settledAt: undefined,
+  })
+})
+
+it('wakes and selects the open tab of a computer link instead of adding another', () => {
+  const target = { runtimeId: 'mac', browserId: 'desktop:remote' }
+  const snoozed = addTab(initialBrowserState('device'), {
+    ...remote,
+    settledAt: 30,
+    snoozedUntil: 40,
+  })
+  const state = openRemoteTarget({ ...snoozed, active: 'device' }, target, 'unused', 900)
+  expect(state.active).toBe('remote')
+  expect(state.tabs).toHaveLength(2)
+  const tab = state.tabs.find((item) => item.id === 'remote')!
+  expect(tab.visitedAt).toBe(900)
+  expect(tab.settledAt).toBeUndefined()
+  expect(tab.snoozedUntil).toBeUndefined()
+})
+
+it('reports the tab limit for a computer link instead of saving a list that cannot be read', () => {
+  const initial = initialBrowserState('device')
+  const full = {
+    ...initial,
+    tabs: Array.from({ length: 100 }, (_, index) => ({ ...initial.tabs[0], id: `tab-${index}` })),
+  }
+  const target = { runtimeId: 'mac', browserId: 'workspace:other' }
+  expect(() => openRemoteTarget(full, target, 'new')).toThrow(
+    'Close a tab before opening more than 100 tabs.',
+  )
+  const opened = openRemoteTarget(initial, target, 'new', 900)
+  expect(opened.tabs.at(-1)).toMatchObject({ id: 'new', remoteTargetId: target.browserId })
+  expect(parseBrowserState(JSON.stringify(opened)).tabs).toHaveLength(2)
+})
+
+it('gives a page opened by a targeted computer tab its own target', () => {
+  const child = { id: 'child', url: 'http://localhost:3000/popup' }
+  const opener = { ...remote, kind: 'remote' as const, runtimeId: 'mac', pinned: true }
+  expect(remotePreviewTab({ ...opener, remoteTargetId: 'desktop:opener' }, child)).toMatchObject({
+    ...child,
+    remoteTargetId: 'workspace:child',
+    previewOf: 'remote',
+    pinned: false,
+  })
+  expect(remotePreviewTab(opener, child)).toMatchObject({ remoteTargetId: undefined })
 })

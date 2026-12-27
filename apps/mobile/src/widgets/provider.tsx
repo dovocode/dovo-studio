@@ -2,11 +2,45 @@ import { useApplicationState } from '../runtime/state/application-state'
 import { useEffect, useRef, useMemo, type ReactNode } from 'react'
 import { Platform } from 'react-native'
 import { requireOptionalNativeModule } from 'expo'
-import { aggregateRuntimeTasks } from '@dovo/protocol'
+import { aggregateRuntimeTasks, type RuntimeOverview } from '@dovo/protocol'
 import { useAppActive } from '../runtime/state/app-active'
 import { useRuntimeSelector } from '../runtime/connection/provider'
 import { selectWidgetSurfaces, sameWidgetSurfaces } from '../runtime/connection/task-surfaces'
 import { useMobilePreferences } from '../runtime/preferences/app-preferences'
+
+export function selectActiveWidgetRows(
+  overviews: readonly RuntimeOverview[],
+  enabled: boolean,
+  now = Date.now(),
+) {
+  return (
+    (enabled ? aggregateRuntimeTasks(overviews, now, true) : [])
+      .filter(
+        (row) =>
+          !row.task.archived &&
+          !row.task.archivedAt &&
+          (row.task.status === 'running' || row.needsInput),
+      )
+      // Use creation order within each priority so text timestamps cannot reshuffle the widget.
+      .sort(
+        (a, b) =>
+          Number(b.needsInput) - Number(a.needsInput) ||
+          Number(!!b.task.pinned) - Number(!!a.task.pinned) ||
+          b.task.createdAt.localeCompare(a.task.createdAt) ||
+          a.key.localeCompare(b.key),
+      )
+  )
+}
+
+export function buildAndroidShortcutsPayload(rows: ReturnType<typeof selectActiveWidgetRows>) {
+  const targets = rows.slice(0, 4).map((row) => ({
+    id: row.task.id,
+    title: row.task.title,
+  }))
+  const waitingCount = rows.filter((row) => row.needsInput).length
+  const targetsJson = JSON.stringify(targets)
+  return { targetsJson, waitingCount, key: `${waitingCount}:${targetsJson}` }
+}
 
 export function TaskWidgetProvider({ children }: { children: ReactNode }) {
   const { overviews } = useRuntimeSelector(selectWidgetSurfaces, sameWidgetSurfaces)
@@ -26,25 +60,7 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
   const writtenAndroid = useRef('')
   const needsRows =
     active && ((supported && widgetUpdates) || Boolean(androidShareInbox?.publishShortcuts))
-  const rows = useMemo(
-    () =>
-      (needsRows ? aggregateRuntimeTasks(overviews, Date.now(), true) : [])
-        .filter(
-          (row) =>
-            !row.task.archived &&
-            !row.task.archivedAt &&
-            (row.task.status === 'running' || row.needsInput),
-        )
-        // Use creation order within each priority so text timestamps cannot reshuffle the widget.
-        .sort(
-          (a, b) =>
-            Number(b.needsInput) - Number(a.needsInput) ||
-            Number(!!b.task.pinned) - Number(!!a.task.pinned) ||
-            b.task.createdAt.localeCompare(a.task.createdAt) ||
-            a.key.localeCompare(b.key),
-        ),
-    [needsRows, overviews],
-  )
+  const rows = useMemo(() => selectActiveWidgetRows(overviews, needsRows), [needsRows, overviews])
   const snapshotData = useMemo(
     () => ({
       running: rows.filter((row) => row.task.status === 'running').length,
@@ -73,13 +89,7 @@ export function TaskWidgetProvider({ children }: { children: ReactNode }) {
 
   const androidPayload = useMemo(() => {
     if (!androidShareInbox?.publishShortcuts) return null
-    const targets = rows.slice(0, 4).map((row) => ({
-      id: row.task.id,
-      title: row.task.title,
-    }))
-    const waitingCount = rows.filter((row) => row.needsInput).length
-    const targetsJson = JSON.stringify(targets)
-    return { targetsJson, waitingCount, key: `${waitingCount}:${targetsJson}` }
+    return buildAndroidShortcutsPayload(rows)
   }, [androidShareInbox, rows])
 
   useEffect(() => {

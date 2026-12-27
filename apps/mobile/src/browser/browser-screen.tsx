@@ -126,6 +126,8 @@ import { useTheme } from '../ui/theme'
 import { ScreenHeader } from '../ui/layout/screen-header'
 import {
   promoteTab,
+  remotePreviewTab,
+  tabFromSavedPage,
   inactivePreviews,
   moveBrowserTab,
   browserAddress,
@@ -348,6 +350,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
     url: active.url,
     nativeAvailable,
     nativeOpening,
+    nativeOpenFailed: !!nativeOpenError,
     nativeFind: !!(DovoWebKitBrowser?.showFindNavigator || DovoWebKitBrowser?.findInPage),
     nativeDesktop: !!DovoWebKitBrowser?.setDesktopSite,
     platform: Platform.OS,
@@ -974,21 +977,10 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
   const newTab = (saved?: BrowserTab, incognito = false) => {
     const tab: BrowserTab = saved
       ? {
-          ...saved,
-          id: randomUUID(),
-          folder: undefined,
+          ...tabFromSavedPage(saved, randomUUID()),
           ...(incognito
-            ? {
-                groupName: undefined,
-                groupColor: undefined,
-                pinned: false,
-                homeUrl: undefined,
-                previewOf: undefined,
-              }
+            ? { groupName: undefined, groupColor: undefined, previewOf: undefined }
             : {}),
-          visitedAt: Date.now(),
-          settledAt: undefined,
-          snoozedUntil: undefined,
         }
       : source === 'device'
         ? {
@@ -2110,6 +2102,9 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                             {
                               taskId: STUDIO_BROWSER_SCOPE,
                               tabId: child.id,
+                              ...(active.remoteTargetId
+                                ? { targetId: `workspace:${child.id}` }
+                                : {}),
                               profileId: active.profileId,
                             },
                             responses.ok,
@@ -2123,16 +2118,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
                         const tabs = additions
                           .slice(0, capacity)
                           .filter((child) => !state.tabs.some((tab) => tab.id === child.id))
-                          .map((child) => ({
-                            ...active,
-                            id: child.id,
-                            url: child.url,
-                            title: '',
-                            pinned: false,
-                            homeUrl: undefined,
-                            visitedAt: Date.now(),
-                            previewOf: active.id,
-                          }))
+                          .map((child) => remotePreviewTab(active, child))
                         return {
                           ...state,
                           tabs: [...state.tabs, ...tabs],
@@ -2579,7 +2565,7 @@ export function BrowserScreen({ unified = false }: { unified?: boolean }) {
               secondary
               label={uiText('Reload')}
               disabled={busy || nativeOpening}
-              onPress={() => optionsSheet.current?.dismiss(() => navigateLocal())}
+              onPress={() => optionsSheet.current?.dismiss(reloadLocal)}
             />
           )}
           {active.kind === 'local' && (

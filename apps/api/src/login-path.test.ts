@@ -28,6 +28,9 @@ it('adds existing version-manager shims that a prompt hook would have added', ()
   const known = knownToolDirectories({ HOME: home })
   expect(known).toContain(join(home, '.local/share/mise/shims'))
   expect(known).not.toContain(join(home, '.cargo/bin'))
+  if (process.platform !== 'win32') {
+    expect(known).toContain('/usr/local/bin')
+  }
   expect(mergePath('/usr/bin:/bin', '/usr/bin', known)).toBe(`/usr/bin:${known.join(':')}:/bin`)
 })
 

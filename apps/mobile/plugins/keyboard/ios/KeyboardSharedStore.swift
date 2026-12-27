@@ -54,16 +54,6 @@ private enum KeyboardTokenKeychain {
   }
 }
 
-struct KeyboardClipboardEntry: Codable {
-  let id: String
-  let text: String
-  var source: String
-  var sourceLabel: String?
-  var pinned: Bool
-  let createdAt: String
-  var updatedAt: String
-}
-
 struct KeyboardClipboardSyncConfig: Codable {
   var enabled: Bool
   var autoShare: Bool
@@ -402,6 +392,7 @@ final class KeyboardSharedStore {
     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return entries }
     let clipped = String(trimmed.prefix(Self.maxClipboardChars))
+    guard loadDeletedClip() != deletedClipMarker(for: clipped) else { return entries }
     let now = nowIso()
 
     if let existingIdx = entries.firstIndex(where: { $0.text == clipped }) {
@@ -436,10 +427,43 @@ final class KeyboardSharedStore {
     return entries
   }
 
+  @MainActor
   func deleteClipboardEntry(id: String) -> [KeyboardClipboardEntry] {
-    let entries = loadClipboardHistory().filter { $0.id != id }
+    let history = loadClipboardHistory()
+    let entries = history.filter { $0.id != id }
     saveClipboardHistory(entries)
+    let copied = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+    if let copied, let deleted = history.first(where: { $0.id == id }),
+      deleted.text == String(copied.prefix(Self.maxClipboardChars))
+    {
+      saveDeletedClip(deletedClipMarker(for: deleted.text))
+    }
     return entries
+  }
+
+  /// Marks a deleted clip that is still on the pasteboard, so it is not recorded again. Copying the
+  /// same text again changes the count. The digest covers a count that restarts with the phone.
+  private struct DeletedClip: Codable, Equatable {
+    let changeCount: Int
+    let digest: String
+  }
+
+  @MainActor
+  private func deletedClipMarker(for text: String) -> DeletedClip {
+    let digest = SHA256.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
+    return DeletedClip(changeCount: UIPasteboard.general.changeCount, digest: digest)
+  }
+
+  private func loadDeletedClip() -> DeletedClip? {
+    guard let url = fileURL("clipboard-deleted.json"), let data = try? Data(contentsOf: url)
+    else { return nil }
+    return try? decoder.decode(DeletedClip.self, from: data)
+  }
+
+  private func saveDeletedClip(_ marker: DeletedClip) {
+    guard let url = fileURL("clipboard-deleted.json"), let data = try? encoder.encode(marker)
+    else { return }
+    try? data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
   }
 
   private func sortClipboard(_ entries: [KeyboardClipboardEntry]) -> [KeyboardClipboardEntry] {
@@ -750,7 +774,11 @@ final class KeyboardSharedStore {
     let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
     let ttlMs = Int64(max(1, min(30, sync.retentionDays))) * 86_400_000
 
-    let combinedRemoves = Array(Set(sync.pendingRemove + removeIds).filter { Self.isValidUUID($0) }).prefix(200)
+    // Stored before the request, so no failure can lose a removal.
+    sync.pendingRemove = Array(
+      Set(sync.pendingRemove + removeIds).filter { Self.isValidUUID($0) })
+    if !removeIds.isEmpty { saveClipboardSyncConfig(sync) }
+    let combinedRemoves = sync.pendingRemove.prefix(200)
     var envelopes: [[String: Any]] = []
     var pushedIds: [String: String] = [:] // oldId -> vaultUuid
     for entry in pushEntries.prefix(25) {
@@ -800,10 +828,6 @@ final class KeyboardSharedStore {
     URLSession.shared.dataTask(with: req) { [weak self] data, response, error in
       guard let self else { return }
       if let error = error {
-        if !removeIds.isEmpty {
-          sync.pendingRemove = Array(Set(sync.pendingRemove + removeIds).filter { Self.isValidUUID($0) })
-          self.saveClipboardSyncConfig(sync)
-        }
         completion(.failure(error))
         return
       }
@@ -816,12 +840,17 @@ final class KeyboardSharedStore {
         return
       }
 
-      if let nextCursor = json["cursor"] as? String {
-        sync.cursor = nextCursor
+      // The user can delete another clip, or change the sharing settings, during the request.
+      guard var latest = self.loadClipboardSyncConfig(), latest.vault == sync.vault else {
+        completion(.success(self.loadClipboardHistory()))
+        return
       }
-      sync.pendingRemove = sync.pendingRemove.filter { !combinedRemoves.contains($0) }
-      sync.lastSyncedAt = self.nowIso()
-      self.saveClipboardSyncConfig(sync)
+      if let nextCursor = json["cursor"] as? String {
+        latest.cursor = nextCursor
+      }
+      latest.pendingRemove = latest.pendingRemove.filter { !combinedRemoves.contains($0) }
+      latest.lastSyncedAt = self.nowIso()
+      self.saveClipboardSyncConfig(latest)
 
       var current = self.loadClipboardHistory()
       // Mark pushed local clips as synced so we don't duplicate them.
@@ -854,6 +883,7 @@ final class KeyboardSharedStore {
           guard let opened = self.openClipboardEnvelope(key: key, vault: sync.vault, raw: raw) else {
             continue
           }
+          guard !latest.pendingRemove.contains(opened.id) else { continue }
           let trimmed = opened.text.trimmingCharacters(in: .whitespacesAndNewlines)
           guard !trimmed.isEmpty, !seenTexts.contains(trimmed) else { continue }
           seenTexts.insert(trimmed)

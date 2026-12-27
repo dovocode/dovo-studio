@@ -103,6 +103,11 @@ try {
   await page.getByText('Exit status unknown', { exact: true }).waitFor()
   await page.locator('summary').filter({ hasText: 'pnpm test' }).click()
   assert.equal(await page.getByText('Save test failed', { exact: true }).isVisible(), true)
+  if (screenshots)
+    await page.screenshot({
+      path: screenshots + '/review-desktop-verification.png',
+      fullPage: true,
+    })
   // Approval is gated while a finding is open, then enabled once resolved and recorded.
   await page.getByRole('tab', { name: /Findings/ }).click()
   await page.evaluate(
@@ -124,11 +129,7 @@ try {
       path: screenshots + '/review-desktop-approval.png',
       fullPage: true,
     })
-  if (screenshots)
-    await page.screenshot({
-      path: screenshots + '/review-desktop-verification.png',
-      fullPage: true,
-    })
+
   await page.evaluate(() => window.verifiedFix())
   await page.getByRole('tab', { name: /Findings/ }).click()
   const verified = page.locator('details').filter({ hasText: 'Fix verified by reviewer' })

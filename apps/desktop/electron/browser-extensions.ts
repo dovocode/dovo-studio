@@ -1254,6 +1254,7 @@ export function createBrowserExtensions(tabs: ExtensionTabHost) {
         if (!contents) throw new Error('Open a page in this browser profile first.')
         if (!profile.session.extensions.getExtension(record.id))
           throw new Error('Enable this extension before opening it.')
+        if (!profile.browserAPIs.isActionEnabled(record.id, contents.id)) return
         if (await profile.browserAPIs.openSidePanelOnActionClick(record.id, contents.id)) return
         const [width, height] = window.getContentSize()
         const zoom = studioContents(window).getZoomFactor()

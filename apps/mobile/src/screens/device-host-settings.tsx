@@ -1,4 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
+import { useSettingsDraft } from '../runtime/preferences/settings-target'
 import { SettingsScrollView } from './settings-search'
 import { useEffect, useRef } from 'react'
 import { Alert, View } from 'react-native'
@@ -45,6 +46,7 @@ export function DeviceHostSettings({
   const [loading, setLoading] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
   const [retry, setRetry] = useApplicationState(0)
+  useSettingsDraft(draft !== null, busy)
   const readinessGeneration = useRef(0)
   const selectedToken = profiles.find((entry) => entry.id === draft?.pairedProfileId)?.connection
     .token

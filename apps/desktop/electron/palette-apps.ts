@@ -972,17 +972,17 @@ $req = $env:DOVO_PASTE_TARGET | ConvertFrom-Json
 if ($req -and $req.hwnd) {
   $hwnd = [IntPtr][Convert]::ToInt64($req.hwnd, 16)
   if ($hwnd -ne [IntPtr]::Zero -and [DovoPasteFocus.Native]::IsWindow($hwnd) -and [DovoPasteFocus.Native]::IsWindowVisible($hwnd)) {
-    [uint32]$pid = 0
-    [void][DovoPasteFocus.Native]::GetWindowThreadProcessId($hwnd, [ref]$pid)
+    [uint32]$targetPid = 0
+    [void][DovoPasteFocus.Native]::GetWindowThreadProcessId($hwnd, [ref]$targetPid)
     $cls = [DovoPasteFocus.Native]::GetClassName($hwnd)
     $startOk = $true
     if ($req.startTicks) {
       try {
-        $ticks = [System.Diagnostics.Process]::GetProcessById([int]$pid).StartTime.ToUniversalTime().Ticks.ToString()
+        $ticks = [System.Diagnostics.Process]::GetProcessById([int]$targetPid).StartTime.ToUniversalTime().Ticks.ToString()
         if ($ticks -and $ticks -ne $req.startTicks) { $startOk = $false }
       } catch { $startOk = $false }
     }
-    if ($pid -eq [uint32]$req.pid -and $startOk -and (-not $req.className -or $cls -eq $req.className)) {
+    if ($targetPid -eq [uint32]$req.pid -and $startOk -and (-not $req.className -or $cls -eq $req.className)) {
       if ([DovoPasteFocus.Native]::GetForegroundWindow() -ne $hwnd) {
         [void][DovoPasteFocus.Native]::SetForegroundWindow($hwnd)
         for ($i = 0; $i -lt 20; $i++) {
@@ -1117,7 +1117,8 @@ export async function pasteToActiveApplication(
           targetApp: darwinTarget?.bundleId,
         }
       }
-      if (first.reason === 'still-self' && target?.deactivateApp) {
+      let reason = first.reason
+      if (reason === 'still-self' && target?.deactivateApp) {
         target.deactivateApp()
         await new Promise((resolve) => setTimeout(resolve, 60))
         const second = await runDarwinPaste({
@@ -1132,15 +1133,9 @@ export async function pasteToActiveApplication(
             targetApp: darwinTarget?.bundleId,
           }
         }
-        if (second.reason === 'accessibility-denied' && !promptedDarwinAccessibility) {
-          promptedDarwinAccessibility = true
-          try {
-            const sp = (electron as { systemPreferences?: typeof electron.systemPreferences })
-              .systemPreferences
-            sp?.isTrustedAccessibilityClient?.(true)
-          } catch {}
-        }
-      } else if (first.reason === 'accessibility-denied' && !promptedDarwinAccessibility) {
+        reason = second.reason
+      }
+      if (reason === 'accessibility-denied' && !promptedDarwinAccessibility) {
         promptedDarwinAccessibility = true
         try {
           const sp = (electron as { systemPreferences?: typeof electron.systemPreferences })
@@ -1151,7 +1146,7 @@ export async function pasteToActiveApplication(
       return {
         status: 'copied-only',
         reason:
-          first.reason === 'accessibility-denied'
+          reason === 'accessibility-denied'
             ? 'automation-unavailable'
             : darwinTarget
               ? 'target-verification-failed'

@@ -28,7 +28,13 @@ import { useApplicationState } from '@dovo/studio-core/state'
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react'
 import type { RuntimeProfile, WorkspaceContextValue } from '@dovo/studio-core'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
-import { Plus, Circle, ChevronDown, ArrowRight } from 'lucide-react'
+import { Plus, Circle, ChevronDown, ArrowRight, Pin, PinOff } from 'lucide-react'
+import {
+  isRuntimePinned,
+  orderRuntimeOverviews,
+  togglePinnedRuntime,
+  usePinnedRuntimeOverrides,
+} from './runtime-pins'
 import { responses, runtimeRequest, startPolling } from '@dovo/studio-core'
 import { useSelectedWorkspace } from './workspace-selector'
 import {
@@ -135,6 +141,7 @@ export function PairingClient({
 }) {
   const uiText = useInterfaceText()
   useSyncExternalStore(subscribeRuntimeRoutes, runtimeRouteVersion, runtimeRouteVersion)
+  const pinOverrides = usePinnedRuntimeOverrides()
 
   const [showMap, setShowMap] = useApplicationState(false)
   const selectPairingClient = useCallback(
@@ -160,7 +167,7 @@ export function PairingClient({
     connect,
     cancelPairing,
     runtimeRegistry,
-    runtimes,
+    runtimes: rawRuntimes,
     refreshRuntime,
     readRuntime,
     forgetRuntime,
@@ -170,6 +177,7 @@ export function PairingClient({
     mutationStatus,
     discardMutations,
   } = useSelectedWorkspace(selectPairingClient, samePairingClientSelection)
+  const runtimes = orderRuntimeOverviews(rawRuntimes, pinOverrides)
   const [recoveryCursor, setRecoveryCursor] = useApplicationState<string | undefined>(undefined)
   const [recoveryOwner, setRecoveryOwner] = useApplicationState<RuntimeProfile | null>(null)
   const [recoveryWarnings, setRecoveryWarnings] = useApplicationState<string[]>([])
@@ -419,6 +427,7 @@ export function PairingClient({
       ) : (
         <div className="divide-y divide-border/50">
           {runtimes.map((entry) => {
+            const pinned = isRuntimePinned(entry.profile, pinOverrides)
             return (
               <div
                 key={entry.profile.id}
@@ -433,6 +442,12 @@ export function PairingClient({
                 <div className="min-w-0 flex-1">
                   <p className="flex flex-wrap items-center gap-2 text-sm">
                     <span className="min-w-0 break-words font-medium">{entry.profile.name}</span>
+                    {pinned && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-border px-1.5 py-0.5 text-micro text-muted-foreground">
+                        <Pin aria-hidden="true" size={10} />
+                        {uiText('Pinned')}
+                      </span>
+                    )}
                     <span
                       className={cn(
                         'inline-flex items-center gap-1 text-micro',
@@ -524,6 +539,24 @@ export function PairingClient({
                 </div>
                 <div className="col-start-2 flex items-center gap-1 sm:col-start-3 sm:row-start-1">
                   <SavedActions profile={entry.profile} connected={entry.connected} />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label={
+                      pinned ? `Unpin ${entry.profile.name}` : `Pin ${entry.profile.name}`
+                    }
+                    aria-pressed={pinned}
+                    title={pinned ? 'Unpin favorite computer' : 'Pin favorite computer'}
+                    disabled={busy}
+                    onClick={() => void togglePinnedRuntime(runtimeRegistry, entry.profile.id)}
+                  >
+                    {pinned ? (
+                      <PinOff className="size-3.5" aria-hidden="true" />
+                    ) : (
+                      <Pin className="size-3.5" aria-hidden="true" />
+                    )}
+                    <span className="sr-only">{pinned ? 'Unpin' : 'Pin'}</span>
+                  </Button>
                   <Button
                     size="sm"
                     variant="outline"

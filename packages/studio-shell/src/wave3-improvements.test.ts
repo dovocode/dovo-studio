@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test'
 import { paletteFrecencyBoost, readPaletteFrecency, recordPaletteFrecency } from './command-palette'
 import {
+  QUICK_AI_RECENT_HEADING,
   readPersistedQuickAiChats,
   savePersistedQuickAiChats,
   type AiChat,
@@ -50,6 +51,8 @@ describe('Wave 3 desktop studio-shell improvements (#20, #96)', () => {
       expect(restored).toHaveLength(1)
       expect(restored[0]?.turns[0]?.answer).toBe('Changed 2 files')
       expect(restored[0]?.profile.id).toBe('mac-1')
+      expect(QUICK_AI_RECENT_HEADING).toContain('saved on this device')
+      expect(QUICK_AI_RECENT_HEADING).not.toContain('this app session')
     } finally {
       Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: original })
     }

@@ -24,6 +24,7 @@ import {
   threadCliOptions,
   type ThreadCommand,
 } from './thread-cli.js'
+import { briefMcpCliOptions, briefMcpHelp, runBriefMcpCli } from './brief-mcp-cli.js'
 import {
   installService,
   removeService,
@@ -49,6 +50,7 @@ async function main() {
     options: {
       ...terminalCliOptions,
       ...threadCliOptions,
+      ...briefMcpCliOptions,
       'data-dir': { type: 'string' },
       host: { type: 'string' },
       port: { type: 'string' },
@@ -96,8 +98,12 @@ async function main() {
     console.log(threadCliHelp(cliName))
     return
   }
+  if (values.help && command === 'brief-mcp') {
+    console.log(briefMcpHelp(`${cliName} brief-mcp`))
+    return
+  }
   if (values.help) {
-    console.log(`Usage: ${cliName} <setup | start | status | stop | restart | pair | connect | terminal | thread | threads | inbox | studio-tools | doctor | policy show|check <file> | backup | backups | restore-check | restore | recovery-export | update | service install|status|restart|update|remove | service protect preview|status|enable|disable> [options]
+    console.log(`Usage: ${cliName} <setup | start | status | stop | restart | pair | connect | terminal | thread | threads | inbox | studio-tools | brief-mcp | doctor | policy show|check <file> | backup | backups | restore-check | restore | recovery-export | update | service install|status|restart|update|remove | service protect preview|status|enable|disable> [options]
   --data-dir <directory>    Workspace data directory (default: ~/.dovo)
   --host <host>             Setup: 0.0.0.0, an IP, local, tailscale, or netbird
   --port <number>           Setup: fixed port (default: 51464)
@@ -117,9 +123,10 @@ Service install creates a user-level launchd (macOS) or systemd (Linux) service 
 Service protect (Linux, opt-in) writes one reversible systemd user drop-in so an agent's OOM kill
 leaves the runtime running. Preview and status change nothing; disable removes only Dovo's drop-in.
 Connect on|off|status manages account-authorized internet access (browser sign-in, no device pairing).
-Pair accepts code/devices/relay-key/approve/deny and --network/--manual, like pnpm pair.
+Pair accepts code/devices/relay-key/approve/deny and --network/--manual${packaged ? '' : ', like pnpm pair'}.
 Terminal start|list|read|send|attach|wait|events|close manages shells. Run ${cliName} terminal --help.
 Thread list|inbox|start|diff (plus top-level threads and inbox) manages threads. Run ${cliName} thread --help.
+Brief-mcp exposes one Brief over stdio MCP using a revocable grant token. Run ${cliName} brief-mcp --help.
 ${
   packaged
     ? 'Update with Homebrew or mise after stopping the server, then start again. Data is preserved.'
@@ -139,6 +146,7 @@ Build first: pnpm --filter @dovo/api... -r build`
       'pair',
       'connect',
       'studio-tools',
+      'brief-mcp',
       'doctor',
       'policy',
       'backup',
@@ -171,6 +179,28 @@ Build first: pnpm --filter @dovo/api... -r build`
     await startStudioMcp()
     return
   }
+  if (command === 'brief-mcp') {
+    const allowedBriefKeys = new Set(Object.keys(briefMcpCliOptions))
+    const others = Object.entries(values).filter(
+      ([key, value]) => value !== undefined && !allowedBriefKeys.has(key),
+    )
+    if (others.length)
+      throw new Error(`brief-mcp does not accept ${others.map(([key]) => `--${key}`).join(', ')}.`)
+    process.exitCode = await runBriefMcpCli(
+      { url: values.url, token: values.token, brief: values.brief },
+      { command: `${cliName} brief-mcp` },
+    )
+    return
+  }
+  const providedBriefOptions = Object.entries({
+    url: values.url,
+    token: values.token,
+    brief: values.brief,
+  })
+    .filter(([, value]) => value !== undefined)
+    .map(([key]) => `--${key}`)
+  if (providedBriefOptions.length)
+    throw new Error(`${providedBriefOptions.join(', ')} only apply to brief-mcp.`)
   const terminalValues = {
     name: values.name,
     command: values.command,

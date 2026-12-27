@@ -232,13 +232,14 @@ const mobileBuilt = await build({
     resolveDir: root + 'apps/mobile/',
     loader: 'tsx',
     contents: `
-      import { useState } from 'react';
+      import { useRef, useState } from 'react';
       import { createRoot } from 'react-dom/client';
       import { defaultTaskHarness, permissionPolicyLabel } from '@dovo/protocol';
       import { TaskEmptyState } from './src/tasks/creation/task-empty-state';
       import { FolderPicker } from './src/tasks/creation/folder-picker';
       import { StartThreadDetailsDrawer } from './src/tasks/creation/start-thread-details-drawer';
       import { PermissionsSheet } from './src/tasks/composer/permissions-sheet';
+      import { ThreadSandboxSheet } from './src/tasks/detail/thread-sandbox';
 
       const repos = [
         { id: 'scratch', name: 'No Project', kind: 'scratch', path: '/scratch', branch: '' },
@@ -273,6 +274,8 @@ const mobileBuilt = await build({
         const [sandboxMode, setSandboxMode] = useState('off');
         const [agent, setAgent] = useState({ ...defaultTaskHarness('codex'), id: 'a1', name: 'Codex', model: 'gpt-6.1-sol', reasoning: 'high', permission: 'workspace-write' });
         const [permOpen, setPermOpen] = useState(false);
+        const [sandboxOpen, setSandboxOpen] = useState(false);
+        const openServersRef = useRef(null);
         window.setFocused = setFocused;
         window.state = { repoId, autoProject, draft, permission: agent.permission, sandboxMode };
 
@@ -295,14 +298,13 @@ const mobileBuilt = await build({
                 repositories={repos}
                 value={repoId}
                 autoProject={autoProject}
+                openServersRef={openServersRef}
                 onAuto={async () => { setAutoProject(true); setRepoId('scratch'); }}
                 onChange={(id, _r, _rt, preserve) => { if (!preserve) setAutoProject(false); setRepoId(id); }}
-                renderControls={(project, server) => (
+                renderControls={(project) => (
                   <StartThreadDetailsDrawer
                     task={task}
                     repository={repository}
-                    machineName="cod"
-                    multipleMachines={true}
                     snapshot={snapshot}
                     connected={true}
                     focused={focused}
@@ -311,12 +313,10 @@ const mobileBuilt = await build({
                     checkoutLabel={'Local checkout · ' + (repository?.branch || 'main')}
                     permissionLabel={permissionPolicyLabel(agent)}
                     projectControl={project}
-                    serverControl={server}
                     onOpenLinkProjects={() => {}}
                     onOpenCheckout={() => {}}
                     onOpenPermissions={() => setPermOpen(true)}
                     onChangeAutoExecution={() => {}}
-                    onChangeSandbox={(v) => setSandboxMode(v.mode)}
                   />
                 )}
               />
@@ -337,11 +337,21 @@ const mobileBuilt = await build({
                   </div>
                 </div>
               </div>
-              <div data-testid="Composer AI tray" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 44, padding: '0 8px', fontSize: 12.5 }}>
-                <span style={{ color: '#f3f4f6', fontWeight: 500 }}>6.1 Sol <span style={{ color: '#9ca3af', fontWeight: 400 }}>High</span></span>
-                <button type="button" aria-label="Configure thread permissions" onClick={() => setPermOpen(true)} style={{ background: 'transparent', border: 'none', color: agent.permission === 'full-access' ? '#f59e0b' : '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
-                  {permissionPolicyLabel(agent)}
-                </button>
+              <div data-testid="Composer AI tray" style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '2px 4px', fontSize: 12.5 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: 40 }}>
+                  <span style={{ color: '#f3f4f6', fontWeight: 500 }}>6.1 Sol <span style={{ color: '#9ca3af', fontWeight: 400 }}>High</span></span>
+                  <button type="button" aria-label="Configure thread permissions" onClick={() => setPermOpen(true)} style={{ background: 'transparent', border: 'none', color: agent.permission === 'full-access' ? '#f59e0b' : '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
+                    {permissionPolicyLabel(agent)}
+                  </button>
+                </div>
+                <div data-testid="Composer runtime tray" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button type="button" aria-label="Task server" onClick={() => openServersRef.current?.()} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 34, padding: '0 10px', borderRadius: 999, border: '1px solid #2a2d35', background: '#181a1f', color: '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
+                    🖥 cod ▾
+                  </button>
+                  <button type="button" aria-label="Container sandbox" onClick={() => setSandboxOpen(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, minHeight: 34, padding: '0 10px', borderRadius: 999, border: '1px solid #2a2d35', background: '#181a1f', color: sandboxMode === 'mise' ? '#60a5fa' : '#9ca3af', fontSize: 12, fontWeight: 500, cursor: 'pointer' }}>
+                    {sandboxMode === 'mise' ? '▣ Sandbox ▾' : '🖥 Host ▾'}
+                  </button>
+                </div>
               </div>
             </div>
             {permOpen && (
@@ -354,6 +364,14 @@ const mobileBuilt = await build({
                 disabled={false}
                 onChange={(next) => setAgent(next)}
                 onClose={() => setPermOpen(false)}
+              />
+            )}
+            {sandboxOpen && (
+              <ThreadSandboxSheet
+                task={task}
+                disabled={false}
+                onChange={(v) => setSandboxMode(v.mode)}
+                onClose={() => setSandboxOpen(false)}
               />
             )}
           </div>
@@ -383,10 +401,10 @@ const mobileBuilt = await build({
           '../../ui/content/runtime-icon': `export const RuntimeIcon = () => <span aria-hidden>🖥</span>;`,
           '../../runtime/state/application-state': `export { useState as useApplicationState } from 'react';`,
           '../../runtime/connection/provider': `export const useRuntime = () => window.runtime; export const RuntimeScope = ({ children }) => children;`,
+          '../../runtime/connection/selector': `export const useSelectedRuntime = (_provider, select) => select(window.runtime);`,
           '../../scm/connections/project-transfer': `export const ProjectTransferDialog = () => null;`,
           '../../screens/repositories': `export const AddProject = () => null;`,
           '../composer/native-composer-input': `export const dismissComposerKeyboard = () => {};`,
-          '../detail/thread-sandbox': `export const ThreadSandboxChoice = ({ task, onChange }) => <button type="button" onClick={() => onChange({ mode: task.containerSandbox?.mode === 'mise' ? 'off' : 'mise' })} style={{ padding: '8px 10px', borderRadius: 10, border: '1px solid #2b2d31', background: '#1c1e22', color: '#f3f4f6', fontSize: 12, textAlign: 'left' }}>Environment: {task.containerSandbox?.mode === 'mise' ? 'Mise sandbox' : 'Host'}</button>;`,
           '../../agents/use-harness-availability': `export const useHarnessAvailability = () => ({ claudeAutoLimits: new Map(), available: new Set(['harness:codex']), loading: false });`,
           '../../agents/permission-policy-controls': `export const PermissionPolicyControls = () => <div style={{ color: '#9ca3af', fontSize: 12 }}>Approval policy & Sandbox overrides</div>; export const permissionPolicyUIIssue = () => undefined;`,
         }
@@ -427,6 +445,15 @@ try {
       body: '<!doctype html><html class="dark" data-theme="dark" data-polarity="dark" data-polarity-base="dark" data-theme-palette="dovo" data-material="solid" data-skin="none" data-density="comfortable" data-high-contrast="false"><body style="margin:0"><div id="app"></div></body></html>',
     }),
   )
+  await dPage.route('**/*.woff2', (route) =>
+    route.fulfill({
+      contentType: 'font/woff2',
+      path:
+        root +
+        'apps/desktop/dist/assets/' +
+        new URL(route.request().url()).pathname.split('/').at(-1),
+    }),
+  )
   await dPage.goto('http://dovo.test/')
   await dPage.addStyleTag({ content: desktopCss })
   await dPage.addScriptTag({ content: desktopBuilt.outputFiles[0].text })
@@ -449,27 +476,39 @@ try {
   assert.equal(await autoScopeBtn.getAttribute('aria-pressed'), 'false')
   assert.equal(await aboveProjectBtn.getAttribute('aria-pressed'), 'false')
   await dPage.locator('[data-composer-below]').waitFor()
-  await dPage.getByRole('complementary', { name: 'Thread info', exact: true }).waitFor()
-  const inlineInfoMaterial = await dPage
-    .getByRole('complementary', { name: 'Thread info', exact: true })
-    .evaluate((panel) => {
-      const style = getComputedStyle(panel)
-      return {
-        isSharedPanel: panel.classList.contains('studio-thread-info-panel'),
-        borderWidth: parseFloat(style.borderTopWidth),
-        headerBorderWidth: parseFloat(
-          getComputedStyle(panel.querySelector('header')).borderBottomWidth,
-        ),
-        filter: style.backdropFilter,
-      }
-    })
-  assert.equal(inlineInfoMaterial.isSharedPanel, true, 'Start thread uses shared ThreadInfoPanel')
-  assert.ok(inlineInfoMaterial.borderWidth > 0, 'Inline Thread info card renders an outer border')
-  assert.ok(
-    inlineInfoMaterial.headerBorderWidth > 0,
-    'Inline Thread info card separates its header with a hairline divider',
+  assert.equal(
+    await dPage.getByRole('complementary', { name: 'Thread info', exact: true }).count(),
+    0,
   )
-  assert.equal(inlineInfoMaterial.filter, 'none', 'Inline Thread info does not blur behind')
+  assert.equal(
+    await dPage
+      .locator('[data-composer-above]')
+      .getByRole('button', { name: 'Thread info', exact: true })
+      .count(),
+    0,
+  )
+  assert.equal(
+    await dPage
+      .locator('[data-composer-above]')
+      .getByRole('button', { name: 'Thread server', exact: true })
+      .count(),
+    0,
+  )
+  assert.equal(
+    await dPage
+      .locator('[data-composer-above]')
+      .getByRole('button', { name: 'Container sandbox', exact: true })
+      .count(),
+    0,
+  )
+  await dPage
+    .locator('[data-composer-below]')
+    .getByRole('button', { name: 'Thread server', exact: true })
+    .waitFor()
+  await dPage
+    .locator('[data-composer-below]')
+    .getByRole('button', { name: 'Container sandbox', exact: true })
+    .waitFor()
   const dAboveBox = await dPage.locator('[data-composer-above]').boundingBox()
   const dComposerBox = await dPage.locator('.studio-composer').boundingBox()
   const dBelowBox = await dPage.locator('[data-composer-below]').boundingBox()
@@ -492,7 +531,7 @@ try {
   )
   assert.ok(
     dBelowBox.y >= dComposerBox.y + dComposerBox.height - 1,
-    'Desktop model and access rail sits beneath the rounded composer',
+    'Desktop model and access tray sits beneath the rounded composer',
   )
   if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-default-dark.png' })
 
@@ -526,37 +565,59 @@ try {
   if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-project-selected-dark.png' })
 
   const surface = dPage.locator('.studio-composer')
-  const info = dPage.getByRole('complementary', { name: 'Thread info', exact: true })
   const rail = dPage.locator('[data-composer-above]')
-  for (const width of [1440, 1100, 900, 640]) {
-    await dPage.setViewportSize({ width, height: 840 })
-    const projectBox = await surface.boundingBox()
-    const infoBox = await info.boundingBox()
+  const tray = dPage.locator('[data-composer-below]')
+  const destination = rail.locator('.startup-destination')
+  const runtimeControls = tray.locator('.startup-runtime-controls')
+  async function checkLayout(width, scope) {
+    const composerBox = await surface.boundingBox()
+    const destBox = await destination.boundingBox()
+    const runtimeBox = await runtimeControls.boundingBox()
     assert.ok(
-      width >= 1100
-        ? infoBox.x >= projectBox.x + projectBox.width
-        : infoBox.y >= projectBox.y + projectBox.height,
+      destBox.y + destBox.height <= composerBox.y + 1,
+      scope + ' checkout strip must sit above composer at ' + width,
     )
-    assert.ok(await rail.evaluate((el) => el.scrollWidth <= el.clientWidth + 1))
+    assert.ok(
+      runtimeBox.y >= composerBox.y + composerBox.height - 1,
+      scope + ' runtime and sandbox controls must sit below composer at ' + width,
+    )
+    for (const row of [rail, destination, tray, runtimeControls]) {
+      assert.ok(
+        await row.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        scope + ' overflow in ' + row + ' at ' + width,
+      )
+    }
+    return composerBox.y
+  }
+  assert.equal(
+    await dPage.getByRole('complementary', { name: 'Thread info', exact: true }).count(),
+    0,
+  )
+  assert.equal(await rail.getByRole('button', { name: 'Thread info', exact: true }).count(), 0)
+  await runtimeControls.getByRole('button', { name: 'Thread server', exact: true }).waitFor()
+  await runtimeControls.getByRole('button', { name: 'Container sandbox', exact: true }).waitFor()
+  for (const width of [1440, 1100, 900, 640, 390, 320]) {
+    await dPage.setViewportSize({ width, height: 840 })
+    const projectY = await checkLayout(width, 'Project')
     if (outDir) await dPage.screenshot({ path: outDir + '/desktop-project-' + width + '.png' })
     await autoScopeBtn.click()
-    await rail.getByRole('button', { name: 'Scope checkout' }).waitFor()
+    await destination.getByRole('button', { name: 'Scope checkout' }).waitFor()
     assert.ok(
-      Math.abs((await surface.boundingBox()).y - projectBox.y) < 1,
+      Math.abs((await checkLayout(width, 'Auto')) - projectY) < 1,
       'Auto moved composer at ' + width,
     )
     await noProjectBtn.click()
-    await rail.getByRole('button', { name: 'Link projects' }).waitFor()
+    await destination.getByRole('button', { name: 'Link projects' }).waitFor()
     assert.ok(
-      Math.abs((await surface.boundingBox()).y - projectBox.y) < 1,
+      Math.abs((await checkLayout(width, 'No project')) - projectY) < 1,
       'No project moved composer at ' + width,
     )
     await aboveProjectBtn.click()
     await dialog.getByRole('button', { name: 'dovo-studio', exact: true }).click()
     await dialog.waitFor({ state: 'hidden' })
-    await rail.getByRole('button', { name: 'Working directory' }).waitFor()
+    await destination.getByRole('button', { name: 'Working directory' }).waitFor()
     assert.ok(
-      Math.abs((await surface.boundingBox()).y - projectBox.y) < 1,
+      Math.abs((await checkLayout(width, 'Project')) - projectY) < 1,
       'Project moved composer at ' + width,
     )
   }
@@ -570,21 +631,15 @@ try {
   })
   await dPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 350)))
   if (outDir) await dPage.screenshot({ path: outDir + '/desktop-r4-project-selected-light.png' })
-  await dPage.getByRole('button', { name: 'Thread info', exact: true }).click()
-  assert.equal(
-    await dPage.getByRole('complementary', { name: 'Thread info', exact: true }).count(),
-    0,
+  assert.ok(await destination.getByRole('button', { name: 'Working directory' }).isEnabled())
+  assert.ok(
+    await runtimeControls.getByRole('button', { name: 'Thread server', exact: true }).isEnabled(),
   )
-  assert.equal(await dPage.evaluate(() => localStorage.getItem('dovo:startup-details-open')), '0')
-
-  const toggle = rail.getByRole('button', { name: 'Thread info', exact: true })
-  await toggle.click()
-  assert.equal(await dPage.evaluate(() => localStorage.getItem('dovo:startup-details-open')), '1')
-  await info.getByRole('button', { name: 'Close thread info' }).focus()
-  await dPage.keyboard.press('Escape')
-  await info.waitFor({ state: 'hidden' })
-  assert.ok(await toggle.evaluate((el) => document.activeElement === el))
-  assert.ok(await rail.getByRole('button', { name: 'Working directory' }).isEnabled())
+  assert.ok(
+    await runtimeControls
+      .getByRole('button', { name: 'Container sandbox', exact: true })
+      .isEnabled(),
+  )
   assert.deepEqual(dErrors, [])
 
   // Mobile R4-M4 verification
@@ -597,19 +652,38 @@ try {
   const drawerToggle = mPage.getByTestId('Start thread details toggle')
   await drawerToggle.waitFor()
   assert.equal(await drawerToggle.getAttribute('aria-expanded'), 'false')
-  await mPage.getByTestId('Composer AI tray').waitFor()
+  assert.doesNotMatch(await drawerToggle.innerText(), /\bcod\b|Sandbox/i)
+  const mTray = mPage.getByTestId('Composer AI tray')
+  await mTray.waitFor()
+  await mTray.getByRole('button', { name: 'Task server', exact: true }).waitFor()
+  await mTray.getByRole('button', { name: 'Container sandbox', exact: true }).waitFor()
   const mDrawerBox = await mPage.getByTestId('Start thread details drawer').boundingBox()
   const mSurfaceBox = await mPage.getByTestId('Composer input surface').boundingBox()
-  const mTrayBox = await mPage.getByTestId('Composer AI tray').boundingBox()
+  const mTrayBox = await mTray.boundingBox()
   assert.ok(
     mDrawerBox.y + mDrawerBox.height <= mSurfaceBox.y + 1,
     'Mobile project drawer sits above the rounded composer',
   )
   assert.ok(
     mTrayBox.y >= mSurfaceBox.y + mSurfaceBox.height - 1,
-    'Mobile model and access rail sits beneath the rounded composer',
+    'Mobile model, server, sandbox, and access rail sits beneath the rounded composer',
   )
   if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-collapsed.png' })
+
+  await mTray.getByRole('button', { name: 'Container sandbox', exact: true }).click()
+  const sandboxSheet = mPage.getByRole('dialog', { name: 'Environment', exact: true })
+  await sandboxSheet.waitFor()
+  if (outDir) await mPage.screenshot({ path: outDir + '/mobile-r4-m4-sandbox.png' })
+  await sandboxSheet.getByRole('radio', { name: 'Mise sandbox', exact: true }).click()
+  await sandboxSheet.waitFor({ state: 'hidden' })
+  assert.equal(await mPage.evaluate(() => window.state.sandboxMode), 'mise')
+  assert.equal(await mPage.evaluate(() => window.state.draft), 'Keep mobile draft safe')
+
+  await mTray.getByRole('button', { name: 'Task server', exact: true }).click()
+  const serverSheet = mPage.getByRole('dialog', { name: 'Server', exact: true })
+  await serverSheet.waitFor()
+  await serverSheet.getByRole('button', { name: 'Done', exact: true }).click()
+  await serverSheet.waitFor({ state: 'hidden' })
 
   await drawerToggle.click()
   assert.equal(await drawerToggle.getAttribute('aria-expanded'), 'true')
@@ -646,7 +720,7 @@ try {
 
   assert.deepEqual(mErrors, [])
   console.log(
-    'Desktop R4 & Mobile R4-M4 verification: whisper rail, recessed AI tray, segmented permissions, Popular/A-Z sort, toggleable details card, mobile docked drawer auto-collapse, and draft preservation passed.',
+    'Desktop R4 & Mobile R4-M4 verification: scope and environment above composer, model and permissions below, Popular/A-Z sort, mobile docked drawer auto-collapse, and draft preservation passed.',
   )
 } finally {
   await browser.close()

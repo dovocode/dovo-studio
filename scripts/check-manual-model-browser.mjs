@@ -126,7 +126,7 @@ for (const [path, names] of [
   mocks[path] = names.map((name) => `export const ${name}=()=>null;`).join('\n')
 for (const path of ['./composer-workspace', '../chat/composer/composer-workspace'])
   mocks[path] =
-    `import {ComposerProject} from '../extension-tasks/src/chat/composer/composer-project';export const ComposerWorkspace=props=>props.layout==='details-card'?null:<ComposerProject {...props} onMoving={props.onMachineMoving}/>;`
+    `import {ComposerProject} from '../extension-tasks/src/chat/composer/composer-project';export const ComposerWorkspace=props=>props.layout==='details-card'||props.layout==='runtime'?null:<ComposerProject {...props} onMoving={props.onMachineMoving}/>;`
 
 const built = await build({
   stdin: {

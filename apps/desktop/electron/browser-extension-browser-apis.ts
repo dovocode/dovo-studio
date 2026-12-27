@@ -503,8 +503,7 @@ export function attachExtensionBrowserAPIs(
       const next = forced ?? readSystemIdleState(interval)
       const prev = lastIdleStates.get(extension.id)
       lastIdleStates.set(extension.id, next)
-      if (prev !== undefined && prev !== next)
-        router.sendEvent(extension.id, 'idle.onStateChanged', next)
+      if ((prev ?? 'active') !== next) router.sendEvent(extension.id, 'idle.onStateChanged', next)
     }
   }
   const onScreenLock = () => syncIdleStates('locked')
@@ -513,17 +512,8 @@ export function attachExtensionBrowserAPIs(
     powerMonitor.on('lock-screen', onScreenLock)
     powerMonitor.on('unlock-screen', onScreenUnlock)
   }
-  let idleTimer: ReturnType<typeof setInterval> | undefined
-  const ensureIdlePolling = () => {
-    if (idleTimer) return
-    idleTimer = setInterval(() => {
-      const hasIdleListener = options.session.extensions
-        .getAllExtensions()
-        .some((extension) => allowed({ extension }, 'idle'))
-      if (hasIdleListener) syncIdleStates()
-    }, IDLE_POLL_MS)
-    idleTimer.unref?.()
-  }
+  const idleTimer = setInterval(() => syncIdleStates(), IDLE_POLL_MS)
+  idleTimer.unref?.()
   const emit = (name: string, ...values: unknown[]) => {
     const permission = name.split('.')[0]!
     for (const extension of options.session.extensions.getAllExtensions())
@@ -723,14 +713,12 @@ export function attachExtensionBrowserAPIs(
     { extensionContext: true },
   )
   handle('idle.queryState', (_event, rawSeconds) => {
-    ensureIdlePolling()
     return readSystemIdleState(parse(idleInterval)(rawSeconds))
   })
   handle('idle.setDetectionInterval', (event, rawSeconds) => {
     const seconds = parse(idleInterval)(rawSeconds)
     idleIntervals.set(event.extension.id, seconds)
     lastIdleStates.set(event.extension.id, readSystemIdleState(seconds))
-    ensureIdlePolling()
   })
   handle('topSites.get', () => {
     const items = history.search({ text: '', startTime: 0, maxResults: 1000 })
@@ -752,8 +740,6 @@ export function attachExtensionBrowserAPIs(
       return parsed.origin
     })
     if (!allowed(event, 'browsingData')) throw new Error('browsingData permission was removed.')
-    if (dataToRemove.cache && typeof options.session.clearCache === 'function')
-      await options.session.clearCache()
     const storages: Array<
       'cookies' | 'localstorage' | 'serviceworkers' | 'indexdb' | 'cachestorage'
     > = []
@@ -762,6 +748,12 @@ export function attachExtensionBrowserAPIs(
     if (dataToRemove.serviceWorkers) storages.push('serviceworkers')
     if (dataToRemove.indexedDB) storages.push('indexdb')
     if (dataToRemove.cacheStorage) storages.push('cachestorage')
+    if (removal.origins && (dataToRemove.cache || dataToRemove.history || dataToRemove.downloads))
+      throw new Error('Origin filtering is unavailable for cache, history and downloads.')
+    if (removal.since && (storages.length || dataToRemove.cache))
+      throw new Error('Time filtering is unavailable for cache, cookies and site storage.')
+    if (removal.origins && !validatedOrigins.length) return
+    if (dataToRemove.cache) await options.session.clearCache()
     if (storages.length > 0 && typeof options.session.clearStorageData === 'function') {
       if (validatedOrigins.length > 0) {
         for (const origin of validatedOrigins)
@@ -952,6 +944,10 @@ export function attachExtensionBrowserAPIs(
     },
     'contextMenus',
   )
+  const isActionEnabled = (extensionId: string, tabId?: number) => {
+    const state = actionEnabled.get(extensionId)
+    return (tabId === undefined ? undefined : state?.tabs.get(tabId)) ?? state?.default ?? true
+  }
   const setActionEnabled = (extensionId: string, tabId: unknown, enabled: boolean) => {
     let state = actionEnabled.get(extensionId)
     if (!state) {
@@ -976,15 +972,8 @@ export function attachExtensionBrowserAPIs(
   )
   router.apiHandler()(
     'browserAction.isEnabled',
-    (event, tabId) => {
-      const state = actionEnabled.get(event.extension.id)
-      if (!state) return true
-      if (tabId !== undefined && tabId !== null) {
-        const id = parse(integer)(tabId)
-        if (state.tabs.has(id)) return state.tabs.get(id)!
-      }
-      return state.default
-    },
+    (event, tabId) =>
+      isActionEnabled(event.extension.id, tabId == null ? undefined : parse(integer)(tabId)),
     { extensionContext: true },
   )
   router.apiHandler()(
@@ -1513,6 +1502,7 @@ export function attachExtensionBrowserAPIs(
     omnibox: extended.omnibox,
     tabGroups: extended.tabGroups,
     sidePanelOptions: extended.sidePanelOptions,
+    isActionEnabled,
     openSidePanelOnActionClick: extended.openSidePanelOnActionClick,
     assignTabDetails: extended.assignTabDetails,
     attachTab: (contents: Electron.WebContents) => {
@@ -1551,6 +1541,8 @@ export function attachExtensionBrowserAPIs(
     close: (id: string) => {
       clearExtensionAlarms(id)
       releasePowerBlocker(id)
+      idleIntervals.delete(id)
+      lastIdleStates.delete(id)
       actionEnabled.delete(id)
       badgeTextColors.delete(id)
       sessionStorage.delete(id)
@@ -1558,8 +1550,7 @@ export function attachExtensionBrowserAPIs(
       identity.close(id)
     },
     dispose() {
-      if (idleTimer) clearInterval(idleTimer)
-      idleTimer = undefined
+      clearInterval(idleTimer)
       if (typeof powerMonitor?.removeListener === 'function') {
         powerMonitor.removeListener('lock-screen', onScreenLock)
         powerMonitor.removeListener('unlock-screen', onScreenUnlock)

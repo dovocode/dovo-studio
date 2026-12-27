@@ -3,29 +3,116 @@
   android:id="@+id/dovo_widget_root"
   android:layout_width="match_parent"
   android:layout_height="match_parent"
-  android:background="#18181B"
+  android:background="@drawable/dovo_widget_card"
   android:orientation="vertical"
-  android:padding="14dp">
+  android:paddingStart="12dp"
+  android:paddingTop="10dp"
+  android:paddingEnd="12dp"
+  android:paddingBottom="10dp">
 
-  <TextView
-    android:id="@+id/dovo_widget_headline"
+  <LinearLayout
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:ellipsize="end"
-    android:maxLines="1"
-    android:text="Dovo Studio"
-    android:textColor="#F4F4F5"
-    android:textSize="15sp"
-    android:textStyle="bold" />
+    android:gravity="center_vertical"
+    android:orientation="horizontal">
 
-  <TextView
-    android:id="@+id/dovo_widget_subtitle"
+    <TextView
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:ellipsize="end"
+      android:maxLines="1"
+      android:text="Dovo"
+      android:textColor="#E7EAEC"
+      android:textSize="14sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:id="@+id/dovo_widget_status"
+      android:layout_width="wrap_content"
+      android:layout_height="wrap_content"
+      android:background="@drawable/dovo_widget_pill_success"
+      android:maxLines="1"
+      android:paddingStart="8dp"
+      android:paddingTop="2dp"
+      android:paddingEnd="8dp"
+      android:paddingBottom="2dp"
+      android:text="All clear"
+      android:textColor="#71D29D"
+      android:textSize="11sp"
+      android:textStyle="bold" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:id="@+id/dovo_widget_row"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:layout_marginTop="4dp"
-    android:ellipsize="end"
-    android:maxLines="2"
-    android:text="Tap to open Dovo Studio"
-    android:textColor="#A1A1AA"
-    android:textSize="12sp" />
+    android:layout_height="0dp"
+    android:layout_marginTop="6dp"
+    android:layout_weight="1"
+    android:background="@drawable/dovo_widget_row"
+    android:gravity="center_vertical"
+    android:orientation="vertical"
+    android:paddingStart="10dp"
+    android:paddingEnd="10dp">
+
+    <TextView
+      android:id="@+id/dovo_widget_title"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:ellipsize="end"
+      android:includeFontPadding="false"
+      android:maxLines="1"
+      android:text="Ready for a new thread"
+      android:textColor="#E7EAEC"
+      android:textSize="13sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:id="@+id/dovo_widget_context"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
+      android:ellipsize="end"
+      android:includeFontPadding="false"
+      android:maxLines="1"
+      android:text="Tap to start"
+      android:textColor="#B5B8BC"
+      android:textSize="11sp" />
+  </LinearLayout>
+
+  <LinearLayout
+    android:id="@+id/dovo_widget_actions"
+    android:layout_width="match_parent"
+    android:layout_height="32dp"
+    android:layout_marginTop="6dp"
+    android:baselineAligned="false"
+    android:orientation="horizontal">
+
+    <TextView
+      android:id="@+id/dovo_widget_quick_ai"
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_marginEnd="6dp"
+      android:layout_weight="1"
+      android:background="@drawable/dovo_widget_pill_accent"
+      android:gravity="center"
+      android:maxLines="1"
+      android:text="Quick AI"
+      android:textColor="#76BEE9"
+      android:textSize="12sp"
+      android:textStyle="bold" />
+
+    <TextView
+      android:id="@+id/dovo_widget_new_thread"
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_weight="1"
+      android:background="@drawable/dovo_widget_pill_neutral"
+      android:gravity="center"
+      android:maxLines="1"
+      android:text="New thread"
+      android:textColor="#E7EAEC"
+      android:textSize="12sp"
+      android:textStyle="bold" />
+  </LinearLayout>
 </LinearLayout>

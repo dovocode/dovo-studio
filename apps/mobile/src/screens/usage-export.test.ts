@@ -19,6 +19,8 @@ describe('mobile usage history export (#97)', () => {
     expect(csv.split('\n')[0]).toBe(
       'key,label,inputTokens,outputTokens,cacheReadTokens,cacheWriteTokens,costUsd',
     )
+    expect(csv).not.toContain('\u0000')
+    expect(csv.split('\n')[1]).toMatch(/^claude\/claude-sonnet,/)
     expect(csv).toContain('"Claude, ""Sonnet""",1200,450,300,100,0.015')
   })
 

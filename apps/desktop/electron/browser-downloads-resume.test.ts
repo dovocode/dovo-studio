@@ -206,12 +206,18 @@ function createSessionFixture(
 async function startDownload(
   fixture: ReturnType<typeof createSessionFixture>,
   native: MockDownloadItem,
-  opts: { url?: string; filename?: string; extension?: { id: string; name: string } } = {},
+  opts: {
+    saveAs?: boolean
+    url?: string
+    filename?: string
+    extension?: { id: string; name: string }
+  } = {},
 ) {
   const request = fixture.tracker.download(
     {
       url: opts.url ?? native.getURL(),
       filename: opts.filename ?? native.getFilename(),
+      saveAs: opts.saveAs,
     },
     opts.extension,
   )
@@ -277,6 +283,10 @@ it('does not trigger network traffic on startup and durably resumes an interrupt
   // Clean dispose snapshots state; subsequent Electron teardown cancellation must not clobber it.
   firstSession.tracker.dispose()
   native.emit('done', {}, 'cancelled')
+
+  const storeFile = join(f.root, 'browser-downloads', 'work.json')
+  const store = JSON.parse(await readFile(storeFile, 'utf8'))
+  await writeFile(storeFile, JSON.stringify({ ...store, items: [...store.items, null] }))
 
   let resumedNative: MockDownloadItem | undefined
   const secondSession = createSessionFixture('work', {
@@ -853,6 +863,23 @@ it('guards against duplicate resume, destination collisions across profiles, can
   lateEmit!()
   expect(lateItem?.cancel).toHaveBeenCalledOnce()
   expect(s4.tracker.search({})).toHaveLength(1)
+})
+
+it('resumes a retry saved outside Downloads through the native dialog', async () => {
+  const chosen = await mkdtemp(join(tmpdir(), 'dovo-chosen-'))
+  try {
+    const session = createSessionFixture('retry')
+    const savePath = join(chosen, 'retry.bin')
+    const native = mockDownloadItem({ savePath, totalBytes: 20, eTag: '"retry"' })
+    const id = await startDownload(session, native, { saveAs: true })
+    await writeFile(savePath, '0123456789')
+    native.setProgress({ receivedBytes: 10 })
+    native.emit('updated', {}, 'progressing')
+    native.emit('done', {}, 'interrupted')
+    expect(session.tracker.search({ id })[0]?.canResume).toBe(true)
+  } finally {
+    await rm(chosen, { recursive: true, force: true })
+  }
 })
 
 it('preserves durable resume after network interruption (done interrupted) and rejects when session lacks createInterruptedDownload', async () => {

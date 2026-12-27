@@ -1,6 +1,7 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import type { StudioCommand } from '@dovo/studio-core'
 import { useLauncherCatalog } from './launcher-catalog'
+import { orderRuntimeProfiles, usePinnedRuntimeOverrides } from './runtime-pins'
 import { createPortal } from 'react-dom'
 import { permissionPolicyUIIssue } from '@dovo/studio-ui'
 import { RuntimeIcon } from '@dovo/studio-ui/runtime-icon'
@@ -203,6 +204,7 @@ export function TaskLauncherForm({
   back?: () => void
 }) {
   const uiText = useInterfaceText()
+  const pinOverrides = usePinnedRuntimeOverrides()
 
   const workspaceRef = useWorkspaceLiveRef()
   const { runtimeRegistry, activeRuntimeId, readRuntime, runtimeSummaries } = useSelectedWorkspace(
@@ -804,7 +806,7 @@ export function TaskLauncherForm({
                     <SelectValue placeholder={uiText('Connect a computer')} />
                   </SelectTrigger>
                   <SelectContent>
-                    {runtimeRegistry.profiles.map((profile) => (
+                    {orderRuntimeProfiles(runtimeRegistry.profiles, pinOverrides).map((profile) => (
                       <SelectItem key={profile.id} value={profile.id}>
                         {runtimeComputerName({
                           profile,

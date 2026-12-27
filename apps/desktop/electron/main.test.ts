@@ -171,6 +171,7 @@ vi.mock('./browser-window.js', () => ({
   }),
 }))
 vi.mock('./links.js', () => ({
+  hasExternalLinks: vi.fn(() => false),
   queueExternalLinks: vi.fn<typeof import('./links.js').queueExternalLinks>(),
   flushExternalLinks: vi.fn<typeof import('./links.js').flushExternalLinks>(async () => {}),
   setLinkReceiver: vi.fn<typeof import('./links.js').setLinkReceiver>(),

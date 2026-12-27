@@ -509,37 +509,60 @@ export function removeSnippet(snippets: readonly KeyboardSnippet[], id: string):
   return snippets.filter((item) => item.id !== id)
 }
 
-/** Merge per-project & default Saved Prompts from connected runtimes into phone keyboard snippets (#31). */
+const SAVED_PROMPT_SNIPPET_PREFIX = 'saved-prompt:'
+
+/** Saved prompts are edited in Dovo settings. Their snippets follow them and have no own copy. */
+export function isSavedPromptSnippet(snippet: Pick<KeyboardSnippet, 'id'>): boolean {
+  return snippet.id.startsWith(SAVED_PROMPT_SNIPPET_PREFIX)
+}
+
+/**
+ * Lists the saved prompts of every paired computer after the snippets a person added by hand.
+ * A computer without a snapshot keeps its last known prompts.
+ */
 export function bridgeSavedPromptsToSnippets(
   existing: readonly KeyboardSnippet[],
   overviews: readonly RuntimeOverview[],
+  now = new Date().toISOString(),
 ): KeyboardSnippet[] {
-  let merged = [...existing]
-  for (const overview of overviews) {
-    const defaultPrompts = overview.snapshot?.defaults?.scopedSettings?.environment?.prompts ?? []
-    const repoPrompts = (overview.snapshot?.workspace.repositories ?? []).flatMap((repo) =>
-      (repo.prompts ?? []).map((p) => ({
-        id: `saved-prompt:${repo.id}:${p.name}`,
-        title: `${repo.name}: #${p.name}`,
-        text: p.text,
-        shortcut: `#${p.name}`,
+  const manual = existing.filter((snippet) => !isSavedPromptSnippet(snippet))
+  const known = new Map(existing.map((snippet) => [snippet.id, snippet]))
+  const bridged = overviews.flatMap((overview): readonly KeyboardSnippet[] => {
+    const computer = `${SAVED_PROMPT_SNIPPET_PREFIX}${overview.profile.id}:`
+    const snapshot = overview.snapshot
+    if (!snapshot) return existing.filter((snippet) => snippet.id.startsWith(computer))
+    const prompts = [
+      ...(snapshot.defaults?.scopedSettings?.environment?.prompts ?? []).map((prompt) => ({
+        id: `${computer}default:${prompt.id}`,
+        title: `#${prompt.name}`,
+        prompt,
       })),
-    )
-    const allPrompts = [
-      ...defaultPrompts.map((p) => ({
-        id: `saved-prompt:default:${p.name}`,
-        title: `#${p.name}`,
-        text: p.text,
-        shortcut: `#${p.name}`,
-      })),
-      ...repoPrompts,
+      ...snapshot.workspace.repositories.flatMap((repo) =>
+        (repo.prompts ?? []).map((prompt) => ({
+          id: `${computer}${repo.id}:${prompt.id}`,
+          title: `${repo.name}: #${prompt.name}`,
+          prompt,
+        })),
+      ),
     ]
-    for (const prompt of allPrompts) {
-      if (!prompt.title.trim() || !prompt.text.trim()) continue
-      merged = upsertSnippet(merged, prompt)
-    }
-  }
-  return merged
+    return prompts.flatMap(({ id, title, prompt }) => {
+      const current = known.get(id)
+      const [next] = upsertSnippet(current ? [current] : [], {
+        id,
+        title,
+        text: prompt.text,
+        shortcut: `#${prompt.name}`,
+        now,
+      })
+      if (!next) return []
+      const unchanged =
+        current?.title === next.title &&
+        current.text === next.text &&
+        current.shortcut === next.shortcut
+      return [unchanged ? current : next]
+    })
+  })
+  return [...manual, ...bridged].slice(0, KEYBOARD_SNIPPET_MAX_ITEMS)
 }
 
 export function keyboardHarnessKey(

@@ -19,7 +19,7 @@ export function formatUsageHistoryCsv(rows: readonly UsageRow[]): string {
   ].join(',')
   const body = rows.map((row) =>
     [
-      escapeCsvCell(row.key),
+      escapeCsvCell(row.key.replaceAll('\u0000', '/')),
       escapeCsvCell(row.label),
       escapeCsvCell(row.input),
       escapeCsvCell(row.output),

@@ -54,6 +54,15 @@ function loadZones(): ClockZone[] {
   }
 }
 
+export function formatWorldClockOffset(offsetMinutes: number): string {
+  if (offsetMinutes === 0) return 'Now'
+  const sign = offsetMinutes > 0 ? '+' : '-'
+  const abs = Math.abs(offsetMinutes)
+  const hours = Math.floor(abs / 60)
+  const mins = abs % 60
+  return `${sign}${hours}h${mins ? ` ${mins}m` : ''}`
+}
+
 export function formatZoneTime(date: Date, timeZone: string) {
   const time = new Intl.DateTimeFormat(undefined, {
     timeZone,
@@ -112,10 +121,7 @@ export function LauncherWorldClock({ back, dismiss }: { back: () => void; dismis
     )
   }, [zones, filter])
 
-  const offsetLabel =
-    offsetMinutes === 0
-      ? 'Now'
-      : `${offsetMinutes > 0 ? '+' : ''}${Math.trunc(offsetMinutes / 60)}h${offsetMinutes % 60 ? ` ${Math.abs(offsetMinutes % 60)}m` : ''}`
+  const offsetLabel = formatWorldClockOffset(offsetMinutes)
 
   return (
     <section

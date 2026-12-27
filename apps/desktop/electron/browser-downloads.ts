@@ -91,9 +91,24 @@ type DownloadStore = Schema.Schema.Type<typeof storeSchema>
 const salvageStore = (value: unknown): DownloadStore => {
   const items: unknown = value && typeof value === 'object' ? Reflect.get(value, 'items') : []
   const nextId: unknown = value && typeof value === 'object' ? Reflect.get(value, 'nextId') : 1
+  const validItems = Array.isArray(items) ? items.filter(Schema.is(itemSchema)) : []
+  const metadata = <T>(key: string, valid: (entry: unknown) => entry is T) => {
+    const raw: unknown = value && typeof value === 'object' ? Reflect.get(value, key) : undefined
+    const kept: Record<string, T> = {}
+    if (raw && typeof raw === 'object') {
+      for (const item of validItems) {
+        const entry: unknown = Reflect.get(raw, String(item.id))
+        if (valid(entry)) kept[item.id] = entry
+      }
+    }
+    return kept
+  }
   return {
     nextId: typeof nextId === 'number' && Number.isFinite(nextId) ? nextId : 1,
-    items: Array.isArray(items) ? items.filter((item) => Schema.is(itemSchema)(item)) : [],
+    items: validItems,
+    fileIdentities: metadata('fileIdentities', Schema.is(Schema.String)),
+    scanIdentities: metadata('scanIdentities', Schema.is(Schema.String)),
+    resumeMetadata: metadata('resumeMetadata', Schema.is(downloadResumeMetadataSchema)),
   }
 }
 export type DownloadOptions = {
@@ -881,7 +896,7 @@ export function createBrowserDownloads(
           : {}),
       }
       records.set(id, record)
-      const confinedToDownloads = Boolean(options)
+      const confinedToDownloads = pendingDownloadPaths.has(item)
       attachDownloadItem(id, item, confinedToDownloads)
       refreshLiveResumeMetadata(id, item)
       save()

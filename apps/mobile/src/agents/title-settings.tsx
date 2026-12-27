@@ -31,6 +31,12 @@ import { SettingsField as Field } from '../screens/settings-controls'
 import { SettingsAction as Action } from '../screens/settings-controls'
 import { useTheme } from '../ui/theme'
 import { useAction } from '../ui/controls/use-action'
+const defaultApiKey = (
+  kind: NonNullable<TitleGenerationSettings['generator']>['kind'],
+): NonNullable<NonNullable<TitleGenerationSettings['generator']>['apiKey']> => ({
+  provider: 'environment',
+  reference: kind === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY',
+})
 export function TitleSettings({ selection = false }: { selection?: boolean }) {
   const uiText = useInterfaceText()
 
@@ -161,10 +167,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                       kind === 'openai'
                         ? 'https://api.openai.com/v1'
                         : 'https://api.anthropic.com/v1',
-                    apiKey: {
-                      provider: 'environment',
-                      reference: kind === 'openai' ? 'OPENAI_API_KEY' : 'ANTHROPIC_API_KEY',
-                    },
+                    apiKey: defaultApiKey(kind),
                   },
                 })
             }}
@@ -198,9 +201,7 @@ export function TitleSettings({ selection = false }: { selection?: boolean }) {
                     generator: {
                       ...settings.generator!,
                       apiKey:
-                        value === 'none'
-                          ? undefined
-                          : { provider: 'environment', reference: 'OPENAI_API_KEY' },
+                        value === 'none' ? undefined : defaultApiKey(settings.generator!.kind),
                     },
                   })
                 }

@@ -15,8 +15,10 @@ import {
   settledSummaryPageSize,
   supportsSettledSummaryPaging,
   omittedSettledCount,
+  type ThreadGroupColor,
   type ThreadWaitBarrier,
 } from '@dovo/protocol'
+import { partitionThreadGroups, THREAD_GROUP_COLOR_CLASSES } from './thread-groups'
 import { WaitForThreadsDialog } from '../chat/wait-for-threads-dialog'
 import { LinkSubthreadsDialog } from './link-subthreads-dialog'
 import { Schema } from 'effect'
@@ -600,14 +602,30 @@ export function TaskList({
     const sectionOpen = (id: string) => !preferences.collapsedThreadSections.includes(id)
 
     const ordered = (
-      sections: { id: string; name: string; tasks: TaskEntry[]; open: boolean; total?: number }[],
+      sections: {
+        id: string
+        name: string
+        tasks: TaskEntry[]
+        open: boolean
+        total?: number
+        color?: ThreadGroupColor
+      }[],
     ) => orderThreadSections(sections, (group) => group.id, preferences.threadSectionOrder)
 
-    const pinned = tasks.filter(({ task }) => task.pinned)
+    const { sections: runtimeThreadGroups, ungrouped } = partitionThreadGroups(sources, tasks)
+    const threadGroupSections = runtimeThreadGroups.map((group) => ({
+      id: group.id,
+      name: group.name,
+      tasks: group.tasks,
+      open: group.tasks.some((entry) => entry.key === revealedEntryKey) || sectionOpen(group.id),
+      ...(group.color ? { color: group.color } : {}),
+    }))
+
+    const pinned = ungrouped.filter(({ task }) => task.pinned)
     const pinnedGroups = pinned.length
       ? [{ id: 'pinned', name: 'Pinned', tasks: pinned, open: true }]
       : []
-    const attention = tasks.filter(
+    const attention = ungrouped.filter(
       ({ task, needsInput }) => !task.pinned && needsInput && !task.archived && !task.archivedAt,
     )
     const attentionGroups = attention.length
@@ -622,7 +640,7 @@ export function TaskList({
       : []
     const isEntryWaiting = (entry: TaskEntry) =>
       Boolean(entry.task.waitingForFeedback || waitingBarrierTaskKeys.has(entry.key))
-    const active = tasks.filter(
+    const active = ungrouped.filter(
       (entry) =>
         !entry.task.pinned &&
         !entry.needsInput &&
@@ -631,7 +649,7 @@ export function TaskList({
         !isSnoozed(entry.task, now) &&
         (!isEntryWaiting(entry) || taskIsWorking(entry.task)),
     )
-    const waitingTasks = tasks.filter(
+    const waitingTasks = ungrouped.filter(
       (entry) =>
         !entry.task.pinned &&
         isEntryWaiting(entry) &&
@@ -659,7 +677,7 @@ export function TaskList({
       }
       return true
     })
-    const settledTasks = tasks.filter(
+    const settledTasks = ungrouped.filter(
       ({ task }) => !task.pinned && (task.archived || !!task.archivedAt),
     )
     const statusGroups = [
@@ -670,6 +688,7 @@ export function TaskList({
         tasks: pinned,
         open: true,
       },
+      ...threadGroupSections,
       {
         id: 'active',
         name: 'Open',
@@ -703,7 +722,7 @@ export function TaskList({
       {
         id: 'snoozed',
         name: 'Snoozed',
-        tasks: tasks.filter(
+        tasks: ungrouped.filter(
           ({ task, needsInput }) =>
             !task.pinned &&
             !needsInput &&
@@ -749,6 +768,7 @@ export function TaskList({
       return ordered([
         ...pinnedGroups,
         ...attentionGroups,
+        ...threadGroupSections,
         ...(visibleActive.length
           ? [
               {
@@ -792,6 +812,7 @@ export function TaskList({
     return ordered([
       ...pinnedGroups,
       ...attentionGroups,
+      ...threadGroupSections,
       ...[...byProject.values()]
         .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
         .map((group) => ({
@@ -802,6 +823,7 @@ export function TaskList({
       ...collapsedGroups,
     ])
   }, [
+    sources,
     tasks,
     now,
     grouping,
@@ -1375,6 +1397,12 @@ export function TaskList({
                   {['needs-input', 'working', 'waiting', 'snoozed', 'settled'].includes(
                     group.id,
                   ) && <span className="studio-thread-section-dot" aria-hidden="true" />}
+                  {group.color && (
+                    <span
+                      className={`size-2 shrink-0 rounded-full ${THREAD_GROUP_COLOR_CLASSES[group.color]}`}
+                      aria-hidden="true"
+                    />
+                  )}
                   <span className="min-w-0 truncate">{group.name}</span>
                   {!group.open && group.tasks.some((entry) => entry.key === selectedMainKey) && (
                     <span className="text-micro font-normal normal-case tracking-normal text-primary">
@@ -1661,12 +1689,14 @@ export function TaskList({
                 project: e.source.workspace.repositories.find((r) => r.id === e.task.repositoryId)
                   ?.name,
               }))}
-            initialTargets={selectedEntries.map((e) => ({
-              taskId: e.task.id,
-              ...(e.source.runtimeId ? { runtimeId: e.source.runtimeId } : {}),
-              title: e.task.title || e.task.id,
-              desiredStates: ['done'],
-            }))}
+            initialTargets={selectedEntries
+              .filter((e) => !e.task.archived && !e.task.archivedAt && !e.task.replica)
+              .map((e) => ({
+                taskId: e.task.id,
+                ...(e.source.runtimeId ? { runtimeId: e.source.runtimeId } : {}),
+                title: e.task.title || e.task.id,
+                desiredStates: ['done'],
+              }))}
             showPromptInput
             busy={barrierBusy}
             error={barrierError}

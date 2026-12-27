@@ -1675,6 +1675,11 @@ export function runUsageTelemetryTool(s: Services, taskId: string, raw: unknown)
     const liveLimits = s.store.get().planLimits ?? []
     for (const limit of liveLimits) {
       const groupKey = limit.agentId ?? limit.account?.label ?? limit.provider
+      const resetMs = limit.resetsAt
+        ? limit.resetsAt < 1e12
+          ? limit.resetsAt * 1000
+          : limit.resetsAt
+        : undefined
       const entry = {
         id: limit.windowId ?? `${limit.provider}:${limit.window}`,
         label: `${limit.provider} · ${limit.window}`,
@@ -1682,7 +1687,7 @@ export function runUsageTelemetryTool(s: Services, taskId: string, raw: unknown)
           0,
           Math.min(1, Math.round((100 - limit.usedPercent) * 100) / 10_000),
         ),
-        ...(limit.resetsAt ? { resetsAt: new Date(limit.resetsAt).toISOString() } : {}),
+        ...(resetMs ? { resetsAt: new Date(resetMs).toISOString() } : {}),
       }
       const existing = pools[groupKey] ?? []
       if (!existing.some((item) => item.id === entry.id)) {

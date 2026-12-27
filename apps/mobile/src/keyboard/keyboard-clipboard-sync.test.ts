@@ -22,9 +22,14 @@ import {
   exchangeClipboardHistory,
   listClipboardSyncRuntimes,
   mergeSyncedClipboardEntries,
+  queueClipboardRemoval,
   type RuntimeRequestFn,
 } from './keyboard-clipboard-sync'
-import { readKeyboardClipboardHistory, writeKeyboardClipboardHistory } from './keyboard-native'
+import {
+  readKeyboardClipboardHistory,
+  readKeyboardClipboardSyncState,
+  writeKeyboardClipboardHistory,
+} from './keyboard-native'
 import type { KeyboardClipboardEntry } from './keyboard-store'
 
 function makeProfile(id: string, name: string, runtimeId: string): RuntimeProfile {
@@ -196,5 +201,79 @@ describe('keyboard-clipboard-sync', () => {
     expect(exchanged.entries.map((e) => e.text)).toContain('Copied on iPhone')
     expect(exchanged.entries.every((e) => e.source === 'synced')).toBe(true)
     expect(requests.map((r) => r.path)).toEqual(['/api/device-sync-key', '/api/desktop/clipboard'])
+  })
+
+  it('keeps a clip deleted while offline or during a sync, until the computer removes it', async () => {
+    const profile = makeProfile('p1', 'Mac Studio', 'rt-sync-test')
+    const syncKey = 'b'.repeat(64)
+    const cipher = createWebCryptoClipboardCipher()!
+    const material = await deriveClipboardVaultMaterial(
+      clipboardAutoPassphrase(syncKey),
+      'rt-sync-test',
+    )
+    const first = '22222222-3333-4444-8555-666666666666'
+    const second = '33333333-4444-4555-8666-777777777777'
+    const stored = new Map(
+      await Promise.all(
+        [first, second].map(async (id) => {
+          const envelope = await sealSharedClipboardClip(
+            cipher,
+            material.keyBase64,
+            material.vault,
+            {
+              id,
+              expires: 1_900_000_000_000,
+              text: `clip ${id}`,
+              source: 'Safari',
+              created: 1_899_500_000_000,
+            },
+          )
+          return [id, envelope] as const
+        }),
+      ),
+    )
+    let online = false
+    let duringRequest = async () => {}
+    const readRuntime: RuntimeRequestFn = async (_profile, path, input) => {
+      if (path === '/api/device-sync-key') return { key: syncKey }
+      if (!online) throw new Error('Computer is offline')
+      const entries = [...stored.values()]
+      for (const id of (input as { remove: string[] }).remove) stored.delete(id)
+      await duringRequest()
+      return { cursor: 'c'.repeat(64), entries: entries.filter(({ id }) => stored.has(id)) }
+    }
+    const sync = async () =>
+      exchangeClipboardHistory({
+        profile,
+        syncState: (await readKeyboardClipboardSyncState())!,
+        readRuntime,
+        cipher,
+        nowMs: 1_899_600_000_000,
+      })
+    await writeKeyboardClipboardHistory([])
+    await enableClipboardSharing({
+      profile,
+      runtimeId: 'rt-sync-test',
+      runtimeName: 'Mac Studio',
+      autoShare: true,
+      readRuntime,
+    })
+
+    await queueClipboardRemoval(first)
+    await expect(sync()).rejects.toThrow('Computer is offline')
+    expect((await readKeyboardClipboardSyncState())?.pendingRemove).toEqual([first])
+
+    online = true
+    duringRequest = async () => {
+      await queueClipboardRemoval(second)
+    }
+    expect((await sync()).entries).toEqual([])
+    expect([...stored.keys()]).toEqual([second])
+    expect((await readKeyboardClipboardSyncState())?.pendingRemove).toEqual([second])
+
+    duringRequest = async () => {}
+    await sync()
+    expect([...stored.keys()]).toEqual([])
+    expect((await readKeyboardClipboardSyncState())?.pendingRemove).toEqual([])
   })
 })

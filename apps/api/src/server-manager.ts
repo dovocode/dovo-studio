@@ -48,7 +48,13 @@ export function processExists(pid: number) {
     process.kill(pid, 0)
     return true
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ESRCH') return false
+    // ESRCH means the PID is gone; EPERM means another user owns a recycled PID (e.g. after reboot).
+    if (
+      error instanceof Error &&
+      'code' in error &&
+      (error.code === 'ESRCH' || error.code === 'EPERM')
+    )
+      return false
     throw error
   }
 }
@@ -107,7 +113,7 @@ export async function serverStatus(directory: string) {
       ? {
           error: existsSync(join(directory, 'runtime-connection.json'))
             ? error
-            : 'Runtime is stopped. Run pnpm server start with the same --data-dir.',
+            : `Runtime is stopped. Run ${process.env.DOVO_SERVER_DISTRIBUTION === 'archive' ? 'dovo-server' : 'pnpm server'} start with the same --data-dir.`,
         }
       : {}),
   }
@@ -139,7 +145,9 @@ export async function startServer(
   }
   if (!existsSync(entrypoint))
     throw new Error(
-      'Runtime build is missing. Run pnpm --filter @dovo/api... -r build, then pnpm server start.',
+      process.env.DOVO_SERVER_DISTRIBUTION === 'archive'
+        ? 'Runtime build is missing. Reinstall dovo-server, then run dovo-server start.'
+        : 'Runtime build is missing. Run pnpm --filter @dovo/api... -r build, then pnpm server start.',
     )
   rotateRuntimeLog(status.logPath)
   const log = openSync(status.logPath, 'a', 0o600)

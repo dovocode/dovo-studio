@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { freemem, totalmem } from 'node:os'
 import { getSharedBrowserPolicyController } from './browser-policy.js'
@@ -56,7 +57,7 @@ import { documentPipDisallowsReturn, isTeamsBrowserUrl } from './browser-documen
 import { createBrowserZoom, nextBrowserZoom } from './browser-zoom.js'
 import { browserDownloads, disposeBrowserDownloads } from './browser-downloads.js'
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { createBrowserVisibility } from './browser-visibility.js'
 import { createBrowserTabActivity } from './browser-tab-activity.js'
 import { fillBrowserContact } from './browser-contact.js'
@@ -158,6 +159,7 @@ type Entry = {
   /** Reported once by the next `status`; native POST loads have no other channel to the UI. */
   navigationError?: string
   rendererLost?: boolean
+  navigationRevision?: number
   documentRevision?: number
   /** Trusted edit in this page or one of its frames, until a new top-level document commits. */
   formEdited?: boolean
@@ -688,7 +690,7 @@ export function registerBrowser(
         (site.hostname !== relyingPartyId && !site.hostname.endsWith('.' + relyingPartyId))
       )
         return
-      const version = current.documentRevision
+      const version = current.navigationRevision
       const valid = () =>
         !disposed &&
         !current.contents.isDestroyed() &&
@@ -696,7 +698,7 @@ export function registerBrowser(
         pageVisible(current) &&
         current.view.getVisible() &&
         current.window.isFocused() &&
-        current.documentRevision === version &&
+        current.navigationRevision === version &&
         current.contents.mainFrame === frame &&
         current.contents.getURL() === site.href
       if (!valid()) return
@@ -1873,7 +1875,7 @@ export function registerBrowser(
     })
     view.webContents.on('did-start-navigation', (_event, _url, inPlace, isMainFrame) => {
       if (!isMainFrame || inPlace) return
-      navigationRevision++
+      created.navigationRevision = ++navigationRevision
       created.loadError = undefined
       created.lastCertError = undefined
       created.translation = undefined
@@ -1914,7 +1916,7 @@ export function registerBrowser(
     view.webContents.on('did-stop-loading', () => {
       created.routeNavigation = undefined
     })
-    view.webContents.on('context-menu', (_event, params) => {
+    view.webContents.on('context-menu', async (_event, params) => {
       if (
         !created.workspace ||
         views.get(JSON.stringify([created.windowId, created.key])) !== created
@@ -2196,12 +2198,9 @@ export function registerBrowser(
             pageOrigin = ''
           }
           if (pageOrigin) {
-            const rawClip: unknown =
-              typeof clipboard.readText === 'function' ? clipboard.readText() : ''
-            if (rawClip && typeof (rawClip as PromiseLike<unknown>).then === 'function') {
-              void Promise.resolve(rawClip).catch(() => {})
-            }
-            const clipText = typeof rawClip === 'string' ? rawClip : ''
+            const rawClip = clipboard.readText()
+            const clipText = typeof rawClip === 'string' ? rawClip : await rawClip.catch(() => '')
+            if (!live()) return
             const otpCandidates = findRecentOtpCodes([
               ...(clipText ? [{ text: clipText, label: 'Clipboard' }] : []),
               ...(browserWindows?.recentClipboardTexts?.() ?? []),
@@ -4773,9 +4772,9 @@ export function registerBrowser(
       let data: Buffer
       let filename = 'document.pdf'
       if (openableLocalFileUrl(pageUrl)) {
-        const localPath = decodeURIComponent(new URL(pageUrl).pathname)
+        const localPath = fileURLToPath(pageUrl)
         data = await readFile(localPath)
-        filename = localPath.split('/').pop() || filename
+        filename = basename(localPath) || filename
       } else if (openableUrl(pageUrl)) {
         const res = await entry.browserSession.fetch(pageUrl)
         if (!res.ok) throw new Error(`Could not read PDF (HTTP ${res.status}).`)

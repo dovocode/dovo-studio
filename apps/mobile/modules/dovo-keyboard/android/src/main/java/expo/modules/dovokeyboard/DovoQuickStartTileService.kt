@@ -8,17 +8,14 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import org.json.JSONObject
-import java.io.File
 
 /** Android Quick Settings tile showing live waiting count ("N need you") or launching a new thread (#48). */
 @TargetApi(Build.VERSION_CODES.N)
 class DovoQuickStartTileService : TileService() {
   private fun cachedWaitingCount(): Int {
     return runCatching {
-      val file = File(filesDir, "dovo-keyboard/catalog.json")
-      if (!file.exists()) return 0
-      val json = JSONObject(file.readText())
-      json.optJSONArray("attentionItems")?.length() ?: 0
+      val catalog = DovoKeyboardStore.readText(this, DovoKeyboardStore.FILE_CATALOG) ?: return 0
+      JSONObject(catalog).optJSONArray("attentionItems")?.length() ?: 0
     }.getOrDefault(0)
   }
 

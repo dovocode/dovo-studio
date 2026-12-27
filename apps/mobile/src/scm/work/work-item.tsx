@@ -997,13 +997,18 @@ function WorkItemContent({
                 </Text>
               )}
               <Text style={styles.muted}>
-                {jiraSourceId && !discussion.ready
+                {jiraSourceId && !discussion.ready && !issue.comments.length && !discussion.error
                   ? uiText('Loading discussion…')
                   : uiText('{value0}{value1} comments loaded', {
                       value0: issue.comments.length,
                       value1: issue.next ? '+' : '',
                     })}
               </Text>
+              {!!jiraSourceId && !!discussion.error && (
+                <Text accessibilityRole="alert" style={styles.error}>
+                  {discussion.error}
+                </Text>
+              )}
               {!!issue.issue.labels.length && (
                 <Text style={styles.muted}>
                   <InterfaceText

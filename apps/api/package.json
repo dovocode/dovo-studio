@@ -2,6 +2,9 @@
   "name": "@dovo/api",
   "version": "0.0.1",
   "private": true,
+  "bin": {
+    "dovo-brief-mcp": "./dist/brief-mcp-cli.js"
+  },
   "files": [
     "dist"
   ],

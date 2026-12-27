@@ -4,7 +4,7 @@ appId: com.dovo.studio
     stopApp: true
 - extendedWaitUntil:
     visible:
-      id: Tab More
+      id: Tab Tasks
     timeout: 15000
 - runFlow: reset-computers.yaml
 - tapOn:
@@ -47,7 +47,7 @@ appId: com.dovo.studio
     id: Connect
 - extendedWaitUntil:
     visible:
-      id: Connected computer
+      id: Tab Tasks
     timeout: 20000
 - tapOn:
     id: Tab Tasks
@@ -181,18 +181,18 @@ appId: com.dovo.studio
     text: Preserved through native back
 - tapOn: Back
 - assertVisible:
-    id: Tab More
-- tapOn:
-    id: Tab Automations
+    id: Tab PRs
+- runFlow: open-settings.yaml
+- tapOn: Automations
 - assertVisible:
-    text: Automations
-- tapOn:
-    id: Tab Tasks
+    id: Automations heading
+- tapOn: Back
+- tapOn: Back
 - assertVisible: .*Title A–Z.*
 - tapOn: Projects
 - assertVisible: Back
 - assertNotVisible:
-    id: Tab More
+    id: Tab PRs
 - swipe:
     start: 1%, 45%
     end: 95%, 45%
@@ -201,11 +201,8 @@ appId: com.dovo.studio
     visible:
       id: Task mobile-task
     timeout: 10000
-- tapOn:
-    id: Tab More
-- tapOn: Settings
-- tapOn:
-    id: Tab Tasks
+- runFlow: open-settings.yaml
+- tapOn: Back
 - assertVisible:
     id: Task mobile-task
 - assertNotVisible: Back
@@ -239,7 +236,7 @@ appId: com.dovo.studio
     timeout: 20000
 - tapOn: Back
 - tapOn:
-    id: Tab Automations
+    id: Tab PRs
 - tapOn:
     id: Tab Tasks
 - assertVisible:
@@ -247,9 +244,7 @@ appId: com.dovo.studio
 - assertNotVisible:
     id: Message
 - takeScreenshot: dovo-mobile-native-tabs
-- tapOn:
-    id: Tab More
-- tapOn: Settings
+- runFlow: open-settings.yaml
 - tapOn: Agents
 - assertVisible: Mobile agent
 - swipe:
@@ -258,14 +253,13 @@ appId: com.dovo.studio
     duration: 700
 - assertVisible:
     id: Devices & runtime
-- tapOn: MCP & skills
-- assertVisible: MCP servers & skills
+- tapOn: MCP, skills & hooks
+- assertVisible: MCP, skills & hooks
 - tapOn: Back
 - assertVisible:
     id: Devices & runtime
 - takeScreenshot: dovo-mobile-native-settings
-- tapOn:
-    id: Tab Tasks
+- tapOn: Back
 # Unknown computers must never resolve against the selected host's identically named task.
 - openLink: dovo://thread/unknown-computer/mobile-task
 - tapOn:

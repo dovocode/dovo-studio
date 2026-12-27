@@ -58,7 +58,7 @@ export function validateProtocolHandlerTemplate(
   const localhost =
     pageOrigin.hostname === 'localhost' ||
     pageOrigin.hostname === '127.0.0.1' ||
-    pageOrigin.hostname === '::1'
+    pageOrigin.hostname === '[::1]'
   if (pageOrigin.protocol !== 'https:' && !(pageOrigin.protocol === 'http:' && localhost))
     return undefined
   if (resolved.origin !== pageOrigin.origin) return undefined

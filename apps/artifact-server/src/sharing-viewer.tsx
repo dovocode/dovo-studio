@@ -30,6 +30,7 @@ import {
   ConversationContent,
   ConversationScrollButton,
 } from '@dovo/web-ui'
+import { createSubmissionUuid } from './sharing-id.js'
 
 const id = location.pathname.split('/')[2] ?? ''
 const fragment = new URLSearchParams(location.hash.slice(1))
@@ -274,10 +275,7 @@ function App() {
     if (pendingSubmissionRef.current?.fingerprint === fingerprint) {
       return pendingSubmissionRef.current.id
     }
-    const nextId =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    const nextId = createSubmissionUuid()
     pendingSubmissionRef.current = { fingerprint, id: nextId }
     return nextId
   }

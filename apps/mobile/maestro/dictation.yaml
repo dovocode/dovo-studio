@@ -6,7 +6,7 @@ appId: com.dovo.studio
       microphone: deny
 - extendedWaitUntil:
     visible:
-      id: Tab More
+      id: Tab Tasks
     timeout: 15000
 - runFlow: reset-computers.yaml
 - tapOn:
@@ -49,7 +49,7 @@ appId: com.dovo.studio
     id: Connect
 - extendedWaitUntil:
     visible:
-      id: Connected computer
+      id: Tab Tasks
     timeout: 20000
 - tapOn:
     id: Tab Tasks

@@ -166,13 +166,12 @@ it('waits for a loading pop-out before focusing it instead of showing it blank o
   await Promise.all([first, second])
   expect(window.show).toHaveBeenCalledTimes(2)
   expect(window.focus).toHaveBeenCalledTimes(2)
-  // A load failure rejects only the opener; a waiting request falls through and reopens.
   f.load.mockRejectedValueOnce(new Error('Load failed'))
   window.destroy()
   const opener = f.invoke?.(event, target)
   const waiter = f.invoke?.(event, target)
   await expect(opener).rejects.toThrow('Load failed')
-  await expect(waiter).resolves.toBeUndefined()
+  await expect(waiter).rejects.toThrow('Load failed')
   expect(f.windows[1]?.destroyed).toBe(true)
 })
 it('reloads a crashed pop-out once per minute, then asks, and closing frees the thread for reopening', async () => {

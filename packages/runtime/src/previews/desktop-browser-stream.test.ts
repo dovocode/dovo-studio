@@ -6,6 +6,7 @@ import { expect, it } from 'vite-plus/test'
 import { WebSocket, WebSocketServer } from 'ws'
 import { STUDIO_BROWSER_SCOPE } from '@dovo/protocol'
 import { DesktopBrowserStream } from './desktop-browser-stream.js'
+import { BrowserLiveTools } from './browser-live-tools.js'
 import type { BrowserOutput } from './browser.js'
 
 it('streams a live desktop tab over CDP, forwards inputs, and never closes or resizes the host tab', async ({
@@ -64,6 +65,8 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
                 },
               },
             }
+          } else if (expr.includes('querySelector')) {
+            result = { result: { value: 'Deploy: Healthy' } }
           } else {
             result = {
               result: {
@@ -124,7 +127,18 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
     }),
   )
 
-  const stream = new DesktopBrowserStream()
+  const liveTools = new BrowserLiveTools()
+  liveTools.enableRewind('desktop:tab-mac-1', false)
+  liveTools.upsertRegionBinding({
+    id: 'region-1',
+    url: 'https://partner.klipy.com/',
+    profileId: 'default',
+    isPrivate: false,
+    selector: '.deploy-status',
+    anchorText: 'Deploy',
+    status: 'active',
+  })
+  const stream = new DesktopBrowserStream(liveTools)
   onTestFinished(async () => {
     await stream.closeAll()
     wss.close()
@@ -202,6 +216,13 @@ it('streams a live desktop tab over CDP, forwards inputs, and never closes or re
   expect(receivedMethods).toContain('Emulation.setPageScaleFactor')
   expect(receivedMethods).toContain('Page.handleJavaScriptDialog')
   expect(messages.some((m) => m.type === 'notice' && /Print to PDF/i.test(m.message))).toBe(true)
+
+  // Tab Rewind recorded streamed frames and region bindings sampled live DOM text.
+  const rewind = liveTools.inspectRewind('desktop:tab-mac-1')
+  expect(rewind.frames.length).toBeGreaterThan(0)
+  expect(rewind.frames[0]?.dataUrl).toMatch(/^data:image\/jpeg;base64,/)
+  await stream.sampleRegionBindings()
+  expect(liveTools.listRegionBindings()[0]?.lastText).toBe('Deploy: Healthy')
 
   // Detaching the last viewer clears phone layout/zoom, stops screencasting, and never closes the tab.
   detach()

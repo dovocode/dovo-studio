@@ -2505,3 +2505,24 @@ it('keeps text frames for a client which does not ask for compression', async ()
   expect(isBinary).toBe(false)
   expect(decode(syncFrameSchema, JSON.parse(String(raw))).type).toBe('snapshot')
 })
+
+it('does not emit an unhandledRejection when a shared base snapshot build fails or cancels', async () => {
+  const { runtime, open } = await setup()
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason)
+  }
+  process.on('unhandledRejection', onUnhandled)
+  try {
+    const spy = vi.spyOn(runtime.services.store, 'historyPage').mockImplementationOnce(() => {
+      throw new Error('simulated history read failure')
+    })
+    const client = await open(token, 8, ['task'], true)
+    client.socket.send(JSON.stringify({ type: 'resume' }))
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    spy.mockRestore()
+    expect(unhandled).toEqual([])
+  } finally {
+    process.off('unhandledRejection', onUnhandled)
+  }
+})

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import { workbenchRoute } from './route-paths'
+import { collectionPath, hiddenWorkbenchTab, workbenchRoute } from './route-paths'
 
 describe('mobile workbench route context', () => {
   it.each([
@@ -36,4 +36,22 @@ describe('mobile workbench route context', () => {
   ] as const)('keeps %s in %s with detail=%s', (path, tab, detail) => {
     expect(workbenchRoute(path)).toEqual({ tab, detail })
   })
+})
+
+it('opens Dashboards and every other destination, and Threads for one it does not know', () => {
+  expect(collectionPath('dashboards')).toBe('/dashboards')
+  expect(collectionPath('bots')).toBe('/bots')
+  expect(collectionPath('workspace')).toBe('/')
+  expect(collectionPath('toString')).toBe('/')
+})
+
+it('leaves old workspace links to their own redirects when Browser and Terminal are off', () => {
+  const off = { browserWorkspaceEnabled: false, terminalWorkspaceEnabled: false, car: false }
+  expect(hiddenWorkbenchTab('workspace', off)).toBe(false)
+  expect(hiddenWorkbenchTab('browser', off)).toBe(true)
+  expect(hiddenWorkbenchTab('terminal', off)).toBe(true)
+  expect(hiddenWorkbenchTab('browser', { ...off, browserWorkspaceEnabled: true })).toBe(false)
+  expect(
+    hiddenWorkbenchTab('terminal', { ...off, terminalWorkspaceEnabled: true, car: true }),
+  ).toBe(true)
 })

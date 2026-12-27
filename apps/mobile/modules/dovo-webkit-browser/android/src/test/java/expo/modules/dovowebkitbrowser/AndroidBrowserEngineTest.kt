@@ -346,6 +346,22 @@ class AndroidBrowserEngineTest {
   }
 
   @Test
+  fun childWindowOfADesktopTabStartsWithTheMobileSiteThatItsMenuShows() {
+    val backend = FakeBackend(multiProfileSupported = true)
+    val engine = newEngine(backend)
+    engine.setEnabled(true)
+
+    val opener = engine.openTab("main", "work", "http://127.0.0.1:4000", desktopSite = true)
+    val child = (opener.webView as RecordingWebView).callbacks.onCreateChildWebView("targetBlank")!!
+    assertTrue(opener.webView.desktopSite)
+    assertFalse(child.desktopSite)
+
+    // The first tap on the toggle must change the page.
+    engine.tab(engine.openTabIds().last()).setDesktopSite(true)
+    assertTrue(child.desktopSite)
+  }
+
+  @Test
   fun rejectsCorruptCatalogueAndEnforcesProfileAndTabCapsAndDisableTeardown() {
     val corruptDir = tempFolder.newFolder("corrupt-profiles")
     File(corruptDir, "profiles.json").writeText("{not-an-array", Charsets.UTF_8)

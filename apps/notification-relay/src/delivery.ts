@@ -49,21 +49,25 @@ export function appleNotificationPayload(value: RelayNotification) {
   }
 }
 export function androidNotificationPayload(value: RelayNotification) {
-  const question = parseNotificationQuestion(value.data)
+  const approval = value.data.kind === 'input' && value.data.inputType === 'approval'
+  // Android draws a notification block itself in the background, so the app cannot add actions.
+  const drawnByApp = approval || !!parseNotificationQuestion(value.data)
   return {
     token: value.token,
-    ...(question ? {} : { notification: { title: value.title, body: value.body } }),
+    ...(drawnByApp ? {} : { notification: { title: value.title, body: value.body } }),
     data: Object.fromEntries(
       Object.entries({
         ...value.data,
         notificationId: value.id,
-        ...(question ? { title: value.title, message: value.body } : {}),
+        title: value.title,
+        message: value.body,
+        ...(approval ? { categoryId: 'dovo-approval' } : {}),
       }).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
     ),
     android: {
       priority: 'high' as const,
       ttl: 3_600_000,
-      ...(question
+      ...(drawnByApp
         ? {}
         : { notification: { channelId: 'dovo-tasks', tag: value.id, sound: 'default' } }),
     },

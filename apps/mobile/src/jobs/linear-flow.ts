@@ -1,10 +1,11 @@
 import {
   defaultPipelineWait,
   defaultTaskHarness,
+  automationRruleChoices,
   automationScheduleChoices,
   githubEventChoices,
 } from '@dovo/protocol'
-import type { Automation, AutomationData, AutomationNode } from '@dovo/protocol'
+import type { Automation, AutomationData, AutomationNode, WorkspacePatch } from '@dovo/protocol'
 
 /** Mobile edits a single ordered path; never flatten a canvas with branches or missing nodes. */
 export function linearNodes(flow: Automation): AutomationNode[] | null {
@@ -81,12 +82,32 @@ export function newAutomationNode(
 
 export const scheduleChoices = automationScheduleChoices
 
+const namedSchedules = [...automationScheduleChoices, ...automationRruleChoices]
+
+/** Null clears an optional field, because JSON drops undefined values. */
+export function automationChanges(
+  baseline: Automation,
+  draft: Automation,
+): WorkspacePatch['changes'] {
+  const options = (['policy', 'monitor'] as const).flatMap((key) =>
+    JSON.stringify(baseline[key]) === JSON.stringify(draft[key])
+      ? []
+      : [[key, { before: baseline[key] ?? null, after: draft[key] ?? null }] as const],
+  )
+  return {
+    name: { before: baseline.name, after: draft.name.trim() },
+    nodes: { before: baseline.nodes, after: draft.nodes },
+    edges: { before: baseline.edges, after: draft.edges },
+    ...Object.fromEntries(options),
+  }
+}
+
 export function triggerSummary(flow: Automation) {
   const trigger = flow.nodes.find((node) => node.data.kind === 'trigger')?.data
   if (trigger?.trigger === 'once')
     return `One time · ${trigger.runAt?.replace('T', ' ') ?? 'Choose a time'} · ${trigger.timezone}`
   if (trigger?.trigger === 'schedule')
-    return `${scheduleChoices.find((choice) => choice.id === trigger.schedule)?.name ?? trigger.schedule} · ${trigger.timezone}`
+    return `${namedSchedules.find((choice) => choice.id === trigger.schedule)?.name ?? trigger.schedule} · ${trigger.timezone}`
   if (trigger?.trigger === 'github')
     return `GitHub · ${githubEventChoices.find((item) => item.id === trigger.github?.event)?.name ?? 'Event'} · ${trigger.github?.repository ?? ''}`
   if (trigger?.trigger === 'mcp-event') return `MCP event · ${trigger.mcpEvent?.name ?? ''}`

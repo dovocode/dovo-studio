@@ -11,7 +11,7 @@ export function StartupHeading({
     <div
       {...props}
       data-startup-heading={welcome ? '' : undefined}
-      className={`flex min-h-0 flex-col items-center justify-center px-5 text-center ${welcome ? 'mt-auto shrink-0 pt-6' : 'flex-1 gap-2 py-6'}`}
+      className={`flex min-h-0 flex-col items-center justify-center px-5 text-center ${welcome ? 'mt-auto shrink-0 pt-6 pb-3' : 'flex-1 gap-2 py-6'}`}
     >
       <h2
         className={

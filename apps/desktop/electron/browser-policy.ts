@@ -949,7 +949,14 @@ export function createBrowserPolicyController(
 
   // Native location discovery can start a system process. Only check file fingerprints during navigation.
   let location = resolveLocation()
-  let state = loadStateFromLocation(location, { platform, fs, now })
+  const loadPolicy = () => {
+    const loaded = loadStateFromLocation(location, { platform, fs, now })
+    if (loaded.error) console.error('Managed browser policy refused:', loaded.error)
+    const feedErrors = loaded.compiled?.reputation?.index?.errors
+    if (feedErrors?.length) console.warn('Browser reputation feed errors:', feedErrors)
+    return loaded
+  }
+  let state = loadPolicy()
   let lastCheckedAt = now()
 
   const ensureFreshState = (): LoadedState => {
@@ -960,13 +967,13 @@ export function createBrowserPolicyController(
 
     if (!location.ok) return state
     if (state.status === 'invalid' && state.fingerprints.length === 0) {
-      state = loadStateFromLocation(location, { platform, fs, now })
+      state = loadPolicy()
       return state
     }
 
     const currentFingerprints = state.fingerprints.map((fp) => fingerprintFile(fp.path, fs))
     if (!fingerprintsMatch(state.fingerprints, currentFingerprints)) {
-      state = loadStateFromLocation(location, { platform, fs, now })
+      state = loadPolicy()
     }
     return state
   }
@@ -1292,7 +1299,7 @@ export function createBrowserPolicyController(
     reload() {
       lastCheckedAt = now()
       location = resolveLocation()
-      state = loadStateFromLocation(location, { platform, fs, now })
+      state = loadPolicy()
       return buildSnapshot(state)
     },
     evaluateMainFrameUrl,

@@ -1,7 +1,12 @@
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { permissionPolicyLabel, type Agent } from '@dovo/protocol'
+import {
+  permissionPolicyLabel,
+  type Agent,
+  type RuntimeIcon as RuntimeIconName,
+} from '@dovo/protocol'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Pressable, View } from 'react-native'
+import { RuntimeIcon } from '../../ui/content/runtime-icon'
 import { Text } from '../../ui/content/text'
 import Animated, { Easing, FadeIn, Keyframe, ReduceMotion } from 'react-native-reanimated'
 import { accessPermissionIcon } from '../../agents/access-mode-list'
@@ -276,7 +281,7 @@ function TrayButton({
   )
 }
 
-/** The model and access buttons under a composer that is in use or starts a thread. */
+/** The model, access, and Start Thread runtime/sandbox buttons under the composer. */
 export function ComposerAgentTray({
   summary,
   nextTurn,
@@ -286,6 +291,8 @@ export function ComposerAgentTray({
   accessAgent,
   accessDisabled,
   onOpenAccess,
+  runtime,
+  sandbox,
   onFocusChange,
 }: {
   summary: ComposerAgentSummary
@@ -299,6 +306,19 @@ export function ComposerAgentTray({
   accessAgent?: Agent
   accessDisabled: boolean
   onOpenAccess: () => void
+  /** Set on Start Thread to show the server (runtime) button under the composer. */
+  runtime?: {
+    name: string
+    icon?: RuntimeIconName
+    disabled: boolean
+    onPress: () => void
+  }
+  /** Set on Start Thread when container sandbox is supported. */
+  sandbox?: {
+    enabled: boolean
+    disabled: boolean
+    onPress: () => void
+  }
   onFocusChange: (focused: boolean) => void
 }) {
   const uiText = useInterfaceText()
@@ -307,46 +327,110 @@ export function ComposerAgentTray({
   useEffect(() => () => onFocusChange(false), [onFocusChange])
   const access = accessAgent && uiText(permissionPolicyLabel(accessAgent))
   const accessColor = accessAgent?.permission === 'full-access' ? colors.warning : colors.muted
+  const sandboxColor = sandbox?.enabled ? colors.accent : colors.muted
   return (
     <View
       pointerEvents="box-none"
       testID="Composer AI tray"
       style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: 8,
-        minHeight: 40,
+        gap: 2,
         paddingHorizontal: 2,
         paddingTop: 4,
       }}
     >
-      <TrayButton
-        origin={replacesLine ? 'line' : 'composer'}
-        shrink
-        label={uiText('Agent & model')}
-        value={`${nextTurn ? 'Next turn: ' : ''}${value}`}
-        disabled={modelDisabled}
-        onPress={onOpenModel}
-        onFocusChange={onFocusChange}
+      <View
+        pointerEvents="box-none"
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          minHeight: 40,
+        }}
       >
-        <SummaryText summary={summary} />
-        <Icon name="down" size={10} color={colors.muted} />
-      </TrayButton>
-      {accessAgent && access && (
         <TrayButton
-          origin={replacesLine ? 'besideLine' : 'composer'}
-          label={uiText('Configure thread permissions')}
-          value={access}
-          disabled={accessDisabled}
-          onPress={onOpenAccess}
+          origin={replacesLine ? 'line' : 'composer'}
+          shrink
+          label={uiText('Agent & model')}
+          value={`${nextTurn ? 'Next turn: ' : ''}${value}`}
+          disabled={modelDisabled}
+          onPress={onOpenModel}
           onFocusChange={onFocusChange}
         >
-          <Icon name={accessPermissionIcon(accessAgent.permission)} size={13} color={accessColor} />
-          <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: accessColor }}>
-            {access}
-          </Text>
+          <SummaryText summary={summary} />
+          <Icon name="down" size={10} color={colors.muted} />
         </TrayButton>
+        {accessAgent && access && (
+          <TrayButton
+            origin={replacesLine ? 'besideLine' : 'composer'}
+            label={uiText('Configure thread permissions')}
+            value={access}
+            disabled={accessDisabled}
+            onPress={onOpenAccess}
+            onFocusChange={onFocusChange}
+          >
+            <Icon
+              name={accessPermissionIcon(accessAgent.permission)}
+              size={13}
+              color={accessColor}
+            />
+            <Text numberOfLines={1} style={{ fontSize: 12, fontWeight: '500', color: accessColor }}>
+              {access}
+            </Text>
+          </TrayButton>
+        )}
+      </View>
+      {(runtime || sandbox) && (
+        <View
+          pointerEvents="box-none"
+          testID="Composer runtime tray"
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 8,
+          }}
+        >
+          {runtime && (
+            <TrayButton
+              origin="composer"
+              shrink
+              label={uiText('Task server')}
+              value={runtime.name}
+              disabled={runtime.disabled}
+              onPress={runtime.onPress}
+              onFocusChange={onFocusChange}
+            >
+              <RuntimeIcon icon={runtime.icon} size={13} color={colors.muted} />
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 12, fontWeight: '500', color: colors.muted, flexShrink: 1 }}
+              >
+                {runtime.name}
+              </Text>
+              <Icon name="down" size={10} color={colors.muted} />
+            </TrayButton>
+          )}
+          {sandbox && (
+            <TrayButton
+              origin="composer"
+              label={uiText('Container sandbox')}
+              value={sandbox.enabled ? uiText('Mise sandbox') : uiText('Host')}
+              disabled={sandbox.disabled}
+              onPress={sandbox.onPress}
+              onFocusChange={onFocusChange}
+            >
+              <Icon name={sandbox.enabled ? 'stack' : 'device'} size={13} color={sandboxColor} />
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 12, fontWeight: '500', color: sandboxColor }}
+              >
+                {sandbox.enabled ? uiText('Sandbox') : uiText('Host')}
+              </Text>
+              <Icon name="down" size={10} color={sandboxColor} />
+            </TrayButton>
+          )}
+        </View>
       )}
     </View>
   )

@@ -16,7 +16,11 @@ fs.writeFileSync(`${data}/.gitignore`, 'electron/\n')
 fs.writeFileSync(`${data}/hello.txt`, 'Original\n')
 execFileSync('git', ['add', 'hello.txt'], { cwd: data })
 execFileSync('git', ['commit', '-qm', 'Fixture'], { cwd: data })
-app.setPath('userData', `${data}/electron`)
+const profile = data + '/electron'
+fs.mkdirSync(profile)
+app.commandLine.appendSwitch('user-data-dir', profile)
+app.setPath('userData', profile)
+process.env.DOVO_DATA_ROOT = profile
 let exitCode = 1
 app.once('will-quit', () => {
   fs.rmSync(data, { recursive: true, force: true })
@@ -25,6 +29,8 @@ app.once('will-quit', () => {
 app.on('browser-window-created', (_event, window) =>
   window.webContents.once('did-finish-load', async () => {
     try {
+      if (app.getPath('userData') !== profile || process.env.DOVO_DATA_ROOT !== profile)
+        throw new Error('Refusing to modify a non-fixture desktop profile.')
       window.webContents.setBackgroundThrottling(false)
       window.show()
       const result = await window.webContents.executeJavaScript(`(async () => {
@@ -44,21 +50,32 @@ app.on('browser-window-created', (_event, window) =>
         if(!option) throw new Error('Missing option '+label+': '+value);
         option.click(); await wait(()=>!document.querySelector('[role="listbox"],[role="menu"]')&&button(label)?.dataset.value===value);
       };
-      const fill=(el,value)=>{Object.getOwnPropertyDescriptor(el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}))};
-      await click('Tasks');await wait(()=>document.querySelector('[aria-label="Message task"]'));
-      fill(document.querySelector('[aria-label="Message task"]'),'First request');await wait(()=>button('Send to agent')&&!button('Send to agent').disabled);await click('Send to agent');
+      const fill=(el,value)=>{
+          if(el.isContentEditable){
+            el.focus();document.execCommand('selectAll');document.execCommand('insertText',false,value);return
+          }
+          Object.getOwnPropertyDescriptor(el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(el,value);el.dispatchEvent(new Event('input',{bubbles:true}))};
+      const draftText = () => {
+        const editor = document.querySelector('[aria-label="Message thread"]')
+        return editor?.isContentEditable ? editor.innerText.trim() : editor?.value
+      }
+      const thread = () => [...document.querySelectorAll('.studio-thread-card')].find(row => row.textContent.includes('Daily workflow'));
+      await wait(thread)
+      thread().click()
+      await wait(()=>document.querySelector('[aria-label="Message thread"][data-task-id="daily"]'));
+      fill(document.querySelector('[aria-label="Message thread"]'),'First request');await wait(()=>button('Send to agent')&&!button('Send to agent').disabled);await click('Send to agent');
       await wait(()=>button('Stop'));
-      fill(document.querySelector('[aria-label="Message task"]'),'Second request');await wait(()=>button('Queue follow-up')&&!button('Queue follow-up').disabled);await click('Queue follow-up');
+      fill(document.querySelector('[aria-label="Message thread"]'),'Second request');await wait(()=>button('Queue follow-up')&&!button('Queue follow-up').disabled);await click('Queue follow-up');
       await wait(()=>document.querySelector('[aria-label="Queued follow-ups"]'));
       await click('Pause queue');await wait(()=>button('Resume queue'));
       await wait(async()=>{const s=await snapshot();return s.workspace.tasks[0].status==='review'});
       const queued=(await snapshot()).workspace.tasks[0].queue[0];await call('/api/tasks/message',{id:'daily',messageId:queued.id,text:queued.text});
       if((await snapshot()).workspace.tasks[0].queue.length!==1)throw new Error('Queue retry duplicated input');
       await click('Resume queue');await wait(async()=>{const t=(await snapshot()).workspace.tasks[0];return t.turns.length===2&&t.status==='review'});
-      await wait(()=>document.querySelector('[aria-label="Task tool activity"]'));
-      document.querySelector('[aria-label="Task tool activity"] summary').click();await wait(()=>document.body.innerText.includes('git status --short'));
-      await click('Task actions');await wait(()=>button('Pin task'));await click('Pin task');await wait(()=>document.querySelector('[aria-label="Task sidebar"]').innerText.includes('Pinned'));
-      await click('Task actions');await click('Choose agent and model');await wait(()=>button('Agent configuration'));await click('Agent configuration');await wait(()=>button('Model')&&!document.body.innerText.includes('Loading provider models'));
+      await wait(()=>document.querySelector('[aria-label="Thread tool activity"]'));
+      document.querySelector('[aria-label="Thread tool activity"] summary').click();await wait(()=>document.body.innerText.includes('git status --short'));
+      await click('Thread actions');await wait(()=>button('Pin thread'));await click('Pin thread');await wait(()=>document.querySelector('[aria-label="Thread sidebar"]').innerText.includes('Pinned'));
+      await click('Thread actions');await click('Choose agent and model');await wait(()=>button('Agent configuration'));await click('Agent configuration');await wait(()=>button('Model')&&!document.body.innerText.includes('Loading provider models'));
       await click('Model');await wait(()=>document.querySelector('[role="combobox"]'));
       const search=document.querySelector('[role="combobox"]');fill(search,'fixture');await wait(()=>document.querySelectorAll('[role="option"]').length===1);
       search.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
@@ -67,11 +84,11 @@ app.on('browser-window-created', (_event, window) =>
       await click('Save harness');await wait(()=>!document.querySelector('[role="dialog"]'));
       const dailyTitle=(await snapshot()).workspace.tasks[0].title;
       const configured=(await snapshot()).workspace;if(configured.agents[0].model!==''||configured.agents[0].permission!=='ask'||configured.tasks[0].agentOverrides.permission!=='workspace-write'||configured.tasks[0].agentOverrides.model!=='fixture/model')throw new Error('Task override leaked into agent');
-      button('Snooze task').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+      button('Snooze thread').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
       await wait(()=>document.querySelector('[role="menu"]'));
       document.querySelector('[role="menuitem"]').focus();
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      const snoozeAnchor=document.querySelector('[aria-label="Task sidebar"] [aria-label="Snooze task"][data-state="open"]');
+      const snoozeAnchor=document.querySelector('[aria-label="Thread sidebar"] [aria-label="Snooze thread"][data-state="open"]');
       const anchorBounds=snoozeAnchor.getBoundingClientRect();
       const menuBounds=document.querySelector('[role="menu"]').getBoundingClientRect();
       if(!anchorBounds.width||!anchorBounds.height)throw new Error('Snooze anchor disappeared after menu took focus');
@@ -79,17 +96,17 @@ app.on('browser-window-created', (_event, window) =>
       [...document.querySelectorAll('[role="menuitem"]')].find(el=>el.innerText==='For 1 hour').click();
       await wait(async()=>!!(await snapshot()).workspace.tasks[0].snoozedUntil);
       await pick('Task status filter','snoozed');
-      await wait(()=>document.querySelector('[aria-label="Task sidebar"]').innerText.includes(dailyTitle));
-      button('Snooze task').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+      await wait(()=>document.querySelector('[aria-label="Thread sidebar"]').innerText.includes(dailyTitle));
+      button('Snooze thread').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
       await wait(()=>document.querySelector('[role="menu"]'));
       [...document.querySelectorAll('[role="menuitem"]')].find(el=>el.innerText==='Unsnooze').click();
       await wait(async()=>!(await snapshot()).workspace.tasks[0].snoozedUntil);
       await pick('Task status filter','active');
-      await click('Settle task');await wait(()=>button('Reopen task'));
-      await pick('Task status filter','archived');await wait(()=>document.querySelector('[aria-label="Task sidebar"]').innerText.includes(dailyTitle));
-      await click('Reopen task');await wait(async()=>!(await snapshot()).workspace.tasks[0].archived);
-      await pick('Task status filter','active');await wait(()=>button('Settle task'));await wait(()=>button('Task status filter').dataset.value==='active'&&document.querySelector('[aria-label="Task sidebar"]').innerText.includes('Pinned'));
-      await wait(()=>!document.querySelector('[aria-label="Task tool activity"]').innerText.toLowerCase().includes('running'));
+      await click('Settle thread');await wait(()=>button('Reopen thread'));
+      await pick('Task status filter','archived');await wait(()=>document.querySelector('[aria-label="Thread sidebar"]').innerText.includes(dailyTitle));
+      await click('Reopen thread');await wait(async()=>!(await snapshot()).workspace.tasks[0].archived);
+      await pick('Task status filter','active');await wait(()=>button('Settle thread'));await wait(()=>button('Task status filter').dataset.value==='active'&&document.querySelector('[aria-label="Thread sidebar"]').innerText.includes('Pinned'));
+      await wait(()=>!document.querySelector('[aria-label="Thread tool activity"]').innerText.toLowerCase().includes('running'));
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
       if(!button('Choose task model')||!button('Copy message'))throw new Error('AI Elements conversation controls are missing');
       await call('/api/tasks/message',{id:'daily',messageId:'checkpoint-verification',text:'Checkpoint verification'});
@@ -99,18 +116,18 @@ app.on('browser-window-created', (_event, window) =>
       await wait(()=>button('Review turn'));await click('Review turn');await wait(()=>button('Checkpoint file'));
       await wait(()=>document.querySelector('[role="dialog"] diffs-container')?.shadowRoot?.textContent.includes('Checkpoint fixture change'));
       await click('Close');await wait(()=>!document.querySelector('[role="dialog"]'));
-      const sidebar=document.querySelector('[aria-label="Task sidebar"]').innerText;
+      const sidebar=document.querySelector('[aria-label="Thread sidebar"]').innerText;
       if(!sidebar.includes('Daily project')||!sidebar.includes('Daily agent')||!sidebar.includes(checkpoint? (await snapshot()).runtimeHost : ''))throw new Error('Sidebar metadata missing');
-      fill(document.querySelector('[aria-label="Message task"]'),'Start steering verification');
+      fill(document.querySelector('[aria-label="Message thread"]'),'Start steering verification');
       await wait(()=>button('Send to agent')&&!button('Send to agent').disabled);await click('Send to agent');
       await wait(()=>button('Stop'));
       if(!document.querySelector('form [aria-label="Stop"]')||button('Run task')||button('Continue task')||button('New session'))throw new Error('Unexpected composer run controls');
-      fill(document.querySelector('[aria-label="Message task"]'),'Change direction immediately');
+      fill(document.querySelector('[aria-label="Message thread"]'),'Change direction immediately');
       await wait(()=>button('Steer agent')&&!button('Steer agent').disabled);await click('Steer agent');
       await wait(async()=>{const t=(await snapshot()).workspace.tasks[0];return t.turns.length===5&&t.status==='review'});
       const steered=(await snapshot()).workspace.tasks[0];
       if(steered.turns[3].status!=='cancelled'||!steered.turns[3].checkpoint.after||!steered.messages.some(m=>m.text==='Change direction immediately'))throw new Error('Steering failed');
-      const selectedRow=document.querySelector('[aria-label="Task sidebar"] button[aria-current="true"]');selectedRow.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));
+      const selectedRow=document.querySelector('[aria-label="Thread sidebar"] button[aria-current="true"]');selectedRow.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse'}));
       await wait(()=>document.querySelector('[role="tooltip"]')?.textContent.includes('terminal'));
       if(!document.querySelector('[role="tooltip"]').textContent.includes(dailyTitle))throw new Error('Hover details missing title');
       await click('Settings');await wait(()=>[...document.querySelectorAll('summary')].some(el=>el.innerText==='Titles & dictation'));
@@ -120,15 +137,15 @@ app.on('browser-window-created', (_event, window) =>
       await pick('Model','fixture/model');await pick('Reasoning level','high');
       await click('Save title settings');await wait(()=>document.body.innerText.includes('Title settings saved.'));
       const titleSettings=await call('/api/agents/title-settings/read',{});if(titleSettings.model!=='fixture/model'||titleSettings.reasoning!=='high')throw new Error('Title settings not persisted');
-      await click('Tasks');await wait(()=>button('New task'));
+      await click('Threads');await wait(()=>button('New thread'));
       const beforeCreate=await snapshot();
-      await click('New task');
+      await click('New thread');
       await wait(async()=> (await snapshot()).workspace.tasks.length===beforeCreate.workspace.tasks.length+1);
-      await wait(()=>document.querySelector('[aria-label="Message task"]')?.value==='');
+      await wait(()=>draftText()==='');
       if(document.querySelector('[role="dialog"]'))throw new Error('Task creation still opens a form');
       const createdTask=(await snapshot()).workspace.tasks.find(t=>!beforeCreate.workspace.tasks.some(old=>old.id===t.id));
       if(createdTask.messages.length||createdTask.agentId||createdTask.harness?.provider!=='codex')throw new Error('New task is not an empty direct-harness chat');
-      await pick('Task project','repo');
+      await pick('Thread project','repo');
       await pick('Working directory','worktree');await pick('Working directory','main');
       await click('Choose task model');await wait(()=>document.querySelector('[aria-label="Search models"]'));
       await wait(()=>!document.body.innerText.includes('Loading provider models')&&document.querySelector('[role="option"][data-value="fixture/model"]'));
@@ -139,21 +156,21 @@ app.on('browser-window-created', (_event, window) =>
       await wait(()=>document.querySelector('[role="option"][data-value="fixture/model"]'));
       document.querySelector('[role="option"][data-value="fixture/model"]').click();await wait(()=>!document.querySelector('[aria-label="Search models"]'));
       const chooseOption=async(group,value)=>{
-        button('Configure task permissions').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));await wait(()=>document.querySelector('[aria-label="'+group+'"] [data-value="'+value+'"]')&&!document.body.innerText.includes('Loading provider models'));
+        button('Configure thread permissions').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));await wait(()=>document.querySelector('[aria-label="'+group+'"] [data-value="'+value+'"]')&&!document.body.innerText.includes('Loading provider models'));
         const option=document.querySelector('[aria-label="'+group+'"] [data-value="'+value+'"]');
         if(!option)throw new Error('Missing harness option '+group+' '+value);
-        option.click();await wait(()=>!document.querySelector('[role="menu"]')&&!button('Configure task permissions').disabled);
+        option.click();await wait(()=>!document.querySelector('[role="menu"]')&&!button('Configure thread permissions').disabled);
       };
       await chooseOption('Reasoning level','high');await chooseOption('Service tier','priority');await chooseOption('Harness access','workspace-write');
       const inline=(await snapshot()).workspace.tasks.find(t=>t.id===createdTask.id);
       if(inline.harness.model!=='fixture/model'||inline.harness.reasoning!=='high'||inline.harness.serviceTier!=='priority'||inline.harness.permission!=='workspace-write'||JSON.stringify((await snapshot()).workspace.agents)!==JSON.stringify(beforeCreate.workspace.agents))throw new Error('Inline harness did not persist independently');
       const instruction='Simplify task creation\\nKeep the full context in the conversation.';
-      fill(document.querySelector('[aria-label="Message task"]'),instruction);
+      fill(document.querySelector('[aria-label="Message thread"]'),instruction);
       const titleFetch=window.fetch;
       window.fetch=(input,init)=>String(input).endsWith('/api/tasks/title')?Promise.resolve(new Response(JSON.stringify({error:'Title generation fixture failed'}),{status:502,headers:{'Content-Type':'application/json'}})):titleFetch(input,init);
       await wait(()=>!button('Send to agent').disabled);await click('Send to agent');
       await wait(()=>document.querySelector('[role="alert"]')?.textContent.includes('fixture failed'));
-      if(document.querySelector('[aria-label="Message task"]').value!==instruction||(await snapshot()).workspace.tasks.find(t=>t.id===createdTask.id).messages.length)throw new Error('Title failure lost or submitted task input');
+      if(draftText()!==instruction||(await snapshot()).workspace.tasks.find(t=>t.id===createdTask.id).messages.length)throw new Error('Title failure lost or submitted task input');
       window.fetch=titleFetch;await wait(()=>!button('Send to agent').disabled);await click('Send to agent');
       await wait(async()=>{const t=(await snapshot()).workspace.tasks.find(t=>t.id===createdTask.id);return t.status==='review'&&t.turns?.[0]?.model==='fixture/model'});
       const started=(await snapshot()).workspace.tasks.find(t=>t.id===createdTask.id);

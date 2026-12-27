@@ -50,6 +50,7 @@ import {
 import { useNavigation } from '../shell/navigation'
 import { useKeyboardSearch } from '../shell/keyboard-search'
 import { useMoreActions } from '../shell/more-actions'
+import { groupThreads, threadSectionKey } from '../workspace/thread-group-section'
 import { MobileActivityInboxSheet } from '../workspace/activity-inbox-sheet'
 import {
   useCallback,
@@ -385,7 +386,8 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           return items.filter((item) => item.kind === 'task')
         return collapsed.has('active') ? items.filter((item) => item.kind === 'group') : items
       })
-    const pinned = tasks.filter(({ task }) => task.pinned)
+    const { sections, ungrouped } = groupThreads(overviews, tasks, collapsed)
+    const pinned = ungrouped.filter(({ task }) => task.pinned)
     const pinnedItems: TaskListItem[] = pinned.length
       ? [
           { kind: 'group', key: 'pinned', name: uiText('Pinned'), count: pinned.length },
@@ -394,7 +396,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             : pinned.map((entry): TaskListItem => ({ kind: 'task', entry }))),
         ]
       : []
-    const attention = tasks.filter(
+    const attention = ungrouped.filter(
       ({ task, needsInput }) => !task.pinned && needsInput && !task.archived,
     )
     const attentionItems: TaskListItem[] = attention.length
@@ -410,7 +412,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             : attention.map((entry): TaskListItem => ({ kind: 'task', entry }))),
         ]
       : []
-    const active = tasks.filter(
+    const active = ungrouped.filter(
       ({ task, needsInput }) =>
         !task.pinned &&
         !needsInput &&
@@ -431,7 +433,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             : working.map((entry): TaskListItem => ({ kind: 'task', entry }))),
         ]
       : []
-    const waiting = tasks.filter(
+    const waiting = ungrouped.filter(
       ({ task, needsInput }) =>
         !task.pinned &&
         task.waitingForFeedback &&
@@ -448,11 +450,11 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
             : waiting.map((entry): TaskListItem => ({ kind: 'task', entry }))),
         ]
       : []
-    const snoozed = tasks.filter(
+    const snoozed = ungrouped.filter(
       ({ task, needsInput }) =>
         !task.pinned && !needsInput && !task.archived && isSnoozed(task, now),
     )
-    const settled = tasks.filter(({ task }) => !task.pinned && task.archived)
+    const settled = ungrouped.filter(({ task }) => !task.pinned && task.archived)
     const snoozedItems: TaskListItem[] = snoozed.length
       ? [
           { kind: 'group', key: 'snoozed', name: uiText('Snoozed'), count: snoozed.length },
@@ -495,6 +497,13 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
           ]
         : []
     const otherSections = [
+      ...sections.map(({ key, name, count, tasks }) => ({
+        key,
+        items: [
+          { kind: 'group', key, name, count },
+          ...tasks.map((entry): TaskListItem => ({ kind: 'task', entry })),
+        ] satisfies TaskListItem[],
+      })),
       { key: 'pinned', items: pinnedItems },
       { key: 'needs-input', items: attentionItems },
       { key: 'working', items: workingItems },
@@ -573,6 +582,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     ])
   }, [
     tasks,
+    overviews,
     grouping,
     now,
     projectGroups,
@@ -587,13 +597,7 @@ export default function TasksScreen({ archived = false }: { archived?: boolean }
     preferences.threadSectionOrder,
     uiText,
   ])
-  const sectionKey = useCallback(
-    (key: string) =>
-      ['settled', 'snoozed', 'working', 'waiting', 'needs-input', 'active'].includes(key)
-        ? key
-        : `${grouping}:${key}`,
-    [grouping],
-  )
+  const sectionKey = useCallback((key: string) => threadSectionKey(grouping, key), [grouping])
   // Only trailing collapsed sections can move to the bottom without changing their order.
   const { expandedItems, collapsedHeaders } = useMemo(() => {
     let footerStart = listItems.length

@@ -169,7 +169,7 @@ export function registerUpdates(
   }
   autoUpdater.on('error', (error) => {
     console.error('Desktop update failed:', error.message)
-    publish({ ...state, status: 'error', error: error.message })
+    if (state.status !== 'downloaded') publish({ ...state, status: 'error', error: error.message })
     void recover().catch((cause) =>
       console.error('Could not restore runtime after failed update:', cause),
     )

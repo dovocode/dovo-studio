@@ -104,6 +104,10 @@ describe('mobile design tokens & hardcoded-color guard (#34)', () => {
       const { hex } = compiledThemes.dovo.dark
       const theme: Record<string, string> = {
         background: hex.card,
+        surface: hex.surfaceL3,
+        elevated: hex.popover,
+        selection: hex.selection,
+        onAccent: hex['primary-foreground'],
         text: hex.foreground,
         muted: hex['muted-foreground'],
         accent: hex.primary,

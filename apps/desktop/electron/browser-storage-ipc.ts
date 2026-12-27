@@ -34,7 +34,7 @@ export function registerBrowserStorageIpc(rendererTarget: string, dataDirectory:
 
   ipcMain.handle('browser:storage', (event, raw: unknown) => {
     const senderUrl = event.senderFrame?.url ?? ''
-    if (!trustedRendererUrl(senderUrl, rendererTarget)) {
+    if (!trustedRendererUrl(senderUrl, rendererTarget, process.env.VITE_DEV_SERVER_URL)) {
       throw new Error('Untrusted browser storage caller.')
     }
     if (!raw || typeof raw !== 'object' || !('action' in raw)) {

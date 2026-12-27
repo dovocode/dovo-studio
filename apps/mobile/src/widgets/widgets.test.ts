@@ -6,7 +6,7 @@ type RegisteredWidget = {
   name: string
   render: (
     props: unknown,
-    env: { widgetFamily: string },
+    env: { widgetFamily: string; widgetRenderingMode?: string; isLuminanceReduced?: boolean },
   ) => { props?: { modifiers?: MockModifier[] } }
   initialProps: unknown
 }
@@ -22,12 +22,21 @@ vi.mock('expo-widgets', () => ({
 
 vi.mock('@expo/ui/swift-ui', () => ({
   HStack: 'HStack',
+  AccessoryWidgetBackground: 'AccessoryWidgetBackground',
+  ZStack: 'ZStack',
+  Image: 'Image',
+  Label: 'Label',
+  Spacer: 'Spacer',
   Link: 'Link',
   Text: 'Text',
   VStack: 'VStack',
 }))
 
 vi.mock('@expo/ui/swift-ui/modifiers', () => ({
+  background: (color: string) => ({ $type: 'background', color }),
+  cornerRadius: vi.fn<() => void>(),
+  frame: vi.fn<() => void>(),
+  padding: vi.fn<() => void>(),
   containerBackground: (color: string, container: string) => ({
     $type: 'containerBackground',
     color,
@@ -85,4 +94,61 @@ it('declares WidgetKit containerBackground and valid widgetURL for every configu
       }
     }
   }
+})
+
+it.each([
+  ['DovoTasks', 'accessoryCircular', 'AccessoryWidgetBackground', 'need you'],
+  ['DovoTasks', 'accessoryInline', 'hand.raised.fill', 'Dovo · 2 need you'],
+  ['DovoTasks', 'accessoryRectangular', '2 need you', 'Studio · Mac'],
+  ['DovoTasks', 'systemSmall', '2 need you', 'Build'],
+  ['DovoTasks', 'systemMedium', 'dovo://quick-ai', 'dovo://search'],
+  ['DovoTasks', 'systemLarge', 'hand.raised.fill', 'Studio · Mac'],
+  ['DovoLauncher', 'accessoryCircular', 'AccessoryWidgetBackground', 'sparkles'],
+  ['DovoLauncher', 'accessoryRectangular', 'Dovo Quick AI', '1/2 online'],
+  ['DovoLauncher', 'systemSmall', 'Quick AI', 'Ask & review'],
+  ['DovoLauncher', 'systemMedium', 'dovo://search', 'dovo://launch'],
+] as const)('renders %s %s in full color and system modes', (name, widgetFamily, first, second) => {
+  const props =
+    name === 'DovoLauncher'
+      ? { online: 1, total: 2 }
+      : {
+          running: 1,
+          waiting: 2,
+          items: [
+            {
+              title: 'Build',
+              status: 'Needs input',
+              project: 'Studio',
+              computer: 'Mac',
+              url: 'dovo://thread/mac/1',
+            },
+          ],
+        }
+  const widget = registered.get(name)!
+  const render = (env = {}) => JSON.stringify(widget.render(props, { widgetFamily, ...env }))
+  const full = render()
+  expect(full).toContain(first)
+  expect(full).toContain(second)
+  expect(full.includes('"$type":"background"')).toBe(widgetFamily.startsWith('system'))
+  for (const env of [
+    { widgetRenderingMode: 'vibrant' },
+    { widgetRenderingMode: 'accented' },
+    { isLuminanceReduced: true },
+  ]) {
+    const plain = render(env)
+    expect(plain).toContain(first)
+    expect(plain).not.toContain('"$type":"background"')
+    expect(plain).toContain('"color":"transparent"')
+  }
+})
+
+it('distinguishes working threads from the idle launch shortcut', () => {
+  const widget = registered.get('DovoTasks')!
+  const env = { widgetFamily: 'systemSmall' }
+  expect(JSON.stringify(widget.render({ running: 3, waiting: 0, items: [] }, env))).toContain(
+    '3 working',
+  )
+  const idle = JSON.stringify(widget.render(widget.initialProps, env))
+  expect(idle).toContain('All clear')
+  expect(idle).toContain('New thread')
 })

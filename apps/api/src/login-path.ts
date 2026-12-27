@@ -111,6 +111,8 @@ export function knownToolDirectories(env: NodeJS.ProcessEnv = process.env) {
     join(home, '.local/bin'),
     '/opt/homebrew/bin',
     '/opt/homebrew/sbin',
+    '/usr/local/bin',
+    '/usr/local/sbin',
     join(home, '.asdf/shims'),
     join(home, '.volta/bin'),
     join(home, '.bun/bin'),

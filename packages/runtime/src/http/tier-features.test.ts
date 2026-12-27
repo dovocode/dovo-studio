@@ -3,8 +3,10 @@ import { createServer } from 'node:http'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vite-plus/test'
+import { describe, expect, it, vi } from 'vite-plus/test'
 import { startRuntime } from '../index.js'
+import { fixture } from '../testing/fixture.js'
+import type { AgentAdapter } from '../agents/execution/types.js'
 import { discoverExternalMcpConfigs } from '../mcp-oauth/gateway.js'
 import {
   shouldCompactWhileCacheWarm,
@@ -441,5 +443,403 @@ describe('Tiers 1-3 runtime integration', () => {
     expect(exporter.peekSpans()).toHaveLength(1)
     await expect(exporter.flush()).rejects.toThrow(/fetch failed/i)
     expect(exporter.peekSpans()).toHaveLength(1)
+  })
+
+  it('wires MCP gateway servers into harness runs and pools/unpools remote connections per preference', async () => {
+    const ownerToken = 'tier-mcp-gateway-pooling-owner-token-at-least-32-chars'
+    const upstream = createServer((_req, res) => {
+      res.setHeader('content-type', 'application/json')
+      res.end(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { tools: [] } }))
+    })
+    await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', resolve))
+    const upstreamAddr = upstream.address()
+    if (!upstreamAddr || typeof upstreamAddr === 'string') throw new Error('Missing upstream port')
+
+    const seenServers: Array<{ name: string; transport: string; url?: string; auth?: string }> = []
+    const runtime = await startRuntime({
+      databasePath: ':memory:',
+      ownerToken,
+      port: 0,
+    })
+    const f = await fixture()
+    try {
+      const s = runtime.services
+      const fakeClaude: AgentAdapter = {
+        probe: async () => ({ provider: 'claude', available: true, detail: 'ok' }),
+        run: async (run) => {
+          for (const srv of run.agent.resources?.mcpServers ?? []) {
+            seenServers.push({
+              name: srv.name,
+              transport: srv.transport,
+              url: srv.transport === 'http' ? srv.url : undefined,
+              auth: srv.transport === 'http' ? srv.headerValues?.Authorization : undefined,
+            })
+          }
+          run.onSession('claude-gw-session')
+          run.onText('done')
+        },
+      }
+      vi.spyOn(s.agents, 'get').mockResolvedValue(fakeClaude)
+      s.preferences.save({ enableMcpGateway: true, enableMcpConnectionPooling: true })
+      const gwServer = s.mcpGateway.upsert({
+        name: 'Linear MCP',
+        upstreamUrl: `http://127.0.0.1:${upstreamAddr.port}/mcp`,
+        authSource: 'none',
+      })
+      s.store.update((w) => ({
+        ...w,
+        agents: [
+          {
+            id: 'claude-agent',
+            name: 'Claude',
+            provider: 'claude',
+            endpoint: '',
+            model: '',
+            instructions: '',
+            permission: 'ask',
+          },
+        ],
+        repositories: [{ id: 'repo-1', name: 'demo', path: f.directory, branch: 'main' }],
+        tasks: [
+          {
+            id: 'task-gw-1',
+            title: 'Check Linear',
+            repositoryId: 'repo-1',
+            agentId: 'claude-agent',
+            execution: 'main',
+            status: 'draft',
+            draft: '',
+            example: false,
+            messages: [],
+            files: [],
+            createdAt: '2026-12-12T00:00:00Z',
+            updatedAt: '2026-12-12T00:00:00Z',
+          },
+        ],
+      }))
+
+      await s.tasks.send('task-gw-1', 'msg-1', 'List Linear issues')
+      await vi.waitFor(() => {
+        expect(seenServers.some((srv) => srv.name === gwServer.id)).toBe(true)
+      })
+      const linearEntry = seenServers.find((srv) => srv.name === gwServer.id)!
+      expect(linearEntry.transport).toBe('http')
+      expect(linearEntry.url).toContain(`/api/mcp/up/${gwServer.id}`)
+      expect(linearEntry.auth).toMatch(/^Bearer dovo_mcpgw_/)
+
+      // Call gateway endpoint from two threads while pooling is ON -> 1 shared pool with 2 threads
+      const tokA = s.mcpGateway.issueSessionToken('task-a')
+      const tokB = s.mcpGateway.issueSessionToken('task-b')
+      const callGw = (tok: string) =>
+        fetch(`http://127.0.0.1:${runtime.port}/api/mcp/up/${gwServer.id}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+        })
+      expect((await callGw(tokA)).status).toBe(200)
+      expect((await callGw(tokB)).status).toBe(200)
+      const statsPooledRes = await fetch(`http://127.0.0.1:${runtime.port}/api/mcp/pool/stats`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${ownerToken}`, 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      const statsPooled = (await statsPooledRes.json()) as {
+        pools: Array<{ poolKey: string; serverId: string; activeThreads: number }>
+      }
+      const sharedPool = statsPooled.pools.find(
+        (p) => p.serverId === gwServer.id && p.poolKey.startsWith('pooled:'),
+      )
+      expect(sharedPool?.activeThreads).toBe(2)
+
+      // Toggle pooling OFF -> new thread requests receive isolated per-thread pool keys
+      s.preferences.save({ enableMcpConnectionPooling: false })
+      const tokC = s.mcpGateway.issueSessionToken('task-c')
+      const tokD = s.mcpGateway.issueSessionToken('task-d')
+      expect((await callGw(tokC)).status).toBe(200)
+      expect((await callGw(tokD)).status).toBe(200)
+      const statsUnpooled = s.mcpGateway.listPoolStats()
+      const threadPools = statsUnpooled.filter(
+        (p) => p.serverId === gwServer.id && p.poolKey.startsWith('isolated:'),
+      )
+      expect(threadPools.length).toBe(2)
+      expect(threadPools.every((p) => p.activeThreads === 1)).toBe(true)
+    } finally {
+      await runtime.close()
+      upstream.close()
+      await f.cleanup()
+    }
+  })
+
+  it('executes real background compaction for Claude forks and Codex native sessions', async () => {
+    const ownerToken = 'tier-bg-compaction-owner-token-at-least-32-chars'
+    const compactCalls: Array<{
+      provider: string
+      forkSession?: boolean
+      compact?: boolean
+      sessionId?: string
+    }> = []
+    const runtime = await startRuntime({
+      databasePath: ':memory:',
+      ownerToken,
+      port: 0,
+    })
+    const f = await fixture()
+    try {
+      const s = runtime.services
+      vi.spyOn(s.agents, 'get').mockImplementation(async (provider) => ({
+        probe: async () => ({ provider, available: true, detail: 'ok' }),
+        run: async (run) => {
+          if (provider === 'claude') {
+            if (run.compact) {
+              compactCalls.push({
+                provider: 'claude',
+                forkSession: run.forkSession,
+                compact: run.compact,
+                sessionId: run.sessionId,
+              })
+              run.onSession('claude-compacted-fork-2')
+              return
+            }
+            run.onSession('claude-sess-1')
+            run.onEvent?.('result', {
+              type: 'result',
+              modelUsage: {
+                'claude-sonnet': { inputTokens: 190_000, contextWindow: 200_000 },
+              },
+            })
+            run.onEvent?.('assistant', {
+              type: 'assistant',
+              message: {
+                model: 'claude-sonnet',
+                usage: { input_tokens: 190_000 },
+              },
+            })
+            await new Promise((r) => setTimeout(r, 30))
+            run.onText('done')
+            return
+          }
+          if (run.compact) {
+            compactCalls.push({
+              provider: 'codex',
+              forkSession: run.forkSession,
+              compact: run.compact,
+              sessionId: run.sessionId,
+            })
+            return
+          }
+          run.onSession('codex-sess-1')
+          run.onEvent?.('thread/tokenUsage/updated', {
+            threadId: 'codex-sess-1',
+            tokenUsage: {
+              last: { totalTokens: 190_000 },
+              modelContextWindow: 200_000,
+            },
+          })
+          await new Promise((r) => setTimeout(r, 30))
+          run.onText('done')
+        },
+      }))
+      s.store.update((w) => ({
+        ...w,
+        agents: [
+          {
+            id: 'a-claude',
+            name: 'Claude',
+            provider: 'claude',
+            endpoint: '',
+            model: '',
+            instructions: '',
+            permission: 'ask',
+          },
+          {
+            id: 'a-codex',
+            name: 'Codex',
+            provider: 'codex',
+            endpoint: '',
+            model: '',
+            instructions: '',
+            permission: 'ask',
+          },
+        ],
+        repositories: [{ id: 'r1', name: 'demo', path: f.directory, branch: 'main' }],
+        tasks: [
+          {
+            id: 't-claude',
+            title: 'Claude thread',
+            repositoryId: 'r1',
+            agentId: 'a-claude',
+            execution: 'main',
+            status: 'review',
+            sessionId: 'claude-sess-1',
+            draft: '',
+            example: false,
+            messages: [],
+            files: [],
+            createdAt: '2026-12-12T00:00:00Z',
+            updatedAt: '2026-12-12T00:00:00Z',
+          },
+          {
+            id: 't-codex',
+            title: 'Codex thread',
+            repositoryId: 'r1',
+            agentId: 'a-codex',
+            execution: 'main',
+            status: 'review',
+            sessionId: 'codex-sess-1',
+            draft: '',
+            example: false,
+            messages: [],
+            files: [],
+            createdAt: '2026-12-12T00:00:00Z',
+            updatedAt: '2026-12-12T00:00:00Z',
+          },
+        ],
+      }))
+
+      await s.tasks.send('t-claude', 'c1', 'Continue work')
+      await vi.waitFor(() => {
+        expect(s.backgroundCompaction.getState('t-claude').phase).toBe('ready')
+      })
+      expect(s.backgroundCompaction.getState('t-claude').forkSessionId).toBe(
+        'claude-compacted-fork-2',
+      )
+      expect(compactCalls).toContainEqual({
+        provider: 'claude',
+        forkSession: true,
+        compact: true,
+        sessionId: 'claude-sess-1',
+      })
+
+      await s.tasks.send('t-codex', 'x1', 'Continue codex')
+      await vi.waitFor(() => {
+        expect(compactCalls.some((c) => c.provider === 'codex' && c.compact)).toBe(true)
+      })
+      expect(compactCalls).toContainEqual({
+        provider: 'codex',
+        forkSession: undefined,
+        compact: true,
+        sessionId: 'codex-sess-1',
+      })
+    } finally {
+      await runtime.close()
+      await f.cleanup()
+    }
+  })
+
+  it('evaluates terminal account failover on usage-limit output and runs warm-cache compaction on scheduled Claude threads', async () => {
+    const ownerToken = 'tier-failover-warm-compact-owner-token-at-least-32-chars'
+    const compactTriggered: string[] = []
+    const runtime = await startRuntime({
+      databasePath: ':memory:',
+      ownerToken,
+      port: 0,
+    })
+    const f = await fixture()
+    try {
+      const s = runtime.services
+      vi.spyOn(s.agents, 'get').mockResolvedValue({
+        probe: async () => ({ provider: 'claude', available: true, detail: 'ok' }),
+        run: async (run) => {
+          if (run.compact) {
+            compactTriggered.push(run.sessionId ?? '')
+            return
+          }
+          run.onSession('claude-sched-sess')
+          run.onText('Scheduled check complete')
+        },
+      })
+      // 1. Terminal account failover: switch from exhausted default account to backup account
+      const acc1 = s.providerAccounts.createIsolatedAccount('claude', 'Primary', true)
+      const acc2 = s.providerAccounts.createIsolatedAccount('claude', 'Backup', false)
+      expect(s.providerAccounts.list('claude').find((a) => a.active)?.id).toBe(acc1.id)
+      const observer = (
+        s.terminals as unknown as {
+          outputObserver?: { onData: (id: string, chunk: string) => void }
+        }
+      ).outputObserver
+      expect(observer).toBeDefined()
+      observer!.onData('term-failover-1', 'Error: You hit your limit for Claude.')
+      expect(s.providerAccounts.list('claude').find((a) => a.active)?.id).toBe(acc2.id)
+
+      // 2. Warm-cache compaction: scheduled Claude thread whose next run is >5 min away compacts quietly
+      s.preferences.save({ enableWarmCacheCompaction: true })
+      const now = new Date()
+      const laterHour = (now.getUTCHours() + 3) % 24
+      s.store.update((w) => ({
+        ...w,
+        agents: [
+          {
+            id: 'claude-agent',
+            name: 'Claude',
+            provider: 'claude',
+            endpoint: '',
+            model: '',
+            instructions: '',
+            permission: 'ask',
+          },
+        ],
+        repositories: [{ id: 'repo-1', name: 'demo', path: f.directory, branch: 'main' }],
+        automations: [
+          {
+            id: 'auto-daily',
+            name: 'Daily Digest',
+            enabled: true,
+            nodes: [
+              {
+                id: 'trig-1',
+                type: 'automation',
+                position: { x: 0, y: 0 },
+                data: {
+                  kind: 'trigger',
+                  label: 'Daily trigger',
+                  objective: 'Check daily digest',
+                  agentId: 'claude-agent',
+                  trigger: 'schedule',
+                  schedule: `0 ${laterHour} * * *`,
+                  timezone: 'UTC',
+                  repositoryId: 'repo-1',
+                },
+              },
+            ],
+            edges: [],
+            createdAt: '2026-12-12T00:00:00Z',
+            updatedAt: '2026-12-12T00:00:00Z',
+          },
+        ],
+        tasks: [
+          {
+            id: 't-sched',
+            title: 'Scheduled digest',
+            origin: 'auto-daily',
+            repositoryId: 'repo-1',
+            agentId: 'claude-agent',
+            execution: 'main',
+            status: 'review',
+            sessionId: 'claude-sched-sess',
+            draft: '',
+            example: false,
+            messages: [
+              { id: 'm1', role: 'user', text: 'Run 1', createdAt: '2026-12-12T00:00:00Z' },
+              { id: 'm2', role: 'assistant', text: 'Ok 1', createdAt: '2026-12-12T00:00:01Z' },
+              { id: 'm3', role: 'user', text: 'Run 2', createdAt: '2026-12-12T00:00:02Z' },
+              { id: 'm4', role: 'assistant', text: 'Ok 2', createdAt: '2026-12-12T00:00:03Z' },
+              { id: 'm5', role: 'user', text: 'Run 3', createdAt: '2026-12-12T00:00:04Z' },
+              { id: 'm6', role: 'assistant', text: 'Ok 3', createdAt: '2026-12-12T00:00:05Z' },
+            ],
+            files: [],
+            createdAt: '2026-12-12T00:00:00Z',
+            updatedAt: '2026-12-12T00:00:05Z',
+          },
+        ],
+      }))
+
+      await s.tasks.send('t-sched', 'run-4', 'Run 4')
+      await vi.waitFor(() => {
+        expect(compactTriggered).toContain('claude-sched-sess')
+      })
+    } finally {
+      await runtime.close()
+      await f.cleanup()
+    }
   })
 })

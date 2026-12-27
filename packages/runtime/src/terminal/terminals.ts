@@ -235,10 +235,14 @@ export class Terminals {
   }
   private outputObserver?: {
     onData: (id: string, chunk: string) => void
+    onActivity?: (id: string, info: TerminalInfo) => void
     onClose?: (id: string) => void
   }
   setOutputObserver(observer: NonNullable<Terminals['outputObserver']>) {
     this.outputObserver = observer
+  }
+  getInfo(id: string): TerminalInfo | undefined {
+    return this.sessions.get(id)?.info
   }
   readTranscript(id: string): string | undefined {
     const session = this.sessions.get(id)
@@ -652,6 +656,7 @@ export class Terminals {
   private persist(session: Session, notifyParent = true) {
     // Every status source ends here: PTY reports, hook and foreground polls, start and exit.
     notifyObservers(session, 'change')
+    this.outputObserver?.onActivity?.(session.info.id, session.info)
     if (notifyParent) this.publishChild(session)
     if (
       !session.recovery ||

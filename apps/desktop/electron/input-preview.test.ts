@@ -285,6 +285,17 @@ it('disables disconnected answers and respects dismissal and the preference', as
   expect(f.windows[1].visible).toBe(false)
 })
 
+it.each([
+  { outcomes: { choice: 'replied_in_chat' } },
+  { secretReferencesByQuestion: { choice: { provider: 'environment', reference: 'TEST_KEY' } } },
+])('forwards question details to the runtime', async (details) => {
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ ok: true }))
+  vi.stubGlobal('fetch', fetcher)
+  const { invoke } = await fixture()
+  await invoke('answer', { key: inputPreviewKey(item), answer: {}, ...details })
+  expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject(details)
+})
+
 it('keeps failed answers visible and permits retry with the same request ID after a lost response', async () => {
   const calls: unknown[] = []
   const fetcher = vi.fn<typeof fetch>(async (_url, init) => {

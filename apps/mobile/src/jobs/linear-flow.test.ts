@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test'
 import type { Automation } from '@dovo/protocol'
-import { triggerSummary, linearNodes, newAutomationNode, withLinearNodes } from './linear-flow'
+import {
+  automationChanges,
+  linearNodes,
+  newAutomationNode,
+  triggerSummary,
+  withLinearNodes,
+} from './linear-flow'
 
 const defaults = { repositoryId: 'project', agentId: 'agent', timezone: 'Europe/Amsterdam' }
 function fixture(): Automation {
@@ -70,4 +76,28 @@ it('preserves a one-time date and time zone through mobile edits and summaries',
     timezone: trigger.timezone,
   })
   expect(triggerSummary(edited)).toBe('One time · 2026-10-28 09:30 · Europe/Amsterdam')
+})
+
+it('names the calendar schedules that the editor offers', () => {
+  const flow = fixture()
+  Object.assign(flow.nodes[0].data, {
+    trigger: 'schedule',
+    schedule: 'FREQ=MONTHLY;BYDAY=1MO;BYHOUR=9;BYMINUTE=0',
+    timezone: 'UTC',
+  })
+  expect(triggerSummary(flow)).toBe('Monthly · 1st Monday at 09:00 · UTC')
+})
+
+it('saves edited routine options, clears removed ones and leaves unchanged ones out', () => {
+  const flow = fixture()
+  const policy = { startupRetry: true }
+  expect(automationChanges(flow, { ...flow, name: ' Nightly ', policy })).toEqual({
+    name: { before: 'Review', after: 'Nightly' },
+    nodes: { before: flow.nodes, after: flow.nodes },
+    edges: { before: flow.edges, after: flow.edges },
+    policy: { before: null, after: policy },
+  })
+  expect(automationChanges({ ...flow, policy }, flow)).toMatchObject({
+    policy: { before: policy, after: null },
+  })
 })

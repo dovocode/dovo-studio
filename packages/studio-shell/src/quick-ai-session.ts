@@ -6,6 +6,8 @@ import {
   type AiWorkflow,
 } from '@dovo/protocol'
 
+export const QUICK_AI_RECENT_HEADING = 'Recent · saved on this device'
+
 type Reply = { answer: string; modelName: string }
 export type AiTurn = QuickAiRequest['history'][number] &
   Reply & {

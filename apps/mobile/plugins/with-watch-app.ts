@@ -12,9 +12,30 @@ export const WATCH_BRIDGE_FILENAME = 'DovoWatchBridge.swift'
 export const WATCH_TARGET_NAME = 'DovoWatch'
 export const WATCH_WIDGET_TARGET_NAME = 'DovoWatchWidget'
 export const WATCH_ASSETS_CATALOG = 'Assets.xcassets'
-const WATCH_SOURCE_FILES = ['DovoWatchApp.swift', 'WatchStartThreadView.swift'] as const
-const WATCH_ALL_FILES = ['Info.plist', 'DovoWatch.entitlements', ...WATCH_SOURCE_FILES] as const
-const WATCH_GROUP_FILES = [...WATCH_ALL_FILES, WATCH_ASSETS_CATALOG] as const
+/**
+ * Compiled into both the iPhone app and the Watch app. node-xcode reuses file references with the
+ * same path, so the route gets another name than its copy in the keyboard target.
+ */
+export const WATCH_SHARED_SOURCES = [
+  { file: 'WatchRuntimeRequests.swift', source: 'plugins/watch/shared/WatchRuntimeRequests.swift' },
+  { file: 'WatchRuntimeRoute.swift', source: 'plugins/keyboard/ios/KeyboardRuntimeRoute.swift' },
+] as const
+const WATCH_OWN_FILES = [
+  'Info.plist',
+  'DovoWatch.entitlements',
+  'DovoWatchApp.swift',
+  'WatchStartThreadView.swift',
+] as const
+const WATCH_SOURCE_FILES = [
+  'DovoWatchApp.swift',
+  'WatchStartThreadView.swift',
+  ...WATCH_SHARED_SOURCES.map(({ file }) => file),
+]
+const WATCH_GROUP_FILES = [
+  ...WATCH_OWN_FILES,
+  ...WATCH_SHARED_SOURCES.map(({ file }) => file),
+  WATCH_ASSETS_CATALOG,
+]
 
 type PbxProject = {
   hash: XcodeProject['hash']
@@ -47,10 +68,14 @@ type PbxProject = {
         productType?: string
         buildConfigurationList?: string
         productReference?: string
+        buildPhases?: PbxReference[]
+        dependencies?: PbxReference[]
       }
     | string
   >
 }
+
+type PbxReference = { value: string; comment?: string }
 
 function separateExtensionPlists(project: XcodeProject) {
   const references = project.pbxFileReferenceSection()
@@ -90,13 +115,23 @@ export function registerIosWatchBridgeSource(
   project: XcodeProject,
   projectName: string,
 ): XcodeProject {
-  const filepath = `${projectName}/${WATCH_BRIDGE_FILENAME}`
-  if (project.hasFile(filepath)) return project
-  return IOSConfig.XcodeUtils.addBuildSourceFileToGroup({
-    filepath,
-    groupName: projectName,
-    project,
-  })
+  for (const file of [WATCH_BRIDGE_FILENAME, ...WATCH_SHARED_SOURCES.map(({ file }) => file)]) {
+    const filepath = `${projectName}/${file}`
+    if (project.hasFile(filepath)) continue
+    IOSConfig.XcodeUtils.addBuildSourceFileToGroup({ filepath, groupName: projectName, project })
+  }
+  return project
+}
+
+/** Adds shared sources to a Watch target that an earlier version of this plugin generated. */
+function addMissingWatchSources(project: XcodeProject, targetUuid: string) {
+  // The paths start at the project root, so the references belong to the group at that root.
+  const { mainGroup } = project.getFirstProject().firstProject
+  for (const { file } of WATCH_SHARED_SOURCES) {
+    const filepath = `${WATCH_TARGET_NAME}/${file}`
+    if (project.hasFile(filepath)) continue
+    project.addSourceFile(filepath, { target: targetUuid }, mainGroup)
+  }
 }
 
 export function configureWatchXcodeTarget(
@@ -157,6 +192,7 @@ export function configureWatchXcodeTarget(
       }
     }
   }
+  addMissingWatchSources(project, targetUuid)
 
   separateExtensionPlists(project)
 
@@ -233,6 +269,83 @@ export function isWatchComplicationEnabled(): boolean {
   )
 }
 
+const WATCH_WIDGET_EMBED_PHASE = 'Embed App Extensions'
+
+/**
+ * node-xcode embeds every app extension in the first target, which is the iPhone app. watchOS only
+ * finds a widget inside the Watch app, so move the product and its dependency there.
+ */
+function embedWatchWidgetInWatchApp(project: XcodeProject, widgetKey: string) {
+  const pbx = project as PbxProject
+  const watchKey = findWatchTargetKey(project, WATCH_TARGET_NAME)
+  if (!watchKey) return
+  const nativeTargets = pbx.pbxNativeTargetSection()
+  const watchTarget = nativeTargets[watchKey]
+  const widgetTarget = nativeTargets[widgetKey]
+  if (typeof watchTarget !== 'object' || typeof widgetTarget !== 'object') return
+
+  const objects = project.hash.project.objects
+  const buildFiles: Record<string, { fileRef?: string } | string> = objects.PBXBuildFile ?? {}
+  const productBuildFile = Object.keys(buildFiles).find((key) => {
+    const entry = buildFiles[key]
+    return typeof entry === 'object' && entry.fileRef === widgetTarget.productReference
+  })
+  if (!productBuildFile) throw new Error('The Watch widget product is missing from the project')
+
+  const copyPhases: Record<string, { files: PbxReference[] } | string> =
+    objects.PBXCopyFilesBuildPhase ?? {}
+  const dependencies: Record<string, { target: string; targetProxy: string } | string> =
+    objects.PBXTargetDependency ?? {}
+  const embedsWidget = (phaseKey: string) => {
+    const phase = copyPhases[phaseKey]
+    return typeof phase === 'object' && phase.files.some((file) => file.value === productBuildFile)
+  }
+  const dependsOnWidget = (dependencyKey: string) => {
+    const dependency = dependencies[dependencyKey]
+    return typeof dependency === 'object' && dependency.target === widgetKey
+  }
+
+  for (const [targetKey, target] of Object.entries(nativeTargets)) {
+    if (typeof target !== 'object' || targetKey === watchKey) continue
+    for (const { value: phaseKey } of target.buildPhases ?? []) {
+      const phase = copyPhases[phaseKey]
+      if (typeof phase !== 'object' || !embedsWidget(phaseKey)) continue
+      phase.files = phase.files.filter((file) => file.value !== productBuildFile)
+      if (phase.files.length > 0) continue
+      target.buildPhases = target.buildPhases?.filter(({ value }) => value !== phaseKey)
+      delete copyPhases[phaseKey]
+      delete copyPhases[`${phaseKey}_comment`]
+    }
+    for (const { value: dependencyKey } of target.dependencies ?? []) {
+      const dependency = dependencies[dependencyKey]
+      if (typeof dependency !== 'object' || !dependsOnWidget(dependencyKey)) continue
+      target.dependencies = target.dependencies?.filter(({ value }) => value !== dependencyKey)
+      delete objects.PBXContainerItemProxy?.[dependency.targetProxy]
+      delete objects.PBXContainerItemProxy?.[`${dependency.targetProxy}_comment`]
+      delete dependencies[dependencyKey]
+      delete dependencies[`${dependencyKey}_comment`]
+    }
+  }
+
+  if (!watchTarget.dependencies?.some(({ value }) => dependsOnWidget(value))) {
+    pbx.addTargetDependency(watchKey, [widgetKey])
+  }
+  if (!watchTarget.buildPhases?.some(({ value }) => embedsWidget(value))) {
+    // The app_extension folder type copies to PlugIns.
+    const { uuid } = pbx.addBuildPhase(
+      [],
+      'PBXCopyFilesBuildPhase',
+      WATCH_WIDGET_EMBED_PHASE,
+      watchKey,
+      'app_extension',
+    )
+    const comment = `${WATCH_WIDGET_TARGET_NAME}.appex in ${WATCH_WIDGET_EMBED_PHASE}`
+    const phase = objects.PBXCopyFilesBuildPhase[uuid]
+    phase.files.push({ value: productBuildFile, comment })
+    buildFiles[`${productBuildFile}_comment`] = comment
+  }
+}
+
 export function configureWatchWidgetXcodeTarget(
   project: XcodeProject,
   options: {
@@ -267,11 +380,9 @@ export function configureWatchWidgetXcodeTarget(
       'Sources',
       targetUuid,
     )
-    const watchTargetKey = findWatchTargetKey(project, WATCH_TARGET_NAME)
-    if (watchTargetKey) {
-      pbx.addTargetDependency(watchTargetKey, [targetUuid])
-    }
   }
+  embedWatchWidgetInWatchApp(project, targetUuid)
+  separateExtensionPlists(project)
   const manualProfile = options.provisioningProfile?.trim() || ''
   const configs = pbx.pbxXCBuildConfigurationSection()
   const nativeTarget = pbx.pbxNativeTargetSection()[targetUuid]
@@ -314,8 +425,9 @@ export function configureWatchWidgetXcodeTarget(
 
 /**
  * Wires Apple Watch thread-starting support:
- * 1. Always registers `DovoWatchBridge.swift` in the main iOS target (headless Watch App Intent
- *    `StartThreadFromWatchIntent` + `WatchConnectivity` bridge — zero extra provisioning needed).
+ * 1. Always registers `DovoWatchBridge.swift` and the shared sources in the main iOS target
+ *    (headless Watch App Intent `StartThreadFromWatchIntent` and the `WatchConnectivity` bridge,
+ *    which need no extra provisioning).
  * 2. When `DOVO_WATCH_ENABLED=1` or `DOVO_WATCH_PROVISIONING_PROFILE` is set, also adds and embeds
  *    the native watchOS companion app target (`DovoWatch.app`).
  */
@@ -335,14 +447,21 @@ const withWatchApp: ConfigPlugin = (config) => {
       const bridgeDestDir = join(mod.modRequest.platformProjectRoot, projectName)
       mkdirSync(bridgeDestDir, { recursive: true })
       copyFileSync(bridgeSource, join(bridgeDestDir, WATCH_BRIDGE_FILENAME))
+      const copySharedSources = (directory: string) => {
+        for (const { file, source } of WATCH_SHARED_SOURCES) {
+          copyFileSync(join(mod.modRequest.projectRoot, source), join(directory, file))
+        }
+      }
+      copySharedSources(bridgeDestDir)
 
       if (includeWatchTarget) {
         const watchSourceDir = join(mod.modRequest.projectRoot, 'plugins/watch/watchos')
         const watchDestDir = join(mod.modRequest.platformProjectRoot, WATCH_TARGET_NAME)
         mkdirSync(watchDestDir, { recursive: true })
-        for (const file of WATCH_ALL_FILES) {
+        for (const file of WATCH_OWN_FILES) {
           copyFileSync(join(watchSourceDir, file), join(watchDestDir, file))
         }
+        copySharedSources(watchDestDir)
         const assetsDir = join(watchDestDir, WATCH_ASSETS_CATALOG)
         const appIconDir = join(assetsDir, 'AppIcon.appiconset')
         mkdirSync(appIconDir, { recursive: true })
@@ -392,7 +511,7 @@ const withWatchApp: ConfigPlugin = (config) => {
   <key>CFBundleDevelopmentRegion</key>
   <string>$(DEVELOPMENT_LANGUAGE)</string>
   <key>CFBundleDisplayName</key>
-  <string>Dovo Attention</string>
+  <string>Dovo Studio</string>
   <key>CFBundleExecutable</key>
   <string>$(EXECUTABLE_NAME)</string>
   <key>CFBundleIdentifier</key>

@@ -1647,3 +1647,130 @@ it('handles five_hour_line_reached and conversation_ended terminal reasons', asy
   expect(activities).toContainEqual(['Claude conversation ended', 'status'])
   mocks.query.mockReset()
 })
+
+it('allows Claude workflow member tools after the parent turn ends and denies after completion', async () => {
+  const adapter = createClaudeAdapter()
+  const pressure = vi.spyOn(warmProcesses, 'releaseIdleProvider').mockReturnValue(false)
+  let finishWorkflow = () => {}
+  const workflowFinished = new Promise<void>((resolve) => {
+    finishWorkflow = resolve
+  })
+  let options: Options | undefined
+  mocks.query.mockImplementation(({ prompt, options: current }) => {
+    options = current
+    return {
+      async *[Symbol.asyncIterator]() {
+        if (typeof prompt === 'string') throw new Error('Expected streaming input')
+        for await (const _message of prompt) {
+          yield {
+            type: 'system',
+            subtype: 'task_started',
+            session_id: 'wf-session',
+            task_id: 'wf-1',
+            task_type: 'local_workflow',
+            workflow_name: 'review',
+            description: 'Review PR',
+            output_file: '/tmp/claude-wf/workflow.jsonl',
+          }
+          yield {
+            type: 'system',
+            subtype: 'task_progress',
+            session_id: 'wf-session',
+            task_id: 'wf-1',
+            workflow_progress: [
+              {
+                type: 'workflow_agent',
+                index: 0,
+                label: 'Reader',
+                state: 'start',
+                startedAt: Date.now(),
+                agentId: 'reader-agent-1',
+              },
+            ],
+          }
+          yield {
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            session_id: 'wf-session',
+            result: 'Started',
+          }
+          await workflowFinished
+          yield {
+            type: 'system',
+            subtype: 'task_notification',
+            session_id: 'wf-session',
+            task_id: 'wf-1',
+            status: 'completed',
+            summary: 'Done',
+          }
+        }
+      },
+      close: finishWorkflow,
+    }
+  })
+
+  const native = vi.fn<NonNullable<AgentRun['onSubagentEvent']>>()
+  const run = nativeRun(native)
+  const approve = vi.fn<NonNullable<AgentRun['nativeAgentInteractions']>['approve']>(
+    async () => 'approve' as const,
+  )
+  run.nativeAgentInteractions = { active: () => true, approve, ask: async () => null }
+  const controller = new AbortController()
+  const request = {
+    signal: controller.signal,
+    agentID: 'reader-agent-1',
+    toolUseID: 'tool-1',
+    requestId: 'req-1',
+  }
+  try {
+    await adapter.run(run)
+    if (!options?.canUseTool) throw new Error('Expected permission handler')
+    const preToolUse = options.hooks?.PreToolUse?.[0]?.hooks?.[0]
+    if (!preToolUse) throw new Error('Expected PreToolUse hook')
+
+    // Workflow member matches via transcript path agent-<agentId>.jsonl after turn ends.
+    const hookResult = await preToolUse(
+      {
+        hook_event_name: 'PreToolUse',
+        session_id: 'wf-session',
+        transcript_path: '/tmp/claude-wf/agent-reader-agent-1.jsonl',
+        cwd: '/tmp',
+        tool_name: 'Read',
+        tool_input: { file_path: '/tmp/a.ts' },
+        tool_use_id: 'tool-1',
+        agent_id: 'reader-agent-1',
+      },
+      'tool-1',
+      { signal: request.signal },
+    )
+    expect(hookResult).toEqual({})
+    await expect(options.canUseTool('Bash', { command: 'ls' }, request)).resolves.toMatchObject({
+      behavior: 'allow',
+    })
+    expect(approve).toHaveBeenCalledOnce()
+
+    // Another member invoking a tool while the workflow coordinator is still running is allowed.
+    await expect(
+      options.canUseTool('Bash', { command: 'pwd' }, { ...request, agentID: 'writer-agent-2' }),
+    ).resolves.toMatchObject({ behavior: 'allow' })
+    expect(approve).toHaveBeenCalledTimes(2)
+
+    finishWorkflow()
+    await vi.waitFor(() =>
+      expect(native).toHaveBeenCalledWith(
+        'system',
+        expect.objectContaining({ subtype: 'task_notification', task_id: 'wf-1' }),
+        'wf-session',
+      ),
+    )
+    await expect(options.canUseTool('Bash', { command: 'ls' }, request)).resolves.toMatchObject({
+      behavior: 'deny',
+    })
+  } finally {
+    finishWorkflow()
+    await adapter.dispose?.()
+    pressure.mockRestore()
+    mocks.query.mockReset()
+  }
+})

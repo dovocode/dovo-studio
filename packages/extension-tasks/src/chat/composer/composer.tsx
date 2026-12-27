@@ -159,10 +159,6 @@ import {
 import { ComposerHarnessControls } from './composer-harness-controls'
 import { ComposerWorkspace, type WorkspaceControls } from './composer-workspace'
 import type { SelectRemoteProject } from './composer-project'
-import {
-  StartupDetailsToggle,
-  useStartupDetailsOpen,
-} from '../../task-creation/startup-details-card'
 const selectComposerBotAvatarSig = (
   state: Pick<
     WorkspaceContextValue,
@@ -1769,7 +1765,6 @@ export function Composer({
   const [infoOpen, setInfoOpen] = useState(false)
   const [infoContainer, setInfoContainer] = useState<HTMLDivElement | null>(null)
   const [handoffNoticeContainer, setHandoffNoticeContainer] = useState<HTMLDivElement | null>(null)
-  const [startupDetailsOpen, toggleStartupDetails] = useStartupDetailsOpen()
   const composerInUse = useComposerInUse(composerRoot)
   const startingThread = task.messages.length === 0 && task.status === 'draft'
   const showAgentControls =
@@ -1792,10 +1787,24 @@ export function Composer({
     agent &&
     (!!editing || task.status === 'running' || !!task.queue?.length || !!turnSettings)
   )
+  const showStartupR4 = startup && !task.bot && !pendingQuestion
+  const startupTargetLocked = sending || !!task.archived || machineMoving || serverUploads.busy
   const renderControls = ({ model, access }: ComposerControlSlots) => (
     <>
       <div className="studio-composer-bar-group">{model}</div>
-      {access && <div className="studio-composer-bar-group ml-auto">{access}</div>}
+      {showStartupR4 && (
+        <ComposerWorkspace
+          task={task}
+          layout="runtime"
+          disabled={startupTargetLocked}
+          serverUploadLocked={serverUploads.busy}
+          onMachineMoving={setMachineMoving}
+          onSelectRemote={onSelectRemote}
+        />
+      )}
+      {access && (
+        <div className={cn('studio-composer-bar-group', !showStartupR4 && 'ml-auto')}>{access}</div>
+      )}
     </>
   )
   const accessSlot = null
@@ -1963,7 +1972,6 @@ export function Composer({
       noticeContainer={handoffNoticeContainer}
     />
   )
-  const showStartupR4 = startup && !task.bot && !pendingQuestion
   const composerShell = (
     <div
       className="task-composer shrink-0"
@@ -2046,24 +2054,16 @@ export function Composer({
         <div
           data-composer-above=""
           className="studio-composer-above mx-auto w-full max-w-[var(--chat-max)]"
+          inert={machineMoving || undefined}
         >
-          <div className="studio-composer-bar-group" inert={machineMoving || undefined}>
-            <ComposerWorkspace
-              task={task}
-              layout="picker"
-              disabled={sending || !!task.archived || machineMoving || serverUploads.busy}
-              serverUploadLocked={serverUploads.busy}
-              onMachineMoving={setMachineMoving}
-              onSelectRemote={onSelectRemote}
-            />
-          </div>
-          <div className="studio-composer-bar-group ml-auto">
-            <StartupDetailsToggle
-              open={startupDetailsOpen}
-              onToggle={() => toggleStartupDetails()}
-              disabled={sending || machineMoving}
-            />
-          </div>
+          <ComposerWorkspace
+            task={task}
+            layout="picker"
+            disabled={startupTargetLocked}
+            serverUploadLocked={serverUploads.busy}
+            onMachineMoving={setMachineMoving}
+            onSelectRemote={onSelectRemote}
+          />
         </div>
       )}
       <ComposerSurface
@@ -2922,17 +2922,6 @@ export function Composer({
   return (
     <div className={showStartupR4 ? 'startup-r4-shell' : 'contents'}>
       <div className={showStartupR4 ? 'startup-r4-main' : 'contents'}>{composerShell}</div>
-      {showStartupR4 && startupDetailsOpen && (
-        <ComposerWorkspace
-          task={task}
-          layout="details-card"
-          disabled={sending || !!task.archived || machineMoving || serverUploads.busy}
-          serverUploadLocked={serverUploads.busy}
-          onMachineMoving={setMachineMoving}
-          onSelectRemote={onSelectRemote}
-          onCloseDetails={() => toggleStartupDetails(false)}
-        />
-      )}
     </div>
   )
 }

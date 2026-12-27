@@ -88,6 +88,26 @@ it('filters real Bot task nodes, shows schedule/time zone and review steps, and 
   expect(runs[0].id).toBe('old')
 })
 
+it('shows calendar schedule names for RRULE triggers instead of raw Cron prefixes', () => {
+  const rruleFlow: Automation = {
+    ...flow,
+    id: 'monthly',
+    nodes: flow.nodes.map((node) =>
+      node.id === 'trigger'
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              schedule: 'FREQ=MONTHLY;BYDAY=1MO;BYHOUR=9;BYMINUTE=0',
+            },
+          }
+        : node,
+    ),
+  }
+  const routines = botRoutines('bot', [rruleFlow], [])
+  expect(routines[0].triggers).toEqual(['Monthly · 1st Monday at 09:00 · Europe/Amsterdam'])
+})
+
 it('keeps active workers distinct from completed routine turns and highlights review and latest failure', () => {
   expect(
     botWorkSummary(task, [task], [flow], [run('done', 'completed', '2026-11-02')]),

@@ -2109,6 +2109,12 @@ function parseIsoDateTime(text: string): Date | null {
   return Number.isFinite(date.getTime()) ? date : null
 }
 
+function safeIsoString(ms: number): string | null {
+  if (!Number.isFinite(ms)) return null
+  const date = new Date(ms)
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null
+}
+
 function addDurationToDate(baseMs: number, amount: number, unitRaw: string): number | null {
   const unit = unitRaw.toLowerCase()
   const base = new Date(baseMs)
@@ -2235,12 +2241,13 @@ function detectDateAndTime(text: string, nowMs: number): LauncherUtilityResult[]
     }
     if (baseMs !== null && Number.isFinite(qty)) {
       const nextMs = addDurationToDate(baseMs, qty, unit)
-      if (nextMs !== null && Number.isFinite(nextMs)) {
+      const nextIso = nextMs !== null ? safeIsoString(nextMs) : null
+      if (nextMs !== null && nextIso !== null) {
         const nextDate = new Date(nextMs)
         pushResult(results, seen, {
           id: 'time:calc-iso',
           title: 'Date (ISO UTC)',
-          value: nextDate.toISOString(),
+          value: nextIso,
         })
         pushResult(results, seen, {
           id: 'time:calc-unix-s',
@@ -2264,12 +2271,12 @@ function detectDateAndTime(text: string, nowMs: number): LauncherUtilityResult[]
     const qty = Number((relInMatch ?? relAgoMatch)![1]) * (relAgoMatch ? -1 : 1)
     const unit = (relInMatch ?? relAgoMatch)![2]!
     const nextMs = addDurationToDate(nowMs, qty, unit)
-    if (nextMs !== null && Number.isFinite(nextMs)) {
-      const nextDate = new Date(nextMs)
+    const nextIso = nextMs !== null ? safeIsoString(nextMs) : null
+    if (nextMs !== null && nextIso !== null) {
       pushResult(results, seen, {
         id: 'time:rel-iso',
         title: 'Date (ISO UTC)',
-        value: nextDate.toISOString(),
+        value: nextIso,
       })
       pushResult(results, seen, {
         id: 'time:rel-unix-s',
@@ -2410,6 +2417,8 @@ function detectCron(text: string): LauncherUtilityResult[] {
   if (parts.length !== 5) return []
   // Require at least one cron metacharacter so 5 ordinary integers don't collide
   if (!parts.some((p) => /[*,-/]/.test(p))) return []
+  // Do not hijack valid arithmetic expressions such as "2 * 3 * 4"
+  if (evaluateMath(text) !== null) return []
   const [min, hour, dom, month, dow] = parts as [string, string, string, string, string]
   if (
     !isValidCronField(min, 0, 59) ||
@@ -2712,13 +2721,17 @@ function detectJwt(text: string, nowMs: number): LauncherUtilityResult[] {
   }
   if (typeof payloadObj.iss === 'string') summaryParts.push(`iss: ${payloadObj.iss}`)
   if (typeof payloadObj.iat === 'number' && Number.isFinite(payloadObj.iat)) {
-    summaryParts.push(`iat: ${new Date(payloadObj.iat * 1000).toISOString()}`)
+    const iatIso = safeIsoString(payloadObj.iat * 1000)
+    summaryParts.push(iatIso ? `iat: ${iatIso}` : `iat: ${payloadObj.iat} (out of range)`)
   }
   if (typeof payloadObj.exp === 'number' && Number.isFinite(payloadObj.exp)) {
     const expMs = payloadObj.exp * 1000
     const status = expMs <= nowMs ? 'expired' : 'valid'
+    const expIso = safeIsoString(expMs)
     summaryParts.push(
-      `exp: ${new Date(expMs).toISOString()} (${status}, ${formatRelativeDelta(expMs, nowMs)})`,
+      expIso
+        ? `exp: ${expIso} (${status}, ${formatRelativeDelta(expMs, nowMs)})`
+        : `exp: ${payloadObj.exp} (${status}, out of range)`,
     )
   }
 
@@ -2756,7 +2769,7 @@ function isTrackingParam(key: string): boolean {
 }
 
 function searchParamsToRecord(params: URLSearchParams): Record<string, string | string[]> {
-  const out: Record<string, string | string[]> = {}
+  const out = Object.create(null) as Record<string, string | string[]>
   for (const [k, v] of params.entries()) {
     const existing = out[k]
     if (existing === undefined) {
@@ -3118,13 +3131,15 @@ function detectUuidAndIds(
     let info = `Version ${version} · ${variant}`
     if (version === 7) {
       const tsMs = Number(BigInt('0x' + compact.slice(0, 12)))
-      const iso = new Date(tsMs).toISOString()
-      info += ` · ${iso}`
-      pushResult(results, seen, {
-        id: 'uuid:v7-timestamp',
-        title: 'UUID v7 timestamp (ISO)',
-        value: iso,
-      })
+      const iso = safeIsoString(tsMs)
+      if (iso) {
+        info += ` · ${iso}`
+        pushResult(results, seen, {
+          id: 'uuid:v7-timestamp',
+          title: 'UUID v7 timestamp (ISO)',
+          value: iso,
+        })
+      }
     }
     pushResult(results, seen, { id: 'uuid:info', title: 'UUID info', value: info })
     pushResult(results, seen, { id: 'uuid:compact', title: 'UUID (compact)', value: compact })

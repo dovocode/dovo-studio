@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Linking, View } from 'react-native'
 import {
   mcpOAuthDisconnectSchema,
@@ -43,6 +43,8 @@ export function McpOAuthSection(
     overviews.find((entry) => entry.profile.id === activeId) ?? { snapshot },
   )
   const [status, setStatus] = useState<McpOAuthStatus>()
+  const [statusError, setStatusError] = useState('')
+  const statusRequest = useRef(0)
   const [flow, setFlow] = useState<McpOAuthFlow>()
   const [flowStartedAt, setFlowStartedAt] = useState(0)
   const [pollStalled, setPollStalled] = useState(false)
@@ -57,16 +59,24 @@ export function McpOAuthSection(
   const ready =
     supported && connected && (thread || (target?.name && /^https?:\/\//.test(target.url)))
   const refresh = async () => {
+    const request = ++statusRequest.current
+    setStatusError('')
     if (!ready || !server?.oauth || !target) return setStatus(undefined)
-    const result = await call(
-      '/api/agents/mcp/oauth',
-      { action: 'status', servers: [target] },
-      mcpOAuthStatusListSchema,
-    )
-    setStatus(result.statuses[0])
+    try {
+      const result = await call(
+        '/api/agents/mcp/oauth',
+        { action: 'status', servers: [target] },
+        mcpOAuthStatusListSchema,
+      )
+      if (request === statusRequest.current) setStatus(result.statuses[0])
+    } catch (cause) {
+      if (request !== statusRequest.current) return
+      setStatus(undefined)
+      setStatusError(cause instanceof Error ? cause.message : String(cause))
+    }
   }
   useEffect(() => {
-    void refresh().catch(() => {})
+    void refresh()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [!!ready, server?.oauth !== undefined, target?.name, target?.url])
   const checkFlowStatus = async (activeFlow: McpOAuthFlow) => {
@@ -180,13 +190,15 @@ export function McpOAuthSection(
             <Text accessibilityLiveRegion="polite">
               {!ready
                 ? uiText('Enter a name and server URL, and connect to the computer, to sign in.')
-                : status?.state === 'connected'
-                  ? uiText('Signed in on {value0}.', { value0: computer })
-                  : status?.state === 'expired'
-                    ? uiText('The sign-in on {value0} expired. Select Reconnect.', {
-                        value0: computer,
-                      })
-                    : uiText('Not signed in on {value0}.', { value0: computer })}
+                : statusError
+                  ? statusError
+                  : status?.state === 'connected'
+                    ? uiText('Signed in on {value0}.', { value0: computer })
+                    : status?.state === 'expired'
+                      ? uiText('The sign-in on {value0} expired. Select Reconnect.', {
+                          value0: computer,
+                        })
+                      : uiText('Not signed in on {value0}.', { value0: computer })}
             </Text>
           )}
           {flow ? (
@@ -263,32 +275,41 @@ export function McpOAuthSection(
           ) : (
             ready && (
               <>
-                <Action
-                  secondary
-                  label={
-                    thread
-                      ? uiText('Sign in')
-                      : !status || status.state === 'disconnected'
-                        ? uiText('Connect')
-                        : uiText('Reconnect')
-                  }
-                  disabled={blocked}
-                  onPress={() =>
-                    void run(async () => {
-                      const started = await call(
-                        '/api/agents/mcp/oauth',
-                        thread
-                          ? { action: 'thread-connect', ...thread.thread }
-                          : { action: 'connect', server: target },
-                        mcpOAuthFlowSchema,
-                      )
-                      setFlow(started)
-                      setFlowStartedAt(Date.now())
-                      setPollStalled(false)
-                      await Linking.openURL(started.authorizationUrl)
-                    })
-                  }
-                />
+                {statusError ? (
+                  <Action
+                    secondary
+                    label={uiText('Retry')}
+                    disabled={blocked}
+                    onPress={() => void run(refresh)}
+                  />
+                ) : (
+                  <Action
+                    secondary
+                    label={
+                      thread
+                        ? uiText('Sign in')
+                        : !status || status.state === 'disconnected'
+                          ? uiText('Connect')
+                          : uiText('Reconnect')
+                    }
+                    disabled={blocked}
+                    onPress={() =>
+                      void run(async () => {
+                        const started = await call(
+                          '/api/agents/mcp/oauth',
+                          thread
+                            ? { action: 'thread-connect', ...thread.thread }
+                            : { action: 'connect', server: target },
+                          mcpOAuthFlowSchema,
+                        )
+                        setFlow(started)
+                        setFlowStartedAt(Date.now())
+                        setPollStalled(false)
+                        await Linking.openURL(started.authorizationUrl)
+                      })
+                    }
+                  />
+                )}
                 {status && status.state !== 'disconnected' && (
                   <Action
                     secondary

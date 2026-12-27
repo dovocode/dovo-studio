@@ -5,7 +5,7 @@ export const MAX_SNSS_COMMANDS = 100_000
 
 const SNSS_MAGIC = 'SNSS'
 const SNSS_VERSION_PLAIN = 1
-const SNSS_VERSION_ENCRYPTED = 3
+const SNSS_VERSION_WITH_MARKER = 3
 const MAX_PICKLE_STRING_BYTES = 65_536
 const MAX_PICKLE_STRING16_UNITS = 32_768
 
@@ -23,7 +23,7 @@ const SESSION_CMD_WINDOW_CLOSED = 17
 const SESSION_CMD_SET_TAB_GROUP = 25
 const SESSION_CMD_SET_TAB_GROUP_METADATA = 26
 const SESSION_CMD_SET_TAB_GROUP_METADATA2 = 27
-const SESSION_CMD_TAB_NAVIGATION_PATH_PRUNED = 29
+const SESSION_CMD_TAB_NAVIGATION_PATH_PRUNED = 24
 
 const WINDOW_TYPE_DEVTOOLS = 3
 
@@ -32,7 +32,7 @@ const TABS_CMD_UPDATE_TAB_NAVIGATION = 1
 const TABS_CMD_RESTORED_ENTRY = 2
 const TABS_CMD_SELECTED_NAVIGATION_IN_TAB = 4
 const TABS_CMD_PINNED_STATE = 5
-const TABS_CMD_SET_TAB_GROUP_DATA = 9
+const TABS_CMD_SET_TAB_GROUP_DATA = 10
 
 export type ChromeSnssKind = 'session' | 'tabs'
 
@@ -272,34 +272,6 @@ function readSessionTabGroupMetadata(
   }
 }
 
-function readTabsGroupData(payload: Uint8Array): { tabId: number; meta: GroupMeta } | undefined {
-  const reader = PickleReader.fromPayload(payload)
-  if (!reader) return undefined
-  const tabId = reader.readInt32()
-  const high = reader.readUint64()
-  const low = reader.readUint64()
-  const rawTitle = reader.readString16()
-  const rawColor = reader.readUint32()
-  if (
-    tabId === undefined ||
-    high === undefined ||
-    low === undefined ||
-    rawTitle === undefined ||
-    rawColor === undefined
-  ) {
-    return undefined
-  }
-  const name = rawTitle.trim().slice(0, 60)
-  if (!formatGroupToken(high, low) || !name) return undefined
-  return {
-    tabId,
-    meta: {
-      name,
-      color: mapChromeTabGroupColorId(rawColor),
-    },
-  }
-}
-
 function pruneNavigationsFromBack(tab: TabState, index: number) {
   if (index < 0) return
   for (const key of [...tab.navigations.keys()]) {
@@ -379,12 +351,12 @@ export function parseChromeSnssBuffer(
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   const version = view.getUint32(4, true)
-  if (version === SNSS_VERSION_ENCRYPTED) {
+  if ([2, 4, 5].includes(version)) {
     throw new Error(
       'Encrypted Chrome session files cannot be imported. Export open tabs as JSON or save them as bookmarks instead.',
     )
   }
-  if (version !== SNSS_VERSION_PLAIN) {
+  if (version !== SNSS_VERSION_PLAIN && version !== SNSS_VERSION_WITH_MARKER) {
     throw new Error(`Unsupported Chrome SNSS session file version (${version}).`)
   }
 
@@ -409,6 +381,7 @@ export function parseChromeSnssBuffer(
     return tab
   }
 
+  let restoreTab: TabState | undefined
   let offset = 8
   let commandCount = 0
   let truncatedTail = false
@@ -503,13 +476,9 @@ export function parseChromeSnssBuffer(
           break
         }
         case SESSION_CMD_TAB_NAVIGATION_PATH_PRUNED: {
-          const reader = PickleReader.fromPayload(payload)
-          const tabId = reader?.readInt32()
-          const index = reader?.readInt32()
-          const count = reader?.readInt32()
-          if (tabId !== undefined && index !== undefined && count !== undefined) {
-            const tab = tabs.get(tabId)
-            if (tab) pruneNavigationRange(tab, index, count)
+          if (pView && payload.byteLength === 12) {
+            const tab = tabs.get(pView.getInt32(0, true))
+            if (tab) pruneNavigationRange(tab, pView.getInt32(4, true), pView.getInt32(8, true))
           }
           break
         }
@@ -576,22 +545,18 @@ export function parseChromeSnssBuffer(
           if (pView && payload.byteLength >= 8) {
             const tabId = pView.getInt32(0, true)
             const selectedIndex = pView.getInt32(4, true)
-            getTab(tabId).selectedNavigationIndex = selectedIndex
-          }
+            restoreTab = getTab(tabId)
+            restoreTab.selectedNavigationIndex = selectedIndex
+          } else restoreTab = undefined
           break
         }
         case TABS_CMD_PINNED_STATE: {
-          if (pView && payload.byteLength >= 5) {
-            const tabId = pView.getInt32(0, true)
-            getTab(tabId).pinned = payload[4] !== 0
-          }
+          if (restoreTab) restoreTab.pinned = true
           break
         }
         case TABS_CMD_SET_TAB_GROUP_DATA: {
-          const groupData = readTabsGroupData(payload)
-          if (groupData) {
-            getTab(groupData.tabId).inlineGroup = groupData.meta
-          }
+          const groupData = readSessionTabGroupMetadata(payload)
+          if (restoreTab && groupData) restoreTab.inlineGroup = groupData.meta
           break
         }
         default:

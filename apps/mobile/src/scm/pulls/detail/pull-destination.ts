@@ -3,7 +3,8 @@ import type { PullDetail } from '@dovo/protocol'
 export type PullTab = 'overview' | 'changes' | 'discussion' | 'checks' | 'artifacts'
 export function pullFragment(commentUrl: string) {
   try {
-    return new URL(commentUrl).hash
+    const url = new URL(commentUrl)
+    return url.hash || (url.searchParams.has('discussionId') ? url.search : '')
   } catch {
     return ''
   }

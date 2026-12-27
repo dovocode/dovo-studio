@@ -62,3 +62,22 @@ it('repairs legacy quoted working directories without replacing other unit setti
     repairServiceDefinition('[Service]\nWorkingDirectory=/custom\n', '/home/dominic/.dovo'),
   ).toBe('[Service]\nWorkingDirectory=/custom\n')
 })
+
+it('escapes dollar signs as $$ in systemd ExecStart arguments', () => {
+  const definition = serviceDefinition(
+    'linux',
+    'dovo-server-dollar',
+    '/home/test/${NAME}/data',
+    [
+      '/home/test/${NAME}/service-launcher',
+      'service',
+      'run',
+      '--data-dir',
+      '/home/test/${NAME}/data',
+    ],
+    '/home/test/${NAME}/runtime-environment.json',
+  )
+  expect(definition).toContain(
+    'ExecStart="/home/test/$${NAME}/service-launcher" "service" "run" "--data-dir" "/home/test/$${NAME}/data"',
+  )
+})

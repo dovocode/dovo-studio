@@ -7,6 +7,7 @@ import {
   browserPageCapabilities,
   buildFindInPageScript,
   buildSharePagePayload,
+  certificateNotice,
   parseBrowserFindMessage,
   shareBrowserPage,
   shareablePageUrl,
@@ -321,4 +322,43 @@ it('validates find-in-page messages against expected token and match bounds', ()
   expect(
     buildFindInPageScript({ action: 'find', query: '</script><img x=1>', token }),
   ).not.toContain('</script>')
+})
+
+it('says that a native tab is opening or failed instead of blaming the app version', () => {
+  const tab = {
+    kind: 'local',
+    profileId: 'device',
+    url: 'https://example.com/',
+    nativeAvailable: true,
+    nativeOpening: true,
+    platform: 'ios',
+  } as const
+  const updated = { ...tab, nativeFind: true, nativeDesktop: true }
+  for (const [input, reason] of [
+    [updated, browserCopy.nativeTabOpening],
+    [{ ...updated, nativeOpenFailed: true }, browserCopy.nativeTabOpenFailed],
+  ] as const) {
+    const capabilities = browserPageCapabilities(input)
+    expect(capabilities.findInPage).toEqual({ supported: false, reason })
+    expect(capabilities.desktopSite).toEqual({ supported: false, reason })
+  }
+  expect(browserPageCapabilities(tab)).toMatchObject({
+    findInPage: { reason: browserCopy.findUnavailableNativeIos },
+    desktopSite: { reason: browserCopy.desktopSiteUnavailableNativeIos },
+  })
+})
+
+it('asks for an app update only where an update can read certificates', () => {
+  const page = {
+    http: false,
+    nativeAvailable: true,
+    canRead: false,
+    documentLoaded: true,
+    platform: 'ios',
+  }
+  expect(certificateNotice(page)).toContain('Update Dovo Studio')
+  expect(certificateNotice({ ...page, platform: 'android' })).toBe(
+    'This device browser does not expose website certificates.',
+  )
+  expect(certificateNotice({ ...page, canRead: true })).toBe('Reading the website certificate…')
 })

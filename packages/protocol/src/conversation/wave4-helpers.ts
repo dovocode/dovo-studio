@@ -1,5 +1,6 @@
 import { Schema } from 'effect'
 import { maxValue, minValue, mutableArray, mutableStruct } from '../shared/schema.js'
+import { taskSearchMatch, taskSearchNeedle } from '../tasks/task-search.js'
 
 /** Strict request schema for applying selective thread compaction (#81, #92). */
 export const selectiveCompactApplyRequestSchema = mutableStruct({
@@ -172,22 +173,24 @@ export interface ThreadSearchHit {
   matchIndex: number
 }
 
-/** Pure case-insensitive message search for mobile & desktop Find-in-Thread (#84). */
+/** Pure diacritic-insensitive, multi-word message search for mobile & desktop Find-in-Thread (#84). */
 export function searchThreadMessages(
   messages: ReadonlyArray<{ id: string; role: string; text?: string }>,
   query: string,
 ): ThreadSearchHit[] {
-  const needle = query.trim().toLowerCase()
+  const needle = taskSearchNeedle(query)
   if (!needle) return []
   const hits: ThreadSearchHit[] = []
   for (const message of messages) {
     const text = message.text ?? ''
-    const idx = text.toLowerCase().indexOf(needle)
-    if (idx === -1) continue
-    const start = Math.max(0, idx - 32)
-    const end = Math.min(text.length, idx + needle.length + 48)
+    const match = taskSearchMatch(text, needle)
+    if (!match) continue
+    let start = Math.max(0, match.start - 32)
+    let end = Math.min(text.length, match.end + 48)
+    if (start > 0 && /[\udc00-\udfff]/.test(text[start]!)) start--
+    if (end < text.length && /[\udc00-\udfff]/.test(text[end]!)) end++
     const snippet = `${start > 0 ? '…' : ''}${text.slice(start, end).replace(/\s+/g, ' ')}${end < text.length ? '…' : ''}`
-    hits.push({ messageId: message.id, role: message.role, snippet, matchIndex: idx })
+    hits.push({ messageId: message.id, role: message.role, snippet, matchIndex: match.start })
   }
   return hits
 }

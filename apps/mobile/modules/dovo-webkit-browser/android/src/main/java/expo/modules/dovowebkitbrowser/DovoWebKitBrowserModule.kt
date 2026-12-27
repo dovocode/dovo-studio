@@ -1,5 +1,6 @@
 package expo.modules.dovowebkitbrowser
 
+import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -344,6 +345,9 @@ class DovoWebKitBrowserView(
   private var darkChrome: Boolean = true
   private var attachedWebView: WebView? = null
 
+  override val hostActivity: Activity?
+    get() = appContext.currentActivity
+
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     engine.attachHost(this)
@@ -366,7 +370,7 @@ class DovoWebKitBrowserView(
     val next = (insetDp.coerceAtLeast(0.0) * density).toInt()
     if (bottomInsetPx != next) {
       bottomInsetPx = next
-      requestLayout()
+      layoutHostedWebView()
     }
   }
 
@@ -396,13 +400,22 @@ class DovoWebKitBrowserView(
       (target.parent as? ViewGroup)?.removeView(target)
       addView(target, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
       attachedWebView = target
-      requestLayout()
+      layoutHostedWebView()
     }
   }
 
   override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-    val width = (right - left).coerceAtLeast(0)
-    val height = (bottom - top - bottomInsetPx).coerceAtLeast(0)
-    attachedWebView?.layout(0, 0, width, height)
+    layoutHostedWebView()
+  }
+
+  /** React Native sets the size of this view and ignores its layout requests. */
+  private fun layoutHostedWebView() {
+    val webView = attachedWebView ?: return
+    val contentHeight = (height - bottomInsetPx).coerceAtLeast(0)
+    webView.measure(
+      MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+      MeasureSpec.makeMeasureSpec(contentHeight, MeasureSpec.EXACTLY),
+    )
+    webView.layout(0, 0, width, contentHeight)
   }
 }

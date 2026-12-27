@@ -129,7 +129,13 @@ export function accountApi(
       return json(res, 200, { ok: true })
     }
     if (req.method === 'DELETE' && url.pathname.startsWith('/v1/servers/')) {
-      const id = decodeURIComponent(url.pathname.slice('/v1/servers/'.length))
+      let id: string
+      try {
+        id = decodeURIComponent(url.pathname.slice('/v1/servers/'.length))
+      } catch {
+        throw new RequestError(400, 'Invalid computer')
+      }
+      if (!id) throw new RequestError(400, 'Invalid computer')
       internet?.remove(directory.user.id, id)
       store.unlink(directory.user.id, id)
       return json(res, 200, { ok: true })

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, win32 } from 'node:path'
 import {
   SCRATCH_PROJECT_ID,
   decode,
+  filePreviewSchema,
   mutableStruct,
   resolveTaskDefaults,
   snapshotSchema,
@@ -84,13 +85,48 @@ async function requestJson(
 }
 
 function readRuntimeConnection(directory: string): LocalConnection {
+  const path = join(directory, 'runtime-connection.json')
   try {
-    return readConnection(join(directory, 'runtime-connection.json'))
-  } catch {
+    return readConnection(path)
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined
+    if (code === 'ENOENT' || code === 'ENOTDIR') {
+      throw new Error(
+        `No running Dovo runtime found in ${directory}. Start the server or pass --data-dir <directory>.`,
+      )
+    }
     throw new Error(
-      `No running Dovo runtime found in ${directory}. Start the server or pass --data-dir <directory>.`,
+      `Could not read runtime connection file ${path}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
     )
   }
+}
+
+function isWindowsPath(path: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\')
+}
+
+function sameResolvedPath(a: string, b: string): boolean {
+  if (process.platform === 'win32' || isWindowsPath(a) || isWindowsPath(b)) {
+    return win32.resolve(a).toLowerCase() === win32.resolve(b).toLowerCase()
+  }
+  return resolve(a) === resolve(b)
+}
+
+function isPathInside(rootPath: string, targetPath: string): boolean {
+  if (process.platform === 'win32' || isWindowsPath(rootPath) || isWindowsPath(targetPath)) {
+    const root = win32.resolve(rootPath).toLowerCase()
+    const target = win32.resolve(targetPath).toLowerCase()
+    const rel = win32.relative(root, target)
+    return (
+      rel === '' ||
+      (rel !== '..' && !rel.startsWith('..\\') && !rel.startsWith('../') && !win32.isAbsolute(rel))
+    )
+  }
+  const root = resolve(rootPath)
+  const target = resolve(targetPath)
+  const rel = relative(root, target)
+  return rel === '' || (rel !== '..' && !rel.startsWith('../') && !isAbsolute(rel))
 }
 
 function resolveProject(
@@ -105,7 +141,7 @@ function resolveProject(
       (repo) =>
         repo.id.toLowerCase() === query ||
         repo.name.toLowerCase() === query ||
-        resolve(repo.path) === resolve(selector),
+        sameResolvedPath(repo.path, selector),
     )
     if (exact) return exact
     const matches = active.filter(
@@ -118,13 +154,9 @@ function resolveProject(
       )
     throw new Error(`Project "${selector}" not found.`)
   }
-  const normalizedCwd = resolve(cwd)
   const containing = active
     .filter((repo) => repo.kind !== 'scratch' && repo.path)
-    .filter((repo) => {
-      const root = resolve(repo.path)
-      return normalizedCwd === root || normalizedCwd.startsWith(root + '/')
-    })
+    .filter((repo) => isPathInside(repo.path, cwd))
     .sort((a, b) => b.path.length - a.path.length)
   if (containing[0]) return containing[0]
   return active.find((repo) => repo.id === SCRATCH_PROJECT_ID || repo.kind === 'scratch')
@@ -156,10 +188,45 @@ function shortTitle(prompt: string): string {
   return firstLine.length > 72 ? `${firstLine.slice(0, 71)}…` : firstLine
 }
 
-function summarizeFileChange(file: Task['files'][number]) {
-  const beforeLines = file.before ? file.before.split('\n') : []
-  const afterLines = file.after ? file.after.split('\n') : []
-  const status = !file.before ? 'added' : !file.after ? 'deleted' : 'modified'
+function splitLines(text: string): string[] {
+  if (!text) return []
+  const lines = text.split('\n')
+  if (text.endsWith('\n')) lines.pop()
+  return lines
+}
+
+function inferStatusFromMetadata(file: Task['files'][number]): 'added' | 'deleted' | 'modified' {
+  if (file.preview?.before && !file.preview?.after) return 'deleted'
+  if (!file.preview?.before && file.preview?.after) return 'added'
+  if (file.preview?.before && file.preview?.after) return 'modified'
+  if (file.gitStatus) {
+    if (file.gitStatus.workingTree === 'untracked' || file.gitStatus.index === 'added')
+      return 'added'
+    if (file.gitStatus.workingTree === 'deleted' || file.gitStatus.index === 'deleted')
+      return 'deleted'
+  }
+  return 'modified'
+}
+
+function countPatchLines(patch: string): { additions: number; deletions: number } {
+  let additions = 0
+  let deletions = 0
+  for (const line of splitLines(patch)) {
+    if (line.startsWith('+') && !line.startsWith('+++')) additions++
+    else if (line.startsWith('-') && !line.startsWith('---')) deletions++
+  }
+  return { additions, deletions }
+}
+
+function summarizeTextDiff(
+  path: string,
+  before: string,
+  after: string,
+  explicitStatus?: 'added' | 'deleted' | 'modified',
+) {
+  const beforeLines = splitLines(before)
+  const afterLines = splitLines(after)
+  const status = explicitStatus ?? (!before ? 'added' : !after ? 'deleted' : 'modified')
   let start = 0
   while (
     start < beforeLines.length &&
@@ -223,11 +290,81 @@ function summarizeFileChange(file: Task['files'][number]) {
     for (let i = start; i <= endAfter; i++) diffLines.push(`+${afterLines[i]}`)
   }
   return {
-    path: file.path,
+    path,
     status,
     additions: added,
     deletions: removed,
     diff: diffLines.join('\n'),
+  }
+}
+
+async function summarizeFileChange(
+  file: Task['files'][number],
+  connection: LocalConnection,
+  taskId: string,
+  includePatch: boolean,
+  fetchImpl: typeof fetch,
+) {
+  if (!file.preview || file.before || file.after) {
+    return summarizeTextDiff(file.path, file.before, file.after)
+  }
+  const fallbackStatus = inferStatusFromMetadata(file)
+  if (!['deferred', 'large', 'symlink'].includes(file.preview.kind)) {
+    return {
+      path: file.path,
+      status: fallbackStatus,
+      additions: file.preview.savedCheckpoint?.additions ?? 0,
+      deletions: file.preview.savedCheckpoint?.deletions ?? 0,
+      diff: '',
+    }
+  }
+  try {
+    const preview = decode(
+      filePreviewSchema,
+      await requestJson(
+        connection,
+        '/api/tasks/file/preview',
+        { id: taskId, path: file.path, working: true, full: true, patch: includePatch },
+        fetchImpl,
+      ),
+    )
+    const hasBefore = Boolean(preview.before ?? file.preview.before)
+    const hasAfter = Boolean(preview.after ?? file.preview.after)
+    const status =
+      !hasBefore && hasAfter ? 'added' : hasBefore && !hasAfter ? 'deleted' : fallbackStatus
+    if (preview.patch && (preview.before?.truncated || preview.after?.truncated)) {
+      const counts = countPatchLines(preview.patch)
+      return {
+        path: file.path,
+        status,
+        additions: counts.additions,
+        deletions: counts.deletions,
+        diff: preview.patch,
+      }
+    }
+    if (preview.before?.text !== undefined || preview.after?.text !== undefined) {
+      return summarizeTextDiff(
+        file.path,
+        preview.before?.text ?? '',
+        preview.after?.text ?? '',
+        status,
+      )
+    }
+    return {
+      path: file.path,
+      status,
+      additions: file.preview.savedCheckpoint?.additions ?? 0,
+      deletions: file.preview.savedCheckpoint?.deletions ?? 0,
+      diff: preview.patch ?? '',
+    }
+  } catch {
+    return {
+      path: file.path,
+      status: fallbackStatus,
+      additions: file.preview.savedCheckpoint?.additions ?? 0,
+      deletions: file.preview.savedCheckpoint?.deletions ?? 0,
+      diff: '',
+    }
   }
 }
 
@@ -512,7 +649,11 @@ export async function runThreadCommand(
     ),
   )
   const full = detail.workspace.tasks.find((task) => task.id === target.id) ?? target
-  const files = (full.files ?? []).map(summarizeFileChange)
+  const files = await Promise.all(
+    (full.files ?? []).map((file) =>
+      summarizeFileChange(file, connection, full.id, !values.stat, fetchImpl),
+    ),
+  )
   if (values.json) {
     print(
       JSON.stringify({

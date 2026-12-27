@@ -3,7 +3,7 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { projectIcon, projectIconColor, projectIconInitials } from '@dovo/protocol'
 import { RuntimeIcon } from '../../ui/content/runtime-icon'
 import type { ReactNode } from 'react'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import {
   computeProjectUsageMap,
   runtimeComputerName,
@@ -71,10 +71,13 @@ export function FolderPicker({
   autoProject = false,
   onAuto,
   renderControls,
+  openServersRef,
   present = (open) => open(),
 }: {
   /** Places the project row, computer row and scope bar. The picker still owns their sheets. */
   renderControls?: (project: ReactNode, server: ReactNode, scope: ReactNode) => ReactNode
+  /** Lets a sibling control open this picker's server sheet directly. */
+  openServersRef?: { current: (() => void) | null }
   /** iOS presents one sheet at a time, so a surrounding sheet closes before a picker opens. */
   present?: (open: () => void) => void
   autoProject?: boolean
@@ -247,6 +250,13 @@ export function FolderPicker({
       setOpen(true)
     })
   }
+  useEffect(() => {
+    if (!openServersRef) return
+    openServersRef.current = () => show('servers')
+    return () => {
+      openServersRef.current = null
+    }
+  })
   const chooseAuto = async () => {
     if (locked || !onAuto) return
     dismissComposerKeyboard()

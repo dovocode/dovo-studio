@@ -276,4 +276,39 @@ describe('Daily Ergonomics runtime features', () => {
     expect(res.ok).toBe(true)
     expect(readFileSync(join(dir, 'demo.ts'), 'utf8')).toContain('line2-picked')
   })
+
+  it('keeps completion watches in watching state across failed deliveries and restarts until actually delivered', () => {
+    const db = new Database(':memory:')
+    const store = new DailyErgonomicsStore(db)
+    const watch = store.registerCompletionWatch({
+      callerTaskId: 'caller-a',
+      targetTaskId: 'target-b',
+    })
+
+    // Begin delivery: in-flight lease prevents duplicate concurrent sends, but SQLite stays `watching`.
+    const started = store.beginCompletionWatchDelivery('target-b', 1_000)
+    expect(started).toHaveLength(1)
+    expect(store.beginCompletionWatchDelivery('target-b', 1_000)).toHaveLength(0)
+    expect(store.listCompletionWatches({ targetTaskId: 'target-b' })[0]?.status).toBe('watching')
+
+    // Simulated host restart mid-retry: a fresh store instance sees the watch is still `watching`.
+    const afterRestart = new DailyErgonomicsStore(db)
+    expect(afterRestart.beginCompletionWatchDelivery('target-b', 2_000)).toHaveLength(1)
+
+    // Delivery failure releases lease with backoff while keeping SQLite `watching` (never `notified`).
+    afterRestart.releaseCompletionWatchDelivery(watch.id, 60_000, 2_000)
+    expect(afterRestart.listCompletionWatches({ targetTaskId: 'target-b' })[0]?.status).toBe(
+      'watching',
+    )
+    expect(afterRestart.beginCompletionWatchDelivery('target-b', 10_000)).toHaveLength(0)
+
+    // Clearing caller backoff (or waiting past backoff) lets delivery retry and complete.
+    afterRestart.clearCallerWatchBackoff('caller-a')
+    expect(afterRestart.beginCompletionWatchDelivery('target-b', 10_000)).toHaveLength(1)
+    expect(afterRestart.completeCompletionWatchDelivery(watch.id, 'Target B done')).toBe(true)
+    const finalWatch = afterRestart.listCompletionWatches({ targetTaskId: 'target-b' })[0]
+    expect(finalWatch?.status).toBe('notified')
+    expect(finalWatch?.summary).toBe('Target B done')
+    db.close()
+  })
 })

@@ -667,6 +667,7 @@ export function createCompetitiveRoute(s: Services) {
           pool: boolean
         }
         s.mcpGateway.setPoolEnabled(input.serverId, input.pool)
+        s.mcpApps.onPoolingPreferenceChanged()
         return { serverId: input.serverId, pool: s.mcpGateway.isPoolEnabled(input.serverId) }
       }
 

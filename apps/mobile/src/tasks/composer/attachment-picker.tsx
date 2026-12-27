@@ -573,14 +573,16 @@ export function useAttachmentPicker(
     if (!connected || busy) return
     Keyboard.dismiss()
     const choices = [
-      { text: 'Camera', onPress: () => select('camera') },
-      { text: 'Photos', onPress: () => select('photos') },
-      { text: 'Files', onPress: () => select('files') },
+      { text: uiText('Camera'), onPress: () => select('camera') },
+      { text: uiText('Photos'), onPress: () => select('photos') },
+      { text: uiText('Files'), onPress: () => select('files') },
     ]
     Alert.alert(
       uiText('Add attachment'),
       uiText('Take a photo, hold shutter for video, or choose an attachment'),
-      Platform.OS === 'android' ? choices : [...choices, { text: 'Cancel', style: 'cancel' }],
+      Platform.OS === 'android'
+        ? choices
+        : [...choices, { text: uiText('Cancel'), style: 'cancel' }],
       { cancelable: true },
     )
   }

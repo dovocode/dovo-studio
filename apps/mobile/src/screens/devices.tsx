@@ -10,6 +10,7 @@ import { runtimeIconName } from '../ui/content/runtime-icon'
 import {
   workspaceRecoveriesSchema,
   type WorkspaceRecovery,
+  sortRuntimeProfiles,
   runtimeComputerName,
   runtimeConnectionMap,
   summarizeMissingCapabilities,
@@ -18,7 +19,7 @@ import { DeviceHostSettings } from './device-host-settings'
 import { ComputerUpdates } from './computer-updates'
 import { TaskDefaultSettings } from '../runtime/preferences/task-default-settings'
 import { RuntimePreferences } from '../runtime/connection/runtime-preferences'
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import {
   pairingInvitation,
@@ -42,7 +43,8 @@ import { LocalNetworkSetting } from '../runtime/connection/local-network-setting
 import { PeerRelayChoice } from '../runtime/connection/peer-relay-choice'
 import { ConnectionHelp } from '../runtime/connection/connection-help'
 import { useConnectionTypes } from '../runtime/connection/connection-type'
-import { RuntimeScope, useRuntime } from '../runtime/connection/provider'
+import { lastCorruptRecoveryCount } from '../runtime/connection/mutation-storage'
+import { ToggleRuntimePin, RuntimeScope, useRuntime } from '../runtime/connection/provider'
 import { Text } from '../ui/content/text'
 import { SettingsSheet as Sheet } from './settings-theme'
 import { SettingsAction as Action } from './settings-controls'
@@ -58,7 +60,10 @@ export default function DevicesScreen() {
 
   const runtime = useRuntime()
   const connectionType = useConnectionTypes()
-  const { profiles, overviews, activeId, error: runtimeError } = runtime
+  const { activeId, error: runtimeError } = runtime
+  const profiles = sortRuntimeProfiles(runtime.profiles)
+  const byId = new Map(runtime.overviews.map((entry) => [entry.profile.id, entry]))
+  const overviews = profiles.flatMap((profile) => byId.get(profile.id) ?? [])
   const [discoveredAddress, setDiscoveredAddress] = useState<string | undefined>(undefined)
   const [adding, setAdding] = useApplicationState(false)
   // Saved before pairing completes: by then the new computer is already in the list.
@@ -482,6 +487,7 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
     forgetRuntimeEffect,
   } = useRuntime()
   const { busy, error, act } = useAction()
+  const togglePin = useContext(ToggleRuntimePin)
   const [name, setName] = useApplicationState(profile?.name ?? '')
   const [help, setHelp] = useApplicationState(false)
   const [changingAddress, setChangingAddress] = useApplicationState(false)
@@ -672,6 +678,14 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
               last
             />
           </SettingsGroup>
+          {togglePin && (
+            <Action
+              secondary
+              label={profile.pinned ? uiText('Unpin') : uiText('Pin')}
+              disabled={busy}
+              onPress={() => act(() => togglePin(profile.id))}
+            />
+          )}
           <Field
             label={uiText('Computer name')}
             value={name}
@@ -767,15 +781,18 @@ function ComputerSettings({ onClose }: { onClose: () => void }) {
 function RecoveredEdits() {
   const uiText = useInterfaceText()
 
-  const { read } = useRuntime()
+  const { read, profile } = useRuntime()
   const { styles } = useTheme()
   const [edits, setEdits] = useApplicationState<WorkspaceRecovery[]>([])
   const [cursor, setCursor] = useApplicationState<string | undefined>(undefined)
-  const [loading, setLoading] = useApplicationState(false)
+  const [loading, setLoading] = useApplicationState(true)
+  const skipped = profile ? lastCorruptRecoveryCount(profile.connection) : 0
   const [error, setError] = useApplicationState('')
   const [warnings, setWarnings] = useApplicationState<string[]>([])
   useEffect(() => {
     let stopped = false
+    setLoading(true)
+    setError('')
     void read('/api/workspace/recovered-edits', undefined, workspaceRecoveriesSchema, 'GET')
       .then((value) => {
         if (!stopped) {
@@ -786,6 +803,9 @@ function RecoveredEdits() {
       })
       .catch((error) => {
         if (!stopped) setError(error instanceof Error ? error.message : String(error))
+      })
+      .finally(() => {
+        if (!stopped) setLoading(false)
       })
     return () => {
       stopped = true
@@ -806,8 +826,18 @@ function RecoveredEdits() {
         </Text>
       ))}
       {!!error && <Text style={styles.text}>{error}</Text>}
+      {skipped > 0 && (
+        <Text accessibilityRole="alert" style={styles.error}>
+          {uiText('Skipped')} ({skipped}) ·{' '}
+          {uiText('Saved details could not be read from this device.')}
+        </Text>
+      )}
+      {loading && <Text style={styles.muted}>{uiText('Loading…')}</Text>}
       {edits.length === 0
-        ? !error && (
+        ? !loading &&
+          !error &&
+          !skipped &&
+          !warnings.length && (
             <Text style={styles.text}>
               <InterfaceText>{'No recovered edits.'}</InterfaceText>
             </Text>

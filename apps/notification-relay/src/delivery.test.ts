@@ -61,6 +61,54 @@ it('delivers native question categories on Apple and data-only question actions 
   })
 })
 
+it('lets the Android app draw approvals with actions and names the thread in finished pushes', () => {
+  const approval = decode(relayNotificationSchema, {
+    platform: 'android',
+    environment: 'production',
+    token: 'a'.repeat(64),
+    id: 'b'.repeat(64),
+    title: 'Build · Approval needed',
+    body: 'Run pnpm test?',
+    data: {
+      runtimeId: 'host',
+      taskId: 'thread',
+      kind: 'input',
+      inputId: 'approval',
+      inputType: 'approval',
+    },
+  })
+  const payload = androidNotificationPayload(approval)
+  expect(payload).not.toHaveProperty('notification')
+  expect(payload.android).toEqual({ priority: 'high', ttl: 3_600_000 })
+  expect(payload.data).toEqual({
+    runtimeId: 'host',
+    taskId: 'thread',
+    kind: 'input',
+    inputId: 'approval',
+    inputType: 'approval',
+    notificationId: approval.id,
+    title: 'Build · Approval needed',
+    message: 'Run pnpm test?',
+    categoryId: 'dovo-approval',
+  })
+
+  const finished = androidNotificationPayload({
+    ...approval,
+    title: 'Build · Finished',
+    body: 'All tests pass.',
+    data: { runtimeId: 'host', taskId: 'thread', kind: 'done' },
+  })
+  expect(finished.notification).toEqual({ title: 'Build · Finished', body: 'All tests pass.' })
+  expect(finished.data).toEqual({
+    runtimeId: 'host',
+    taskId: 'thread',
+    kind: 'done',
+    notificationId: approval.id,
+    title: 'Build · Finished',
+    message: 'All tests pass.',
+  })
+})
+
 it('does not use a production-only key for a sandbox notification', async () => {
   const send = vi.spyOn(Apns.prototype, 'sendAlert').mockResolvedValue({ status: 200 })
   const delivery = createDelivery({

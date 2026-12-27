@@ -5,7 +5,7 @@ import {
   sameKeyboardBridgeRuntime,
   type selectKeyboardBridgeRuntime,
 } from './keyboard-bridge-selector'
-import { parseKeyboardDeepLink } from './keyboard-links'
+import { createKeyboardLinkReceiver, parseKeyboardDeepLink } from './keyboard-links'
 import type { KeyboardRuntimeCatalog } from './keyboard-store'
 
 type Slice = ReturnType<typeof selectKeyboardBridgeRuntime>
@@ -216,5 +216,25 @@ describe('keyboardCatalogContentKey', () => {
       updatedAt: '2026-12-19T12:05:00.000Z',
     }
     expect(keyboardCatalogContentKey(first)).toBe(keyboardCatalogContentKey(second))
+  })
+})
+
+describe('createKeyboardLinkReceiver', () => {
+  it('opens one screen for a link that both URL modules report, and opens it again later', () => {
+    let now = 0
+    const opened: string[] = []
+    const receive = createKeyboardLinkReceiver(
+      (link) => opened.push(link.kind),
+      () => now,
+    )
+    receive('dovo://keyboard-dictate')
+    now = 40
+    receive('dovo://keyboard-dictate')
+    expect(opened).toEqual(['dictate'])
+    receive('dovo://settings/other')
+    receive(null)
+    now = 1500
+    receive('dovo://keyboard-dictate')
+    expect(opened).toEqual(['dictate', 'dictate'])
   })
 })

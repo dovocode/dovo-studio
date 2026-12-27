@@ -123,6 +123,12 @@ const program = Effect.scoped(
     // Remove owner credential from process.env immediately after startup read so child processes cannot inherit it.
     delete process.env.DOVO_OWNER_TOKEN
     const requestedHost = process.env.DOVO_HOST ?? '127.0.0.1'
+    if (['local', 'tailscale', 'netbird'].includes(requestedHost) && waitForProviderPath) {
+      yield* Effect.tryPromise({
+        try: () => waitForProviderPath(),
+        catch: (cause) => new RuntimeProcessError({ operation: 'load login PATH', cause }),
+      })
+    }
     const networks = ['local', 'tailscale', 'netbird'].includes(requestedHost)
       ? yield* Effect.tryPromise({
           try: discoverNetworks,

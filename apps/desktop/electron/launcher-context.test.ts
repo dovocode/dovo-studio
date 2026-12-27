@@ -514,6 +514,22 @@ describe('Linux X11 application context (mocked)', () => {
     ])
   })
 
+  it('decodes the same octal class bytes for identity and context', async () => {
+    setupLinuxEnv()
+    const stdout = '_NET_WM_PID(CARDINAL) = 5100\nWM_CLASS(STRING) = "code", "Caf\\303\\251"'
+    state.run
+      .mockResolvedValueOnce({ stdout, stderr: '' })
+      .mockResolvedValueOnce({ stdout, stderr: '' })
+    const token = encodeToken({
+      v: 1,
+      platform: 'linux',
+      wid: '0x400101',
+      pid: 5100,
+      wmClass: 'code Café',
+    })
+    expect(await readApplicationContext(token)).toMatchObject({ app: 'Café' })
+  })
+
   it('rejects private browser windows, password managers, stale windows, and missing xprop', async () => {
     setupLinuxEnv()
 

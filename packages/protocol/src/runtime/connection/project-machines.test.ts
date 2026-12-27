@@ -50,6 +50,9 @@ it('matches SSH and HTTPS without publishing credentials or merging different ho
   )
   expect(gitRemoteIdentity('/local/repo')).toBeUndefined()
   expect(gitRemoteIdentity('file:///local/repo')).toBeUndefined()
+  expect(gitRemoteIdentity('C:/repos/App')).toBeUndefined()
+  expect(gitRemoteIdentity('C:\\repos\\App')).toBeUndefined()
+  expect(gitRemoteIdentity('d:repos/App')).toBeUndefined()
   expect(gitRemoteIdentity('https://one.example/Owner/Repo')).not.toBe(
     gitRemoteIdentity('https://two.example/Owner/Repo'),
   )
@@ -137,6 +140,15 @@ it('normalizes provider alternate clone addresses and escaped paths', () => {
   expect(gitRemoteIdentity('https://host.example/team/%ZZ')).toBeUndefined()
   expect(gitRemoteIdentity('ssh://git@host.example:2222/team/repo')).toBe(
     'host.example:2222/team/repo',
+  )
+  expect(gitRemoteIdentity('ssh://git@Host.Example:443/team/repo')).toBe(
+    'host.example:443/team/repo',
+  )
+  expect(gitRemoteIdentity('ssh://git@Host.Example:443/team/repo')).toBe(
+    gitRemoteIdentity('ssh://git@host.example:443/team/repo'),
+  )
+  expect(gitRemoteIdentity('ssh://git@SSH.GITHUB.COM:443/Owner/Repo.git')).toBe(
+    'github.com/owner/repo',
   )
 })
 

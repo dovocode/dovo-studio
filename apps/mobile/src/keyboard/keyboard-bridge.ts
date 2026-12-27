@@ -17,6 +17,7 @@ import { createMobileTheme, useTheme } from '../ui/theme'
 import {
   readKeyboardClipboardHistory,
   readKeyboardClipboardSyncState,
+  updateKeyboardSnippets,
   writeKeyboardCatalog,
 } from './keyboard-native'
 import { exchangeClipboardHistory } from './keyboard-clipboard-sync'
@@ -26,6 +27,7 @@ import {
   selectKeyboardBridgeRuntime,
 } from './keyboard-bridge-selector'
 import {
+  bridgeSavedPromptsToSnippets,
   buildKeyboardRuntimeCatalog,
   keyboardDiscoveryHarnesses,
   keyboardHarnessKey,
@@ -33,7 +35,7 @@ import {
   type KeyboardThemePalette,
 } from './keyboard-store'
 import { KeyboardDiscovery } from './keyboard-discovery'
-import { parseKeyboardDeepLink } from './keyboard-links'
+import { createKeyboardLinkReceiver } from './keyboard-links'
 export { parseKeyboardDeepLink, type KeyboardDeepLink } from './keyboard-links'
 export { recordLocalKeyboardClipboard } from './keyboard-clipboard'
 export {
@@ -216,6 +218,12 @@ export function useKeyboardBridge(): void {
     preferences.dictationLanguage,
   ])
 
+  useEffect(() => {
+    // Before saved computers load, an empty list would remove their prompts.
+    if (Platform.OS === 'web' || !appActive || !profiles.length) return
+    void updateKeyboardSnippets((snippets) => bridgeSavedPromptsToSnippets(snippets, overviews))
+  }, [appActive, profiles, overviews])
+
   const clipboardInFlightRef = useRef(false)
 
   // Periodic foreground-only E2E clipboard sync decoupled from snapshot/overview churn.
@@ -288,18 +296,19 @@ export function useKeyboardBridge(): void {
 
   useEffect(() => {
     let active = true
-    const handleUrl = (url: string | null | undefined) => {
-      if (!active) return
-      const link = parseKeyboardDeepLink(url)
-      if (!link) return
+    const receive = createKeyboardLinkReceiver((link) => {
       claimLaunchRoute()
+      // Expo Router can already show this screen for the same link. Navigate keeps one entry.
       if (link.kind === 'dictate') {
-        router.push('/settings/keyboard?setting=dictate')
+        router.navigate('/settings/keyboard?setting=dictate')
       } else if (link.kind === 'settings') {
-        router.push('/settings/keyboard')
-      } else if (link.kind === 'thread') {
-        router.push(taskHref(link.runtimeId, link.taskId))
+        router.navigate('/settings/keyboard')
+      } else {
+        router.navigate(taskHref(link.runtimeId, link.taskId))
       }
+    })
+    const handleUrl = (url: string | null | undefined) => {
+      if (active) receive(url)
     }
 
     const syncInitial = ExpoLinking.getLinkingURL()

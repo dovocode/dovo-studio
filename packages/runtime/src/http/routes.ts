@@ -3485,6 +3485,9 @@ export function route(
         s.artifacts.prune()
         if (!settings.enableArtifacts) yield* serviceResult(s.checkpointApps.stopAll())
         if (!settings.enableRemoteDesktop) yield* serviceResult(s.remoteDesktop.stop())
+        if (input && typeof input === 'object' && 'enableMcpConnectionPooling' in input) {
+          s.mcpApps.onPoolingPreferenceChanged()
+        }
         return yield* serviceResult({ ...settings, ...profileStatus })
       }
       if (method === 'POST' && path === '/api/commands/cua/action') {

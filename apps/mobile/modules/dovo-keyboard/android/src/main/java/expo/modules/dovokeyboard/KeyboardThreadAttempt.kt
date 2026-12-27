@@ -80,6 +80,7 @@ internal data class KeyboardThreadAttempt(
       .putText("acpInstallationId", model.acpInstallationId)
       .putText("approvalPolicy", model.approvalPolicy)
       .putText("sandboxMode", model.sandboxMode)
+    if (model.args.isNotEmpty()) harness.put("args", JSONArray(model.args))
     val task = JSONObject()
       .put("id", taskId)
       .put("repositoryId", if (project.kind == "project") project.id else input.scratchRepositoryId)

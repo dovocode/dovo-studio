@@ -537,4 +537,36 @@ describe('MCP efficiency tools end-to-end runtime handlers', () => {
     expect(ownerRestore.ok).toBe(true)
     expect(ownerRestore.restoredMessages).toBe(4)
   })
+
+  it('converts Unix-second Codex resetsAt values without reporting 1970', () => {
+    const { s } = createHarness()
+    const resetSeconds = Math.floor(Date.parse('2026-12-12T01:00:00.000Z') / 1000)
+    const resetMillis = Date.parse('2026-12-13T02:00:00.000Z')
+    s.store.update((w) => ({
+      ...w,
+      planLimits: [
+        {
+          provider: 'codex',
+          window: '5h',
+          windowId: 'codex:5h',
+          usedPercent: 25,
+          resetsAt: resetSeconds,
+          updatedAt: '2026-12-11T20:00:00Z',
+        },
+        {
+          provider: 'claude',
+          window: '7d',
+          windowId: 'claude:7d',
+          usedPercent: 10,
+          resetsAt: resetMillis,
+          updatedAt: '2026-12-11T20:00:00Z',
+        },
+      ],
+    }))
+    const result = runUsageTelemetryTool(s, 'task-1', { action: 'quota_pools' }) as {
+      pools: Record<string, Array<{ id: string; resetsAt?: string }>>
+    }
+    expect(result.pools.codex?.[0]?.resetsAt).toBe('2026-12-12T01:00:00.000Z')
+    expect(result.pools.claude?.[0]?.resetsAt).toBe('2026-12-13T02:00:00.000Z')
+  })
 })

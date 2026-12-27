@@ -622,7 +622,7 @@ function isSensitivePath(filePath: string, platform: SupportedPlatform): boolean
   }
 
   const ext = extname(name).toLowerCase()
-  if (ext && SENSITIVE_EXTENSIONS.has(ext)) return true
+  if (SENSITIVE_EXTENSIONS.has(ext) && !(platform === 'darwin' && ext === '.key')) return true
 
   if (isDangerousSystemRoot(filePath, platform)) return true
 
@@ -1492,6 +1492,22 @@ async function searchFilesystemFallback(
   return matches
 }
 
+// Modern Keynote documents are ZIP archives. Keep private keys out of search and actions.
+async function isKeynoteDocument(path: string) {
+  try {
+    const file = await openFileHandle(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW)
+    try {
+      const header = Buffer.alloc(4)
+      await file.read(header, 0, header.length, 0)
+      return header.readUInt32LE() === 0x04034b50
+    } finally {
+      await file.close()
+    }
+  } catch {
+    return false
+  }
+}
+
 async function validateSearchCandidates(
   candidates: readonly string[],
   roots: readonly string[],
@@ -1526,6 +1542,12 @@ async function validateSearchCandidates(
       continue
     }
     if (!fileStat.isFile()) continue
+    if (
+      platform === 'darwin' &&
+      key.toLowerCase().endsWith('.key') &&
+      !(await isKeynoteDocument(canonicalPath))
+    )
+      continue
 
     const score = scoreCandidate(canonicalPath, roots, normalizedQuery, tokens, platform)
     if (score === null) continue
@@ -1669,7 +1691,12 @@ async function resolveVerifiedFileForAction(
     throw new LauncherFilesError('blocked', 'Only regular files are supported for this action.')
   }
 
-  if (!isPathAllowedByPolicy(liveCanonicalPath, roots, platform)) {
+  if (
+    !isPathAllowedByPolicy(liveCanonicalPath, roots, platform) ||
+    (platform === 'darwin' &&
+      liveCanonicalPath.toLowerCase().endsWith('.key') &&
+      !(await isKeynoteDocument(liveCanonicalPath)))
+  ) {
     deleteRegistryEntry(id)
     throw new LauncherFilesError('private', 'Access to this file is blocked by privacy controls.')
   }

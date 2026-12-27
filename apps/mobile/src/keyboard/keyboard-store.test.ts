@@ -11,6 +11,7 @@ import {
   DEFAULT_KEYBOARD_CONFIG,
   KEYBOARD_AUTO_PROJECT_ID,
   KEYBOARD_CLIPBOARD_MAX_ITEMS,
+  bridgeSavedPromptsToSnippets,
   buildKeyboardRuntimeCatalog,
   buildQuickThreadRequestPlan,
   clearUnpinnedClipboard,
@@ -417,5 +418,57 @@ describe('keyboard-store', () => {
       models.find((m) => m.model === 'claude-opus-4-6')?.id,
     )
     expect(catalog.theme?.dark.accent).toBe('#6fa8e8')
+  })
+})
+
+describe('bridgeSavedPromptsToSnippets', () => {
+  const prompt = (id: string, text = `Text of ${id}`) => ({ id, name: id, text })
+  const computer = (
+    id: string,
+    defaults: ReturnType<typeof prompt>[],
+    project: ReturnType<typeof prompt>[] = [],
+  ) =>
+    ({
+      profile: { id, name: id },
+      snapshot: {
+        defaults: { scopedSettings: { environment: { prompts: defaults } } },
+        workspace: { repositories: [{ id: 'repo', name: 'App', prompts: project }] },
+      },
+    }) as unknown as RuntimeOverview
+  const manual = upsertSnippet([], {
+    id: 'mine',
+    title: 'Address',
+    text: 'Main street 1',
+    now: '2026-12-18T10:00:00.000Z',
+  })
+
+  it('follows edits and removals of saved prompts and keeps snippets added by hand', () => {
+    const first = bridgeSavedPromptsToSnippets(manual, [
+      computer('mac', [prompt('review'), prompt('ship')], [prompt('test')]),
+    ])
+    expect(first.map((item) => item.title)).toEqual(['Address', '#review', '#ship', 'App: #test'])
+
+    const next = bridgeSavedPromptsToSnippets(first, [
+      computer('mac', [prompt('review', 'Changed')], [prompt('test')]),
+    ])
+    expect(next.map((item) => item.text)).toEqual(['Main street 1', 'Changed', 'Text of test'])
+    expect(next[2]).toBe(first[3])
+  })
+
+  it('keeps the prompts of an offline computer and drops those of an unpaired one', () => {
+    const both = bridgeSavedPromptsToSnippets(manual, [
+      computer('mac', [prompt('review')]),
+      computer('linux', [prompt('review')]),
+    ])
+    expect(both).toHaveLength(3)
+    const offline = { profile: { id: 'mac', name: 'mac' } } as unknown as RuntimeOverview
+    expect(bridgeSavedPromptsToSnippets(both, [offline])).toEqual([both[0], both[1]])
+  })
+
+  it('never pushes out a snippet added by hand when the list is full', () => {
+    const many = Array.from({ length: 80 }, (_, index) => prompt(`p${index}`))
+    const next = bridgeSavedPromptsToSnippets(manual, [computer('mac', many)])
+    expect(next).toHaveLength(60)
+    expect(next[0].id).toBe('mine')
   })
 })

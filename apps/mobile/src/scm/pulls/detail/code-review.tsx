@@ -760,7 +760,7 @@ function LocalMobilePullCodeReview({
                               serviceTier={false}
                               disabled={!!blocked}
                             />
-                          )}{' '}
+                          )}
                           {index > 0 && (
                             <Action
                               secondary

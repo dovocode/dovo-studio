@@ -1,7 +1,9 @@
 appId: com.dovo.studio
 ---
 - tapOn:
-    id: Tab More
+    id: Tab Tasks
+- tapOn:
+    text: More actions
 - tapOn: Issues
 - extendedWaitUntil:
     visible: '.*Mobile issue workflow.*'
@@ -128,7 +130,7 @@ appId: com.dovo.studio
     id: Work item 42
 - assertVisible: 'Run #256'
 - assertNotVisible:
-    id: Tab More
+    id: Tab PRs
 - swipe:
     start: 1%, 45%
     end: 95%, 45%
@@ -255,17 +257,12 @@ appId: com.dovo.studio
 - assertVisible: Open linked task
 - assertVisible: 'Pipeline 42: Mobile pipeline workflow'
 - tapOn: Back
-- tapOn: Back
+# This link opens Threads, whichever stack the links above left open.
+- openLink: 'dovo://agents'
 - tapOn:
-    id: Tab More
-- tapOn: Settings
-- runFlow:
-    when:
-      visible:
-        text: Back
-    commands:
-      - tapOn:
-          text: Back
+    text: Open
+    optional: true
+- runFlow: open-settings.yaml
 - tapOn:
     id: Source control
 - tapOn: Connect account
@@ -299,8 +296,10 @@ appId: com.dovo.studio
     visible: Connect account
     timeout: 15000
 - assertVisible: GitHub
+- tapOn: Back
+- tapOn: Back
 - tapOn:
-    id: Tab More
+    text: More actions
 - tapOn: Issues
 
 # A composer already open when connectivity drops must keep its text and disable submission.

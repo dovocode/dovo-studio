@@ -868,11 +868,9 @@ export function pauseLocalRuntime() {
               new Error('Finish or stop active runs before switching execution environments.'),
             )
         }
-        quitting = true
         clearTimeout(relaunchTimer)
         relaunchTimer = undefined
         yield* stopOwnedRuntime()
-        quitting = false
       }),
     ),
   )
@@ -951,9 +949,7 @@ export async function restartLocalRuntime(directory: string): Promise<{
           clearTimeout(relaunchTimer)
           relaunchTimer = undefined
           relaunches = 0
-          quitting = true
           yield* stopOwnedRuntime()
-          quitting = false
         }),
       ),
     )

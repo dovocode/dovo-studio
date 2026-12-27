@@ -265,3 +265,19 @@ it('populates structured thread overview metadata and semantic status tones', ()
     queueCount: 1,
   })
 })
+
+it('orders pinned favorite computers first in launcher catalog rows (096-b3)', () => {
+  const alpha = fixture('alpha')
+  const beta = fixture('beta')
+  beta.profile = { ...beta.profile, pinned: true }
+  const rows = catalogRows(
+    { mode: 'search', key: 'pins', text: 'computer' },
+    [alpha, beta],
+    [],
+    vi.fn(),
+  )
+  const computerRows = rows.filter((row) => row.category === 'Computer')
+  expect(computerRows.map((row) => row.title)).toEqual([beta.profile.name, alpha.profile.name])
+  expect(computerRows[0]?.detail).toBe('Pinned · Switch computer')
+  expect(computerRows[1]?.detail).toBe('Switch computer')
+})

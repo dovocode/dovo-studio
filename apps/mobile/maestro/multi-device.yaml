@@ -52,6 +52,8 @@ appId: com.dovo.studio
 - extendedWaitUntil:
     visible: Manage First Mac
     timeout: 20000
+- tapOn: Back
+- tapOn: Back
 - tapOn:
     id: Tab Tasks
 - assertVisible:
@@ -141,12 +143,14 @@ appId: com.dovo.studio
 - launchApp
 - extendedWaitUntil:
     visible:
-      id: Tab More
+      id: Tab Tasks
     timeout: 20000
 - runFlow: open-devices.yaml
 - extendedWaitUntil:
     visible: Manage First Mac
     timeout: 20000
+- tapOn: Back
+- tapOn: Back
 - tapOn:
     id: Tab Tasks
 - assertVisible:

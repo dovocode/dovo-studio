@@ -539,6 +539,35 @@ async function runX11(command: string, args: string[]) {
   })
 }
 
+function decodeXpropQuotedString(raw: string): string {
+  const bytes: number[] = []
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === '\\' && i + 1 < raw.length) {
+      const next = raw[i + 1]
+      if (/^[0-7]$/.test(next)) {
+        const octal = raw.slice(i + 1, i + 4).match(/^[0-7]{1,3}/)?.[0] ?? next
+        bytes.push(Number.parseInt(octal, 8) & 0xff)
+        i += octal.length
+        continue
+      }
+      if (next === 'n') bytes.push(0x0a)
+      else if (next === 'r') bytes.push(0x0d)
+      else if (next === 't') bytes.push(0x09)
+      else bytes.push(...Buffer.from(next, 'utf8'))
+      i++
+      continue
+    }
+    bytes.push(...Buffer.from(raw[i], 'utf8'))
+  }
+  return Buffer.from(bytes).toString('utf8')
+}
+
+export function parseXpropQuotedValues(lineValue: string): string[] {
+  return [...lineValue.matchAll(/"((?:\\.|[^"\\])*)"/g)].map((match) =>
+    decodeXpropQuotedString(match[1]),
+  )
+}
+
 function parseX11WindowProps(stdout: string) {
   const pidMatch = /^_NET_WM_PID\([^)]*\)\s*=\s*(\d+)/m.exec(stdout)
   const pidNum = pidMatch ? Number(pidMatch[1]) : null
@@ -547,9 +576,7 @@ function parseX11WindowProps(stdout: string) {
   let wmClass = ''
   const classMatch = /^WM_CLASS\([^)]*\)\s*=\s*(.+)$/m.exec(stdout)
   if (classMatch) {
-    const parts = [...classMatch[1].matchAll(/"((?:\\.|[^"\\])*)"/g)].map((m) =>
-      m[1].replace(/\\(.)/g, '$1'),
-    )
+    const parts = parseXpropQuotedValues(classMatch[1])
     wmClass = parts.join(' ').slice(0, 512)
   }
 

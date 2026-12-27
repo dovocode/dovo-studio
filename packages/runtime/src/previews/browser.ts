@@ -40,6 +40,7 @@ import { BrowserUploads } from './browser-uploads.js'
 import { BrowserDownloads } from './browser-downloads.js'
 import { readBrowserCertificate } from './browser-certificate.js'
 import { BrowserTransferStorage } from './browser-transfer-storage.js'
+import type { BrowserLiveTools } from './browser-live-tools.js'
 import { decode, decodeResult } from '@dovo/protocol'
 import { join } from 'node:path'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -109,6 +110,7 @@ type QueuedInput = {
 }
 type Session = {
   id: string
+  resourceId?: string
   profileId?: string
   uploads: BrowserUploads
   downloads?: BrowserDownloads
@@ -341,9 +343,87 @@ export class RemoteBrowsers {
       save(history: BrowserSessionEnd[]): void
     },
     importedCookiesProvider?: (profileId: string) => readonly ImportedCookieRecord[],
+    private liveTools?: BrowserLiveTools,
   ) {
     this.sessionEnds = sessionHistory?.read().slice(-32) ?? []
     this.importedCookiesProvider = importedCookiesProvider
+  }
+  private rewindTabIds(session: Session): string[] {
+    if (!this.liveTools) return []
+    const ids: string[] = []
+    if (session.resourceId && this.liveTools.isRewindEnabled(session.resourceId)) {
+      ids.push(session.resourceId)
+    }
+    if (session.id !== session.resourceId && this.liveTools.isRewindEnabled(session.id)) {
+      ids.push(session.id)
+    }
+    return ids
+  }
+  private recordRewindFrame(session: Session, data: Uint8Array | Buffer, drawnByViewer: boolean) {
+    if (!this.liveTools) return
+    const url = session.page.url() || session.state.url
+    for (const tabId of this.rewindTabIds(session)) {
+      this.liveTools.captureRewindFrame(tabId, data, url, drawnByViewer)
+    }
+  }
+  private recordRewindEvent(
+    session: Session,
+    kind: 'input' | 'network' | 'console' | 'error',
+    summary: string,
+    status?: number,
+  ) {
+    if (!this.liveTools) return
+    const at = Date.now()
+    for (const tabId of this.rewindTabIds(session)) {
+      this.liveTools.recordRewindEvent(tabId, {
+        at,
+        kind,
+        summary: String(redact(summary)).slice(0, 500),
+        ...(status !== undefined ? { status } : {}),
+      })
+    }
+  }
+  async captureRewindNow(tabId: string): Promise<boolean> {
+    if (!this.liveTools?.isRewindEnabled(tabId)) return false
+    const pending = this.sessions.get(tabId)
+    if (!pending) return false
+    const session = await pending.catch(() => undefined)
+    if (!session || session.closing || session.page.isClosed()) return false
+    try {
+      const data = await this.sharpFrame(session)
+      return this.liveTools.captureRewindFrame(
+        tabId,
+        data,
+        session.page.url() || session.state.url,
+        session.visibleListeners.size > 0,
+      )
+    } catch {
+      return false
+    }
+  }
+  private async sampleSessionRegions(session: Session): Promise<void> {
+    if (!this.liveTools || session.closing || session.page.isClosed()) return
+    const url = session.page.url() || session.state.url
+    const bindings = this.liveTools.matchingRegionBindings(url, session.profileId)
+    if (!bindings.length) return
+    for (const binding of bindings) {
+      try {
+        const observed = await session.page.evaluate((selector) => {
+          const el = document.querySelector(selector)
+          return el ? (el.textContent ?? '').trim() : null
+        }, binding.selector)
+        this.liveTools.recordRegionReading(binding.id, observed)
+      } catch {
+        // Ignore transient navigation/execution context errors.
+      }
+    }
+  }
+  async sampleRegionBindings(): Promise<void> {
+    if (!this.liveTools) return
+    for (const pending of this.sessions.values()) {
+      const session = await pending.catch(() => undefined)
+      if (session) await this.sampleSessionRegions(session)
+    }
   }
   setImportedCookiesProvider(provider: (profileId: string) => readonly ImportedCookieRecord[]) {
     this.importedCookiesProvider = provider
@@ -904,6 +984,7 @@ export class RemoteBrowsers {
       page.setDefaultNavigationTimeout(20000)
       const session: Session = {
         id,
+        resourceId: taskId,
         profileId,
         uploads: new BrowserUploads(
           (message) => this.emit(session, message),
@@ -1130,16 +1211,36 @@ export class RemoteBrowsers {
         })
         if (session.logs.length > 100) session.logs.shift()
       }
-      page.on('console', (message) => log('console:' + message.type(), message.text()))
-      page.on('pageerror', (error) => log('pageerror', error.message))
-      page.on('requestfailed', (request) =>
-        log('network', request.method() + ' ' + request.url() + ' ' + request.failure()?.errorText),
-      )
+      page.on('console', (message) => {
+        log('console:' + message.type(), message.text())
+        this.recordRewindEvent(
+          session,
+          message.type() === 'error' ? 'error' : 'console',
+          `${message.type()}: ${message.text()}`,
+        )
+      })
+      page.on('pageerror', (error) => {
+        log('pageerror', error.message)
+        this.recordRewindEvent(session, 'error', error.message)
+      })
+      page.on('requestfailed', (request) => {
+        const detail = request.method() + ' ' + request.url() + ' ' + request.failure()?.errorText
+        log('network', detail)
+        this.recordRewindEvent(session, 'network', detail)
+      })
       page.on('response', (response) => {
         const request = response.request()
         if (request.isNavigationRequest() && request.frame() === page.mainFrame())
           session.failedNavigation = undefined
-        if (response.status() >= 400) log('http', response.status() + ' ' + response.url())
+        if (response.status() >= 400) {
+          log('http', response.status() + ' ' + response.url())
+          this.recordRewindEvent(
+            session,
+            'network',
+            `${request.method()} ${response.url()}`,
+            response.status(),
+          )
+        }
       })
 
       const recordNetwork = (
@@ -1277,11 +1378,13 @@ export class RemoteBrowsers {
         session.loading = false
         sampleThemeColor()
         this.scheduleState(session)
+        void this.sampleSessionRegions(session)
       })
       page.on('load', () => {
         this.scheduleSharpFrame(session)
         sampleThemeColor()
         this.scheduleState(session)
+        void this.sampleSessionRegions(session)
       })
       page.on('crash', () => {
         session.closeReason = 'crashed'
@@ -1557,11 +1660,18 @@ export class RemoteBrowsers {
   private scheduleSharpFrame(session: Session, delay = 150) {
     clearTimeout(session.sharpTimer)
     const version = ++session.sharpVersion
-    if (!session.visibleListeners.size || session.page.isClosed()) return
+    const needsRewind = this.rewindTabIds(session).length > 0
+    if ((!session.visibleListeners.size && !needsRewind) || session.page.isClosed()) return
     session.sharpTimer = setTimeout(() => {
       session.sharpTimer = undefined
       const size = session.page.viewportSize()
-      if (!size || session.queued || !session.visibleListeners.size || session.capturingSharpFrame)
+      const stillNeedsRewind = this.rewindTabIds(session).length > 0
+      if (
+        !size ||
+        session.queued ||
+        (!session.visibleListeners.size && !stillNeedsRewind) ||
+        session.capturingSharpFrame
+      )
         return
       session.capturingSharpFrame = true
       void this.sharpFrame(session)
@@ -1569,13 +1679,16 @@ export class RemoteBrowsers {
           const current = session.page.viewportSize()
           if (
             version !== session.sharpVersion ||
-            !session.visibleListeners.size ||
+            (!session.visibleListeners.size && !this.rewindTabIds(session).length) ||
             current?.width !== size.width ||
             current.height !== size.height
           )
             return
-          session.frame = { type: 'frame', data, ...size, detail: true }
-          this.emit(session, session.frame)
+          this.recordRewindFrame(session, data, session.visibleListeners.size > 0)
+          if (session.visibleListeners.size) {
+            session.frame = { type: 'frame', data, ...size, detail: true }
+            this.emit(session, session.frame)
+          }
         })
         .catch((error) => {
           // The live stream remains usable if an optional detail capture times out.
@@ -1756,6 +1869,7 @@ export class RemoteBrowsers {
               width: viewport.width,
               height: viewport.height,
             }
+            this.recordRewindFrame(session, frame.data, true)
             this.emit(session, session.frame)
             if (!session.capturingSharpFrame) this.scheduleSharpFrame(session)
           },
@@ -1960,6 +2074,7 @@ export class RemoteBrowsers {
     if (!pending)
       throw new HttpError(404, 'Host browser session expired. Reconnect to start again.')
     const session = await pending
+    this.recordRewindEvent(session, 'input', input.type)
     // Dialog and HTTP auth responses must bypass the navigation queue: navigation may be waiting on them.
     if (input.type === 'dialog') {
       authorize()

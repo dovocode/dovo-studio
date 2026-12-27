@@ -804,10 +804,10 @@ export function ComposerProject({
             ) : (
               <Folder className="size-3.5 shrink-0" aria-hidden="true" />
             )}
-            <span className="max-w-44 truncate">
+            <span className="min-w-0 truncate">
               {selectedProject ? selectedProject.name : uiText('Project')}
             </span>
-            <ChevronDown className="size-3 shrink-0 opacity-70" aria-hidden="true" />
+            <ChevronDown className="size-3 shrink-0 opacity-60" aria-hidden="true" />
           </button>
         </Popover.Trigger>
         {popoverContent}

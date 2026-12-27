@@ -44,6 +44,7 @@ import {
   offerLink,
   openExternalLink,
   openBrowserLink,
+  hasExternalLinks,
   queueExternalLinks,
   flushExternalLinks,
 } from './links.js'
@@ -333,7 +334,7 @@ const reuseOrCreateMainWindowForDeepLink = () => {
   mainWindow.focus()
 }
 const deliverExternalLinks = () => {
-  if (!mainWindow || mainWindow.isDestroyed()) return
+  if (!hasExternalLinks() || !mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
   if (!mainWindow.isVisible()) mainWindow.show()
   const window = mainWindow

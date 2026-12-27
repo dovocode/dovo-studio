@@ -47,7 +47,7 @@ appId: com.dovo.studio
     id: Connect
 - extendedWaitUntil:
     visible:
-      id: Connected computer
+      id: Tab Tasks
     timeout: 20000
 - tapOn:
     id: Tab Tasks

@@ -33,3 +33,21 @@ export function parseKeyboardDeepLink(rawUrl: string | null | undefined): Keyboa
   }
   return null
 }
+
+const DUPLICATE_LINK_MS = 1000
+
+/** React Native and Expo both report one opened link. Only the first report may navigate. */
+export function createKeyboardLinkReceiver(
+  open: (link: KeyboardDeepLink) => void,
+  now: () => number = Date.now,
+) {
+  let last: { url: string; at: number } | undefined
+  return (url: string | null | undefined) => {
+    const link = parseKeyboardDeepLink(url)
+    if (!url || !link) return
+    const at = now()
+    if (last?.url === url && at - last.at < DUPLICATE_LINK_MS) return
+    last = { url, at }
+    open(link)
+  }
+}

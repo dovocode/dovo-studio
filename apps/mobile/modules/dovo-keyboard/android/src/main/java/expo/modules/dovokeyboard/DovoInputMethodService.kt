@@ -62,7 +62,6 @@ import android.widget.TextView
 import android.widget.inline.InlinePresentationSpec
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.URL
 import java.text.BreakIterator
 import java.util.Locale
 import java.util.concurrent.Executors
@@ -394,6 +393,9 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
 
   private val mainHandler = Handler(Looper.getMainLooper())
   private val ioExecutor = Executors.newSingleThreadExecutor()
+  // Downloads never wait on ioExecutor, which saves learned words and reads attachments.
+  private val gifExecutor = Executors.newSingleThreadExecutor()
+  private val gifThumbExecutor = Executors.newFixedThreadPool(4)
   private val predictionEngine = DovoPredictionEngine()
   private var layer = Layer.LETTERS
   private var shiftState = ShiftState.LOWER
@@ -471,6 +473,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private var gifSearchGeneration = 0
   private var gifSearchRunnable: Runnable? = null
   private val gifThumbCache = LruCache<String, Bitmap>(24)
+  private val gifThumbViews = mutableMapOf<String, MutableList<ImageView>>()
   private var inlineEmojiSearchView: TextView? = null
   private var dismissedOtpCode: String? = null
 
@@ -507,14 +510,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   private var spellCheckerSession: SpellCheckerSession? = null
 
   private val clipboardListener = ClipboardManager.OnPrimaryClipChangedListener {
-    if (!settings.clipboardCaptureEnabled || fieldPolicy.isSensitive) return@OnPrimaryClipChangedListener
-    val text = readClipboardPlainText()
-    if (!text.isNullOrBlank()) {
-      clipboardItems = DovoKeyboardStore.recordClipboard(this, text, "local", null)
-      if (activeOverlay == Overlay.CLIPBOARD) {
-        rebuildOverlay()
-      }
-    }
+    if (captureSystemClipboard() && activeOverlay == Overlay.CLIPBOARD) rebuildOverlay()
   }
 
   private val accentMap = mapOf(
@@ -597,6 +593,8 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     mainHandler.removeCallbacks(suggestionRefresh)
     accentPopup?.dismiss()
     ioExecutor.shutdownNow()
+    gifExecutor.shutdownNow()
+    gifThumbExecutor.shutdownNow()
     super.onDestroy()
   }
 
@@ -839,11 +837,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     if (!keepsLayer && !isTypingInlinePrompt()) {
       layer = fieldPolicy.preferredInitialLayer
     }
-    if (settings.clipboardCaptureEnabled && !fieldPolicy.isSensitive) {
-      readClipboardPlainText()?.let {
-        clipboardItems = DovoKeyboardStore.recordClipboard(this, it, "local", null)
-      }
-    }
+    captureSystemClipboard()
     val gridChanged = keyGridContent() != renderedKeyGrid
     if (!restarting || gridChanged) gridContainer?.cancelAllPointers()
     if (gridChanged) rebuildKeyGrid() else updateLanguageBadge()
@@ -1294,9 +1288,11 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     return matches
   }
 
-  private fun mergeSystemSpellSuggestions(gen: Int, targetWord: String, systemWords: List<String>) {
+  private fun mergeSystemSpellSuggestions(answers: List<SpellAnswer>) {
     mainHandler.post {
-      if (gen != spellRequestGeneration || !fieldPolicy.allowSuggestions || !settings.showSuggestions) return@post
+      val systemWords = spellSuggestionsFor(spellRequestGeneration, answers)
+      if (systemWords.isEmpty() || !fieldPolicy.allowSuggestions || !settings.showSuggestions) return@post
+      val targetWord = spellRequestWord
       val before = currentInputConnection?.getTextBeforeCursor(80, 0)?.toString() ?: ""
       if (DovoPredictionEngine.extractTrailingWord(before) != targetWord) return@post
       updateWordSuggestions(targetWord, before, systemWords)
@@ -1305,33 +1301,21 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
   }
 
   override fun onGetSuggestions(results: Array<out SuggestionsInfo>?) {
-    val gen = spellRequestGeneration
-    val targetWord = spellRequestWord
-    val words = mutableListOf<String>()
-    results?.forEach { info ->
-      for (i in 0 until info.suggestionsCount.coerceAtMost(4)) {
-        val s = info.getSuggestionAt(i)
-        if (!s.isNullOrBlank() && !words.contains(s)) words.add(s)
-      }
-    }
-    mergeSystemSpellSuggestions(gen, targetWord, words)
+    mergeSystemSpellSuggestions(results.orEmpty().map(::spellAnswer))
   }
 
   override fun onGetSentenceSuggestions(results: Array<out SentenceSuggestionsInfo>?) {
-    val gen = spellRequestGeneration
-    val targetWord = spellRequestWord
-    val words = mutableListOf<String>()
-    results?.forEach { sentence ->
-      for (i in 0 until sentence.suggestionsCount) {
-        val info = sentence.getSuggestionsInfoAt(i) ?: continue
-        for (j in 0 until info.suggestionsCount.coerceAtMost(4)) {
-          val s = info.getSuggestionAt(j)
-          if (!s.isNullOrBlank() && !words.contains(s)) words.add(s)
-        }
-      }
-    }
-    mergeSystemSpellSuggestions(gen, targetWord, words)
+    mergeSystemSpellSuggestions(
+      results.orEmpty().flatMap { sentence ->
+        (0 until sentence.suggestionsCount).mapNotNull(sentence::getSuggestionsInfoAt)
+      }.map(::spellAnswer),
+    )
   }
+
+  private fun spellAnswer(info: SuggestionsInfo) = SpellAnswer(
+    generation = info.cookie,
+    words = (0 until info.suggestionsCount.coerceAtMost(4)).mapNotNull(info::getSuggestionAt),
+  )
 
   private fun renderSuggestionChips(expectedWord: String) {
     val container = suggestionsContainer ?: return
@@ -2508,6 +2492,31 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     return clip.getItemAt(0)?.coerceToText(this)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
   }
 
+  /** Returns true when the copied text was recorded. A clip that the user deleted stays deleted. */
+  private fun captureSystemClipboard(): Boolean {
+    if (!settings.clipboardCaptureEnabled || fieldPolicy.isSensitive) return false
+    val text = readClipboardPlainText() ?: return false
+    val copiedAt = primaryClipTimestamp()
+    if (copiedAt != null && copiedAt == DovoKeyboardStore.loadDeletedClipTimestamp(this)) return false
+    clipboardItems = DovoKeyboardStore.recordClipboard(this, text)
+    return true
+  }
+
+  private fun deleteClip(item: DovoKeyboardStore.ClipboardItem) {
+    clipboardItems = DovoKeyboardStore.deleteClipboard(this, item.id)
+    val copiedAt = primaryClipTimestamp() ?: return
+    if (readClipboardPlainText()?.let(DovoKeyboardStore::clipText) == item.text) {
+      DovoKeyboardStore.saveDeletedClipTimestamp(this, copiedAt)
+    }
+  }
+
+  private fun primaryClipTimestamp(): Long? =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      clipboardManager?.primaryClipDescription?.timestamp
+    } else {
+      null
+    }
+
   private fun loadClipboardAttachmentAsync(onDone: (KeyboardAttachmentPayload?) -> Unit) {
     if (fieldPolicy.isSensitive) {
       onDone(null)
@@ -2602,23 +2611,17 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
           }
         }
         Overlay.CLIPBOARD -> {
-          val beforeIds = DovoKeyboardStore.loadClipboard(this).map { it.id }.toSet()
-          if (settings.clipboardCaptureEnabled && !fieldPolicy.isSensitive) {
-            readClipboardPlainText()?.let {
-              clipboardItems = DovoKeyboardStore.recordClipboard(this, it, "local", null)
-            }
-          }
+          captureSystemClipboard()
           clipboardItems = DovoKeyboardStore.loadClipboard(this)
           clipboardSyncConfig = DovoKeyboardStore.loadClipboardSyncConfig(this)
           clipboardSyncStatus = null
           val sync = clipboardSyncConfig
           if (sync != null && sync.enabled) {
-            val newlyCaptured = if (sync.autoShare) {
-              clipboardItems.filter { it.source == "local" && !beforeIds.contains(it.id) }
-            } else {
-              emptyList()
-            }
-            triggerClipboardSync(newlyCaptured, emptyList(), null)
+            triggerClipboardSync(
+              DovoKeyboardStore.clipsToShare(clipboardItems, sync.autoShare),
+              emptyList(),
+              null,
+            )
           }
         }
         Overlay.SNIPPETS -> snippets = DovoKeyboardStore.loadSnippets(this)
@@ -2832,7 +2835,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
           setOnClickListener {
             triggerHaptic(it)
             val wasSynced = item.source == "synced"
-            clipboardItems = DovoKeyboardStore.deleteClipboard(this@DovoInputMethodService, item.id)
+            deleteClip(item)
             if (wasSynced && syncEnabled) {
               triggerClipboardSync(emptyList(), listOf(item.id), null)
             } else {
@@ -3766,23 +3769,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
           if (cached != null) {
             img.setImageBitmap(cached)
           } else {
-            val previewUrl = item.previewUrl
-            ioExecutor.execute {
-              val bmp = runCatching {
-                URL(previewUrl).openStream().use { stream ->
-                  val bytes = stream.readBytes()
-                  val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                  var sample = 1
-                  while (maxOf(opts.outWidth, opts.outHeight) / sample > 240) sample *= 2
-                  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-                }
-              }.getOrNull()
-              if (bmp != null) {
-                gifThumbCache.put(previewUrl, bmp)
-                mainHandler.post { img.setImageBitmap(bmp) }
-              }
-            }
+            loadGifThumbnail(item.previewUrl, img)
           }
           row.addView(card)
         } else {
@@ -3803,6 +3790,35 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     )
   }
 
+  /** The panel is rebuilt while thumbnails load, so one download serves every view of the same URL. */
+  private fun loadGifThumbnail(url: String, view: ImageView) {
+    val waiting = gifThumbViews[url]
+    if (waiting != null) {
+      waiting.add(view)
+      return
+    }
+    gifThumbViews[url] = mutableListOf(view)
+    gifThumbExecutor.execute {
+      val bitmap = downloadImageBytes(url, timeoutMs = 6000)?.let(::decodeThumbnail)
+      mainHandler.post {
+        val views = gifThumbViews.remove(url).orEmpty()
+        if (bitmap != null) {
+          gifThumbCache.put(url, bitmap)
+          views.forEach { it.setImageBitmap(bitmap) }
+        }
+      }
+    }
+  }
+
+  private fun decodeThumbnail(bytes: ByteArray): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 240) sample *= 2
+    val options = BitmapFactory.Options().apply { inSampleSize = sample }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+  }.getOrNull()
+
   private fun editorAcceptsGif(editorInfo: EditorInfo?): Boolean {
     if (editorInfo == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) return false
     val mimes = editorInfo.contentMimeTypes ?: return false
@@ -3817,7 +3833,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
     DovoKeyboardClient.reportKlipyShare(settings.gifProvider, apiKey, item.slug, emojiSearchQuery)
     gifStatusBanner = "Loading GIF image…"
     rebuildOverlay()
-    ioExecutor.execute {
+    gifExecutor.execute {
       val bytes = DovoKeyboardClient.downloadGifBytes(item.gifUrl, item.fallbackGifUrl)
       if (bytes == null || bytes.isEmpty()) {
         mainHandler.post {
@@ -3862,7 +3878,7 @@ class DovoInputMethodService : InputMethodService(), SpellCheckerSession.SpellCh
           runCatching {
             clipboardManager?.setPrimaryClip(ClipData.newUri(contentResolver, "GIF", contentUri))
           }
-          gifStatusBanner = "Copied GIF image — paste in an app that supports GIFs"
+          gifStatusBanner = "Copied GIF image. Paste it in an app that supports GIFs."
         }
         if (activeOverlay == Overlay.EMOJI && emojiTab == EmojiTab.GIF) rebuildOverlay()
       }

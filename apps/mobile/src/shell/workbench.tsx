@@ -16,7 +16,12 @@ import { NativeTabs } from 'expo-router/unstable-native-tabs'
 import { Stack, router, useGlobalSearchParams, useIsFocused, usePathname } from 'expo-router'
 import { taskHref } from './task-route'
 import { issueHref, jiraIssueHref, pipelineHref } from './source-route'
-import { collectionPaths as routes, workbenchRoute, type WorkbenchTab as Tab } from './route-paths'
+import {
+  collectionPath,
+  hiddenWorkbenchTab,
+  workbenchRoute,
+  type WorkbenchTab as Tab,
+} from './route-paths'
 import { useCompanionDeepLinks } from './companion-deep-links'
 import { useKeyboardBridge } from '../keyboard/keyboard-bridge'
 import { BiometricLockGate } from '../ui/security/biometric-lock'
@@ -445,12 +450,7 @@ export function Workbench() {
   }, [runtime.ready, active, artifactsEnabled, car])
   useEffect(() => {
     if (!workspacePreferencesReady) return
-    if (
-      active === 'workspace' ||
-      (active === 'browser' && !browserWorkspaceEnabled) ||
-      (active === 'terminal' && !terminalWorkspaceEnabled) ||
-      (car && ['browser', 'terminal'].includes(active))
-    )
+    if (hiddenWorkbenchTab(active, { browserWorkspaceEnabled, terminalWorkspaceEnabled, car }))
       router.replace('/')
   }, [active, car, browserWorkspaceEnabled, terminalWorkspaceEnabled, workspacePreferencesReady])
   const [screens, setScreens] = useApplicationState<Record<string, ComponentType>>({}),
@@ -652,19 +652,7 @@ export function Workbench() {
         router.navigate('/settings/automations')
         return
       }
-      const tab =
-        view === 'issues'
-          ? 'issues'
-          : view === 'pulls'
-            ? 'pulls'
-            : view === 'browser' || view === 'terminal'
-              ? view
-              : view === 'artifacts' || view === 'dashboards'
-                ? view
-                : view === 'settings'
-                  ? 'settings'
-                  : 'tasks'
-      router.navigate(routes[tab])
+      router.navigate(collectionPath(view))
     },
     [runtimeRef],
   )

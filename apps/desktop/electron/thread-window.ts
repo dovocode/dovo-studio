@@ -139,8 +139,7 @@ export function registerThreadWindows(rendererPath: string, preload: string) {
         window.focus()
       }
     })()
-    // Concurrent requests wait on the load but must not fail with it; the opener gets the error.
-    windows.set(key, { target, window, ready: ready.catch(() => undefined) })
+    windows.set(key, { target, window, ready })
     try {
       await ready
     } catch (cause) {

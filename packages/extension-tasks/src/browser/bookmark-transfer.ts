@@ -150,6 +150,107 @@ export function mergeBookmarks(
   return [...existing, ...added]
 }
 
+function resolveSyncedProfileId(profileId: string | undefined, fallbackProfileId: string): string {
+  if (profileId && !isPrivateBrowserProfile(profileId)) return profileId
+  if (!isPrivateBrowserProfile(fallbackProfileId)) return fallbackProfileId
+  return 'default'
+}
+
+/**
+ * Applies folder-synced bookmarks while preserving each bookmark's stable ID, profile,
+ * and remote edits instead of reminting IDs or reassigning profiles.
+ */
+export function applySyncedBookmarks(
+  existing: readonly BrowserTab[],
+  incoming: readonly BrowserTab[],
+  removedIds: readonly string[],
+  fallbackTarget: Pick<BrowserTab, 'profileId' | 'kind' | 'runtimeId'>,
+): BrowserTab[] {
+  const removedSet = new Set(removedIds)
+  const next = existing.filter((item) => !removedSet.has(item.id))
+  for (const item of incoming) {
+    if (!item.id || removedSet.has(item.id)) continue
+    const link = bookmarkLink(item)
+    if (!link) continue
+    const kind = item.kind === 'remote' ? 'remote' : 'web'
+    const profileId = resolveSyncedProfileId(item.profileId, fallbackTarget.profileId)
+    const runtimeId = item.runtimeId ?? (kind === 'remote' ? fallbackTarget.runtimeId : undefined)
+    const synced: BrowserTab = {
+      ...item,
+      ...link,
+      id: item.id,
+      kind,
+      profileId,
+      ...(runtimeId !== undefined ? { runtimeId } : {}),
+    }
+    const byIdIndex = next.findIndex((entry) => entry.id === synced.id)
+    if (byIdIndex >= 0) {
+      next[byIdIndex] = { ...next[byIdIndex], ...synced }
+      continue
+    }
+    const syncedKey = browserPageKey(synced)
+    const byKeyIndex = next.findIndex((entry) => browserPageKey(entry) === syncedKey)
+    if (byKeyIndex >= 0) {
+      next[byKeyIndex] = { ...next[byKeyIndex], ...synced }
+      continue
+    }
+    if (next.length < bookmarkLimit) {
+      next.push(synced)
+    }
+  }
+  return next
+}
+
+/**
+ * Applies folder-synced pinned tabs while updating existing pins in place (matching by ID
+ * or page key) so remote edits to homeUrl, title, url, or profile are never dropped.
+ */
+export function applySyncedPins(
+  existingTabs: readonly BrowserTab[],
+  incomingPins: readonly BrowserTab[],
+  removedPinIds: readonly string[],
+  fallbackTarget: Pick<BrowserTab, 'profileId' | 'kind' | 'runtimeId'>,
+): BrowserTab[] {
+  const removedSet = new Set(removedPinIds)
+  const next = existingTabs.map((tab) =>
+    removedSet.has(tab.id) && tab.pinned ? { ...tab, pinned: false } : tab,
+  )
+  for (const pin of incomingPins) {
+    if (!pin.id || removedSet.has(pin.id)) continue
+    const link = bookmarkLink(pin)
+    if (!link) continue
+    const homeLink = pin.homeUrl ? bookmarkLink({ url: pin.homeUrl, title: pin.title }) : null
+    const kind = pin.kind === 'remote' ? 'remote' : 'web'
+    const profileId = resolveSyncedProfileId(pin.profileId, fallbackTarget.profileId)
+    const runtimeId = pin.runtimeId ?? (kind === 'remote' ? fallbackTarget.runtimeId : undefined)
+    const homeUrl = homeLink?.url ?? link.url
+    const syncedPin: BrowserTab = {
+      ...pin,
+      url: link.url,
+      title: link.title,
+      id: pin.id,
+      kind,
+      profileId,
+      pinned: true,
+      homeUrl,
+      ...(runtimeId !== undefined ? { runtimeId } : {}),
+    }
+    const byIdIndex = next.findIndex((tab) => tab.id === pin.id)
+    if (byIdIndex >= 0) {
+      next[byIdIndex] = { ...next[byIdIndex]!, ...syncedPin }
+      continue
+    }
+    const pinKey = browserPageKey(syncedPin)
+    const byKeyIndex = next.findIndex((tab) => tab.pinned && browserPageKey(tab) === pinKey)
+    if (byKeyIndex >= 0) {
+      next[byKeyIndex] = { ...next[byKeyIndex]!, ...syncedPin }
+      continue
+    }
+    next.push(syncedPin)
+  }
+  return next
+}
+
 export function mergeBrowserHistory(
   existing: readonly BrowserTab[],
   entries: readonly BrowserHistoryEntry[],

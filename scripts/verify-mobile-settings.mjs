@@ -284,8 +284,6 @@ try {
     `appId: com.dovo.studio
 ---
 - runFlow: open-settings.yaml
-- tapOn:
-    id: Tab Tasks
 - tapOn: Projects
 - tapOn: Add repository
 - extendedWaitUntil:

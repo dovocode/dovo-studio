@@ -76,9 +76,11 @@ class KeyboardRuntimeTest {
     address: String,
     alternates: List<String> = emptyList(),
     runtimeId: String? = "mac",
+    quickAiSupported: Boolean = true,
   ): DovoKeyboardStore.MachineItem {
     val fields = JSONObject().put("id", "profile").put("name", "Mac").put("address", address)
       .put("token", "device-token").put("threadStartSupported", true)
+      .put("quickAiSupported", quickAiSupported)
       .put("quickAiModels", JSONArray().put(JSONObject().put("id", "quick").put("name", "Quick")))
       .put("alternateAddresses", JSONArray(alternates)).put("runtimeId", runtimeId)
     val catalog = JSONObject().put("machines", JSONArray().put(fields))
@@ -191,6 +193,38 @@ class KeyboardRuntimeTest {
       val next = KeyboardThreadAttempt.continuing(first, changed, "now")
       assertNotEquals(first.taskId, next.taskId)
       assertEquals("now", next.createdAt)
+    }
+  }
+
+  @Test
+  fun aComputerWithoutQuickAiGetsNoRequest() = Computer("mac").use { mac ->
+    val client = KeyboardRuntimeClient(machine(mac.address, quickAiSupported = false))
+    val error = assertThrows(IllegalStateException::class.java) { client.runQuickAi("Why?", null) }
+    assertEquals(
+      "Mac does not support Quick AI yet. Update Dovo Studio on that computer.",
+      error.message,
+    )
+    assertTrue(mac.requests.isEmpty())
+  }
+
+  @Test
+  fun aCustomAgentKeepsItsArguments() {
+    val catalog = """{"machines":[{"id":"m","models":[{"id":"a","args":["--profile","work"]},{"id":"b"}]}]}"""
+    val models = DovoKeyboardStore.parseCatalog(catalog).machines.single().models
+    fun harness(model: DovoKeyboardStore.ModelItem) =
+      KeyboardThreadAttempt(input().copy(model = model), "now").requests().single().body
+        .getJSONObject("createTask").getJSONObject("harness")
+    assertEquals("""["--profile","work"]""", harness(models[0]).getJSONArray("args").toString())
+    assertFalse(harness(models[1]).has("args"))
+  }
+
+  @Test
+  fun aStalledImageDownloadEndsAtItsTimeout() {
+    ServerSocket(0, 1, InetAddress.getByName("127.0.0.1")).use { silent ->
+      val started = System.nanoTime()
+      val url = "http://127.0.0.1:${silent.localPort}/thumb.gif"
+      assertNull(downloadImageBytes(url, timeoutMs = 200))
+      assertTrue(System.nanoTime() - started < 3_000_000_000)
     }
   }
 

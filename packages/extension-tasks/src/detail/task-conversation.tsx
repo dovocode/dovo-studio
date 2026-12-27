@@ -65,6 +65,7 @@ import { MachineHandoffNotice } from './machine-handoff-notice'
 import { SpendPauseNotice } from './spend-pause-notice'
 import { QuotaResumeNotice } from './quota-resume-notice'
 import type { SelectRemoteProject } from '../chat/composer/composer-project'
+import type { StartupLaunch } from '../task-creation/startup-draft'
 import { TaskEmptyState } from '../task-creation/task-empty-state'
 import { PreparationProgress } from '../chat/thread/preparation-progress'
 import { ReviewCommentsTray } from '../chat/thread/review-comments-tray'
@@ -156,6 +157,7 @@ export function TaskConversation({
   workspaceControls,
   onSelectRemote,
   onStartBackground,
+  launch,
   headerActionsTarget,
   checkpointReview,
 }: {
@@ -164,6 +166,8 @@ export function TaskConversation({
   workspaceControls?: WorkspaceControls
   onSelectRemote?: SelectRemoteProject
   onStartBackground?: (task: Task) => void
+  /** Starters and onboarding, shown beneath the composer on Start Thread. */
+  launch?: StartupLaunch
   headerActionsTarget?: HTMLElement | null
   checkpointReview?: CheckpointReviewAction | null
   historyLoaded?: boolean
@@ -1277,7 +1281,9 @@ export function TaskConversation({
                 }
                 onPending={onPending}
                 onAside={onAside}
-                composerInsert={pendingRecovery ?? pendingTemplate ?? composerInsert}
+                composerInsert={
+                  pendingRecovery ?? pendingTemplate ?? composerInsert ?? launch?.insert
+                }
                 onComposerInsertApplied={
                   pendingRecovery
                     ? () => {
@@ -1286,10 +1292,13 @@ export function TaskConversation({
                       }
                     : pendingTemplate
                       ? () => setTemplateInsert(null)
-                      : onComposerInsertApplied
+                      : composerInsert
+                        ? onComposerInsertApplied
+                        : launch?.onInsertApplied
                 }
               />
             )}
+            {welcome && launch?.content}
           </div>
           <FloatingMiniComposer
             visible={Boolean(

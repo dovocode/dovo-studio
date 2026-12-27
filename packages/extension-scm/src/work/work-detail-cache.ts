@@ -42,6 +42,16 @@ export function workDetailCacheKeys(
   }
 }
 
+export function sectionCacheScope(
+  active: boolean,
+  detailKey: string,
+  readCache: RuntimeReadCache | null | undefined,
+): { cacheKey: string; readCache: RuntimeReadCache | null } {
+  return active
+    ? { cacheKey: detailKey, readCache: readCache ?? null }
+    : { cacheKey: '', readCache: null }
+}
+
 export async function readWorkDetailCache(
   cache: RuntimeReadCache,
   keys: ReturnType<typeof workDetailCacheKeys>,

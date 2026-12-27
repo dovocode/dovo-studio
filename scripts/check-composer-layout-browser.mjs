@@ -54,7 +54,7 @@ for (const [path, name] of [
 const built = await build({
   stdin: {
     contents: `
-      import {useState} from 'react';
+      import {useCallback,useState} from 'react';
       import {createRoot} from 'react-dom/client';
       import {WorkspaceValueProvider,defaultTaskHarness} from '@dovo/studio-core';
       import {TooltipProvider,TaskDefaultSettings,Popover,IconButton} from '@dovo/studio-ui';
@@ -75,9 +75,9 @@ const built = await build({
       const remoteProfile={...profile,id:'linux',name:'Linux workstation'};
       window.requests=[];window.asides=[];window.backgroundStarts=[];
       window.dovo={dictation:{status:async()=>({engine:true,model:true,downloading:false,downloaded:0}),install:async()=>{},start:async()=>{},feed:async()=>{},finish:async()=>'',subscribe:()=>()=>{},cancel:async()=>{}}};
-      function Thread({task,workspaceControls,temporary,onSelectRemote,onStartBackground}){
+      function Thread({task,workspaceControls,temporary,onSelectRemote,onStartBackground,launch}){
         const [open,setOpen]=useState(false);
-        return <TaskProjectPanelRoot open={open} onOpenChange={setOpen}><header className="flex h-12 shrink-0 items-center border-b px-4 text-sm"><span className="flex-1">{temporary?'New thread':task.title}</span>{!temporary&&<IconButton label="Thread info" aria-expanded={open} onClick={()=>setOpen(value=>!value)} className="size-7"><Info className="size-4"/></IconButton>}</header><div data-project-panel-frame className="relative flex min-h-0 flex-1"><ThreadInfoPanel><ThreadInfoSettingsSlot visible/></ThreadInfoPanel><div className="flex min-h-0 min-w-0 flex-1 flex-col"><TaskConversation onStartBackground={onStartBackground?task=>{window.backgroundStarts.push(task.id);onStartBackground(task)}:undefined} task={task} workspaceControls={workspaceControls} temporary={temporary} onSelectRemote={onSelectRemote} visible onReview={()=>{}} onAside={chatId=>window.asides.push(chatId??null)}/></div></div></TaskProjectPanelRoot>;
+        return <TaskProjectPanelRoot open={open} onOpenChange={setOpen}><header className="flex h-12 shrink-0 items-center border-b px-4 text-sm"><span className="flex-1">{temporary?'New thread':task.title}</span>{!temporary&&<IconButton label="Thread info" aria-expanded={open} onClick={()=>setOpen(value=>!value)} className="size-7"><Info className="size-4"/></IconButton>}</header><div data-project-panel-frame className="relative flex min-h-0 flex-1"><ThreadInfoPanel><ThreadInfoSettingsSlot visible/></ThreadInfoPanel><div className="flex min-h-0 min-w-0 flex-1 flex-col"><TaskConversation launch={launch} onStartBackground={onStartBackground?task=>{window.backgroundStarts.push(task.id);onStartBackground(task)}:undefined} task={task} workspaceControls={workspaceControls} temporary={temporary} onSelectRemote={onSelectRemote} visible onReview={()=>{}} onAside={chatId=>window.asides.push(chatId??null)}/></div></div></TaskProjectPanelRoot>;
       }
       function App(){
         const [workspace,setWorkspace]=useState({repositories,agents:[],tasks:[],automations:[]});
@@ -85,13 +85,16 @@ const built = await build({
         const [activeView,setActiveView]=useState('tasks');window.setActiveView=setActiveView;
         const views=[['tasks','Threads','tasks'],['browser','Browser','browser'],['artifacts','Artifacts','artifacts'],['issues','Issues','issues'],['jira','Jira','jira'],['pulls','Pull requests','pulls'],['jobs','Automations','jobs']].map(([id,title,icon])=>({id,title,icon})).concat([{id:'settings',title:'Settings',icon:'runtime',navigationGroup:'settings'}]);
         const [id,setId]=useState(null);
+        // Like the Threads view, keep StartupDraft mounted while it owns the selected draft.
+        const [startupId,setStartupId]=useState(null);const [draftVersion,setDraftVersion]=useState(0);
+        const reportStartup=useCallback(task=>setStartupId(task?.id??null),[]);
         const [pending,setPending]=useState(null);
         const [multiple,setMultiple]=useState(false);window.setMultiple=setMultiple;const [scopeEnabled,setScopeEnabled]=useState(false);window.setScopeEnabled=setScopeEnabled;
         const [activity,setActivity]=useState(false);window.setActivity=setActivity;const [activityPaused,setActivityPaused]=useState(true);window.setActivityPaused=setActivityPaused;
         const [queueStaging,setQueueStaging]=useState(false);window.setQueueStaging=setQueueStaging;
         const [settings,setSettings]=useState(false);window.showSettings=()=>setSettings(true);window.hideSettings=()=>setSettings(false);
         const task=workspace.tasks.find(task=>task.id===id);
-        window.task=task;window.reset=()=>{setId(null);setPending(null);setWorkspace({repositories,agents:[],tasks:[],automations:[]})};
+        window.task=task;window.reset=()=>{setDraftVersion(version=>version+1);setStartupId(null);setId(null);setPending(null);setWorkspace({repositories,agents:[],tasks:[],automations:[]})};
         window.setTask=update=>setWorkspace(w=>({...w,tasks:w.tasks.map(t=>t.id===id?{...t,...update}:t)}));
         const request=async(path,input)=>{
           window.requests.push({path,input});
@@ -110,8 +113,8 @@ const built = await build({
           throw Error('Unexpected request '+path);
         };
         const value={workspace,setWorkspace,snapshot:{workspace,defaults,promptQueueStagingSupported:queueStaging,autoProjectSelectionEnabled:scopeEnabled,questions:[],acpInstallations:[]},connected:true,activeRuntimeId:'mac',connection:profile.connection,runtimeRegistry:{profiles:multiple?[profile,remoteProfile]:[profile]},runtimes:[{profile,snapshot:{workspace,defaults,acpInstallations:[],runtimeHost:'MacBook'},connected:true},...(multiple?[{profile:remoteProfile,snapshot:{workspace:{...workspace,repositories:[{id:'remote-scratch',kind:'scratch',name:'Thread folder',path:'/private/remote',branch:''},{id:'remote-git',name:'dovo-studio',path:'/home/dominic/projects/dovo-studio',branch:'main',gitIdentity:'github.com/dovo/studio'},{id:'remote-notes',kind:'folder',name:'Project notes',path:'/home/dominic/notes',branch:''}]},defaults,acpInstallations:[],runtimeHost:'Linux workstation'},connected:true}]:[])],request,flush:async()=>{},switchRuntime:async()=>new Promise((_resolve,reject)=>{window.cancelSwitch=()=>reject(new Error('Transfer fixture failed'))})};
-        const renderThread=(task,workspaceControls,temporary,onSelectRemote,onStartBackground)=><Thread task={task} workspaceControls={workspaceControls} temporary={temporary} onSelectRemote={onSelectRemote} onStartBackground={onStartBackground??(window.testBackground?()=>{}:undefined)}/>;
-        return <WorkspaceValueProvider value={value}>{activity?<ComposerActivity task={{id:'activity',title:'Activity preview',repositoryId:'git',agentId:'agent',status:activityPaused?'review':'running',messages:[],queuePaused:activityPaused,queue:[{id:'preview',role:'user',text:'Follow up'}],nativeTodos:[{text:'Verify work',status:'in-progress'}]}}/>:settings?<section className="mx-auto max-w-3xl space-y-6 px-6 py-8"><h1 className="text-xl font-semibold">Task defaults</h1><p className="text-sm text-muted-foreground">Project: dovo-studio · All computers</p><TaskDefaultSettings inline repository={repositories[1]} scope="project"/></section>:<main style={{height:'100dvh'}} className="flex min-h-0 flex-row bg-background text-foreground">{rail&&<ActivityBar indicators={indicators} views={views} activeId={activeView} onSelect={setActiveView} onCheckUpdates={()=>{}}/>}<section className="flex min-h-0 min-w-0 flex-1 flex-col" data-saved={!!task}>{task?renderThread(task):<StartupDraft renderThread={renderThread} onProject={()=>{}} onCommit={task=>setId(task.id)}/>}</section></main>}</WorkspaceValueProvider>
+        const renderThread=(task,workspaceControls,temporary,onSelectRemote,onStartBackground,launch)=><Thread launch={launch} task={task} workspaceControls={workspaceControls} temporary={temporary} onSelectRemote={onSelectRemote} onStartBackground={onStartBackground??(window.testBackground?()=>{}:undefined)}/>;
+        return <WorkspaceValueProvider value={value}>{activity?<ComposerActivity task={{id:'activity',title:'Activity preview',repositoryId:'git',agentId:'agent',status:activityPaused?'review':'running',messages:[],queuePaused:activityPaused,queue:[{id:'preview',role:'user',text:'Follow up'}],nativeTodos:[{text:'Verify work',status:'in-progress'}]}}/>:settings?<section className="mx-auto max-w-3xl space-y-6 px-6 py-8"><h1 className="text-xl font-semibold">Task defaults</h1><p className="text-sm text-muted-foreground">Project: dovo-studio · All computers</p><TaskDefaultSettings inline repository={repositories[1]} scope="project"/></section>:<main style={{height:'100dvh'}} className="flex min-h-0 flex-row bg-background text-foreground">{rail&&<ActivityBar indicators={indicators} views={views} activeId={activeView} onSelect={setActiveView} onCheckUpdates={()=>{}}/>}<section className="flex min-h-0 min-w-0 flex-1 flex-col" data-saved={!!task}>{task&&task.id!==startupId?renderThread(task):<StartupDraft key={draftVersion} onDraftChange={reportStartup} renderThread={renderThread} onProject={()=>{}} onCommit={task=>setId(task.id)}/>}</section></main>}</WorkspaceValueProvider>
       }
       createRoot(document.getElementById('app')).render(<TooltipProvider><App/></TooltipProvider>);
     `,
@@ -522,13 +525,11 @@ try {
       const setupToggle = page
         .locator('[data-composer-above]')
         .getByRole('button', { name: 'Thread info', exact: true })
-      assert.equal(await setupToggle.count(), 1)
-      if ((await setupToggle.getAttribute('aria-pressed')) === 'true') {
-        assert.equal(
-          await page.getByRole('complementary', { name: 'Thread info', exact: true }).count(),
-          1,
-        )
-      }
+      assert.equal(await setupToggle.count(), 0)
+      assert.equal(
+        await page.getByRole('complementary', { name: 'Thread info', exact: true }).count(),
+        0,
+      )
       const modelGroup = page.getByRole('group', { name: 'Model and reasoning', exact: true })
       assert.equal(
         await modelGroup
@@ -1387,6 +1388,7 @@ try {
       window.setMultiple(false)
       window.setScopeEnabled(false)
     })
+    await page.getByRole('button', { name: 'Thread project', exact: true }).click()
     await page.getByRole('button', { name: 'dovo-studio', exact: true }).click()
     await page.getByRole('group', { name: 'Project and checkout', exact: true }).waitFor()
     const rail = page.getByRole('navigation', { name: 'Main navigation', exact: true })
@@ -1414,6 +1416,7 @@ try {
     await page.getByRole('button', { name: 'Stop', exact: true }).waitFor()
     await page.evaluate(() => window.setTask({ status: 'review' }))
     await page.getByRole('button', { name: 'Send to agent', exact: true }).waitFor()
+    await page.evaluate(() => document.activeElement?.blur())
     await page
       .locator('.task-composer [data-composer-agent-controls="hidden"]')
       .waitFor({ state: 'attached' })
@@ -1550,6 +1553,24 @@ try {
     document.documentElement.dataset.theme = 'light'
   })
   if (screenshots) await page.screenshot({ path: screenshots + '/desktop-empty-light.png' })
+  // Starters reach the production conversation path, fill the composer, then leave without moving it.
+  const shelf = page.locator('[aria-label="Starter prompts"]')
+  await shelf.getByRole('button', { name: /Map codebase/ }).focus()
+  await page.keyboard.press('ArrowDown')
+  assert.match(await page.evaluate(() => document.activeElement.textContent), /Review changes/)
+  await page.keyboard.press('Enter')
+  await page.waitForFunction(() =>
+    document
+      .querySelector('[aria-label="Message thread"]')
+      .value.includes('Review uncommitted changes for bugs or regressions'),
+  )
+  await page.locator('[aria-label="Starter prompts"][inert]').waitFor({ state: 'attached' })
+  await page.getByRole('textbox', { name: 'Message thread', exact: true }).fill('')
+  await page
+    .locator('[aria-label="Starter prompts"]:not([inert])')
+    .getByRole('button', { name: /Map codebase/ })
+    .waitFor()
+  await page.evaluate(() => window.reset())
   await page.getByRole('button', { name: 'More composer actions', exact: true }).click()
   await page.getByRole('button', { name: 'Stashed drafts', exact: true }).click()
   await page.getByRole('dialog', { name: 'Stashed drafts', exact: true }).waitFor()

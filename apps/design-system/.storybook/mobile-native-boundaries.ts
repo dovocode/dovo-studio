@@ -61,3 +61,7 @@ export const tint = boundary('SwiftUI tint modifier')
 export const widgetURL = boundary('SwiftUI widgetURL modifier')
 
 export const VStack = boundary('SwiftUI vertical stack')
+export const AccessoryWidgetBackground = boundary('@expo/ui/swift-ui AccessoryWidgetBackground')
+export const ZStack = boundary('@expo/ui/swift-ui ZStack')
+export const cornerRadius = boundary('SwiftUI corner radius modifier')
+export const monospacedDigit = boundary('SwiftUI monospaced digit modifier')

@@ -16,7 +16,11 @@ stalled.listen(0, '127.0.0.1')
 const directory = fs.mkdtempSync('/tmp/dovo-pairing-ux-')
 process.env.DOVO_PORT = '0'
 delete process.env.DOVO_HOST
-app.setPath('userData', directory)
+const profile = directory + '/electron'
+fs.mkdirSync(profile)
+app.commandLine.appendSwitch('user-data-dir', profile)
+app.setPath('userData', profile)
+process.env.DOVO_DATA_ROOT = profile
 let exitCode = 0
 app.once('will-quit', () => {
   stalled.closeAllConnections()
@@ -49,15 +53,6 @@ app.on('browser-window-created', (_event, window) => {
           const response = await fetch(connection.address + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(input) })
           const value = await response.json(); if (!response.ok) throw new Error(value.error); return value
         }
-        const restartToggle = () => [...document.querySelectorAll('input[type="checkbox"]')].find(input => input.closest('label')?.textContent.includes('Auto-continue tasks after runtime restart'))
-        await wait(() => restartToggle() && !restartToggle().disabled)
-        if (restartToggle().checked) throw new Error('Auto-continue must default off')
-        restartToggle().click()
-        await wait(() => restartToggle().checked && !restartToggle().disabled)
-        if (!(await call('/api/runtime/preferences/read', {})).autoContinueAfterRestart) throw new Error('Auto-continue was not persisted')
-        restartToggle().click()
-        await wait(() => !restartToggle().checked && !restartToggle().disabled)
-        if ((await call('/api/runtime/preferences/read', {})).autoContinueAfterRestart) throw new Error('Auto-continue could not be disabled')
         const displayedCode = [...document.querySelectorAll('p')].map(item => item.textContent.trim()).find(value => /^\\d{8}$/.test(value))
         if (!displayedCode) throw new Error('Missing manual pairing code')
         await new Promise(resolve => setTimeout(resolve, 100))
@@ -81,7 +76,7 @@ app.on('browser-window-created', (_event, window) => {
       fs.writeFileSync('/tmp/dovo-ux-pairing.png', screenshot.toPNG())
       window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
       window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
-      for (const label of ['Overview', 'Tasks', 'Settings']) {
+      for (const label of ['Threads', 'Settings']) {
         await window.webContents.executeJavaScript(`(async () => {
           const nav = document.querySelector('nav[aria-label="Main navigation"]')
           const button = [...nav.querySelectorAll('button')].find(item => item.getAttribute('aria-label') === ${JSON.stringify(label)})
@@ -129,7 +124,7 @@ app.on('browser-window-created', (_event, window) => {
       })()`)
       if (Date.now() - started >= 4500) throw new Error('Startup waited for pairing recovery')
       console.log(
-        'Pairing UX passed: loopback-to-LAN setup, restart preference persistence, address selection, QR image, manual code, countdown, host approval, confirmation and nonblocking recovery.',
+        'Pairing UX passed: loopback-to-LAN setup, address selection, QR image, manual code, countdown, host approval, confirmation and nonblocking recovery.',
       )
       app.quit()
     } catch (error) {

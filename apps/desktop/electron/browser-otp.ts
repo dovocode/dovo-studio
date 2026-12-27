@@ -11,12 +11,12 @@ export type ResolvedOtpCandidate = {
 const PURE_OTP_RE = /^(?:[A-Za-z]{1,3}-|#)?(\d{2,8}(?:[\s-]\d{2,4})*)$/
 const PREFIXED_OTP_RE = /\b(?:G|FB|WA|IG|TW|MS)-(\d{4,8})\b/i
 const KEYWORD_BEFORE_OTP_RE =
-  /(?:verification\s+code|security\s+code|login\s+code|auth(?:entication)?\s+code|one[- ]time\s+(?:code|passcode|password)|verificatiecode|bevestigingscode|toegangscode|inlogcode|beveiligingscode|eenmalige\s+code|2fa|mfa|otp|passcode|pin|code)[^0-9\n]{0,24}(\d{2,4}(?:[\s-]\d{2,4})+|\d{4,8})\b/i
+  /\b(?:verification\s+code|security\s+code|login\s+code|auth(?:entication)?\s+code|one[- ]time\s+(?:code|passcode|password)|verificatiecode|bevestigingscode|toegangscode|inlogcode|beveiligingscode|eenmalige\s+code|2fa|mfa|otp|passcode|pin|code)\b[^0-9\n]{0,24}(\d{2,4}(?:[\s-]\d{2,4})+|\d{4,8})\b/i
 const KEYWORD_AFTER_OTP_RE =
-  /\b(\d{2,4}(?:[\s-]\d{2,4})+|\d{4,8})\b[^0-9\n]{0,28}(?:is\s+(?:your|je|uw)|verification|verificatie|bevestiging|toegangscode|inlogcode|beveiligingscode|security\s+code|passcode|otp|2fa|mfa|code)/i
+  /\b(\d{2,4}(?:[\s-]\d{2,4})+|\d{4,8})\b[^0-9\n]{0,28}\b(?:is\s+(?:your|je|uw)|verification|verificatie|bevestiging|toegangscode|inlogcode|beveiligingscode|security\s+code|passcode|otp|2fa|mfa|code)\b/i
 
 const WEBMAIL_HOST_RE =
-  /(?:^|\.)(?:mail\.google\.com|outlook\.live\.com|outlook\.office\.com|outlook\.office365\.com|mail\.yahoo\.com|mail\.proton\.me|app\.fastmail\.com|fastmail\.com|icloud\.com|mail\.zoho\.|roundcube|webmail\.|app\.hey\.com|hey\.com|mail\.aol\.com|web\.whatsapp\.com|messages\.google\.com|app\.slack\.com|discord\.com)$/i
+  /(?:^|\.)(?:mail\.google\.com|outlook\.live\.com|outlook\.office\.com|outlook\.office365\.com|mail\.yahoo\.com|mail\.proton\.me|app\.fastmail\.com|fastmail\.com|icloud\.com|(?:mail\.zoho|roundcube|webmail)\..+|app\.hey\.com|hey\.com|mail\.aol\.com|web\.whatsapp\.com|messages\.google\.com|app\.slack\.com|discord\.com)$/i
 
 const OTP_TITLE_HINT_RE =
   /(?:verification|verificatie|bevestiging|toegangscode|inlogcode|beveiligingscode|security\s+code|login\s+code|sign[- ]in\s+code|one[- ]time|passcode|2fa|mfa|otp)/i

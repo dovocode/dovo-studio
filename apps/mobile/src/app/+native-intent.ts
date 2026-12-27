@@ -1,5 +1,6 @@
 import { parsePairingInvitation, pairingInvitationUrl, parseStudioLink } from '@dovo/protocol'
 import { parseCompanionDeepLink } from '../shell/companion-links'
+import { parseKeyboardDeepLink } from '../keyboard/keyboard-links'
 // The shortcut inbox and companion deep-link listener consume the original URL parameters.
 // Route them to the workbench instead of letting Router treat them as an unknown screen.
 export function redirectSystemPath({ path }: { path: string; initial: boolean }) {
@@ -33,6 +34,7 @@ export function redirectSystemPath({ path }: { path: string; initial: boolean })
     }
   }
   if (parseCompanionDeepLink(path)) return '/'
+  if (parseKeyboardDeepLink(path)) return '/'
   if (path === 'dovo://agents' || path === '/agents') return '/'
   if (
     path.startsWith('dovo://automation') ||

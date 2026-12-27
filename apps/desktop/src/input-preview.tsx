@@ -17,6 +17,8 @@ import {
   approvalActions,
   type ApprovalDecision,
   type InputPreview,
+  type QuestionOutcomes,
+  type QuestionSecretReferences,
   type InputPreviewBridge,
   type InputPreviewAnswer,
 } from '@dovo/protocol'
@@ -53,16 +55,28 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
     setError('')
     setBusy(false)
   }, [state?.key])
-  const answer = async (value: InputPreviewAnswer['answer'], decision?: ApprovalDecision) => {
+  const answer = async (
+    value: InputPreviewAnswer['answer'],
+    decision?: ApprovalDecision,
+    details?: {
+      outcomes?: QuestionOutcomes
+      secretReferencesByQuestion?: QuestionSecretReferences
+    },
+  ) => {
     if (!state?.connected || answering.current.has(state.key)) return
     const key = state.key
     answering.current.add(key)
     setBusy(true)
     setError('')
     try {
-      await bridge.answer({ key: state.key, answer: value, ...(decision ? { decision } : {}) })
+      await bridge.answer({
+        key: state.key,
+        answer: value,
+        ...details,
+        ...(decision ? { decision } : {}),
+      })
     } catch (cause) {
-      if (currentKey.current === key)
+      if (state.request.kind === 'approval' && currentKey.current === key)
         setError(cause instanceof Error ? cause.message : String(cause))
       throw cause
     } finally {
@@ -147,7 +161,9 @@ export function InputPreviewWindow({ bridge }: { bridge: InputPreviewBridge }) {
                   key={state.key}
                   request={state.request.value}
                   connected={state.connected}
-                  onAnswer={(answers) => answer(answers)}
+                  onAnswer={(answers, outcomes, secretReferencesByQuestion) =>
+                    answer(answers, undefined, { outcomes, secretReferencesByQuestion })
+                  }
                 />
               </div>
             ) : (

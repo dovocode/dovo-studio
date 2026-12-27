@@ -11,6 +11,9 @@ import org.json.JSONObject
  */
 internal class KeyboardRuntimeClient(private val machine: DovoKeyboardStore.MachineItem) {
   fun runQuickAi(question: String, contextText: String?): String {
+    check(machine.quickAiSupported) {
+      "${machine.name} does not support Quick AI yet. Update Dovo Studio on that computer."
+    }
     val base = machine.route.resolve()
     val payload = JSONObject()
       .put("model", quickAiModelId(base))

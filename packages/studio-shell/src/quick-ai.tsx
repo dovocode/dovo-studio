@@ -38,6 +38,7 @@ import {
   type TaskLauncherBridge,
 } from '@dovo/protocol'
 import {
+  QUICK_AI_RECENT_HEADING,
   nextStep,
   asThreadDraft,
   recentTurns,
@@ -46,6 +47,7 @@ import {
   type AiChat,
   type AiSeed,
 } from './quick-ai-session'
+import { orderRuntimeProfiles, usePinnedRuntimeOverrides } from './runtime-pins'
 
 function fresh(profile: RuntimeProfile, seed?: AiSeed): AiChat {
   return {
@@ -80,6 +82,8 @@ export function QuickAi({
   prompt: (text: string, runtimeId?: string) => void
 }) {
   const uiText = useInterfaceText()
+  const pinOverrides = usePinnedRuntimeOverrides()
+  const orderedProfiles = orderRuntimeProfiles(registry.profiles, pinOverrides)
 
   const initialComputer = seed.runtimeId ?? seed.workflow?.preferred?.runtimeId
   const first = initialComputer
@@ -375,7 +379,7 @@ export function QuickAi({
                   if (next) select(fresh(next, { question: chat.question, context: chat.context }))
                 }}
               >
-                {registry.profiles.map((p) => (
+                {orderedProfiles.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
@@ -449,7 +453,7 @@ export function QuickAi({
                 {!!recent.length && (
                   <div className="border-t border-border-hairline pt-2.5">
                     <div className="flex items-center justify-between text-xs text-ink-secondary">
-                      Recent · this app session
+                      {QUICK_AI_RECENT_HEADING}
                       <Button
                         size="sm"
                         variant="ghost"

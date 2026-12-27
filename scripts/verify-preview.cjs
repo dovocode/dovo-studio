@@ -7,7 +7,11 @@ const data = fs.mkdtempSync('/tmp/dovo-browser-check-')
 const root = path.resolve(__dirname, '..')
 process.env.DOVO_PORT = '0'
 process.env.DOVO_HOST = '127.0.0.1'
-app.setPath('userData', data)
+const profile = data + '/electron'
+fs.mkdirSync(profile)
+app.commandLine.appendSwitch('user-data-dir', profile)
+app.setPath('userData', profile)
+process.env.DOVO_DATA_ROOT = profile
 const server = http.createServer((req, res) => {
   res.setHeader('Content-Type', 'text/html')
   res.end(
@@ -34,8 +38,6 @@ app.on('browser-window-created', (_event, window) =>
     [...document.querySelectorAll('button')].find(b=>b.innerText.includes('Preview test')).click();
     await wait(()=>document.querySelector('[aria-label="Browser"]'));
     document.querySelector('[aria-label="Browser"]').click();
-    await wait(()=>[...document.querySelectorAll('button')].some(b=>b.innerText==='Responsive'));
-    [...document.querySelectorAll('button')].find(b=>b.innerText==='Responsive').click();
     await wait(()=>document.querySelector('[aria-label="Preview URL"]'));
     const input=document.querySelector('[aria-label="Preview URL"]');
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'http://127.0.0.1:${port}');input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -65,9 +67,15 @@ app.on('browser-window-created', (_event, window) =>
         isolated.title !== 'Preview fixture'
       )
         throw new Error('Browser isolation failed')
-      await window.webContents.executeJavaScript(
-        `(()=>{const s=document.querySelector('[aria-label="Viewport"]');s.value='phone';s.dispatchEvent(new Event('change',{bubbles:true}))})()`,
+      const renderer = (code) => window.webContents.executeJavaScript(code)
+      await renderer(`document.querySelector('[aria-label="Browser options"]').click()`)
+      await wait(() => renderer(`!!document.querySelector('[aria-label="Viewport"]')`))
+      await renderer(
+        `document.querySelector('[aria-label="Viewport"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}))`,
       )
+      const phone = `[...document.querySelectorAll('[role="option"]')].find(item => item.textContent.includes('Phone · 390'))`
+      await wait(() => renderer('!!' + phone))
+      await renderer(phone + '.click()')
       await wait(async () => (await view.webContents.executeJavaScript('innerWidth')) === 390)
       await view.webContents.executeJavaScript('document.querySelector("a").click()')
       await wait(() => view.webContents.getURL().endsWith('/next'))
@@ -81,6 +89,7 @@ app.on('browser-window-created', (_event, window) =>
         `document.querySelector('[aria-label="Chat"]').click()`,
       )
       await wait(() => !view.getVisible())
+      fs.mkdirSync(path.join(root, 'work/design/device-preview'), { recursive: true })
       fs.writeFileSync(
         path.join(root, 'work/design/device-preview/desktop.png'),
         (await window.webContents.capturePage()).toPNG(),

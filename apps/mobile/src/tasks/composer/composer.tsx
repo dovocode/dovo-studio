@@ -45,7 +45,7 @@ import { projectPrompts } from '@dovo/protocol'
 import { useModelCatalog } from '../../agents/use-model-catalog'
 import { useHarnessAvailability } from '../../agents/use-harness-availability'
 import { CheckoutChoice } from '../creation/checkout-choice'
-import { ThreadSandboxChoice } from '../detail/thread-sandbox'
+import { ThreadSandboxChoice, ThreadSandboxSheet } from '../detail/thread-sandbox'
 import { LinkedCheckoutEditor } from '../detail/linked-projects'
 import { TaskMachineSelector } from '../creation/task-machine-selector'
 import { WorktreeBasePicker } from '../creation/worktree-base-picker'
@@ -658,6 +658,7 @@ export function Composer({
     [trayFocused, setTrayFocused] = useState(false),
     [settings, setSettings] = useApplicationState(false),
     [permissionsOpen, setPermissionsOpen] = useApplicationState(false),
+    [sandboxOpen, setSandboxOpen] = useApplicationState(false),
     [permissionsError, setPermissionsError] = useState(''),
     [checkout, setCheckout] = useApplicationState(false)
   const [draftTools, setDraftTools] = useState<'stash' | 'context'>()
@@ -936,7 +937,8 @@ export function Composer({
       composerHistory.active ||
       turnModelOpen ||
       settings ||
-      permissionsOpen,
+      permissionsOpen ||
+      sandboxOpen,
   )
   // Model and access stay visible for a first message. A thread in progress rests as one row,
   // unless its next message runs with other settings or cannot run at all.
@@ -1317,15 +1319,18 @@ export function Composer({
     !!task.workItem ||
     !!actions.draftAttachments?.length
   const setupSheet = useRef<SheetHandle>(null)
+  const serverPickerRef = useRef<(() => void) | null>(null)
   const afterSetup = (open: () => void) => {
     if (setupSheet.current) setupSheet.current.dismiss(open)
     else open()
   }
   const targetSelector = (
     renderControls?: ComponentProps<typeof TaskMachineSelector>['renderControls'],
+    openServersRef?: ComponentProps<typeof TaskMachineSelector>['openServersRef'],
   ) => (
     <TaskMachineSelector
       renderControls={renderControls}
+      openServersRef={openServersRef}
       present={afterSetup}
       task={task}
       text={draft.text}
@@ -1359,56 +1364,52 @@ export function Composer({
   const machineSelector = showStartModes ? null : targetSelector()
   const startModes = showStartModes ? targetSelector((_project, _server, scope) => scope) : null
   const dockedStartDetails = showStartModes
-    ? targetSelector((project, server) => (
-        <StartThreadDetailsDrawer
-          task={task}
-          repository={repository}
-          machineName={machineName}
-          multipleMachines={multipleMachines}
-          snapshot={snapshot}
-          connected={connected}
-          focused={focused}
-          busy={startModeDisabled}
-          hasGit={hasGit}
-          checkoutLabel={checkoutLabel}
-          permissionLabel={composerAgent ? uiText(permissionPolicyLabel(composerAgent)) : undefined}
-          projectControl={project}
-          serverControl={server}
-          sheetRef={setupSheet}
-          onOpenLinkProjects={() => afterSetup(() => setLinkingProjects(true))}
-          onOpenCheckout={() => afterSetup(() => setCheckout(true))}
-          onOpenPermissions={
-            canDirectPermissions
-              ? () =>
-                  afterSetup(() => {
-                    setPermissionsError('')
-                    setPermissionsOpen(true)
-                  })
-              : undefined
-          }
-          onChangeAutoExecution={(value) =>
-            void checkoutAction.run(() =>
-              patch({
-                autoProjectExecution: {
-                  before: task.autoProjectExecution ?? null,
-                  after: value ?? null,
-                },
-              }),
-            )
-          }
-          onChangeSandbox={(containerSandbox) =>
-            act(() =>
-              patch({
-                containerSandbox: {
-                  before: task.containerSandbox ?? null,
-                  after: containerSandbox,
-                },
-              }),
-            )
-          }
-        />
-      ))
+    ? targetSelector(
+        (project) => (
+          <StartThreadDetailsDrawer
+            task={task}
+            repository={repository}
+            snapshot={snapshot}
+            connected={connected}
+            focused={focused}
+            busy={startModeDisabled}
+            hasGit={hasGit}
+            checkoutLabel={checkoutLabel}
+            permissionLabel={
+              composerAgent ? uiText(permissionPolicyLabel(composerAgent)) : undefined
+            }
+            projectControl={project}
+            sheetRef={setupSheet}
+            onOpenLinkProjects={() => afterSetup(() => setLinkingProjects(true))}
+            onOpenCheckout={() => afterSetup(() => setCheckout(true))}
+            onOpenPermissions={
+              canDirectPermissions
+                ? () =>
+                    afterSetup(() => {
+                      setPermissionsError('')
+                      setPermissionsOpen(true)
+                    })
+                : undefined
+            }
+            onChangeAutoExecution={(value) =>
+              void checkoutAction.run(() =>
+                patch({
+                  autoProjectExecution: {
+                    before: task.autoProjectExecution ?? null,
+                    after: value ?? null,
+                  },
+                }),
+              )
+            }
+          />
+        ),
+        serverPickerRef,
+      )
     : null
+  const startSandboxSupported = showStartModes && snapshot?.containerSandboxSupported === true
+  const startSandboxEnabled =
+    startSandboxSupported &&
+    containerSandboxEnabled(taskContainerSandbox(task, snapshot?.defaults, repository))
   const setup =
     checkoutEditable ||
     (!task.bot && task.execution === 'worktree' && task.pullRequest && !task.checkoutBranch) ? (
@@ -2467,6 +2468,33 @@ export function Composer({
             setPermissionsError('')
             setPermissionsOpen(true)
           }}
+          runtime={
+            showStartModes && (multipleMachines || !!machineName)
+              ? {
+                  name: machineName,
+                  icon: snapshot?.runtimeIcon,
+                  disabled: startModeDisabled,
+                  onPress: () => {
+                    if (dictation.active) dictation.stop()
+                    dismissComposerKeyboard()
+                    serverPickerRef.current?.()
+                  },
+                }
+              : undefined
+          }
+          sandbox={
+            startSandboxSupported
+              ? {
+                  enabled: startSandboxEnabled,
+                  disabled: startModeDisabled || !connected,
+                  onPress: () => {
+                    if (dictation.active) dictation.stop()
+                    dismissComposerKeyboard()
+                    setSandboxOpen(true)
+                  },
+                }
+              : undefined
+          }
           onFocusChange={setTrayFocused}
         />
       )}
@@ -2762,6 +2790,23 @@ export function Composer({
             setPermissionsOpen(false)
             setPermissionsError('')
           }}
+        />
+      )}
+      {sandboxOpen && startSandboxSupported && (
+        <ThreadSandboxSheet
+          task={task}
+          disabled={startModeDisabled || !connected}
+          onChange={(containerSandbox) =>
+            act(() =>
+              patch({
+                containerSandbox: {
+                  before: task.containerSandbox ?? null,
+                  after: containerSandbox,
+                },
+              }),
+            )
+          }
+          onClose={() => setSandboxOpen(false)}
         />
       )}
     </FileDropTarget>

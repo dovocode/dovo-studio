@@ -2,6 +2,7 @@ import { useStudioPairedComputers } from './studio-paired-computers'
 import { mobileSharedStateStorage } from './shared-state-storage'
 import { randomUUID } from 'expo-crypto'
 import {
+  toggleRuntimePinned,
   createRuntimeClient,
   retainRuntimeConnections,
   mergeAccountInternetConnection,
@@ -94,6 +95,7 @@ import { nativeEffect, mobileWorkflow } from '../state/native-effect'
 import { useApplicationState } from '../state/application-state'
 import { nextAppForeground, subscribeAppResume } from '../state/app-active'
 import {
+  createContext,
   useCallback,
   useEffect,
   useMemo,
@@ -184,6 +186,9 @@ const initialOverview = (profile: RuntimeProfile): RuntimeOverview => ({
   pulls: null,
   pullError: null,
 })
+type TogglePin = (id: string) => Effect.Effect<void, Error>
+export const ToggleRuntimePin = createContext<TogglePin | null>(null)
+
 export function RuntimeProvider({ children }: { children: ReactNode }) {
   const accountSession = useRef<string | null>(null)
   const [registry, setRegistry, current] = useApplicationState<RuntimeRegistry>(empty),
@@ -1399,6 +1404,10 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     },
     [changeRegistryEffect, cacheFor, mutations, syncCacheError, syncMutationRestoreError],
   )
+  const togglePin = useCallback(
+    (id: string) => changeRegistryEffect((saved) => toggleRuntimePinned(saved, id)),
+    [changeRegistryEffect],
+  )
   const renameRuntimeEffect = useCallback(
     (id: string, name: string) => {
       return mobileWorkflow(function* () {
@@ -2552,7 +2561,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       disconnectEffect,
     ],
   )
-  return <RuntimeValueProvider value={value}>{children}</RuntimeValueProvider>
+  return (
+    <ToggleRuntimePin.Provider value={togglePin}>
+      <RuntimeValueProvider value={value}>{children}</RuntimeValueProvider>
+    </ToggleRuntimePin.Provider>
+  )
 }
 /** Host-scoped controls never borrow the globally active computer's workspace or credentials. */
 export function RuntimeScope({ runtimeId, children }: { runtimeId: string; children: ReactNode }) {

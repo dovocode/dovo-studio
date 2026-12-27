@@ -14,6 +14,7 @@ import java.util.UUID
 internal object DovoKeyboardStore {
   const val FILE_CLIPBOARD = "clipboard-history.json"
   const val FILE_CLIPBOARD_SYNC = "clipboard-sync.json"
+  private const val FILE_DELETED_CLIP = "clipboard-deleted.json"
   const val FILE_SNIPPETS = "snippets.json"
   const val FILE_CONFIG = "config.json"
   const val FILE_CATALOG = "catalog.json"
@@ -28,6 +29,7 @@ internal object DovoKeyboardStore {
   private val allowedFiles = setOf(
     FILE_CLIPBOARD,
     FILE_CLIPBOARD_SYNC,
+    FILE_DELETED_CLIP,
     FILE_SNIPPETS,
     FILE_CONFIG,
     FILE_CATALOG,
@@ -138,6 +140,7 @@ internal object DovoKeyboardStore {
     val permission: String,
     val approvalPolicy: String?,
     val sandboxMode: String?,
+    val args: List<String> = emptyList(),
   )
 
   data class QuickAiModelItem(
@@ -285,43 +288,50 @@ internal object DovoKeyboardStore {
     writeText(context, FILE_CLIPBOARD, array.toString())
   }
 
-  fun recordClipboard(context: Context, rawText: String, source: String = "local", sourceLabel: String? = null): List<ClipboardItem> {
-    val text = rawText.trim().take(MAX_CLIPBOARD_CHARS)
+  fun recordClipboard(context: Context, rawText: String): List<ClipboardItem> {
+    val text = clipText(rawText)
     val current = loadClipboard(context)
-    if (text.isEmpty() || isLatestClip(current, text, source, sourceLabel)) return current
-    val now = nowIso()
-    val existingIndex = current.indexOfFirst { it.text == text }
-    if (existingIndex >= 0) {
-      val prev = current[existingIndex]
-      current[existingIndex] = prev.copy(
-        source = source,
-        sourceLabel = sourceLabel ?: prev.sourceLabel,
-        updatedAt = now,
-      )
-    } else {
-      current.add(
-        0,
-        ClipboardItem(
-          id = UUID.randomUUID().toString(),
-          text = text,
-          source = source,
-          sourceLabel = sourceLabel,
-          pinned = false,
-          createdAt = now,
-          updatedAt = now,
-        ),
-      )
-    }
-    val trimmed = trimClipboard(current)
+    if (text.isEmpty() || isLatestClip(current, text)) return current
+    val trimmed = trimClipboard(withRecordedClip(current, text, nowIso()))
     saveClipboard(context, trimmed)
     return trimmed
   }
 
-  fun isLatestClip(items: List<ClipboardItem>, text: String, source: String, sourceLabel: String?): Boolean {
-    val latest = items.maxByOrNull { it.updatedAt } ?: return false
-    return latest.text == text &&
-      latest.source == source &&
-      (sourceLabel == null || latest.sourceLabel == sourceLabel)
+  fun clipText(rawText: String): String = rawText.trim().take(MAX_CLIPBOARD_CHARS)
+
+  /** Keeps the source of a known clip. A shared clip must stay `synced`, or a delete stays local. */
+  fun withRecordedClip(items: List<ClipboardItem>, text: String, now: String): List<ClipboardItem> {
+    if (items.any { it.text == text }) {
+      return items.map { if (it.text == text) it.copy(updatedAt = now) else it }
+    }
+    val clip = ClipboardItem(
+      id = UUID.randomUUID().toString(),
+      text = text,
+      source = "local",
+      sourceLabel = null,
+      pinned = false,
+      createdAt = now,
+      updatedAt = now,
+    )
+    return listOf(clip) + items
+  }
+
+  fun isLatestClip(items: List<ClipboardItem>, text: String): Boolean =
+    items.maxByOrNull { it.updatedAt }?.text == text
+
+  /**
+   * Clips that auto share sends when the clipboard panel opens. Dovo Studio uses the same rule. A
+   * clip is usually recorded before that, when it is copied, and stays `local` until it is sent.
+   */
+  fun clipsToShare(items: List<ClipboardItem>, autoShare: Boolean): List<ClipboardItem> =
+    if (autoShare) items.filter { it.source == "local" } else emptyList()
+
+  /** The copy time of a deleted clip that is still on the system clipboard. */
+  fun loadDeletedClipTimestamp(context: Context): Long? =
+    readText(context, FILE_DELETED_CLIP)?.trim()?.toLongOrNull()
+
+  fun saveDeletedClipTimestamp(context: Context, timestamp: Long) {
+    writeText(context, FILE_DELETED_CLIP, timestamp.toString())
   }
 
   fun togglePin(context: Context, id: String): List<ClipboardItem> {
@@ -423,6 +433,8 @@ internal object DovoKeyboardStore {
               permission = model.optString("permission", "workspace-write"),
               approvalPolicy = model.optString("approvalPolicy").takeIf { it.isNotEmpty() },
               sandboxMode = model.optString("sandboxMode").takeIf { it.isNotEmpty() },
+              args = model.optJSONArray("args")
+                ?.let { list -> List(list.length()) { list.optString(it) } }.orEmpty(),
             ),
           )
         }
@@ -619,7 +631,19 @@ internal object DovoKeyboardStore {
     }.getOrNull()
   }
 
-  fun saveClipboardSyncConfig(context: Context, cfg: ClipboardSyncConfig) {
+  /** Applies [change] to the newest settings, because clipboard syncs can overlap. */
+  @Synchronized
+  fun updateClipboardSyncConfig(
+    context: Context,
+    change: (ClipboardSyncConfig) -> ClipboardSyncConfig,
+  ): ClipboardSyncConfig? {
+    val saved = loadClipboardSyncConfig(context) ?: return null
+    val updated = change(saved)
+    if (updated != saved) saveClipboardSyncConfig(context, updated)
+    return updated
+  }
+
+  private fun saveClipboardSyncConfig(context: Context, cfg: ClipboardSyncConfig) {
     val remArr = JSONArray()
     for (id in cfg.pendingRemove) remArr.put(id)
     val obj = JSONObject()

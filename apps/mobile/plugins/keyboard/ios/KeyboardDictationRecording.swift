@@ -141,3 +141,16 @@ final class KeyboardDictationRecording: @unchecked Sendable {
     return try FileHandle(forWritingTo: url)
   }
 }
+
+enum KeyboardSpeechLocale {
+  /// The locale for on-device speech. A language with a region, such as `en-GB`, keeps its region.
+  static func identifier(dictationLanguage: String, keyboardLanguage: String) -> String {
+    let language = dictationLanguage.replacingOccurrences(of: "_", with: "-")
+    if language.contains("-") { return language }
+    switch language.lowercased() {
+    case "nl": return "nl-NL"
+    case "en": return "en-US"
+    default: return keyboardLanguage == "nl" ? "nl-NL" : "en-US"
+    }
+  }
+}

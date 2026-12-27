@@ -102,6 +102,26 @@ struct KeyboardRuntimeCatalog: Codable {
   let machines: [KeyboardMachineItem]
 }
 
+struct KeyboardClipboardEntry: Codable {
+  let id: String
+  let text: String
+  var source: String
+  var sourceLabel: String?
+  var pinned: Bool
+  let createdAt: String
+  var updatedAt: String
+}
+
+enum KeyboardClipboardRules {
+  /// Clips that auto share sends when the clipboard panel opens. Dovo Studio uses the same rule. A
+  /// clip is usually recorded before that, when the keyboard appears, and stays `local` until sent.
+  static func clipsToShare(
+    _ entries: [KeyboardClipboardEntry], autoShare: Bool
+  ) -> [KeyboardClipboardEntry] {
+    autoShare ? entries.filter { $0.source == "local" } : []
+  }
+}
+
 struct KeyboardAttachmentPayload: Equatable {
   let name: String
   let base64Data: String
@@ -177,6 +197,10 @@ struct KeyboardRuntimeClient {
   let token: String
 
   func runQuickAI(question: String, context: String?) async throws -> String {
+    guard machine.quickAiSupported else {
+      throw KeyboardRequestError(
+        message: "\(machine.name) does not support Quick AI yet. Update Dovo Studio on that computer.")
+    }
     let base = try await machine.route.resolve()
     var payload: [String: Any] = [
       "model": try await quickAiModelId(at: base),

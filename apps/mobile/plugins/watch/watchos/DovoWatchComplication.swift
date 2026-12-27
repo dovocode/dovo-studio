@@ -1,94 +1,362 @@
 import SwiftUI
 import WidgetKit
 
-/// Apple Watch complication showing live waiting count ("N need you" / "All clear") (#45).
-struct DovoWatchComplicationEntry: TimelineEntry {
-  let date: Date
-  let waitingCount: Int
-  let summary: String
+// MARK: - Snapshot written by the Watch app
+
+/// `DovoWatchApp.swift` declares and writes the same fields.
+struct DovoWatchWidgetSnapshot: Codable, Equatable {
+  var waitingCount: Int = 0
+  var runningCount: Int = 0
+  var onlineMachines: Int = 0
+  var totalMachines: Int = 0
+  var selectedMachineName: String?
+  var topAttentionTitle: String?
+  var topAttentionThread: String?
+  var topAttentionMachine: String?
+  var topAttentionKind: String?
+  var topRunningTitle: String?
+  var topRunningProject: String?
+  var topRunningMachine: String?
+  var updatedAt: String = ""
+
+  static func load() -> DovoWatchWidgetSnapshot {
+    let store = UserDefaults(suiteName: "group.com.dovo.studio") ?? .standard
+    if let json = store.string(forKey: "dovo.watch.widgetSnapshot"),
+      let snapshot = try? JSONDecoder().decode(
+        DovoWatchWidgetSnapshot.self,
+        from: Data(json.utf8)
+      )
+    {
+      return snapshot
+    }
+    // The app has not written a snapshot since the update. Earlier builds stored only these keys.
+    let waiting = store.integer(forKey: "dovo.watch.waitingCount")
+    return DovoWatchWidgetSnapshot(
+      waitingCount: waiting,
+      topAttentionTitle: waiting > 0
+        ? store.string(forKey: "dovo.watch.complicationSummary") : nil
+    )
+  }
 }
 
-struct DovoWatchComplicationProvider: TimelineProvider {
-  private func loadEntry() -> DovoWatchComplicationEntry {
-    let shared = UserDefaults(suiteName: "group.com.dovo.studio") ?? .standard
-    let waiting = shared.integer(forKey: "dovo.watch.waitingCount")
-    let summary =
-      shared.string(forKey: "dovo.watch.complicationSummary")
-      ?? (waiting > 0 ? "\(waiting) need you" : "All clear")
-    return DovoWatchComplicationEntry(date: Date(), waitingCount: waiting, summary: summary)
+// MARK: - Presentation
+
+private enum DovoWidgetColor {
+  static let accent = Color(red: 0.463, green: 0.745, blue: 0.914)
+  static let success = Color(red: 0.443, green: 0.824, blue: 0.616)
+  static let warning = Color(red: 0.886, green: 0.698, blue: 0.329)
+}
+
+private enum DovoWidgetStatus {
+  case waiting(Int)
+  case running(Int)
+  case clear
+
+  init(_ snapshot: DovoWatchWidgetSnapshot) {
+    if snapshot.waitingCount > 0 {
+      self = .waiting(snapshot.waitingCount)
+    } else if snapshot.runningCount > 0 {
+      self = .running(snapshot.runningCount)
+    } else {
+      self = .clear
+    }
   }
 
-  func placeholder(in context: Context) -> DovoWatchComplicationEntry {
-    DovoWatchComplicationEntry(date: Date(), waitingCount: 0, summary: "All clear")
+  var symbol: String {
+    switch self {
+    case .waiting: return "bell.badge.fill"
+    case .running: return "terminal.fill"
+    case .clear: return "checkmark"
+    }
   }
 
-  func getSnapshot(in context: Context, completion: @escaping (DovoWatchComplicationEntry) -> Void) {
-    completion(loadEntry())
+  var color: Color {
+    switch self {
+    case .waiting: return DovoWidgetColor.warning
+    case .running: return DovoWidgetColor.accent
+    case .clear: return DovoWidgetColor.success
+    }
+  }
+
+  var label: String {
+    switch self {
+    case .waiting(let count): return "\(count) need you"
+    case .running(let count): return "\(count) working"
+    case .clear: return "All clear"
+    }
+  }
+
+  var count: Int? {
+    switch self {
+    case .waiting(let count), .running(let count): return count
+    case .clear: return nil
+    }
+  }
+}
+
+private func joined(_ parts: String?...) -> String? {
+  let visible = parts.compactMap { $0 }.filter { !$0.isEmpty }
+  return visible.isEmpty ? nil : visible.joined(separator: " · ")
+}
+
+extension DovoWatchWidgetSnapshot {
+  fileprivate var headline: String {
+    let title = waitingCount > 0 ? topAttentionTitle : topRunningTitle
+    return joined(title) ?? "Ready for a new thread"
+  }
+
+  fileprivate var context: String {
+    if waitingCount > 0, let detail = joined(topAttentionThread, topAttentionMachine) {
+      return detail
+    }
+    if runningCount > 0, let detail = joined(topRunningProject, topRunningMachine) {
+      return detail
+    }
+    return totalMachines > 0 ? "\(onlineMachines)/\(totalMachines) online" : "Open Dovo to sync"
+  }
+
+  fileprivate var computerLine: String {
+    guard totalMachines > 0 else { return "Tap to dictate" }
+    if onlineMachines == totalMachines, let name = joined(selectedMachineName) {
+      return "\(name) · Online"
+    }
+    return "\(onlineMachines)/\(totalMachines) online"
+  }
+}
+
+// MARK: - Timeline
+
+struct DovoWatchWidgetEntry: TimelineEntry {
+  let date: Date
+  let snapshot: DovoWatchWidgetSnapshot
+}
+
+struct DovoWatchWidgetProvider: TimelineProvider {
+  func placeholder(in context: Context) -> DovoWatchWidgetEntry {
+    DovoWatchWidgetEntry(date: Date(), snapshot: DovoWatchWidgetSnapshot())
+  }
+
+  func getSnapshot(in context: Context, completion: @escaping (DovoWatchWidgetEntry) -> Void) {
+    completion(DovoWatchWidgetEntry(date: Date(), snapshot: .load()))
   }
 
   func getTimeline(
     in context: Context,
-    completion: @escaping (Timeline<DovoWatchComplicationEntry>) -> Void
+    completion: @escaping (Timeline<DovoWatchWidgetEntry>) -> Void
   ) {
-    let entry = loadEntry()
-    let next = Calendar.current.date(byAdding: .minute, value: 15, to: Date()) ?? Date().addingTimeInterval(900)
-    completion(Timeline(entries: [entry], policy: .after(next)))
+    let now = Date()
+    let entry = DovoWatchWidgetEntry(date: now, snapshot: .load())
+    completion(Timeline(entries: [entry], policy: .after(now.addingTimeInterval(900))))
   }
 }
+
+// MARK: - Attention widget
 
 struct DovoWatchComplicationView: View {
   @Environment(\.widgetFamily) private var family
-  let entry: DovoWatchComplicationEntry
+  let entry: DovoWatchWidgetEntry
+
+  private var status: DovoWidgetStatus { DovoWidgetStatus(entry.snapshot) }
 
   var body: some View {
+    content
+      .containerBackground(.fill.tertiary, for: .widget)
+      .widgetURL(URL(string: "dovo-watch://attention"))
+  }
+
+  @ViewBuilder
+  private var content: some View {
     switch family {
-    case .accessoryCircular:
-      ZStack {
-        AccessoryWidgetBackground()
-        VStack(spacing: 0) {
-          Text(entry.waitingCount > 0 ? "\(entry.waitingCount)" : "✓")
-            .font(.headline.bold())
-          Text("Dovo")
-            .font(.system(size: 8))
-        }
-      }
-    case .accessoryInline:
-      Text(entry.waitingCount > 0 ? "Dovo · \(entry.waitingCount) need you" : "Dovo · All clear")
-    case .accessoryCorner:
-      Text(entry.waitingCount > 0 ? "\(entry.waitingCount)" : "✓")
-        .font(.headline.bold())
-        .widgetLabel {
-          Text(entry.summary)
-        }
-    default:
-      VStack(alignment: .leading, spacing: 2) {
-        Text("Dovo Studio")
-          .font(.caption2.weight(.semibold))
-          .foregroundStyle(.secondary)
-        Text(entry.summary)
-          .font(.headline)
-          .lineLimit(1)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
+    case .accessoryCircular: circular
+    case .accessoryCorner: corner
+    case .accessoryInline: Label("Dovo · \(status.label)", systemImage: status.symbol)
+    default: rectangular
     }
+  }
+
+  private var circular: some View {
+    ZStack {
+      AccessoryWidgetBackground()
+      Circle()
+        .strokeBorder(status.color, lineWidth: 2.5)
+        .widgetAccentable()
+      VStack(spacing: 0) {
+        Image(systemName: status.symbol)
+          .font(.system(size: status.count == nil ? 18 : 11, weight: .bold))
+        if let count = status.count {
+          Text("\(count)")
+            .font(.system(size: 18, weight: .bold, design: .rounded))
+            .minimumScaleFactor(0.6)
+            .lineLimit(1)
+        }
+      }
+      .foregroundStyle(status.color)
+      .widgetAccentable()
+      .padding(5)
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Dovo, \(status.label)")
+  }
+
+  private var corner: some View {
+    Group {
+      if let count = status.count {
+        Text("\(count)")
+          .font(.system(.title2, design: .rounded).bold())
+      } else {
+        Image(systemName: status.symbol)
+          .font(.title3.bold())
+      }
+    }
+    .foregroundStyle(status.color)
+    .widgetAccentable()
+    .widgetLabel {
+      Text(status.label)
+    }
+  }
+
+  private var rectangular: some View {
+    VStack(alignment: .leading, spacing: 1) {
+      HStack(spacing: 4) {
+        Image(systemName: status.symbol)
+          .foregroundStyle(status.color)
+          .widgetAccentable()
+        Text("Dovo")
+          .foregroundStyle(.secondary)
+        Spacer(minLength: 4)
+        Text(status.label)
+          .foregroundStyle(status.color)
+          .widgetAccentable()
+      }
+      .font(.caption2.weight(.semibold))
+      .lineLimit(1)
+      Text(entry.snapshot.headline)
+        .font(.headline)
+        .lineLimit(1)
+      Text(entry.snapshot.context)
+        .font(.caption2)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
   }
 }
 
-@main
 struct DovoWatchComplicationWidget: Widget {
   let kind: String = "DovoWatchComplication"
 
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: kind, provider: DovoWatchComplicationProvider()) { entry in
+    StaticConfiguration(kind: kind, provider: DovoWatchWidgetProvider()) { entry in
       DovoWatchComplicationView(entry: entry)
     }
     .configurationDisplayName("Dovo Attention")
-    .description("Shows how many Dovo Studio agents need your input.")
+    .description("Shows which Dovo Studio agents need you or are working.")
     .supportedFamilies([
       .accessoryCircular,
       .accessoryRectangular,
       .accessoryInline,
       .accessoryCorner,
     ])
+  }
+}
+
+// MARK: - Quick start widget
+
+struct DovoWatchQuickStartView: View {
+  @Environment(\.widgetFamily) private var family
+  let entry: DovoWatchWidgetEntry
+
+  var body: some View {
+    content
+      .containerBackground(.fill.tertiary, for: .widget)
+      .widgetURL(URL(string: "dovo-watch://start"))
+  }
+
+  @ViewBuilder
+  private var content: some View {
+    switch family {
+    case .accessoryCircular: circular
+    case .accessoryCorner: corner
+    case .accessoryInline: Label("Start Dovo thread", systemImage: "mic.fill")
+    default: rectangular
+    }
+  }
+
+  private var circular: some View {
+    ZStack {
+      AccessoryWidgetBackground()
+      VStack(spacing: 1) {
+        Image(systemName: "mic.fill")
+          .font(.system(size: 17, weight: .semibold))
+          .foregroundStyle(DovoWidgetColor.accent)
+          .widgetAccentable()
+        Text("Dovo")
+          .font(.system(size: 9, weight: .semibold))
+      }
+    }
+    .accessibilityElement(children: .ignore)
+    .accessibilityLabel("Start Dovo thread")
+  }
+
+  private var corner: some View {
+    Image(systemName: "mic.fill")
+      .font(.title3.weight(.semibold))
+      .foregroundStyle(DovoWidgetColor.accent)
+      .widgetAccentable()
+      .widgetLabel {
+        Text("Start thread")
+      }
+  }
+
+  private var rectangular: some View {
+    HStack(spacing: 8) {
+      ZStack {
+        Circle()
+          .fill(DovoWidgetColor.accent.opacity(0.22))
+        Image(systemName: "mic.fill")
+          .font(.system(size: 15, weight: .semibold))
+          .foregroundStyle(DovoWidgetColor.accent)
+          .widgetAccentable()
+      }
+      .frame(width: 32, height: 32)
+      VStack(alignment: .leading, spacing: 1) {
+        Text("Start Thread")
+          .font(.headline)
+          .lineLimit(1)
+        Text(entry.snapshot.computerLine)
+          .font(.caption2)
+          .foregroundStyle(.secondary)
+          .lineLimit(1)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
+  }
+}
+
+struct DovoWatchQuickStartWidget: Widget {
+  let kind: String = "DovoWatchQuickStart"
+
+  var body: some WidgetConfiguration {
+    StaticConfiguration(kind: kind, provider: DovoWatchWidgetProvider()) { entry in
+      DovoWatchQuickStartView(entry: entry)
+    }
+    .configurationDisplayName("Dovo Quick Start")
+    .description("Start a Dovo Studio thread from your watch face or Smart Stack.")
+    .supportedFamilies([
+      .accessoryCircular,
+      .accessoryRectangular,
+      .accessoryInline,
+      .accessoryCorner,
+    ])
+  }
+}
+
+@main
+struct DovoWatchWidgetBundle: WidgetBundle {
+  var body: some Widget {
+    DovoWatchComplicationWidget()
+    DovoWatchQuickStartWidget()
   }
 }

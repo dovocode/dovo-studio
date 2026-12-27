@@ -65,6 +65,7 @@ import { HttpError } from '../errors.js'
 import { mcpEventsCommand, McpEventSubscriptions } from '../mcp-events/subscriptions.js'
 import { McpEventsClient } from '../mcp-events/client.js'
 import { McpOAuth } from '../mcp-oauth/oauth.js'
+import type { McpGatewayStore } from '../mcp-oauth/gateway.js'
 import { threadContainerSandbox } from '../sandbox/thread-terminal.js'
 import {
   object,
@@ -82,6 +83,9 @@ type Session = {
   tools: Tool[]
   key: string
   taskId: string
+  threadIds: Set<string>
+  poolKey?: string
+  pooled?: boolean
   server: string
   toolsDirty: boolean
   /** Outstanding leases; only unleased sessions may be retired. */
@@ -113,6 +117,22 @@ export class McpApps {
   private views = new AppToolViews()
   private sessions = new Map<string, Reservation>()
   private resolved = new Map<string, Session>()
+  private mcpGateway?: McpGatewayStore
+  private poolingEnabled: () => boolean = () => true
+  setConnectionPooling(gateway: McpGatewayStore, isEnabled: () => boolean) {
+    this.mcpGateway = gateway
+    this.poolingEnabled = isEnabled
+  }
+  onPoolingPreferenceChanged() {
+    for (const session of [...this.resolved.values()]) {
+      if (session.pooled === undefined) continue
+      const desiredPool =
+        this.poolingEnabled() && (this.mcpGateway?.isPoolEnabled(session.server) ?? true)
+      if (session.pooled !== desiredPool && this.idle(session)) {
+        void this.retire(session)
+      }
+    }
+  }
   private closing = new Map<string, Promise<void>>()
   private capacity = MAX_SESSIONS
   private polling?: ReturnType<typeof startPolling>
@@ -326,39 +346,73 @@ export class McpApps {
   private reserve(scope: Scope): Reservation {
     if (this.stopped) throw new HttpError(503, 'MCP bridge is stopping')
     const connection = this.oauth.connectionId(scope.server)
-    const base = JSON.stringify([scope.taskId, fingerprint(scope.server), scope.cwd])
-    const key = connection ? `${base}:${connection}` : base
+    const serverFingerprint = fingerprint(scope.server)
+    let key: string
+    let poolKey: string | undefined
+    let pooled: boolean | undefined
+    if (scope.server.transport === 'http' && this.mcpGateway) {
+      pooled = this.poolingEnabled() && this.mcpGateway.isPoolEnabled(scope.server.name)
+      const acquired = this.mcpGateway.acquirePooledConnection({
+        serverId: scope.server.name,
+        url: scope.server.url,
+        authFingerprint: connection ? `${serverFingerprint}:${connection}` : serverFingerprint,
+        threadId: scope.taskId,
+        statefulSession: !pooled,
+      })
+      poolKey = acquired.poolKey
+      key = acquired.poolKey
+    } else {
+      const base = JSON.stringify([scope.taskId, serverFingerprint, scope.cwd])
+      key = connection ? `${base}:${connection}` : base
+    }
     const cached = this.sessions.get(key)
-    if (cached) return cached
+    if (cached) {
+      const existing = this.resolved.get(key)
+      if (existing) existing.threadIds.add(scope.taskId)
+      else {
+        void cached.opening.then(
+          (session) => session.threadIds.add(scope.taskId),
+          () => {},
+        )
+      }
+      return cached
+    }
     const prerequisites: Promise<void>[] = []
-    if (connection)
+    if (connection && !poolKey) {
+      const base = JSON.stringify([scope.taskId, serverFingerprint, scope.cwd])
       for (const old of this.resolved.values())
         if (old.key.startsWith(`${base}:`) && this.idle(old)) prerequisites.push(this.retire(old))
+    }
     const closing = this.closing.get(key)
     if (closing) prerequisites.push(closing)
     if (this.sessions.size >= this.capacity) {
       const tasks = new Map(this.store.get().tasks.map((task) => [task.id, task]))
       const idle = [...this.resolved.values()]
-        .filter(
-          (session) => this.idle(session) && !this.protects(session, tasks.get(session.taskId)),
-        )
+        .filter((session) => this.idle(session) && !this.protectsSession(session, tasks))
         .sort((a, b) => a.lastUsed - b.lastUsed)[0]
       if (!idle)
         throw new HttpError(429, 'All MCP connections are busy; try again when a tool finishes')
       prerequisites.push(this.retire(idle))
     }
     const reservation: Reservation = {
-      opening: this.open(scope, key, prerequisites),
+      opening: this.open(scope, key, prerequisites, poolKey, pooled),
       waiters: 0,
     }
     this.sessions.set(key, reservation)
     reservation.opening.catch(() => {
       // Callers own the connection error; only the failed reservation is released here.
       if (this.sessions.get(key) === reservation) this.sessions.delete(key)
+      if (poolKey) this.mcpGateway?.releasePooledConnection(poolKey, scope.taskId)
     })
     return reservation
   }
-  private async open(scope: Scope, key: string, prerequisites: Promise<void>[]) {
+  private async open(
+    scope: Scope,
+    key: string,
+    prerequisites: Promise<void>[],
+    poolKey?: string,
+    pooled?: boolean,
+  ) {
     // Never run two upstream processes for one key, or exceed capacity while an eviction closes.
     await Promise.all(prerequisites)
     if (this.stopped) throw new HttpError(503, 'MCP bridge is stopping')
@@ -430,6 +484,9 @@ export class McpApps {
         tools,
         key,
         taskId: scope.taskId,
+        threadIds: new Set([scope.taskId]),
+        ...(poolKey ? { poolKey } : {}),
+        ...(pooled !== undefined ? { pooled } : {}),
         server: config.name,
         toolsDirty: false,
         busy: 0,
@@ -480,10 +537,26 @@ export class McpApps {
   private protects(session: Session, task: { status: string } | undefined) {
     return task?.status === 'running' || this.views.attached(session.taskId, session.server)
   }
+  private protectsSession(session: Session, tasks: Map<string, { status: string }>) {
+    for (const threadId of session.threadIds) {
+      if (
+        tasks.get(threadId)?.status === 'running' ||
+        this.views.attached(threadId, session.server)
+      ) {
+        return true
+      }
+    }
+    return false
+  }
   /** Synchronously forgets a session and tracks its close; a replacement is never removed. */
   private retire(session: Session) {
     if (session.closed) return this.closing.get(session.key) ?? Promise.resolve()
     session.closed = true
+    if (session.poolKey) {
+      for (const threadId of session.threadIds) {
+        this.mcpGateway?.releasePooledConnection(session.poolKey, threadId)
+      }
+    }
     if (this.resolved.get(session.key) === session) {
       this.resolved.delete(session.key)
       this.sessions.delete(session.key)

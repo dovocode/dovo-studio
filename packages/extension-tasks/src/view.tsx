@@ -167,7 +167,7 @@ const ModelRaceBar = lazy(() =>
 const FrontierLabsDialog = lazy(() =>
   import('./detail/frontier-labs-dialog').then((mod) => ({ default: mod.FrontierLabsDialog })),
 )
-import { StartupDraft } from './task-creation/startup-draft'
+import { StartupDraft, type StartupLaunch } from './task-creation/startup-draft'
 const ProjectSelectionDialog = lazy(() =>
   import('./task-creation/project-selection-dialog').then((mod) => ({
     default: mod.ProjectSelectionDialog,
@@ -1682,6 +1682,7 @@ export default function TasksView({
     temporary = false,
     onSelectRemote?: SelectRemoteProject,
     onStartBackground?: (task: Task) => void,
+    launch?: StartupLaunch,
   ) => {
     const task = storedTask?.id === currentTask.id ? storedTask : currentTask
     if (task.replica)
@@ -2035,6 +2036,7 @@ export default function TasksView({
                       workspaceControls={workspaceControls}
                       onSelectRemote={onSelectRemote}
                       onStartBackground={onStartBackground}
+                      launch={launch}
                       revealMessage={revealMessage}
                       onRevealHandled={revealHandled}
                       visible={!native && !listOpen && (!compact || surface === 'chat')}

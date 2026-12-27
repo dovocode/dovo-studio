@@ -10,6 +10,7 @@ import {
   acpRegistryResponseSchema,
   acpSessionsSchema,
   modelCatalogSchema,
+  modelDiscoveryInput,
   mutableArray,
   mutableStruct,
   responses,
@@ -260,7 +261,6 @@ export function AcpRegistry({
                   <InterfaceText>{'Loading registered agents…'}</InterfaceText>
                 </Text>
               )}
-              {!!loadError && <Text style={styles.error}>{loadError}</Text>}
               {!loading && catalog?.agents.length === 0 && (
                 <Text style={styles.muted}>
                   <InterfaceText>{'No agents are available in this registry.'}</InterfaceText>
@@ -369,9 +369,13 @@ export function AcpRegistry({
               })}
             </>
           )}
-          {!!error && <Text style={styles.error}>{error}</Text>}
         </View>
       )}
+      {[loadError, error].filter(Boolean).map((message) => (
+        <Text key={message} accessibilityRole="alert" style={styles.error}>
+          {message}
+        </Text>
+      ))}
     </View>
   )
 }
@@ -444,12 +448,14 @@ function AcpAuthentication({
         ).pipe(
           Effect.flatMap((value) =>
             nativeEffect(() => {
-              if (active) setMethods(value)
+              if (!active) return
+              setMethods(value)
+              setInspectError('')
             }),
           ),
           Effect.catch((cause) =>
             nativeEffect(() => {
-              if (active) setInspectError(String(cause))
+              if (active) setInspectError(cause instanceof Error ? cause.message : String(cause))
             }),
           ),
         ),
@@ -775,15 +781,11 @@ function AcpAuthentication({
               mobileWorkflow(function* () {
                 const catalog = yield* callEffect(
                   '/api/agents/models',
-                  {
+                  modelDiscoveryInput({
+                    ...agent,
                     provider: 'acp',
-                    endpoint: agent.endpoint,
-                    args: agent.args,
-                    model: agent.model,
                     acpInstallationId: installation.id,
-                    acpMode: agent.acpMode,
-                    acpConfig: agent.acpConfig,
-                  },
+                  }),
                   modelCatalogSchema,
                 )
                 yield* nativeEffect(() =>

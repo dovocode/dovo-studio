@@ -1,4 +1,5 @@
 import { rankLauncherRow, matchLauncherText } from './launcher-ranker'
+import { isRuntimePinned, orderRuntimeOverviews, usePinnedRuntimeOverrides } from './runtime-pins'
 import {
   readSharedBrowserLibrary,
   readSharedBrowserTabs,
@@ -104,7 +105,8 @@ export function catalogRows(
     }
     rows.push({ row, score: score / tokens.length + (row.priority ?? 0) })
   }
-  for (const { profile, snapshot, unauthorized, connected } of runtimes) {
+  const orderedRuntimes = orderRuntimeOverviews(runtimes)
+  for (const { profile, snapshot, unauthorized, connected } of orderedRuntimes) {
     if (!snapshot || unauthorized) continue
     const runtimeId = profile.id
     if (related && runtimeId !== query.text) continue
@@ -338,11 +340,13 @@ export function catalogRows(
         }
       continue
     }
+    const pinnedComputer = isRuntimePinned(profile)
     add({
       id: 'computer:' + runtimeId,
       title: profile.name,
       category: 'Computer',
-      detail: 'Switch computer',
+      detail: pinnedComputer ? 'Pinned · Switch computer' : 'Switch computer',
+      ...(pinnedComputer ? { priority: 1 } : {}),
       run: () => open(runtimeId, { viewId: 'tasks' }),
     })
     for (const repo of snapshot.workspace.repositories) {
@@ -413,6 +417,7 @@ export function catalogRows(
 
 export function useLauncherCatalog(studio: LauncherStudio | undefined, commands: StudioCommand[]) {
   const { navigate, openThread, openBrowserLink } = useStudioHost()
+  const pinOverrides = usePinnedRuntimeOverrides()
   const [query, setQuery] = useState<LauncherQuery>()
   const workspaceRef = useWorkspaceLiveRef()
   const active = useRef(new Map<string, () => void>())
@@ -438,6 +443,7 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
     activeSnapshot: unknown
     activeWorkspace: unknown
     snapshots: unknown[]
+    pinOverrides: unknown
   } | null>(null)
   const latest = useRef(() => {})
   latest.current = () => {
@@ -455,6 +461,7 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
       prev.activeRuntimeId === activeRuntimeId &&
       prev.activeSnapshot === snapshot &&
       prev.activeWorkspace === workspace &&
+      prev.pinOverrides === pinOverrides &&
       prev.snapshots.length === runtimes.length &&
       prev.snapshots.every((snap, i) => snap === runtimes[i]?.snapshot)
     ) {
@@ -466,6 +473,7 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
       activeRuntimeId,
       activeSnapshot: snapshot,
       activeWorkspace: workspace,
+      pinOverrides,
       snapshots: runtimes.map((r) => r.snapshot),
     }
     const rows = catalogRows(
@@ -591,5 +599,5 @@ export function useLauncherCatalog(studio: LauncherStudio | undefined, commands:
       void Promise.all(available.map((overview, index) => read(overview, index)))
     }
     return () => controller.abort()
-  }, [query])
+  }, [query, pinOverrides])
 }
