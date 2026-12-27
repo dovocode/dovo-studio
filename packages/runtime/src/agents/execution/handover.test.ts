@@ -1,7 +1,12 @@
 import { expect, it, vi } from 'vite-plus/test'
 import type { ChatMessage } from '@dovo/protocol'
 import type { AgentRun } from './types'
-import { handoverHistory, handoverNotice, recoverContext } from './handover'
+import {
+  completedTurnMessageIds,
+  handoverHistory,
+  handoverNotice,
+  recoverContext,
+} from './handover'
 
 const compose = (messages: readonly ChatMessage[], omitted: boolean) =>
   [handoverNotice(omitted), ...messages.map((message) => `${message.role}: ${message.text}`)]
@@ -78,6 +83,40 @@ it('measures unicode bytes and leaves a fitting transcript unchanged', () => {
     messages,
     prompt: compose(messages, false),
   })
+})
+
+it('identifies completed turn history up to the last completed turn', () => {
+  const messages: ChatMessage[] = [
+    { id: 'u1', role: 'user', text: 'Original', turnId: 't1' },
+    { id: 'a1', role: 'assistant', text: 'Done 1', turnId: 't1' },
+    { id: 'u2', role: 'user', text: 'Second', turnId: 't2' },
+    { id: 'a2', role: 'assistant', text: 'Done 2', turnId: 't2' },
+    { id: 'u3', role: 'user', text: 'Interrupted', turnId: 't3' },
+    { id: 'a3', role: 'assistant', text: 'Partial', turnId: 't3' },
+    { id: 'u4', role: 'user', text: 'Continue' },
+  ]
+  expect(completedTurnMessageIds(messages, [])).toEqual([])
+  expect(
+    completedTurnMessageIds(messages, [{ id: 't3', status: 'cancelled', assistantId: 'a3' }]),
+  ).toEqual([])
+  expect(
+    completedTurnMessageIds(messages, [
+      { id: 't1', status: 'completed', assistantId: 'a1' },
+      { id: 't2', status: 'completed', assistantId: 'a2' },
+      { id: 't3', status: 'cancelled', assistantId: 'a3' },
+    ]),
+  ).toEqual(['u1', 'a1', 'u2', 'a2'])
+  // Falls back to turnId when the final assistant message is absent from the filtered view.
+  expect(
+    completedTurnMessageIds(
+      messages.filter((entry) => entry.id !== 'a2'),
+      [
+        { id: 't1', status: 'completed', assistantId: 'a1' },
+        { id: 't2', status: 'completed', assistantId: 'a2' },
+        { id: 't3', status: 'failed', assistantId: 'a3' },
+      ],
+    ),
+  ).toEqual(['u1', 'a1', 'u2'])
 })
 
 function input(): AgentRun {

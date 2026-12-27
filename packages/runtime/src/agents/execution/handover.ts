@@ -1,4 +1,4 @@
-import type { ChatMessage } from '@dovo/protocol'
+import type { ChatMessage, TaskTurn } from '@dovo/protocol'
 import { HttpError, RuntimeOperationError, errorMessage } from '../../errors.js'
 import type { AgentAdapter, AgentRun } from './types.js'
 
@@ -60,6 +60,27 @@ export function handoverHistory(
 
 export function handoverNotice(omitted: boolean) {
   return omitted ? omittedHistory : ''
+}
+
+/** Return message IDs that already belong to completed turns in the transcript. */
+export function completedTurnMessageIds(
+  messages: readonly ChatMessage[],
+  turns: readonly Pick<TaskTurn, 'id' | 'status' | 'assistantId'>[],
+): string[] {
+  const lastCompleted = turns.map((turn) => turn.status).lastIndexOf('completed')
+  if (lastCompleted < 0) return []
+  const completedTurns = new Set(turns.slice(0, lastCompleted + 1).map((turn) => turn.id))
+  const lastCompletedTurn = turns[lastCompleted]
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]
+    if (
+      (lastCompletedTurn?.assistantId && message.id === lastCompletedTurn.assistantId) ||
+      (message.turnId && completedTurns.has(message.turnId))
+    ) {
+      return messages.slice(0, index + 1).map((entry) => entry.id)
+    }
+  }
+  return []
 }
 
 export function isContextRejection(error: unknown) {

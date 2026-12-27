@@ -3291,6 +3291,184 @@ it('preserves accepted but unfinished input when a later continue message needs 
   expect(runs[2].prompt).toContain('Earlier conversation omitted')
 })
 
+it.each([false, true])(
+  'keeps handover history bounded after an unaccepted handover is cancelled (allocatedSession=%s)',
+  async (allocatedSession) => {
+    const s = await setup(),
+      runs: AgentRun[] = []
+    let cancelGate = deferred<void>()
+    vi.spyOn(s.agents, 'get').mockResolvedValue({
+      probe: vi.fn<AgentAdapter['probe']>(),
+      run: async (run) => {
+        runs.push(run)
+        if (runs.length === 1) {
+          run.onSession('original-session')
+          run.onText('Completed output '.repeat(6000))
+          return
+        }
+        if (runs.length === 2) {
+          if (allocatedSession) run.onSession('unaccepted-handover-session')
+          await cancelGate.promise
+          run.signal.throwIfAborted()
+          return
+        }
+        run.onSession('recovered-handover-session')
+        run.onText('Continued cleanly')
+      },
+    })
+    const task = s.tasks.create({
+      title: 'Cancelled handover',
+      repositoryId: 'repo',
+      agentId: 'agent',
+      objective: 'Original objective',
+    })
+    await (
+      await s.tasks.start(task.id)
+    ).done
+    const consumedAfterFirst = [...(s.store.task(task.id).consumedMessageIds ?? [])]
+    expect(consumedAfterFirst.length).toBeGreaterThanOrEqual(2)
+    s.store.updateTaskHistory(task.id, (current) => ({
+      ...current,
+      agentOverrides: { model: 'next-model' },
+      messages: [
+        ...current.messages,
+        { id: 'first-retry', role: 'user', text: 'Address the issue' },
+      ],
+    }))
+    const second = await s.tasks.start(task.id)
+    const stopped = second.done.then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+    try {
+      await waitForTask(() => expect(runs).toHaveLength(2))
+      s.tasks.cancel(task.id)
+    } finally {
+      cancelGate.resolve()
+    }
+    expect(await stopped).toMatchObject({ message: 'Cancelled by user' })
+    expect(s.store.task(task.id).consumedMessageIds).toEqual(consumedAfterFirst)
+    expect(s.store.task(task.id).sessionId).not.toBe('unaccepted-handover-session')
+
+    s.store.updateTaskHistory(task.id, (current) => ({
+      ...current,
+      messages: [...current.messages, { id: 'second-retry', role: 'user', text: 'Continue' }],
+    }))
+    await (
+      await s.tasks.start(task.id)
+    ).done
+    expect(runs).toHaveLength(3)
+    expect(runs[2].sessionId).toBeUndefined()
+    expect(runs[2].prompt).toContain('Original objective')
+    expect(runs[2].prompt).toContain('Address the issue')
+    expect(runs[2].prompt).toContain('Continue')
+    expect(runs[2].prompt).toContain('Earlier conversation omitted')
+    expect(Buffer.byteLength(runs[2].prompt)).toBeLessThanOrEqual(64000)
+    expect(s.store.task(task.id).sessionId).toBe('recovered-handover-session')
+  },
+)
+
+it('does not wipe consumedMessageIds when a recoverContext handover fails before acceptance', async () => {
+  const s = await setup(),
+    runs: AgentRun[] = []
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      runs.push(run)
+      if (runs.length === 1) {
+        run.onSession('full-session')
+        run.onText('Large history '.repeat(6000))
+        return
+      }
+      if (runs.length === 2) throw new Error('context_length_exceeded')
+      if (runs.length === 3) {
+        run.onSession('aborted-recovery-session')
+        throw new Error('Temporary provider disconnect before acceptance')
+      }
+      run.onSession('final-recovered-session')
+      run.onText('Recovered after retry')
+    },
+  })
+  const task = s.tasks.create({
+    title: 'Interrupted recovery handover',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Original objective',
+  })
+  await (
+    await s.tasks.start(task.id)
+  ).done
+  const consumedAfterFirst = [...(s.store.task(task.id).consumedMessageIds ?? [])]
+  s.store.updateTaskHistory(task.id, (current) => ({
+    ...current,
+    messages: [...current.messages, { id: 'after-full', role: 'user', text: 'Next step' }],
+  }))
+  await expect((await s.tasks.start(task.id)).done).rejects.toThrow('Temporary provider disconnect')
+  expect(s.store.task(task.id).consumedMessageIds).toEqual(consumedAfterFirst)
+  expect(s.store.task(task.id).sessionId).toBeUndefined()
+
+  await (
+    await s.tasks.start(task.id)
+  ).done
+  expect(runs).toHaveLength(4)
+  expect(runs[3].sessionId).toBeUndefined()
+  expect(runs[3].prompt).toContain('Original objective')
+  expect(runs[3].prompt).toContain('Next step')
+  expect(runs[3].prompt).toContain('Earlier conversation omitted')
+  expect(Buffer.byteLength(runs[3].prompt)).toBeLessThanOrEqual(64000)
+  expect(s.store.task(task.id).sessionId).toBe('final-recovered-session')
+})
+
+it('self-heals an existing thread whose consumedMessageIds was wiped to [] after completed turns', async () => {
+  const s = await setup(),
+    runs: AgentRun[] = []
+  vi.spyOn(s.agents, 'get').mockResolvedValue({
+    probe: vi.fn<AgentAdapter['probe']>(),
+    run: async (run) => {
+      runs.push(run)
+      run.onSession(runs.length === 1 ? 'original-session' : 'healed-session')
+      run.onText(runs.length === 1 ? 'Historical reply '.repeat(6000) : 'Healed')
+    },
+  })
+  const task = s.tasks.create({
+    title: 'Self-heal wiped consumed ids',
+    repositoryId: 'repo',
+    agentId: 'agent',
+    objective: 'Original objective',
+  })
+  await (
+    await s.tasks.start(task.id)
+  ).done
+  // Simulate the exact persisted state left by an earlier cancelled handover:
+  // consumedMessageIds wiped to [], stale sessionAgentId, and a pending follow-up.
+  s.store.updateTaskHistory(task.id, (current) => ({
+    ...current,
+    status: 'failed',
+    sessionAgentId: 'stale-fingerprint',
+    consumedMessageIds: [],
+    runAttempt: {
+      inputMessageIds: current.messages.map((m) => m.id),
+      promptAccepted: false,
+    },
+    messages: [
+      ...current.messages,
+      { id: 'pending-after-wipe', role: 'user', text: 'Continue from where you stopped.' },
+      { id: 'empty-failed-reply', role: 'assistant', text: '' },
+    ],
+  }))
+  await (
+    await s.tasks.start(task.id)
+  ).done
+  expect(runs).toHaveLength(2)
+  expect(runs[1].sessionId).toBeUndefined()
+  expect(runs[1].prompt).toContain('Original objective')
+  expect(runs[1].prompt).toContain('Continue from where you stopped.')
+  expect(runs[1].prompt).toContain('Earlier conversation omitted')
+  expect(Buffer.byteLength(runs[1].prompt)).toBeLessThanOrEqual(64000)
+  expect(s.store.task(task.id).sessionId).toBe('healed-session')
+  expect(s.store.task(task.id).consumedMessageIds).toContain('pending-after-wipe')
+})
+
 it('keeps hook-repair instructions and prior output when its resumed session rejects context', async () => {
   const s = await setup(),
     runs: AgentRun[] = []

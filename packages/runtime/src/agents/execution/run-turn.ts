@@ -36,6 +36,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { journalProvider } from './journal-provider.js'
 import {
+  completedTurnMessageIds,
   handoverHistory,
   handoverNotice,
   recoverContext,
@@ -764,18 +765,23 @@ export class TaskTurnRunner {
         const lastAssistant = currentMessages
           .map((message) => message.role)
           .lastIndexOf('assistant')
+        const turns = conversation.turns ?? []
+        const completedPrefix = completedTurnMessageIds(currentMessages, turns)
         const previouslyConsumed =
-          task.consumedMessageIds ??
-          currentMessages.slice(0, lastAssistant + 1).map((message) => message.id)
+          task.consumedMessageIds === undefined
+            ? currentMessages.slice(0, lastAssistant + 1).map((message) => message.id)
+            : task.consumedMessageIds.length > 0
+              ? task.consumedMessageIds
+              : completedPrefix
         const previouslyConsumedIds = new Set(previouslyConsumed)
+        const historicalIds = new Set([...previouslyConsumed, ...completedPrefix])
         const pendingIds = new Set(
           currentMessages
-            .filter((message) => !previouslyConsumedIds.has(message.id))
+            .filter((message) => message.role === 'user' && !historicalIds.has(message.id))
             .map((message) => message.id),
         )
         // Accepted input from an unsuccessful attempt is still unfinished work.
         // Preserve it even when a later "continue" message becomes the latest input.
-        const turns = conversation.turns ?? []
         const lastCompleted = turns.map((turn) => turn.status).lastIndexOf('completed')
         const unfinishedTurns = new Set(turns.slice(lastCompleted + 1).map((turn) => turn.id))
         for (const message of currentMessages)
@@ -1055,6 +1061,7 @@ export class TaskTurnRunner {
             ).filter((id) => !cursorReplay.has(id))
           : [...importedMessageIds]
         const consumedIds = new Set(consumedMessageIds)
+        const deferHandoverSession = !sessionId && historicalIds.size > importedMessageIds.size
         const messages = sessionId
           ? currentMessages.filter((message) => !consumedIds.has(message.id))
           : currentMessages.filter((message) => !importedMessageIds.has(message.id))
@@ -1197,7 +1204,7 @@ export class TaskTurnRunner {
             },
             checkoutBranch: branch,
             error: undefined,
-            consumedMessageIds,
+            ...(deferHandoverSession ? {} : { consumedMessageIds }),
             turns: [
               ...(t.turns ?? []),
               {
@@ -1347,8 +1354,21 @@ export class TaskTurnRunner {
         let providerFinishedAt: string | undefined
         let providerOpen = true
         let promptAccepted = false
+        let awaitingHandoverAccept = deferHandoverSession
+        let pendingHandoverSessionId: string | undefined
+        let pendingGoalSupported: boolean | undefined
         let meaningfulEvent = false
         let steeredByUser = false
+        const handoverSessionPatch = (t: { sessionId?: string; sessionAgentId?: string }) =>
+          pendingHandoverSessionId &&
+          (t.sessionId !== pendingHandoverSessionId || t.sessionAgentId !== fingerprint)
+            ? {
+                sessionId: pendingHandoverSessionId,
+                sessionAgentId: fingerprint,
+                nativeGoal: undefined,
+                nativeGoalSupported: pendingGoalSupported,
+              }
+            : {}
         const acceptPrompt = () => {
           if (!acceptsProviderEvents() || promptAccepted) return
           this.store.transaction(() => {
@@ -1358,6 +1378,7 @@ export class TaskTurnRunner {
               id,
               (t) => ({
                 ...t,
+                ...handoverSessionPatch(t),
                 runAttempt: {
                   ...t.runAttempt,
                   inputMessageIds: currentMessages.map((m) => m.id),
@@ -1410,6 +1431,9 @@ export class TaskTurnRunner {
                 }))
             }
           })
+          awaitingHandoverAccept = false
+          pendingHandoverSessionId = undefined
+          pendingGoalSupported = undefined
           promptAccepted = true
         }
         const acceptsProviderEvents = () =>
@@ -1447,8 +1471,10 @@ export class TaskTurnRunner {
                     child.sessionId === nativeSessionId &&
                     nativeAgentWorking(child),
                 ) === true)) &&
-            current.sessionId === nativeSessionId &&
-            current.sessionAgentId === fingerprint &&
+            ((current.sessionId === nativeSessionId && current.sessionAgentId === fingerprint) ||
+              (awaitingHandoverAccept &&
+                current.activeRunId === turnId &&
+                pendingHandoverSessionId === nativeSessionId)) &&
             resolveTaskAgent(current, this.store.get().agents)?.permission ===
               selectedAgent.permission &&
             resolveTaskAgent(current, this.store.get().agents)?.approvalPolicy ===
@@ -1457,10 +1483,11 @@ export class TaskTurnRunner {
               selectedAgent.sandboxMode
           )
         }
+        const activeSessionId = () => nativeSessionId ?? this.store.taskSummary(id).sessionId
         const commandEvents = new HookEvents(agent.provider, sessionId)
         const pendingGitUpdates = new Set<Promise<void>>()
         const toolLoop = new ToolLoopGuard()
-        const tokens = turnTokenCounter(agent.provider, () => this.store.taskSummary(id).sessionId)
+        const tokens = turnTokenCounter(agent.provider, activeSessionId)
         const tokenField = () => {
           const total = tokens.total()
           const reportedModel = tokens.model()
@@ -1489,12 +1516,7 @@ export class TaskTurnRunner {
         }
         // Context meter: store only meaningful changes (a 1% step or a new limit).
         const recordUsage = (name: string, payload: unknown) => {
-          const usage = contextUsage(
-            agent.provider,
-            name,
-            payload,
-            this.store.taskSummary(id).sessionId,
-          )
+          const usage = contextUsage(agent.provider, name, payload, activeSessionId())
           if (!usage) return
           const previous = this.store.taskSummary(id).contextUsage
           const used = usage.used ?? previous?.used
@@ -1706,14 +1728,13 @@ export class TaskTurnRunner {
             // transcript at rejection time, excluding only empty response placeholders.
             const history = (
               input
-                ? botContextMessages(
-                    this.store.task(id).messages,
-                    this.store.taskSummary(id).bot,
-                  ).filter((message) => message.text || message.attachments?.length)
+                ? botContextMessages(this.store.task(id).messages, this.store.taskSummary(id).bot)
                 : currentMessages
             ).filter(
               (message) =>
-                !importedMessageIds.has(message.id) && !compactedMessageIds.has(message.id),
+                (message.text || message.attachments?.length) &&
+                !importedMessageIds.has(message.id) &&
+                !compactedMessageIds.has(message.id),
             )
             const files = input
               ? await Promise.all(
@@ -1747,7 +1768,8 @@ export class TaskTurnRunner {
           }
           const briefTurn = !compact ? this.briefs?.prepareTurnPromptContext(task) : undefined
           const briefPrefix = briefTurn?.prefix ?? ''
-          if (!goal && !sessionId && currentMessages.length > 1) {
+          const unseededSession = !sessionId || consumedIds.size <= importedMessageIds.size
+          if (!goal && !compact && unseededSession && currentMessages.length > 1) {
             const replay = yield* runtimeOperation(() => recoveryPrompt())
             prompt = [briefPrefix, replay.prompt].filter(Boolean).join('\n\n')
             attachments = replay.attachments
@@ -1790,12 +1812,14 @@ export class TaskTurnRunner {
                 sessionId: undefined,
                 sessionAgentId: undefined,
                 contextUsage: undefined,
-                consumedMessageIds: [...importedMessageIds],
                 runAttempt: task.runAttempt
                   ? { ...task.runAttempt, promptAccepted: false }
                   : undefined,
               }))
               nativeSessionId = undefined
+              pendingHandoverSessionId = undefined
+              pendingGoalSupported = undefined
+              awaitingHandoverAccept = historicalIds.size > importedMessageIds.size
               promptAccepted = false
               this.activity?.add(
                 'agent',
@@ -2048,11 +2072,18 @@ export class TaskTurnRunner {
                     }
                   }
                   const current = this.store.get().tasks.find((task) => task.id === id)
+                  const ownerMatches = Boolean(
+                    current &&
+                    ((current.sessionId === ownerSessionId &&
+                      current.sessionAgentId === fingerprint) ||
+                      (awaitingHandoverAccept &&
+                        current.activeRunId === turnId &&
+                        pendingHandoverSessionId === ownerSessionId)),
+                  )
                   if (
                     !current ||
                     !ownerSessionId ||
-                    current.sessionId !== ownerSessionId ||
-                    current.sessionAgentId !== fingerprint ||
+                    !ownerMatches ||
                     (current.activeRunId &&
                       current.activeRunId !== turnId &&
                       name !== 'dovo/session/closed') ||
@@ -2220,6 +2251,11 @@ export class TaskTurnRunner {
                   nativeSessionId = sessionId
                   if (taskToolsToken)
                     runCredentials(this.store).nativeSession(taskToolsToken, sessionId)
+                  if (awaitingHandoverAccept) {
+                    pendingHandoverSessionId = sessionId
+                    pendingGoalSupported = undefined
+                    return
+                  }
                   if (
                     this.store.taskSummary(id).sessionId !== sessionId ||
                     this.store.taskSummary(id).sessionAgentId !== fingerprint
@@ -2327,6 +2363,12 @@ export class TaskTurnRunner {
                     )
                     if (
                       value.success &&
+                      awaitingHandoverAccept &&
+                      value.data.sessionId === pendingHandoverSessionId
+                    ) {
+                      pendingGoalSupported = value.data.goals
+                    } else if (
+                      value.success &&
                       value.data.sessionId === this.store.taskSummary(id).sessionId
                     )
                       this.store.updateTask(id, (current) => ({
@@ -2339,7 +2381,7 @@ export class TaskTurnRunner {
                     const value = decodeResult(Schema.NullOr(nativeGoalSchema), payload)
                     if (
                       value.success &&
-                      (!value.data || value.data.sessionId === this.store.taskSummary(id).sessionId)
+                      (!value.data || value.data.sessionId === activeSessionId())
                     )
                       this.store.updateTask(id, (current) => ({
                         ...current,
@@ -2388,7 +2430,7 @@ export class TaskTurnRunner {
                   }
 
                   const compaction = completedCompaction(agent.provider, name, payload)
-                  const currentSession = this.store.taskSummary(id).sessionId ?? sessionId
+                  const currentSession = activeSessionId() ?? sessionId
                   if (compaction && currentSession) {
                     const at = new Date().toISOString()
                     this.store.updateTask(id, (task) => ({
@@ -2433,7 +2475,7 @@ export class TaskTurnRunner {
                     payload,
                     agent.provider,
                     this.store.taskSummary(id).nativeTodos,
-                    this.store.taskSummary(id).sessionId,
+                    activeSessionId(),
                   )
                   if (todos) {
                     const current = this.store.taskSummary(id).nativeTodos
@@ -2716,6 +2758,7 @@ export class TaskTurnRunner {
             id,
             (t) => ({
               ...t,
+              ...handoverSessionPatch(t),
               runPhase: 'finalizing',
               runAttempt: t.runAttempt && { ...t.runAttempt, providerStartup: undefined },
               activity: 'Saving changes',
@@ -2740,6 +2783,9 @@ export class TaskTurnRunner {
               state: 'completed',
             },
           )
+          awaitingHandoverAccept = false
+          pendingHandoverSessionId = undefined
+          pendingGoalSupported = undefined
           for (const action of this.store.providerActions.list(id, turnId))
             if (action.attemptId === turnId && action.kind === 'answer')
               this.store.providerActions.transition(action.id, 'completed')
