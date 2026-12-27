@@ -52,8 +52,40 @@ it('injects machine Cua into writable turns without persisting it as an agent re
       const input = run.mock.lastCall?.[0]
       expect(input).toBeDefined()
       const server = input?.agent.resources?.mcpServers.find((entry) => entry.name === 'dovo_cua')
-      expect(server && { command: server.command, args: server.args }).toEqual(
-        exposed ? { command: process.execPath, args: ['mcp'] } : undefined,
+      const proxy = server?.envValues?.DOVO_CUA_PROXY
+        ? (JSON.parse(server.envValues.DOVO_CUA_PROXY) as {
+            command?: string
+            args?: string[]
+            url?: string
+            token?: string
+          })
+        : undefined
+      expect(
+        server && {
+          command: server.command,
+          args: server.args,
+          electronRunAsNode: server.envValues?.ELECTRON_RUN_AS_NODE,
+          proxy: proxy && {
+            command: proxy.command,
+            args: proxy.args,
+            url: proxy.url,
+            hasToken: Boolean(proxy.token),
+          },
+        },
+      ).toEqual(
+        exposed
+          ? {
+              command: process.execPath,
+              args: ['--input-type=module', '-e', expect.stringContaining('runCuaMcpProxy')],
+              electronRunAsNode: '1',
+              proxy: {
+                command: process.execPath,
+                args: ['mcp'],
+                url: `http://127.0.0.1:${runtime.port}/api/commands/cua/broker`,
+                hasToken: true,
+              },
+            }
+          : undefined,
       )
       expect(input?.agent.instructions.includes('opted in to desktop computer use')).toBe(exposed)
       expect(input?.agent.instructions.includes('/fixture/cua-driver/SKILL.md')).toBe(exposed)

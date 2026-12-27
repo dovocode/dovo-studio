@@ -126,11 +126,16 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
       </View>
       {!live.current.id &&
         (session?.lockedUseActive ? (
-          <Text style={styles.text}>Locked computer-use session in progress on this Mac</Text>
+          <Text style={styles.text}>
+            <InterfaceText>{'Locked computer-use session in progress on this Mac'}</InterfaceText>
+          </Text>
         ) : (
+          snapshot?.cuaUnlockRecoverySupported === true &&
           (session?.agentWaitingForUnlock ||
-            snapshot?.computerUseTasks?.some((task) => task.state === 'waiting_for_unlock')) && (
-            <Text style={styles.text}>Agent paused waiting for unlock</Text>
+            snapshot.computerUseTasks?.some((task) => task.state === 'waiting_for_unlock')) && (
+            <Text style={styles.text}>
+              <InterfaceText>{'Agent paused waiting for unlock'}</InterfaceText>
+            </Text>
           )
         ))}
       {error ? (

@@ -247,19 +247,19 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
   )
   const switches = [
     [
-      snapshot?.cuaDisplaySleepGuardSupported,
+      snapshot?.cuaDisplaySleepGuardSupported === true,
       'cuaPreventDisplaySleep',
-      'Keep display awake during computer use',
+      uiText('Keep display awake during computer use'),
     ],
     [
       snapshot?.cuaPrivateDesktopSupported && cua?.platform === 'linux',
       'cuaPrivateDesktop',
-      'Private virtual desktop (Xvfb)',
+      uiText('Private virtual desktop (Xvfb)'),
     ],
     [
       snapshot?.cuaLockedUseSupported && cua?.platform === 'darwin',
       'cuaLockedUseEnabled',
-      'Locked computer access (device-signed)',
+      uiText('Locked computer access (device-signed)'),
     ],
   ] as const
   const lockedAction = (
@@ -360,7 +360,11 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
               </Text>
               {snapshot?.cuaLockAwarenessSupported && status && (
                 <Text style={styles.text}>
-                  Desktop readiness · {status.readiness.state} · {status.readiness.target}
+                  <InterfaceText
+                    values={{ value0: status.readiness.state, value1: status.readiness.target }}
+                  >
+                    {'Desktop readiness · {value0} · {value1}'}
+                  </InterfaceText>
                 </Text>
               )}
               {switches.map(
@@ -380,20 +384,33 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
               {snapshot?.cuaLockedUseSupported && cua?.platform === 'darwin' && locked && (
                 <View style={styles.card}>
                   <Text style={styles.text}>
-                    Locked computer access (device-signed) · {locked.state}
+                    <InterfaceText values={{ value0: locked.state }}>
+                      {'Locked computer access (device-signed) · {value0}'}
+                    </InterfaceText>
                   </Text>
                   <Text style={styles.text}>
-                    Plug-in {locked.pluginInstalled ? 'installed' : 'missing'} · Broker{' '}
-                    {locked.brokerRunning ? 'running' : 'stopped'} · Grant {locked.grant.state}
+                    <InterfaceText
+                      values={{
+                        value0: locked.pluginInstalled ? 'installed' : 'missing',
+                        value1: locked.brokerRunning ? 'running' : 'stopped',
+                        value2: locked.grant.state,
+                      }}
+                    >
+                      {'Plug-in {value0} · Broker {value1} · Grant {value2}'}
+                    </InterfaceText>
                   </Text>
                   {locked.error && <Text style={styles.text}>{locked.error}</Text>}
                   {!signing && (
                     <Text style={styles.text}>
-                      Secure Ed25519 signing unavailable. Use an enrolled device or unlock locally.
+                      <InterfaceText>
+                        {
+                          'Secure Ed25519 signing unavailable. Use an enrolled device or unlock locally.'
+                        }
+                      </InterfaceText>
                     </Text>
                   )}
                   <Action
-                    label={'Enroll this device'}
+                    label={uiText('Enroll this device')}
                     onPress={() => lockedAction('enroll')}
                     disabled={
                       busy ||
@@ -409,7 +426,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                         {device.deviceName || device.deviceId} · {device.keyFingerprint}
                       </Text>
                       <Action
-                        label={'Unenroll'}
+                        label={uiText('Unenroll')}
                         onPress={() => lockedAction('unenroll', device.deviceId)}
                         disabled={busy || !connected}
                       />
@@ -436,20 +453,29 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
                     .map((c) => (
                       <View key={c.challengeId} style={styles.card}>
                         <Text style={styles.text}>
-                          Unlock this Mac for {c.scope} · Task {c.taskId}
+                          <InterfaceText values={{ value0: c.scope, value1: c.taskId }}>
+                            {'Unlock this Mac for {value0} · Task {value1}'}
+                          </InterfaceText>
                         </Text>
                         <Text style={styles.text}>
-                          {c.purpose} · Expires {new Date(c.expiresAt).toLocaleString()}
+                          <InterfaceText
+                            values={{
+                              value0: c.purpose,
+                              value1: new Date(c.expiresAt).toLocaleString(),
+                            }}
+                          >
+                            {'{value0} · Expires {value1}'}
+                          </InterfaceText>
                         </Text>
                         <Action
-                          label={'Approve & Sign'}
+                          label={uiText('Approve & Sign')}
                           onPress={() => lockedAction('approve', undefined, c)}
                           disabled={
                             busy || !connected || !signing || Date.parse(c.expiresAt) <= Date.now()
                           }
                         />
                         <Action
-                          label={'Deny'}
+                          label={uiText('Deny')}
                           onPress={() => lockedAction('deny', undefined, c)}
                           disabled={busy || !connected}
                         />

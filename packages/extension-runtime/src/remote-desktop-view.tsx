@@ -9,8 +9,10 @@ function selectRemoteDesktopWorkspace(store: WorkspaceContextValue) {
   return {
     request: store.request,
     agentWaitingForUnlock:
-      store.snapshot?.remoteDesktopSession?.agentWaitingForUnlock ??
-      store.snapshot?.computerUseTasks?.some((task) => task.state === 'waiting_for_unlock'),
+      store.snapshot?.cuaUnlockRecoverySupported === true
+        ? (store.snapshot.remoteDesktopSession?.agentWaitingForUnlock ??
+          store.snapshot.computerUseTasks?.some((task) => task.state === 'waiting_for_unlock'))
+        : false,
     lockedUseActive: store.snapshot?.remoteDesktopSession?.lockedUseActive,
     connected: store.connected,
     connection: store.connection,

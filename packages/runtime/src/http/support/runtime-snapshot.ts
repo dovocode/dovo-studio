@@ -1043,9 +1043,8 @@ export function runtimeSnapshot(
       cuaDisplaySleepGuardSupported: true,
       cuaUnlockRecoverySupported: true,
       ...(process.platform === 'linux' ? { cuaPrivateDesktopSupported: true as const } : {}),
-      ...(process.platform === 'darwin'
-        ? { cuaLockedUseSupported: true as const, cuaLockedUseSetupSupported: true as const }
-        : {}),
+      ...(process.platform === 'darwin' ? { cuaLockedUseSupported: true as const } : {}),
+      ...(process.platform === 'darwin' ? { cuaLockedUseSetupSupported: true as const } : {}),
       ...(computerUseTasks.length ? { computerUseTasks } : {}),
       ...(lockedUseChallenges.length ? { lockedUseChallenges } : {}),
       mdxArtifactsSupported: true,

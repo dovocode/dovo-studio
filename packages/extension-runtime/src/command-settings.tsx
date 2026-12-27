@@ -260,7 +260,7 @@ export function CommandSettings({ computerUse = false }: { computerUse?: boolean
   const signing = Boolean(globalThis.crypto?.subtle && typeof indexedDB !== 'undefined')
   const switches = [
     [
-      snapshot?.cuaDisplaySleepGuardSupported,
+      snapshot?.cuaDisplaySleepGuardSupported === true,
       'cuaPreventDisplaySleep',
       'Keep display awake during computer use',
     ],

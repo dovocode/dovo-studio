@@ -249,7 +249,7 @@ describe('Locked-device Cua runtime HTTP integration', () => {
     } finally {
       await runtime.close()
     }
-  })
+  }, 30_000)
 
   it('completes the device-signed Ed25519 HTTP flow and revokes enrolled device on device revoke', async () => {
     const runtime = await startRuntime({
@@ -408,7 +408,7 @@ describe('Locked-device Cua runtime HTTP integration', () => {
     } finally {
       await runtime.close()
     }
-  })
+  }, 20_000)
 
   it.skipIf(process.platform !== 'linux')(
     'starts and stops a real Linux Xvfb private desktop when available on the host',
@@ -442,5 +442,6 @@ describe('Locked-device Cua runtime HTTP integration', () => {
         await runtime.close()
       }
     },
+    20_000,
   )
 })

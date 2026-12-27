@@ -1748,5 +1748,19 @@
   "Custom agents",
   "Use provider default",
   "Cancel upload",
-  "Upload file to server"
+  "Upload file to server",
+  "Keep display awake during computer use",
+  "Private virtual desktop (Xvfb)",
+  "Locked computer access (device-signed)",
+  "Desktop readiness · {value0} · {value1}",
+  "Locked computer access (device-signed) · {value0}",
+  "Plug-in {value0} · Broker {value1} · Grant {value2}",
+  "Secure Ed25519 signing unavailable. Use an enrolled device or unlock locally.",
+  "Enroll this device",
+  "Unenroll",
+  "Unlock this Mac for {value0} · Task {value1}",
+  "{value0} · Expires {value1}",
+  "Approve & Sign",
+  "Locked computer-use session in progress on this Mac",
+  "Agent paused waiting for unlock"
 ]
