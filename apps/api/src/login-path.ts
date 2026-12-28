@@ -107,8 +107,8 @@ export function knownToolDirectories(env: NodeJS.ProcessEnv = process.env) {
   if (process.platform === 'win32' || !env.HOME) return []
   const home = env.HOME
   return [
-    join(env.MISE_DATA_DIR ?? join(home, '.local/share/mise'), 'shims'),
     join(home, '.local/bin'),
+    join(env.MISE_DATA_DIR ?? join(home, '.local/share/mise'), 'shims'),
     '/opt/homebrew/bin',
     '/opt/homebrew/sbin',
     '/usr/local/bin',

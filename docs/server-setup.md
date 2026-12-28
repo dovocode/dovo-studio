@@ -805,6 +805,17 @@ Models come from the CLI's ACP session. The profile does not pin a model or copy
 computers. An existing profile override still takes precedence over the built-in profile. Dovo does
 not install, bundle or update the CLI.
 
+On macOS and Linux, Dovo respects the login shell's `PATH`. When it checks fallback directories, it
+looks in `~/.local/bin` before mise's shims. If you use an `agy` wrapper to set up a proxy, you can
+also select the wrapper explicitly in **Connection / executable**.
+
+If you installed `agy` with mise and already have a private dotenv file, you can use it without a
+custom wrapper. In **Settings → Agents**, select **Computer**, then **Antigravity**. Open
+**Connection & account** and set **Connection / executable** to `~/.local/share/mise/shims/agy` or
+your actual shim path. Keep `acp` as the only argument. In **Environment variables**, add
+`MISE_ENV_FILE=/absolute/path/to/proxy.env`. Use the full path on that computer and keep the
+credentials in the file. Save and refresh the model picker to verify that Gemini models appear.
+
 The launcher follows
 [T3's CLI support](https://github.com/pingdotgg/t3code/blob/1e438c8f806c361943f6f20ed5b1a5cc7ec70e4e/apps/server/src/provider/AntigravityInstallation.ts).
 The subprocess regression uses a test executable. It checks model discovery, `agy acp` arguments,

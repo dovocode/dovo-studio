@@ -1,4 +1,5 @@
 import { expect, it } from 'vite-plus/test'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -21,6 +22,37 @@ it('reads only the marked PATH from a shell that prints banners', () => {
 it('falls back quietly when the shell cannot run', () => {
   expect(loginShellPath({ SHELL: '/nonexistent/shell', PATH: '/usr/bin' })).toBeUndefined()
 })
+
+it.skipIf(process.platform === 'win32')(
+  'prefers local wrappers over mise shims until the login shell supplies its own order',
+  async () => {
+    const home = mkdtempSync(join(tmpdir(), 'dovo-wrapper-'))
+    try {
+      const local = join(home, '.local/bin')
+      const shims = join(home, '.local/share/mise/shims')
+      for (const directory of [local, shims]) {
+        mkdirSync(directory, { recursive: true })
+        writeFileSync(join(directory, 'agy'), '#!/bin/sh\necho "$0"\n', { mode: 0o700 })
+      }
+      const env = { HOME: home, PATH: '/usr/bin:/bin', SHELL: join(home, 'shell') }
+      const launchedAgy = () => execFileSync('agy', ['acp'], { env, encoding: 'utf8' }).trim()
+      const path = loginPath.deferredLoginPath(env)
+      expect(launchedAgy()).toBe(join(local, 'agy'))
+      await path.whenReady()
+      expect(launchedAgy()).toBe(join(local, 'agy'))
+
+      writeFileSync(
+        env.SHELL,
+        '#!/bin/sh\necho "__DOVO_LOGIN_PATH__$HOME/.local/share/mise/shims__DOVO_LOGIN_PATH__"\n',
+        { mode: 0o700 },
+      )
+      await path.refresh()
+      expect(launchedAgy()).toBe(join(shims, 'agy'))
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  },
+)
 
 it('adds existing version-manager shims that a prompt hook would have added', () => {
   const home = mkdtempSync(join(tmpdir(), 'dovo-home-'))
