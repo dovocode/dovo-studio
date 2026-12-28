@@ -141,7 +141,7 @@ createRoot(document.getElementById('app')).render(<ApplicationStateProvider><Too
   bundle: true,
   write: false,
   platform: 'browser',
-  format: 'iife',
+  format: 'esm',
   jsx: 'automatic',
   conditions: [reactMode],
   plugins: [
@@ -158,7 +158,6 @@ createRoot(document.getElementById('app')).render(<ApplicationStateProvider><Too
   nodePaths: [root + 'packages/studio-ui/node_modules', root + 'node_modules'],
   define: {
     'process.env.NODE_ENV': JSON.stringify(reactMode),
-    'import.meta.url': 'window.location.href',
   },
 })
 const terminalWorker = await build({
@@ -264,7 +263,7 @@ try {
         'utf8',
       ) + '\n[data-terminal-session] .h-full.p-2 { height: 240px; }',
   })
-  await page.addScriptTag({ content: built.outputFiles[0].text })
+  await page.addScriptTag({ type: 'module', content: built.outputFiles[0].text })
   const workspaceForm = page.getByRole('form', { name: 'Workspace input', exact: true })
   const input = workspaceForm.getByRole('textbox', { name: 'Workspace request', exact: true })
   // The retained Browser pane has its own Open browser action. Submit through Home's form.
