@@ -7,6 +7,7 @@ import { Effect } from 'effect'
 import {
   RuntimeMutations,
   SCRATCH_PROJECT_ID,
+  confirmedThreadStart,
   decode,
   defaultTaskHarness,
   responses,
@@ -226,6 +227,12 @@ it('creates the draft and accepts its first message in one request', async () =>
     repositoryId: SCRATCH_PROJECT_ID,
   })
   await waitForRuntime(() => expect(f.runtime.run).toHaveBeenCalledTimes(1))
+  // The client must be able to subscribe to history before the first send response arrives.
+  const overview = await f.request('/api/snapshot?scope=overview', undefined, 'GET')
+  const snapshot = decode(snapshotSchema, await overview.json())
+  const summary = snapshot.workspace.tasks.find((item) => item.id === task.id)
+  expect(summary?.messages).toEqual([])
+  expect(confirmedThreadStart(summary, new Map([['first', task]]))).toBe(task)
 })
 
 it('accepts a new worktree send and its follow-up before setup finishes', async () => {

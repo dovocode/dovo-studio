@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Effect, Schema } from 'effect'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
+  confirmedThreadStart,
   decode,
   sameRuntimeConnection,
   taskSchema,
@@ -39,15 +40,14 @@ export function TemporaryTaskRuntime({
   const [draft, setDraft] = useState(task)
   const current = useRef(draft)
   const creation = useRef<Promise<unknown> | null>(null)
-  const [temporary, setTemporary] = useState(
-    () => !runtime.snapshot?.workspace.tasks.some((item) => item.id === task.id),
-  )
+  const hostedTask = runtime.snapshot?.workspace.tasks.find((item) => item.id === task.id)
+  const [temporary, setTemporary] = useState(!hostedTask)
   const committed = useRef(!temporary)
   const notified = useRef(false)
   const threadStart = useRef(false)
   threadStart.current = runtime.snapshot?.threadStartSupported === true
   const hosted = useRef(false)
-  hosted.current = !!runtime.snapshot?.workspace.tasks.some((item) => item.id === task.id)
+  hosted.current = !!hostedTask
   // A retry of the same message must carry the same draft, even after the composer cleared it.
   const starts = useRef(new Map<string, Task>())
   // Other thread actions wait for an in-flight start rather than creating the thread twice.
@@ -59,6 +59,21 @@ export function TemporaryTaskRuntime({
       mounted.current = false
     }
   }, [])
+  const commitStart = useCallback((created: Task) => {
+    if (committed.current) return
+    committed.current = true
+    current.current = created
+    if (mounted.current) {
+      setDraft(created)
+      setTemporary(false)
+      notified.current = committedCallback.current(created) !== false
+    }
+  }, [])
+  useEffect(() => {
+    if (committed.current) return
+    const created = confirmedThreadStart(hostedTask, starts.current)
+    if (created) commitStart(created)
+  }, [hostedTask, commitStart])
   const { readEffect: rootRead, callEffect: rootCall } = runtime
   const requestEffect = useCallback<typeof runtime.readEffect>(
     (path, input, schema, method, options) =>
@@ -111,13 +126,7 @@ export function TemporaryTaskRuntime({
               // projects the thread until a snapshot contains it.
               const sending = runClientEffect(rootCall(path, start, schema, method, options)).then(
                 (result) => {
-                  committed.current = true
-                  current.current = start.createTask
-                  if (mounted.current) {
-                    setDraft(start.createTask)
-                    setTemporary(false)
-                    notified.current = committedCallback.current(current.current) !== false
-                  }
+                  commitStart(start.createTask)
                   return result
                 },
               )
@@ -170,7 +179,7 @@ export function TemporaryTaskRuntime({
         },
         catch: (error) => (error instanceof Error ? error : new Error(String(error))),
       }),
-    [task.id, rootRead, rootCall],
+    [task.id, rootRead, rootCall, commitStart],
   )
   const request = useCallback<typeof runtime.read>(
     (...args) => runClientEffect(requestEffect(...args)),
@@ -195,9 +204,7 @@ export function TemporaryTaskRuntime({
     },
     [profile, readRuntimeEffect, requestEffect, task.id],
   )
-  const visibleTask = committed.current
-    ? (runtime.snapshot?.workspace.tasks.find((item) => item.id === task.id) ?? draft)
-    : draft
+  const visibleTask = committed.current ? (hostedTask ?? draft) : draft
   const localAttachmentDraft = useCallback(
     (id: string) =>
       id === task.id &&

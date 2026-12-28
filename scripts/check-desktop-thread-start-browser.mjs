@@ -4,7 +4,7 @@ const source = readFileSync(fixtureUrl, 'utf8')
 const app = `
 import {responses} from '@dovo/protocol';import {createRoot} from 'react-dom/client';import {useState,useCallback} from 'react';import {WorkspaceHarness} from '@dovo/studio-core';import {StartupDraft} from './src/task-creation/startup-draft';
 window.requests=[];window.flushes=[];window.commits=[];window.rootEdits=0;window.finish=null;window.fail=false;window.pending=false;window.threadStart=window.threadStart??true;
-window.command=input=>{window.commandDone=false;window.commandError='';void window.temporaryWorkspace.request('/api/tasks/message',input,responses.ok).then(()=>{window.commandDone=true},error=>{window.commandError=error.message;window.commandDone=true})};function App(){const[visible,setVisible]=useState(true);window.setVisible=setVisible;const[workspace,setWorkspace]=useState({tasks:[],repositories:[{id:'general',kind:'scratch',name:'General',path:'/general',branch:''}],agents:[],skills:[],mcpServers:[]});window.workspace=workspace;const onDraftChange=useCallback(task=>{window.draft=task},[]);const request=async(path,input)=>{window.requests.push({path,input:JSON.parse(JSON.stringify(input))});if(path==='/api/tasks/message'){if(input.createTask)setWorkspace(w=>w.tasks.some(task=>task.id===input.createTask.id)?w:{...w,tasks:[input.createTask,...w.tasks]});return new Promise((resolve,reject)=>{window.finish=()=>window.fail?reject(Error('Send failed')):resolve({ok:true,pending:window.pending})})}return {ok:true,title:'Generated'}};const edit=update=>{window.rootEdits++;setWorkspace(update)};return <WorkspaceHarness value={{workspace,setWorkspace:edit,request,connected:true,activeRuntimeId:'computer',connection:{address:'http://computer',token:'token'},flush:async taskId=>{window.flushes.push(taskId)},snapshot:{workspace,defaults:{},questions:[],runs:[],autoProjectSelectionEnabled:true,autoProjectModelSelection:'smart',messageSetupSupported:true,threadStartSupported:window.threadStart||undefined,promptQueueStagingSupported:true,queuedTurnSettingsSupported:true,persistentTurnModelsSupported:true,permissionPolicySupported:true,planModeSupported:true}}}>{visible&&<StartupDraft onProject={()=>{}} onDraftChange={onDraftChange} onCommit={task=>window.commits.push(task.id)}/>}</WorkspaceHarness>};createRoot(document.getElementById('app')).render(<App/>);
+window.command=input=>{window.commandDone=false;window.commandError='';void window.temporaryWorkspace.request('/api/tasks/message',input,responses.ok).then(()=>{window.commandDone=true},error=>{window.commandError=error.message;window.commandDone=true})};function App(){const[visible,setVisible]=useState(true);window.setVisible=setVisible;const[workspace,setWorkspace]=useState({tasks:[],repositories:[{id:'general',kind:'scratch',name:'General',path:'/general',branch:''}],agents:[],skills:[],mcpServers:[]});window.workspace=workspace;window.publish=task=>setWorkspace(w=>({...w,tasks:[task]}));const onDraftChange=useCallback(task=>{window.draft=task},[]);const request=async(path,input)=>{window.requests.push({path,input:JSON.parse(JSON.stringify(input))});if(path==='/api/tasks/message'){if(input.createTask)setWorkspace(w=>w.tasks.some(task=>task.id===input.createTask.id)?w:{...w,tasks:[input.createTask,...w.tasks]});return new Promise((resolve,reject)=>{window.finish=()=>window.fail?reject(Error('Send failed')):resolve({ok:true,pending:window.pending})})}return {ok:true,title:'Generated'}};const edit=update=>{window.rootEdits++;setWorkspace(update)};return <WorkspaceHarness value={{workspace,setWorkspace:edit,request,connected:true,activeRuntimeId:'computer',connection:{address:'http://computer',token:'token'},flush:async taskId=>{window.flushes.push(taskId)},snapshot:{workspace,defaults:{},questions:[],runs:[],autoProjectSelectionEnabled:true,autoProjectModelSelection:'smart',messageSetupSupported:true,threadStartSupported:window.threadStart||undefined,promptQueueStagingSupported:true,queuedTurnSettingsSupported:true,persistentTurnModelsSupported:true,permissionPolicySupported:true,planModeSupported:true}}}>{visible&&<StartupDraft onProject={()=>{}} onDraftChange={onDraftChange} onCommit={task=>window.commits.push(task.id)}/>}</WorkspaceHarness>};createRoot(document.getElementById('app')).render(<App/>);
 `
 const beforeBuild = source.slice(0, source.indexOf('const built = await build'))
 const build = source.slice(
@@ -24,6 +24,7 @@ mocks['../chat/composer/composer-workspace'] = mocks['./composer-workspace'];
 mocks['./task-empty-state'] = "export const TaskEmptyState=()=>null;";
 `
 const test = `
+import {acceptedStart,threadStartRoutes,withFirstReply} from ${JSON.stringify(new URL('./browser/thread-start-routes.mjs', import.meta.url).href)};
 const browser=await chromium.launch({headless:true});
 try {
  const page=await browser.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -68,6 +69,29 @@ try {
  assert.equal(await page.evaluate(()=>window.workspace.tasks.length),1);
  await send();assert.equal((await messages())[0].createTask,undefined);
  await page.evaluate(()=>window.finish());await settle();
+
+ // Desktop and web use this same startup workspace. Publish sync before the POST resolves.
+ for (const route of threadStartRoutes) {
+   await load()
+   const taskId=await page.evaluate(()=>window.draft.id)
+   await page.evaluate(route=>window.temporaryWorkspace.setWorkspace(w=>({
+     ...w,tasks:w.tasks.map(task=>({...task,harness:undefined,...route})),
+   })),route)
+   await page.evaluate(id=>window.command({id,messageId:'early',text:'First prompt'}),taskId)
+   await page.waitForFunction(()=>window.finish!==null)
+   const [start]=await messages()
+   const running=acceptedStart(route,start)
+   await page.evaluate(task=>window.publish(task),running)
+   await page.waitForFunction(id=>window.commits.includes(id),taskId,{timeout:3000})
+   await page.evaluate(task=>window.publish(task),withFirstReply(running,start))
+   await page.waitForFunction(()=>window.temporaryWorkspace.workspace.tasks[0]?.messages[1]?.text==='First reply')
+   assert.equal(await page.evaluate(()=>window.commandDone),false)
+   await page.evaluate(()=>window.finish())
+   await page.waitForFunction(()=>window.commandDone)
+   assert.deepEqual(await page.evaluate(()=>window.commits),[taskId])
+   assert.equal(await page.evaluate(()=>window.rootEdits),0)
+ }
+ console.log('Desktop / web: reply before first send response verified for',threadStartRoutes.length,'agent routes.')
  assert.deepEqual(errors,[]);
  console.log('Desktop thread start: one combined startup command, stable failed retry identity, durable admission, normal typed Send and draft save without an extra delay, scoped flush, draft retention on leaving, and legacy fallback passed.');
 }finally{await browser.close()}

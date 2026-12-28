@@ -231,6 +231,17 @@ function taskContainsMessage(
   )
 }
 
+/** An outbox entry can project an empty draft before the runtime accepts its first message. */
+export function confirmedThreadStart(
+  task: Task | undefined,
+  starts: ReadonlyMap<string, Task>,
+): Task | undefined {
+  if (!task) return
+  for (const [messageId, draft] of starts) {
+    if (draft.id === task.id && taskContainsMessage(task, messageId)) return draft
+  }
+}
+
 function receiptAccountedBySnapshot(
   receipt: { revision: number; runtimeInstanceId: string },
   taskId: string,

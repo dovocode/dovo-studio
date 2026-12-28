@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react'
-import { threadStartMessage, type Task } from '@dovo/protocol'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { confirmedThreadStart, threadStartMessage, type Task } from '@dovo/protocol'
 import { useWorkspace, type WorkspaceContextValue } from './context'
 import { WorkspaceValueProvider } from './selector'
 
@@ -23,11 +23,20 @@ export function TemporaryTaskWorkspace({
   const threadStart = useRef(false)
   threadStart.current = root.snapshot?.threadStartSupported === true
   const hosted = useRef(false)
-  hosted.current = root.workspace.tasks.some((item) => item.id === task.id)
+  const rootTask = root.workspace.tasks.find((item) => item.id === task.id)
+  hosted.current = !!rootTask
   // A retry of the same message must carry the same draft, even after the composer cleared it.
   const starts = useRef(new Map<string, Task>())
   // Other thread actions wait for an in-flight start rather than creating the thread twice.
   const starting = useRef<Promise<unknown> | null>(null)
+  const commitStart = useCallback(() => {
+    if (committed.current) return
+    committed.current = true
+    committedCallback.current(current.current)
+  }, [])
+  useEffect(() => {
+    if (!committed.current && confirmedThreadStart(rootTask, starts.current)) commitStart()
+  }, [rootTask, commitStart])
   const { setWorkspace: rootSetWorkspace, flush: rootFlush, request: rootRequest } = root
   const commit = useCallback(() => {
     if (committed.current) return
@@ -77,10 +86,7 @@ export function TemporaryTaskWorkspace({
           // The outbox journals this one command before sending it and projects the thread
           // until a snapshot contains it. No separate creation edit is queued.
           const sending = rootRequest(path, start, schema, method, options).then((result) => {
-            if (!committed.current) {
-              committed.current = true
-              committedCallback.current(current.current)
-            }
+            commitStart()
             return result
           })
           starting.current = sending
@@ -95,7 +101,7 @@ export function TemporaryTaskWorkspace({
       }
       return rootRequest(path, input, schema, method, options)
     },
-    [commit, rootFlush, rootRequest],
+    [commit, commitStart, rootFlush, rootRequest],
   )
   const setWorkspace: WorkspaceContextValue['setWorkspace'] = (update) => {
     if (committed.current) return root.setWorkspace(update)
@@ -115,7 +121,6 @@ export function TemporaryTaskWorkspace({
   const inSnapshot = root.snapshot?.workspace?.tasks?.some((item) => item.id === task.id) ?? false
   const persistedInSnapshot = useRef(false)
   if (inSnapshot) persistedInSnapshot.current = true
-  const rootTask = root.workspace.tasks.find((item) => item.id === task.id)
   const latestTask = useRef(draft)
   if (rootTask) latestTask.current = rootTask
   else if (!committed.current) latestTask.current = draft

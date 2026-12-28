@@ -1,3 +1,5 @@
+import Lean
+
 namespace Dovo.ThreadStart
 
 inductive Admission where
@@ -28,6 +30,76 @@ theorem conflictingStartPreservesExistingDraft {saved requested : Nat}
 
 theorem deletedThreadCannotBeRecreated (fingerprint : Nat) :
     admitStart .deleted fingerprint = .reject := rfl
+
+/-- Within one computer's workspace, an overview may omit the transcript. -/
+structure Snapshot where
+  thread : String
+  messages : List String
+  queued : List String
+  consumed : List String
+  deriving Lean.ToJson
+
+def confirms (thread message : String) (s : Snapshot) : Bool :=
+  decide (s.thread = thread ∧
+    (message ∈ s.messages ∨ message ∈ s.queued ∨ message ∈ s.consumed))
+
+theorem anotherThreadCannotConfirm (thread message : String) (s : Snapshot)
+    (h : s.thread ≠ thread) : confirms thread message s = false := by
+  simp [confirms, h]
+
+theorem unrelatedMessagesCannotConfirm (thread message : String) (s : Snapshot)
+    (hm : message ∉ s.messages) (hq : message ∉ s.queued) (hc : message ∉ s.consumed) :
+    confirms thread message s = false := by
+  simp [confirms, hm, hq, hc]
+
+theorem consumedBeforeHistoryIsEnough (s : Snapshot) (message : String)
+    (h : message ∈ s.consumed) : confirms s.thread message s = true := by
+  simp [confirms, h]
+
+/-- Each event is a matching snapshot, successful send, or unrelated update.
+    Count transitions out of the temporary composer, including across retries. -/
+inductive Event where
+  | snapshot (s : Snapshot)
+  | accepted
+  | failed
+
+def accepts (thread message : String) : Event → Bool
+  | .snapshot s => confirms thread message s
+  | .accepted => true
+  | .failed => false
+
+def commits (thread message : String) (committed : Bool) : List Event → Nat
+  | [] => 0
+  | event :: rest =>
+    let accepted := accepts thread message event
+    (if !committed && accepted then 1 else 0) +
+      commits thread message (committed || accepted) rest
+
+theorem noSecondCommit (thread message : String) (events : List Event) :
+    commits thread message true events = 0 := by
+  induction events with
+  | nil => rfl
+  | cons _ _ ih => simp [commits, ih]
+
+theorem exactlyOneCommitIffAccepted (thread message : String) (events : List Event) :
+    commits thread message false events =
+      if events.any (accepts thread message) then 1 else 0 := by
+  induction events with
+  | nil => rfl
+  | cons event rest ih =>
+    cases h : accepts thread message event <;> simp [commits, h, ih, noSecondCommit]
+
+def confirmationCases : List Lean.Json :=
+  let variants := [[], ["first"], ["other"]]
+  ["draft", "other"].flatMap fun thread =>
+  variants.flatMap fun messages =>
+  variants.flatMap fun queued =>
+  variants.map fun consumed =>
+    let s : Snapshot := ⟨thread, messages, queued, consumed⟩
+    Lean.Json.mkObj [
+      ("snapshot", Lean.toJson s),
+      ("confirmed", Lean.toJson (confirms "draft" "first" s))
+    ]
 
 inductive Parent where
   | available
@@ -99,3 +171,7 @@ theorem childCanStartUnderItsOwnLiveParent (owner : Nat) :
     childMayStart owner (some owner) = true := by simp [childMayStart]
 
 end Dovo.ThreadStart
+
+def main : IO Unit := do
+  for item in Dovo.ThreadStart.confirmationCases do
+    IO.println item.compress

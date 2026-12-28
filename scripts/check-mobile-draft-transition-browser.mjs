@@ -3,6 +3,7 @@ import { build } from 'esbuild'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
+import { acceptedStart, threadStartRoutes, withFirstReply } from './browser/thread-start-routes.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 // Exercise the real route, startup controller, creation runtime and TaskDetail. Native
@@ -148,10 +149,16 @@ const mocks = {
       const [pending,setPending]=useState(false);
       useEffect(()=>{window.editorMounts++;return ()=>window.editorUnmounts++},[]);
       window.runtimeId=runtime.activeId;
+      window.selectRoute=({agentId,harness})=>runClientEffect(runtime.callEffect('/api/workspace',{
+        collection:'tasks',id:task.id,changes:{
+          agentId:{before:task.agentId,after:agentId},
+          harness:{before:task.harness,after:harness??null},
+        },
+      },Schema.Unknown,'PATCH'));
       window.send=async(path='/api/tasks/message')=>{
         setPending(true);
         try {
-          await runClientEffect(runtime.callEffect(path,path==='/api/tasks/message'?{id:task.id,text}:{taskId:task.id},Schema.Unknown));
+          await runClientEffect(runtime.callEffect(path,path==='/api/tasks/message'?{id:task.id,messageId:'message-'+task.id,text}:{taskId:task.id},Schema.Unknown));
           if(path==='/api/tasks/message')setText('');
         }catch(error){window.failure=String(error)}finally{setPending(false)}
       };
@@ -283,10 +290,11 @@ const built = await build({
           detailTaskIds:[],questions:[],approvals:[],runs:[],
           workspace:{tasks:[],agents:[],repositories:[{id:'chat-'+p.id,kind:'scratch',name:'No project',path:'/scratch',branch:''}]}
         }])));
-        window.params=route.params;
+        window.params=route.params;window.projected=snapshots.a?.workspace.tasks[0]?.id;
         window.setParams=params=>{setRoute(route=>({...route,params:{...route.params,...params}}));if(params.runtimeId)setActiveId(params.runtimeId)};
         window.openRoute=href=>setRoute(route=>({href:typeof href==='string'?href:href.pathname,params:typeof href==='string'?{}:href.params,key:route.key+1}));
         window.publish=(runtimeId,task,detailed=true)=>setSnapshots(s=>({...s,[runtimeId]:{...s[runtimeId],detailTaskIds:detailed?[task.id]:[],workspace:{...s[runtimeId].workspace,tasks:[task]}}}));
+        window.enableThreadStart=()=>setSnapshots(s=>({...s,a:{...s.a,threadStartSupported:true}}));
         window.publishSecureInputs=(runtimeId,secureInputs)=>setSnapshots(s=>({...s,[runtimeId]:{...s[runtimeId],secureInputs}}));
         window.online=setOnline;
         window.clearSnapshots=()=>setSnapshots(saved=>{window.snapshotBackup=saved;return {a:null,b:null}});
@@ -301,7 +309,10 @@ const built = await build({
           if(path==='/api/scm/changes')return decode(schema,window.legacyChanges?{files:window.task.files}:{ok:true});
           if(path==='/api/tasks/native-thread')return {entries:[{id:'native-prompt',role:'user',text:'Native mobile prompt'},{id:'native-answer',role:'assistant',text:'Native mobile answer'}]};
           if(path==='/api/workspace'){window.created=input.create;return {revision:1}}
-          if(window.holdMessage&&path==='/api/tasks/message')await new Promise(resolve=>window.releaseMessage=resolve);
+          if(window.holdMessage&&path==='/api/tasks/message')await new Promise((resolve,reject)=>{
+            window.releaseMessage=()=>resolve();
+            window.failMessage=()=>reject(Error('Lost response'));
+          });
           if(window.failAttachment&&path==='/api/attachments/upload'){window.failAttachment=false;throw Error('Upload failed')}
           return {ok:true};
         },catch:error=>error});
@@ -821,12 +832,13 @@ try {
   })
   await page.getByText('Connect a computer', { exact: true }).waitFor()
   assert.equal(await input.count(), 0)
-  await page.evaluate(() => window.restoreSnapshots())
 
   // Already decoded history opens without another aggregate read, while live metadata wins.
   await page.evaluate(async () => {
     const summary = await window.seedCache('b', 'Decoded reply')
     window.cacheSummary = summary
+    // Restore and navigate together so /new cannot redirect over the cached thread.
+    window.restoreSnapshots()
     window.selectRuntime('b')
     window.online(true)
     window.publish('b', summary, false)
@@ -1363,6 +1375,81 @@ try {
       ),
     ),
   )
+  // The runtime can accept the first message and stream a reply before the POST returns.
+  for (const os of ['ios', 'android']) {
+    for (const [index, route] of threadStartRoutes.entries()) {
+      const taskId = os + '-start-' + index
+      await page.evaluate(
+        ({ os, taskId }) => {
+          window.os = os
+          window.screenWidth = 390
+          window.enableThreadStart()
+          window.openRoute({
+            pathname: '/thread',
+            params: { runtimeId: 'a', taskId, draft: 'true' },
+          })
+        },
+        { os, taskId },
+      )
+      await page.waitForFunction((id) => window.task.id === id && window.temporary, taskId)
+      await page.evaluate((route) => window.selectRoute(route), route)
+      await input.fill('First prompt')
+      await input.evaluate((element) => {
+        window.navigation = []
+        window.requests = []
+        window.holdMessage = true
+        window.releaseMessage = undefined
+        window.originalInput = element
+        void window.send()
+      })
+      await page.waitForFunction(() => !!window.releaseMessage)
+      const start = await page.evaluate(
+        () => window.requests.find((r) => r.path === '/api/tasks/message').input,
+      )
+      const running = acceptedStart(route, start)
+      // Even the same message on a different computer must not finalize this draft.
+      await page.evaluate(
+        ({ draft, running }) => {
+          window.publish('b', running, false)
+          window.publish('a', draft, false)
+        },
+        { draft: start.createTask, running },
+      )
+      await page.waitForFunction((id) => window.projected === id, taskId)
+      assert.equal(await page.evaluate(() => window.temporary), true)
+      assert.deepEqual(await page.evaluate(() => window.navigation), [])
+      await page.evaluate((task) => window.publish('a', task, false), running)
+      await page.waitForFunction(
+        (id) => window.watches.some((w) => w.address === 'http://a' && w.id === id),
+        taskId,
+      )
+      await page.evaluate((task) => window.publish('a', task), withFirstReply(running, start))
+      const chat = page.getByRole('region', { name: 'Thread chat' })
+      const reply = chat.getByText('First reply', { exact: true })
+      await reply.waitFor()
+      assert.equal(await page.locator('[data-pending="true"]').count(), 1)
+      const loseResponse = !!route.harness?.acpInstallationId
+      await page.evaluate((lost) => {
+        window.failure = ''
+        if (lost) window.failMessage()
+        else window.releaseMessage()
+      }, loseResponse)
+      await page.locator('[data-pending="false"]').waitFor()
+      assert.equal(
+        await page.evaluate(() => window.failure.includes('Lost response')),
+        loseResponse,
+      )
+      assert.deepEqual(await chat.locator('p').allTextContents(), ['First prompt', 'First reply'])
+      assert.equal(await input.evaluate((element) => element === window.originalInput), true)
+      assert.deepEqual(await page.evaluate(() => window.navigation.map((n) => n.kind)), ['params'])
+    }
+    console.log(
+      os,
+      'reply before first send response verified for',
+      threadStartRoutes.length,
+      'agent routes.',
+    )
+  }
   await page.evaluate(async () => {
     await Promise.all(Object.values(window.caches).map((cache) => cache.close()))
   })
