@@ -306,13 +306,12 @@ try {
     'true',
   )
   await breakdown.getByRole('button', { name: 'Filter Tests: 1 files', exact: true }).click()
-  assert.equal(
-    await page
-      .locator(
-        '[data-file-tree-row][aria-current], button[data-file-tree-row]:not([aria-expanded])',
-      )
-      .count(),
-    1,
+  // The closing diff dialog can still have a second copy of this tree during its exit animation.
+  assert.deepEqual(
+    await summary
+      .locator('button[data-file-tree-row]:not([aria-expanded])')
+      .evaluateAll((files) => files.map((file) => file.dataset.path)),
+    ['src/greeting.test.ts'],
   )
   await breakdown.getByRole('button', { name: 'All 8', exact: true }).click()
   const categoryColors = await breakdown
