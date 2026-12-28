@@ -1350,13 +1350,18 @@ try {
       const bar = await titleBar.boundingBox()
       assert.ok(Math.abs(avatar.x + avatar.width / 2 - bar.x - bar.width / 2) < 1)
     }
-    assert.equal(await botTitle.locator('svg.lucide-star').count(), 1)
+    const star = botTitle.locator('svg.lucide-star')
+    assert.equal(await star.count(), 0, 'Unpinned bots have no star')
+    await botTitle.click()
+    await page.getByRole('menuitem', { name: 'Pin', exact: true }).click()
+    await star.waitFor()
     if (stylesheet)
       await titleBar.screenshot({
         path: `/tmp/dovo-bot-title-${mobile ? 'compact' : 'desktop'}.png`,
       })
     await botTitle.click()
-    await page.getByRole('menu').first().waitFor()
+    await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click()
+    await star.waitFor({ state: 'detached' })
     assert.deepEqual(errors, [])
     console.log(
       `${mobile ? 'Compact' : 'Desktop'} thread menu/project panel: custom archive period, settle override, editor, branch reuse, related links and watcher removal passed`,

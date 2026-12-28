@@ -210,12 +210,14 @@ function ThreadHeaderTitle({
   subtitle,
   loadingStatus,
   bot,
+  pinned,
   project,
   harness,
   computer,
   computerIcon,
 }: {
   bot?: Task['bot']
+  pinned?: boolean
   project?: Repository
   title: string
   subtitle: string
@@ -230,21 +232,23 @@ function ThreadHeaderTitle({
     return (
       <View>
         <BotAvatar avatar={bot.avatar} name={title} size={44} round />
-        <View
-          style={{
-            position: 'absolute',
-            right: 0,
-            bottom: 0,
-            width: 14,
-            height: 14,
-            borderRadius: 7,
-            backgroundColor: colors.warning,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          <Icon name="star" size={8} filled color={colors.onSaturated} />
-        </View>
+        {pinned && (
+          <View
+            style={{
+              position: 'absolute',
+              right: 0,
+              bottom: 0,
+              width: 14,
+              height: 14,
+              borderRadius: 7,
+              backgroundColor: colors.warning,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Icon name="star" size={8} filled color={colors.onSaturated} />
+          </View>
+        )}
       </View>
     )
   }
@@ -1373,6 +1377,7 @@ function TaskDetailContent({
           startup?.temporary ? undefined : (
             <ThreadHeaderTitle
               bot={task.bot}
+              pinned={task.pinned}
               title={task.title}
               subtitle={subtitle}
               harness={harness}

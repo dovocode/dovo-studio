@@ -1222,7 +1222,12 @@ try {
     await avatar.evaluate((el) => getComputedStyle(el.parentElement).borderRadius),
     '22px',
   )
-  assert.equal(await page.locator('header [data-icon="star"]').count(), 1)
+  const star = page.locator('header [data-icon="star"]')
+  assert.equal(await star.count(), 0, 'Unpinned bots have no star')
+  await page.evaluate(() => window.publish('b', { ...window.task, pinned: true }))
+  await star.waitFor({ state: 'attached' })
+  await page.evaluate(() => window.publish('b', { ...window.task, pinned: false }))
+  await star.waitFor({ state: 'detached' })
   assert.match(await page.evaluate(() => window.headerTitleMenuContext), /Release lead/)
   assert.equal(
     await page.evaluate(() =>

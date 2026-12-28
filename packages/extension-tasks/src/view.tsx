@@ -2927,7 +2927,11 @@ export default function TasksView({
                         </span>
                       )}
                       {splitTask.bot ? (
-                        <BotTitle name={splitTask.title} avatar={splitTask.bot.avatar} />
+                        <BotTitle
+                          name={splitTask.title}
+                          avatar={splitTask.bot.avatar}
+                          pinned={splitTask.pinned}
+                        />
                       ) : (
                         splitTask.title
                       )}

@@ -451,7 +451,7 @@ export function TaskHeader({
         )}
       >
         {task.bot ? (
-          <BotTitle name={task.title} avatar={task.bot.avatar} />
+          <BotTitle name={task.title} avatar={task.bot.avatar} pinned={task.pinned} />
         ) : (
           <>
             <span className="truncate">{task.title}</span>

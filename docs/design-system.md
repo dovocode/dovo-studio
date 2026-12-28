@@ -107,9 +107,10 @@ PR shortcut opens that PR on its owning computer. A count opens the linked PR li
 mobile controls at least 44 points high and use the compact settled row for settled threads. The
 selected thread exposes the full machine and harness names in the header or Thread info.
 
-Thread title bars use the same circular project icons. A Bot title stacks its round avatar and small
-star badge above a pill with the Bot's name. In the main thread, tapping either opens Thread
-actions. On mobile the menu also shows the Bot's role, harness and computer.
+Thread title bars use the same circular project icons. A Bot title stacks its round avatar above a
+pill with the Bot's name. Only pinned Bots show a star on the avatar. In the main thread, tapping
+the avatar or name opens Thread actions. On mobile the menu also shows the Bot's role, harness and
+computer.
 
 Branch truncation adapts T3's `MiddleTruncate` at
 [`8ee7183e6c8a`](https://github.com/pingdotgg/t3code/blob/8ee7183e6c8a1c22a6698f4909ef7e2a423bec3a/apps/web/src/components/ui/middle-truncate.tsx).
