@@ -6,6 +6,9 @@ import { BotResourceEditor } from './bot-resource-editor'
 import { botScope } from './bot-scope'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
+  botDesktopAppIds,
+  botDesktopAppNames,
+  setBotDesktopApp,
   botResultSchema,
   botTemplateText,
   botLifecyclePresentation,
@@ -201,6 +204,27 @@ export function BotSettings({
     setDraft(next)
   }
   const lifecycle = botLifecyclePresentation(hostBot.state, task)
+  const saveComputer = (
+    changes: { desktop: boolean } | { desktopApps: NonNullable<Bot['desktopApps']> },
+  ) =>
+    run(async () => {
+      const baseRevision = hostBot.revision
+      const result = await client.request(
+        '/api/bots/update',
+        { id: task.id, expectedRevision: baseRevision, ...changes },
+        botResultSchema,
+      )
+      setAck({ before: task.bot?.revision ?? baseRevision, bot: result.bot })
+      advanceDraftRevision(baseRevision, result.bot)
+      setNotice(
+        'desktopApps' in changes
+          ? uiText('App preferences saved.')
+          : result.bot.desktop === true
+            ? uiText('Dedicated computer enabled.')
+            : uiText('Dedicated computer disabled.'),
+      )
+      await refresh()
+    })
   return (
     <div className="grid gap-5 p-4 text-sm">
       <div hidden={section !== 'settings'} className="space-y-5">
@@ -498,28 +522,7 @@ export function BotSettings({
                     aria-label={uiText('Dedicated computer')}
                     aria-pressed={desktopEnabled}
                     disabled={disabled}
-                    onClick={() => {
-                      void run(async () => {
-                        const baseRevision = hostBot.revision
-                        const result = await client.request(
-                          '/api/bots/update',
-                          {
-                            id: task.id,
-                            expectedRevision: baseRevision,
-                            desktop: !desktopEnabled,
-                          },
-                          botResultSchema,
-                        )
-                        setAck({ before: task.bot?.revision ?? baseRevision, bot: result.bot })
-                        advanceDraftRevision(baseRevision, result.bot)
-                        setNotice(
-                          result.bot.desktop === true
-                            ? uiText('Dedicated computer enabled.')
-                            : uiText('Dedicated computer disabled.'),
-                        )
-                        await refresh()
-                      })
-                    }}
+                    onClick={() => void saveComputer({ desktop: !desktopEnabled })}
                   >
                     {desktopEnabled ? uiText('On') : uiText('Off')}
                   </Button>
@@ -539,6 +542,44 @@ export function BotSettings({
                       {uiText('Send the Bot a message to start its desktop before connecting.')}
                     </span>
                   </div>
+                )}
+                {desktopEnabled && store.snapshot?.botDesktopAppsSupported && (
+                  <details className="space-y-2 border-t border-border/70 pt-2">
+                    <summary className="cursor-pointer text-xs font-medium">
+                      {uiText('App presets')}
+                    </summary>
+                    <p className="text-xs text-muted-foreground">
+                      {uiText(
+                        'Always installs at startup. On demand lets the Bot install for this session. App Center also lets the Bot choose other Ubuntu apps. Save work before installing. The desktop restarts and keeps files.',
+                      )}
+                    </p>
+                    {botDesktopAppIds.map((id) => (
+                      <div key={id} className="flex items-center justify-between gap-2 text-xs">
+                        <span className="min-w-0">{botDesktopAppNames[id]}</span>
+                        <Select
+                          disabled={disabled}
+                          value={hostBot.desktopApps?.[id] ?? 'off'}
+                          onValueChange={(mode) =>
+                            void saveComputer({
+                              desktopApps: setBotDesktopApp(hostBot.desktopApps, id, mode),
+                            })
+                          }
+                        >
+                          <SelectTrigger
+                            aria-label={botDesktopAppNames[id]}
+                            className="w-32 shrink-0"
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="off">{uiText('Off')}</SelectItem>
+                            <SelectItem value="always">{uiText('Always')}</SelectItem>
+                            <SelectItem value="on-demand">{uiText('On demand')}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    ))}
+                  </details>
                 )}
               </div>
             )}

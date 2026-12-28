@@ -76,6 +76,7 @@ type BotFields = Pick<Bot, 'role' | 'responsibilities' | 'state'> & {
   backupAgentIds?: string[] | undefined
   autoRunOnMention?: boolean | undefined
   desktop?: boolean | undefined
+  desktopApps?: Bot['desktopApps']
   lookAround?: BotLookAroundConfig | undefined
 }
 
@@ -94,6 +95,7 @@ function change(
       backupAgentIds: bot.backupAgentIds,
       autoRunOnMention: bot.autoRunOnMention,
       desktop: bot.desktop,
+      desktopApps: bot.desktopApps,
       lookAround: bot.lookAround,
       ...next(bot),
     }
@@ -106,6 +108,7 @@ function change(
       isDeepStrictEqual(wanted.backupAgentIds ?? null, bot.backupAgentIds ?? null) &&
       Boolean(wanted.autoRunOnMention) === Boolean(bot.autoRunOnMention) &&
       Boolean(wanted.desktop) === Boolean(bot.desktop) &&
+      isDeepStrictEqual(wanted.desktopApps ?? {}, bot.desktopApps ?? {}) &&
       isDeepStrictEqual(wanted.lookAround ?? null, bot.lookAround ?? null) &&
       isDeepStrictEqual(wanted.resources ?? null, bot.resources ?? null)
     )
@@ -132,9 +135,11 @@ function change(
           ? wanted.desktop
             ? 'Dedicated Bot computer enabled'
             : 'Dedicated Bot computer disabled'
-          : isDeepStrictEqual(wanted.resources ?? null, bot.resources ?? null)
-            ? 'Bot responsibilities updated'
-            : 'Bot MCP servers and skills updated',
+          : !isDeepStrictEqual(wanted.desktopApps ?? {}, bot.desktopApps ?? {})
+            ? 'Bot computer apps updated'
+            : isDeepStrictEqual(wanted.resources ?? null, bot.resources ?? null)
+              ? 'Bot responsibilities updated'
+              : 'Bot MCP servers and skills updated',
     )
   })
 }
@@ -550,6 +555,7 @@ export function botsRoute(request: IncomingMessage, path: string, agentAccess: b
             state: bot.state,
             avatar: avatar === null ? undefined : (avatar ?? bot.avatar),
             desktop: (input.desktop ?? bot.desktop) || undefined,
+            desktopApps: input.desktopApps ?? bot.desktopApps,
             autoRunOnMention:
               input.autoRunOnMention !== undefined
                 ? input.autoRunOnMention || undefined

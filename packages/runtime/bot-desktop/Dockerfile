@@ -56,6 +56,11 @@ RUN set -eu; \
       fonts-liberation fonts-noto-core fonts-noto-color-emoji \
       dconf-gsettings-backend xdg-utils procps less tzdata \
       google-chrome-stable; \
+    rm -f /etc/apt/sources.list.d/google-chrome.list; \
+    apt-get install -y --no-install-recommends \
+      git git-lfs curl jq ripgrep fd-find fzf file tmux shellcheck \
+      python3 sqlite3 zip unzip poppler-utils; \
+    ln -s /usr/bin/fdfind /usr/local/bin/fd; \
     rm -rf /var/lib/apt/lists/*
 
 COPY --from=downloads /cua/cua-driver /usr/local/bin/
@@ -78,6 +83,23 @@ RUN set -eu; \
     install -d -m 1777 /tmp/.X11-unix /tmp/.ICE-unix; \
     chmod -R u=rwX,go=rX /etc/xdg /etc/opt/chrome; \
     ln -s ../../backgrounds/xfce/xfce-leaves.svg /usr/share/xfce4/backdrops/xubuntu-wallpaper.png
+
+COPY dovo-app-center.desktop /usr/local/share/
+ARG APP_CENTER
+RUN if [ "$APP_CENTER" = 1 ]; then \
+      apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        appstream python3-gi gir1.2-appstream-1.0 gir1.2-gtk-3.0 \
+      && apt-get update && dovo-app-center --build-catalog \
+      && install -Dm644 /usr/local/share/dovo-app-center.desktop /usr/local/share/applications/dovo-app-center.desktop \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
+
+# Install only presets and the selected Ubuntu catalog packages in a separate image layer.
+ARG BOT_PACKAGES
+RUN if [ -n "$BOT_PACKAGES" ]; then \
+      apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $BOT_PACKAGES \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 
 # `docker exec` gets these too, so a command run there joins the desktop session.
 ENV LANG=C.UTF-8 \

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=App Center
+Comment=Choose Ubuntu apps for this Bot computer
+Exec=/usr/local/bin/dovo-app-center
+Icon=system-software-install
+Categories=System;Settings;
+Terminal=false

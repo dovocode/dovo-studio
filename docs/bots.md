@@ -10,7 +10,8 @@ Bots use the normal thread engine. They do not add a second execution engine:
   the Bot settings.
 - **Dedicated computer** gives the Bot its own
   [Ubuntu desktop with Chrome](computer-use.md#dedicated-bot-computers). You can take control for
-  sign-in or verification from Bot settings.
+  sign-in or verification from Bot settings. Under [App presets](computer-use.md#choose-apps),
+  choose which apps start with this Bot and which it can install on demand.
 - **No project:** a Bot is a standalone assistant. The runtime creates Bots only without a project
   and does not let an edit, automatic project selection or a first-message title move or rename one.
   Internally the thread runs in Dovo's no-project workspace; clients do not show it as a project. A

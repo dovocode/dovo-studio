@@ -12,6 +12,9 @@ import { automationHref } from '../shell/source-route'
 import { Sheet, useSheetNavigation } from '../ui/layout/sheet'
 import { runClientEffect } from '@dovo/client-runtime'
 import {
+  botDesktopAppIds,
+  botDesktopAppNames,
+  setBotDesktopApp,
   botResultSchema,
   botTemplateText,
   botLifecyclePresentation,
@@ -99,6 +102,7 @@ function BotSettingsEditor({
   const [memory, setMemory] = useState(initialSection === 'memory')
   const [routines, setRoutines] = useState(initialSection === 'routines')
   const [desktopOpen, setDesktopOpen] = useState(false)
+  const [appsOpen, setAppsOpen] = useState(false)
   const [templateStatus, setTemplateStatus] = useState('')
   const [ack, setAck] = useState<{ before: string; bot: Bot }>()
   const [revision] = useState(task.bot?.revision)
@@ -408,6 +412,54 @@ function BotSettingsEditor({
                     disabled={!connected || busy || saving}
                     onPress={() => setDesktopOpen(true)}
                   />
+                )}
+                {desktopEnabled && snapshot.botDesktopAppsSupported && (
+                  <>
+                    <Action
+                      label={appsOpen ? uiText('Hide app presets') : uiText('App presets')}
+                      secondary
+                      onPress={() => setAppsOpen(!appsOpen)}
+                    />
+                    {appsOpen && (
+                      <>
+                        <Text style={styles.muted}>
+                          {uiText(
+                            'Always installs at startup. On demand lets the Bot install for this session. App Center also lets the Bot choose other Ubuntu apps. Save work before installing. The desktop restarts and keeps files.',
+                          )}
+                        </Text>
+                        {botDesktopAppIds.map((id) => (
+                          <Choice
+                            key={id}
+                            row
+                            label={botDesktopAppNames[id]}
+                            disabled={!connected || busy || saving || !snapshot.botsSupported}
+                            value={bot.desktopApps?.[id] ?? 'off'}
+                            items={[
+                              { id: 'off', name: uiText('Off') },
+                              { id: 'always', name: uiText('Always') },
+                              { id: 'on-demand', name: uiText('On demand') },
+                            ]}
+                            onChange={(mode) =>
+                              act(async () => {
+                                const result = await runClientEffect(
+                                  callEffect(
+                                    '/api/bots/update',
+                                    {
+                                      id: task.id,
+                                      expectedRevision: bot.revision,
+                                      desktopApps: setBotDesktopApp(bot.desktopApps, id, mode),
+                                    },
+                                    botResultSchema,
+                                  ),
+                                )
+                                saveSetting(result.bot, draft, retain)
+                              })
+                            }
+                          />
+                        ))}
+                      </>
+                    )}
+                  </>
                 )}
               </View>
             )}

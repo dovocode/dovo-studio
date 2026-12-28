@@ -12,6 +12,7 @@ import { taskSchema } from '../workspace.js'
 import { startsCleanDraft } from './task-message.js'
 import {
   botAvatarSchema,
+  botDesktopAppsSchema,
   botResourcesSchema,
   botResponsibilitiesSchema,
   botRoleSchema,
@@ -51,6 +52,7 @@ export const botUpdateSchema = strictStruct({
   /** Toggle whether @mentioning this Bot automatically runs its isolated child thread. */
   autoRunOnMention: Schema.optional(Schema.Boolean),
   desktop: Schema.optional(Schema.Boolean),
+  desktopApps: Schema.optional(strictStruct(botDesktopAppsSchema.fields)),
   /** Configure proactive read-only Look Around mode (null clears override). */
   lookAround: Schema.optional(Schema.NullOr(botLookAroundConfigSchema)),
 })

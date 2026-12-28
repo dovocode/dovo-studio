@@ -46,7 +46,7 @@ window.requests.push({owner:window.runtime.profile.id,path,input});let result;
 if(path==='/api/bots/create'){decode(botCreateSchema,input);if(window.failCreate)throw Error('Temporary runtime outage');result={id:input.createTask.id,bot:{...window.botTask.bot,role:input.role,responsibilities:input.responsibilities},revision:1,runtimeInstanceId:'runtime-a'}}
 else if(path==='/api/workspace'){if(window.rejectRename)result={revision:2,runtimeInstanceId:'runtime-a',outcome:'rejected'};else{window.botTask={...window.botTask,title:input.changes.title.after};result={revision:2,runtimeInstanceId:'runtime-a',outcome:'applied'}}}
 else if(path==='/api/tasks/lifecycle'){if(window.rejectBotDelete)throw Error('Stop child work before deleting this Bot.');result={ok:true}}
-else if(path==='/api/bots/update'){decode(botUpdateSchema,input);if(window.failBotUpdate)throw Error('Bot save failed after rename');if(window.strictCas && input.expectedRevision!==window.botTask.bot.revision)throw new RuntimeRequestError({kind:'response',status:409,mutationRejected:true,message:'Settings changed. Reopen after resolving your draft.'});window.botTask={...window.botTask,bot:{...window.botTask.bot,...('desktop' in input?{desktop:input.desktop,revision:randomUUID()}:{role:input.role,responsibilities:input.responsibilities,resources:input.resources}),...('backupAgentId' in input?{backupAgentId:input.backupAgentId??undefined}:{})}};result={id:'bot-a',bot:window.botTask.bot,revision:2,runtimeInstanceId:'runtime-a'}}
+else if(path==='/api/bots/update'){decode(botUpdateSchema,input);if(window.failBotUpdate)throw Error('Bot save failed after rename');if(window.strictCas && input.expectedRevision!==window.botTask.bot.revision)throw new RuntimeRequestError({kind:'response',status:409,mutationRejected:true,message:'Settings changed. Reopen after resolving your draft.'});window.botTask={...window.botTask,bot:{...window.botTask.bot,...('desktopApps' in input?{desktopApps:input.desktopApps,revision:randomUUID()}:'desktop' in input?{desktop:input.desktop,revision:randomUUID()}:{role:input.role,responsibilities:input.responsibilities,resources:input.resources}),...('backupAgentId' in input?{backupAgentId:input.backupAgentId??undefined}:{})}};result={id:'bot-a',bot:window.botTask.bot,revision:2,runtimeInstanceId:'runtime-a'}}
 else if(path==='/api/bots/lifecycle'){decode(botLifecycleSchema,input);if(window.lifecycleNoopExternal)window.botTask={...window.botTask,bot:{...window.botTask.bot,role:'External role',revision:'33333333-3333-4333-8333-333333333333'}};window.botTask={...window.botTask,bot:{...window.botTask.bot,state:input.action==='pause'?'paused':'active'}};window.publish();result={id:'bot-a',bot:window.botTask.bot,revision:2,runtimeInstanceId:'runtime-a'}}
 else if(path==='/api/memory/list')result={entries:window.notes,total:window.notes.length};
 else if(path==='/api/memory/write'){decode(memoryWriteSchema,input);if(window.failMemory)throw Error('Memory changed. Refresh before saving.');const note={...input,revision:rev,createdAt:stamp,updatedAt:stamp};window.notes=[...window.notes.filter(note=>note.key!==input.key),note];result={memory:note}}
@@ -429,6 +429,21 @@ try {
   await desktopOff.click()
   await desktopOn.waitFor()
   assert.equal(await page.evaluate(() => window.botTask.bot.desktop), true)
+  const presets = page.getByRole('button', { name: 'App presets', exact: true })
+  assert.equal(await presets.count(), 0, 'Older runtimes can have a desktop without app presets')
+  await page.evaluate(() => {
+    window.runtime.snapshot.botDesktopAppsSupported = true
+    window.publish()
+  })
+  await presets.click()
+  await page.getByLabel('App Center', { exact: true }).selectOption('always')
+  await page.waitForFunction(() => window.botTask.bot.desktopApps?.center === 'always')
+  await page.getByLabel('Geany', { exact: true }).selectOption('on-demand')
+  await page.waitForFunction(() => window.botTask.bot.desktopApps?.geany === 'on-demand')
+  await page.getByLabel('Geany', { exact: true }).selectOption('off')
+  await page.waitForFunction(() => !window.botTask.bot.desktopApps.geany)
+  assert.deepEqual(await page.evaluate(() => window.botTask.bot.desktopApps), { center: 'always' })
+  await page.getByRole('button', { name: 'Hide app presets', exact: true }).click()
   const openComputer = page.getByRole('button', { name: 'Open Bot computer', exact: true })
   await openComputer.click()
   await page.locator('[data-bot-viewer="bot-a"]').click()

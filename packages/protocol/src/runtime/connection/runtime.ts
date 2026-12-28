@@ -769,6 +769,7 @@ export const snapshotSchema = mutableStruct({
   botMentionAutoRunSupported: Schema.optional(Schema.Literal(true)),
   /** The runtime accepts a dedicated desktop preference on /api/bots/update. */
   botDesktopSupported: Schema.optional(Schema.Literal(true)),
+  botDesktopAppsSupported: Schema.optional(Schema.Literal(true)),
   projectFilePagingSupported: Schema.optional(Schema.Literal(true)),
   projectRtfPreviewSupported: Schema.optional(Schema.Literal(true)),
   studioDataSourcesSupported: Schema.optional(Schema.Literal(true)),

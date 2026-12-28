@@ -2,7 +2,7 @@ import { botSkillProposalSchema } from './bot-skills.js'
 import { botLookAroundConfigSchema } from './bot-look-around.js'
 import { BOT_WAKEUP_MAX_PER_BOT, botWakeupSchema } from './bot-wakeups-schema.js'
 import type { Task } from '../workspace.js'
-import { Effect, Schema } from 'effect'
+import { Effect, Schema, Struct } from 'effect'
 import {
   isoDateTime,
   maxValue,
@@ -22,6 +22,35 @@ export const botRoleSchema = maxValue(minValue(Schema.String, 1), 120).pipe(
 )
 export const botResponsibilitiesSchema = maxValue(Schema.String, 8000)
 export const botStateSchema = Schema.Literals(['active', 'paused'])
+const appMode = Schema.optional(Schema.Literals(['always', 'on-demand']))
+export const botDesktopAppsSchema = mutableStruct({
+  center: appMode,
+  office: appMode,
+  geany: appMode,
+  gimp: appMode,
+  inkscape: appMode,
+  media: appMode,
+  python: appMode,
+})
+export type BotDesktopApps = Schema.Schema.Type<typeof botDesktopAppsSchema>
+export type BotDesktopApp = keyof BotDesktopApps
+export const botDesktopAppIds = Struct.keys(botDesktopAppsSchema.fields)
+export const botDesktopAppNames: Record<BotDesktopApp, string> = {
+  center: 'App Center',
+  office: 'LibreOffice',
+  geany: 'Geany',
+  gimp: 'GIMP',
+  inkscape: 'Inkscape',
+  media: 'FFmpeg + ImageMagick',
+  python: 'Pillow, pypdf, openpyxl + ReportLab',
+}
+export function setBotDesktopApp(apps: BotDesktopApps = {}, id: BotDesktopApp, mode: string) {
+  const next = { ...apps }
+  if (mode === 'off') delete next[id]
+  else if (mode === 'always' || mode === 'on-demand') next[id] = mode
+  else throw new Error('Unknown Bot app mode')
+  return next
+}
 /** A small raster thumbnail. Runtime writes always decode and normalize the image first. */
 export const botAvatarSchema = maxValue(Schema.String, 96 * 1024).pipe(
   Schema.check(Schema.isPattern(/^data:image\/webp;base64,[A-Za-z0-9+/]+={0,2}$/)),
@@ -111,6 +140,7 @@ export const botSchema = mutableStruct({
   autoRunOnMention: Schema.optional(Schema.Boolean),
   /** Use this Bot's dedicated Ubuntu desktop instead of the runtime's computer-use settings. */
   desktop: Schema.optional(Schema.Boolean),
+  desktopApps: Schema.optional(botDesktopAppsSchema),
   /** Optional proactive read-only Look Around schedule & focus configuration. */
   lookAround: Schema.optional(botLookAroundConfigSchema),
 })

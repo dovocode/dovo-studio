@@ -1,0 +1,115 @@
+#!/usr/bin/python3 -I
+"""Select Ubuntu desktop packages without giving the desktop access to apt or Docker."""
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+
+catalog = Path('/usr/local/share/dovo-apps.json')
+selection = Path.home() / '.config' / 'dovo-apps.json'
+limit = 20
+
+
+def make_catalog():
+    import gi
+    gi.require_version('AppStream', '1.0')
+    from gi.repository import AppStream
+
+    pool = AppStream.Pool.new()
+    pool.load()
+    apps = {}
+    for item in pool.get_components_by_kind(AppStream.ComponentKind.DESKTOP_APP).as_array():
+        package = item.get_pkgname()
+        if package and re.fullmatch(r'[a-z0-9][a-z0-9.+-]*[a-z0-9]', package):
+            apps[package] = [item.get_name() or package, item.get_summary() or '']
+    if not apps:
+        sys.exit('No desktop apps found in the Ubuntu archive.')
+    catalog.write_text(json.dumps(apps, sort_keys=True))
+
+
+def selected(apps):
+    try:
+        if not selection.is_file() or selection.stat().st_size > 8192:
+            return set()
+        names = json.loads(selection.read_text())
+        if isinstance(names, list) and len(names) <= limit:
+            return {key for key in names if isinstance(key, str) and key in apps}
+    except (OSError, ValueError):
+        pass
+    return set()
+
+
+def show(apps):
+    import gi
+    gi.require_version('Gtk', '3.0')
+    from gi.repository import Gtk
+
+    chosen = selected(apps)
+    window = Gtk.Window(title='App Center')
+    window.set_default_size(760, 550)
+    window.connect('destroy', Gtk.main_quit)
+    panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
+    window.add(panel)
+    search = Gtk.SearchEntry(placeholder_text='Search Ubuntu apps by name or package')
+    panel.pack_start(search, False, False, 0)
+    status = Gtk.Label(xalign=0, wrap=True)
+    panel.pack_end(status, False, False, 0)
+    rows = Gtk.ListStore(bool, str, str, str)
+    view = Gtk.TreeView(model=rows)
+    tick = Gtk.CellRendererToggle()
+    view.append_column(Gtk.TreeViewColumn('Install', tick, active=0))
+    for index, title in enumerate(['App', 'Package', 'Description'], 1):
+        view.append_column(Gtk.TreeViewColumn(title, Gtk.CellRendererText(), text=index))
+    scroll = Gtk.ScrolledWindow()
+    scroll.add(view)
+    panel.pack_start(scroll, True, True, 0)
+
+    def update_status():
+        status.set_text(f'{len(chosen)} of {limit} selected. Changes are saved automatically. '
+                        'Save your work, disconnect the viewer and send the Bot a message. '
+                        'The desktop restarts to install or remove apps. Presets stay available.')
+
+    def refresh(_):
+        rows.clear()
+        query = search.get_text().casefold().strip()
+        for key in sorted(apps, key=lambda k: (k not in chosen, apps[k][0].casefold())):
+            name, summary = apps[key]
+            if query in f'{name} {key} {summary}'.casefold():
+                rows.append((key in chosen, name, key, summary))
+
+    def toggle(_, path):
+        key = rows[path][2]
+        updated = chosen.symmetric_difference({key})
+        if len(updated) > limit:
+            status.set_text('Clear another selection before adding more apps.')
+            return
+        try:
+            selection.parent.mkdir(exist_ok=True)
+            with tempfile.NamedTemporaryFile('w', dir=selection.parent, delete=False) as out:
+                json.dump(sorted(updated), out)
+            os.replace(out.name, selection)
+        except OSError as error:
+            status.set_text(f'Could not save your selection. {error}')
+            return
+        chosen.clear()
+        chosen.update(updated)
+        rows[path][0] = key in chosen
+        update_status()
+
+    tick.connect('toggled', toggle)
+    search.connect('search-changed', refresh)
+    refresh(search)
+    update_status()
+    window.show_all()
+    search.grab_focus()
+    Gtk.main()
+
+
+if sys.argv[1:] == ['--build-catalog']:
+    make_catalog()
+elif sys.argv[1:] == ['--selected']:
+    print(' '.join(sorted(selected(json.loads(catalog.read_text())))))
+else:
+    show(json.loads(catalog.read_text()))

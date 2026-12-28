@@ -3,6 +3,7 @@ import { BotDesktops } from './bot-desktop-sessions.js'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type {
+  BotDesktopApps,
   CommandSettings,
   ComputerUseTaskStatus,
   CuaComputerUseStatus,
@@ -59,7 +60,7 @@ type Options = {
   recovery(): CuaComputerUseStatus['recovery']
   onReleaseAgentViewer(taskId: string): Promise<unknown>
   changed(): void
-  botDesktopEnabled?: (botId: string) => boolean
+  botDesktopApps?: (botId: string) => BotDesktopApps | undefined
   humanViewerActive?(): boolean
   proxyUrl: string | (() => string)
 }
@@ -82,7 +83,7 @@ export class ComputerUseBroker {
   private queue = Promise.resolve()
   private disposed = false
   constructor(private options: Options) {
-    this.botDesktops = new BotDesktops(options.botDesktopEnabled ?? (() => false))
+    this.botDesktops = new BotDesktops(options.botDesktopApps ?? (() => undefined))
   }
   registerTurn(owner: TurnOwner) {
     if (this.disposed || this.turns.has(owner.turnId))

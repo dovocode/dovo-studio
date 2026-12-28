@@ -43,6 +43,7 @@ it.runIf(process.env.DOVO_TEST_BOT_DESKTOP === '1')(
       const toggle = await f.request('/api/bots/update', {
         id: botId,
         desktop: true,
+        desktopApps: { geany: 'on-demand', center: 'always' },
         expectedRevision: s.store.taskSummary(botId).bot!.revision,
       })
       expect(toggle.status).toBe(200)
@@ -66,7 +67,56 @@ it.runIf(process.env.DOVO_TEST_BOT_DESKTOP === '1')(
           env: server.envValues,
         }),
       )
-      expect((await client.listTools()).tools.map((t) => t.name)).toContain('apps')
+      expect((await client.listTools()).tools.map((t) => t.name)).toEqual(
+        expect.arrayContaining(['apps', 'install_app']),
+      )
+      const install = () =>
+        client.callTool({ name: 'install_app', arguments: { app: 'geany' } }, undefined, {
+          timeout: 10 * 60_000,
+        })
+      const exec = (target: string, ...args: string[]) =>
+        execFileSync('docker', ['exec', target, ...args], { encoding: 'utf8' }).trim()
+      expect(exec(name, 'id', '-u')).toBe('10001')
+      exec(
+        name,
+        'sh',
+        '-ec',
+        'for tool in rg fd jq git python3 sqlite3 pdftotext; do command -v "$tool"; done',
+      )
+      exec(name, 'test', '!', '-e', '/usr/bin/geany')
+      exec(name, 'test', '-f', '/usr/local/share/applications/dovo-app-center.desktop')
+      exec(
+        name,
+        'python3',
+        '-c',
+        `
+import gi, runpy
+gi.require_version('Gtk', '3.0')
+from gi.repository import GLib, Gtk
+def choose():
+    window = next(w for w in Gtk.Window.list_toplevels() if w.get_title() == 'App Center')
+    controls = window.get_child().get_children()
+    search = next(c for c in controls if isinstance(c, Gtk.SearchEntry))
+    search.set_text('galculator')
+    search.emit('search-changed')
+    view = next(c for c in controls if isinstance(c, Gtk.ScrolledWindow)).get_child()
+    row = next(r for r in view.get_model() if r[2] == 'galculator')
+    view.get_column(0).get_cells()[0].emit('toggled', str(row.path))
+    window.destroy()
+GLib.idle_add(choose)
+GLib.timeout_add_seconds(8, Gtk.main_quit)
+runpy.run_path('/usr/local/bin/dovo-app-center')
+`,
+      )
+      expect(exec(name, 'dovo-app-center', '--selected')).toBe('galculator')
+      exec(name, 'touch', '/home/bot/only-first')
+      await expect(install()).resolves.toMatchObject({
+        content: [{ text: expect.stringContaining('Geany is installed') }],
+      })
+      exec(name, 'test', '-x', '/usr/bin/geany')
+      exec(name, 'test', '-x', '/usr/bin/galculator')
+      exec(name, 'test', '-e', '/home/bot/only-first')
+      expect(exec(name, 'id', '-u')).toBe('10001')
       const apps = () => client.callTool({ name: 'apps', arguments: {} })
       await waitForRuntime(
         async () => expect(JSON.stringify(await apps())).toMatch(/Google-chrome/i),
@@ -81,6 +131,7 @@ it.runIf(process.env.DOVO_TEST_BOT_DESKTOP === '1')(
       })
       expect(result.frame?.image).toContain('data:image/')
       expect(await apps()).toMatchObject({ isError: true })
+      expect(await install()).toMatchObject({ isError: true })
       expect(
         (await f.request('/api/runtime/preferences/save', { enableRemoteDesktop: false })).status,
       ).toBe(200)
@@ -137,7 +188,6 @@ it.runIf(process.env.DOVO_TEST_BOT_DESKTOP === '1')(
         stream.close()
       }
       await viewer({ action: 'stop', id: resumed })
-      execFileSync('docker', ['exec', name, 'touch', '/home/bot/only-first'])
       await desktops.stop(name)
       const otherToggle = await f.request('/api/bots/update', {
         id: another.botId,
@@ -155,9 +205,22 @@ it.runIf(process.env.DOVO_TEST_BOT_DESKTOP === '1')(
       const restarted = await acquire(botId)
       const second = await acquire(another.botId)
       execFileSync('docker', ['exec', name, 'test', '-f', '/home/bot/only-first'])
+      exec(name, 'test', '!', '-e', '/usr/bin/geany')
+      exec(otherName, 'test', '!', '-e', '/usr/bin/geany')
+      exec(name, 'test', '-x', '/usr/bin/galculator')
+      exec(otherName, 'test', '!', '-e', '/usr/bin/galculator')
       execFileSync('docker', ['exec', otherName, 'test', '!', '-e', '/home/bot/only-first'])
       await second.close()
       await restarted.close()
+      exec(
+        name,
+        'sh',
+        '-ec',
+        'echo \'["--help", "not-a-package", "geany;exit"]\' > .config/dovo-apps.json',
+      )
+      const removed = await acquire(botId)
+      exec(name, 'test', '!', '-e', '/usr/bin/galculator')
+      await removed.close()
     } finally {
       held.resolve()
       await client.close()

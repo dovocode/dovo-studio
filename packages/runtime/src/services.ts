@@ -1385,14 +1385,14 @@ export function createServices(
     onChange: notifyComputerUseChanged,
   })
   let remoteDesktop!: RemoteDesktop
-  const botDesktopEnabled = (botId: string) =>
-    store
+  const botDesktopApps = (botId: string) => {
+    const bot = store
       .get()
-      .tasks.some(
-        (task) => task.id === botId && task.bot?.desktop && !task.replica && !task.archivedAt,
-      )
+      .tasks.find((task) => task.id === botId && !task.replica && !task.archivedAt)?.bot
+    return bot?.desktop ? (bot.desktopApps ?? {}) : undefined
+  }
   const computerUseBroker = new ComputerUseBroker({
-    botDesktopEnabled,
+    botDesktopApps,
     settings: () => commands.get(),
     readiness: (target) =>
       desktopReadiness({
@@ -1434,7 +1434,7 @@ export function createServices(
             status.state === 'waiting_for_unlock' || status.state === 'waiting_for_approval',
         ),
     {
-      enabled: botDesktopEnabled,
+      enabled: (botId) => botDesktopApps(botId) !== undefined,
       connect: (botId) => computerUseBroker.botDesktops.takeOver({ botId, runtimeId }),
     },
   )

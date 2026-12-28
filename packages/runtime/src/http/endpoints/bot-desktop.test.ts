@@ -23,13 +23,24 @@ it('saves a dedicated computer per Bot and preserves the choice across retries, 
   expect(enable.status).toBe(200)
   const enabled = decode(botResultSchema, await enable.json())
   expect(enabled.bot.desktop).toBe(true)
+  const updateApps = (desktopApps: unknown) =>
+    f.request('/api/bots/update', { id: a.id, expectedRevision: enabled.bot.revision, desktopApps })
+  expect((await updateApps({ arbitrary: 'always' })).status).toBe(400)
+  expect((await updateApps({ geany: 'unexpected' })).status).toBe(400)
   expect(decode(botResultSchema, await (await change(a.bot.revision, true)).json())).toMatchObject({
     bot: { revision: enabled.bot.revision },
   })
   expect((await change(a.bot.revision, false)).status).toBe(409)
+  const apps = { geany: 'always', media: 'on-demand' }
+  const selected = decode(botResultSchema, await (await updateApps(apps)).json())
+  expect(selected.bot.desktopApps).toEqual(apps)
+  expect(decode(botResultSchema, await (await updateApps(apps)).json()).bot.revision).toBe(
+    selected.bot.revision,
+  )
+  expect((await updateApps({})).status).toBe(409)
   const edit = await f.request('/api/bots/update', {
     id: a.id,
-    expectedRevision: enabled.bot.revision,
+    expectedRevision: selected.bot.revision,
     role: 'Reporter',
   })
   expect(edit.status).toBe(200)
@@ -39,9 +50,12 @@ it('saves a dedicated computer per Bot and preserves the choice across retries, 
     await (await f.request('/api/snapshot', undefined, 'GET')).json(),
   )
   expect(snapshot.botDesktopSupported).toBe(true)
+  expect(snapshot.botDesktopAppsSupported).toBe(true)
   const store = f.runtime.services.store
   const saved = store.taskSummary(a.id).bot!
   expect(saved.desktop).toBe(true)
+  expect(saved.desktopApps).toEqual(apps)
+  expect(store.taskSummary(b.id).bot?.desktopApps).toBeUndefined()
   expect(store.taskSummary(b.id).bot?.desktop).toBeUndefined()
   expect((await change(saved.revision, false)).status).toBe(200)
   expect(store.taskSummary(a.id).bot?.desktop).toBeUndefined()

@@ -765,6 +765,7 @@ export function runtimeSnapshot(
       inProcessAgentToolsMcp: true,
       botMentionAutoRunSupported: true,
       botDesktopSupported: true,
+      botDesktopAppsSupported: true,
       projectFilePagingSupported: true,
       projectRtfPreviewSupported: true,
       studioDataSourcesSupported: true,

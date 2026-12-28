@@ -44,6 +44,35 @@ it. Plan mode, read-only turns and turns in a container sandbox cannot use it. T
 desktop access only. Shell, project and other browser tools keep their usual permissions and run
 outside the desktop.
 
+### Choose apps
+
+Open **Dedicated computer** in Bot settings and expand **App presets**. The desktop includes Chrome,
+Mousepad, Thunar and XFCE Terminal. In the terminal you can use Git, Git LFS, ripgrep (`rg`), `fd`,
+`fzf`, `curl`, `jq`, `file`, `tmux`, ShellCheck, Python 3, SQLite, ZIP and Poppler.
+
+Choose **Always** to include a preset on the next writable turn. Choose **On demand** to let the Bot
+install it for the current desktop session with the `install_app` tool. Choose **Off** to remove
+that preset on the next writable turn. The choices apply to one Bot and start off. Presets include
+LibreOffice Writer, Calc and Impress, Geany, GIMP, Inkscape, FFmpeg and ImageMagick, and Python
+libraries for images, PDFs and spreadsheets.
+
+**Save work before changing apps.** A change to installed packages restarts the desktop and closes
+open windows. Files in the Bot's home folder survive. Docker builds and caches the image before
+closing a running desktop. Installations wait until you disconnect the viewer.
+
+**App Center** is an optional preset. It lets both you and the Bot choose additional Ubuntu desktop
+packages, including apps whose individual presets are off. Leave it off to limit the installer to
+the presets you choose. This catalog uses Ubuntu AppStream. Snap apps and apps that require system
+services may be unavailable.
+
+1. Set **App Center** to **Always** and send the Bot a writable message.
+2. Take control, open **App Center** from the XFCE applications menu, or run `dovo-app-center` in
+   XFCE Terminal. Search for an app and check **Install**. Clear the check to remove it. The Bot's
+   home folder keeps up to 20 selections. Other presets can still supply the same app.
+3. Save your work, disconnect and send another writable message. The Bot can also apply changes
+   during its turn with `install_app` and the app ID `center`. If installation fails, reopen App
+   Center, clear the affected selection and retry.
+
 ### Take control for sign-in or verification
 
 1. While the desktop is running, choose **Open Bot computer** and **Connect to Bot computer**.
@@ -61,7 +90,9 @@ and returns future turns to the runtime’s computer-use settings, which can all
 access. Sign out in Chrome before handing the desktop back if you want to end a browser session. The
 runtime reuses the locally built image. To update Chrome manually, rebuild the image with
 `docker build --no-cache -t <current-image-tag> packages/runtime/bot-desktop` from the matching
-source checkout. Use the image tag shown for the running Bot in Docker. The next container uses it.
+source checkout for the default desktop. For a customized desktop, include the matching
+`--build-arg APP_CENTER=1` when enabled and `--build-arg 'BOT_PACKAGES=...'` with its exact package
+list. Use the image tag shown for the running Bot in Docker. The next container uses it.
 
 ## Host computer use
 
