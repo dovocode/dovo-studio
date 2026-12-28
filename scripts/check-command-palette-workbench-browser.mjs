@@ -89,9 +89,9 @@ createRoot(document.getElementById('app')).render(<StrictMode><Workbench extensi
       contents: `export * from '${root}packages/protocol/src/index.ts';export const startRuntimeSync=()=>({online:()=>false,refresh:()=>{},stop:()=>{}});`,
     },
     {
-      // The dashboard's VNC transport uses an ES module and is outside this fixture.
+      // The dashboard and Bot desktop viewers use VNC modules outside this fixture.
       path: '@dovo/extension-runtime/remote-desktop-viewer',
-      importer: root + 'packages/extension-tasks/src/dashboards/',
+      importer: root + 'packages/extension-tasks/src/',
       contents: 'export const RemoteDesktopViewer = () => null;',
     },
     {
