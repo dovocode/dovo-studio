@@ -132,6 +132,7 @@ const TaskLinkedPullPanel = lazy(() =>
 )
 import { taskPullLinks } from './detail/task-pull-links'
 import { TaskHeader, type TaskSurface } from './detail/task-header'
+import { BotTitle } from './detail/bot-title'
 import { TaskConversation } from './detail/task-conversation'
 const ReviewPane = lazy(() =>
   import('./review/review-pane').then((mod) => ({ default: mod.ReviewPane })),
@@ -2906,12 +2907,14 @@ export default function TasksView({
                   className="studio-work-pane flex h-full min-h-0 flex-col border-l"
                 >
                   <header className="studio-task-thread-header text-xs" data-window-right-edge>
-                    <ProjectIcon
-                      repository={splitRepositories.find(
-                        (repo) => repo.id === splitTask.repositoryId,
-                      )}
-                      className="size-4"
-                    />
+                    {!splitTask.bot && (
+                      <ProjectIcon
+                        repository={splitRepositories.find(
+                          (repo) => repo.id === splitTask.repositoryId,
+                        )}
+                        className="size-4 rounded-full bg-muted"
+                      />
+                    )}
                     <span className="min-w-0 flex-1 truncate font-medium" title={splitTask.title}>
                       {isCrossComputerSplit && splitRuntimeEntry && (
                         <span className="mr-1.5 rounded border border-border/60 bg-muted/50 px-1 py-0.5 text-micro font-normal text-muted-foreground">
@@ -2923,7 +2926,11 @@ export default function TasksView({
                           Side chat ·
                         </span>
                       )}
-                      {splitTask.title}
+                      {splitTask.bot ? (
+                        <BotTitle name={splitTask.title} avatar={splitTask.bot.avatar} />
+                      ) : (
+                        splitTask.title
+                      )}
                     </span>
                     {sideThreadOf(splitTask) &&
                       (() => {

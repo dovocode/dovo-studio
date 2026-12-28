@@ -17,8 +17,9 @@ import { Text } from '../content/text'
 import { useTheme } from '../theme'
 import { useChromeInsets } from './chrome-insets'
 import { BarSurface } from './bar-surface'
+import { Surface } from './surface'
 import { useLiquidGlass } from './floating-chrome'
-import { barTextScale, headerTitleWidth } from './header-title-width'
+import { avatarTitleInset, barTextScale, headerTitleWidth } from './header-title-width'
 
 /** Route-owned back actions work in both the native iOS toolbar and Android/web headers. */
 export const InlineScreenHeaderContext = createContext(false)
@@ -70,7 +71,7 @@ export function ScreenHeader({
 }: {
   title: string
   titleContent?: ReactNode
-  titleMenu?: boolean
+  titleMenu?: boolean | 'avatar'
   titleMenuDisabled?: boolean
   titleMenuContext?: string
   subtitle?: string
@@ -101,19 +102,70 @@ export function ScreenHeader({
   const directActions =
     (buttons?.filter((button) => !button.overflow).length ?? 0) + Number(!!actions)
   const hasMenu = !!buttons?.some((button) => button.overflow)
-  const titleWidth = native
-    ? headerTitleWidth(detailWidth || width, directActions + Number(hasMenu))
-    : undefined
+  const avatar = titleMenu === 'avatar'
+  const titleWidth =
+    native || avatar
+      ? headerTitleWidth(detailWidth || width, directActions + Number(hasMenu))
+      : undefined
   const titlePadding = glass ? 14 : 0
-  const heading = titleMenu ? (
+  const menuButton = {
+    accessibilityRole: 'button',
+    accessibilityLabel: uiText('Thread actions'),
+    accessibilityHint: titleMenuContext,
+    disabled: titleMenuDisabled,
+    accessibilityState: { disabled: titleMenuDisabled },
+    onPress: () => setMenu(true),
+  } as const
+  // UIKit constrains the title view to one toolbar row. The name sits below that row.
+  const floatingName = native && scrollUnder && chrome.top > 0
+  const namePill = avatar && (
+    <View
+      pointerEvents="box-none"
+      style={{
+        alignItems: 'center',
+        marginTop: avatarTitleInset - designTokens.touchTarget,
+        ...(floatingName && {
+          position: 'absolute',
+          top: chrome.top,
+          left: 0,
+          right: 0,
+          zIndex: 3,
+        }),
+      }}
+    >
+      <Pressable
+        {...menuButton}
+        style={{ maxWidth: titleWidth, height: designTokens.touchTarget, justifyContent: 'center' }}
+      >
+        <Surface
+          glass={glass}
+          interactive={!titleMenuDisabled}
+          borderRadius={999}
+          style={{ minHeight: 32, paddingHorizontal: 13, justifyContent: 'center' }}
+        >
+          <Text
+            numberOfLines={1}
+            maxFontSizeMultiplier={barTextScale}
+            style={{ color: colors.text, fontSize: 16, lineHeight: 20, fontWeight: '600' }}
+          >
+            {screenTitle}
+          </Text>
+        </Surface>
+      </Pressable>
+    </View>
+  )
+  const heading = avatar ? (
+    <Pressable
+      {...menuButton}
+      accessibilityLabel={screenTitle}
+      style={{ alignSelf: 'center', zIndex: 1 }}
+    >
+      {titleContent}
+    </Pressable>
+  ) : titleMenu ? (
     <BarSurface interactive={!titleMenuDisabled} style={{ width: titleWidth }}>
       <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={uiText('Thread actions')}
-        accessibilityHint={titleMenuContext}
-        disabled={titleMenuDisabled}
-        accessibilityState={{ disabled: titleMenuDisabled }}
-        onPress={() => setMenu(true)}
+        {...menuButton}
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -148,7 +200,10 @@ export function ScreenHeader({
   if (native) {
     const reserved = !scrollUnder && chrome.top > 0 && <View style={{ height: chrome.top }} />
     // PRs and pipelines keep their content mounted; only the visible collection owns the bar.
-    if (navigation && !navigation.focused) return reserved || null
+    if (navigation && !navigation.focused) {
+      if (!avatar || hidden || floatingName) return reserved || null
+      return <View style={{ height: chrome.top + avatarTitleInset }} />
+    }
     if (hidden)
       return (
         <>
@@ -279,6 +334,7 @@ export function ScreenHeader({
           )}
         </Stack.Toolbar>
         {reserved}
+        {namePill}
         {menu && (
           <HeaderActionSheet
             title={screenTitle}
@@ -300,12 +356,21 @@ export function ScreenHeader({
         alignItems: 'center',
         minHeight: 56,
         paddingHorizontal: 16,
-        paddingVertical: 6,
+        paddingTop: 6,
+        paddingBottom: avatar ? 6 + avatarTitleInset : 6,
         gap: 10,
       }}
     >
       {leading ?? (back && !inSheet && <HeaderBackButton onPress={back} />)}
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+      {avatar && <View style={{ flex: 1 }} />}
+      <View
+        pointerEvents={avatar ? 'box-none' : undefined}
+        style={
+          avatar
+            ? { position: 'absolute', top: 6, left: 0, right: 0 }
+            : { flex: 1, minWidth: 0, gap: 2 }
+        }
+      >
         {heading ?? (
           <>
             <Text
@@ -327,6 +392,7 @@ export function ScreenHeader({
             )}
           </>
         )}
+        {namePill}
       </View>
       {(!!actions || !!buttons?.length) && (
         <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 0, gap: 2 }}>

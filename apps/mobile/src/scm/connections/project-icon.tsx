@@ -3,11 +3,19 @@ import { Image, View } from 'react-native'
 import { Text } from '../../ui/content/text'
 import { useTheme } from '../../ui/theme'
 
-export function ProjectIcon({ repository, size = 20 }: { repository: Repository; size?: number }) {
+export function ProjectIcon({
+  repository,
+  size = 20,
+  round = false,
+}: {
+  repository: Repository
+  size?: number
+  round?: boolean
+}) {
   const { colors, mode, highContrast } = useTheme()
   const icon = projectIcon(repository)
   const color = projectIconColor(repository)
-  const radius = Math.max(5, Math.round(size * 0.28))
+  const radius = round ? size / 2 : Math.max(5, Math.round(size * 0.28))
   return icon ? (
     <Image source={{ uri: icon }} style={{ width: size, height: size, borderRadius: radius }} />
   ) : (

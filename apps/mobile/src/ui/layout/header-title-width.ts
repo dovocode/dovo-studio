@@ -21,3 +21,6 @@ export function headerSearchWidth(width: number, buttons: number) {
 
 /** UIKit keeps bar text near its default size. The Thread actions sheet shows the title in full. */
 export const barTextScale = 1.2
+
+/** The name pill overlaps the bottom of the avatar and extends below the toolbar. */
+export const avatarTitleInset = 34

@@ -574,6 +574,17 @@ try {
     'Unread metadata stays secondary',
   )
   const readCard = readTitle.locator('xpath=ancestor::button[1]')
+  const assertCircularIcon = async (card) => {
+    const icon = await card.locator('.studio-thread-project-icon > :first-child').evaluate((el) => {
+      const { width, height } = el.getBoundingClientRect()
+      return { width, height, radius: parseFloat(getComputedStyle(el).borderRadius) }
+    })
+    assert.ok(
+      icon.width > 0 && icon.width === icon.height && icon.radius >= icon.width / 2,
+      `Expected a circular thread icon, got ${JSON.stringify(icon)}`,
+    )
+  }
+  await assertCircularIcon(readCard)
   const readMetadata = readCard.locator('.studio-thread-card-context [data-thread-copy]').first()
   const readStatus = readCard.locator('.studio-thread-status')
   const unreadStatus = unreadTitle
@@ -639,6 +650,7 @@ try {
   assert.doesNotMatch(await settledCard.locator('.studio-thread-status').innerText(), /Settled/)
   assert.match(await settledCard.locator('.studio-thread-status').innerText(), /^(\d+[mhd]|now)$/)
   const settledIcon = settledCard.locator('.studio-thread-project-icon')
+  await assertCircularIcon(settledCard)
   await page.mouse.move(1100, 650)
   assert.equal(await settledIcon.evaluate((el) => getComputedStyle(el).filter), 'grayscale(1)')
   await settledCard.hover()
@@ -668,6 +680,7 @@ try {
   const draftStatus = projectless.locator('[data-thread-state="Draft"]')
   const draftGlyph = draftStatus.locator('.studio-thread-status-icon')
   await draftGlyph.waitFor()
+  await assertCircularIcon(projectless)
   assert.ok(
     (await draftGlyph.boundingBox()).x >
       (await projectless.getByText('No Project', { exact: true }).boundingBox()).x,

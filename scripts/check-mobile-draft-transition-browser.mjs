@@ -108,7 +108,7 @@ const mocks = {
   '../../ui/controls/use-action': `export {useAction} from '${root}apps/mobile/src/ui/controls/use-action.ts';`,
   '../../ui/layout/sheet': `import {useImperativeHandle} from 'react';export const Sheet=({children,ref,onClose})=>{useImperativeHandle(ref,()=>({dismiss:after=>{onClose();after?.()}}));return <section>{children}</section>};export const useSheetNavigation=()=>navigate=>navigate();`,
   '../../ui/theme': `export const useTheme=()=>({colors:{},styles:{}});`,
-  '../../ui/layout/screen-header': `import {createContext,useState} from 'react';export const InlineScreenHeaderContext=createContext(false);export const HeaderBackButton=({label='Back',onPress})=><button onClick={onPress}>{label}</button>;export const ScreenHeader=({title,titleContent,titleMenuDisabled,titleMenuContext,buttons,leading,hidden,onBack,gestureEnabled,collapsedMenuGroups,scrollUnder})=>{window.headerScrollUnder=!!scrollUnder;window.headerTitleMenuDisabled=!!titleMenuDisabled;window.headerTitleMenuContext=titleMenuContext;window.headerCollapsedMenuGroups=collapsedMenuGroups;const [menu,setMenu]=useState(false);window.headerGestures=gestureEnabled;window.headerActions=buttons;return hidden?null:<header>{(window.os??'ios')==='ios'&&onBack?<button onClick={onBack}>Back</button>:leading}{titleContent??title}{buttons?.some(b=>b.overflow)&&<button onClick={()=>setMenu(true)}>Thread tools</button>}{buttons?.filter(b=>!b.overflow||menu).map(b=><button key={b.label} disabled={b.disabled} onClick={b.onPress}>{b.label}</button>)}</header>};`,
+  '../../ui/layout/screen-header': `import {createContext,useState} from 'react';export const InlineScreenHeaderContext=createContext(false);export const HeaderBackButton=({label='Back',onPress})=><button onClick={onPress}>{label}</button>;export const ScreenHeader=({title,titleContent,titleMenu,titleMenuDisabled,titleMenuContext,buttons,leading,hidden,onBack,gestureEnabled,collapsedMenuGroups,scrollUnder})=>{window.headerScrollUnder=!!scrollUnder;window.headerTitleMenuDisabled=!!titleMenuDisabled;window.headerTitleMenuContext=titleMenuContext;window.headerCollapsedMenuGroups=collapsedMenuGroups;const [menu,setMenu]=useState(false);window.headerGestures=gestureEnabled;window.headerActions=buttons;return hidden?null:<header>{(window.os??'ios')==='ios'&&onBack?<button onClick={onBack}>Back</button>:leading}{titleContent??title}{titleMenu==='avatar'&&<span>{title}</span>}{buttons?.some(b=>b.overflow)&&<button onClick={()=>setMenu(true)}>Thread tools</button>}{buttons?.filter(b=>!b.overflow||menu).map(b=><button key={b.label} disabled={b.disabled} onClick={b.onPress}>{b.label}</button>)}</header>};`,
   '../../ui/content/markdown': `export const Markdown=({text})=><p data-native-prose>{text}</p>;`,
   '../files/task-files': 'export const TaskFiles=()=>null;',
   './task-agents': `export const TaskAgents=({task,onOpenThread})=><button onClick={()=>onOpenThread({taskId:task.id,agent:task.subagents[0]})}>Open native Claude thread</button>;`,
@@ -479,6 +479,11 @@ try {
   // On a narrow iPhone, linked project information is available from the thread tools.
   await page.evaluate(() => window.setLinkedProject(true))
   await page.getByText('Linked project', { exact: false }).first().waitFor()
+  const projectRadius = await page
+    .locator('header')
+    .getByText('LI', { exact: true })
+    .evaluate((text) => getComputedStyle(text.parentElement).borderRadius)
+  assert.equal(projectRadius, '16px', 'Linked projects have a circular 32pt title icon')
   assert.equal(
     await page.evaluate(() => window.headerActions.find((a) => a.label === 'Thread info').overflow),
     true,
@@ -1211,7 +1216,14 @@ try {
   })
   await page.getByText('Bot saved conversation', { exact: true }).waitFor()
   await page.locator('header').getByText('Lasting Bot', { exact: true }).waitFor()
-  await page.locator('header').getByLabel('Bot avatar', { exact: true }).waitFor()
+  const avatar = page.locator('header').getByLabel('Bot avatar', { exact: true })
+  await avatar.waitFor()
+  assert.equal(
+    await avatar.evaluate((el) => getComputedStyle(el.parentElement).borderRadius),
+    '22px',
+  )
+  assert.equal(await page.locator('header [data-icon="star"]').count(), 1)
+  assert.match(await page.evaluate(() => window.headerTitleMenuContext), /Release lead/)
   assert.equal(
     await page.evaluate(() =>
       window.headerActions

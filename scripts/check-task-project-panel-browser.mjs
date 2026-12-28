@@ -104,6 +104,7 @@ const built = await build({
       window.switchThread=()=>setTask(task=>({...task,id:task.id==='other-thread'?'thread':'other-thread',title:task.id==='other-thread'?'Fix reconnection':'Another thread'}));window.setPullState=(state,draft=false)=>setTask(task=>({...task,pullStatus:{...task.pullStatus,state,draft,checks:'failed'}}));
       window.setParent=spawnParent=>setTask(task=>({...task,spawnParent}));window.setContextUsage=contextUsage=>setTask(task=>({...task,contextUsage}));window.clearPulls=()=>setTask(task=>({...task,linkedPullRequests:[],pullRequest:undefined,pullStatus:undefined}));window.clearFiles=()=>setTask(task=>({...task,files:[]}));window.setProjectActions=actions=>{repo.actions=actions;setTask(task=>({...task}))};
       window.setHeaderHarness=provider=>setTask(task=>({...task,harnessHandoff:provider?{id:'handoff',provider,createdAt:'2026-10-14T10:00:00Z'}:undefined}));
+      window.showBot=()=>setTask(task=>({...task,title:'Release Bot',bot:{role:'Release lead',state:'active'}}));
       window.setTaskHarness=(harness,labels={})=>{window.modelLabels=labels;setTask(task=>({...task,harness}))};
       const request=async(path,input)=>{
         window.calls.push({path,input});
@@ -337,6 +338,17 @@ try {
       await page.screenshot({
         path: `/tmp/dovo-shared-header-thread-${mobile ? 'compact' : 'desktop'}.png`,
       })
+    const titleBar = page.locator('[data-thread-content] header:visible').first()
+    const projectIcon = await titleBar.getByText('PR', { exact: true }).evaluate((el) => {
+      const { width, height } = el.getBoundingClientRect()
+      return { width, height, radius: parseFloat(getComputedStyle(el).borderRadius) }
+    })
+    assert.ok(
+      projectIcon.width > 0 &&
+        projectIcon.width === projectIcon.height &&
+        projectIcon.radius >= projectIcon.width / 2,
+      `Expected a round project icon in the title bar, got ${JSON.stringify(projectIcon)}`,
+    )
     assert.ok(
       (
         await page
@@ -1326,6 +1338,25 @@ try {
     await generalProject.getByRole('button', { name: 'Link projects', exact: true }).click()
     await page.waitForFunction(() => window.surface === 'projects')
     await generalProject.waitFor({ state: 'detached' })
+    await page.evaluate(() => window.showBot())
+    const botTitle = titleBar.getByRole('button', { name: 'Thread actions', exact: true })
+    const botName = botTitle.getByText('Release Bot', { exact: true })
+    await botName.waitFor()
+    const avatar = await botTitle.locator('svg.lucide-bot').boundingBox()
+    const name = await botName.boundingBox()
+    assert.ok(avatar.y + avatar.height <= name.y)
+    assert.ok(Math.abs(avatar.x + avatar.width / 2 - name.x - name.width / 2) < 1)
+    if (mobile) {
+      const bar = await titleBar.boundingBox()
+      assert.ok(Math.abs(avatar.x + avatar.width / 2 - bar.x - bar.width / 2) < 1)
+    }
+    assert.equal(await botTitle.locator('svg.lucide-star').count(), 1)
+    if (stylesheet)
+      await titleBar.screenshot({
+        path: `/tmp/dovo-bot-title-${mobile ? 'compact' : 'desktop'}.png`,
+      })
+    await botTitle.click()
+    await page.getByRole('menu').first().waitFor()
     assert.deepEqual(errors, [])
     console.log(
       `${mobile ? 'Compact' : 'Desktop'} thread menu/project panel: custom archive period, settle override, editor, branch reuse, related links and watcher removal passed`,

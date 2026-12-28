@@ -745,6 +745,15 @@ try {
         (density) => window.setListPreferences({ threadDensity: density }),
         density,
       )
+      const icon = await compactRow.getByText('PR', { exact: true }).evaluate((initials) => {
+        const badge = initials.parentElement
+        const { width, height } = badge.getBoundingClientRect()
+        return { width, height, radius: parseFloat(getComputedStyle(badge).borderRadius) }
+      })
+      assert.ok(
+        icon.width > 0 && icon.width === icon.height && icon.radius === icon.width / 2,
+        `Expected a circular ${density} thread icon, got ${JSON.stringify(icon)}`,
+      )
       for (const id of ['running', 'parent', 'task-1', 'task-2']) {
         const row = page.getByTestId(`Task ${id}`)
         const shell = await row.locator('xpath=../..').evaluate((element) => {

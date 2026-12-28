@@ -334,7 +334,6 @@ function TaskListRowView({
     ? Math.max(46, titleHeight + 20)
     : (compactGroup ? 16 : dense ? 20 : 28) + contentHeight
   const badgeSize = settled ? 16 : minimal ? 20 : dense ? 24 : 26
-  const badgeRadius = settled ? 5 : minimal ? 6 : 7
   const comfortable = !car && !minimal && !dense && !settled
   const contextSize = dense || minimal ? 13 : 14
   const contextText = { fontSize: contextSize, lineHeight: metadataLineHeight }
@@ -359,6 +358,9 @@ function TaskListRowView({
       style={{
         width: badgeSize,
         height: badgeSize,
+        borderRadius: badgeSize / 2,
+        overflow: 'hidden',
+        backgroundColor: displayProject?.kind === 'scratch' || icon ? colors.surface : undefined,
         alignItems: 'center',
         justifyContent: 'center',
       }}
@@ -366,22 +368,21 @@ function TaskListRowView({
       {displayProject?.kind === 'scratch' ? (
         <MessageCircleDashed size={settled ? 14 : minimal ? 16 : 18} color={generalDotColor} />
       ) : icon ? (
-        <Image
-          source={{ uri: icon }}
-          style={{ width: badgeSize, height: badgeSize, borderRadius: badgeRadius }}
-        />
+        <Image source={{ uri: icon }} style={{ width: badgeSize, height: badgeSize }} />
       ) : (
         <View
           style={{
             width: monogramSize,
             height: monogramSize,
-            borderRadius: badgeRadius,
+            borderRadius: monogramSize / 2,
             backgroundColor: monogramBg,
             alignItems: 'center',
             justifyContent: 'center',
           }}
         >
           <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit
             style={{
               color: monogramTextColor,
               fontSize: 11,
@@ -396,7 +397,7 @@ function TaskListRowView({
     </View>
   )
   const projectBadge = task.bot ? (
-    <BotAvatar avatar={task.bot.avatar} name={task.title} size={badgeSize} />
+    <BotAvatar avatar={task.bot.avatar} name={task.title} size={badgeSize} round />
   ) : (
     projectImage
   )

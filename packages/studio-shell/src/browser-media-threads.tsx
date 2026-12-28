@@ -620,15 +620,16 @@ function ShareableThreadRow({
             ? 'text-status-done/60'
             : 'text-muted-foreground'
 
+  const badgeClass = cn(
+    'shrink-0 rounded-full bg-muted',
+    singleLine ? 'size-4' : comfortable ? 'size-7' : 'size-6',
+  )
   const projectIcon = task.bot ? (
-    <Bot className={cn(singleLine ? 'size-4' : 'size-5', 'shrink-0')} aria-hidden="true" />
+    <Bot className={cn(badgeClass, 'p-0.5')} aria-hidden="true" />
   ) : displayProject?.kind === 'scratch' || !displayProject ? (
     <span
       data-general-badge="true"
-      className={cn(
-        'inline-flex shrink-0 items-center justify-center',
-        singleLine ? 'size-4' : comfortable ? 'size-7' : 'size-6',
-      )}
+      className={cn('inline-flex items-center justify-center', badgeClass)}
       aria-hidden="true"
     >
       <MessageCircleDashed
@@ -641,14 +642,7 @@ function ShareableThreadRow({
   ) : (
     <ProjectIcon
       repository={displayProject}
-      className={cn(
-        singleLine
-          ? 'size-4 rounded-[5px] text-glyph'
-          : comfortable
-            ? 'size-7 rounded-[8px] text-xs'
-            : 'size-6 rounded-[7px] text-xs',
-        'shrink-0',
-      )}
+      className={cn(badgeClass, singleLine ? 'text-glyph' : 'text-xs')}
     />
   )
 

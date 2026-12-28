@@ -29,12 +29,14 @@ const built = await bundleBrowser(
 import {useState} from 'react';import {createRoot} from 'react-dom/client';import {flushSync} from 'react-dom';
 import {backToCollection} from './src/shell/source-route';window.goBackToTasks=()=>backToCollection('/');
 import {ScreenHeader,ScreenBackContext,InlineScreenHeaderContext} from './src/ui/layout/screen-header';
+import {View} from 'react-native';
 import {ChromeInsetsContext} from './src/ui/layout/chrome-insets';import {NavigationContext} from './src/shell/navigation';
 import {MobileFileReview} from './src/scm/review/file-review';
 const root=createRoot(document.getElementById('app'));
 window.events=[];
 window.renderFloatingHeader=({focused=true,...options})=>flushSync(()=>root.render(<NavigationContext.Provider value={{focused}}><ChromeInsetsContext.Provider value={{top:97,bottom:83}}><ScreenHeader title="Pull requests" {...options}/><output>Screen content</output></ChromeInsetsContext.Provider></NavigationContext.Provider>));
 window.renderTitle=()=>flushSync(()=>root.render(window.stackOptions.headerTitle()));
+window.renderBotHeader=()=>flushSync(()=>root.render(<ScreenHeader title="Release Bot" titleMenu="avatar" titleMenuContext="Release lead" titleContent={<View testID="Bot avatar" style={{width:44,height:44}}/>} onBack={()=>window.events.push('back')} buttons={window.headerButtons}/>));
 window.renderHeader=options=>flushSync(()=>root.render(<InlineScreenHeaderContext.Provider value={!!options.inline}><ScreenBackContext.Provider value={options.context?()=>window.events.push('context'):null}><ScreenHeader title="Start a task" titleMenu={!!options.threadContext} titleMenuContext={options.threadContext} onBack={options.explicit?()=>window.events.push('explicit'):undefined} leading={options.leading?<button>Custom leading</button>:undefined} hidden={options.hidden} buttons={window.headerButtons} collapsedMenuGroups={['Project','Advanced']}/></ScreenBackContext.Provider></InlineScreenHeaderContext.Provider>));
 const files=[{path:'first.ts',viewed:false},{path:'second.ts',viewed:true},{path:'last.ts',viewed:false}];
 function Review(){const [selected,setSelected]=useState('second.ts'),[wrap,setWrap]=useState(false);return <MobileFileReview files={files} groups={[]} selected={selected} onSelect={path=>{window.events.push(path);setSelected(path)}} related={false} onRelatedChange={()=>{}} onViewed={value=>window.events.push(value)} navigationDisabled={window.navigationDisabled} wrapLines={wrap} onWrapLinesChange={setWrap} onRetry={()=>{}}/>}
@@ -211,6 +213,14 @@ try {
   assert.deepEqual(await page.locator('#app span').allTextContents(), ['Pull requests', subtitle])
   await contentTop({ scrollUnder: true })
   assert.equal(await page.evaluate(() => window.stackOptions.headerTitle), 'Pull requests')
+  const bot = { title: 'Release Bot', titleMenu: 'avatar' }
+  assert.equal(await contentTop(bot), 97 + 34, 'Bot controls start below the name')
+  assert.equal(await contentTop({ ...bot, focused: false }), 97 + 34)
+  assert.equal(await contentTop({ ...bot, scrollUnder: true }), 0)
+  const floatingName = await page.getByText('Release Bot').boundingBox()
+  assert.ok(floatingName.y >= 97 && floatingName.y + floatingName.height <= 97 + 34)
+  await contentTop({ ...bot, titleMenuDisabled: true })
+  assert.ok(await page.getByRole('button', { name: 'Thread actions' }).isDisabled())
 
   for (const canGoBack of [true, false]) {
     await page.evaluate((canGoBack) => {
@@ -325,6 +335,21 @@ try {
   await threadContext.waitFor()
   await page.getByRole('button', { name: 'Devices', exact: true }).click()
   await threadContext.waitFor({ state: 'detached' })
+  await page.evaluate(() => window.renderBotHeader())
+  const avatar = await page.getByTestId('Bot avatar').boundingBox()
+  const botName = await page.getByText('Release Bot').boundingBox()
+  const bar = await page.getByTestId('Screen header').boundingBox()
+  assert.equal(avatar.x + avatar.width / 2, bar.x + bar.width / 2)
+  assert.ok(Math.abs(botName.x + botName.width / 2 - bar.x - bar.width / 2) < 1)
+  assert.ok(
+    botName.y >= avatar.y + avatar.height && botName.y + botName.height <= bar.y + bar.height,
+  )
+  await threadActions.click()
+  await page.getByText('Release lead').waitFor()
+  await page.getByRole('button', { name: 'Devices', exact: true }).click()
+  await page.getByTestId('Bot avatar').click()
+  await page.getByText('Release lead').waitFor()
+  await page.getByRole('button', { name: 'Devices', exact: true }).click()
   await page.evaluate(() => {
     window.os = 'ios'
     window.renderHeader({ threadContext: 'Claude Code' })

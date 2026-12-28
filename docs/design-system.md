@@ -100,13 +100,16 @@ Thread rows support three density modes across desktop, web, and mobile (`Minima
 - **Comfortable:** Breathable rows with `28px` leading badges, crisp two-line titles with subtle
   negative tracking, tinted status capsule pills, and balanced vertical rhythm.
 
-General (`No Project`) rows use a neutral rounded-square tile with a semantic status dot instead of
-a dashed bubble so the leading rail aligns cleanly with project badges and avoids duplicate dashed
-circles. Keep the title and project visible in the tooltip and accessible details when space is
-limited. A single PR shortcut opens that PR on its owning computer. A count opens the linked PR
-list. Keep native mobile controls at least 44 points high and use the compact settled row for
-settled threads. The selected thread exposes the full machine and harness names in the header or
-Thread info.
+Thread rows use circular leading icons for project images, project initials and Bots. General
+(`No Project`) rows show a dashed chat bubble in a circle, tinted to match the thread status. Keep
+the title and project visible in the tooltip and accessible details when space is limited. A single
+PR shortcut opens that PR on its owning computer. A count opens the linked PR list. Keep native
+mobile controls at least 44 points high and use the compact settled row for settled threads. The
+selected thread exposes the full machine and harness names in the header or Thread info.
+
+Thread title bars use the same circular project icons. A Bot title stacks its round avatar and small
+star badge above a pill with the Bot's name. In the main thread, tapping either opens Thread
+actions. On mobile the menu also shows the Bot's role, harness and computer.
 
 Branch truncation adapts T3's `MiddleTruncate` at
 [`8ee7183e6c8a`](https://github.com/pingdotgg/t3code/blob/8ee7183e6c8a1c22a6698f4909ef7e2a423bec3a/apps/web/src/components/ui/middle-truncate.tsx).

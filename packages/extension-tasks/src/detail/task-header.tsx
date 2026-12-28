@@ -68,6 +68,7 @@ import { TaskBranchMenu } from './task-branch-menu'
 import { TaskPullStatus } from './task-pull-status'
 import { taskPullLinks } from './task-pull-links'
 import { useThreadInfoContext } from './thread-info-context'
+import { BotTitle } from './bot-title'
 const sideAttentionTargetHook =
   'useSideThreadAttentionTarget' in sideThreadsPanel &&
   typeof sideThreadsPanel.useSideThreadAttentionTarget === 'function'
@@ -292,6 +293,9 @@ export function TaskHeader({
   const displayProject = taskDisplayProject(task, repositories)
   const projectName = projectDisplayName(displayProject, 'Project')
   const hasProject = !task.bot && !!displayProject && displayProject.kind !== 'scratch'
+  const projectIcon = (
+    <ProjectIcon repository={displayProject} className="size-4 rounded-full bg-muted" />
+  )
   const [menuError, setMenuError] = useApplicationState('')
   const linkedPulls = taskPullLinks(task)
   const agent = resolveTaskAgent(
@@ -441,13 +445,22 @@ export function TaskHeader({
       <button
         type="button"
         aria-label="Thread actions"
-        className="group/title -mx-1.5 inline-flex min-h-6 max-w-full min-w-0 items-center gap-1 rounded-[var(--radius-control)] px-1.5 py-0.5 text-left transition-colors hover:bg-control-hover focus-visible:outline-2 focus-visible:outline-primary"
+        className={cn(
+          'group/title inline-flex max-w-full min-w-0 items-center rounded-[var(--radius-control)] align-middle transition-colors focus-visible:outline-2 focus-visible:outline-primary',
+          !task.bot && '-mx-1.5 min-h-6 gap-1 px-1.5 py-0.5 text-left hover:bg-control-hover',
+        )}
       >
-        <span className="truncate">{task.title}</span>
-        <ChevronDown
-          size={14}
-          className="shrink-0 text-muted-foreground transition-colors group-hover/title:text-foreground"
-        />
+        {task.bot ? (
+          <BotTitle name={task.title} avatar={task.bot.avatar} />
+        ) : (
+          <>
+            <span className="truncate">{task.title}</span>
+            <ChevronDown
+              size={14}
+              className="shrink-0 text-muted-foreground transition-colors group-hover/title:text-foreground"
+            />
+          </>
+        )}
       </button>
     </TaskContextMenu>
   )
@@ -522,7 +535,7 @@ export function TaskHeader({
             data-window-edge
             data-window-right-edge={windowRightEdge || undefined}
           >
-            {!task.bot && <ProjectIcon repository={displayProject} className="size-4" />}
+            {!task.bot && projectIcon}
             <nav className="studio-titlebar-heading min-w-0" aria-label="Thread breadcrumb">
               {!task.bot && (
                 <span className="studio-titlebar-project" data-thread-project>
@@ -583,8 +596,11 @@ export function TaskHeader({
         )}
       >
         <div className="min-w-0 flex-1 basis-full @min-[30rem]:basis-0">
-          <nav className="studio-titlebar-heading text-xs" aria-label="Thread breadcrumb">
-            {hasProject && <ProjectIcon repository={displayProject} className="size-4" />}
+          <nav
+            className={cn('studio-titlebar-heading text-xs', task.bot && 'justify-center')}
+            aria-label="Thread breadcrumb"
+          >
+            {hasProject && projectIcon}
             {parentCrumb}
             <span className="studio-titlebar-task min-w-0" aria-current="page">
               {titleMenu(palette)}

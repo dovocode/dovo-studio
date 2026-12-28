@@ -173,15 +173,16 @@ function TaskRowView({
           : compact
             ? 'text-status-done/75'
             : 'text-muted-foreground'
+  const badgeClass = cn(
+    'shrink-0 rounded-full bg-muted',
+    singleLine ? 'size-4' : comfortable ? 'size-6' : 'size-5',
+  )
   const projectIcon = task.bot ? (
-    <Bot className={cn(singleLine ? 'size-3.5' : 'size-4', 'shrink-0')} aria-hidden="true" />
+    <Bot className={cn(badgeClass, 'p-0.5')} aria-hidden="true" />
   ) : displayProject?.kind === 'scratch' ? (
     <span
       data-general-badge="true"
-      className={cn(
-        'inline-flex shrink-0 items-center justify-center',
-        singleLine ? 'size-4' : comfortable ? 'size-6' : 'size-5',
-      )}
+      className={cn('inline-flex items-center justify-center', badgeClass)}
       aria-hidden="true"
     >
       <MessageCircleDashed
@@ -194,14 +195,7 @@ function TaskRowView({
   ) : (
     <ProjectIcon
       repository={displayProject}
-      className={cn(
-        singleLine
-          ? 'size-4 rounded-[5px] text-glyph'
-          : comfortable
-            ? 'size-6 rounded-[7px] text-micro'
-            : 'size-5 rounded-[6px] text-micro',
-        'shrink-0',
-      )}
+      className={cn(badgeClass, singleLine ? 'text-glyph' : 'text-micro')}
     />
   )
   const latest = task.turns?.at(-1)

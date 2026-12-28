@@ -139,10 +139,11 @@ function sameTaskDetailContentRuntime<T extends { harness: HeaderHarness }>(a: T
   return true
 }
 import { Action } from '../../ui/controls/action'
+import { Icon } from '../../ui/controls/icon'
 import { Sheet } from '../../ui/layout/sheet'
 import { StatusBarFade } from '../../ui/layout/status-bar-fade'
 import { useTheme } from '../../ui/theme'
-import { barTextScale } from '../../ui/layout/header-title-width'
+import { avatarTitleInset, barTextScale } from '../../ui/layout/header-title-width'
 import { ChromeInsetsContext, useChromeInsets } from '../../ui/layout/chrome-insets'
 import {
   InlineScreenHeaderContext,
@@ -225,6 +226,28 @@ function ThreadHeaderTitle({
   computerIcon?: RuntimeIconName
 }) {
   const { colors } = useTheme()
+  if (bot) {
+    return (
+      <View>
+        <BotAvatar avatar={bot.avatar} name={title} size={44} round />
+        <View
+          style={{
+            position: 'absolute',
+            right: 0,
+            bottom: 0,
+            width: 14,
+            height: 14,
+            borderRadius: 7,
+            backgroundColor: colors.warning,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Icon name="star" size={8} filled color={colors.onSaturated} />
+        </View>
+      </View>
+    )
+  }
   return (
     <View
       accessibilityLabel={[title, subtitle, loadingStatus, harness?.name, computer]
@@ -239,11 +262,7 @@ function ThreadHeaderTitle({
         minWidth: 0,
       }}
     >
-      {bot ? (
-        <BotAvatar avatar={bot.avatar} name={title} size={32} />
-      ) : (
-        project && <ProjectIcon repository={project} size={32} />
-      )}
+      {project && <ProjectIcon repository={project} size={32} round />}
       <View style={{ flex: 1, minWidth: 0, justifyContent: 'center', gap: 1 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minWidth: 0 }}>
           <Text
@@ -1330,13 +1349,14 @@ function TaskDetailContent({
   const chrome = useChromeInsets()
   const botWorkVisible = !fullChild && !native && !expandedPreview && !!task.bot
   const floatBotWork = botWorkVisible && scrollUnder && !fullNative && chrome.top > 0
+  const botWorkTop = chrome.top + avatarTitleInset
   const [botBarHeight, setBotBarHeight] = useState(52)
   const bodyChrome = useMemo(
     () => ({
-      top: scrollUnder ? chrome.top + (floatBotWork ? botBarHeight : 0) : 0,
+      top: scrollUnder ? (floatBotWork ? botWorkTop + botBarHeight : chrome.top) : 0,
       bottom: chrome.bottom,
     }),
-    [scrollUnder, chrome, floatBotWork, botBarHeight],
+    [scrollUnder, chrome, floatBotWork, botWorkTop, botBarHeight],
   )
   return (
     <View style={styles.screen}>
@@ -1344,9 +1364,11 @@ function TaskDetailContent({
       <ScreenHeader
         title={task.title}
         scrollUnder={scrollUnder}
-        titleMenu={!startup?.temporary}
+        titleMenu={!startup?.temporary && (task.bot ? 'avatar' : true)}
         titleMenuDisabled={!!renderLoading}
-        titleMenuContext={[harness?.name, runtimeHost].filter(Boolean).join(' · ')}
+        titleMenuContext={[task.bot?.role, harness?.name, runtimeHost, task.bot && loadingStatus]
+          .filter(Boolean)
+          .join(' · ')}
         titleContent={
           startup?.temporary ? undefined : (
             <ThreadHeaderTitle
@@ -1747,7 +1769,7 @@ function TaskDetailContent({
             floatBotWork
               ? {
                   position: 'absolute',
-                  top: chrome.top,
+                  top: botWorkTop,
                   left: 0,
                   right: 0,
                   zIndex: 2,
