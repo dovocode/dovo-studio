@@ -22,15 +22,16 @@ window.request=async(path,raw)=>{
  if(path==='/api/remote-desktop/unlock-ticket'){window.unlockTicketInput=raw;return {ticket:'single-use-demo-ticket'}}
  const input=decode(remoteDesktopRequestSchema,raw);window.calls.push(input);
  if(input.action==='stop'){if(window.failStop)throw Error('Computer unreachable');window.session=null;return {session:null}}
- if(!window.enabled)throw Error('Remote desktop is disabled');
+ if(input.action==='start-bot')window.session={id:input.id,botId:window.wrongBot?'other':input.botId,viewer:'Desktop browser',control:false};
+ if(!window.enabled&&!window.session?.botId)throw Error('Remote desktop is disabled');
  if(input.action==='start')window.session={id:input.id,viewer:'Desktop browser',control:false};
  if(input.action==='input'){if(window.failInput)throw Error('Native input refused; inspect before retrying');if(window.hold)await new Promise(resolve=>window.release=resolve)}
  if(window.locked){window.session.control=false;window.session.locked=true;return decode(remoteDesktopResponseSchema,{session:window.session})}
  delete window.session.locked;
  if(input.action==='control')window.session.control=input.enabled;
- return decode(remoteDesktopResponseSchema,{session:window.session,...(['start','frame','input'].includes(input.action)?{frame:window.frame()}:{})})
+ return decode(remoteDesktopResponseSchema,{session:window.session,...(['start','start-bot','frame','input'].includes(input.action)?{frame:window.frame()}:{})})
 };
-function App(){const[,render]=useState(0);window.update=changes=>{Object.assign(window,changes);render(x=>x+1)};window.store={request:window.request,connected:window.connected,connection:{address:location.origin,token:'demo-device-token'},snapshot:{remoteDesktopEnabled:window.enabled}};return <RemoteDesktopViewer/>}
+function App(){const[,render]=useState(0);window.update=changes=>{Object.assign(window,changes);render(x=>x+1)};window.store={request:window.request,connected:window.connected,connection:{address:location.origin,token:'demo-device-token'},snapshot:{remoteDesktopEnabled:window.enabled,botDesktopSupported:true}};return <RemoteDesktopViewer key={window.botId} botId={window.botId}/>}
 createRoot(document.getElementById('app')).render(<App/>);
 `,
     loader: 'tsx',
@@ -164,7 +165,29 @@ try {
   await page.addScriptTag({ type: 'module', content: bundle.outputFiles[0].text })
   await page.getByText(/Enable experimental remote desktop above/).waitFor()
   assert.equal(await page.getByRole('button', { name: 'Connect to desktop' }).count(), 0)
-  await page.evaluate(() => window.update({ enabled: true, locked: true }))
+  await page.evaluate(() => window.update({ botId: 'research', wrongBot: true }))
+  const connectBot = page.getByRole('button', { name: 'Connect to Bot computer' })
+  await connectBot.click()
+  const botDisplay = page.getByRole('img', { name: 'Bot computer display' })
+  await page.getByRole('alert').filter({ hasText: 'Unexpected desktop session' }).waitFor()
+  assert.equal(await botDisplay.count(), 0)
+  await page.getByRole('button', { name: 'Stop sharing', exact: true }).click()
+  await page.evaluate(() => window.update({ wrongBot: false }))
+  await connectBot.click()
+  await botDisplay.waitFor()
+  assert.equal(await page.evaluate(() => window.session.botId), 'research')
+  assert.equal(await page.evaluate(() => window.session.control), false)
+  assert.equal(await page.getByRole('button', { name: 'Unlock in Studio' }).count(), 0)
+  await page.getByRole('button', { name: 'Enable control', exact: true }).click()
+  await page.getByLabel('Text for Bot computer').fill('Manual input')
+  await page.getByRole('button', { name: 'Type text', exact: true }).click()
+  await page.waitForFunction(() => window.calls.some((call) => call.input?.text === 'Manual input'))
+  await page.getByRole('button', { name: 'Stop sharing', exact: true }).click()
+  await connectBot.waitFor()
+  assert.equal(await page.evaluate(() => window.session), null)
+  await page.evaluate(() =>
+    window.update({ botId: undefined, calls: [], enabled: true, locked: true }),
+  )
   await page.getByRole('button', { name: 'Connect to desktop' }).click()
   const image = page.getByRole('img', { name: 'Remote primary display' })
   const lockedNotice = page.getByRole('status').filter({ hasText: 'This Mac is locked.' })

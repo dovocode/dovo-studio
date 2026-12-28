@@ -7,6 +7,8 @@ import { chromium } from './browser/harness.mjs'
 
 const resolveDir = new URL('../packages/studio-ui/', import.meta.url).pathname
 const mocks = {
+  '@dovo/extension-runtime/remote-desktop-viewer':
+    'export const RemoteDesktopViewer=({botId})=><div data-bot-viewer={botId}>{botId}</div>;',
   '@dovo/studio-ui/resource-editors': `export const CatalogPicker=()=>null;export const McpPresetPicker=()=>null;export const McpEditor=()=>null;export const SkillEditor=({onSave})=><button onClick={()=>onSave({name:'bot-skill',description:'Test',content:'Test body',enabled:true})}>Save fixture Bot skill</button>;`,
   '@dovo/extension-scm/pull-detail': `export const PullDetail=({number,initialTab,linkedThread})=>{window.askInThread=linkedThread?.onAsk;return <aside aria-label="Pull request details" data-pull-preview={number} data-tab={initialTab}>PR {number} {linkedThread?.task.title}</aside>};`,
   './detail/side-thread-changes': `export const ReviewSideThreadChangesButton=({task})=><button data-review-side-changes={task.id}>Review changes</button>;`,
@@ -240,7 +242,7 @@ function App(){
    if(window.failUpdate){window.failUpdate=false;throw Error('Settings conflict. Draft kept.')}
    if(window.noopResource && input.resources){window.noopResource=false;return {id:found.id,bot,revision:1,runtimeInstanceId:target}}
    if(input.expectedRevision!==bot.revision)throw Error('Bot revision changed. Draft kept.');
-   const next={...bot,...(path.endsWith('update')?{...('backupAgentId' in input?{backupAgentId:input.backupAgentId??undefined}:{}),...('avatar' in input?{avatar:input.avatar??undefined}:{}),...('role' in input?{role:input.role}:{}),...('responsibilities' in input?{responsibilities:input.responsibilities}:{}),...('resources' in input?{resources:input.resources}:{})}:{state:input.action==='pause'?'paused':'active'}),revision:randomUUID()};
+   const next={...bot,...(path.endsWith('update')?{...('backupAgentId' in input?{backupAgentId:input.backupAgentId??undefined}:{}),...('desktop' in input?{desktop:input.desktop}:{}),...('avatar' in input?{avatar:input.avatar??undefined}:{}),...('role' in input?{role:input.role}:{}),...('responsibilities' in input?{responsibilities:input.responsibilities}:{}),...('resources' in input?{resources:input.resources}:{})}:{state:input.action==='pause'?'paused':'active'}),revision:randomUUID()};
    setAll(before=>({...before,[target]:{...before[target],tasks:before[target].tasks.map(t=>t.id===found.id?{...t,bot:next}:t)}}));return {id:found.id,bot:next,revision:1,runtimeInstanceId:target};
   }
   if(path==='/api/workspace'){
@@ -255,7 +257,7 @@ function App(){
  const request=useCallback((...args)=>rpc(owner,...args),[rpc,owner]);
  window.updateHost=(id,changes)=>{window.hostOptions??={};window.hostOptions[id]={...window.hostOptions[id],...changes};setAll(before=>({...before}))};
  const profiles=['one','two'].filter(id=>!window.hostOptions?.[id]?.removed).map(id=>({id,name:id,connection:{address:window.hostOptions?.[id]?.address??'http://'+id+'.lan',token:'paired'+(window.pairVersion??'')+(window.hostOptions?.[id]?.credential??''),runtimeId:id,...window.hostOptions?.[id]?.routes}}));
- const snapshot={runtimeId:owner,messageSetupSupported:window.messageSetupSupported,planModeSupported:true,queuedTurnSettingsSupported:true,fullTurnSettingsSupported:true,botsSupported:supported?true:undefined,botBackupSupported:supported?true:undefined,botResourcesSupported:true,botAvatarsSupported:true,botAvatarHarnessSelectionSupported:true,permissionPolicySupported:true,questions:[],approvals:[],defaults:{},workspace:current};
+ const snapshot={runtimeId:owner,messageSetupSupported:window.messageSetupSupported,planModeSupported:true,queuedTurnSettingsSupported:true,fullTurnSettingsSupported:true,botsSupported:supported?true:undefined,botBackupSupported:supported?true:undefined,botResourcesSupported:true,botDesktopSupported:supported?true:undefined,botAvatarsSupported:true,botAvatarHarnessSelectionSupported:true,permissionPolicySupported:true,questions:[],approvals:[],defaults:{},workspace:current};
  const runtimes=profiles.map(profile=>({profile,connected:!(window.hostOptions?.[profile.id]?.offline??offline),snapshot:{...snapshot,botsSupported:window.hostOptions?.[profile.id]?.unsupported?undefined:snapshot.botsSupported,runtimeId:profile.id,defaults:{fixtureModel:profile.id+'-model'},workspace:all[profile.id]}}));
  const readRuntime=async(profile,...args)=>{if(!resolveRuntimeTarget(window.latestProfiles,profile))throw Error('Runtime pairing changed');window.explicitOwners??=[];window.explicitOwners.push({id:profile.id,address:profile.connection.address,token:profile.connection.token});const result=await rpc(profile.id,...args);if(!resolveRuntimeTarget(window.latestProfiles,profile))throw Error('Runtime pairing changed');if(args[0]==='/api/bots/create'){window.createReturned??=[];window.createReturned.push(args[1].requestId)}return result};
  const store={workspace:current,setWorkspace,snapshot:{...snapshot,...runtimes.find(r=>r.profile.id===owner)?.snapshot},activeRuntimeId:owner,localRuntimeId:'one',connection:profiles.find(p=>p.id===owner)?.connection,connected:runtimes.find(r=>r.profile.id===owner)?.connected??false,runtimes,runtimeRegistry:{profiles},switchRuntime:async id=>{if(window.deferSwitch)await new Promise(resolve=>window.releaseSwitch=resolve);setOwner(id);window.switchBeforeRender=window.owner!==id},mutationStatus:profile=>({pending:window.savedActions?.[profile.id]?.length??0,error:null,actions:window.savedActions?.[profile.id]??[]}),discardMutations:async(profile,id)=>{if(!id)throw Error("Fixture requires review of a single action");window.discardedActions??=[];window.discardedActions.push(id);window.savedActions[profile.id]=window.savedActions[profile.id].filter(action=>action.id!==id);setAll(before=>({...before}))},retryMutations:async()=>{throw Error("Fixture saved actions require explicit review")},request,readRuntime,readRuntimeEffect:(profile,...args)=>Effect.tryPromise({try:()=>readRuntime(profile,...args),catch:cause=>cause}),runtimeReadCache:()=>({read:async()=>null}),flush:async()=>{window.calls.push({owner,path:'flush'})},readCache:{read:async()=>null},refreshRuntime:async()=>{if(window.failRefresh){window.failRefresh=false;throw Error('Refresh unavailable')}},refreshRuntimes:async()=>{},previewTask:(_connection,_id,_updates,action)=>action()};
@@ -448,6 +450,28 @@ try {
     .getByRole('button', { name: 'Remove avatar', exact: true })
     .waitFor({ state: 'hidden' })
   await page.getByLabel('Bot role', { exact: true }).fill('Unsaved role')
+  const dedicatedComputer = page.getByRole('button', { name: 'Dedicated computer', exact: true })
+  assert.equal(await dedicatedComputer.getAttribute('aria-pressed'), 'false')
+  await dedicatedComputer.click()
+  await page.getByText('Dedicated computer enabled.', { exact: true }).waitFor()
+  assert.equal(await dedicatedComputer.getAttribute('aria-pressed'), 'true')
+  assert.equal(
+    await page.evaluate(() => window.all.one.tasks.find((t) => t.id === 'bot').bot.desktop),
+    true,
+  )
+  assert.equal(
+    await page.evaluate(() => window.all.two.tasks.find((t) => t.id === 'bot').bot.desktop),
+    undefined,
+  )
+  const openComputer = page.getByRole('button', { name: 'Open Bot computer', exact: true })
+  await openComputer.click()
+  await page.locator('[data-bot-viewer="bot"]').waitFor()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.locator('[data-bot-viewer]').waitFor({ state: 'detached' })
+  await dedicatedComputer.click()
+  await page.getByText('Dedicated computer disabled.', { exact: true }).waitFor()
+  assert.equal(await dedicatedComputer.getAttribute('aria-pressed'), 'false')
+  assert.equal(await openComputer.count(), 0)
   await botTool('Settings')
   assert.equal(await composer().inputValue(), 'Unsent Bot message')
   await botTool('Settings')
@@ -608,6 +632,7 @@ try {
     await page.getByRole('button', { name: 'Save settings', exact: true }).isDisabled(),
     true,
   )
+  assert.equal(await dedicatedComputer.count(), 0, 'Older runtimes hide the desktop option')
   await page.evaluate(() => {
     window.setSupported(true)
     window.route({ viewId: 'tasks', entityId: 'chat' })

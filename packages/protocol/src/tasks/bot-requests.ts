@@ -50,6 +50,7 @@ export const botUpdateSchema = strictStruct({
   resources: Schema.optional(botResourcesSchema),
   /** Toggle whether @mentioning this Bot automatically runs its isolated child thread. */
   autoRunOnMention: Schema.optional(Schema.Boolean),
+  desktop: Schema.optional(Schema.Boolean),
   /** Configure proactive read-only Look Around mode (null clears override). */
   lookAround: Schema.optional(Schema.NullOr(botLookAroundConfigSchema)),
 })

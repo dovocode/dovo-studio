@@ -27,6 +27,7 @@ const built = await bundleBrowser(
       contents: `
 import {createRoot} from 'react-dom/client';
 import {useState,useSyncExternalStore} from 'react';
+import {randomUUID} from 'expo-crypto';
 import {BotEditor} from './apps/mobile/src/bots/bot-editor';
 import {BotAvatarEditor} from './apps/mobile/src/bots/bot-avatar-editor';
 import {BotMemory} from './apps/mobile/src/bots/bot-memory';
@@ -45,7 +46,7 @@ window.requests.push({owner:window.runtime.profile.id,path,input});let result;
 if(path==='/api/bots/create'){decode(botCreateSchema,input);if(window.failCreate)throw Error('Temporary runtime outage');result={id:input.createTask.id,bot:{...window.botTask.bot,role:input.role,responsibilities:input.responsibilities},revision:1,runtimeInstanceId:'runtime-a'}}
 else if(path==='/api/workspace'){if(window.rejectRename)result={revision:2,runtimeInstanceId:'runtime-a',outcome:'rejected'};else{window.botTask={...window.botTask,title:input.changes.title.after};result={revision:2,runtimeInstanceId:'runtime-a',outcome:'applied'}}}
 else if(path==='/api/tasks/lifecycle'){if(window.rejectBotDelete)throw Error('Stop child work before deleting this Bot.');result={ok:true}}
-else if(path==='/api/bots/update'){decode(botUpdateSchema,input);if(window.failBotUpdate)throw Error('Bot save failed after rename');if(window.strictCas && input.expectedRevision!==window.botTask.bot.revision)throw new RuntimeRequestError({kind:'response',status:409,mutationRejected:true,message:'Settings changed. Reopen after resolving your draft.'});window.botTask={...window.botTask,bot:{...window.botTask.bot,role:input.role,responsibilities:input.responsibilities,resources:input.resources,...('backupAgentId' in input?{backupAgentId:input.backupAgentId??undefined}:{})}};result={id:'bot-a',bot:window.botTask.bot,revision:2,runtimeInstanceId:'runtime-a'}}
+else if(path==='/api/bots/update'){decode(botUpdateSchema,input);if(window.failBotUpdate)throw Error('Bot save failed after rename');if(window.strictCas && input.expectedRevision!==window.botTask.bot.revision)throw new RuntimeRequestError({kind:'response',status:409,mutationRejected:true,message:'Settings changed. Reopen after resolving your draft.'});window.botTask={...window.botTask,bot:{...window.botTask.bot,...('desktop' in input?{desktop:input.desktop,revision:randomUUID()}:{role:input.role,responsibilities:input.responsibilities,resources:input.resources}),...('backupAgentId' in input?{backupAgentId:input.backupAgentId??undefined}:{})}};result={id:'bot-a',bot:window.botTask.bot,revision:2,runtimeInstanceId:'runtime-a'}}
 else if(path==='/api/bots/lifecycle'){decode(botLifecycleSchema,input);if(window.lifecycleNoopExternal)window.botTask={...window.botTask,bot:{...window.botTask.bot,role:'External role',revision:'33333333-3333-4333-8333-333333333333'}};window.botTask={...window.botTask,bot:{...window.botTask.bot,state:input.action==='pause'?'paused':'active'}};window.publish();result={id:'bot-a',bot:window.botTask.bot,revision:2,runtimeInstanceId:'runtime-a'}}
 else if(path==='/api/memory/list')result={entries:window.notes,total:window.notes.length};
 else if(path==='/api/memory/write'){decode(memoryWriteSchema,input);if(window.failMemory)throw Error('Memory changed. Refresh before saving.');const note={...input,revision:rev,createdAt:stamp,updatedAt:stamp};window.notes=[...window.notes.filter(note=>note.key!==input.key),note];result={memory:note}}
@@ -147,6 +148,12 @@ createRoot(document.getElementById('app')).render(<RegistryProvider><App/></Regi
         'export const ScreenHeader=({title,buttons})=><header><h1>{title}</h1>{buttons.map(button=><button key={button.label} disabled={button.disabled} onClick={button.onPress}>{button.label}</button>)}</header>;',
     },
 
+    {
+      path: '../screens/remote-desktop',
+      importer: mobile + 'bots/',
+      contents:
+        'export const MobileRemoteDesktop=({botId,onClose})=><button data-bot-viewer={botId} onClick={onClose}>Close viewer</button>;',
+    },
     {
       path: 'expo-crypto',
       contents:
@@ -330,6 +337,7 @@ try {
   await page.getByRole('button', { name: 'Workers · 0 active', exact: true }).click()
   assert.equal(await page.evaluate(() => window.workTarget), 'workers')
   await page.evaluate(() => window.showMode('settings'))
+  assert.equal(await page.getByRole('button', { name: /^Dedicated computer/ }).count(), 0)
   await page.getByRole('button', { name: 'Routines', exact: true }).click()
   await page.getByText('Weekdays at 09:00 · Europe/Amsterdam', { exact: true }).waitFor()
   await page.getByText('Check release · This Bot', { exact: true }).waitFor()
@@ -410,11 +418,26 @@ try {
     '11111111-1111-4111-8111-111111111111',
   )
   await page.evaluate(() => {
+    window.runtime.snapshot.botDesktopSupported = true
     window.rejectRename = true
     window.showMode('settings')
   })
   await page.getByLabel('Bot name', { exact: true }).fill('Human renamed Bot')
   await page.getByLabel('Role', { exact: true }).fill('Temporary role')
+  const desktopOff = page.getByRole('button', { name: 'Dedicated computer: Off', exact: true })
+  const desktopOn = page.getByRole('button', { name: 'Dedicated computer: On', exact: true })
+  await desktopOff.click()
+  await desktopOn.waitFor()
+  assert.equal(await page.evaluate(() => window.botTask.bot.desktop), true)
+  const openComputer = page.getByRole('button', { name: 'Open Bot computer', exact: true })
+  await openComputer.click()
+  await page.locator('[data-bot-viewer="bot-a"]').click()
+  await page.locator('[data-bot-viewer]').waitFor({ state: 'detached' })
+  await desktopOn.click()
+  await desktopOff.waitFor()
+  assert.equal(await openComputer.count(), 0)
+  assert.equal(await page.evaluate(() => window.botTask.bot.desktop), false)
+  assert.equal(await page.getByLabel('Role', { exact: true }).inputValue(), 'Temporary role')
   await page.getByRole('button', { name: 'Save Bot', exact: true }).click()
   await page
     .getByText('Bot name changed. Your draft is kept. Refresh before saving again.', {

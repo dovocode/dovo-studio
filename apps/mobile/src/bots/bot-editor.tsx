@@ -59,6 +59,7 @@ export function BotEditor({
   draftKey,
   initial,
   unavailable,
+  busy: externalBusy = false,
   children,
   onSave,
   onClose,
@@ -66,7 +67,10 @@ export function BotEditor({
   draftKey: SavedDraftKey
   initial: BotText
   unavailable?: string
-  children?: ReactNode | ((draft: BotText, retain: (value: Partial<BotText>) => void) => ReactNode)
+  busy?: boolean
+  children?:
+    | ReactNode
+    | ((draft: BotText, retain: (value: Partial<BotText>) => void, busy: boolean) => ReactNode)
   onSave: (value: BotText, retain: (value: Partial<BotText>) => void) => Promise<unknown>
   onClose: () => void
 }) {
@@ -87,19 +91,20 @@ export function BotEditor({
     for (const key of Object.keys(update) as (keyof BotText)[]) setField(key, update[key])
   }
   const { busy, error, act } = useAction()
+  const pending = busy || externalBusy
   return (
     <Sheet
       title={uiText('Settings')}
-      busy={busy}
+      busy={pending}
       onClose={onClose}
       footer={
         <Action
           label={uiText('Save Bot')}
           wide
-          disabled={busy || !!unavailable || !draft.name.trim() || !draft.role.trim()}
+          disabled={pending || !!unavailable || !draft.name.trim() || !draft.role.trim()}
           onPress={() =>
             act(async () => {
-              if (unavailable || !draft.name.trim() || !draft.role.trim()) return
+              if (externalBusy || unavailable || !draft.name.trim() || !draft.role.trim()) return
               await onSave(
                 { ...draft, name: draft.name.trim(), role: draft.role.trim() },
                 (update) => {
@@ -137,12 +142,12 @@ export function BotEditor({
         )}
         <BotFields
           {...draft}
-          disabled={busy || !!unavailable}
+          disabled={pending || !!unavailable}
           onName={(value) => setField('name', value)}
           onRole={(value) => setField('role', value)}
           onResponsibilities={(value) => setField('responsibilities', value)}
         />
-        {typeof children === 'function' ? children(draft, retain) : children}
+        {typeof children === 'function' ? children(draft, retain, busy) : children}
         <Text style={styles.muted}>
           <InterfaceText>{'Closing this sheet keeps your unsaved edits.'}</InterfaceText>
         </Text>

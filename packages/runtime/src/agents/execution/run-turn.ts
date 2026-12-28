@@ -1,4 +1,5 @@
 import { turnBroker, type ComputerUseBroker } from '../../computer-use/computer-use-broker.js'
+import { botDesktopInstructions } from '../../computer-use/bot-desktop.js'
 import {
   acpHarnessName,
   analyzeThreadContext,
@@ -574,7 +575,8 @@ export class TaskTurnRunner {
         const broker = this.computerUseBroker ?? turnBroker(this.commands)
         const owner = { taskId: id, turnId, source: 'dovo_cua' }
         const commands = this.commands.get()
-        const eligible = broker && !sandboxes
+        const desktopOwner = this.store.botDesktopOwner(task)
+        const eligible = broker && !sandboxes && !desktopOwner
         if (eligible) {
           yield* Effect.acquireRelease(
             Effect.sync(() => broker.registerTurn(owner)),
@@ -585,7 +587,7 @@ export class TaskTurnRunner {
           yield* runtimeOperation(() =>
             Promise.all([
               this.sharedSkills.materialize(resources.skills.filter((skill) => skill.enabled)),
-              sandboxes
+              sandboxes || desktopOwner
                 ? Promise.resolve(undefined)
                 : resolveCuaAgentServer(
                     commands,
@@ -598,16 +600,37 @@ export class TaskTurnRunner {
               checkoutContext.inspectedCheckout,
             ]),
           )
-        const cuaServer = cuaLaunch?.server
-        const materializedSkills = new Map(enabledSkills.map((skill) => [skill.name, skill]))
-        resources.skills = resources.skills.map(
-          (skill) => materializedSkills.get(skill.name) ?? skill,
+        if (
+          (cuaLaunch?.server || desktopOwner) &&
+          resources.mcpServers.some((server) => server.name === CUA_SERVER_NAME)
         )
-        if (cuaServer && resources.mcpServers.some((server) => server.name === CUA_SERVER_NAME))
           throw new HttpError(
             409,
             'The MCP name dovo_cua is reserved for this computer’s Cua Driver. Rename the custom MCP server.',
           )
+        const dedicated =
+          desktopOwner && desktopOwner !== 'unavailable' && !sandboxes && !effective.readOnly
+            ? yield* Effect.acquireRelease(
+                runtimeOperation(() => {
+                  if (!broker) throw new HttpError(409, 'Bot computer support is unavailable.')
+                  return broker.botDesktops.acquire(
+                    desktopOwner,
+                    broker.botDesktopUrl(),
+                    controller.signal,
+                    (activity) => {
+                      if (this.store.taskSummary(id).activeRunId === turnId)
+                        this.store.updateTask(id, (task) => ({ ...task, activity }))
+                    },
+                  )
+                }),
+                (desktop) => Effect.promise(() => desktop.close()),
+              )
+            : undefined
+        const cuaServer = dedicated?.server ?? cuaLaunch?.server
+        const materializedSkills = new Map(enabledSkills.map((skill) => [skill.name, skill]))
+        resources.skills = resources.skills.map(
+          (skill) => materializedSkills.get(skill.name) ?? skill,
+        )
         let taskToolsToken: string | undefined
         const originalMcpServers = [...resources.mcpServers]
         // MCP App proxies run on the host. A sandboxed harness starts the servers itself.
@@ -638,9 +661,11 @@ export class TaskTurnRunner {
         const cuaSkill = cuaLaunch
           ? yield* runtimeOperation(() => cuaSkillSummary(cuaLaunch.driverCommand))
           : ''
-        const baseInstructions = cuaServer
-          ? `${configured.instructions}\n\n${cuaInstructions}\n${cuaSkill}`
-          : configured.instructions
+        const baseInstructions = dedicated
+          ? `${configured.instructions}\n\n${botDesktopInstructions}`
+          : cuaServer
+            ? `${configured.instructions}\n\n${cuaInstructions}\n${cuaSkill}`
+            : configured.instructions
         const hostProfile = this.competitive?.getHostUserProfile()
         const hostProfileParts = [
           hostProfile?.aboutMe.trim()
@@ -730,7 +755,8 @@ export class TaskTurnRunner {
                 .update(JSON.stringify(githubEnvironment))
                 .digest('hex'),
               commands,
-              cuaServer,
+              // The bridge credential rotates each turn. The Bot's computer and conversation persist.
+              cuaServer: dedicated?.name ?? cuaServer,
               taskToolFeatures: {
                 linkedProjectsEnabled,
                 studioTools,

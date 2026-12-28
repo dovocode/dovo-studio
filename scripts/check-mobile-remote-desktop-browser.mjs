@@ -20,15 +20,15 @@ const built = await bundleBrowser(
 import {useState} from 'react';import {createRoot} from 'react-dom/client';import {Effect} from 'effect';
 import {MobileRemoteDesktop} from './src/screens/remote-desktop';
 window.webViews=new Map();window.commands=[];window.requests=[];
-window.runtime={connection:{address:'http://runtime.lan:4310',token:'paired-device-token'},connected:true,snapshot:{remoteDesktopEnabled:true},
+window.runtime={connection:{address:'http://runtime.lan:4310',token:'paired-device-token'},connected:true,snapshot:{remoteDesktopEnabled:true,botDesktopSupported:true},
 readEffect:(path,input)=>Effect.tryPromise({try:async()=>{
  window.requests.push({path,input});
  if(input.action==='start'&&window.hold)await new Promise(resolve=>window.release=resolve);
- return path.endsWith('unlock-ticket')?{ticket:'one-use-ticket'}:{session:input.action==='stop'?null:{id:input.id,viewer:'iPhone',control:false,locked:true}};
+ return path.endsWith('unlock-ticket')?{ticket:'one-use-ticket'}:{session:input.action==='stop'?null:{id:input.id,botId:input.botId,viewer:'iPhone',control:false,locked:!input.botId}};
 },catch:error=>error})};
 window.send=(message)=>Array.from(window.webViews.values()).at(-1).onMessage({nativeEvent:{data:JSON.stringify({channel:'dovo-desktop',type:'request',id:++window.sequence,...message})}});
 window.sequence=0;
-function App(){const[open,setOpen]=useState(true);return open?<MobileRemoteDesktop onClose={()=>setOpen(false)}/>:<button onClick={()=>setOpen(true)}>Open viewer</button>}
+function App(){const[open,setOpen]=useState(true);return open?<MobileRemoteDesktop botId={window.botId} onClose={()=>setOpen(false)}/>:<button onClick={()=>setOpen(true)}>Open viewer</button>}
 createRoot(document.getElementById('app')).render(<App/>);
 `,
     },
@@ -158,6 +158,29 @@ try {
     (id) => window.requests.some((item) => item.input.action === 'stop' && item.input.id === id),
     finalId,
   )
+  const botSession = randomUUID()
+  await page.evaluate(() => {
+    window.botId = 'research'
+    window.runtime.snapshot.remoteDesktopEnabled = false
+    window.requests = []
+  })
+  await page.getByRole('button', { name: 'Open viewer' }).click()
+  await page.waitForFunction(() => window.webViews.size === 1)
+  await page.evaluate((id) => {
+    window.send({ action: 'desktop', input: { action: 'start', id } })
+    window.send({ action: 'desktop', input: { action: 'start-bot', botId: 'other', id } })
+    window.send({ action: 'desktop', input: { action: 'start-bot', botId: 'research', id } })
+    window.send({ action: 'unlock', sessionId: id })
+  }, botSession)
+  await page.waitForFunction(() =>
+    window.commands.some((item) => item.code.includes('Wrong Bot computer target')),
+  )
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
+  await page.waitForFunction(() => window.requests.some((item) => item.input.action === 'stop'))
+  assert.deepEqual(await page.evaluate(() => window.requests.map((item) => item.input)), [
+    { action: 'start-bot', botId: 'research', id: botSession },
+    { action: 'stop', id: botSession },
+  ])
   assert.deepEqual(errors, [])
   console.log(
     'Mobile desktop bridge: session ownership, restricted commands, HTTP/WS ticket, no pairing token in document, inactive/background/close cleanup and late-start cancellation passed.',

@@ -524,7 +524,10 @@ export function route(
           id: s.jobs.start(id, `webhook:${key}`, payload),
         })
       }
-      if (method === 'POST' && path === '/api/commands/cua/broker') {
+      if (
+        method === 'POST' &&
+        (path === '/api/commands/cua/broker' || path === '/api/commands/cua/bot')
+      ) {
         const normalizedRemote = remoteAddress?.toLowerCase()
         const ipv4Remote = normalizedRemote?.replace(/^::ffff:/, '')
         const loopback =
@@ -534,6 +537,17 @@ export function route(
         if (!loopback) throw new HttpError(403, 'Computer use broker is loopback-only.')
         if (!token) throw new HttpError(401, 'Missing computer use turn token.')
         const input = yield* serviceResult(body(request, 64 * 1024))
+        if (path === '/api/commands/cua/bot') {
+          const call = decode(
+            mutableStruct({ method: Schema.String, params: Schema.optional(Schema.Unknown) }),
+            input,
+          )
+          return {
+            result: yield* serviceResult(
+              s.computerUseBroker.botDesktops.rpc(token, call.method, call.params),
+            ),
+          }
+        }
         return yield* serviceResult(
           brokerExchange(s.computerUseBroker, token, input).catch((error: unknown) => {
             if (error instanceof HttpError) throw error
@@ -3534,7 +3548,8 @@ export function route(
         s.approvals.applyWebRules()
         s.artifacts.prune()
         if (!settings.enableArtifacts) yield* serviceResult(s.checkpointApps.stopAll())
-        if (!settings.enableRemoteDesktop) yield* serviceResult(s.remoteDesktop.stop())
+        if (!settings.enableRemoteDesktop && !s.remoteDesktop.status()?.botId)
+          yield* serviceResult(s.remoteDesktop.stop())
         if (input && typeof input === 'object' && 'enableMcpConnectionPooling' in input) {
           s.mcpApps.onPoolingPreferenceChanged()
         }

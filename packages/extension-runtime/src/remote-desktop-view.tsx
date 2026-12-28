@@ -16,6 +16,7 @@ function selectRemoteDesktopWorkspace(store: WorkspaceContextValue) {
     lockedUseActive: store.snapshot?.remoteDesktopSession?.lockedUseActive,
     connected: store.connected,
     connection: store.connection,
+    botDesktopSupported: store.snapshot?.botDesktopSupported,
     remoteDesktopEnabled: store.snapshot?.remoteDesktopEnabled,
     remoteDesktopStreamSupported: store.snapshot?.remoteDesktopStreamSupported,
     remoteDesktopMultiDisplaySupported: store.snapshot?.remoteDesktopMultiDisplaySupported,
@@ -34,31 +35,41 @@ export default function RemoteDesktopView({ entityId }: { entityId?: string }) {
     </HostPage>
   )
 }
-export function RemoteDesktopViewer() {
+export function RemoteDesktopViewer({ botId }: { botId?: string }) {
   const {
     request,
     agentWaitingForUnlock,
     lockedUseActive,
     connected,
     connection,
+    botDesktopSupported,
     remoteDesktopEnabled,
     remoteDesktopStreamSupported,
     remoteDesktopMultiDisplaySupported,
   } = useSelectedWorkspace(selectRemoteDesktopWorkspace)
-  if (remoteDesktopEnabled === undefined) return null
+  if (!botId && remoteDesktopEnabled === undefined) return null
   return (
     <DesktopViewer
+      botId={botId}
       request={request}
       agentWaitingForUnlock={agentWaitingForUnlock}
       lockedUseActive={lockedUseActive}
       connected={connected}
-      enabled={remoteDesktopEnabled === true}
-      multiDisplaySupported={remoteDesktopMultiDisplaySupported === true}
-      unlockUrl={async (id) => {
-        if (!connection) throw new Error('Computer offline')
-        const ticket = await request('/api/remote-desktop/unlock-ticket', { id }, responses.ticket)
-        return createRuntimeClient(connection).socketUrl('/ws/remote-desktop/unlock', ticket)
-      }}
+      enabled={botId ? botDesktopSupported === true : remoteDesktopEnabled === true}
+      multiDisplaySupported={!botId && remoteDesktopMultiDisplaySupported === true}
+      unlockUrl={
+        botId
+          ? undefined
+          : async (id) => {
+              if (!connection) throw new Error('Computer offline')
+              const ticket = await request(
+                '/api/remote-desktop/unlock-ticket',
+                { id },
+                responses.ticket,
+              )
+              return createRuntimeClient(connection).socketUrl('/ws/remote-desktop/unlock', ticket)
+            }
+      }
       streamUrl={
         remoteDesktopStreamSupported
           ? async (id) => {

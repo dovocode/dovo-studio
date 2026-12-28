@@ -4,7 +4,7 @@ import { BotSkillProposals } from './bot-skill-proposals'
 import { BotAvatarEditor } from './bot-avatar-editor'
 import { BotResourceEditor } from './bot-resource-editor'
 import { botScope } from './bot-scope'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   botResultSchema,
   botTemplateText,
@@ -24,6 +24,12 @@ import { Schema } from 'effect'
 import { useConfirmation, useWorkspace } from '@dovo/studio-core'
 import {
   Button,
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
   FormField,
   Input,
   Textarea,
@@ -38,6 +44,10 @@ import { taskActionClient, taskRowPatch } from '../list/task-row-actions'
 import { BotMemory } from './bot-memory'
 import { BotRoutines } from './bot-routines'
 import { BotIntelligencePanel } from './bot-intelligence-panel'
+
+const RemoteDesktopViewer = lazy(async () => ({
+  default: (await import('@dovo/extension-runtime/remote-desktop-viewer')).RemoteDesktopViewer,
+}))
 
 type Draft = {
   name: string
@@ -115,9 +125,14 @@ export function BotSettings({
   ])
   const [draft, setDraft] = useState<Draft | undefined>(() => readPersistedDraft(scope))
   const [busy, setBusy] = useState(false)
+  const [desktopOpen, setDesktopOpen] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const lock = useRef(false)
+  const desktopEnabled = hostBot?.desktop === true
+  useEffect(() => {
+    if (!desktopEnabled || store.snapshot?.botDesktopSupported !== true) setDesktopOpen(false)
+  }, [desktopEnabled, store.snapshot?.botDesktopSupported])
   if (!hostBot) return null
   const value = draft ?? {
     name: task.title,
@@ -463,6 +478,70 @@ export function BotSettings({
                 </Button>
               </div>
             )}
+            {store.snapshot?.botDesktopSupported === true && (
+              <div className="space-y-2 rounded-md border border-border/70 px-3 py-2">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs font-medium text-foreground">
+                      {uiText('Dedicated computer')}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {uiText(
+                        'Docker starts Ubuntu XFCE with Chrome and Cua Driver on the first writable turn. Only desktop access changes. Turning this off keeps the files and restores shared computer settings.',
+                      )}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={desktopEnabled ? 'secondary' : 'outline'}
+                    aria-label={uiText('Dedicated computer')}
+                    aria-pressed={desktopEnabled}
+                    disabled={disabled}
+                    onClick={() => {
+                      void run(async () => {
+                        const baseRevision = hostBot.revision
+                        const result = await client.request(
+                          '/api/bots/update',
+                          {
+                            id: task.id,
+                            expectedRevision: baseRevision,
+                            desktop: !desktopEnabled,
+                          },
+                          botResultSchema,
+                        )
+                        setAck({ before: task.bot?.revision ?? baseRevision, bot: result.bot })
+                        advanceDraftRevision(baseRevision, result.bot)
+                        setNotice(
+                          result.bot.desktop === true
+                            ? uiText('Dedicated computer enabled.')
+                            : uiText('Dedicated computer disabled.'),
+                        )
+                        await refresh()
+                      })
+                    }}
+                  >
+                    {desktopEnabled ? uiText('On') : uiText('Off')}
+                  </Button>
+                </div>
+                {desktopEnabled && (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={!store.connected || busy}
+                      onClick={() => setDesktopOpen(true)}
+                    >
+                      {uiText('Open Bot computer')}
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      {uiText('Send the Bot a message to start its desktop before connecting.')}
+                    </span>
+                  </div>
+                )}
+              </div>
+            )}
             <FormField label={uiText('Name')}>
               <Input
                 aria-label="Bot name"
@@ -760,6 +839,41 @@ export function BotSettings({
       )}
       {section === 'memory' && <BotMemory key={scope} taskId={task.id} />}
       {section === 'routines' && <BotRoutines taskId={task.id} />}
+      {desktopOpen && desktopEnabled && store.snapshot?.botDesktopSupported === true && (
+        <Dialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDesktopOpen(false)
+          }}
+        >
+          <DialogContent className="flex max-h-[92dvh] max-w-6xl flex-col overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>
+                {task.title} · {uiText('Bot computer')}
+              </DialogTitle>
+              <DialogDescription>
+                {uiText(
+                  'Only sign in to accounts you want this Bot to use. Chrome keeps its profile between sessions.',
+                )}
+              </DialogDescription>
+            </DialogHeader>
+            <Suspense
+              fallback={
+                <p role="status" className="text-sm text-muted-foreground">
+                  {uiText('Loading Bot computer viewer…')}
+                </p>
+              }
+            >
+              <RemoteDesktopViewer key={task.id} botId={task.id} />
+            </Suspense>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setDesktopOpen(false)}>
+                {uiText('Close')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   )
 }

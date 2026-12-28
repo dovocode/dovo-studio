@@ -22,6 +22,11 @@ await cp(
   new URL('../packages/runtime/dist/sandbox-image/', import.meta.url),
   { recursive: true },
 )
+await cp(
+  new URL('../packages/runtime/bot-desktop/', import.meta.url),
+  new URL('../packages/runtime/dist/bot-desktop/', import.meta.url),
+  { recursive: true },
+)
 
 // Bundle the official Cua Driver skill pack with the runtime for offline, version-locked turns.
 await cp(

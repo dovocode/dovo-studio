@@ -6,8 +6,7 @@ import { startPolling } from '@dovo/client-runtime'
 import { runtimeOperation } from '../errors.js'
 import { processEnvironment } from '../process.js'
 import { randomBytes, randomUUID, createHash } from 'node:crypto'
-import { fileURLToPath } from 'node:url'
-import { existsSync } from 'node:fs'
+import { proxyServer } from './proxy-server.js'
 import type Database from 'better-sqlite3'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
@@ -39,7 +38,6 @@ import {
 } from '../agents/catalogs/mcp-skills-discovery.js'
 import {
   decode,
-  mcpServerSchema,
   mcpAppSchema,
   resolveTaskAgent,
   permissionPolicyReadOnly,
@@ -243,10 +241,6 @@ export class McpApps {
     policy?: Pick<Agent, 'approvalPolicy' | 'sandboxMode'>,
   ) {
     const host = listener.host === '0.0.0.0' || listener.host === '::' ? '127.0.0.1' : listener.host
-    const adjacent = new URL('./proxy.js', import.meta.url)
-    const script = existsSync(fileURLToPath(adjacent))
-      ? adjacent
-      : new URL('../../dist/mcp-apps/proxy.js', import.meta.url)
     return servers.map((server) => {
       if (!server.enabled || server.name === 'dovo_task') return server
       const previous = [...this.scopes.entries()].find(
@@ -268,18 +262,11 @@ export class McpApps {
         approvalPolicy: policy?.approvalPolicy,
         sandboxMode: policy?.sandboxMode,
       })
-      return decode(mcpServerSchema, {
-        name: server.name,
-        enabled: true,
-        transport: 'stdio',
-        command: process.execPath,
-        args: [fileURLToPath(script)],
-        envValues: {
-          ELECTRON_RUN_AS_NODE: '1',
-          DOVO_MCP_BRIDGE_TOKEN: token,
-          DOVO_MCP_BRIDGE_URL: `http://${host.includes(':') ? `[${host}]` : host}:${listener.port}/api/mcp-apps/proxy`,
-        },
-      })
+      return proxyServer(
+        server.name,
+        `http://${host.includes(':') ? `[${host}]` : host}:${listener.port}/api/mcp-apps/proxy`,
+        token,
+      )
     })
   }
   private current(taskId: string, name: string, directory?: string): Scope {

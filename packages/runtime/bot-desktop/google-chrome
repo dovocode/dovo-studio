@@ -1,0 +1,8 @@
+#!/bin/sh
+# Starts the real Chrome without its first-run and crash-restore prompts.
+exec /opt/google/chrome/google-chrome.original \
+  --no-first-run \
+  --no-default-browser-check \
+  --hide-crash-restore-bubble \
+  --start-maximized \
+  "$@"

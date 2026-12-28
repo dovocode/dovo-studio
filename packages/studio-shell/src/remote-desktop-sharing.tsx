@@ -71,7 +71,7 @@ function SharingStatus({ name }: { name: string }) {
           ? `${name}: ${session.viewer} is unlocking the desktop with macOS Screen Sharing`
           : session.locked
             ? `${name}: desktop locked · ${session.viewer} is waiting for unlock`
-            : `${name}: desktop ${session.control ? 'controlled' : 'viewed'} by ${session.viewer}`}
+            : `${name}: ${session.botId ? 'Bot computer' : 'desktop'} ${session.control ? 'controlled' : 'viewed'} by ${session.viewer}`}
       </p>
       <Button
         size="sm"

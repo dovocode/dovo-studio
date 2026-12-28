@@ -1,5 +1,8 @@
 # Remote desktop (experimental)
 
+To operate a [dedicated Bot computer](computer-use.md#dedicated-bot-computers), open **Bot
+settings** and choose **Open Bot computer**. You can leave remote access to the host display off.
+
 Remote desktop is off by default and belongs to each computer. In desktop/web **Settings → Remote
 desktop**, choose the host and enable the experimental feature. Mobile can change the host's flag in
 its computer preferences; the viewer is available on desktop, web and the native iPhone app. On

@@ -395,6 +395,17 @@ export async function updateCua({
   const workspaceYamlPath = join(root, 'pnpm-workspace.yaml')
   const cuaTsPath = join(root, 'packages/runtime/src/computer-use/cua.ts')
   const skillDir = join(root, 'packages/runtime/cua-skill')
+  const dockerfilePath = 'packages/runtime/bot-desktop/Dockerfile'
+  let dockerfile = await readFile(join(root, dockerfilePath), 'utf8')
+  for (const [name, value] of Object.entries({
+    CUA_DRIVER_VERSION: manifest.version,
+    CUA_DRIVER_SHA256_AMD64: manifest.assets['linux-x64'].sha256,
+    CUA_DRIVER_SHA256_ARM64: manifest.assets['linux-arm64'].sha256,
+  })) {
+    const pin = new RegExp(`^ARG ${name}=.*$`, 'm')
+    if (!pin.test(dockerfile)) throw new Error(`Missing ${name} in ${dockerfilePath}`)
+    dockerfile = dockerfile.replace(pin, `ARG ${name}=${value}`)
+  }
 
   const previousManifest = JSON.parse(await readFile(manifestPath, 'utf8'))
   const nextManifestText = `${JSON.stringify(manifest, null, 2)}\n`
@@ -433,6 +444,8 @@ export async function updateCua({
   if (await writeIfChanged(cuaTsPath, nextCuaTsText)) {
     changedFiles.push('packages/runtime/src/computer-use/cua.ts')
   }
+  if (await writeIfChanged(join(root, dockerfilePath), dockerfile))
+    changedFiles.push(dockerfilePath)
   if (await syncSkillDirectory(skillDir, skillFiles)) {
     changedFiles.push('packages/runtime/cua-skill/')
   }

@@ -96,6 +96,12 @@ void test('updateCua atomically updates manifest, SDK, and skill pack and is ide
     await mkdir(join(root, 'apps/desktop'), { recursive: true })
     await mkdir(join(root, 'packages/runtime/src/computer-use'), { recursive: true })
     await mkdir(join(root, 'packages/runtime/cua-skill'), { recursive: true })
+    await mkdir(join(root, 'packages/runtime/bot-desktop'), { recursive: true })
+    const dockerfile = join(root, 'packages/runtime/bot-desktop/Dockerfile')
+    await writeFile(
+      dockerfile,
+      'ARG CUA_DRIVER_VERSION=0.81.1\nARG CUA_DRIVER_SHA256_AMD64=old\nARG CUA_DRIVER_SHA256_ARM64=old\n',
+    )
 
     await writeFile(
       join(root, 'scripts/packaging/cua-driver-manifest.json'),
@@ -163,8 +169,13 @@ void test('updateCua atomically updates manifest, SDK, and skill pack and is ide
       'apps/desktop/package.json',
       'pnpm-workspace.yaml',
       'packages/runtime/src/computer-use/cua.ts',
+      'packages/runtime/bot-desktop/Dockerfile',
       'packages/runtime/cua-skill/',
     ])
+    assert.equal(
+      await readFile(dockerfile, 'utf8'),
+      `ARG CUA_DRIVER_VERSION=0.82.0\nARG CUA_DRIVER_SHA256_AMD64=${HASH('4')}\nARG CUA_DRIVER_SHA256_ARM64=${HASH('3')}\n`,
+    )
     assert.deepEqual(calls, [['pnpm', ['install']]])
     assert.equal(
       await readFile(join(root, 'packages/runtime/cua-skill/SKILL.md'), 'utf8'),

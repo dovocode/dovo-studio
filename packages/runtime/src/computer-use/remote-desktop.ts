@@ -68,6 +68,14 @@ async function connectDesktopDriver(command: string): Promise<DesktopDriver> {
   const launch = await resolveCuaMcpLaunch(command)
   if (!launch)
     throw new HttpError(409, 'Set up Cua Driver in Computer use settings on this computer first.')
+  return openDesktopDriver(launch)
+}
+
+export async function openDesktopDriver(launch: {
+  command: string
+  args: string[]
+  env?: Record<string, string>
+}): Promise<DesktopDriver> {
   const client = new Client({ name: 'dovo-remote-desktop', version: '1' })
   const transport = new StdioClientTransport({
     command: launch.command,
@@ -145,6 +153,7 @@ type StoredFrame = {
 
 type Session = {
   id: string
+  botId?: string
   deviceId: string
   viewer: string
   control: boolean
@@ -315,7 +324,10 @@ export class RemoteDesktop {
   private disposed = false
   private closing: Promise<void> = Promise.resolve()
   private readonly expiry = setInterval(() => {
-    if (this.session && (!this.enabled() || Date.now() - this.session.seen > 30000))
+    if (
+      this.session &&
+      (!this.allowed(this.session.botId) || Date.now() - this.session.seen > 30000)
+    )
       void this.stop().catch((error) => this.report(error))
   }, 1000).unref()
   constructor(
@@ -327,7 +339,14 @@ export class RemoteDesktop {
     private isLocked: () => Promise<boolean> = desktopLocked,
     private isLockedUseActive: () => boolean = () => false,
     private agentWaitingForUnlock: () => boolean = () => false,
+    private bots?: {
+      enabled(botId: string): boolean
+      connect(botId: string): Promise<DesktopDriver>
+    },
   ) {}
+  private allowed(botId?: string) {
+    return botId === undefined ? this.enabled() : this.bots?.enabled(botId) === true
+  }
   async releaseAgentSession(taskId?: string) {
     const device = this.session?.deviceId
     if (!device?.startsWith('agent:') || (taskId !== undefined && device !== 'agent:' + taskId))
@@ -337,15 +356,18 @@ export class RemoteDesktop {
   }
   status() {
     const session = this.session
-    const reserved = this.isLockedUseActive()
-    return session && this.enabled()
+    const reserved = !session?.botId && this.isLockedUseActive()
+    return session && this.allowed(session.botId)
       ? {
           id: session.id,
+          ...(session.botId ? { botId: session.botId } : {}),
           viewer: session.viewer,
           controlOwner: session.deviceId.startsWith('agent:')
             ? ('agent' as const)
             : ('human' as const),
-          ...(this.agentWaitingForUnlock() ? { agentWaitingForUnlock: true } : {}),
+          ...(!session.botId && this.agentWaitingForUnlock()
+            ? { agentWaitingForUnlock: true }
+            : {}),
           ...(reserved ? { lockedUseActive: true, locked: true, unlockSupported: false } : {}),
           control: !reserved && session.control,
           ...(session.locked
@@ -367,13 +389,13 @@ export class RemoteDesktop {
   }
   private assert(session: Session, authorize: () => void) {
     authorize()
-    if (this.disposed || !this.enabled())
+    if (this.disposed || !this.allowed(session.botId))
       throw new HttpError(403, 'Experimental remote desktop is disabled on this computer.')
     if (this.session !== session)
       throw new HttpError(410, 'Desktop session ended. Start a new session.')
   }
   private async refreshLockState(session: Session, authorize: () => void) {
-    const locked = (await this.isLocked()) || this.isLockedUseActive()
+    const locked = !session.botId && ((await this.isLocked()) || this.isLockedUseActive())
     this.assert(session, authorize)
     if (locked !== session.locked) {
       session.locked = locked
@@ -390,6 +412,7 @@ export class RemoteDesktop {
     if (!session || session.id !== id)
       throw new HttpError(410, 'Desktop session ended. Start a new session.')
     this.assert(session, authorize)
+    if (session.botId) throw new HttpError(403, 'A Bot computer cannot unlock this host.')
     if (session.deviceId !== deviceId)
       throw new HttpError(403, 'This desktop session belongs to another device.')
     if (this.isLockedUseActive()) throw new HttpError(409, 'Locked computer use is active.')
@@ -441,6 +464,10 @@ export class RemoteDesktop {
     if (session.driver) return session.driver
     const connect = () => {
       this.assert(session, authorize)
+      if (session.botId) {
+        if (!this.bots) throw new HttpError(409, 'Bot computer unavailable.')
+        return this.bots.connect(session.botId)
+      }
       return this.connect(this.command())
     }
     session.driver = this.closing.then(connect, connect)
@@ -457,7 +484,7 @@ export class RemoteDesktop {
       windows: tools ? tools.has('list_windows') && tools.has('bring_to_front') : false,
       apps: tools ? tools.has('list_apps') && tools.has('launch_app') : false,
       hotkey: tools ? tools.has('hotkey') : false,
-      platform: process.platform,
+      platform: session.botId ? 'linux' : process.platform,
     }
     if (!session.sessionPrepared && tools) {
       session.sessionPrepared = true
@@ -925,12 +952,17 @@ export class RemoteDesktop {
       }
       return { session: null }
     }
-    if (!this.enabled() || this.disposed)
+    const start = input.action === 'start' || input.action === 'start-bot'
+    const botId = input.action === 'start-bot' ? input.botId : undefined
+    if (botId && deviceId.startsWith('agent:'))
+      throw new HttpError(403, 'Only paired human clients can view a Bot computer.')
+    if (!this.allowed(start ? botId : this.session?.botId) || this.disposed)
       throw new HttpError(403, 'Experimental remote desktop is disabled on this computer.')
-    if (input.action === 'start' && !this.session) {
+    if (start && !this.session) {
       // Reserve synchronously before connecting. Concurrent starts cannot create two drivers.
       const session: Session = {
         id: input.id,
+        botId,
         deviceId,
         viewer,
         control: false,
@@ -948,7 +980,7 @@ export class RemoteDesktop {
       this.changed()
     }
     const session = this.session
-    if (!session || session.id !== input.id)
+    if (!session || session.id !== input.id || (start && botId !== session.botId))
       throw new HttpError(409, 'Another desktop session is active, or this session has ended.')
     if (session.deviceId !== deviceId)
       throw new HttpError(403, 'This desktop session belongs to another device.')
@@ -1054,7 +1086,7 @@ export class RemoteDesktop {
         return { session: this.status(), frame: captured.frame.value }
       })
     } catch (error) {
-      failedStart = input.action === 'start'
+      failedStart = start
       throw error
     } finally {
       if (failedStart && this.session === session) await this.stop()

@@ -40,12 +40,25 @@ const messageSchema = Schema.Union([
 ])
 
 /** Only desktop commands and one-use socket tickets cross this bridge, never Mac credentials. */
-export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
+export function MobileRemoteDesktop({
+  onClose,
+  botId,
+  botName,
+}: {
+  onClose: () => void
+  botId?: string
+  botName?: string
+}) {
   const uiText = useInterfaceText()
 
   const { styles } = useTheme()
   const { connected, snapshot, connection, readEffect } = useRuntime()
-  const session = snapshot?.remoteDesktopSession
+  const isBot = Boolean(botId)
+  const enabled = isBot
+    ? snapshot?.botDesktopSupported === true
+    : snapshot?.remoteDesktopEnabled === true
+  const multiDisplaySupported = !isBot && snapshot?.remoteDesktopMultiDisplaySupported === true
+  const session = isBot ? undefined : snapshot?.remoteDesktopSession
   const web = useRef<WebView>(null)
   const [foreground, setForeground] = useState(AppState.currentState !== 'background')
   const [generation, setGeneration] = useState(0)
@@ -58,6 +71,15 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
     web.current?.injectJavaScript(
       `window.dispatchEvent(new MessageEvent('message',{data:${JSON.stringify({ channel: 'dovo-desktop', ...value }).replace(/</g, '\\u003c')}}));true;`,
     )
+  const configurationMessage = (autoResume?: boolean) => ({
+    type: 'configure',
+    connected,
+    enabled,
+    streamSupported: snapshot?.remoteDesktopStreamSupported === true,
+    multiDisplaySupported,
+    ...(botId ? { botId } : {}),
+    ...(autoResume !== undefined ? { autoResume } : {}),
+  })
   const stop = async (id = live.current.id) => {
     if (!id) return
     try {
@@ -97,20 +119,8 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
     }
   }, [])
   useEffect(() => {
-    if (ready.current)
-      post({
-        type: 'configure',
-        connected,
-        enabled: snapshot?.remoteDesktopEnabled === true,
-        streamSupported: snapshot?.remoteDesktopStreamSupported === true,
-        multiDisplaySupported: snapshot?.remoteDesktopMultiDisplaySupported === true,
-      })
-  }, [
-    connected,
-    snapshot?.remoteDesktopEnabled,
-    snapshot?.remoteDesktopStreamSupported,
-    snapshot?.remoteDesktopMultiDisplaySupported,
-  ])
+    if (ready.current) post(configurationMessage())
+  }, [connected, enabled, snapshot?.remoteDesktopStreamSupported, multiDisplaySupported, botId])
   return (
     <SafeModal visible animationType="slide" onRequestClose={onClose}>
       <View
@@ -120,11 +130,20 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
         ]}
       >
         <Text style={styles.text}>
-          <InterfaceText>{'Remote desktop'}</InterfaceText>
+          {isBot ? (
+            botName ? (
+              `${botName} · ${uiText('Bot computer')}`
+            ) : (
+              <InterfaceText>{'Bot computer'}</InterfaceText>
+            )
+          ) : (
+            <InterfaceText>{'Remote desktop'}</InterfaceText>
+          )}
         </Text>
         <IconButton label={uiText('Close')} icon="close" variant="bordered" onPress={onClose} />
       </View>
-      {!live.current.id &&
+      {!isBot &&
+        !live.current.id &&
         (session?.lockedUseActive ? (
           <Text style={styles.text}>
             <InterfaceText>{'Locked computer-use session in progress on this Mac'}</InterfaceText>
@@ -185,19 +204,14 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
               ready.current = true
               const shouldResume = resumeOnForeground.current
               resumeOnForeground.current = false
-              post({
-                type: 'configure',
-                connected,
-                enabled: snapshot?.remoteDesktopEnabled === true,
-                streamSupported: snapshot?.remoteDesktopStreamSupported === true,
-                multiDisplaySupported: snapshot?.remoteDesktopMultiDisplaySupported === true,
-                autoResume: shouldResume,
-              })
+              post(configurationMessage(shouldResume))
               return
             }
             const version = epoch.current
             const respond = async () => {
               if (message.action !== 'desktop') {
+                if (isBot && message.action === 'unlock')
+                  throw new Error('Unlock is not supported for a Bot computer')
                 if (!connection || message.sessionId !== live.current.id)
                   throw new Error('Desktop session ended')
                 const ticketPath =
@@ -214,7 +228,16 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
                 return createRuntimeClient(connection).socketUrl(socketPath, ticket)
               }
               const input = message.input
-              if (input.action === 'start') {
+              const isStart = input.action === 'start' || input.action === 'start-bot'
+              if (isBot) {
+                if (input.action === 'start')
+                  throw new Error('Use start-bot to open a Bot computer')
+                if (input.action === 'start-bot' && input.botId !== botId)
+                  throw new Error('Wrong Bot computer target')
+              } else if (input.action === 'start-bot') {
+                throw new Error('Unsupported desktop action')
+              }
+              if (isStart) {
                 if (live.current.id && live.current.id !== input.id)
                   throw new Error('Stop the current desktop session first')
                 live.current.id = input.id
@@ -222,8 +245,12 @@ export function MobileRemoteDesktop({ onClose }: { onClose: () => void }) {
               const result = await runClientEffect(
                 readEffect('/api/remote-desktop', input, remoteDesktopResponseSchema),
               )
-              if (input.action === 'stop' && live.current.id === input.id) live.current.id = null
-              if ((!live.current.active || version !== epoch.current) && input.action === 'start')
+              if (
+                (input.action === 'stop' || (isStart && !result.session)) &&
+                live.current.id === input.id
+              )
+                live.current.id = null
+              if ((!live.current.active || version !== epoch.current) && isStart)
                 await stop(input.id)
               return result
             }

@@ -109,6 +109,8 @@ export const botSchema = mutableStruct({
   wakeups: Schema.optional(maxValue(mutableArray(botWakeupSchema), BOT_WAKEUP_MAX_PER_BOT)),
   /** When enabled, @mentioning this Bot automatically starts its isolated child thread. */
   autoRunOnMention: Schema.optional(Schema.Boolean),
+  /** Use this Bot's dedicated Ubuntu desktop instead of the runtime's computer-use settings. */
+  desktop: Schema.optional(Schema.Boolean),
   /** Optional proactive read-only Look Around schedule & focus configuration. */
   lookAround: Schema.optional(botLookAroundConfigSchema),
 })

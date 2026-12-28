@@ -4,7 +4,7 @@ import { Choice } from '../ui/controls/choice'
 import { taskHref } from '../shell/task-route'
 import { BotSkillProposals } from './bot-skill-proposals'
 import { BotAvatarEditor } from './bot-avatar-editor'
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { View } from 'react-native'
 import { router } from 'expo-router'
 import { copyText } from '../ui/content/clipboard'
@@ -24,6 +24,7 @@ import {
   emptyBotResources,
   nextBotDraftRevision,
   taskResources,
+  type Bot,
   type Task,
 } from '@dovo/protocol'
 import { Schema } from 'effect'
@@ -32,12 +33,17 @@ import { computerDraftKey, detailDraftKey } from '../runtime/state/detail-drafts
 import { HarnessSettings } from '../tasks/detail/harness-settings'
 import { Action } from '../ui/controls/action'
 import { Text } from '../ui/content/text'
-import { BotEditor } from './bot-editor'
+import { BotEditor, type BotText } from './bot-editor'
 import { BotResources } from './bot-resources'
 import { BotMemory } from './bot-memory'
 import { BotWakeupsSection } from './bot-wakeups'
 import { BotIntelligenceCard } from './bot-intelligence-card'
 import { useAction } from '../ui/controls/use-action'
+import { useTheme } from '../ui/theme'
+
+const MobileRemoteDesktop = lazy(async () => ({
+  default: (await import('../screens/remote-desktop')).MobileRemoteDesktop,
+}))
 
 export type BotSection = 'settings' | 'mcp' | 'skill' | 'memory' | 'routines'
 
@@ -74,6 +80,7 @@ function BotSettingsEditor({
   const uiText = useInterfaceText()
 
   const { profile, connected, snapshot, callEffect } = useRuntime()
+  const { styles } = useTheme()
   const { act, busy, error } = useAction()
   const [deleting, setDeleting] = useState(false)
   const [deleted, setDeleted] = useState(false)
@@ -91,17 +98,43 @@ function BotSettingsEditor({
   )
   const [memory, setMemory] = useState(initialSection === 'memory')
   const [routines, setRoutines] = useState(initialSection === 'routines')
+  const [desktopOpen, setDesktopOpen] = useState(false)
   const [templateStatus, setTemplateStatus] = useState('')
+  const [ack, setAck] = useState<{ before: string; bot: Bot }>()
   const [revision] = useState(task.bot?.revision)
   const title = useRef(task.title)
   const currentRevision = useRef(revision)
   const baseline = useRef(task.bot)
-  const bot = task.bot
+  const bot = ack && task.bot?.revision === ack.before ? ack.bot : task.bot
+  const desktopEnabled = bot?.desktop === true
+  useEffect(() => {
+    if (!desktopEnabled || snapshot?.botDesktopSupported !== true) setDesktopOpen(false)
+  }, [desktopEnabled, snapshot?.botDesktopSupported])
   if (!bot) return null
   const lifecycle = botLifecyclePresentation(bot.state, task)
+  const acknowledge = (updated: Bot) =>
+    setAck({ before: task.bot?.revision ?? bot.revision, bot: updated })
+  const saveSetting = (updated: Bot, draft: BotText, retain: (value: Partial<BotText>) => void) => {
+    acknowledge(updated)
+    // A replay can acknowledge another edit. Never move a draft past that conflict.
+    if (
+      draft.expectedRevision !== bot.revision ||
+      updated.role !== bot.role ||
+      updated.responsibilities !== bot.responsibilities ||
+      updated.backupAgentId !== bot.backupAgentId ||
+      JSON.stringify(updated.backupAgentIds ?? []) !== JSON.stringify(bot.backupAgentIds ?? []) ||
+      JSON.stringify(updated.resources ?? emptyBotResources()) !==
+        JSON.stringify(bot.resources ?? emptyBotResources())
+    )
+      return
+    currentRevision.current = updated.revision
+    baseline.current = updated
+    retain({ expectedRevision: updated.revision })
+  }
   return (
     <BotEditor
       draftKey={computerDraftKey(profile, 'bot', task.id)}
+      busy={busy}
       initial={{
         name: task.title,
         role: bot.role,
@@ -163,12 +196,13 @@ function BotSettingsEditor({
           value.responsibilities !==
             (value.originalResponsibilities ?? baseline.current?.responsibilities)
         ) {
+          const baseRevision = value.expectedRevision ?? currentRevision.current
           const result = await runClientEffect(
             callEffect(
               '/api/bots/update',
               {
                 id: task.id,
-                expectedRevision: value.expectedRevision ?? currentRevision.current,
+                expectedRevision: baseRevision,
                 role: value.role,
                 ...(snapshot?.botResourcesSupported ? { resources: value.resources } : {}),
                 responsibilities: value.responsibilities,
@@ -184,6 +218,7 @@ function BotSettingsEditor({
               botResultSchema,
             ),
           )
+          acknowledge(result.bot)
           currentRevision.current = result.bot.revision
           baseline.current = result.bot
           retain({
@@ -196,7 +231,7 @@ function BotSettingsEditor({
         }
       }}
     >
-      {(draft, retain) => (
+      {(draft, retain, saving) => (
         <>
           <View style={{ gap: 12 }}>
             <Text accessibilityLiveRegion="polite">
@@ -211,7 +246,7 @@ function BotSettingsEditor({
             {!!error && <Text accessibilityRole="alert">{error}</Text>}
             <Action
               label={bot.state === 'paused' ? uiText('Resume Bot') : uiText('Pause new work')}
-              disabled={!connected || busy || !snapshot?.botsSupported}
+              disabled={!connected || busy || saving || !snapshot?.botsSupported}
               onPress={() =>
                 act(async () => {
                   const result = await runClientEffect(
@@ -225,16 +260,7 @@ function BotSettingsEditor({
                       botResultSchema,
                     ),
                   )
-                  // A no-op may acknowledge an external edit. Advance only our own unchanged baseline.
-                  if (
-                    draft.expectedRevision === bot.revision &&
-                    result.bot.role === bot.role &&
-                    result.bot.responsibilities === bot.responsibilities &&
-                    result.bot.backupAgentId === bot.backupAgentId &&
-                    JSON.stringify(result.bot.resources ?? emptyBotResources()) ===
-                      JSON.stringify(bot.resources ?? emptyBotResources())
-                  )
-                    retain({ expectedRevision: result.bot.revision })
+                  saveSetting(result.bot, draft, retain)
                 })
               }
             />
@@ -326,7 +352,7 @@ function BotSettingsEditor({
                     : uiText('Auto-run on @mention: Off')
                 }
                 secondary
-                disabled={!connected || busy}
+                disabled={!connected || busy || saving}
                 onPress={() =>
                   act(async () => {
                     const result = await runClientEffect(
@@ -340,12 +366,50 @@ function BotSettingsEditor({
                         botResultSchema,
                       ),
                     )
-                    currentRevision.current = result.bot.revision
-                    baseline.current = result.bot
-                    retain({ expectedRevision: result.bot.revision })
+                    saveSetting(result.bot, draft, retain)
                   })
                 }
               />
+            )}
+            {snapshot?.botDesktopSupported === true && (
+              <View style={{ gap: 6 }}>
+                <Action
+                  label={
+                    desktopEnabled
+                      ? uiText('Dedicated computer: On')
+                      : uiText('Dedicated computer: Off')
+                  }
+                  secondary
+                  disabled={!connected || busy || saving || !snapshot?.botsSupported}
+                  onPress={() =>
+                    act(async () => {
+                      const result = await runClientEffect(
+                        callEffect(
+                          '/api/bots/update',
+                          { id: task.id, expectedRevision: bot.revision, desktop: !desktopEnabled },
+                          botResultSchema,
+                        ),
+                      )
+                      saveSetting(result.bot, draft, retain)
+                    })
+                  }
+                />
+                <Text style={styles.muted}>
+                  <InterfaceText>
+                    {
+                      'Docker starts Ubuntu XFCE with Chrome and Cua Driver on the first writable turn. Only desktop access changes. Turning this off keeps the files and restores shared computer settings.'
+                    }
+                  </InterfaceText>
+                </Text>
+                {desktopEnabled && (
+                  <Action
+                    label={uiText('Open Bot computer')}
+                    secondary
+                    disabled={!connected || busy || saving}
+                    onPress={() => setDesktopOpen(true)}
+                  />
+                )}
+              </View>
             )}
             <Action label={uiText('Avatar')} secondary onPress={() => setAvatar(true)} />
             <Action
@@ -387,21 +451,22 @@ function BotSettingsEditor({
                   label={
                     bot.lookAround?.enabled ? uiText('Look around: On') : uiText('Look around: Off')
                   }
-                  disabled={!connected || busy}
+                  disabled={!connected || busy || saving}
                   onPress={() =>
                     act(async () => {
                       const base = bot.lookAround ?? defaultBotLookAroundConfig('UTC')
-                      await runClientEffect(
+                      const result = await runClientEffect(
                         callEffect(
                           '/api/bots/update',
                           {
                             id: task.id,
-                            expectedRevision: currentRevision.current ?? bot.revision,
+                            expectedRevision: bot.revision,
                             lookAround: { ...base, enabled: !base.enabled },
                           },
                           botResultSchema,
                         ),
                       )
+                      saveSetting(result.bot, draft, retain)
                     })
                   }
                 />
@@ -484,22 +549,22 @@ function BotSettingsEditor({
           )}
           {avatar && (
             <BotAvatarEditor
-              task={task}
+              task={{ ...task, bot }}
               onClose={() => setAvatar(false)}
-              onSaved={(result) => {
-                if (
-                  draft.expectedRevision === bot.revision &&
-                  result.bot.role === bot.role &&
-                  result.bot.responsibilities === bot.responsibilities
-                ) {
-                  currentRevision.current = result.bot.revision
-                  baseline.current = result.bot
-                  retain({ expectedRevision: result.bot.revision })
-                }
-              }}
+              onSaved={(result) => saveSetting(result.bot, draft, retain)}
             />
           )}
           {harness && <HarnessSettings task={task} onClose={() => setHarness(false)} />}
+          {desktopOpen && desktopEnabled && snapshot?.botDesktopSupported === true && (
+            <Suspense fallback={null}>
+              <MobileRemoteDesktop
+                key={task.id}
+                botId={task.id}
+                botName={task.title}
+                onClose={() => setDesktopOpen(false)}
+              />
+            </Suspense>
+          )}
           {memory && <BotMemory taskId={task.id} onClose={() => setMemory(false)} />}
           {routines && (
             <Sheet title={uiText('Routines')} onClose={() => setRoutines(false)}>
@@ -512,8 +577,9 @@ function BotSettingsEditor({
               children={
                 resources === 'skill' ? (
                   <BotSkillProposals
-                    task={task}
+                    task={{ ...task, bot }}
                     onSaved={(result) => {
+                      acknowledge(result.bot)
                       if (
                         draft.expectedRevision === bot.revision &&
                         JSON.stringify(draft.resources ?? emptyBotResources()) ===
@@ -562,6 +628,7 @@ function BotSettingsEditor({
                     botResultSchema,
                   ),
                 )
+                acknowledge(result.bot)
                 currentRevision.current = result.bot.revision
                 baseline.current = result.bot
                 const nextRevision = nextBotDraftRevision({

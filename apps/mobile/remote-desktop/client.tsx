@@ -64,7 +64,14 @@ const unlockUrl = async (id: string) =>
 const streamUrl = async (id: string) =>
   decode(Schema.String, await call({ action: 'stream', sessionId: id }))
 function App() {
-  const [configuration, configure] = useState({
+  const [configuration, configure] = useState<{
+    connected: boolean
+    enabled: boolean
+    streamSupported: boolean
+    multiDisplaySupported?: boolean
+    autoResume: boolean
+    botId?: string
+  }>({
     connected: false,
     enabled: false,
     streamSupported: false,
@@ -78,7 +85,9 @@ function App() {
         connected: Schema.Boolean,
         enabled: Schema.Boolean,
         streamSupported: Schema.optional(Schema.Boolean),
+        multiDisplaySupported: Schema.optional(Schema.Boolean),
         autoResume: Schema.optional(Schema.Boolean),
+        botId: Schema.optional(Schema.String),
       })
       const result = Schema.decodeUnknownOption(configuration)(event.data)
       if (result._tag === 'Some')
@@ -86,7 +95,9 @@ function App() {
           connected: result.value.connected,
           enabled: result.value.enabled,
           streamSupported: result.value.streamSupported === true,
+          multiDisplaySupported: result.value.multiDisplaySupported,
           autoResume: result.value.autoResume === true,
+          botId: result.value.botId,
         })
     }
     window.addEventListener('message', receive)
@@ -98,8 +109,10 @@ function App() {
       request={request}
       connected={configuration.connected}
       enabled={configuration.enabled}
-      unlockUrl={unlockUrl}
+      botId={configuration.botId}
+      unlockUrl={configuration.botId ? undefined : unlockUrl}
       streamUrl={configuration.streamSupported ? streamUrl : undefined}
+      multiDisplaySupported={configuration.botId ? false : configuration.multiDisplaySupported}
       autoResume={configuration.autoResume}
     />
   )

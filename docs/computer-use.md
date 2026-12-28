@@ -2,10 +2,10 @@
 
 Open **Computer use** in desktop/web settings and select the runtime host. On mobile, open the
 computer’s page and choose **Computer use**. Packaged Dovo Desktop and Server builds bundle Cua
-Driver `0.81.1` automatically when **Cua Driver executable** is left empty. Set **Cua Driver
-executable** to a full path only if you want to override the bundled driver with a custom
-installation; when no bundled binary is present, Dovo falls back to detecting `cua-driver` on the
-runtime’s PATH and its standard installation folder (`~/.local/bin` on macOS/Linux,
+Driver automatically when **Cua Driver executable** is left empty. Set **Cua Driver executable** to
+a full path only if you want to override the bundled driver with a custom installation; when no
+bundled binary is present, Dovo falls back to detecting `cua-driver` on the runtime’s PATH and its
+standard installation folder (`~/.local/bin` on macOS/Linux,
 `%LOCALAPPDATA%\Programs\Cua\cua-driver\bin` on Windows). Paths containing spaces do not need shell
 quoting.
 
@@ -29,9 +29,45 @@ Review the output: an empty list is not evidence of working desktop access. Chec
 screenshots or send desktop input. Setup actions are serialized on the runtime and never
 automatically retried. Refresh after an error or timeout before deciding whether to retry.
 
+## Dedicated Bot computers
+
+Open [Bot settings](bots.md) on a paired client and turn on **Dedicated computer**. Send the Bot a
+message with write access. On first use the runtime builds an Ubuntu XFCE image with Google Chrome
+and Cua Driver. The runtime needs Docker with Linux containers, internet access for the build and
+support for Chrome’s sandbox. The first download can take several minutes. Older runtimes hide this
+option. If startup fails, check Docker and retry the message. Dovo never switches the Bot to the
+host display after a failed start.
+
+Each Bot has a separate desktop and home folder. Its own turns, explicit calls to the Bot and its
+jobs use that desktop, one turn at a time. An ordinary mention or a child thread does not inherit
+it. Plan mode, read-only turns and turns in a container sandbox cannot use it. This setting changes
+desktop access only. Shell, project and other browser tools keep their usual permissions and run
+outside the desktop.
+
+### Take control for sign-in or verification
+
+1. While the desktop is running, choose **Open Bot computer** and **Connect to Bot computer**.
+   Connecting blocks new Bot desktop actions and waits for an action in progress to finish. You
+   start in view-only mode. Only one [desktop viewer](remote-desktop.md) can connect to a runtime at
+   a time. You can leave sharing of the physical display off.
+2. Choose **Enable control**. Complete the login or human verification yourself in Chrome. Keep
+   passwords out of chat. Only use an account you want the Bot to access. The Bot can see the page
+   and use the signed-in session once you disconnect.
+3. Choose **Stop sharing**. Tell the Bot to continue if it was waiting for your reply.
+
+The desktop stops after 10 minutes without a turn or a viewer. Chrome’s profile and files in
+`/home/bot` stay in a per-Bot Docker volume. Turning off **Dedicated computer** keeps those files
+and returns future turns to the runtime’s computer-use settings, which can allow shared desktop
+access. Sign out in Chrome before handing the desktop back if you want to end a browser session. The
+runtime reuses the locally built image. To update Chrome manually, rebuild the image with
+`docker build --no-cache -t <current-image-tag> packages/runtime/bot-desktop` from the matching
+source checkout. Use the image tag shown for the running Bot in Docker. The next container uses it.
+
+## Host computer use
+
 ### Agent skills
 
-Dovo bundles the official `cua-driver@0.81.1` skill pack (`SKILL.md`, `WORKFLOW.md`, `RUNTIME.md`,
+Dovo bundles the official `cua-driver` skill pack (`SKILL.md`, `WORKFLOW.md`, `RUNTIME.md`,
 `BROWSER.md`, `RECORDING.md`, `VISUAL.md`, `EMBEDDING.md`, and the `MACOS.md` / `WINDOWS.md` /
 `LINUX.md` platform guides) directly with the runtime. When using the bundled driver, opted-in
 writable turns load that bundled skill pack offline without downloading from GitHub or modifying

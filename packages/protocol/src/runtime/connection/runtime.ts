@@ -767,6 +767,8 @@ export const snapshotSchema = mutableStruct({
   /** Loopback in-process Streamable HTTP MCP endpoint (`/api/agent-tools/mcp`) available. */
   inProcessAgentToolsMcp: Schema.optional(Schema.Literal(true)),
   botMentionAutoRunSupported: Schema.optional(Schema.Literal(true)),
+  /** The runtime accepts a dedicated desktop preference on /api/bots/update. */
+  botDesktopSupported: Schema.optional(Schema.Literal(true)),
   projectFilePagingSupported: Schema.optional(Schema.Literal(true)),
   projectRtfPreviewSupported: Schema.optional(Schema.Literal(true)),
   studioDataSourcesSupported: Schema.optional(Schema.Literal(true)),

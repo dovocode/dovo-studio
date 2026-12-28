@@ -1,4 +1,5 @@
 import type { Commands } from '../storage/commands.js'
+import { BotDesktops } from './bot-desktop-sessions.js'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type {
@@ -58,6 +59,7 @@ type Options = {
   recovery(): CuaComputerUseStatus['recovery']
   onReleaseAgentViewer(taskId: string): Promise<unknown>
   changed(): void
+  botDesktopEnabled?: (botId: string) => boolean
   humanViewerActive?(): boolean
   proxyUrl: string | (() => string)
 }
@@ -74,11 +76,14 @@ export function computerUseBroker(context: object) {
 }
 
 export class ComputerUseBroker {
+  readonly botDesktops: BotDesktops
   private turns = new Map<string, Turn>()
   private tokens = new Map<string, Turn>()
   private queue = Promise.resolve()
   private disposed = false
-  constructor(private options: Options) {}
+  constructor(private options: Options) {
+    this.botDesktops = new BotDesktops(options.botDesktopEnabled ?? (() => false))
+  }
   registerTurn(owner: TurnOwner) {
     if (this.disposed || this.turns.has(owner.turnId))
       throw new Error('Computer use turn unavailable')
@@ -100,13 +105,20 @@ export class ComputerUseBroker {
     this.tokens.delete(token)
     return turn?.owner
   }
-  async proxyConfig(owner: TurnOwner) {
-    const turn = this.find(owner)
-    if (!turn) throw new Error('Computer use turn ended')
+  private loopbackUrl() {
     const endpoint = this.options.proxyUrl
     const url = new URL(typeof endpoint === 'string' ? endpoint : endpoint())
     if (url.protocol !== 'http:' || !['127.0.0.1', '[::1]'].includes(url.hostname))
       throw new Error('Expected loopback broker URL')
+    return url
+  }
+  botDesktopUrl() {
+    return new URL('/api/commands/cua/bot', this.loopbackUrl()).href
+  }
+  async proxyConfig(owner: TurnOwner) {
+    const turn = this.find(owner)
+    if (!turn) throw new Error('Computer use turn ended')
+    const url = this.loopbackUrl()
     const requested = process.platform === 'linux' && this.options.settings().cuaPrivateDesktop
     if (requested) await this.options.privateDesktop.ensureStarted()
     const env = requested ? this.options.privateDesktop.launchEnv() : {}
@@ -209,9 +221,9 @@ export class ComputerUseBroker {
   async revokeAll(reason: string) {
     await Promise.all(Array.from(this.turns.keys(), (id) => this.releaseTurn(id, reason)))
   }
-  dispose() {
+  async dispose() {
     this.disposed = true
-    return this.revokeAll('shutdown')
+    await Promise.all([this.revokeAll('shutdown'), this.botDesktops.dispose()])
   }
   acquire(request: Request) {
     return this.enqueue(request, false)

@@ -1385,7 +1385,14 @@ export function createServices(
     onChange: notifyComputerUseChanged,
   })
   let remoteDesktop!: RemoteDesktop
+  const botDesktopEnabled = (botId: string) =>
+    store
+      .get()
+      .tasks.some(
+        (task) => task.id === botId && task.bot?.desktop && !task.replica && !task.archivedAt,
+      )
   const computerUseBroker = new ComputerUseBroker({
+    botDesktopEnabled,
     settings: () => commands.get(),
     readiness: (target) =>
       desktopReadiness({
@@ -1401,7 +1408,10 @@ export function createServices(
     }),
     onReleaseAgentViewer: (taskId) => remoteDesktop.releaseAgentSession(taskId),
     changed: notifyComputerUseChanged,
-    humanViewerActive: () => remoteDesktop.status()?.controlOwner === 'human',
+    humanViewerActive: () => {
+      const session = remoteDesktop.status()
+      return session?.controlOwner === 'human' && !session.botId
+    },
     proxyUrl: () => `${localHttpOrigin}/api/commands/cua/broker`,
   })
   bindTurnBroker(commands, computerUseBroker)
@@ -1423,6 +1433,10 @@ export function createServices(
           (status) =>
             status.state === 'waiting_for_unlock' || status.state === 'waiting_for_approval',
         ),
+    {
+      enabled: botDesktopEnabled,
+      connect: (botId) => computerUseBroker.botDesktops.takeOver({ botId, runtimeId }),
+    },
   )
   const services: Services = {
     dictation: new RuntimeDictation(db.name === ':memory:' ? tmpdir() : dirname(resolve(db.name))),

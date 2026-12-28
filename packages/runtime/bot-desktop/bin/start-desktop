@@ -1,0 +1,86 @@
+#!/bin/bash
+# Runs the desktop until one of its parts stops. The container then exits, so the runtime sees a
+# broken desktop as a stopped container.
+set -euo pipefail
+
+profile="$HOME/.config/google-chrome"
+ready="$XDG_RUNTIME_DIR/ready"
+
+wait_for() {
+  local deadline=$((SECONDS + 30))
+  until "$@" >/dev/null 2>&1; do
+    if ((SECONDS >= deadline)); then
+      echo "Desktop start timed out waiting for: $*" >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
+}
+
+window_manager_running() {
+  [[ $(xprop -root _NET_SUPPORTING_WM_CHECK) == *'window id'* ]]
+}
+
+# Chrome writes its cookies and tabs only when its main process stops first and on its own.
+stop() {
+  trap - TERM INT
+  rm -f "$ready"
+  local lock chrome
+  if lock=$(readlink "$profile/SingletonLock"); then
+    chrome=${lock##*-}
+    kill -TERM "$chrome" 2>/dev/null || true
+    for _ in {1..50}; do
+      kill -0 "$chrome" 2>/dev/null || break
+      sleep 0.1
+    done
+  fi
+  # shellcheck disable=SC2046
+  kill -TERM $(jobs -p) 2>/dev/null || true
+  exit 0
+}
+trap stop TERM INT
+
+# Only the ready line goes to stdout. Logs from the desktop go to stderr.
+exec 4>&1 1>&2
+
+# The runtime holds stdin open. The kernel closes it when the runtime dies, so a crash cannot leave
+# a desktop running.
+if [[ ${DOVO_TETHER:-} == 1 ]]; then
+  exec 3<&0
+  { cat <&3 >/dev/null; kill -TERM $$; } &
+  exec 3<&-
+fi
+
+if ! unshare --user --pid --net true 2>/dev/null; then
+  echo "Chrome's sandbox needs user namespaces. Start the container with seccomp.json." >&2
+  exit 1
+fi
+
+exec 9>"$HOME/.bot-desktop.lock"
+if ! flock -n 9; then
+  echo 'Another container is already using this Bot home.' >&2
+  exit 1
+fi
+
+# A killed container leaves these behind. Chrome refuses to start when its lock names the previous
+# container. The lock above proves that no other container is using this profile.
+rm -rf "${XDG_RUNTIME_DIR:?}"/* "/tmp/.X11-unix/X${DISPLAY#:}" "/tmp/.X${DISPLAY#:}-lock"
+rm -f "$profile"/Singleton{Lock,Cookie,Socket}
+
+Xvfb "$DISPLAY" -screen 0 1920x1080x24 -nolisten tcp -nolisten local -noreset -s 0 &
+dbus-daemon --session --address="$DBUS_SESSION_BUS_ADDRESS" --nofork --nopidfile &
+wait_for xdpyinfo
+wait_for test -S "$XDG_RUNTIME_DIR/bus"
+
+xfce4-session &
+wait_for window_manager_running
+
+cua-driver serve &
+wait_for cua-driver status
+
+touch "$ready"
+echo DOVO_DESKTOP_READY >&4
+status=0
+wait -n || status=$?
+echo "Desktop stopped because one of its processes exited with status $status." >&2
+exit 1

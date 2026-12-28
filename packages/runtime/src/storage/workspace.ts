@@ -54,6 +54,7 @@ import {
   formatProofSummary,
   lockedTaskProvider,
   resolveTaskAgent,
+  invokedBotId,
   taskResources,
   permissionPolicyWithinCeiling,
   planModeRequested,
@@ -768,6 +769,16 @@ export class WorkspaceStore {
       this.runtimeDefaults.peek(),
       agent,
     )
+  }
+  /** An ordinary mention copies the source thread. Only an explicit call runs as the target Bot. */
+  botDesktopOwner(task: TaskMetadata) {
+    const botId = task.bot ? task.id : (task.botJob?.botId ?? invokedBotId(task, this.runtimeId))
+    if (!botId) return undefined
+    const owner = task.bot ? task : this.workspace.tasks.find((candidate) => candidate.id === botId)
+    if (!owner?.bot || owner.replica || owner.archivedAt) return 'unavailable'
+    if (!owner.bot.desktop) return undefined
+    if (!this.runtimeId) return 'unavailable'
+    return { runtimeId: this.runtimeId, botId }
   }
   agentsFor(repositoryId?: string) {
     return resolveScopedAgents(
@@ -2027,6 +2038,7 @@ export class WorkspaceStore {
           record.sideChats !== undefined ||
           record.sideThread !== undefined ||
           record.botMention !== undefined ||
+          record.botJob !== undefined ||
           record.botConversation !== undefined ||
           record.forkedFrom !== undefined ||
           record.consumedMessageIds !== undefined ||
