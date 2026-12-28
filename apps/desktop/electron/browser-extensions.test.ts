@@ -1083,9 +1083,19 @@ it('automatically updates with existing access and keeps the old version during 
   const { id, manager, install, release, request, run } = mockStore()
   try {
     await install()
-    const tick = async () => {
+    const sweepInterval = 15 * 60_000
+    const schedule = vi.spyOn(globalThis, 'setTimeout')
+    const advanceClock = async () => {
       vi.setSystemTime(Date.now() + 7 * 60 * 60_000)
-      await vi.advanceTimersByTimeAsync(15 * 60_000)
+      await vi.advanceTimersByTimeAsync(sweepInterval)
+    }
+    const runUpdateSweep = async () => {
+      schedule.mockClear()
+      await advanceClock()
+      // The new version is visible before cleanup finishes and the next sweep is scheduled.
+      await vi.waitFor(() =>
+        expect(schedule).toHaveBeenCalledWith(expect.any(Function), sweepInterval),
+      )
     }
     const profile = workSession()
     f.pages.mockReturnValue([
@@ -1096,26 +1106,24 @@ it('automatically updates with existing access and keeps the old version during 
         getURL: () => `chrome-extension://${id}/options.html`,
       },
     ])
-    await tick()
+    await runUpdateSweep()
     expect(request).toHaveBeenCalledTimes(1)
     f.pages.mockReturnValue([])
     request.mockResolvedValueOnce(release('2'))
-    await tick()
-    await vi.waitFor(async () => expect((await run('list'))?.extensions[0]?.version).toBe('2'))
+    await runUpdateSweep()
+    expect((await run('list'))?.extensions[0]?.version).toBe('2')
     expect(f.review).toHaveBeenCalledTimes(1)
     const manifest = {
       host_permissions: ['https://*.example.com/*'],
       optional_permissions: ['nativeMessaging'],
     }
     request.mockResolvedValueOnce(release('3', manifest))
-    await tick()
-    await vi.waitFor(async () =>
-      expect((await run('list'))?.extensions[0]).toMatchObject({
-        version: '2',
-        loaded: true,
-        storeUpdates: { pendingVersion: '3' },
-      }),
-    )
+    await runUpdateSweep()
+    expect((await run('list'))?.extensions[0]).toMatchObject({
+      version: '2',
+      loaded: true,
+      storeUpdates: { pendingVersion: '3' },
+    })
     expect(f.review).toHaveBeenCalledTimes(1)
     request.mockResolvedValueOnce(release('3', manifest))
     f.review.mockResolvedValueOnce({ response: 1 })
@@ -1135,12 +1143,12 @@ it('automatically updates with existing access and keeps the old version during 
     })
     await run('disableAutoUpdates')
     const count = request.mock.calls.length
-    await tick()
+    await advanceClock()
     expect(request).toHaveBeenCalledTimes(count)
     await run('enableAutoUpdates')
     request.mockResolvedValueOnce(new Response(null, { status: 204 }))
-    await tick()
-    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(count + 1))
+    await runUpdateSweep()
+    expect(request).toHaveBeenCalledTimes(count + 1)
   } finally {
     await manager.dispose()
   }

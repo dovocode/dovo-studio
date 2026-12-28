@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vite-plus/test'
 import { defaultWorkspaceRowLayouts, moveWorkspaceRowItem } from '@dovo/protocol'
 
+// Keep the real protocol schemas cached when vi.resetModules() simulates a preferences restart.
+vi.mock(import('@dovo/protocol'), (importOriginal) => importOriginal())
+
 const subscriptions = vi.hoisted(() => ({ cleanups: [] as (() => void)[] }))
 vi.mock('react', async (original) => ({
   ...(await original<typeof import('react')>()),
