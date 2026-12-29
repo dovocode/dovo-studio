@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   clientVaultSchema,
   clientProofOfWorkReportSchema,
@@ -60,8 +62,58 @@ export function workStats(
 
 export class ClientVaults {
   private records
-  constructor(store: RuntimeRecordStore) {
+  constructor(private readonly store: RuntimeRecordStore) {
     this.records = store.collection('vault', clientVaultSchema)
+  }
+  private ensureIsolationRoot(vaultId: string): string {
+    const root = join(this.store.directory, 'vaults', vaultId)
+    mkdirSync(join(root, 'home'), { recursive: true, mode: 0o700 })
+    mkdirSync(join(root, 'tmp'), { recursive: true, mode: 0o700 })
+    mkdirSync(join(root, 'config'), { recursive: true, mode: 0o700 })
+    mkdirSync(join(root, 'cache'), { recursive: true, mode: 0o700 })
+    const manifestPath = join(root, 'vault.json')
+    if (!existsSync(manifestPath)) {
+      writeFileSync(
+        manifestPath,
+        JSON.stringify({ vaultId, createdAt: now(), isolation: 'filesystem-root' }, null, 2),
+        { mode: 0o600 },
+      )
+    }
+    return root
+  }
+  isolatedEnv(vaultId: string): Record<string, string> {
+    const vault = this.records.require(vaultId)
+    const root = vault.isolationRoot ?? this.ensureIsolationRoot(vault.id)
+    return {
+      HOME: join(root, 'home'),
+      TMPDIR: join(root, 'tmp'),
+      XDG_CONFIG_HOME: join(root, 'config'),
+      XDG_CACHE_HOME: join(root, 'cache'),
+      DOVO_CLIENT_VAULT_ID: vault.id,
+      DOVO_CLIENT_VAULT_ROOT: root,
+    }
+  }
+  assertPathInVault(
+    vaultId: string,
+    candidatePath: string,
+    allowedRepositoryRoots: readonly string[] = [],
+  ): string {
+    const vault = this.records.require(vaultId)
+    const isolationRoot = vault.isolationRoot ?? this.ensureIsolationRoot(vault.id)
+    const resolvedTarget = existsSync(candidatePath)
+      ? realpathSync(candidatePath)
+      : resolve(candidatePath)
+    const allowedRoots = [isolationRoot, ...allowedRepositoryRoots].map((dir) =>
+      existsSync(dir) ? realpathSync(dir) : resolve(dir),
+    )
+    const inside = allowedRoots.some((root) => {
+      const rel = relative(root, resolvedTarget)
+      return rel === '' || (!isAbsolute(rel) && !rel.startsWith('..' + sep) && rel !== '..')
+    })
+    if (!inside) {
+      throw new HttpError(403, `Path escapes isolated client vault ${vault.name}.`)
+    }
+    return resolvedTarget
   }
   forRepository(repositoryId: string) {
     return this.records.list().find((v) => v.repositoryIds.includes(repositoryId))
@@ -79,6 +131,7 @@ export class ClientVaults {
       throw new HttpError(409, 'Choose repositories without a vault')
     const id = randomUUID(),
       createdAt = now()
+    const isolationRoot = this.ensureIsolationRoot(id)
     return this.records.put(id, {
       id,
       name,
@@ -86,6 +139,7 @@ export class ClientVaults {
       repositoryIds,
       strictIsolation,
       memoryNamespace: 'client:' + id,
+      isolationRoot,
       botIds: [],
       createdAt,
       updatedAt: createdAt,
@@ -112,6 +166,18 @@ export class ClientVaults {
         cmd.targetVaultId ? this.records.require(cmd.targetVaultId) : undefined,
       )
     if (!vault) throw new HttpError(404, 'Choose a client vault')
+    if (cmd.action === 'isolation_status') {
+      const isolationRoot = vault.isolationRoot ?? this.ensureIsolationRoot(vault.id)
+      return {
+        vaultId: vault.id,
+        name: vault.name,
+        strictIsolation: vault.strictIsolation,
+        isolationRoot,
+        exists: existsSync(isolationRoot),
+        env: this.isolatedEnv(vault.id),
+        repositoryIds: vault.repositoryIds,
+      }
+    }
     if (cmd.action === 'read') return { vault }
     return { report: this.report(s, vault, cmd.periodDays ?? 7) }
   }

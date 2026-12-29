@@ -19,6 +19,7 @@ import { studioPeers } from '../studio/peers.js'
 import { BotRecorder } from '../computer-use/bot-recorder.js'
 import { ReviewRooms } from '../scm/reviews/review-rooms.js'
 import { localGit } from '../scm/proof-ledger.js'
+import { runLocalDefenseAudit } from './local-defense-audit.js'
 import { functionalChallenge, incidentTemplate, p95Winner, runTwin } from './verification-arena.js'
 import {
   architecture,
@@ -123,8 +124,10 @@ export class Frontier {
     }
     const task = () => s.store.task(required(taskId, 'taskId'))
     const root = () => resolveToolCheckoutDir(s, required(taskId, 'taskId'))
-    if (cmd.action === 'red_team_daemon')
-      throw new HttpError(501, 'Exploit automation is unavailable')
+    if (cmd.action === 'red_team_daemon') {
+      owner()
+      return runLocalDefenseAudit(await root())
+    }
     if (
       (cmd.action === 'pair_room' && cmd.target !== 'contract_lock') ||
       (cmd.action === 'bot_dvr' && cmd.target === 'signal')

@@ -119,7 +119,17 @@ const toolShortText = maxValue(minValue(Schema.String, 1), 400)
 const toolLongText = maxValue(minValue(Schema.String, 1), 16000)
 
 export const sovereignAppToolInputSchema = strictStruct({
-  action: Schema.Literals(['list', 'read', 'create', 'upgrade', 'rollback', 'set_pin', 'delete']),
+  action: Schema.Literals([
+    'list',
+    'read',
+    'create',
+    'upgrade',
+    'rollback',
+    'set_pin',
+    'delete',
+    'launch',
+    'query',
+  ]),
   appId: Schema.optional(id),
   slug: Schema.optional(maxValue(minValue(Schema.String, 1), 80)),
   name: Schema.optional(toolShortText),
@@ -129,5 +139,6 @@ export const sovereignAppToolInputSchema = strictStruct({
   pinnedDesktop: Schema.optional(Schema.Boolean),
   pinnedMobile: Schema.optional(Schema.Boolean),
   summary: Schema.optional(toolShortText),
+  sql: Schema.optional(maxValue(minValue(Schema.String, 1), 8000)),
 })
 export type SovereignAppToolInput = Schema.Schema.Type<typeof sovereignAppToolInputSchema>

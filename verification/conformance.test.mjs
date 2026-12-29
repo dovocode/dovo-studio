@@ -71,12 +71,13 @@ it('replays egress precedence, transport and exact credential matching', () => {
 
 it('binds canonical proof bytes to commit and tree across all check permutations', () => {
   const { canonicalProofLedgerPayload } = protocol('tasks/proof-receipt')
+  // Checks 'a' and 'b' share identical (command, verifiedAt) to verify outputSha256 tie-breaking.
   const check = (id) => ({
     command: id === 'c' ? 'pnpm test' : 'pnpm build',
     exitCode: 0,
     outputSha256: id.repeat(64),
     status: 'passed',
-    verifiedAt: new Date(id === 'b' ? 1000 : 0).toISOString(),
+    verifiedAt: new Date(0).toISOString(),
   })
   const payload = {
     version: 1,
@@ -112,7 +113,7 @@ it('replays rollback against verified releases with unique migration versions', 
     const plan = planSovereignAppRollback({
       activeVersion: row.active,
       previousVersion: row.previous ?? undefined,
-      versions: row.verified.map((version) => ({ version, smokeTestPassed: true })),
+      versions: row.releases,
       migrations: row.migrations.map((version) => ({ version, downSql: 'DROP TABLE v' + version })),
     })
     assert.equal(plan.ok, row.target !== null, JSON.stringify(row))

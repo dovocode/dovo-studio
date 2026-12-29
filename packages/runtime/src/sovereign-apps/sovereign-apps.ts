@@ -44,6 +44,55 @@ function migrate(db: DatabaseSync, sql: string[]) {
     throw new HttpError(409, 'Application database failed integrity checks')
 }
 
+const readOnlyAllowedActions = new Set([
+  constants.SQLITE_SELECT,
+  constants.SQLITE_READ,
+  constants.SQLITE_FUNCTION,
+])
+
+function runReadOnlyQuery(
+  db: DatabaseSync,
+  sql: string,
+  maxRows = 200,
+): { columns: string[]; rows: Record<string, unknown>[]; truncated: boolean } {
+  const trimmed = sql.trim().replace(/;+\s*$/, '')
+  if (!trimmed || trimmed.includes(';')) {
+    throw new HttpError(400, 'Run a single SELECT query without stacked statements.')
+  }
+  if (!/^(?:select|with)\b/i.test(trimmed)) {
+    throw new HttpError(403, 'Sovereign app queries are strictly read-only SELECT statements.')
+  }
+  db.exec('PRAGMA query_only = ON')
+  db.setAuthorizer((action, first, second) => {
+    if (!readOnlyAllowedActions.has(action)) return constants.SQLITE_DENY
+    if ([first, second].some((name) => name?.toLowerCase().startsWith('dovo_'))) {
+      return constants.SQLITE_DENY
+    }
+    return constants.SQLITE_OK
+  })
+  try {
+    const allRows = db.prepare(trimmed).all() as Array<Record<string, unknown>>
+    const truncated = allRows.length > maxRows
+    const rows = allRows.slice(0, maxRows)
+    const columns = rows.length > 0 ? Object.keys(rows[0]) : []
+    return { columns, rows, truncated }
+  } finally {
+    db.setAuthorizer(null)
+    db.exec('PRAGMA query_only = OFF')
+  }
+}
+
+function listUserTables(db: DatabaseSync): string[] {
+  const rows = db
+    .prepare(
+      `SELECT name FROM sqlite_master
+       WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE 'dovo_%'
+       ORDER BY name ASC`,
+    )
+    .all() as Array<{ name: string }>
+  return rows.map((row) => row.name)
+}
+
 export class SovereignApps {
   constructor(private store: RuntimeRecordStore) {
     store.db.exec(
@@ -105,6 +154,36 @@ export class SovereignApps {
       db.exec('BEGIN IMMEDIATE')
       const current = create ? undefined : this.read(db)
       if (current && cmd.action === 'read') return { app: current }
+      if (current && cmd.action === 'query') {
+        const sql = required(cmd.sql, 'sql')
+        const result = runReadOnlyQuery(db, sql, 200)
+        db.exec('ROLLBACK')
+        return { appId: current.id, ...result, rowCount: result.rows.length }
+      }
+      if (current && cmd.action === 'launch') {
+        const tables = listUserTables(db)
+        const previewRows: Record<string, Record<string, unknown>[]> = {}
+        for (const table of tables.slice(0, 8)) {
+          if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) continue
+          const result = runReadOnlyQuery(db, `SELECT * FROM "${table}" LIMIT 25`, 25)
+          previewRows[table] = result.rows
+        }
+        let a2uiSurface: unknown
+        if (current.uiEntryKind === 'a2ui') {
+          try {
+            a2uiSurface = JSON.parse(current.uiSource)
+          } catch {
+            a2uiSurface = undefined
+          }
+        }
+        db.exec('ROLLBACK')
+        return {
+          app: current,
+          tables,
+          previewRows,
+          ...(a2uiSurface !== undefined ? { a2uiSurface } : {}),
+        }
+      }
       if (current && cmd.action === 'delete') {
         this.store.db.prepare('DELETE FROM sovereign_apps WHERE id=?').run(id)
         remove = true

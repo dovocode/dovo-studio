@@ -56,6 +56,8 @@ export type RecallContextToolInput = Schema.Schema.Type<typeof recallContextTool
 export const checkpointRewindToolInputSchema = strictStruct({
   action: Schema.Literals(['list', 'rewind']),
   turnId: Schema.optional(id),
+  dryRun: Schema.optional(Schema.Boolean),
+  includeLinked: Schema.optional(Schema.Boolean),
 })
 export type CheckpointRewindToolInput = Schema.Schema.Type<typeof checkpointRewindToolInputSchema>
 

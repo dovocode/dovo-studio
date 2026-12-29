@@ -20,6 +20,7 @@ export function loadEvaluators() {
   const { evaluateCapabilityLeases } = protocol('tasks/capability-leases')
   const { evaluateEgressRequest } = protocol('runtime/egress-proxy')
   const { planSovereignAppRollback } = protocol('tasks/sovereign-app')
+  const { detectSecretLeak } = protocol('tasks/proof-receipt')
   const { evaluateMissionProgramGate } = protocol('tasks/mission-program')
   const { evaluateClientVaultBoundary } = protocol('tasks/client-vaults')
   const { validateTacticCapsule, evaluateTacticImportPolicy } = protocol('tasks/tactic-commons')
@@ -88,6 +89,7 @@ export function loadEvaluators() {
         pathTemplate: trace.pathTemplate,
         responseFields: trace.responseFields,
       })),
+    secretLeak: (text) => Boolean(detectSecretLeak(text)),
   }
 }
 

@@ -36,6 +36,11 @@ theorem exactly_in_range (active target migrations v) :
     v ∈ down active target migrations ↔ v ∈ migrations ∧ target < v ∧ v ≤ active := by
   simp [down]
 
+theorem unverified_rejected (active target history migrations)
+    (h : Release.mk target true ∉ history) :
+    plan active (some target) history migrations = none := by
+  simp [plan, guard, h]
+
 theorem strictly_descending (active target migrations) (unique : migrations.Nodup) :
     (down active target migrations).Pairwise (· > ·) := by
   have ordered := List.sorted_mergeSort (le := descending)
@@ -46,13 +51,15 @@ theorem strictly_descending (active target migrations) (unique : migrations.Nodu
   exact (ordered.and different).imp fun h => by simp [descending] at h; omega
 
 def trace : IO Unit := do
-  -- The runtime writes only smoke-tested releases and at most one migration per version.
-  let history : List Release := [⟨1, true⟩, ⟨3, true⟩, ⟨5, true⟩]
-  for previous in [none, some 1, some 2, some 3, some 5, some 6] do
+  -- Include an unverified release (version 4) to test rejecting smokeTestPassed = false.
+  let history : List Release := [⟨1, true⟩, ⟨3, true⟩, ⟨4, false⟩, ⟨5, true⟩]
+  let releasesJson := history.map fun r =>
+    Json.mkObj [("version", toJson r.version), ("smokeTestPassed", toJson r.smokeTestPassed)]
+  for previous in [none, some 1, some 2, some 3, some 4, some 5, some 6] do
     for migrations in [[], [3, 6, 1, 4, 2, 5], [5, 2]] do
       let result := plan 5 previous history migrations
       IO.println (Json.mkObj [("active", toJson 5), ("previous", toJson previous),
-        ("verified", toJson (history.map Release.version)), ("migrations", toJson migrations),
+        ("releases", toJson releasesJson), ("migrations", toJson migrations),
         ("target", toJson (result.map Prod.fst)), ("steps", toJson (result.map Prod.snd))]).compress
 
 end SovereignAppRollback

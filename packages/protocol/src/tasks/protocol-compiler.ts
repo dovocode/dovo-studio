@@ -169,6 +169,8 @@ export const escrowSettlementRailSchema = Schema.Literals([
   'manual_sepa',
   'stripe_link',
   'escrow_voucher',
+  'lightning',
+  'internal_ledger',
 ])
 export type EscrowSettlementRail = Schema.Schema.Type<typeof escrowSettlementRailSchema>
 
@@ -453,6 +455,7 @@ export const protocolCompilerToolInputSchema = strictStruct({
     'list_servers',
     'capture_trace',
     'capture_from_browser',
+    'active_probe',
     'compile_server',
     'lift_to_meshware',
     'issue_probe_lease',
@@ -463,6 +466,7 @@ export const protocolCompilerToolInputSchema = strictStruct({
     'escrow_allocate',
     'escrow_reconcile',
     'prepare_settlement',
+    'execute_settlement',
     'confirm_settlement',
     'refund_settlement',
     'list_settlements',
@@ -479,6 +483,7 @@ export const protocolCompilerToolInputSchema = strictStruct({
   oracleGateId: Schema.optional(id),
   witnessId: Schema.optional(id),
   host: Schema.optional(maxValue(minValue(Schema.String, 1), 255)),
+  baseUrl: Schema.optional(maxValue(minValue(Schema.String, 1), 2048)),
   name: Schema.optional(shortText),
   method: Schema.optional(maxValue(minValue(Schema.String, 1), 16)),
   pathTemplate: Schema.optional(maxValue(minValue(Schema.String, 1), 500)),

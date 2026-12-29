@@ -1121,6 +1121,10 @@ export const snapshotSchema = mutableStruct({
   meshwareProtocolSupported: Schema.optional(Schema.Literal(true)),
   /** Live browser capture to Meshware kernels, scoped cross-party grants, conserved settlement receipts, and Ed25519 tactic bundles. */
   proofCarryingProtocolsSupported: Schema.optional(Schema.Literal(true)),
+  /** Interactive Sovereign App A2UI runner, sandboxed SQLite query endpoint, and per-vault filesystem isolation. */
+  sovereignAppRunnerSupported: Schema.optional(Schema.Literal(true)),
+  /** Live escrow payment rail execution, active safe-leased L* probing, and background Meshware/Tactic Commons peer sync. */
+  peerSyncAndRailsSupported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   mdxSignals: Schema.optional(mutableArray(mdxSignalEntrySchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),

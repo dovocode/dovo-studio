@@ -187,6 +187,185 @@ export class ProtocolCompiler {
     return captured
   }
 
+  /**
+   * L*-style breadth-first active probing strictly governed by a signed read-only SafeProbeLease.
+   * Supports plain HTTP LAN/VPN and HTTPS hosts, blocks cross-host redirects, and records top-level
+   * sanitized JSON keys only (never response values or headers).
+   */
+  async runActiveProbe(input: {
+    leaseId: string
+    baseUrl: string
+    seedPaths?: readonly string[]
+    maxDepth?: number
+    autoCompile?: boolean
+    name?: string
+    fetchImpl?: typeof fetch
+  }): Promise<{
+    host: string
+    probedCount: number
+    remainingBudget: number
+    traces: WireTraceEvent[]
+    server?: CompiledProtocolServer
+  }> {
+    let origin: URL
+    try {
+      origin = new URL(input.baseUrl.trim())
+    } catch {
+      throw new HttpError(400, 'Provide a valid http:// or https:// baseUrl for active probing.')
+    }
+    if (origin.protocol !== 'http:' && origin.protocol !== 'https:') {
+      throw new HttpError(400, 'Active probing supports http:// and https:// URLs only.')
+    }
+    const host = origin.hostname.toLowerCase()
+    const fetchFn = input.fetchImpl ?? fetch
+    const maxDepth = Math.max(0, Math.min(3, Math.trunc(input.maxDepth ?? 2)))
+    const seeds =
+      input.seedPaths && input.seedPaths.length > 0
+        ? input.seedPaths
+        : ['/', '/api/health', '/api/status']
+    const queue: Array<{ path: string; fromState: string; depth: number }> = seeds.map((p) => ({
+      path: p.startsWith('/') ? p : `/${p}`,
+      fromState: 'idle',
+      depth: 0,
+    }))
+    const visited = new Set<string>()
+    const sensitiveKey =
+      /(?:auth|cookie|token|secret|password|passwd|apikey|api_key|session|bearer|private)/i
+    const traces: WireTraceEvent[] = []
+
+    while (queue.length > 0) {
+      const next = queue.shift()!
+      if (visited.has(next.path)) continue
+      const lease = this.leases.get(input.leaseId)
+      const check = evaluateSafeProbeLease(lease, { host, method: 'GET' }, Date.now())
+      if (!check.allowed || !lease) {
+        if (traces.length === 0) throw new HttpError(403, check.reason)
+        break
+      }
+      visited.add(next.path)
+
+      const targetUrl = new URL(next.path, origin)
+      if (targetUrl.hostname.toLowerCase() !== host) continue
+
+      let statusCode = 0
+      const responseFields: string[] = []
+      const discoveredPaths: string[] = []
+      try {
+        const res = await fetchFn(targetUrl.toString(), {
+          method: 'GET',
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5000),
+          headers: { Accept: 'application/json' },
+        })
+        statusCode = res.status
+        const contentType = res.headers.get('content-type') ?? ''
+        if (contentType.includes('application/json')) {
+          const parsed: unknown = await res.json().catch(() => undefined)
+          const extractFromObject = (obj: Record<string, unknown>) => {
+            for (const [k, v] of Object.entries(obj)) {
+              if (
+                !sensitiveKey.test(k) &&
+                responseFields.length < 24 &&
+                !responseFields.includes(k)
+              ) {
+                responseFields.push(k.slice(0, 64))
+              }
+              if (
+                next.depth < maxDepth &&
+                typeof v === 'string' &&
+                (k === 'href' || k === 'next' || k === 'url' || k.endsWith('_url') || k === 'path')
+              ) {
+                try {
+                  const candidate = new URL(v, origin)
+                  if (
+                    candidate.hostname.toLowerCase() === host &&
+                    candidate.pathname.startsWith('/')
+                  ) {
+                    discoveredPaths.push(candidate.pathname)
+                  }
+                } catch {
+                  // Ignore malformed link strings.
+                }
+              }
+            }
+          }
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            extractFromObject(parsed as Record<string, unknown>)
+            const links = (parsed as Record<string, unknown>).links
+            if (Array.isArray(links)) {
+              for (const item of links.slice(0, 10)) {
+                if (typeof item === 'string' && item.startsWith('/')) discoveredPaths.push(item)
+                else if (item && typeof item === 'object' && !Array.isArray(item)) {
+                  extractFromObject(item as Record<string, unknown>)
+                }
+              }
+            }
+          } else if (
+            Array.isArray(parsed) &&
+            parsed.length > 0 &&
+            parsed[0] &&
+            typeof parsed[0] === 'object'
+          ) {
+            extractFromObject(parsed[0] as Record<string, unknown>)
+          }
+        }
+      } catch {
+        statusCode = 502
+      }
+
+      const normalizedTemplate =
+        '/' +
+        targetUrl.pathname
+          .split('/')
+          .filter(Boolean)
+          .map((seg) => (/^\d+$/.test(seg) ? ':id' : seg.slice(0, 48)))
+          .join('/')
+      const slug =
+        normalizedTemplate
+          .replace(/^\/+/, '')
+          .replace(/[^a-zA-Z0-9]+/g, '_')
+          .toLowerCase()
+          .slice(0, 40) || 'root'
+      const toState = statusCode >= 400 ? `err_${statusCode}_${slug}` : `get_${slug}`
+      const trace = this.captureTrace(
+        {
+          host,
+          method: 'GET',
+          pathTemplate: normalizedTemplate,
+          fromState: next.fromState,
+          toState,
+          statusCode: Math.max(100, Math.min(599, statusCode || 502)),
+          requestFields: [],
+          responseFields,
+        },
+        { leaseId: input.leaseId },
+      )
+      traces.push(trace)
+
+      for (const path of discoveredPaths) {
+        if (!visited.has(path) && queue.length < 32) {
+          queue.push({ path, fromState: toState, depth: next.depth + 1 })
+        }
+      }
+    }
+
+    const updatedLease = this.leases.get(input.leaseId)
+    const remainingBudget = updatedLease
+      ? Math.max(0, updatedLease.maxRequests - updatedLease.usedRequests)
+      : 0
+    const server =
+      input.autoCompile && traces.length > 0
+        ? this.compileServer({ host, name: input.name })
+        : undefined
+    return {
+      host,
+      probedCount: traces.length,
+      remainingBudget,
+      traces,
+      ...(server ? { server } : {}),
+    }
+  }
+
   /** Learn a typed Mealy state machine, local MCP tool manifest, and SQLite DDL from traces. */
   compileServer(input: { host: string; name?: string }): CompiledProtocolServer {
     const host = input.host.trim().toLowerCase()

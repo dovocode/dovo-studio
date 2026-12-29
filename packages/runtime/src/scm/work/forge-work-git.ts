@@ -637,7 +637,7 @@ export class GitForgeWork implements ForgeWorkProvider {
           const reason = annotations.find(
             (a) =>
               a.annotation_level === 'failure' &&
-              /(?:unable to acquire|could not (?:acquire|assign)|failed to acquire|could not be assigned to|was not (?:assigned to|picked up by)|no available) (?:a |an |any )?(?:github[- ]hosted |hosted )?runner|insufficient (?:hosted )?runner capacity/i.test(
+              /(?:unable to acquire|could not (?:acquire|assign)|failed to acquire|could not be assigned to|was not (?:assigned to|picked up by|acquired by)|no available) (?:a |an |any )?(?:github[- ]hosted |hosted )?runner(?:\s+of\s+type\s+(?:github[- ]hosted|hosted))?|insufficient (?:hosted )?runner capacity/i.test(
                 a.message,
               ),
           )

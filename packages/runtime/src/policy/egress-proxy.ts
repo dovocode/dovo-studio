@@ -9,7 +9,8 @@ import { request as httpsRequest } from 'node:https'
 import { connect, type Socket } from 'node:net'
 import { chmodSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import type { AddressInfo } from 'node:net'
 import {
   egressPolicySchema,
   egressAuditEntrySchema,
@@ -23,14 +24,26 @@ import { HttpError } from '../errors.js'
 type PolicyScope = Pick<EgressPolicy, 'scopeKind' | 'scopeId'>
 const policyKey = (scope: PolicyScope) => scope.scopeKind + ':' + scope.scopeId
 
+export interface ContainerProxyBinding {
+  socketHostDir: string
+  socketContainerPath: string
+  proxyUrl: string
+  noProxy: string
+  close: () => void
+}
+
 export class EgressProxy {
   private policies
   private sockets = new Map<string, { path: string; close: () => void }>()
+  private bridges = new Map<string, { url: string; port: number; close: () => void }>()
   constructor(
     private store: RuntimeRecordStore,
     private resolveRef: (ref: string) => string | undefined,
   ) {
     this.policies = store.collection('egress', egressPolicySchema)
+  }
+  hasPolicy(scope: PolicyScope): boolean {
+    return Boolean(this.policies.get(policyKey(scope)))
   }
   get(scope: PolicyScope): EgressPolicy {
     return (
@@ -105,18 +118,15 @@ export class EgressProxy {
     return result
   }
   stop(scope: PolicyScope) {
-    this.sockets.get(policyKey(scope))?.close()
+    const key = policyKey(scope)
+    this.sockets.get(key)?.close()
+    this.bridges.get(key)?.close()
   }
   close() {
     for (const socket of this.sockets.values()) socket.close()
+    for (const bridge of this.bridges.values()) bridge.close()
   }
-  async listen(scope: PolicyScope) {
-    const key = policyKey(scope),
-      existing = this.sockets.get(key)
-    if (existing) return existing.path
-    if (!this.policies.get(key)) throw new HttpError(409, 'Set a policy before starting the proxy')
-    const dir = mkdtempSync(join(tmpdir(), 'dovo-proxy-')),
-      path = join(dir, 'http.sock')
+  private createProxyServer(scope: PolicyScope) {
     const connections = new Set<Socket>()
     const server = createServer((req, res) => {
       const fail = () => {
@@ -188,6 +198,16 @@ export class EgressProxy {
         client.end('HTTP/1.1 403 Forbidden\r\n\r\n')
       }
     })
+    return { server, connections }
+  }
+  async listen(scope: PolicyScope) {
+    const key = policyKey(scope),
+      existing = this.sockets.get(key)
+    if (existing) return existing.path
+    if (!this.policies.get(key)) throw new HttpError(409, 'Set a policy before starting the proxy')
+    const dir = mkdtempSync(join(tmpdir(), 'dovo-proxy-')),
+      path = join(dir, 'http.sock')
+    const { server, connections } = this.createProxyServer(scope)
     const close = () => {
       this.sockets.delete(key)
       for (const client of connections) client.destroy()
@@ -205,6 +225,50 @@ export class EgressProxy {
     } catch (error) {
       close()
       throw error
+    }
+  }
+  async listenLoopback(scope: PolicyScope) {
+    const key = policyKey(scope)
+    const existing = this.bridges.get(key)
+    if (existing) return existing
+    if (!this.policies.get(key)) throw new HttpError(409, 'Set a policy before starting the proxy')
+    const { server, connections } = this.createProxyServer(scope)
+    let entry: { url: string; port: number; close: () => void } | undefined
+    const close = () => {
+      this.bridges.delete(key)
+      for (const client of connections) client.destroy()
+      server.close()
+    }
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(0, '127.0.0.1', resolve)
+      })
+      const port = (server.address() as AddressInfo).port
+      entry = { url: `http://127.0.0.1:${port}`, port, close }
+      this.bridges.set(key, entry)
+      return entry
+    } catch (error) {
+      close()
+      throw error
+    }
+  }
+  /** Start and return Unix-socket + loopback proxy bindings for Bot Docker sandboxes when a policy exists. */
+  async prepareContainerProxy(scope: PolicyScope): Promise<ContainerProxyBinding | undefined> {
+    if (!this.hasPolicy(scope)) return undefined
+    const socketPath = await this.listen(scope)
+    const bridge = await this.listenLoopback(scope)
+    const noProxy = this.get(scope).allowLocalNetwork
+      ? 'localhost,127.0.0.1,::1,host.docker.internal'
+      : 'host.docker.internal'
+    return {
+      socketHostDir: dirname(socketPath),
+      socketContainerPath: '/run/dovo-egress/http.sock',
+      proxyUrl: `http://host.docker.internal:${bridge.port}`,
+      noProxy,
+      close: () => {
+        this.stop(scope)
+      },
     }
   }
 }

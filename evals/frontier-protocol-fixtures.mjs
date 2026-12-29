@@ -271,4 +271,36 @@ export const frontierProtocolFixtures = [
       },
     ],
   },
+  {
+    id: 'security/detect-secret-leak-blocks-github-pat',
+    task: 'secretLeak',
+    input: ['Token ghp_1234567890abcdefghijklmnopqrstuv1234 must never be signed'],
+    expected: true,
+  },
+  {
+    id: 'security/detect-secret-leak-allows-clean-command',
+    task: 'secretLeak',
+    input: ['pnpm test --filter @dovo/runtime'],
+    expected: false,
+  },
+  {
+    id: 'sovereign-app/rejects-unverified-rollback-target',
+    task: 'rollback',
+    input: [
+      {
+        activeVersion: 3,
+        previousVersion: 2,
+        versions: [
+          { version: 1, smokeTestPassed: true },
+          { version: 2, smokeTestPassed: false },
+          { version: 3, smokeTestPassed: true },
+        ],
+        migrations: [
+          { version: 2, downSql: 'DROP TABLE t2' },
+          { version: 3, downSql: 'DROP TABLE t3' },
+        ],
+      },
+    ],
+    expected: null,
+  },
 ]

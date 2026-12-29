@@ -32,11 +32,13 @@ import {
   createLease,
   createMissionProgram,
   createSovereignApp,
+  executeEscrowSettlement,
   exportTacticCommonsBundle,
   fleetRoutes,
   issueMeshwarePeerGrant,
   issueSafeProbeLease,
   joinPairRoom,
+  launchSovereignApp,
   liftProtocolToMeshware,
   listBenchmarks,
   listBugCapsules,
@@ -57,10 +59,12 @@ import {
   pinSovereignApp,
   prepareEscrowSettlement,
   previewStackPlan,
+  querySovereignApp,
   readArchitecture,
   readAutopilotBudget,
   readBillingReport,
   readBotRecording,
+  readClientVaultIsolation,
   readPairRoom,
   readEgressAudit,
   readEgressPolicy,
@@ -77,6 +81,7 @@ import {
   revokeTacticCommonsPeer,
   rollbackMeshwareKernel,
   rollbackSovereignApp,
+  runActiveProtocolProbe,
   runRedTeamReview,
   saveBenchmark,
   saveEgressPolicy,
@@ -111,6 +116,8 @@ const current = {
   protocolCompilerSupported: true,
   meshwareProtocolSupported: true,
   proofCarryingProtocolsSupported: true,
+  sovereignAppRunnerSupported: true,
+  peerSyncAndRailsSupported: true,
 } as RuntimeSnapshot
 
 const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
@@ -158,6 +165,8 @@ const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
     }),
   rollbackSovereignApp: (client) => rollbackSovereignApp(client, 'repo', 'app'),
   pinSovereignApp: (client) => pinSovereignApp(client, 'repo', 'app', { pinnedDesktop: false }),
+  launchSovereignApp: (client) => launchSovereignApp(client, 'app', 'repo'),
+  querySovereignApp: (client) => querySovereignApp(client, 'app', 'SELECT 1', 'repo'),
   listMissionPrograms,
   createMissionProgram: (client) =>
     createMissionProgram(client, {
@@ -171,6 +180,7 @@ const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
   createClientVault: (client) =>
     createClientVault(client, { name: 'Acme', repositoryIds: ['repo'], strictIsolation: true }),
   readBillingReport: (client) => readBillingReport(client, 'vault'),
+  readClientVaultIsolation: (client) => readClientVaultIsolation(client, 'vault'),
   readIntentDiff: (client) => readIntentDiff(client, { taskId: 'task' }),
   previewStackPlan: (client) => previewStackPlan(client, { taskId: 'task' }),
   runRedTeamReview: (client) => runRedTeamReview(client, { taskId: 'task' }),
@@ -225,7 +235,10 @@ const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
       milestoneKey: 'milestone-1',
     }),
   confirmEscrowSettlement: (client) => confirmEscrowSettlement(client, 'settle-1', 'SEPA-001'),
+  executeEscrowSettlement: (client) => executeEscrowSettlement(client, 'settle-1'),
   refundEscrowSettlement: (client) => refundEscrowSettlement(client, 'settle-1', 'Client dispute'),
+  runActiveProtocolProbe: (client) =>
+    runActiveProtocolProbe(client, 'lease-1', 'http://portal.local:8080', { autoCompile: true }),
   listMeshwareChannels,
   bootstrapMilestoneEscrowChannel: (client) =>
     bootstrapMilestoneEscrowChannel(client, {

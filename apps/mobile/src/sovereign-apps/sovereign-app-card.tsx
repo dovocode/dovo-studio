@@ -11,16 +11,22 @@ export { summarizeSovereignAppState, type SovereignAppSummary } from './sovereig
 
 export function MobileSovereignAppCard({
   supported,
+  runnerSupported = false,
   app,
+  preview = null,
   busy = false,
   onTogglePinMobile,
   onRollback,
+  onPreviewApp,
 }: {
   supported: boolean
+  runnerSupported?: boolean
   app: SovereignApp | null
+  preview?: { tables: string[]; rowCounts: Record<string, number> } | null
   busy?: boolean
   onTogglePinMobile: (appId: string, pinned: boolean) => void | Promise<void>
   onRollback: (appId: string, targetVersion: number) => void | Promise<void>
+  onPreviewApp?: (appId: string) => void | Promise<void>
 }) {
   const uiText = useInterfaceText()
   const { colors, styles } = useTheme()
@@ -97,6 +103,26 @@ export function MobileSovereignAppCard({
           accessibilityLabel={uiText('Pin {value0} to mobile home', { value0: app.name })}
         />
       </View>
+
+      {runnerSupported && onPreviewApp && (
+        <View style={{ gap: 6 }}>
+          <Action
+            secondary
+            disabled={busy}
+            label={uiText('Live preview')}
+            onPress={() => void onPreviewApp(app.id)}
+          />
+          {preview && (
+            <Text style={[styles.muted, { fontSize: 12 }]}>
+              {preview.tables.length > 0
+                ? preview.tables
+                    .map((table) => `${table} (${preview.rowCounts[table] ?? 0})`)
+                    .join(' · ')
+                : uiText('No user SQLite tables yet.')}
+            </Text>
+          )}
+        </View>
+      )}
 
       {summary.canRollback && summary.rollbackTargetVersion !== undefined ? (
         <View style={{ gap: 6 }}>

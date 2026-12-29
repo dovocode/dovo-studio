@@ -198,6 +198,8 @@ import { CounterfactualSovereignty } from './sovereignty/counterfactual-sovereig
 import { ProtocolCompiler } from './protocol-compiler/protocol-compiler.js'
 import { ConservedEscrow } from './escrow/conserved-escrow.js'
 import { MeshwareFabric } from './meshware/meshware-fabric.js'
+import { PeerSyncScheduler } from './sync/peer-sync-scheduler.js'
+import { studioPeers } from './studio/peers.js'
 export function createServices(
   db: Database.Database,
   ownerToken: string,
@@ -393,6 +395,27 @@ export function createServices(
     protocolCompiler = new ProtocolCompiler(runtimeRecords, proofSigner),
     conservedEscrow = new ConservedEscrow(db, runtimeRecords),
     meshwareFabric = new MeshwareFabric(db, runtimeRecords, proofSigner, runtimeId),
+    peerSync = new PeerSyncScheduler(runtimeRecords, meshwareFabric, tacticCommons, () => {
+      const seen = new Set<string>()
+      const discovered: Array<{ id: string; name: string; address: string; token?: string }> = []
+      const candidates = [
+        ...(services?.retrievalPeers.list(true) ?? []),
+        ...(services ? studioPeers(services).list() : []),
+      ]
+      for (const peer of candidates) {
+        if (peer.connection.runtimeId === runtimeId) continue
+        const addr = peer.connection.address?.trim()
+        if (!addr || seen.has(addr)) continue
+        seen.add(addr)
+        discovered.push({
+          id: peer.connection.runtimeId ?? peer.id,
+          name: peer.name,
+          address: addr,
+          token: peer.connection.token,
+        })
+      }
+      return discovered
+    }),
     approvals = new Approvals(
       activity,
       store,
@@ -1585,6 +1608,7 @@ export function createServices(
     protocolCompiler,
     conservedEscrow,
     meshwareFabric,
+    peerSync,
     instanceId: randomUUID(),
     runtimeId,
     deviceSyncKey,
@@ -1819,10 +1843,13 @@ export function createServices(
   }, 15_000)
   lifecycleTimer.unref()
   computerUseBroker.botDesktops.recorder = frontierWorkflows.recorder
+  computerUseBroker.botDesktops.egressProxy = egressProxy
   let larkFlush: Promise<void> | undefined
   services.acpController.signal.addEventListener(
     'abort',
     () => {
+      peerSync.close()
+      void knowledgeBrain.dispose().catch(() => {})
       void frontierWorkflows.unload().catch(() => {})
       void meshwareFabric.close().catch(() => {})
       egressProxy.close()
@@ -2034,6 +2061,7 @@ export interface Services {
   protocolCompiler: ProtocolCompiler
   conservedEscrow: ConservedEscrow
   meshwareFabric: MeshwareFabric
+  peerSync: PeerSyncScheduler
   taskListUndo: TaskListUndo
   dictation: RuntimeDictation
   stateReplication: SharedStateReplication

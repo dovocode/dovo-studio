@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import {
   canonicalProofLedgerPayload,
+  detectSecretLeak,
   PROOFS_GIT_NOTES_REF,
   type SignedProofLedgerEntry,
   type SignedProofLedgerPayload,
@@ -189,6 +190,12 @@ export async function writeProof(
   payload: SignedProofLedgerPayload,
   signer: RuntimeSigner,
 ) {
+  for (const check of payload.checks) {
+    const leak = detectSecretLeak(check.command)
+    if (leak) {
+      throw new HttpError(400, `Proof check command contains sensitive material (${leak}).`)
+    }
+  }
   const identity = await commitIdentity(cwd, payload.commitSha)
   if (identity.commitSha !== payload.commitSha || identity.treeOid !== payload.treeOid)
     throw new HttpError(409, 'Proof does not match Git tree')

@@ -18,6 +18,8 @@ export const fleetFeatures = [
   'protocol-compiler',
   'meshware',
   'proof-carrying-protocols',
+  'sovereign-app-runner',
+  'peer-sync-and-rails',
 ] as const
 export type FleetFeature = (typeof fleetFeatures)[number]
 
@@ -112,6 +114,22 @@ export function fleetFeatureAccess(
       if (!snapshot.proofCarryingProtocolsSupported)
         return update(
           uiText('Update this computer to use proof-carrying protocols and escrow settlement.'),
+        )
+      return available
+    case 'sovereign-app-runner':
+      if (!snapshot.sovereignAppRunnerSupported)
+        return update(
+          uiText(
+            'Update this computer to use live local app previews and read-only SQLite queries.',
+          ),
+        )
+      return available
+    case 'peer-sync-and-rails':
+      if (!snapshot.peerSyncAndRailsSupported)
+        return update(
+          uiText(
+            'Update this computer to use background peer sync, active probing, and payment rails.',
+          ),
         )
       return available
   }

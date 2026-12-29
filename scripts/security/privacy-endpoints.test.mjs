@@ -21,7 +21,7 @@ const SCAN_ROOTS = [
 
 function parseDocumentedHosts(markdown) {
   const hosts = new Set()
-  const re = /^- `([a-z0-9.-]+)` —/gm
+  const re = /^- `([a-z0-9.-]+)`(?:\s*[:\u2014])/gm
   let m
   while ((m = re.exec(markdown))) {
     hosts.add(m[1].toLowerCase())

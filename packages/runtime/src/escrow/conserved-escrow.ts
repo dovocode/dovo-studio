@@ -17,6 +17,12 @@ import {
 } from '@dovo/protocol'
 import { HttpError } from '../errors.js'
 import { now, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
+import {
+  executeSettlementRail,
+  verifySettlementWebhookSignature,
+  type SettlementRailExecutionResult,
+  type SettlementRailOptions,
+} from './settlement-rails.js'
 
 /** Coordination-free conserved escrow backed by atomic SQLite BEGIN IMMEDIATE transactions. */
 export class ConservedEscrow {
@@ -551,6 +557,87 @@ export class ConservedEscrow {
       this.db.exec('ROLLBACK')
       throw error
     }
+  }
+
+  /** Execute a prepared settlement over its configured rail and auto-confirm if settled immediately. */
+  async executeSettlement(
+    receiptId: string,
+    options?: SettlementRailOptions,
+  ): Promise<{
+    receipt: EscrowSettlementReceipt
+    execution: SettlementRailExecutionResult
+  }> {
+    const existing = this.requireSettlement(receiptId)
+    if (existing.status === 'refunded') {
+      throw new HttpError(409, 'Cannot execute a refunded settlement receipt.')
+    }
+    if (existing.status === 'settled') {
+      return {
+        receipt: existing,
+        execution: {
+          rail: existing.rail,
+          mode: 'ledger',
+          executed: true,
+          autoConfirm: false,
+          externalReference: existing.externalReference ?? existing.proofHash,
+          providerStatus: 'already_settled',
+        },
+      }
+    }
+    const execution = await executeSettlementRail(existing, options)
+    if (execution.autoConfirm) {
+      const confirmed = this.confirmSettlement(existing.id, execution.externalReference)
+      return { receipt: confirmed, execution }
+    }
+    if (execution.externalReference && !existing.externalReference) {
+      this.db
+        .prepare('UPDATE conserved_escrow_settlements SET external_reference = ? WHERE id = ?')
+        .run(execution.externalReference, existing.id)
+    }
+    return { receipt: this.requireSettlement(existing.id), execution }
+  }
+
+  /** Handle an HMAC-SHA256 authenticated payment rail webhook and confirm matching settlement. */
+  handleSignedWebhook(input: { rawBody: string; signatureHeader?: string; secret: string }): {
+    confirmed: boolean
+    receipt: EscrowSettlementReceipt
+  } {
+    if (!verifySettlementWebhookSignature(input.rawBody, input.signatureHeader, input.secret)) {
+      throw new HttpError(401, 'Invalid settlement webhook signature.')
+    }
+    let parsed: {
+      receiptId?: string
+      proofHash?: string
+      externalReference?: string
+      status?: string
+      data?: {
+        object?: {
+          id?: string
+          status?: string
+          metadata?: { dovo_receipt_id?: string; dovo_proof_hash?: string }
+        }
+      }
+    }
+    try {
+      parsed = JSON.parse(input.rawBody) as typeof parsed
+    } catch {
+      throw new HttpError(400, 'Malformed settlement webhook JSON body.')
+    }
+    const obj = parsed.data?.object
+    const receiptId = parsed.receiptId ?? obj?.metadata?.dovo_receipt_id
+    if (!receiptId) throw new HttpError(400, 'Settlement webhook missing receiptId.')
+    const expectedProofHash = parsed.proofHash ?? obj?.metadata?.dovo_proof_hash
+    const existing = this.requireSettlement(receiptId)
+    if (expectedProofHash && expectedProofHash !== existing.proofHash) {
+      throw new HttpError(403, 'Settlement webhook proofHash mismatch.')
+    }
+    const status = (parsed.status ?? obj?.status ?? 'succeeded').toLowerCase()
+    if (status !== 'succeeded' && status !== 'settled' && status !== 'paid') {
+      return { confirmed: false, receipt: existing }
+    }
+    const externalReference = parsed.externalReference ?? obj?.id ?? existing.externalReference
+    const receipt = this.confirmSettlement(existing.id, externalReference)
+    return { confirmed: true, receipt }
   }
 
   listPools(): CommonsFundingPool[] {

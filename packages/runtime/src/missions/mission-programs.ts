@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { Schema } from 'effect'
 import {
   decode,
+  detectSecretLeak,
   evaluateMissionProgramGate,
   missionProgramSchema,
   missionCharterSchema,
@@ -42,6 +43,17 @@ export class Missions {
       createdAt = now()
     const repositoryIds = required(cmd.repositoryIds, 'repositoryIds')
     if (!repositoryIds.length) throw new HttpError(400, 'Choose at least one repository')
+    const charterTexts = [
+      cmd.name ?? '',
+      ...(options.domainInvariants ?? []),
+      ...(options.allowedEgressDomains ?? []),
+    ]
+    for (const candidate of charterTexts) {
+      const leak = detectSecretLeak(candidate)
+      if (leak) {
+        throw new HttpError(400, `Mission charter contains sensitive material (${leak}).`)
+      }
+    }
     const charter = decode(missionCharterSchema, {
       id,
       name: cmd.name,

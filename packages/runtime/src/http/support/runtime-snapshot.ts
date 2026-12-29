@@ -1071,6 +1071,8 @@ export function runtimeSnapshot(
       protocolCompilerSupported: true,
       meshwareProtocolSupported: true,
       proofCarryingProtocolsSupported: true,
+      sovereignAppRunnerSupported: true,
+      peerSyncAndRailsSupported: true,
       extensionsV2Supported: true,
       projectOrganizationSupported: true,
       organizationSettingsSupported: true,

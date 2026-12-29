@@ -187,6 +187,12 @@ export const sharedSettingsCatalog: readonly SharedSettingsPage[] = [
     mobilePath: '/settings/usage',
     storage: 'aggregate',
   },
+  {
+    semanticId: 'agents.governanceTools',
+    group: 'agents',
+    desktopViewId: 'governance-tools',
+    storage: 'computer',
+  },
 
   {
     semanticId: 'git.projects',

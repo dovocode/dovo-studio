@@ -80,10 +80,10 @@ export const domainTools = [
     tool: 'sovereign_app',
     schema: sovereignAppToolInputSchema,
     description:
-      'Manage local versioned SQLite apps, upgrade bundles, roll back and pin to Desktop or Mobile.',
+      'Manage local versioned SQLite apps, upgrade bundles, roll back, launch live views, query read-only and pin to Desktop or Mobile.',
     endpoint: '/api/agent/sovereign-app',
     devicePath: '/api/sovereign-app',
-    readOnlyActions: ['list', 'read'],
+    readOnlyActions: ['list', 'read', 'launch', 'query'],
     capabilityFlag: 'sovereignAppsSupported',
   },
   {
@@ -100,10 +100,10 @@ export const domainTools = [
     tool: 'client_vault',
     schema: clientVaultToolInputSchema,
     description:
-      'Check client isolation, inspect repository membership and generate a weekly billing report.',
+      'Check client isolation, inspect repository membership, isolation roots and generate a weekly billing report.',
     endpoint: '/api/agent/client-vault',
     devicePath: '/api/client-vault',
-    readOnlyActions: ['list', 'read', 'check_boundary', 'billing_report'],
+    readOnlyActions: ['list', 'read', 'check_boundary', 'billing_report', 'isolation_status'],
     capabilityFlag: 'clientVaultsSupported',
   },
   {

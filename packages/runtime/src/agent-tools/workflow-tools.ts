@@ -251,6 +251,15 @@ export async function runCheckpointRewindTool(
       status: turn.status,
       afterTree: turn.checkpoint?.after,
       filesChanged: turn.checkpoint?.files?.length ?? 0,
+      linkedCheckpoints: (turn.checkpoint?.linked ?? [])
+        .filter((link) => Boolean(link.after && link.directory))
+        .map((link) => ({
+          checkoutId: link.checkoutId,
+          repositoryId: link.repositoryId,
+          repositoryName: link.repositoryName,
+          directory: link.directory,
+          afterTree: link.after!,
+        })),
       estimatedCostUsd: turn.estimatedCostUsd,
       finishedAt: turn.finishedAt,
     }))
@@ -260,7 +269,7 @@ export async function runCheckpointRewindTool(
     return { taskId, checkpoints }
   }
 
-  if (readOnly) {
+  if (readOnly && !command.dryRun) {
     throw new HttpError(403, '[READ_ONLY] Rewinding a checkpoint requires write access.')
   }
   if (task.status === 'running') {
@@ -273,20 +282,105 @@ export async function runCheckpointRewindTool(
   }
   const cwd = await s.checkouts.reviewDirectory(taskId)
   if (!cwd) throw new HttpError(409, 'Checkout directory is not available for this thread.')
-  if (activeRewinds.has(cwd)) {
-    throw new HttpError(409, 'Another checkpoint rewind is already in progress for this checkout.')
+
+  const includeLinked = command.includeLinked !== false
+  const rewindPlan: Array<{
+    checkoutId?: string
+    repositoryName?: string
+    directory: string
+    afterTree: string
+  }> = [{ directory: cwd, afterTree: target.afterTree }]
+
+  if (includeLinked) {
+    const seenDirs = new Set<string>([cwd])
+    for (const linked of target.linkedCheckpoints) {
+      if (seenDirs.has(linked.directory)) continue
+      seenDirs.add(linked.directory)
+      rewindPlan.push({
+        checkoutId: linked.checkoutId,
+        repositoryName: linked.repositoryName,
+        directory: linked.directory,
+        afterTree: linked.afterTree,
+      })
+    }
   }
-  activeRewinds.add(cwd)
-  let backupTree: string | undefined
+
+  // Preflight every checkout target before modifying history in any repository.
+  const preflightErrors: string[] = []
+  for (const step of rewindPlan) {
+    if (activeRewinds.has(step.directory)) {
+      preflightErrors.push(
+        `Another checkpoint rewind is already in progress for ${step.repositoryName ?? step.directory}.`,
+      )
+      continue
+    }
+    try {
+      await runGit('git', ['rev-parse', '--verify', `${step.afterTree}^{tree}`], {
+        cwd: step.directory,
+      })
+    } catch {
+      preflightErrors.push(
+        `Saved checkpoint tree ${step.afterTree} is missing in ${step.repositoryName ?? step.directory}.`,
+      )
+    }
+  }
+  if (preflightErrors.length > 0) {
+    throw new HttpError(409, preflightErrors.join(' '))
+  }
+  if (command.dryRun) {
+    return {
+      ok: true as const,
+      dryRun: true as const,
+      taskId,
+      turnId: target.turnId,
+      targets: rewindPlan,
+    }
+  }
+
+  for (const step of rewindPlan) activeRewinds.add(step.directory)
+  const restoredTargets: Array<{
+    checkoutId?: string
+    repositoryName?: string
+    directory: string
+    restoredTree: string
+    backupTree?: string
+  }> = []
+  const capturedBackups = new Map<string, string | undefined>()
   try {
-    backupTree = await captureWorkingTreeBackup(cwd)
-    await runGit('git', ['read-tree', '--reset', '-u', target.afterTree], { cwd })
+    // Capture backup trees across all targets before touching any working tree.
+    for (const step of rewindPlan) {
+      capturedBackups.set(step.directory, await captureWorkingTreeBackup(step.directory))
+    }
+    // Apply rewind; if any later checkout fails, roll back previously modified checkouts.
+    for (const step of rewindPlan) {
+      await runGit('git', ['read-tree', '--reset', '-u', step.afterTree], { cwd: step.directory })
+      restoredTargets.push({
+        ...(step.checkoutId ? { checkoutId: step.checkoutId } : {}),
+        ...(step.repositoryName ? { repositoryName: step.repositoryName } : {}),
+        directory: step.directory,
+        restoredTree: step.afterTree,
+        ...(capturedBackups.get(step.directory)
+          ? { backupTree: capturedBackups.get(step.directory) }
+          : {}),
+      })
+    }
     await refreshTaskChanges(s.store, s.git, taskId, cwd).catch(() => undefined)
+  } catch (error) {
+    for (let i = restoredTargets.length - 1; i >= 0; i -= 1) {
+      const done = restoredTargets[i]
+      const rollbackTree = done.backupTree ?? 'HEAD'
+      await runGit('git', ['read-tree', '--reset', '-u', rollbackTree], {
+        cwd: done.directory,
+      }).catch(() => undefined)
+    }
+    throw error
   } finally {
-    activeRewinds.delete(cwd)
+    for (const step of rewindPlan) activeRewinds.delete(step.directory)
   }
+  const backupTree = restoredTargets[0]?.backupTree
   s.activity.add('task', taskId, `Rewound checkout files to turn #${target.index + 1}`, {
     turnId: target.turnId,
+    restoredCount: restoredTargets.length,
     ...(backupTree ? { backupTree } : {}),
   })
   return {
@@ -295,6 +389,7 @@ export async function runCheckpointRewindTool(
     turnId: target.turnId,
     restoredTree: target.afterTree,
     ...(backupTree ? { backupTree } : {}),
+    restoredTargets,
   }
 }
 

@@ -266,6 +266,30 @@ export const appSettingsExtension = defineStudioExtension(
       load: () => import('./app-settings/usage'),
     },
     {
+      id: 'governance-tools',
+      settingsFields: [
+        'Enable periodic peer sync',
+        'Sync interval',
+        'Auto-discover paired LAN & Tailscale peers',
+        'Sync verified Tactic Commons bundles',
+        'Knowledge Brain',
+        'SovereignApps & live runner',
+        'Default egress mode',
+        'Allow local LAN & VPN addresses',
+        'Mission programs & client vaults',
+        'Active protocol probing & payment rails',
+      ],
+      navigationGroup: 'settings',
+      settingsScope: 'computer',
+      title: 'Governance & local tools',
+      icon: 'runtime',
+      order: 2.5,
+      settingsSection: 'agents',
+      keywords:
+        'governance knowledge brain onnx embeddings egress proxy docker sandbox capability leases timed permissions sovereign apps sqlite live preview mission programs client vaults isolation peer sync tailscale lan protocol compiler active probe escrow stripe sepa lightning',
+      load: () => import('./app-settings/governance-tools'),
+    },
+    {
       id: 'shortcuts',
       settingsFields: [
         'System-wide',

@@ -1,4 +1,5 @@
 import type { BotRecorder } from './bot-recorder.js'
+import type { EgressProxy } from '../policy/egress-proxy.js'
 import { runChecked, runCli } from '../sandbox/container-cli.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
@@ -108,6 +109,7 @@ async function connectAgent(id: string) {
 /** A turn and a paired viewer can share a live display, but only one can operate it. */
 export class BotDesktops {
   recorder?: BotRecorder
+  egressProxy?: EgressProxy
   async standby(owner: BotDesktopOwner, paused: boolean) {
     const name = botDesktopName(owner)
     const computer = this.computers.get(name)
@@ -328,6 +330,9 @@ export class BotDesktops {
         }
         await current.instance.close()
       }
+      const proxyBinding = this.egressProxy
+        ? await this.egressProxy.prepareContainerProxy({ scopeKind: 'bot', scopeId: owner.botId })
+        : undefined
       const launch = (packages: string[]) =>
         startBotDesktop(
           owner,
@@ -338,16 +343,24 @@ export class BotDesktops {
           packages,
           resolution,
           refresh,
+          proxyBinding,
         )
       // On a cold start, keep App Center reachable so the owner can undo a broken selection.
       let failedSelection: string | undefined
-      const instance = await launch(extra).catch((error: unknown) => {
-        if (current || !extra.length || !permitted()) throw error
+      const instance = await launch(extra).catch(async (error: unknown) => {
+        if (current || !extra.length || !permitted()) {
+          proxyBinding?.close()
+          throw error
+        }
         failedSelection = errorMessage(error)
-        return launch([])
+        return launch([]).catch((fallbackError: unknown) => {
+          proxyBinding?.close()
+          throw fallbackError
+        })
       })
       if (!permitted()) {
         await instance.close()
+        proxyBinding?.close()
         throw new HttpError(409, 'Bot computer startup cancelled.')
       }
       const desktop = current ?? { owner, instance, installed, extra }
@@ -363,7 +376,10 @@ export class BotDesktops {
       desktop.extra = failedSelection === undefined ? extra : []
       this.computers.set(name, desktop)
       void instance.exited.then(() => {
-        if (this.computers.get(name)?.instance === instance) this.computers.delete(name)
+        if (this.computers.get(name)?.instance === instance) {
+          this.computers.delete(name)
+          proxyBinding?.close()
+        }
       })
       if (failedSelection !== undefined) {
         this.idle(name, desktop)

@@ -21,6 +21,7 @@ export const clientVaultSchema = mutableStruct({
   sshKeyPath: Schema.optional(maxValue(Schema.String, 500)),
   browserProfileId: Schema.optional(id),
   memoryNamespace: shortText,
+  isolationRoot: Schema.optional(maxValue(Schema.String, 500)),
   botIds: maxValue(mutableArray(id), 32),
   strictIsolation: Schema.Boolean,
   createdAt: isoDateTime(Schema.String),
@@ -82,7 +83,14 @@ export function evaluateClientVaultBoundary(
 const toolShortText = maxValue(minValue(Schema.String, 1), 400)
 
 export const clientVaultToolInputSchema = strictStruct({
-  action: Schema.Literals(['list', 'read', 'create', 'check_boundary', 'billing_report']),
+  action: Schema.Literals([
+    'list',
+    'read',
+    'create',
+    'check_boundary',
+    'billing_report',
+    'isolation_status',
+  ]),
   vaultId: Schema.optional(id),
   targetVaultId: Schema.optional(id),
   name: Schema.optional(toolShortText),

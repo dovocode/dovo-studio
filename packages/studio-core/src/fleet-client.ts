@@ -114,7 +114,10 @@ export const fleetRoutes = {
   'protocol-compiler': '/api/protocol-compiler',
   meshware: '/api/meshware',
 } as const satisfies Record<
-  Exclude<FleetFeature, 'extensions-v2' | 'proof-carrying-protocols'>,
+  Exclude<
+    FleetFeature,
+    'extensions-v2' | 'proof-carrying-protocols' | 'sovereign-app-runner' | 'peer-sync-and-rails'
+  >,
   string
 >
 
@@ -280,15 +283,78 @@ export const createSovereignApp = (
   input: Required<Pick<SovereignAppToolInput, 'slug' | 'name' | 'uiEntryKind' | 'uiSource'>> &
     Pick<SovereignAppToolInput, 'description' | 'pinnedDesktop'>,
 ) => callFleet(client, 'sovereign-apps', { action: 'create', ...input }, app, { repositoryId })
-export const rollbackSovereignApp = (client: FleetClient, repositoryId: string, appId: string) =>
-  callFleet(client, 'sovereign-apps', { action: 'rollback', appId }, app, { repositoryId })
+export const rollbackSovereignApp = (
+  client: FleetClient,
+  repositoryId: string | undefined,
+  appId: string,
+) =>
+  callFleet(
+    client,
+    'sovereign-apps',
+    { action: 'rollback', appId },
+    app,
+    repositoryId ? { repositoryId } : {},
+  )
 export const pinSovereignApp = (
   client: FleetClient,
-  repositoryId: string,
+  repositoryId: string | undefined,
   appId: string,
   pins: { pinnedDesktop?: boolean; pinnedMobile?: boolean },
 ) =>
-  callFleet(client, 'sovereign-apps', { action: 'set_pin', appId, ...pins }, app, { repositoryId })
+  callFleet(
+    client,
+    'sovereign-apps',
+    { action: 'set_pin', appId, ...pins },
+    app,
+    repositoryId ? { repositoryId } : {},
+  )
+
+const sovereignAppLaunchResponse = mutableStruct({
+  app: sovereignAppSchema,
+  tables: mutableArray(Schema.String),
+  previewRows: Schema.Record(
+    Schema.String,
+    mutableArray(Schema.Record(Schema.String, Schema.Unknown)),
+  ),
+  a2uiSurface: Schema.optional(Schema.Unknown),
+})
+export type SovereignAppLaunchData = typeof sovereignAppLaunchResponse.Type
+
+const sovereignAppQueryResponse = mutableStruct({
+  appId: Schema.String,
+  columns: mutableArray(Schema.String),
+  rows: mutableArray(Schema.Record(Schema.String, Schema.Unknown)),
+  truncated: Schema.Boolean,
+  rowCount: Schema.Number,
+})
+export type SovereignAppQueryData = typeof sovereignAppQueryResponse.Type
+
+export const launchSovereignApp = (client: FleetClient, appId: string, repositoryId?: string) =>
+  callFleet(
+    client,
+    'sovereign-apps',
+    { action: 'launch', appId },
+    sovereignAppLaunchResponse,
+    repositoryId ? { repositoryId } : {},
+    undefined,
+    'sovereign-app-runner',
+  )
+
+export const querySovereignApp = (
+  client: FleetClient,
+  appId: string,
+  sql: string,
+  repositoryId?: string,
+) =>
+  callFleet(
+    client,
+    'sovereign-apps',
+    { action: 'query', appId, sql },
+    sovereignAppQueryResponse,
+    repositoryId ? { repositoryId } : {},
+    undefined,
+    'sovereign-app-runner',
+  )
 
 const program = mutableStruct({ program: missionProgramSchema })
 const programs = mutableStruct({ programs: mutableArray(missionProgramSchema) })
@@ -322,6 +388,18 @@ export const readBillingReport = (client: FleetClient, vaultId: string, periodDa
     { action: 'billing_report', vaultId, periodDays },
     billingReport,
   )
+
+const vaultIsolationStatus = mutableStruct({
+  vaultId: Schema.String,
+  name: Schema.String,
+  strictIsolation: Schema.Boolean,
+  isolationRoot: Schema.String,
+  exists: Schema.Boolean,
+  env: Schema.Record(Schema.String, Schema.String),
+  repositoryIds: mutableArray(Schema.String),
+})
+export const readClientVaultIsolation = (client: FleetClient, vaultId: string) =>
+  callFleet(client, 'client-vaults', { action: 'isolation_status', vaultId }, vaultIsolationStatus)
 
 export const readIntentDiff = (client: FleetClient, target: FleetTarget) =>
   callFleet(
@@ -790,6 +868,169 @@ export const refundEscrowSettlement = (client: FleetClient, receiptId: string, p
     undefined,
     'proof-carrying-protocols',
   )
+
+const activeProbeResponse = mutableStruct({
+  host: Schema.String,
+  probedCount: Schema.Number,
+  remainingBudget: Schema.Number,
+  traces: mutableArray(wireTraceEventSchema),
+  server: Schema.optional(compiledProtocolServerSchema),
+})
+export type ActiveProbeData = typeof activeProbeResponse.Type
+
+export const runActiveProtocolProbe = (
+  client: FleetClient,
+  leaseId: string,
+  baseUrl: string,
+  options?: { seedPaths?: string[]; maxDepth?: number; autoCompile?: boolean; name?: string },
+) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    {
+      action: 'active_probe',
+      leaseId,
+      baseUrl,
+      ...(options?.name ? { name: options.name } : {}),
+    },
+    activeProbeResponse,
+    {},
+    options?.seedPaths || options?.maxDepth !== undefined || options?.autoCompile
+      ? {
+          ...(options.seedPaths ? { seedPaths: options.seedPaths } : {}),
+          ...(options.maxDepth !== undefined ? { maxDepth: options.maxDepth } : {}),
+          ...(options.autoCompile ? { autoCompile: true } : {}),
+        }
+      : undefined,
+    'peer-sync-and-rails',
+  )
+
+const executeSettlementResponse = mutableStruct({
+  receipt: escrowSettlementReceiptSchema,
+  execution: mutableStruct({
+    rail: Schema.String,
+    mode: Schema.String,
+    executed: Schema.Boolean,
+    autoConfirm: Schema.Boolean,
+    externalReference: Schema.optional(Schema.String),
+    paymentUrl: Schema.optional(Schema.String),
+    sepaPain001Xml: Schema.optional(Schema.String),
+    providerStatus: Schema.String,
+    instruction: Schema.optional(Schema.String),
+    note: Schema.optional(Schema.String),
+  }),
+})
+export type ExecuteSettlementData = typeof executeSettlementResponse.Type
+
+export const executeEscrowSettlement = (
+  client: FleetClient,
+  receiptId: string,
+  options?: {
+    debtorName?: string
+    debtorIban?: string
+    creditorName?: string
+    creditorIban?: string
+    paymentRequest?: string
+  },
+) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    { action: 'execute_settlement', receiptId },
+    executeSettlementResponse,
+    {},
+    options ? { ...options } : undefined,
+    'peer-sync-and-rails',
+  )
+
+export const peerSyncStatusSchema = mutableStruct({
+  config: mutableStruct({
+    enabled: Schema.Boolean,
+    intervalSeconds: Schema.Number,
+    autoDiscoverPairedPeers: Schema.Boolean,
+    syncTactics: Schema.Boolean,
+    meshwareSubscriptions: mutableArray(
+      mutableStruct({
+        channelId: Schema.String,
+        peerUrl: Schema.String,
+        actorId: Schema.String,
+      }),
+    ),
+    updatedAt: Schema.String,
+  }),
+  running: Schema.Boolean,
+  totalRuns: Schema.Number,
+  discoveredPeers: mutableArray(
+    mutableStruct({
+      id: Schema.String,
+      name: Schema.String,
+      address: Schema.String,
+    }),
+  ),
+  lastRun: Schema.optional(
+    mutableStruct({
+      ranAt: Schema.String,
+      syncedChannels: Schema.Number,
+      syncedTacticPeers: Schema.Number,
+      discoveredPeers: Schema.Number,
+      errors: mutableArray(Schema.String),
+    }),
+  ),
+})
+export type PeerSyncStatusData = typeof peerSyncStatusSchema.Type
+
+const peerSyncNowResponseSchema = mutableStruct({
+  status: peerSyncStatusSchema,
+  run: mutableStruct({
+    ranAt: Schema.String,
+    syncedChannels: Schema.Number,
+    syncedTacticPeers: Schema.Number,
+    discoveredPeers: Schema.Number,
+    errors: mutableArray(Schema.String),
+  }),
+})
+
+export async function readPeerSyncStatus(
+  client: FleetClient,
+): Promise<FleetResult<PeerSyncStatusData>> {
+  const access = fleetFeatureAccess(client.snapshot, 'peer-sync-and-rails', client.uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  return {
+    status: 'ready',
+    data: await client.request('/api/peer-sync', undefined, peerSyncStatusSchema, 'GET'),
+  }
+}
+
+export async function configurePeerSync(
+  client: FleetClient,
+  patch: {
+    enabled?: boolean
+    intervalSeconds?: number
+    autoDiscoverPairedPeers?: boolean
+    syncTactics?: boolean
+  },
+): Promise<FleetResult<PeerSyncStatusData>> {
+  const access = fleetFeatureAccess(client.snapshot, 'peer-sync-and-rails', client.uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  return {
+    status: 'ready',
+    data: await client.request('/api/peer-sync', patch, peerSyncStatusSchema),
+  }
+}
+
+export async function triggerPeerSyncNow(
+  client: FleetClient,
+): Promise<FleetResult<typeof peerSyncNowResponseSchema.Type>> {
+  const access = fleetFeatureAccess(client.snapshot, 'peer-sync-and-rails', client.uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  return {
+    status: 'ready',
+    data: await client.request('/api/peer-sync', { action: 'sync_now' }, peerSyncNowResponseSchema),
+  }
+}
 
 const meshwareList = mutableStruct({
   channels: mutableArray(meshwareChannelSchema),

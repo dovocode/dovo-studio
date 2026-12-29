@@ -136,6 +136,65 @@ export async function selectedDesktopPackages(
   }
 }
 
+import type { ContainerProxyBinding } from '../policy/egress-proxy.js'
+
+/** Build deterministic docker run args for a Bot desktop container, optionally mounting an EgressProxy. */
+export function buildBotDesktopDockerArgs(input: {
+  name: string
+  cidFile: string
+  resolution: Bot['desktopResolution']
+  seccompPath: string
+  image: string
+  egressProxy?: Pick<
+    ContainerProxyBinding,
+    'socketHostDir' | 'socketContainerPath' | 'proxyUrl' | 'noProxy'
+  >
+}): string[] {
+  const args = [
+    'run',
+    '--pull=never',
+    '--rm',
+    '--init',
+    '-i',
+    '--cidfile',
+    input.cidFile,
+    '--name',
+    input.name,
+    '--env',
+    'DOVO_TETHER=1',
+    '--env',
+    'DOVO_RESOLUTION=' + input.resolution,
+    '--shm-size=1g',
+    '--pids-limit=4096',
+    '--memory=3g',
+    '--cap-drop=ALL',
+    '--security-opt=no-new-privileges',
+    '--security-opt',
+    'seccomp=' + input.seccompPath,
+    '--mount',
+    'type=volume,source=' + input.name + ',target=/home/bot',
+  ]
+  if (input.egressProxy) {
+    args.push(
+      '--add-host',
+      'host.docker.internal:host-gateway',
+      '--mount',
+      `type=bind,source=${input.egressProxy.socketHostDir},target=/run/dovo-egress`,
+      '--env',
+      `DOVO_EGRESS_SOCKET=${input.egressProxy.socketContainerPath}`,
+      '--env',
+      `HTTP_PROXY=${input.egressProxy.proxyUrl}`,
+      '--env',
+      `HTTPS_PROXY=${input.egressProxy.proxyUrl}`,
+      '--env',
+      `NO_PROXY=${input.egressProxy.noProxy}`,
+    )
+  }
+  args.push(input.image)
+  return args
+}
+
+/** Build or pull the Bot desktop image, then launch a fresh container attached to stdin. */
 export async function startBotDesktop(
   owner: BotDesktopOwner,
   signal: AbortSignal,
@@ -145,6 +204,7 @@ export async function startBotDesktop(
   extra: string[],
   resolution: Bot['desktopResolution'] = '1920x1080',
   refresh = false,
+  egressProxy?: ContainerProxyBinding,
 ) {
   const name = botDesktopName(owner)
   const { image, context, built } = await prepareImage(apps, extra, signal, progress, refresh)
@@ -157,31 +217,14 @@ export async function startBotDesktop(
     // Only the Docker CLI writes this private file. Never attach by a reusable container name.
     const cidFile = join(context.directory, 'container.id')
     const instance = await runDesktop(
-      [
-        'run',
-        '--pull=never',
-        '--rm',
-        '--init',
-        '-i',
-        '--cidfile',
-        cidFile,
-        '--name',
+      buildBotDesktopDockerArgs({
         name,
-        '--env',
-        'DOVO_TETHER=1',
-        '--env',
-        'DOVO_RESOLUTION=' + resolution,
-        '--shm-size=1g',
-        '--pids-limit=4096',
-        '--memory=3g',
-        '--cap-drop=ALL',
-        '--security-opt=no-new-privileges',
-        '--security-opt',
-        'seccomp=' + join(context.directory, 'seccomp.json'),
-        '--mount',
-        'type=volume,source=' + name + ',target=/home/bot',
+        cidFile,
+        resolution,
+        seccompPath: join(context.directory, 'seccomp.json'),
         image,
-      ],
+        egressProxy,
+      }),
       cidFile,
       signal,
     )

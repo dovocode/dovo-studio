@@ -324,6 +324,31 @@ export type SignedProofLedgerEntry = {
   deviceApprovalSignatureBase64?: string
 }
 
+const SECRET_LEAK_RULES: ReadonlyArray<{ label: string; pattern: RegExp }> = [
+  { label: 'PEM private key', pattern: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/ },
+  { label: 'GitHub token', pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/ },
+  {
+    label: 'API secret key',
+    pattern: /\b(?:sk|rk)[_-](?:live|test|proj|ant)[_-][A-Za-z0-9_-]{16,}\b/,
+  },
+  { label: 'AWS access key', pattern: /\bAKIA[0-9A-Z]{16}\b/ },
+  { label: 'Meshware peer grant token', pattern: /\bdovo_mesh_[A-Za-z0-9_-]{12,}\b/ },
+  { label: 'Bearer token', pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}\b/i },
+  {
+    label: 'Inline credential assignment',
+    pattern:
+      /\b[A-Za-z0-9_]*(?:api[_-]?key|secret[_-]?key|password|passwd|auth[_-]?token)\s*[:=]\s*['"]?[A-Za-z0-9._~+/=-]{12,}['"]?/i,
+  },
+]
+
+/** Detect common credential or secret patterns before signing proof notes or mission charters. */
+export function detectSecretLeak(text: string): string | undefined {
+  for (const rule of SECRET_LEAK_RULES) {
+    if (rule.pattern.test(text)) return rule.label
+  }
+  return undefined
+}
+
 /** Deterministic canonical JSON string signed by Ed25519 for offline `dovo verify-proof`. */
 export function canonicalProofLedgerPayload(payload: SignedProofLedgerPayload): string {
   const sortedChecks = [...payload.checks]

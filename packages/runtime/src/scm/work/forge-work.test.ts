@@ -885,6 +885,13 @@ it.each([
     true,
   ],
   [
+    'failure',
+    'cancelled',
+    [],
+    'The job was not acquired by Runner of type hosted even after multiple attempts',
+    true,
+  ],
+  [
     'cancelled',
     'cancelled',
     [],

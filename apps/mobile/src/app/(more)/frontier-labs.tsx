@@ -47,6 +47,7 @@ import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { Chip } from '../../ui/controls/chip'
 import { IconButton } from '../../ui/controls/icon-button'
+import { Switch } from '../../ui/controls/switch'
 import { useTheme } from '../../ui/theme'
 
 const sovereignAppsListSchema = mutableStruct({
@@ -72,6 +73,60 @@ const meshwareChannelsResponseSchema = mutableStruct({
   settlements: Schema.optional(mutableArray(escrowSettlementReceiptSchema)),
 })
 
+const peerSyncStatusSchema = mutableStruct({
+  config: mutableStruct({
+    enabled: Schema.Boolean,
+    intervalSeconds: Schema.Number,
+    autoDiscoverPairedPeers: Schema.Boolean,
+    syncTactics: Schema.Boolean,
+    meshwareSubscriptions: mutableArray(
+      mutableStruct({
+        channelId: Schema.String,
+        peerUrl: Schema.String,
+        actorId: Schema.String,
+      }),
+    ),
+    updatedAt: Schema.String,
+  }),
+  running: Schema.Boolean,
+  totalRuns: Schema.Number,
+  discoveredPeers: mutableArray(
+    mutableStruct({
+      id: Schema.String,
+      name: Schema.String,
+      address: Schema.String,
+    }),
+  ),
+  lastRun: Schema.optional(
+    mutableStruct({
+      ranAt: Schema.String,
+      syncedChannels: Schema.Number,
+      syncedTacticPeers: Schema.Number,
+      discoveredPeers: Schema.Number,
+      errors: mutableArray(Schema.String),
+    }),
+  ),
+})
+
+const peerSyncNowSchema = mutableStruct({
+  status: peerSyncStatusSchema,
+  run: mutableStruct({
+    ranAt: Schema.String,
+    syncedChannels: Schema.Number,
+    syncedTacticPeers: Schema.Number,
+    discoveredPeers: Schema.Number,
+    errors: mutableArray(Schema.String),
+  }),
+})
+
+const appLaunchPreviewSchema = mutableStruct({
+  tables: mutableArray(Schema.String),
+  previewRows: Schema.Record(
+    Schema.String,
+    mutableArray(Schema.Record(Schema.String, Schema.Unknown)),
+  ),
+})
+
 export default function FrontierLabsScreen() {
   const uiText = useInterfaceText()
   const { connected, call, snapshot } = useRuntime()
@@ -90,12 +145,20 @@ export default function FrontierLabsScreen() {
   const [meshwareOracleGates, setMeshwareOracleGates] = useState<BlindedOracleGate[]>([])
   const [meshwareGrants, setMeshwareGrants] = useState<MeshwarePeerGrant[]>([])
   const [meshwareSettlements, setMeshwareSettlements] = useState<EscrowSettlementReceipt[]>([])
+  const [peerSyncStatus, setPeerSyncStatus] = useState<Schema.Schema.Type<
+    typeof peerSyncStatusSchema
+  > | null>(null)
+  const [appPreviews, setAppPreviews] = useState<
+    Record<string, { tables: string[]; rowCounts: Record<string, number> }>
+  >({})
   const [surfaceBusy, setSurfaceBusy] = useState(false)
   const [selectedRepositoryId, setSelectedRepositoryId] = useState<string | undefined>(undefined)
   const requestSeq = useRef(0)
 
   const evidenceSupported = supportsModelScorecardEvidence(snapshot)
   const sovereignAppsSupported = snapshot?.sovereignAppsSupported === true
+  const sovereignAppRunnerSupported = snapshot?.sovereignAppRunnerSupported === true
+  const peerSyncAndRailsSupported = snapshot?.peerSyncAndRailsSupported === true
   const missionProgramsSupported = snapshot?.missionProgramsSupported === true
   const tacticCommonsSupported = snapshot?.tacticCommonsSupported === true
   const meshwareProtocolSupported = snapshot?.meshwareProtocolSupported === true
@@ -227,6 +290,67 @@ export default function FrontierLabsScreen() {
   useEffect(() => {
     void loadMeshwareChannels()
   }, [loadMeshwareChannels])
+
+  const loadPeerSync = useCallback(async () => {
+    if (!connected || !peerSyncAndRailsSupported) {
+      setPeerSyncStatus(null)
+      return
+    }
+    try {
+      const res = await call('/api/peer-sync', undefined, peerSyncStatusSchema, 'GET')
+      setPeerSyncStatus(res)
+    } catch {
+      // Keep previous peer sync state when offline.
+    }
+  }, [call, connected, peerSyncAndRailsSupported])
+
+  useEffect(() => {
+    void loadPeerSync()
+  }, [loadPeerSync])
+
+  const handleTogglePeerSync = async (enabled: boolean) => {
+    setSurfaceBusy(true)
+    try {
+      const res = await call('/api/peer-sync', { enabled }, peerSyncStatusSchema)
+      setPeerSyncStatus(res)
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSurfaceBusy(false)
+    }
+  }
+
+  const handleSyncPeersNow = async () => {
+    setSurfaceBusy(true)
+    try {
+      const res = await call('/api/peer-sync', { action: 'sync_now' }, peerSyncNowSchema)
+      setPeerSyncStatus(res.status)
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSurfaceBusy(false)
+    }
+  }
+
+  const handlePreviewApp = async (appId: string) => {
+    setSurfaceBusy(true)
+    try {
+      const res = await call(
+        '/api/sovereign-app',
+        { command: { action: 'launch', appId } },
+        appLaunchPreviewSchema,
+      )
+      const rowCounts: Record<string, number> = {}
+      for (const table of res.tables) {
+        rowCounts[table] = res.previewRows[table]?.length ?? 0
+      }
+      setAppPreviews((prev) => ({ ...prev, [appId]: { tables: res.tables, rowCounts } }))
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSurfaceBusy(false)
+    }
+  }
 
   const handleTogglePinMobile = async (appId: string, pinned: boolean) => {
     setSurfaceBusy(true)
@@ -461,21 +585,77 @@ export default function FrontierLabsScreen() {
                 <MobileSovereignAppCard
                   key={app.id}
                   supported={sovereignAppsSupported}
+                  runnerSupported={sovereignAppRunnerSupported}
                   app={app}
+                  preview={appPreviews[app.id] ?? null}
                   busy={surfaceBusy}
                   onTogglePinMobile={handleTogglePinMobile}
                   onRollback={handleRollbackApp}
+                  onPreviewApp={handlePreviewApp}
                 />
               ))
             ) : (
               <MobileSovereignAppCard
                 supported={sovereignAppsSupported}
+                runnerSupported={sovereignAppRunnerSupported}
                 app={null}
                 busy={surfaceBusy}
                 onTogglePinMobile={handleTogglePinMobile}
                 onRollback={handleRollbackApp}
               />
             )}
+
+            <View style={[styles.card, { gap: 10 }]}>
+              <Text style={[styles.text, { fontWeight: '600' }]}>
+                {uiText('Background peer sync')}
+              </Text>
+              {!peerSyncAndRailsSupported ? (
+                <Text style={styles.muted}>
+                  {uiText(
+                    'Update this computer to use background peer sync, active probing, and payment rails.',
+                  )}
+                </Text>
+              ) : (
+                <>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                    }}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={styles.text}>{uiText('Enable periodic peer sync')}</Text>
+                      <Text style={[styles.muted, { fontSize: 12 }]}>
+                        {peerSyncStatus
+                          ? uiText(
+                              '{value0} discovered peers · {value1} channel subscriptions · {value2} runs',
+                              {
+                                value0: String(peerSyncStatus.discoveredPeers.length),
+                                value1: String(peerSyncStatus.config.meshwareSubscriptions.length),
+                                value2: String(peerSyncStatus.totalRuns),
+                              },
+                            )
+                          : uiText('Run one immediate sync cycle now.')}
+                      </Text>
+                    </View>
+                    <Switch
+                      value={peerSyncStatus?.config.enabled ?? false}
+                      disabled={surfaceBusy}
+                      onValueChange={(next) => void handleTogglePeerSync(next)}
+                      accessibilityLabel={uiText('Enable periodic peer sync')}
+                    />
+                  </View>
+                  <Action
+                    secondary
+                    disabled={surfaceBusy}
+                    label={uiText('Sync now')}
+                    onPress={() => void handleSyncPeersNow()}
+                  />
+                </>
+              )}
+            </View>
 
             {missionPrograms.length > 0 ? (
               missionPrograms.map((program) => (

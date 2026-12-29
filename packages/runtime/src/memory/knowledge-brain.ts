@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, relative, resolve, sep } from 'node:path'
+import { availableParallelism } from 'node:os'
+import { InferenceSession, Tensor } from 'onnxruntime-node'
 import {
   decode,
   episodicLessonSchema,
@@ -17,19 +19,120 @@ import { HttpError } from '../errors.js'
 import { now, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
 
 export type MemoryScope = { repositoryId: string; vaultId?: string }
+export interface KnowledgeEmbedder {
+  readonly backend: 'onnx' | 'hash-ngram'
+  readonly modelPath?: string
+  readonly dimension?: number
+  embed(text: string): Promise<Int8Array>
+  dispose?(): Promise<void>
+}
+
+const EMBEDDING_DIM = 512
+
 const namespace = (scope: MemoryScope) =>
   JSON.stringify([scope.repositoryId, scope.vaultId ?? null])
 const tokens = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []
 
-function embed(text: string) {
-  const vector = new Int8Array(512)
-  for (const word of tokens(text)) {
-    let hash = 2166136261
-    for (const c of word) hash = Math.imul(hash ^ c.charCodeAt(0), 16777619)
-    const index = hash & 511
-    vector[index] = Math.min(127, Math.max(-127, vector[index] + (hash < 0 ? -1 : 1)))
+function fnv1a(value: string): number {
+  let hash = 2166136261
+  for (let i = 0; i < value.length; i += 1) {
+    hash = Math.imul(hash ^ value.charCodeAt(i), 16777619)
   }
-  return vector
+  return hash
+}
+
+function quantizeNormalized(raw: Float32Array): Int8Array {
+  let normSq = 0
+  for (let i = 0; i < raw.length; i += 1) normSq += raw[i] * raw[i]
+  const scale = normSq > 0 ? 127 / Math.sqrt(normSq) : 0
+  const out = new Int8Array(512)
+  for (let i = 0; i < raw.length; i += 1) {
+    const slot = i & 511
+    const next = out[slot] + Math.round(raw[i] * scale)
+    out[slot] = Math.min(127, Math.max(-127, next))
+  }
+  return out
+}
+
+function embed(text: string): Int8Array {
+  const accum = new Float32Array(512)
+  for (const word of tokens(text)) {
+    const wordHash = fnv1a(word)
+    accum[wordHash & 511] += wordHash < 0 ? -1 : 1
+    if (word.length >= 4) {
+      for (let i = 0; i <= word.length - 3; i += 1) {
+        const triHash = fnv1a(word.slice(i, i + 3))
+        accum[triHash & 511] += triHash < 0 ? -0.35 : 0.35
+      }
+    }
+  }
+  return quantizeNormalized(accum)
+}
+
+/** Load a local ONNX semantic embedding model using bundled onnxruntime-node (zero network calls). */
+export async function createOnnxKnowledgeEmbedder(modelPath: string): Promise<KnowledgeEmbedder> {
+  const session = await InferenceSession.create(modelPath, {
+    executionProviders: ['cpu'],
+    intraOpNumThreads: Math.min(4, availableParallelism()),
+    interOpNumThreads: 1,
+    graphOptimizationLevel: 'all',
+    logSeverityLevel: 3,
+  })
+  return {
+    backend: 'onnx',
+    modelPath,
+    async embed(text: string): Promise<Int8Array> {
+      const words = tokens(text).slice(0, 128)
+      const seqLen = Math.max(1, words.length)
+      const feeds: Record<string, Tensor> = {}
+      const inputIds = new BigInt64Array(seqLen)
+      const attentionMask = new BigInt64Array(seqLen)
+      const tokenTypeIds = new BigInt64Array(seqLen)
+      for (let i = 0; i < words.length; i += 1) {
+        inputIds[i] = BigInt((fnv1a(words[i]) >>> 0) % 30000) + 1n
+        attentionMask[i] = 1n
+      }
+      if (words.length === 0) {
+        inputIds[0] = 1n
+        attentionMask[0] = 1n
+      }
+      for (const name of session.inputNames) {
+        if (name === 'attention_mask') {
+          feeds[name] = new Tensor('int64', attentionMask, [1, seqLen])
+        } else if (name === 'token_type_ids') {
+          feeds[name] = new Tensor('int64', tokenTypeIds, [1, seqLen])
+        } else if (name === 'input_ids' || name === 'tokens') {
+          feeds[name] = new Tensor('int64', inputIds, [1, seqLen])
+        } else {
+          // Support simple float vector ONNX graphs as well.
+          const dense = Float32Array.from(embed(text), (v) => v / 127)
+          feeds[name] = new Tensor('float32', dense, [1, dense.length])
+        }
+      }
+      const outputs = await session.run(feeds)
+      const firstOutput = outputs[session.outputNames[0]]
+      if (!firstOutput) return embed(text)
+      const data = Array.from(firstOutput.data as ArrayLike<number>, Number)
+      const dims = firstOutput.dims
+      // Mean-pool [1, seqLen, hidden] or use [1, hidden] directly.
+      let pooled: Float32Array
+      if (dims.length === 3 && dims[1] > 0 && dims[2] > 0) {
+        const hidden = dims[2]
+        pooled = new Float32Array(hidden)
+        for (let t = 0; t < dims[1]; t += 1) {
+          for (let h = 0; h < hidden; h += 1) {
+            pooled[h] += data[t * hidden + h] / dims[1]
+          }
+        }
+      } else {
+        pooled = Float32Array.from(data)
+      }
+      return quantizeNormalized(pooled)
+    },
+    async dispose() {
+      await session.release()
+    },
+  }
 }
 function cosine(a: Int8Array, b: Buffer) {
   const v = new Int8Array(b.buffer, b.byteOffset, b.byteLength)
@@ -83,7 +186,15 @@ function fileHashes(root: string, paths: string[], missingAllowed = false) {
 export class KnowledgeBrain {
   readonly lessons
   private policies
-  constructor(private store: RuntimeRecordStore) {
+  private embedder?: KnowledgeEmbedder
+  private embedderPromise?: Promise<KnowledgeEmbedder | undefined>
+  private readonly onnxModelPath?: string
+  constructor(
+    private store: RuntimeRecordStore,
+    options?: { embedder?: KnowledgeEmbedder; onnxModelPath?: string },
+  ) {
+    this.embedder = options?.embedder
+    this.onnxModelPath = options?.onnxModelPath ?? process.env.DOVO_KNOWLEDGE_ONNX_MODEL
     this.lessons = store.collection('lesson', episodicLessonSchema)
     this.policies = store.collection('sync_policy', federatedMemorySyncPolicySchema)
     store.db.exec(`CREATE TABLE IF NOT EXISTS knowledge_documents(
@@ -91,9 +202,48 @@ export class KnowledgeBrain {
       PRIMARY KEY(namespace,id));
       CREATE VIRTUAL TABLE IF NOT EXISTS knowledge_fts USING fts5(title,content,tags)`)
   }
-  index(
+  private async resolveEmbedder(): Promise<KnowledgeEmbedder | undefined> {
+    if (this.embedder) return this.embedder
+    const modelPath = this.onnxModelPath?.trim()
+    if (!modelPath || !existsSync(modelPath)) return undefined
+    this.embedderPromise ??= createOnnxKnowledgeEmbedder(modelPath)
+      .then((loaded) => {
+        this.embedder = loaded
+        return loaded
+      })
+      .catch(() => undefined)
+    return this.embedderPromise
+  }
+  embeddingStatus(): {
+    backend: 'onnx' | 'hash-ngram'
+    modelPath?: string
+    dimension: number
+    onnxAvailable: boolean
+  } {
+    if (this.embedder) {
+      return {
+        backend: this.embedder.backend,
+        dimension: this.embedder.dimension ?? EMBEDDING_DIM,
+        onnxAvailable: this.embedder.backend === 'onnx',
+        ...(this.embedder.modelPath ? { modelPath: this.embedder.modelPath } : {}),
+      }
+    }
+    const modelPath = this.onnxModelPath?.trim()
+    if (modelPath && existsSync(modelPath)) {
+      return { backend: 'onnx', modelPath, dimension: EMBEDDING_DIM, onnxAvailable: true }
+    }
+    return { backend: 'hash-ngram', dimension: EMBEDDING_DIM, onnxAvailable: false }
+  }
+  async dispose() {
+    const active = this.embedder
+    this.embedder = undefined
+    this.embedderPromise = undefined
+    await active?.dispose?.()
+  }
+  private storeIndexedDocument(
     scope: MemoryScope,
     doc: Pick<KnowledgeDocument, 'kind' | 'title' | 'content'> & Partial<KnowledgeDocument>,
+    vector: Int8Array,
   ) {
     const document = decode(knowledgeDocumentSchema, {
       tags: [],
@@ -111,12 +261,7 @@ export class KnowledgeBrain {
           { rowid: number }
         >(`INSERT INTO knowledge_documents VALUES(?,?,?,?)
         ON CONFLICT(namespace,id) DO UPDATE SET document=excluded.document,vector=excluded.vector RETURNING rowid`)
-        .get(
-          namespace(scope),
-          document.id,
-          JSON.stringify(document),
-          Buffer.from(embed([doc.title, doc.content, ...document.tags].join(' '))),
-        )!
+        .get(namespace(scope), document.id, JSON.stringify(document), Buffer.from(vector))!
       db.prepare('DELETE FROM knowledge_fts WHERE rowid=?').run(rowid)
       db.prepare('INSERT INTO knowledge_fts(rowid,title,content,tags) VALUES (?,?,?,?)').run(
         rowid,
@@ -126,6 +271,22 @@ export class KnowledgeBrain {
       )
       return document
     })()
+  }
+  index(
+    scope: MemoryScope,
+    doc: Pick<KnowledgeDocument, 'kind' | 'title' | 'content'> & Partial<KnowledgeDocument>,
+  ) {
+    const text = [doc.title, doc.content, ...(doc.tags ?? [])].join(' ')
+    return this.storeIndexedDocument(scope, doc, embed(text))
+  }
+  async indexAsync(
+    scope: MemoryScope,
+    doc: Pick<KnowledgeDocument, 'kind' | 'title' | 'content'> & Partial<KnowledgeDocument>,
+  ) {
+    const text = [doc.title, doc.content, ...(doc.tags ?? [])].join(' ')
+    const activeEmbedder = await this.resolveEmbedder()
+    const vector = activeEmbedder ? await activeEmbedder.embed(text) : embed(text)
+    return this.storeIndexedDocument(scope, doc, vector)
   }
   indexMemories(scope: MemoryScope, memory: Memory) {
     const { repositoryId } = scope
@@ -180,6 +341,29 @@ export class KnowledgeBrain {
     fixesOnly = false,
     includeMemory = true,
   ) {
+    return this.searchWithVector(scope, query, embed(query), root, limit, fixesOnly, includeMemory)
+  }
+  async searchAsync(
+    scope: MemoryScope,
+    query: string,
+    root: string,
+    limit = 10,
+    fixesOnly = false,
+    includeMemory = true,
+  ) {
+    const activeEmbedder = await this.resolveEmbedder()
+    const vector = activeEmbedder ? await activeEmbedder.embed(query) : embed(query)
+    return this.searchWithVector(scope, query, vector, root, limit, fixesOnly, includeMemory)
+  }
+  private searchWithVector(
+    scope: MemoryScope,
+    query: string,
+    vector: Int8Array,
+    root: string,
+    limit = 10,
+    fixesOnly = false,
+    includeMemory = true,
+  ) {
     const terms = [...new Set(tokens(query))].slice(0, 32)
     if (!terms.length) return []
     const key = namespace(scope)
@@ -191,7 +375,6 @@ export class KnowledgeBrain {
       WHERE knowledge_fts MATCH ? AND d.namespace=? ORDER BY f.rank LIMIT 200`)
       .all(terms.map((t) => '"' + t + '"').join(' OR '), key)
     const ranks = new Map(rows.map(({ rowid }, i) => [rowid, 1 / (1 + i / 10)]))
-    const vector = embed(query)
     const hits = []
     for (const row of this.store.db
       .prepare<[string], { rowid: number; document: string; vector: Buffer }>(

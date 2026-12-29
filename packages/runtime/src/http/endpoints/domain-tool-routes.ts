@@ -104,20 +104,22 @@ export async function dispatchDomainTool(
   switch (toolDef.tool) {
     case 'knowledge_brain': {
       const cmd = decode(toolDef.schema, input)
-      const scope = s.clientVaults.scope(required(repositoryId, 'repositoryId'), cmd.vaultId)
+      const repoId = required(repositoryId, 'repositoryId')
+      const scope = s.clientVaults.scope(repoId, cmd.vaultId)
       const brain = s.knowledgeBrain
-      const root = await checkout()
+      const repoRecord = s.store.get().repositories.find((r) => r.id === repoId)
+      const root = taskId ? await checkout() : (repoRecord?.path ?? process.cwd())
       const memoryEnabled =
         !run ||
         (!!run.memoryScopes?.includes('project') &&
           s.memory.availableScopes(run.taskId).includes('project') &&
-          s.memory.agentScope(run.taskId, 'project').repositoryId === repositoryId)
+          s.memory.agentScope(run.taskId, 'project').repositoryId === repoId)
       switch (cmd.action) {
         case 'index': {
           const docs = []
           if (cmd.resolution)
             docs.push(
-              brain.index(scope, {
+              await brain.indexAsync(scope, {
                 kind: 'document',
                 title: required(cmd.title, 'title'),
                 content: cmd.resolution,
@@ -125,12 +127,12 @@ export async function dispatchDomainTool(
             )
           const indexedNotes =
             memoryEnabled &&
-            s.store.get().repositories.some((r) => r.id === repositoryId && r.kind !== 'scratch')
+            s.store.get().repositories.some((r) => r.id === repoId && r.kind !== 'scratch')
               ? brain.indexMemories(scope, s.memory)
               : 0
           for (const t of s.store.get().tasks) {
             if (
-              t.repositoryId !== repositoryId ||
+              t.repositoryId !== repoId ||
               !t.statusCheckpoint?.summary ||
               t.status === 'running' ||
               t.replica ||
@@ -138,7 +140,7 @@ export async function dispatchDomainTool(
             )
               continue
             docs.push(
-              brain.index(scope, {
+              await brain.indexAsync(scope, {
                 id: 'task:' + t.id,
                 kind: 'thread_summary',
                 title: t.title.slice(0, 400) || t.id,
@@ -147,12 +149,15 @@ export async function dispatchDomainTool(
               }),
             )
           }
-          return { indexed: docs.length + indexedNotes }
+          return {
+            indexed: docs.length + indexedNotes,
+            embedding: brain.embeddingStatus(),
+          }
         }
         case 'search':
         case 'recall_fix':
           return {
-            hits: brain.search(
+            hits: await brain.searchAsync(
               scope,
               required(cmd.query ?? cmd.errorSignature, 'query'),
               root,
@@ -160,6 +165,7 @@ export async function dispatchDomainTool(
               cmd.action === 'recall_fix',
               memoryEnabled,
             ),
+            embedding: brain.embeddingStatus(),
           }
         case 'distill_lesson': {
           const paths =
@@ -360,8 +366,13 @@ export async function dispatchDomainTool(
     case 'sovereign_app': {
       const cmd = decode(toolDef.schema, input)
       if (cmd.action === 'delete' || cmd.action === 'rollback' || cmd.action === 'upgrade') human()
+      if (!run && cmd.action === 'list' && !repositoryId) {
+        return { apps: s.sovereignApps.list() }
+      }
+      const resolvedRepo =
+        repositoryId ?? (!run && cmd.appId ? s.sovereignApps.repositoryFor(cmd.appId) : undefined)
       return s.sovereignApps.run(
-        required(repositoryId, 'repositoryId'),
+        required(resolvedRepo, 'repositoryId'),
         cmd,
         decode(sovereignAppSchema.fields.migrations, details.migrations ?? []),
         details.permissions
@@ -498,6 +509,22 @@ export async function dispatchDomainTool(
             traces,
             ...(server ? { server } : {}),
           }
+        }
+        case 'active_probe': {
+          human()
+          const seedPaths = Array.isArray(rawDetails?.seedPaths)
+            ? (rawDetails.seedPaths as string[])
+            : undefined
+          const maxDepth =
+            typeof rawDetails?.maxDepth === 'number' ? rawDetails.maxDepth : undefined
+          return s.protocolCompiler.runActiveProbe({
+            leaseId: required(cmd.leaseId, 'leaseId'),
+            baseUrl: required(cmd.baseUrl, 'baseUrl'),
+            seedPaths,
+            maxDepth,
+            autoCompile: rawDetails?.autoCompile === true,
+            name: cmd.name,
+          })
         }
         case 'compile_server':
           return {
@@ -658,6 +685,28 @@ export async function dispatchDomainTool(
             witnessId: cmd.witnessId,
           })
         }
+        case 'execute_settlement':
+          human()
+          return s.conservedEscrow.executeSettlement(required(cmd.receiptId, 'receiptId'), {
+            stripeApiBaseUrl:
+              typeof rawDetails?.stripeApiBaseUrl === 'string'
+                ? rawDetails.stripeApiBaseUrl
+                : undefined,
+            lndRestUrl:
+              typeof rawDetails?.lndRestUrl === 'string' ? rawDetails.lndRestUrl : undefined,
+            paymentRequest:
+              typeof rawDetails?.paymentRequest === 'string'
+                ? rawDetails.paymentRequest
+                : undefined,
+            debtorName:
+              typeof rawDetails?.debtorName === 'string' ? rawDetails.debtorName : undefined,
+            debtorIban:
+              typeof rawDetails?.debtorIban === 'string' ? rawDetails.debtorIban : undefined,
+            creditorName:
+              typeof rawDetails?.creditorName === 'string' ? rawDetails.creditorName : undefined,
+            creditorIban:
+              typeof rawDetails?.creditorIban === 'string' ? rawDetails.creditorIban : undefined,
+          })
         case 'confirm_settlement':
           human()
           return {
