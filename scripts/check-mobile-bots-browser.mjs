@@ -18,6 +18,8 @@ export const Text=({children,accessibilityRole})=><span role={accessibilityRole}
 export const TextInput=({ref,accessibilityLabel,accessibilityHint,value,onChangeText,editable,multiline,testID})=>{useImperativeHandle(ref,()=>({focus(){}}));const props={'aria-label':accessibilityLabel,'aria-description':accessibilityHint,'data-testid':testID,value,disabled:editable===false,onChange:event=>onChangeText?.(event.target.value)};return multiline?<textarea {...props}/>:<input {...props}/>};
 export const Pressable=({children,onPress,accessibilityLabel,disabled})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{children}</button>;
 export const Image=()=>null;
+export const Animated={Value:class{constructor(value=0){this._value=value}interpolate(){return 0}},ValueXY:class{constructor(){this.x=0;this.y=0}getLayout(){return{}}getTranslateTransform(){return[]}},View,spring:()=>({start:callback=>callback?.()}),timing:()=>({start:callback=>callback?.()}),event:()=>()=>{}};
+export const PanResponder={create:()=>({panHandlers:{}})};
 `
 const built = await bundleBrowser(
   {
@@ -700,6 +702,8 @@ export const TextInput=({ref,style,multiline,accessibilityLabel,accessibilityHin
 export const Pressable=({children,style,onPress,testID,accessibilityLabel,accessibilityRole,accessibilityState,disabled})=><button data-testid={testID} aria-label={accessibilityLabel} role={accessibilityRole} aria-checked={accessibilityRole==='radio'?!!accessibilityState?.checked:undefined} aria-expanded={accessibilityState?.expanded} disabled={disabled} onClick={onPress} style={{...base,border:0,margin:0,padding:0,background:'transparent',font:'inherit',color:'inherit',textAlign:'left',...css(typeof style==='function'?style({pressed:false}):style)}}>{children}</button>;
 export const Image=()=>null;
 export const FlatList=({data,renderItem,keyExtractor,ListHeaderComponent,ListEmptyComponent})=><main>{ListHeaderComponent}{data.length?data.map((item,index)=><div key={keyExtractor(item)}>{renderItem({item,index})}</div>):ListEmptyComponent}</main>;
+export const Animated={Value:class{constructor(value=0){this._value=value}interpolate(){return 0}},ValueXY:class{constructor(){this.x=0;this.y=0}getLayout(){return{}}getTranslateTransform(){return[]}},View,spring:()=>({start:callback=>callback?.()}),timing:()=>({start:callback=>callback?.()}),event:()=>()=>{}};
+export const PanResponder={create:()=>({panHandlers:{}})};
 `
 const preferences =
   "export const carZoom=1.4;export const useCarMode=()=>false;export const useMobilePreferences=()=>({threadDensity:'comfortable'});export const readMobilePreferences=()=>({interfaceLanguage:'en-US'});"

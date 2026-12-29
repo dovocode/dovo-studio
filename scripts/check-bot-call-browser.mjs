@@ -59,10 +59,22 @@ const built = await bundleBrowser(
       path: '../ui/theme',
       importer: mobile + 'bots/',
       contents:
-        'export const useTheme=()=>({styles:{text:{color:"#f5f5f5"},muted:{color:"#aaa"},error:{color:"#ffaaaa"}}});',
+        'export const useTheme=()=>({colors:{border:"#333",surface:"#111",text:"#f5f5f5",muted:"#aaa",accent:"#3b82f6"},styles:{text:{color:"#f5f5f5"},muted:{color:"#aaa"},error:{color:"#ffaaaa"}}});',
     },
     { path: '../ui/content/text', importer: mobile + 'bots/', contents: controls },
     { path: '../ui/controls/action', importer: mobile + 'bots/', contents: controls },
+    {
+      path: '../ui/controls/switch',
+      importer: mobile + 'bots/',
+      contents:
+        'export const Switch=({value,onValueChange,disabled,accessibilityLabel})=><input type="checkbox" aria-label={accessibilityLabel} checked={!!value} disabled={disabled} onChange={event=>onValueChange?.(event.target.checked)}/>;',
+    },
+    {
+      path: '../runtime/preferences/app-preferences',
+      importer: mobile + 'bots/',
+      contents:
+        "export const useMobilePreferences=()=>({botVoicePause:'normal',handsFreeBackgroundCall:false});export const updateMobilePreferences=()=>{};",
+    },
     { path: './bot-avatar', importer: mobile + 'bots/', contents: controls },
   ],
 )
