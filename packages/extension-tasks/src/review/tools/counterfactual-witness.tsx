@@ -3,19 +3,14 @@ import type {
   CompiledBelief,
   DarkCodeReport,
   DistinguishingWitness,
-  EscrowSettlementReceipt,
   MeshwareChannel,
 } from '@dovo/protocol'
 import {
   attachWitnessToMeshwareChannel,
-  bootstrapMilestoneEscrowChannel,
   compileWitnessChoice,
-  confirmEscrowSettlement,
   issueMeshwarePeerGrant,
-  listEscrowSettlements,
   listMeshwareChannels,
   listSovereigntyState,
-  refundEscrowSettlement,
   removeCompiledBelief,
   revokeMeshwarePeerGrant,
   rollbackMeshwareKernel,
@@ -42,11 +37,6 @@ export function formatWitnessDraft(witness: DistinguishingWitness): string {
 
 export function summarizeDarkCodeBadge(report: DarkCodeReport): string {
   return `${report.coveredBranches}/${report.totalBranches} branches covered (${report.uncoveredBranches} dark)`
-}
-
-export function formatSettlementSummary(receipt: EscrowSettlementReceipt): string {
-  const amount = (receipt.amountCents / 100).toFixed(2)
-  return `${receipt.invoiceRef}: ${amount} ${receipt.currency} (${receipt.status})`
 }
 
 export function CounterfactualReview({
@@ -76,17 +66,10 @@ export function CounterfactualReview({
   const meshware = useFleetRead('meshware', taskId, (fleet) => listMeshwareChannels(fleet), {
     revision,
   })
-  const settlements = useFleetRead(
-    'proof-carrying-protocols',
-    taskId,
-    (fleet) => listEscrowSettlements(fleet),
-    { revision },
-  )
   const canUseProofProtocols = client.snapshot?.proofCarryingProtocolsSupported === true
 
   const reloadMeshware = () => {
     meshware.reload()
-    settlements.reload()
   }
 
   const handleChoose = async (witnessId: string, chosenCandidateId: string) => {
@@ -124,33 +107,6 @@ export function CounterfactualReview({
         setMeshStatusNote(
           uiText('Compiled witness invariant into kernel v{value0}.', {
             value0: String(result.data.kernel.version),
-          }),
-        )
-        reloadMeshware()
-      } else {
-        setError(result.message)
-      }
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusyId(undefined)
-    }
-  }
-
-  const handleCreateMilestoneEscrow = async () => {
-    setBusyId('bootstrap-milestone')
-    setError('')
-    setMeshStatusNote('')
-    try {
-      const result = await bootstrapMilestoneEscrowChannel(client, {
-        name: `Milestone Escrow ${taskId.slice(0, 8)}`,
-        totalBudgetCents: 250_000,
-        currency: 'EUR',
-      })
-      if (result.status === 'ready') {
-        setMeshStatusNote(
-          uiText('Created milestone escrow channel {value0}.', {
-            value0: result.data.channel.name,
           }),
         )
         reloadMeshware()
@@ -234,34 +190,6 @@ export function CounterfactualReview({
     }
   }
 
-  const handleConfirmSettlement = async (receiptId: string) => {
-    setBusyId(`confirm:${receiptId}`)
-    setError('')
-    try {
-      const result = await confirmEscrowSettlement(client, receiptId)
-      if (result.status === 'ready') reloadMeshware()
-      else setError(result.message)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusyId(undefined)
-    }
-  }
-
-  const handleRefundSettlement = async (receiptId: string) => {
-    setBusyId(`refund:${receiptId}`)
-    setError('')
-    try {
-      const result = await refundEscrowSettlement(client, receiptId)
-      if (result.status === 'ready') reloadMeshware()
-      else setError(result.message)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    } finally {
-      setBusyId(undefined)
-    }
-  }
-
   const handleToggleBelief = async (belief: CompiledBelief) => {
     setBusyId(belief.id)
     setError('')
@@ -293,7 +221,6 @@ export function CounterfactualReview({
   const meshChannels = meshware.data?.channels ?? []
   const primaryChannel = meshChannels[0]
   const activeGrants = (meshware.data?.grants ?? []).filter((grant) => !grant.revokedAt)
-  const settlementRows = settlements.data?.settlements ?? []
 
   return (
     <div className="grid gap-4">
@@ -404,19 +331,9 @@ export function CounterfactualReview({
 
             {canUseProofProtocols && (
               <section className="grid gap-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="font-semibold text-ink-primary">
-                    {uiText('Milestone escrow and Meshware')}
-                  </h3>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={busyId === 'bootstrap-milestone'}
-                    onClick={() => void handleCreateMilestoneEscrow()}
-                  >
-                    {uiText('New milestone escrow')}
-                  </Button>
-                </div>
+                <h3 className="font-semibold text-ink-primary">
+                  {uiText('Meshware channels and grants')}
+                </h3>
                 {meshChannels.length > 0 ? (
                   meshChannels.slice(0, 4).map((channel) => (
                     <div
@@ -453,7 +370,7 @@ export function CounterfactualReview({
                 ) : (
                   <p className="text-muted-foreground">
                     {uiText(
-                      'Create a milestone escrow channel to share encrypted state with a client.',
+                      'Lift a protocol from the browser or register a Meshware channel to share encrypted state with peers.',
                     )}
                   </p>
                 )}
@@ -479,44 +396,6 @@ export function CounterfactualReview({
                         >
                           {uiText('Revoke')}
                         </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {settlementRows.length > 0 && (
-                  <div className="grid gap-1.5">
-                    <div className="font-medium text-ink-primary">
-                      {uiText('Conserved escrow settlements')}
-                    </div>
-                    {settlementRows.slice(0, 5).map((receipt) => (
-                      <div
-                        key={receipt.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border-hairline p-2"
-                      >
-                        <span>{formatSettlementSummary(receipt)}</span>
-                        <div className="flex gap-1.5">
-                          {receipt.status === 'prepared' && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={busyId === `confirm:${receipt.id}`}
-                              onClick={() => void handleConfirmSettlement(receipt.id)}
-                            >
-                              {uiText('Confirm')}
-                            </Button>
-                          )}
-                          {receipt.status !== 'refunded' && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={busyId === `refund:${receipt.id}`}
-                              onClick={() => void handleRefundSettlement(receipt.id)}
-                            >
-                              {uiText('Refund')}
-                            </Button>
-                          )}
-                        </div>
                       </div>
                     ))}
                   </div>

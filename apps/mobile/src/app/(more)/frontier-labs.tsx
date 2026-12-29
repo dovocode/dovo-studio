@@ -6,7 +6,6 @@ import {
   behavioralForkSchema,
   blindedOracleGateSchema,
   blindProvingVerdictSchema,
-  escrowSettlementReceiptSchema,
   meshwareChannelSchema,
   meshwarePeerGrantSchema,
   missionProgramSchema,
@@ -20,7 +19,6 @@ import {
   type BehavioralFork,
   type BlindedOracleGate,
   type BlindProvingVerdict,
-  type EscrowSettlementReceipt,
   type MeshwareChannel,
   type MeshwarePeerGrant,
   type MissionProgram,
@@ -70,7 +68,6 @@ const meshwareChannelsResponseSchema = mutableStruct({
   kernels: mutableArray(protocolKernelSchema),
   oracleGates: mutableArray(blindedOracleGateSchema),
   grants: Schema.optional(mutableArray(meshwarePeerGrantSchema)),
-  settlements: Schema.optional(mutableArray(escrowSettlementReceiptSchema)),
 })
 
 const peerSyncStatusSchema = mutableStruct({
@@ -144,7 +141,6 @@ export default function FrontierLabsScreen() {
   const [meshwareKernels, setMeshwareKernels] = useState<ProtocolKernel[]>([])
   const [meshwareOracleGates, setMeshwareOracleGates] = useState<BlindedOracleGate[]>([])
   const [meshwareGrants, setMeshwareGrants] = useState<MeshwarePeerGrant[]>([])
-  const [meshwareSettlements, setMeshwareSettlements] = useState<EscrowSettlementReceipt[]>([])
   const [peerSyncStatus, setPeerSyncStatus] = useState<Schema.Schema.Type<
     typeof peerSyncStatusSchema
   > | null>(null)
@@ -158,7 +154,7 @@ export default function FrontierLabsScreen() {
   const evidenceSupported = supportsModelScorecardEvidence(snapshot)
   const sovereignAppsSupported = snapshot?.sovereignAppsSupported === true
   const sovereignAppRunnerSupported = snapshot?.sovereignAppRunnerSupported === true
-  const peerSyncAndRailsSupported = snapshot?.peerSyncAndRailsSupported === true
+  const peerSyncSupported = snapshot?.peerSyncSupported === true
   const missionProgramsSupported = snapshot?.missionProgramsSupported === true
   const tacticCommonsSupported = snapshot?.tacticCommonsSupported === true
   const meshwareProtocolSupported = snapshot?.meshwareProtocolSupported === true
@@ -263,7 +259,6 @@ export default function FrontierLabsScreen() {
       setMeshwareKernels([])
       setMeshwareOracleGates([])
       setMeshwareGrants([])
-      setMeshwareSettlements([])
       return
     }
     try {
@@ -277,7 +272,6 @@ export default function FrontierLabsScreen() {
       setMeshwareKernels(res.kernels)
       setMeshwareOracleGates(res.oracleGates)
       setMeshwareGrants(res.grants ?? [])
-      setMeshwareSettlements(res.settlements ?? [])
     } catch {
       // Keep previous summary if offline.
     }
@@ -292,7 +286,7 @@ export default function FrontierLabsScreen() {
   }, [loadMeshwareChannels])
 
   const loadPeerSync = useCallback(async () => {
-    if (!connected || !peerSyncAndRailsSupported) {
+    if (!connected || !peerSyncSupported) {
       setPeerSyncStatus(null)
       return
     }
@@ -302,7 +296,7 @@ export default function FrontierLabsScreen() {
     } catch {
       // Keep previous peer sync state when offline.
     }
-  }, [call, connected, peerSyncAndRailsSupported])
+  }, [call, connected, peerSyncSupported])
 
   useEffect(() => {
     void loadPeerSync()
@@ -609,10 +603,10 @@ export default function FrontierLabsScreen() {
               <Text style={[styles.text, { fontWeight: '600' }]}>
                 {uiText('Background peer sync')}
               </Text>
-              {!peerSyncAndRailsSupported ? (
+              {!peerSyncSupported ? (
                 <Text style={styles.muted}>
                   {uiText(
-                    'Update this computer to use background peer sync, active probing, and payment rails.',
+                    'Update this computer to use background peer sync and active protocol probing.',
                   )}
                 </Text>
               ) : (
@@ -692,7 +686,6 @@ export default function FrontierLabsScreen() {
               kernels={meshwareKernels}
               oracleGates={meshwareOracleGates}
               grants={meshwareGrants}
-              settlements={meshwareSettlements}
               busy={surfaceBusy}
               onRefresh={loadMeshwareChannels}
             />

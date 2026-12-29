@@ -21,18 +21,15 @@ import {
 import {
   addCompiledBelief,
   attachWitnessToMeshwareChannel,
-  bootstrapMilestoneEscrowChannel,
   captureBugCapsule,
   captureBrowserProtocolTraces,
   closePairRoom,
   compileHostProtocol,
   compileWitnessChoice,
-  confirmEscrowSettlement,
   createClientVault,
   createLease,
   createMissionProgram,
   createSovereignApp,
-  executeEscrowSettlement,
   exportTacticCommonsBundle,
   fleetRoutes,
   issueMeshwarePeerGrant,
@@ -45,7 +42,6 @@ import {
   listClientVaults,
   listCompiledProtocols,
   listDecisions,
-  listEscrowSettlements,
   listLeases,
   listLessons,
   listLocalModels,
@@ -57,12 +53,10 @@ import {
   listTacticCommons,
   openPairRoom,
   pinSovereignApp,
-  prepareEscrowSettlement,
   previewStackPlan,
   querySovereignApp,
   readArchitecture,
   readAutopilotBudget,
-  readBillingReport,
   readBotRecording,
   readClientVaultIsolation,
   readPairRoom,
@@ -72,7 +66,6 @@ import {
   readIntentDiff,
   readKnowledgeSync,
   readMorningBrief,
-  refundEscrowSettlement,
   removeCompiledBelief,
   resolveDecision,
   revokeLease,
@@ -117,7 +110,7 @@ const current = {
   meshwareProtocolSupported: true,
   proofCarryingProtocolsSupported: true,
   sovereignAppRunnerSupported: true,
-  peerSyncAndRailsSupported: true,
+  peerSyncSupported: true,
 } as RuntimeSnapshot
 
 const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
@@ -179,7 +172,6 @@ const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
   listClientVaults,
   createClientVault: (client) =>
     createClientVault(client, { name: 'Acme', repositoryIds: ['repo'], strictIsolation: true }),
-  readBillingReport: (client) => readBillingReport(client, 'vault'),
   readClientVaultIsolation: (client) => readClientVaultIsolation(client, 'vault'),
   readIntentDiff: (client) => readIntentDiff(client, { taskId: 'task' }),
   previewStackPlan: (client) => previewStackPlan(client, { taskId: 'task' }),
@@ -222,30 +214,10 @@ const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
   compileHostProtocol: (client) => compileHostProtocol(client, 'portal.local'),
   captureBrowserProtocolTraces: (client) =>
     captureBrowserProtocolTraces(client, 'portal.local', { taskId: 'task' }),
-  liftProtocolToMeshware: (client) =>
-    liftProtocolToMeshware(client, 'proto-1', { totalQuota: 1000 }),
-  listEscrowSettlements: (client) => listEscrowSettlements(client, 'ch-1'),
-  prepareEscrowSettlement: (client) =>
-    prepareEscrowSettlement(client, {
-      channelId: 'ch-1',
-      amount: 500,
-      currency: 'EUR',
-      rail: 'manual_sepa',
-      invoiceRef: 'INV-1',
-      milestoneKey: 'milestone-1',
-    }),
-  confirmEscrowSettlement: (client) => confirmEscrowSettlement(client, 'settle-1', 'SEPA-001'),
-  executeEscrowSettlement: (client) => executeEscrowSettlement(client, 'settle-1'),
-  refundEscrowSettlement: (client) => refundEscrowSettlement(client, 'settle-1', 'Client dispute'),
+  liftProtocolToMeshware: (client) => liftProtocolToMeshware(client, 'proto-1'),
   runActiveProtocolProbe: (client) =>
     runActiveProtocolProbe(client, 'lease-1', 'http://portal.local:8080', { autoCompile: true }),
   listMeshwareChannels,
-  bootstrapMilestoneEscrowChannel: (client) =>
-    bootstrapMilestoneEscrowChannel(client, {
-      name: 'Client Portal Delivery',
-      totalBudgetCents: 250000,
-      currency: 'EUR',
-    }),
   issueMeshwarePeerGrant: (client) =>
     issueMeshwarePeerGrant(client, {
       channelId: 'ch-1',
@@ -260,8 +232,8 @@ const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
     attachWitnessToMeshwareChannel(client, {
       channelId: 'ch-1',
       witnessId: 'w-1',
-      label: 'Positive invoice amount',
-      checkCode: '(nextState.invoiceAmountCents || 1) > 0',
+      label: 'Positive revision count',
+      checkCode: '(nextState.revision || 1) > 0',
     }),
   rollbackMeshwareKernel: (client) => rollbackMeshwareKernel(client, 'ch-1'),
   verifyMeshwareOracleGate: (client) =>

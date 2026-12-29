@@ -8,12 +8,9 @@ import {
   botDvrFrameSchema,
   bugCapsuleSchema,
   capabilityLeaseSchema,
-  clientProofOfWorkReportSchema,
   clientVaultSchema,
   compiledBeliefSchema,
   compiledProtocolServerSchema,
-  conservedEscrowAccountSchema,
-  conservedEscrowAllocationSchema,
   darkCodeReportSchema,
   decisionDeckItemSchema,
   decisionDeckResolutionSchema,
@@ -21,7 +18,6 @@ import {
   egressAuditEntrySchema,
   egressPolicySchema,
   episodicLessonSchema,
-  escrowSettlementReceiptSchema,
   federatedMemorySyncPolicySchema,
   fileCollisionAlertSchema,
   fileOwnershipClaimSchema,
@@ -52,7 +48,6 @@ import {
   type DecisionDeckToolInput,
   type EgressPolicy,
   type EgressProxyToolInput,
-  type EscrowSettlementRail,
   type FrontierOpsToolInput,
   type KnowledgeBrainToolInput,
   type MeshwareToolInput,
@@ -116,7 +111,7 @@ export const fleetRoutes = {
 } as const satisfies Record<
   Exclude<
     FleetFeature,
-    'extensions-v2' | 'proof-carrying-protocols' | 'sovereign-app-runner' | 'peer-sync-and-rails'
+    'extensions-v2' | 'proof-carrying-protocols' | 'sovereign-app-runner' | 'peer-sync'
   >,
   string
 >
@@ -373,7 +368,6 @@ export const createMissionProgram = (
 
 const vault = mutableStruct({ vault: clientVaultSchema })
 const vaults = mutableStruct({ vaults: mutableArray(clientVaultSchema) })
-const billingReport = mutableStruct({ report: clientProofOfWorkReportSchema })
 
 export const listClientVaults = (client: FleetClient) =>
   callFleet(client, 'client-vaults', { action: 'list' }, vaults)
@@ -381,13 +375,6 @@ export const createClientVault = (
   client: FleetClient,
   input: Required<Pick<ClientVaultToolInput, 'name' | 'repositoryIds' | 'strictIsolation'>>,
 ) => callFleet(client, 'client-vaults', { action: 'create', ...input }, vault)
-export const readBillingReport = (client: FleetClient, vaultId: string, periodDays = 7) =>
-  callFleet(
-    client,
-    'client-vaults',
-    { action: 'billing_report', vaultId, periodDays },
-    billingReport,
-  )
 
 const vaultIsolationStatus = mutableStruct({
   vaultId: Schema.String,
@@ -728,21 +715,6 @@ const liftedMeshwareResponse = mutableStruct({
   server: compiledProtocolServerSchema,
   kernel: protocolKernelSchema,
   channel: meshwareChannelSchema,
-  escrowAccount: Schema.optional(conservedEscrowAccountSchema),
-})
-const settlementPrepareResponse = mutableStruct({
-  account: conservedEscrowAccountSchema,
-  allocation: conservedEscrowAllocationSchema,
-  receipt: escrowSettlementReceiptSchema,
-  idempotentReplay: Schema.Boolean,
-})
-const settlementConfirmResponse = mutableStruct({ receipt: escrowSettlementReceiptSchema })
-const settlementRefundResponse = mutableStruct({
-  account: conservedEscrowAccountSchema,
-  receipt: escrowSettlementReceiptSchema,
-})
-const settlementListResponse = mutableStruct({
-  settlements: mutableArray(escrowSettlementReceiptSchema),
 })
 
 export const captureBrowserProtocolTraces = (
@@ -769,8 +741,6 @@ export const liftProtocolToMeshware = (
   serverId: string,
   options?: {
     name?: string
-    totalQuota?: number
-    localQuota?: number
     actorIds?: string[]
   },
 ) =>
@@ -781,91 +751,10 @@ export const liftProtocolToMeshware = (
       action: 'lift_to_meshware',
       serverId,
       ...(options?.name ? { name: options.name } : {}),
-      ...(options?.totalQuota ? { totalQuota: options.totalQuota } : {}),
-      ...(options?.localQuota !== undefined ? { localQuota: options.localQuota } : {}),
     },
     liftedMeshwareResponse,
     {},
     options?.actorIds ? { actorIds: options.actorIds } : undefined,
-    'proof-carrying-protocols',
-  )
-
-export const listEscrowSettlements = (client: FleetClient, channelId?: string) =>
-  callFleet(
-    client,
-    'protocol-compiler',
-    { action: 'list_settlements', ...(channelId ? { channelId } : {}) },
-    settlementListResponse,
-    {},
-    undefined,
-    'proof-carrying-protocols',
-  )
-
-export const prepareEscrowSettlement = (
-  client: FleetClient,
-  input: {
-    channelId: string
-    accountId?: string
-    amount: number
-    currency?: string
-    rail?: EscrowSettlementRail
-    invoiceRef?: string
-    requestId?: string
-    oracleGateId?: string
-    witnessId?: string
-    milestoneKey?: string
-    actorId?: string
-  },
-) =>
-  callFleet(
-    client,
-    'protocol-compiler',
-    {
-      action: 'prepare_settlement',
-      channelId: input.channelId,
-      amount: input.amount,
-      ...(input.accountId ? { accountId: input.accountId } : {}),
-      ...(input.currency ? { currency: input.currency } : {}),
-      ...(input.rail ? { rail: input.rail } : {}),
-      ...(input.invoiceRef ? { invoiceRef: input.invoiceRef } : {}),
-      ...(input.requestId ? { requestId: input.requestId } : {}),
-      ...(input.oracleGateId ? { oracleGateId: input.oracleGateId } : {}),
-      ...(input.witnessId ? { witnessId: input.witnessId } : {}),
-    },
-    settlementPrepareResponse,
-    {},
-    input.milestoneKey || input.actorId
-      ? {
-          ...(input.milestoneKey ? { milestoneKey: input.milestoneKey } : {}),
-          ...(input.actorId ? { actorId: input.actorId } : {}),
-        }
-      : undefined,
-    'proof-carrying-protocols',
-  )
-
-export const confirmEscrowSettlement = (
-  client: FleetClient,
-  receiptId: string,
-  externalReference?: string,
-) =>
-  callFleet(
-    client,
-    'protocol-compiler',
-    { action: 'confirm_settlement', receiptId },
-    settlementConfirmResponse,
-    {},
-    externalReference ? { externalReference } : undefined,
-    'proof-carrying-protocols',
-  )
-
-export const refundEscrowSettlement = (client: FleetClient, receiptId: string, purpose?: string) =>
-  callFleet(
-    client,
-    'protocol-compiler',
-    { action: 'refund_settlement', receiptId, ...(purpose ? { purpose } : {}) },
-    settlementRefundResponse,
-    {},
-    undefined,
     'proof-carrying-protocols',
   )
 
@@ -902,45 +791,7 @@ export const runActiveProtocolProbe = (
           ...(options.autoCompile ? { autoCompile: true } : {}),
         }
       : undefined,
-    'peer-sync-and-rails',
-  )
-
-const executeSettlementResponse = mutableStruct({
-  receipt: escrowSettlementReceiptSchema,
-  execution: mutableStruct({
-    rail: Schema.String,
-    mode: Schema.String,
-    executed: Schema.Boolean,
-    autoConfirm: Schema.Boolean,
-    externalReference: Schema.optional(Schema.String),
-    paymentUrl: Schema.optional(Schema.String),
-    sepaPain001Xml: Schema.optional(Schema.String),
-    providerStatus: Schema.String,
-    instruction: Schema.optional(Schema.String),
-    note: Schema.optional(Schema.String),
-  }),
-})
-export type ExecuteSettlementData = typeof executeSettlementResponse.Type
-
-export const executeEscrowSettlement = (
-  client: FleetClient,
-  receiptId: string,
-  options?: {
-    debtorName?: string
-    debtorIban?: string
-    creditorName?: string
-    creditorIban?: string
-    paymentRequest?: string
-  },
-) =>
-  callFleet(
-    client,
-    'protocol-compiler',
-    { action: 'execute_settlement', receiptId },
-    executeSettlementResponse,
-    {},
-    options ? { ...options } : undefined,
-    'peer-sync-and-rails',
+    'peer-sync',
   )
 
 export const peerSyncStatusSchema = mutableStruct({
@@ -993,7 +844,7 @@ const peerSyncNowResponseSchema = mutableStruct({
 export async function readPeerSyncStatus(
   client: FleetClient,
 ): Promise<FleetResult<PeerSyncStatusData>> {
-  const access = fleetFeatureAccess(client.snapshot, 'peer-sync-and-rails', client.uiText)
+  const access = fleetFeatureAccess(client.snapshot, 'peer-sync', client.uiText)
   if (!access.available)
     return { status: 'unavailable', reason: access.reason, message: access.message }
   return {
@@ -1011,7 +862,7 @@ export async function configurePeerSync(
     syncTactics?: boolean
   },
 ): Promise<FleetResult<PeerSyncStatusData>> {
-  const access = fleetFeatureAccess(client.snapshot, 'peer-sync-and-rails', client.uiText)
+  const access = fleetFeatureAccess(client.snapshot, 'peer-sync', client.uiText)
   if (!access.available)
     return { status: 'unavailable', reason: access.reason, message: access.message }
   return {
@@ -1023,7 +874,7 @@ export async function configurePeerSync(
 export async function triggerPeerSyncNow(
   client: FleetClient,
 ): Promise<FleetResult<typeof peerSyncNowResponseSchema.Type>> {
-  const access = fleetFeatureAccess(client.snapshot, 'peer-sync-and-rails', client.uiText)
+  const access = fleetFeatureAccess(client.snapshot, 'peer-sync', client.uiText)
   if (!access.available)
     return { status: 'unavailable', reason: access.reason, message: access.message }
   return {
@@ -1037,11 +888,6 @@ const meshwareList = mutableStruct({
   kernels: mutableArray(protocolKernelSchema),
   oracleGates: mutableArray(blindedOracleGateSchema),
   grants: Schema.optional(mutableArray(meshwarePeerGrantSchema)),
-})
-const milestoneBootstrapResponse = mutableStruct({
-  kernel: protocolKernelSchema,
-  channel: meshwareChannelSchema,
-  escrowAccount: Schema.optional(conservedEscrowAccountSchema),
 })
 const issuedGrantResponse = mutableStruct({
   grant: meshwarePeerGrantSchema,
@@ -1061,36 +907,6 @@ const oracleGateResponse = mutableStruct({ gate: blindedOracleGateSchema })
 
 export const listMeshwareChannels = (client: FleetClient) =>
   callFleet(client, 'meshware', { action: 'list_channels' }, meshwareList)
-
-export const bootstrapMilestoneEscrowChannel = (
-  client: FleetClient,
-  input: {
-    name: string
-    totalBudgetCents?: number
-    currency?: string
-    contractorId?: string
-    clientId?: string
-  },
-) =>
-  callFleet(
-    client,
-    'meshware',
-    {
-      action: 'bootstrap_milestone_escrow',
-      name: input.name,
-      ...(input.totalBudgetCents ? { totalBudgetCents: input.totalBudgetCents } : {}),
-      ...(input.currency ? { currency: input.currency } : {}),
-    },
-    milestoneBootstrapResponse,
-    {},
-    input.contractorId || input.clientId
-      ? {
-          ...(input.contractorId ? { contractorId: input.contractorId } : {}),
-          ...(input.clientId ? { clientId: input.clientId } : {}),
-        }
-      : undefined,
-    'proof-carrying-protocols',
-  )
 
 export const issueMeshwarePeerGrant = (
   client: FleetClient,

@@ -29,31 +29,6 @@ export const clientVaultSchema = mutableStruct({
 })
 export type ClientVault = Schema.Schema.Type<typeof clientVaultSchema>
 
-export const clientProofOfWorkReportSchema = mutableStruct({
-  id,
-  vaultId: id,
-  vaultName: shortText,
-  periodStart: isoDateTime(Schema.String),
-  periodEnd: isoDateTime(Schema.String),
-  shippedPrs: Schema.Number.pipe(
-    Schema.check(Schema.isInt()),
-    Schema.check(Schema.isGreaterThanOrEqualTo(0)),
-  ),
-  proofBundlesCount: Schema.Number.pipe(
-    Schema.check(Schema.isInt()),
-    Schema.check(Schema.isGreaterThanOrEqualTo(0)),
-  ),
-  totalTurns: Schema.Number.pipe(
-    Schema.check(Schema.isInt()),
-    Schema.check(Schema.isGreaterThanOrEqualTo(0)),
-  ),
-  estimatedSpendUsd: Schema.Number.pipe(Schema.check(Schema.isFinite())),
-  hoursTracked: Schema.optional(Schema.Number.pipe(Schema.check(Schema.isFinite()))),
-  generatedAt: isoDateTime(Schema.String),
-  summaryMarkdown: maxValue(Schema.String, 32000),
-})
-export type ClientProofOfWorkReport = Schema.Schema.Type<typeof clientProofOfWorkReportSchema>
-
 /** Enforces hard cross-client vault isolation for memory, profiles, and credentials. */
 export function evaluateClientVaultBoundary(
   sourceVault: Pick<ClientVault, 'id' | 'strictIsolation'> | undefined,
@@ -83,24 +58,11 @@ export function evaluateClientVaultBoundary(
 const toolShortText = maxValue(minValue(Schema.String, 1), 400)
 
 export const clientVaultToolInputSchema = strictStruct({
-  action: Schema.Literals([
-    'list',
-    'read',
-    'create',
-    'check_boundary',
-    'billing_report',
-    'isolation_status',
-  ]),
+  action: Schema.Literals(['list', 'read', 'create', 'check_boundary', 'isolation_status']),
   vaultId: Schema.optional(id),
   targetVaultId: Schema.optional(id),
   name: Schema.optional(toolShortText),
   repositoryIds: Schema.optional(maxValue(mutableArray(id), 32)),
   strictIsolation: Schema.optional(Schema.Boolean),
-  periodDays: Schema.optional(
-    Schema.Number.pipe(
-      Schema.check(Schema.isInt()),
-      Schema.check(Schema.isBetween({ minimum: 1, maximum: 90 })),
-    ),
-  ),
 })
 export type ClientVaultToolInput = Schema.Schema.Type<typeof clientVaultToolInputSchema>

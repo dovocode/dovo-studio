@@ -6,7 +6,6 @@ import {
   applySchemaLensBackward,
   applySchemaLensForward,
   blindedOracleGateSchema,
-  buildMilestoneEscrowProtocol,
   decode,
   evaluateFieldCapability,
   evaluateMeshwarePeerGrant,
@@ -17,7 +16,6 @@ import {
   semanticOperationSchema,
   validateProtocolKernel,
   type BlindedOracleGate,
-  type ConservedEscrowAccount,
   type FieldCapabilityLattice,
   type MeshwareChannel,
   type MeshwareExternalRequest,
@@ -29,7 +27,6 @@ import {
 } from '@dovo/protocol'
 import { runToolCode } from '../agent-tools/code-runtime.js'
 import { HttpError } from '../errors.js'
-import type { ConservedEscrow } from '../escrow/conserved-escrow.js'
 import type { RuntimeSigner } from '../scm/proof-ledger.js'
 import { now, required, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
 
@@ -718,53 +715,6 @@ export class MeshwareFabric {
     return readable
   }
 
-  /** Bootstrap the freelance Milestone Sign-Off and Invoice Escrow Meshware channel. */
-  bootstrapMilestoneEscrow(
-    input: {
-      title: string
-      contractorId?: string
-      clientId?: string
-      currency?: string
-      totalBudgetCents?: number
-      localQuotaCents?: number
-    },
-    escrow?: ConservedEscrow,
-  ): {
-    kernel: ProtocolKernel
-    channel: MeshwareChannel
-    escrowAccount?: ConservedEscrowAccount
-  } {
-    const spec = buildMilestoneEscrowProtocol({
-      title: input.title,
-      contractorId: input.contractorId,
-      clientId: input.clientId,
-      currency: input.currency,
-    })
-    const kernel = this.registerKernel({
-      name: spec.kernelName,
-      sourceCode: spec.sourceCode,
-      allowedTransitions: spec.allowedTransitions,
-    })
-    const channel = this.createChannel({
-      name: spec.channelName,
-      kernelId: kernel.id,
-      actorIds: [spec.contractorId, spec.clientId],
-      lattice: spec.lattice,
-      lenses: spec.lenses,
-    })
-    let escrowAccount: ConservedEscrowAccount | undefined
-    if (escrow && typeof input.totalBudgetCents === 'number' && input.totalBudgetCents > 0) {
-      const currency = (input.currency?.trim() || 'EUR').toUpperCase()
-      escrowAccount = escrow.initAccount({
-        id: `escrow-${channel.id}`,
-        resourceName: `${spec.channelName} (${currency})`,
-        totalQuota: input.totalBudgetCents,
-        localQuota: input.localQuotaCents ?? input.totalBudgetCents,
-      })
-    }
-    return { kernel, channel, ...(escrowAccount ? { escrowAccount } : {}) }
-  }
-
   /** Compile a 1-bit Counterfactual Witness invariant directly into a versioned channel kernel. */
   attachWitnessInvariant(input: {
     channelId: string
@@ -974,7 +924,6 @@ export class MeshwareFabric {
     cmd: MeshwareToolInput,
     details: Record<string, unknown> | undefined,
     requireHuman: () => string,
-    escrow?: ConservedEscrow,
   ) {
     switch (cmd.action) {
       case 'list_channels':
@@ -1073,22 +1022,6 @@ export class MeshwareFabric {
       case 'revoke_peer_grant': {
         requireHuman()
         return { grant: this.revokePeerGrant(required(cmd.grantId, 'grantId')) }
-      }
-      case 'bootstrap_milestone_escrow': {
-        requireHuman()
-        return this.bootstrapMilestoneEscrow(
-          {
-            title: required(cmd.name, 'name'),
-            contractorId:
-              typeof details?.contractorId === 'string' ? details.contractorId : undefined,
-            clientId: typeof details?.clientId === 'string' ? details.clientId : undefined,
-            currency: cmd.currency,
-            totalBudgetCents: cmd.totalBudgetCents,
-            localQuotaCents:
-              typeof details?.localQuotaCents === 'number' ? details.localQuotaCents : undefined,
-          },
-          escrow,
-        )
       }
       case 'attach_witness_invariant': {
         requireHuman()

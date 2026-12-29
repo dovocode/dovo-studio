@@ -19,7 +19,7 @@ export const fleetFeatures = [
   'meshware',
   'proof-carrying-protocols',
   'sovereign-app-runner',
-  'peer-sync-and-rails',
+  'peer-sync',
 ] as const
 export type FleetFeature = (typeof fleetFeatures)[number]
 
@@ -104,7 +104,7 @@ export function fleetFeatureAccess(
       return available
     case 'protocol-compiler':
       if (!snapshot.protocolCompilerSupported)
-        return update(uiText('Update this computer to use the protocol compiler and escrow.'))
+        return update(uiText('Update this computer to use the protocol compiler.'))
       return available
     case 'meshware':
       if (!snapshot.meshwareProtocolSupported)
@@ -112,9 +112,7 @@ export function fleetFeatureAccess(
       return available
     case 'proof-carrying-protocols':
       if (!snapshot.proofCarryingProtocolsSupported)
-        return update(
-          uiText('Update this computer to use proof-carrying protocols and escrow settlement.'),
-        )
+        return update(uiText('Update this computer to use proof-carrying protocols.'))
       return available
     case 'sovereign-app-runner':
       if (!snapshot.sovereignAppRunnerSupported)
@@ -124,12 +122,10 @@ export function fleetFeatureAccess(
           ),
         )
       return available
-    case 'peer-sync-and-rails':
-      if (!snapshot.peerSyncAndRailsSupported)
+    case 'peer-sync':
+      if (!snapshot.peerSyncSupported)
         return update(
-          uiText(
-            'Update this computer to use background peer sync, active probing, and payment rails.',
-          ),
+          uiText('Update this computer to use background peer sync and active protocol probing.'),
         )
       return available
   }

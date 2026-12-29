@@ -225,9 +225,8 @@ it('scopes a lesson, resolves its decision once and invalidates recall after a f
     }),
   ).toMatchObject({ allowed: false })
   expect(
-    (await post('/api/client-vault', { action: 'billing_report', vaultId: vault.id })).report
-      .totalTurns,
-  ).toBe(0)
+    (await post('/api/client-vault', { action: 'isolation_status', vaultId: vault.id })).exists,
+  ).toBe(true)
   const { lesson } = await post(
     '/api/knowledge-brain',
     {

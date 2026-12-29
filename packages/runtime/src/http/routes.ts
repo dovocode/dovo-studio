@@ -607,35 +607,6 @@ export function route(
         )
         return yield* serviceResult(s.meshwareFabric.handleExternalRequest(grant, input))
       }
-      if (method === 'POST' && path === '/api/meshware/settlement-webhook') {
-        const secret = process.env.DOVO_SETTLEMENT_WEBHOOK_SECRET
-        if (!secret) throw new HttpError(503, 'Settlement webhook verification is not configured.')
-        const chunks: Buffer[] = []
-        let totalBytes = 0
-        yield* serviceResult(
-          new Promise<void>((resolve, reject) => {
-            request.on('data', (chunk: Buffer) => {
-              totalBytes += chunk.length
-              if (totalBytes > 64 * 1024) {
-                reject(new HttpError(413, 'Settlement webhook payload too large.'))
-                return
-              }
-              chunks.push(chunk)
-            })
-            request.on('end', () => resolve())
-            request.on('error', reject)
-          }),
-        )
-        const rawBody = Buffer.concat(chunks).toString('utf8')
-        const signatureHeader =
-          (request.headers['stripe-signature'] as string | undefined) ??
-          (request.headers['x-dovo-settlement-signature'] as string | undefined)
-        return s.conservedEscrow.handleSignedWebhook({
-          rawBody,
-          signatureHeader,
-          secret,
-        })
-      }
       const device = run ? { id: `run:${run.runId}`, owner: false } : s.devices.authenticate(token)
       if (
         s.peers.internet.contains(device.id) &&
@@ -985,7 +956,6 @@ export function route(
           kernels: s.meshwareFabric.listKernels(),
           oracleGates: s.meshwareFabric.listOracleGates(),
           grants: s.meshwareFabric.listPeerGrants(),
-          settlements: s.conservedEscrow.listSettlements(),
         }
       if (method === 'GET' && path === '/api/peer-sync') return s.peerSync.status()
       if (method === 'POST' && path === '/api/peer-sync') {
@@ -1033,7 +1003,7 @@ export function route(
       if (method === 'GET' && path === '/api/knowledge-brain/status')
         return s.knowledgeBrain.embeddingStatus()
       if (method === 'GET' && path === '/api/client-vaults')
-        return s.clientVaults.run(s, { action: 'list' })
+        return s.clientVaults.run({ action: 'list' })
       if (method === 'GET' && path === '/api/capability-leases')
         return { leases: s.capabilityLeases.list() }
       if (method === 'GET' && path === '/api/egress-proxy') {

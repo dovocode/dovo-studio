@@ -5,7 +5,6 @@ import type { Automation } from '@dovo/protocol'
 import { startRuntime } from '../index.js'
 import { RuntimeSigner } from '../scm/proof-ledger.js'
 import { RuntimeRecordStore } from '../storage/runtime-records.js'
-import { ConservedEscrow } from '../escrow/conserved-escrow.js'
 import { MeshwareFabric } from '../meshware/meshware-fabric.js'
 
 const cleanups: Array<() => Promise<void> | void> = []
@@ -271,19 +270,19 @@ describe('frontier protocol subsystems end-to-end', () => {
       }).decision,
     ).toBe('undecided')
 
-    const dark = runtime.services.counterfactualSovereignty.recordDarkCodeReport('billing', [
+    const dark = runtime.services.counterfactualSovereignty.recordDarkCodeReport('sync', [
       {
-        filePath: 'src/invoice.ts',
+        filePath: 'src/sync.ts',
         totalBranches: 8,
         coveredBranches: 5,
-        uncoveredLabels: ['refund-partial'],
+        uncoveredLabels: ['retry-partial'],
       },
     ])
     expect(dark.honestStatus).toBe('partial')
     expect(dark.uncoveredBranches).toBe(3)
   })
 
-  it('compiles a 4-state closed-box portal, enforces conserved SQLite escrow across offline DBs, and settles commons funding', async () => {
+  it('compiles a 4-state closed-box portal and bridges it into a runnable Meshware kernel', async () => {
     const owner = 'owner-proto-' + randomUUID()
     const runtime = await startRuntime({ databasePath: ':memory:', ownerToken: owner, port: 0 })
     cleanups.push(async () => {
@@ -304,9 +303,9 @@ describe('frontier protocol subsystems end-to-end', () => {
         {
           host: 'portal.vendor.local',
           method: 'POST',
-          pathTemplate: '/invoices/pay',
+          pathTemplate: '/releases/publish',
           fromState: 'open',
-          toState: 'paid',
+          toState: 'published',
           statusCode: 200,
         },
         { leaseId: lease.id },
@@ -323,24 +322,24 @@ describe('frontier protocol subsystems end-to-end', () => {
       },
       {
         method: 'GET',
-        pathTemplate: '/invoices',
+        pathTemplate: '/releases',
         fromState: 'authenticated',
-        toState: 'invoice_list',
-        responseFields: ['invoice_id', 'amount_cents'],
+        toState: 'release_list',
+        responseFields: ['release_id', 'version'],
       },
       {
         method: 'GET',
-        pathTemplate: '/invoices/:id',
-        fromState: 'invoice_list',
-        toState: 'invoice_detail',
-        responseFields: ['invoice_id', 'status'],
+        pathTemplate: '/releases/:id',
+        fromState: 'release_list',
+        toState: 'release_detail',
+        responseFields: ['release_id', 'status'],
       },
       {
         method: 'GET',
-        pathTemplate: '/invoices/:id/receipt',
-        fromState: 'invoice_detail',
-        toState: 'receipt_ready',
-        responseFields: ['receipt_hash'],
+        pathTemplate: '/releases/:id/manifest',
+        fromState: 'release_detail',
+        toState: 'manifest_ready',
+        responseFields: ['manifest_hash'],
       },
     ]
     for (const step of steps) {
@@ -371,92 +370,10 @@ describe('frontier protocol subsystems end-to-end', () => {
       outputFields: ['user_id'],
     })
 
-    // Bridge Protocol Compiler directly into a runnable Meshware Protocol Kernel!
+    // Bridge Protocol Compiler directly into a runnable Meshware Protocol Kernel.
     const lifted = runtime.services.protocolCompiler.compileToMeshwareKernelSource(compiled.id)
     const kernel = runtime.services.meshwareFabric.registerKernel(lifted)
     expect(kernel.allowedTransitions).toContain('GET /session')
-
-    // Two independent offline SQLite databases enforce conservation independently.
-    const dbA = new Database(':memory:')
-    const dbB = new Database(':memory:')
-    cleanups.push(() => {
-      dbA.close()
-      dbB.close()
-    })
-    const recA = new RuntimeRecordStore(dbA)
-    const recB = new RuntimeRecordStore(dbB)
-    const escrowA = new ConservedEscrow(dbA, recA)
-    const escrowB = new ConservedEscrow(dbB, recB)
-
-    escrowA.initAccount({
-      id: 'gpu-hours',
-      resourceName: 'GPU hours',
-      totalQuota: 100,
-      localQuota: 60,
-    })
-    escrowB.initAccount({
-      id: 'gpu-hours',
-      resourceName: 'GPU hours',
-      totalQuota: 100,
-      localQuota: 40,
-    })
-
-    const allocA = escrowA.allocate({
-      accountId: 'gpu-hours',
-      amount: 45,
-      purpose: 'Train run',
-      offlinePartition: true,
-    })
-    const allocB = escrowB.allocate({
-      accountId: 'gpu-hours',
-      amount: 35,
-      purpose: 'Eval run',
-      offlinePartition: true,
-    })
-    expect(allocA.allocation.state).toBe('quarantined')
-    expect(allocB.allocation.state).toBe('quarantined')
-    // Overflow beyond local quota fails atomically.
-    expect(() =>
-      escrowA.allocate({
-        accountId: 'gpu-hours',
-        amount: 20,
-        purpose: 'Over quota',
-        offlinePartition: true,
-      }),
-    ).toThrow(/exceeds conserved local escrow quota/)
-
-    // Reconcile cleanly when sum (45 + 35 = 80 <= 100) conserves total quota.
-    const recResult = escrowA.reconcile('gpu-hours', allocB.account.allocated)
-    expect(recResult.reconciledCount).toBe(1)
-    expect(recResult.rolledBackCount).toBe(0)
-    expect(recResult.account.quarantinedAllocated).toBe(0)
-
-    // Commons Exchange capped equal shares settle into one upstream work-task draft.
-    const p1 = escrowA.pledgeCommons({
-      poolId: 'pool-sqlite-fts',
-      title: 'Upstream FTS5 ranking fix',
-      upstreamTarget: 'upstream/sqlite-fts',
-      targetCents: 1000,
-      sponsorId: 'sp-1',
-      sponsorName: 'Studio One',
-      maxCapCents: 200,
-    })
-    escrowA.pledgeCommons({
-      poolId: p1.id,
-      sponsorId: 'sp-2',
-      sponsorName: 'Studio Two',
-      maxCapCents: 500,
-    })
-    escrowA.pledgeCommons({
-      poolId: p1.id,
-      sponsorId: 'sp-3',
-      sponsorName: 'Studio Three',
-      maxCapCents: 500,
-    })
-    const settled = escrowA.settleCommons(p1.id)
-    expect(settled.funded).toBe(true)
-    expect(settled.totalAllocatedCents).toBe(1000)
-    expect(settled.pool.draftTaskSummary).toContain('Upstream FTS5 ranking fix')
   })
 
   it('replicates Meshware across 3 replicas while Dovo is offline, preserving encrypted and unknown fields through lenses', async () => {

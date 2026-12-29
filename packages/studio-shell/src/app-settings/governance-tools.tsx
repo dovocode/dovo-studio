@@ -5,7 +5,6 @@ import {
   clientVaultSchema,
   egressAuditEntrySchema,
   egressPolicySchema,
-  escrowSettlementReceiptSchema,
   knowledgeSearchHitSchema,
   missionProgramSchema,
   mutableArray,
@@ -13,11 +12,9 @@ import {
   safeProbeLeaseSchema,
   sovereignAppSchema,
   type CapabilityLease,
-  type ClientProofOfWorkReport,
   type ClientVault,
   type EgressAuditEntry,
   type EgressPolicy,
-  type EscrowSettlementReceipt,
   type KnowledgeSearchHit,
   type MissionProgram,
   type SafeProbeLease,
@@ -27,15 +24,11 @@ import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { fleetFeatureAccess } from '@dovo/studio-core/fleet-capabilities'
 import {
   configurePeerSync,
-  executeEscrowSettlement,
   launchSovereignApp,
   listCompiledProtocols,
-  listEscrowSettlements,
   pinSovereignApp,
   querySovereignApp,
-  readBillingReport,
   readPeerSyncStatus,
-  refundEscrowSettlement,
   revokeLease,
   rollbackSovereignApp,
   runActiveProtocolProbe,
@@ -43,7 +36,6 @@ import {
   setMissionPaused,
   triggerPeerSyncNow,
   type ActiveProbeData,
-  type ExecuteSettlementData,
   type FleetClient,
   type PeerSyncStatusData,
   type SovereignAppLaunchData,
@@ -113,7 +105,7 @@ export default function GovernanceToolsSettings() {
     [snapshot?.workspace.repositories],
   )
 
-  const peerSyncAccess = fleetFeatureAccess(snapshot, 'peer-sync-and-rails', uiText)
+  const peerSyncAccess = fleetFeatureAccess(snapshot, 'peer-sync', uiText)
   const brainAccess = fleetFeatureAccess(snapshot, 'knowledge-brain', uiText)
   const egressAccess = fleetFeatureAccess(snapshot, 'egress-proxy', uiText)
   const leaseAccess = fleetFeatureAccess(snapshot, 'capability-leases', uiText)
@@ -151,15 +143,12 @@ export default function GovernanceToolsSettings() {
   // Missions & Vaults
   const [missions, setMissions] = useState<MissionProgram[]>([])
   const [vaults, setVaults] = useState<ClientVault[]>([])
-  const [billingReport, setBillingReport] = useState<ClientProofOfWorkReport | null>(null)
 
-  // Protocol Probing & Settlement Rails
+  // Protocol Probing
   const [probeLeases, setProbeLeases] = useState<SafeProbeLease[]>([])
   const [selectedLeaseId, setSelectedLeaseId] = useState('')
   const [probeBaseUrl, setProbeBaseUrl] = useState('')
   const [probeResult, setProbeResult] = useState<ActiveProbeData | null>(null)
-  const [settlements, setSettlements] = useState<EscrowSettlementReceipt[]>([])
-  const [settlementResult, setSettlementResult] = useState<ExecuteSettlementData | null>(null)
 
   useEffect(() => {
     if (!selectedRepoId && repositories[0]) {
@@ -190,13 +179,6 @@ export default function GovernanceToolsSettings() {
               setProbeLeases(active)
               if (active[0]) setSelectedLeaseId((prev) => prev || active[0]!.id)
             }
-          })
-          .catch(() => {}),
-      )
-      tasks.push(
-        listEscrowSettlements(fleet)
-          .then((res) => {
-            if (res.status === 'ready') setSettlements(res.data.settlements)
           })
           .catch(() => {}),
       )
@@ -416,12 +398,6 @@ export default function GovernanceToolsSettings() {
       }
     })
 
-  const handleBillingReport = (vaultId: string) =>
-    void runAction(async () => {
-      const res = await readBillingReport(fleet, vaultId, 7)
-      if (res.status === 'ready') setBillingReport(res.data.report)
-    })
-
   const handleRunActiveProbe = () =>
     void runAction(async () => {
       if (!selectedLeaseId || !probeBaseUrl.trim()) return
@@ -439,28 +415,11 @@ export default function GovernanceToolsSettings() {
       }
     })
 
-  const handleExecuteSettlement = (receiptId: string) =>
-    void runAction(async () => {
-      const res = await executeEscrowSettlement(fleet, receiptId)
-      if (res.status === 'ready') {
-        setSettlementResult(res.data)
-        setSettlements((prev) => prev.map((s) => (s.id === receiptId ? res.data.receipt : s)))
-      }
-    })
-
-  const handleRefundSettlement = (receiptId: string) =>
-    void runAction(async () => {
-      const res = await refundEscrowSettlement(fleet, receiptId, 'Refunded from settings')
-      if (res.status === 'ready') {
-        setSettlements((prev) => prev.map((s) => (s.id === receiptId ? res.data.receipt : s)))
-      }
-    })
-
   return (
     <SettingsPage
       title={uiText('Governance & local tools')}
       description={uiText(
-        'Manage local Knowledge Brain, network egress rules, timed leases, SovereignApps, client vaults, peer sync, and payment rails on this computer.',
+        'Manage local Knowledge Brain, network egress rules, timed leases, SovereignApps, client vaults, active protocol probing, and peer sync on this computer.',
       )}
     >
       {error && (
@@ -897,27 +856,17 @@ export default function GovernanceToolsSettings() {
                           </div>
                         )}
                       </div>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={() => handleBillingReport(vaultItem.id)}
-                      >
-                        {uiText('Weekly report')}
-                      </Button>
+                      <Badge variant="outline">
+                        {vaultItem.strictIsolation ? uiText('Isolated') : uiText('Shared')}
+                      </Badge>
                     </div>
                   ))
-                )}
-                {billingReport && (
-                  <pre className="max-h-40 overflow-auto rounded border border-border bg-background p-2 font-mono text-micro">
-                    {billingReport.summaryMarkdown}
-                  </pre>
                 )}
               </div>
             )}
           </SettingsGroup>
 
-          <SettingsGroup title={uiText('Active protocol probing & payment rails')}>
+          <SettingsGroup title={uiText('Active protocol probing')}>
             {!peerSyncAccess.available ? (
               <p className="p-4 text-xs text-muted-foreground">{peerSyncAccess.message}</p>
             ) : (
@@ -963,59 +912,6 @@ export default function GovernanceToolsSettings() {
                         ? ` (${probeResult.server.transitions.length} compiled transitions)`
                         : ''}
                     </div>
-                  )}
-                </div>
-
-                <div className="space-y-2 border-t border-border pt-3">
-                  <div className="font-medium">{uiText('Escrow settlement rails')}</div>
-                  {settlements.length === 0 ? (
-                    <p className="text-muted-foreground">
-                      {uiText('No escrow settlement receipts yet.')}
-                    </p>
-                  ) : (
-                    settlements.map((receipt) => (
-                      <div
-                        key={receipt.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/70 px-2.5 py-1.5"
-                      >
-                        <div>
-                          <div className="font-medium">
-                            {receipt.invoiceRef} · {(receipt.amountCents / 100).toFixed(2)}{' '}
-                            {receipt.currency}
-                          </div>
-                          <div className="text-muted-foreground">
-                            {receipt.rail} · {receipt.status}
-                          </div>
-                        </div>
-                        <div className="flex gap-2">
-                          {receipt.status === 'prepared' && (
-                            <Button
-                              variant="default"
-                              size="sm"
-                              disabled={busy}
-                              onClick={() => handleExecuteSettlement(receipt.id)}
-                            >
-                              {uiText('Execute rail')}
-                            </Button>
-                          )}
-                          {receipt.status !== 'refunded' && (
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              disabled={busy}
-                              onClick={() => handleRefundSettlement(receipt.id)}
-                            >
-                              {uiText('Refund')}
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                  {settlementResult && (
-                    <pre className="max-h-36 overflow-auto rounded border border-border bg-background p-2 font-mono text-micro">
-                      {JSON.stringify(settlementResult.execution, null, 2)}
-                    </pre>
                   )}
                 </div>
               </div>

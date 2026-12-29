@@ -32,15 +32,14 @@ const domainToolSearchTerms: Readonly<Record<string, string>> = {
   proof_ledger: 'attestation signature ed25519 receipt notes integrity',
   sovereign_app: 'bundles migration rollback pin sqlite',
   mission_program: 'charter governance kpi squad budget constitutional',
-  client_vault: 'billing invoice isolation clients namespace',
+  client_vault: 'isolation clients namespace sandbox root',
   frontier_ops:
     'mesh migration ownership collision dvr webrtc optimizer benchmark architecture worktree',
   tactic_commons:
     'tactic capsule ast rewrite zero-ip fork behavioral obligation blind prover quickjs',
   counterfactual_sovereignty:
     'variational dry-run witness race invariant owner replica beliefs dark code coverage',
-  protocol_compiler:
-    'mealy state machine probe lease sqlite escape hatch conserved escrow commons funding',
+  protocol_compiler: 'mealy state machine probe lease sqlite escape hatch mcp',
   meshware: 'protocol kernel quickjs durable state hkdf capability lattice schema lens oracle gate',
 }
 

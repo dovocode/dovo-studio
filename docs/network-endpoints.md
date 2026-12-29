@@ -29,8 +29,6 @@ purpose and trigger below.
 - `open.larksuite.com` — User-configured Lark bot connector
 - `team.atlassian.net` — Jira URL format example/template for user-configured Jira hosts
 - `catalog.atlassian.net` — Mobile catalog preview mock Jira URL
-- `api.stripe.com`: User-initiated Stripe conserved-escrow settlement execution when a paired human
-  configures `DOVO_STRIPE_SECRET_KEY` and executes a `stripe_link` settlement
 
 ### User-Configured AI Providers, Agent CLIs & Registries
 

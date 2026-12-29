@@ -22,7 +22,7 @@ const olderRuntime = {
   meshwareProtocolSupported: undefined,
   proofCarryingProtocolsSupported: undefined,
   sovereignAppRunnerSupported: undefined,
-  peerSyncAndRailsSupported: undefined,
+  peerSyncSupported: undefined,
 } satisfies Partial<RuntimeSnapshot>
 
 const flags = {
@@ -43,7 +43,7 @@ const flags = {
   meshware: 'meshwareProtocolSupported',
   'proof-carrying-protocols': 'proofCarryingProtocolsSupported',
   'sovereign-app-runner': 'sovereignAppRunnerSupported',
-  'peer-sync-and-rails': 'peerSyncAndRailsSupported',
+  'peer-sync': 'peerSyncSupported',
 } satisfies Record<FleetFeature, keyof typeof olderRuntime>
 
 const snapshot = (fields: Partial<RuntimeSnapshot>) => fields as RuntimeSnapshot

@@ -3,10 +3,7 @@ import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   clientVaultSchema,
-  clientProofOfWorkReportSchema,
-  decode,
   evaluateClientVaultBoundary,
-  type ClientVault,
   type ClientVaultToolInput,
 } from '@dovo/protocol'
 import type { Services } from '../services.js'
@@ -145,7 +142,7 @@ export class ClientVaults {
       updatedAt: createdAt,
     })
   }
-  run(s: Services, cmd: ClientVaultToolInput, repository?: string) {
+  run(cmd: ClientVaultToolInput, repository?: string) {
     const current = repository === undefined ? undefined : this.forRepository(repository)
     if (cmd.action === 'list')
       return { vaults: repository === undefined ? this.records.list() : current ? [current] : [] }
@@ -179,29 +176,6 @@ export class ClientVaults {
       }
     }
     if (cmd.action === 'read') return { vault }
-    return { report: this.report(s, vault, cmd.periodDays ?? 7) }
-  }
-  report(s: Services, vault: ClientVault, days: number) {
-    const periodEnd = now(),
-      periodStart = new Date(Date.parse(periodEnd) - days * 86400000).toISOString()
-    const stats = workStats(s, periodStart, vault.repositoryIds)
-    const summaryMarkdown = [
-      '# ' + vault.name,
-      periodStart + ' to ' + periodEnd,
-      stats.shippedPrs + ' merged pull requests',
-      stats.proofBundlesCount + ' verified revisions',
-      stats.totalTurns + ' turns',
-      'Estimated spend $' + stats.estimatedSpendUsd.toFixed(2),
-    ].join('\n\n')
-    return decode(clientProofOfWorkReportSchema, {
-      id: randomUUID(),
-      vaultId: vault.id,
-      vaultName: vault.name,
-      periodStart,
-      periodEnd,
-      generatedAt: periodEnd,
-      ...stats,
-      summaryMarkdown,
-    })
+    throw new HttpError(400, 'Unknown client vault operation')
   }
 }

@@ -107,31 +107,6 @@ export const frontierProtocolFixtures = [
     expected: false,
   },
   {
-    id: 'escrow/conserves-local-quota',
-    task: 'escrowAllocate',
-    input: [{ totalQuota: 100, localQuota: 40, allocated: 30 }, 10],
-    expected: true,
-  },
-  {
-    id: 'escrow/blocks-local-overflow',
-    task: 'escrowAllocate',
-    input: [{ totalQuota: 100, localQuota: 40, allocated: 30 }, 11],
-    expected: false,
-  },
-  {
-    id: 'commons/capped-equal-shares',
-    task: 'commonsShares',
-    input: [
-      1000,
-      [
-        { sponsorId: 'a', sponsorName: 'A', maxCapCents: 200 },
-        { sponsorId: 'b', sponsorName: 'B', maxCapCents: 600 },
-        { sponsorId: 'c', sponsorName: 'C', maxCapCents: 600 },
-      ],
-    ],
-    expected: [200, 400, 400],
-  },
-  {
     id: 'meshware/lens-preserves-unknown-fields',
     task: 'meshwareLensBackward',
     input: [
@@ -203,36 +178,10 @@ export const frontierProtocolFixtures = [
         expiresAt: '2026-12-30T09:00:00.000Z',
         grantedByDeviceId: 'dev-1',
       },
-      { channelId: 'ch-1', transition: 'release_invoice' },
+      { channelId: 'ch-1', transition: 'delete_channel' },
       Date.parse('2026-12-29T10:00:00.000Z'),
     ],
     expected: false,
-  },
-  {
-    id: 'escrow/settlement-requires-oracle-and-approval',
-    task: 'settlementGate',
-    input: [
-      {
-        milestoneApproved: true,
-        oraclePassed: false,
-        amountCents: 50000,
-        remainingLocalQuota: 100000,
-      },
-    ],
-    expected: false,
-  },
-  {
-    id: 'escrow/settlement-allows-verified-milestone',
-    task: 'settlementGate',
-    input: [
-      {
-        milestoneApproved: true,
-        oraclePassed: true,
-        amountCents: 50000,
-        remainingLocalQuota: 100000,
-      },
-    ],
-    expected: true,
   },
   {
     id: 'tactic/import-policy-blocks-rate-limit-overflow',
@@ -255,10 +204,10 @@ export const frontierProtocolFixtures = [
     input: [
       [
         {
-          url: 'http://100.64.0.10:3000/api/invoices/42',
+          url: 'http://100.64.0.10:3000/api/projects/42',
           method: 'GET',
           status: 200,
-          responseKeys: ['id', 'status', 'authToken', 'cookieHeader', 'amountCents'],
+          responseKeys: ['id', 'status', 'authToken', 'cookieHeader', 'revision'],
         },
       ],
       '100.64.0.10:3000',
@@ -266,8 +215,8 @@ export const frontierProtocolFixtures = [
     expected: [
       {
         method: 'GET',
-        pathTemplate: '/api/invoices/:id',
-        responseFields: ['id', 'status', 'amountCents'],
+        pathTemplate: '/api/projects/:id',
+        responseFields: ['id', 'status', 'revision'],
       },
     ],
   },

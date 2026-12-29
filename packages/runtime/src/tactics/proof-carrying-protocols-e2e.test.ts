@@ -54,7 +54,7 @@ async function bootTempRuntime() {
 }
 
 describe('proof-carrying protocols end-to-end across two live HTTP runtimes', () => {
-  it('captures live browser observations, compiles local MCP, lifts directly to Meshware, and runs two-party milestone escrow + signed tactic sync over plain HTTP', async () => {
+  it('captures live browser observations, compiles local MCP, lifts directly to Meshware, and runs two-party delivery review + signed tactic sync over plain HTTP', async () => {
     const contractor = await bootTempRuntime()
     const clientRuntime = await bootTempRuntime()
 
@@ -71,19 +71,19 @@ describe('proof-carrying protocols end-to-end across two live HTTP runtimes', ()
       command: {
         action: 'capture_from_browser',
         host: '100.64.0.10:3000',
-        name: 'Vendor Billing Portal',
+        name: 'Vendor Release Portal',
       },
       details: {
         autoCompile: true,
         entries: [
           {
-            url: 'http://100.64.0.10:3000/api/invoices/42',
+            url: 'http://100.64.0.10:3000/api/releases/42',
             method: 'GET',
             status: 200,
-            responseKeys: ['id', 'status', 'authToken', 'cookie', 'amountCents'],
+            responseKeys: ['id', 'status', 'authToken', 'cookie', 'revision'],
           },
           {
-            url: 'http://100.64.0.10:3000/api/invoices/42/approve',
+            url: 'http://100.64.0.10:3000/api/releases/42/approve',
             method: 'POST',
             status: 200,
             responseKeys: ['id', 'status', 'approvedAt'],
@@ -106,34 +106,142 @@ describe('proof-carrying protocols end-to-end across two live HTTP runtimes', ()
       command: {
         action: 'lift_to_meshware',
         serverId: compiledServer.id,
-        totalQuota: 500_000,
       },
     })
     expect(liftRes.status).toBe(200)
     const liftedKernel = liftRes.json.kernel as { id: string; byteSize: number }
     const liftedChannel = liftRes.json.channel as { id: string }
-    const liftedEscrow = liftRes.json.escrowAccount as { id: string; totalQuota: number }
     expect(liftedKernel.byteSize).toBeLessThanOrEqual(32768)
     expect(liftedChannel.id).toBeTruthy()
-    expect(liftedEscrow.totalQuota).toBe(500_000)
 
     // -----------------------------------------------------------------------
-    // Pillar 2: Two-party Milestone Escrow over plain HTTP + Scoped Grant
+    // Pillar 2: Two-party Meshware Delivery Channel over plain HTTP + Scoped Grant
     // -----------------------------------------------------------------------
-    const bootRes = await contractor.postJson('/api/meshware', {
+    const kernelRes = await contractor.postJson('/api/meshware', {
       command: {
-        action: 'bootstrap_milestone_escrow',
-        name: 'Client Portal Delivery',
-        totalBudgetCents: 250_000,
-        currency: 'EUR',
+        action: 'register_kernel',
+        name: 'Milestone Delivery Kernel',
+        sourceCode: `
+          function transition(state, op) {
+            if (op.transition === 'submit_milestone') {
+              return { accepted: true, nextState: Object.assign({}, state, op.payload, { status: 'submitted' }) };
+            }
+            if (op.transition === 'request_clarification') {
+              return { accepted: true, nextState: Object.assign({}, state, op.payload, { status: 'clarification_requested' }) };
+            }
+            if (op.transition === 'approve_milestone') {
+              return { accepted: true, nextState: Object.assign({}, state, op.payload, { status: 'approved' }) };
+            }
+            if (op.transition === 'dispute_milestone') {
+              return { accepted: true, nextState: Object.assign({}, state, op.payload, { status: 'disputed' }) };
+            }
+            if (op.transition === 'archive_milestone') {
+              return { accepted: true, nextState: Object.assign({}, state, op.payload, { status: 'archived' }) };
+            }
+            return { accepted: false, reason: 'Unsupported transition' };
+          }
+        `,
       },
-      details: { contractorId: 'dominic', clientId: 'acme' },
+      details: {
+        allowedTransitions: [
+          'submit_milestone',
+          'request_clarification',
+          'approve_milestone',
+          'dispute_milestone',
+          'archive_milestone',
+        ],
+      },
     })
-    expect(bootRes.status).toBe(200)
-    const msChannel = bootRes.json.channel as { id: string; kernelId: string }
-    const msKernel = bootRes.json.kernel as { id: string }
-    const msEscrow = bootRes.json.escrowAccount as { id: string; localQuota: number }
-    expect(msEscrow.localQuota).toBe(250_000)
+    expect(kernelRes.status).toBe(200)
+    const msKernel = kernelRes.json.kernel as { id: string }
+
+    const chanRes = await contractor.postJson('/api/meshware', {
+      command: {
+        action: 'create_channel',
+        name: 'Client Portal Delivery',
+        kernelId: msKernel.id,
+      },
+      details: {
+        actorIds: ['dominic', 'acme'],
+        lattice: {
+          channelId: 'pending',
+          defaultDeny: true,
+          rules: [
+            {
+              fieldPath: 'title',
+              scopeKeyId: 'scope:shared',
+              readerActorIds: ['dominic', 'acme'],
+              writerActorIds: ['dominic'],
+            },
+            {
+              fieldPath: 'deliverableSummary',
+              scopeKeyId: 'scope:shared',
+              readerActorIds: ['dominic', 'acme'],
+              writerActorIds: ['dominic'],
+            },
+            {
+              fieldPath: 'status',
+              scopeKeyId: 'scope:shared',
+              readerActorIds: ['dominic', 'acme'],
+              writerActorIds: ['dominic', 'acme'],
+            },
+            {
+              fieldPath: 'reviewComment',
+              scopeKeyId: 'scope:shared',
+              readerActorIds: ['dominic', 'acme'],
+              writerActorIds: ['acme'],
+            },
+            {
+              fieldPath: 'internalHours',
+              scopeKeyId: 'scope:contractor',
+              readerActorIds: ['dominic'],
+              writerActorIds: ['dominic'],
+            },
+            {
+              fieldPath: 'internalNotes',
+              scopeKeyId: 'scope:contractor',
+              readerActorIds: ['dominic'],
+              writerActorIds: ['dominic'],
+            },
+            {
+              fieldPath: 'clientSignoffCode',
+              scopeKeyId: 'scope:client',
+              readerActorIds: ['acme'],
+              writerActorIds: ['acme'],
+            },
+          ],
+        },
+        lenses: [
+          {
+            id: 'contractor-lens',
+            appName: 'Dovo Studio',
+            version: 1,
+            mappings: [
+              { externalField: 'title', canonicalField: 'title' },
+              { externalField: 'deliverable', canonicalField: 'deliverableSummary' },
+              { externalField: 'status', canonicalField: 'status' },
+              { externalField: 'clientNotes', canonicalField: 'reviewComment' },
+              { externalField: 'hoursLogged', canonicalField: 'internalHours' },
+              { externalField: 'notes', canonicalField: 'internalNotes' },
+            ],
+          },
+          {
+            id: 'client-lens',
+            appName: 'Client Review Portal',
+            version: 1,
+            mappings: [
+              { externalField: 'milestone', canonicalField: 'title' },
+              { externalField: 'summary', canonicalField: 'deliverableSummary' },
+              { externalField: 'stage', canonicalField: 'status' },
+              { externalField: 'reviewComment', canonicalField: 'reviewComment' },
+              { externalField: 'signoffCode', canonicalField: 'clientSignoffCode' },
+            ],
+          },
+        ],
+      },
+    })
+    expect(chanRes.status).toBe(200)
+    const msChannel = chanRes.json.channel as { id: string; kernelId: string }
 
     // Contractor submits milestone with contractor-private HKDF-encrypted fields.
     const submitRes = await contractor.postJson('/api/meshware', {
@@ -148,11 +256,8 @@ describe('proof-carrying protocols end-to-end across two live HTTP runtimes', ()
         payload: {
           title: 'Phase 1 Auth & Sync',
           deliverableSummary: 'End-to-end offline draft sync',
-          invoiceAmountCents: 120_000,
-          currency: 'EUR',
           internalHours: 24,
-          internalCostRateCents: 12_500,
-          vatReference: 'NL123456789B01',
+          internalNotes: 'Passed all local device checks',
         },
       },
     })
@@ -194,13 +299,10 @@ describe('proof-carrying protocols end-to-end across two live HTTP runtimes', ()
     expect(extRead.json.external).toMatchObject({
       milestone: 'Phase 1 Auth & Sync',
       stage: 'submitted',
-      invoiceTotalCents: 120_000,
-      currency: 'EUR',
     })
     const hiddenForClient = extRead.json.hiddenEncryptedFields as string[]
     expect(hiddenForClient).toContain('internalHours')
-    expect(hiddenForClient).toContain('internalCostRateCents')
-    expect(hiddenForClient).toContain('vatReference')
+    expect(hiddenForClient).toContain('internalNotes')
 
     // Counterparty cannot invoke a transition outside its grant scope.
     const disallowedWrite = await contractor.postJson(
@@ -208,14 +310,14 @@ describe('proof-carrying protocols end-to-end across two live HTTP runtimes', ()
       {
         action: 'write',
         recordKey: 'milestone-1',
-        transition: 'release_invoice',
+        transition: 'archive_milestone',
         externalUpdate: {},
       },
       grantToken,
     )
     expect(disallowedWrite.status).toBe(403)
 
-    // Counterparty approves milestone via client-lens and writes its own client-private PO number.
+    // Counterparty approves milestone via client-lens and writes its own client-private signoff code.
     const clientApprove = await contractor.postJson(
       '/api/meshware/external',
       {
@@ -224,14 +326,14 @@ describe('proof-carrying protocols end-to-end across two live HTTP runtimes', ()
         transition: 'approve_milestone',
         externalUpdate: {
           reviewComment: 'Verified on staging',
-          poNumber: 'PO-ACME-2026-88',
+          signoffCode: 'SIGNOFF-ACME-2026-88',
         },
       },
       grantToken,
     )
     expect(clientApprove.status).toBe(200)
 
-    // Contractor reads back via contractor-lens: contractor-private fields preserved, client PO hidden!
+    // Contractor reads back via contractor-lens: contractor-private fields preserved, client code hidden!
     const contractorRead = await contractor.postJson('/api/meshware', {
       command: {
         action: 'apply_lens',
@@ -246,10 +348,9 @@ describe('proof-carrying protocols end-to-end across two live HTTP runtimes', ()
       status: 'approved',
       clientNotes: 'Verified on staging',
       hoursLogged: 24,
-      rateCents: 12_500,
-      vatId: 'NL123456789B01',
+      notes: 'Passed all local device checks',
     })
-    expect(contractorRead.json.hiddenEncryptedFields).toContain('clientPoNumber')
+    expect(contractorRead.json.hiddenEncryptedFields).toContain('clientSignoffCode')
 
     // Upgrade kernel with a 1-bit Counterfactual Witness invariant, test enforcement, then roll back!
     const witnessAttach = await contractor.postJson('/api/meshware', {
@@ -283,22 +384,6 @@ describe('proof-carrying protocols end-to-end across two live HTTP runtimes', ()
     expect(rolledBack.status).toBe(200)
     expect((rolledBack.json.kernel as { id: string }).id).toBe(msKernel.id)
 
-    // Settlement BEFORE Blinded Oracle Gate must be blocked (409).
-    const blockedSettle = await contractor.postJson('/api/protocol-compiler', {
-      command: {
-        action: 'prepare_settlement',
-        channelId: msChannel.id,
-        accountId: msEscrow.id,
-        amount: 120_000,
-        currency: 'EUR',
-        rail: 'manual_sepa',
-        invoiceRef: 'INV-2026-001',
-        requestId: 'req-inv-001',
-      },
-      details: { milestoneKey: 'milestone-1', actorId: 'dominic' },
-    })
-    expect(blockedSettle.status).toBe(409)
-
     // Run Blinded Oracle Gate inside QuickJS-WASM (repoExposed: false).
     const oracleRes = await contractor.postJson('/api/meshware', {
       command: {
@@ -307,70 +392,12 @@ describe('proof-carrying protocols end-to-end across two live HTTP runtimes', ()
         patchDigest: 'a'.repeat(64),
         testDigest: 'b'.repeat(64),
       },
-      details: { verificationScript: 'return 120000 <= 250000;' },
+      details: { verificationScript: 'return 2 + 2 === 4;' },
     })
     expect(oracleRes.status).toBe(200)
     const gate = oracleRes.json.gate as { id: string; passed: boolean; repoExposed: boolean }
     expect(gate.passed).toBe(true)
     expect(gate.repoExposed).toBe(false)
-
-    // Settlement now succeeds, and repeating with the same requestId is strictly idempotent.
-    const settleFirst = await contractor.postJson('/api/protocol-compiler', {
-      command: {
-        action: 'prepare_settlement',
-        channelId: msChannel.id,
-        accountId: msEscrow.id,
-        amount: 120_000,
-        currency: 'EUR',
-        rail: 'manual_sepa',
-        invoiceRef: 'INV-2026-001',
-        requestId: 'req-inv-001',
-        oracleGateId: gate.id,
-      },
-      details: { milestoneKey: 'milestone-1', actorId: 'dominic' },
-    })
-    expect(settleFirst.status).toBe(200)
-    expect(settleFirst.json.idempotentReplay).toBe(false)
-    expect((settleFirst.json.account as { allocated: number }).allocated).toBe(120_000)
-    const receipt = settleFirst.json.receipt as { id: string; status: string }
-    expect(receipt.status).toBe('prepared')
-
-    const settleReplay = await contractor.postJson('/api/protocol-compiler', {
-      command: {
-        action: 'prepare_settlement',
-        channelId: msChannel.id,
-        accountId: msEscrow.id,
-        amount: 120_000,
-        currency: 'EUR',
-        rail: 'manual_sepa',
-        invoiceRef: 'INV-2026-001',
-        requestId: 'req-inv-001',
-        oracleGateId: gate.id,
-      },
-      details: { milestoneKey: 'milestone-1', actorId: 'dominic' },
-    })
-    expect(settleReplay.status).toBe(200)
-    expect(settleReplay.json.idempotentReplay).toBe(true)
-    expect((settleReplay.json.account as { allocated: number }).allocated).toBe(120_000)
-
-    // Confirm and then reversibly refund settlement -> conserved quota returns to 0 allocated!
-    const confirmRes = await contractor.postJson('/api/protocol-compiler', {
-      command: { action: 'confirm_settlement', receiptId: receipt.id },
-      details: { externalReference: 'SEPA-2026-001' },
-    })
-    expect(confirmRes.status).toBe(200)
-    expect((confirmRes.json.receipt as { status: string }).status).toBe('settled')
-
-    const refundRes = await contractor.postJson('/api/protocol-compiler', {
-      command: {
-        action: 'refund_settlement',
-        receiptId: receipt.id,
-        purpose: 'Reversible settlement rollback test',
-      },
-    })
-    expect(refundRes.status).toBe(200)
-    expect((refundRes.json.receipt as { status: string }).status).toBe('refunded')
-    expect((refundRes.json.account as { allocated: number }).allocated).toBe(0)
 
     // Cross-runtime DurableState replication over plain HTTP using the scoped peer grant!
     const contractorKernel = contractor.runtime.services.meshwareFabric

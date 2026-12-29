@@ -7,7 +7,6 @@ import {
   evaluateEgressRequest,
   evaluateMeshwarePeerGrant,
   evaluateSafeProbeLease,
-  evaluateSettlementReleaseGate,
 } from '@dovo/protocol'
 
 export interface LocalDefenseFinding {
@@ -176,14 +175,9 @@ function runProtocolBoundaryFuzz(): {
       detail: 'Strict client vaults must block cross-vault access.',
     },
     {
-      name: 'settlement-gate-blocks-unverified-oracle',
-      ok: !evaluateSettlementReleaseGate({
-        milestoneApproved: true,
-        oraclePassed: false,
-        amountCents: 1000,
-        remainingLocalQuota: 5000,
-      }).allowed,
-      detail: 'Conserved escrow settlement gate must block release when oracle fails.',
+      name: 'secret-leak-guard-blocks-api-key',
+      ok: Boolean(detectSecretLeak('sk-proj-abc12345678901234567890')),
+      detail: 'Secret leak guard must flag embedded API keys before signing.',
     },
   ]
   const failures: LocalDefenseFinding[] = checks

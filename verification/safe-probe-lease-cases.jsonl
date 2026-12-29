@@ -1,7 +1,3 @@
-{"totalQuota":100,"localQuota":60,"kind":"escrow","amount":40,"allowed":true,"allocated":20}
-{"totalQuota":100,"localQuota":60,"kind":"escrow","amount":41,"allowed":false,"allocated":20}
-{"totalQuota":100,"localQuota":60,"kind":"escrow","amount":0,"allowed":false,"allocated":20}
-{"totalQuota":50,"localQuota":60,"kind":"escrow","amount":10,"allowed":false,"allocated":0}
 {"used":1,"revoked":false,"now":100,"method":"GET","maxRequests":2,"kind":"probe","hostMatches":true,"expiry":200,"allowed":true}
 {"used":2,"revoked":false,"now":100,"method":"GET","maxRequests":2,"kind":"probe","hostMatches":true,"expiry":200,"allowed":false}
 {"used":0,"revoked":true,"now":100,"method":"GET","maxRequests":2,"kind":"probe","hostMatches":true,"expiry":200,"allowed":false}

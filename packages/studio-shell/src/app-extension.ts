@@ -277,7 +277,7 @@ export const appSettingsExtension = defineStudioExtension(
         'Default egress mode',
         'Allow local LAN & VPN addresses',
         'Mission programs & client vaults',
-        'Active protocol probing & payment rails',
+        'Active protocol probing',
       ],
       navigationGroup: 'settings',
       settingsScope: 'computer',
@@ -286,7 +286,7 @@ export const appSettingsExtension = defineStudioExtension(
       order: 2.5,
       settingsSection: 'agents',
       keywords:
-        'governance knowledge brain onnx embeddings egress proxy docker sandbox capability leases timed permissions sovereign apps sqlite live preview mission programs client vaults isolation peer sync tailscale lan protocol compiler active probe escrow stripe sepa lightning',
+        'governance knowledge brain onnx embeddings egress proxy docker sandbox capability leases timed permissions sovereign apps sqlite live preview mission programs client vaults isolation peer sync tailscale lan protocol compiler active probe',
       load: () => import('./app-settings/governance-tools'),
     },
     {

@@ -27,13 +27,8 @@ export function loadEvaluators() {
   const { evaluateCompiledBeliefs, summarizeDarkCode } = protocol(
     'tasks/counterfactual-sovereignty',
   )
-  const {
-    evaluateSafeProbeLease,
-    evaluateEscrowAllocation,
-    computeCappedEqualShares,
-    evaluateSettlementReleaseGate,
-    normalizeBrowserNetworkToWireTraces,
-  } = protocol('tasks/protocol-compiler')
+  const { evaluateSafeProbeLease, normalizeBrowserNetworkToWireTraces } =
+    protocol('tasks/protocol-compiler')
   const { applySchemaLensBackward, evaluateFieldCapability, evaluateMeshwarePeerGrant } =
     protocol('tasks/meshware')
   const { normalizeGeneratedTitle } = load(
@@ -76,12 +71,9 @@ export function loadEvaluators() {
     beliefEval: (...args) => evaluateCompiledBeliefs(...args).decision,
     darkCodeStatus: (entries) => summarizeDarkCode(entries).honestStatus,
     safeProbe: (...args) => evaluateSafeProbeLease(...args).allowed,
-    escrowAllocate: (...args) => evaluateEscrowAllocation(...args).allowed,
-    commonsShares: (...args) => computeCappedEqualShares(...args).shares.map((s) => s.shareCents),
     meshwareLensBackward: (...args) => applySchemaLensBackward(...args),
     meshwareFieldAccess: (...args) => evaluateFieldCapability(...args).allowed,
     meshwarePeerGrant: (...args) => evaluateMeshwarePeerGrant(...args).allowed,
-    settlementGate: (...args) => evaluateSettlementReleaseGate(...args).allowed,
     tacticImportPolicy: (...args) => evaluateTacticImportPolicy(...args).admitted,
     browserWireNormalize: (...args) =>
       normalizeBrowserNetworkToWireTraces(...args).map((trace) => ({

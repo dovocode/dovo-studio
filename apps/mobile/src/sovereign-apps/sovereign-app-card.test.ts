@@ -6,24 +6,24 @@ describe('sovereign-app-summary', () => {
   it('computes reversible SovereignApp rollback summaries and permission counts', () => {
     const app: SovereignApp = {
       id: 'app-1',
-      slug: 'invoice-tracker',
-      name: 'Invoice Tracker',
-      description: 'Local SQLite tracker for freelance invoices',
+      slug: 'release-tracker',
+      name: 'Release Tracker',
+      description: 'Local SQLite tracker for project releases',
       activeVersion: 3,
       previousVersion: 2,
       status: 'running',
       pinnedDesktop: true,
       pinnedMobile: false,
-      databaseFile: 'invoice-tracker.sqlite',
+      databaseFile: 'release-tracker.sqlite',
       uiEntryKind: 'a2ui',
       uiSource: '{"kind":"Checklist"}',
       migrations: [
         { version: 1, name: 'init', upSql: 'CREATE TABLE a(id INT);', downSql: 'DROP TABLE a;' },
         { version: 2, name: 'add_due', upSql: 'ALTER TABLE a ADD due TEXT;', downSql: '' },
-        { version: 3, name: 'add_tax', upSql: 'ALTER TABLE a ADD tax REAL;', downSql: '' },
+        { version: 3, name: 'add_notes', upSql: 'ALTER TABLE a ADD notes TEXT;', downSql: '' },
       ],
       permissions: [
-        { kind: 'sqlite', scope: 'invoice-tracker.sqlite', granted: true },
+        { kind: 'sqlite', scope: 'release-tracker.sqlite', granted: true },
         { kind: 'local_http', scope: '127.0.0.1:4100', granted: false },
       ],
       versions: [

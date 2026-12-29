@@ -3,7 +3,7 @@ import { extractProtocolHost, formatLiftedProtocolSummary } from './protocol-cap
 
 describe('protocol capture action helpers', () => {
   it('extracts normalized host for both plain LAN HTTP and HTTPS URLs', () => {
-    expect(extractProtocolHost('http://100.64.0.10:3000/invoices')).toBe('100.64.0.10:3000')
+    expect(extractProtocolHost('http://100.64.0.10:3000/projects')).toBe('100.64.0.10:3000')
     expect(extractProtocolHost('https://Portal.Vendor.Example/session')).toBe(
       'portal.vendor.example',
     )
@@ -33,7 +33,7 @@ describe('protocol capture action helpers', () => {
           sourceCode: 'function transition(s){return {accepted:true,nextState:s}}',
           codeHash: 'a'.repeat(64),
           byteSize: 57,
-          allowedTransitions: ['GET /invoices'],
+          allowedTransitions: ['GET /projects'],
           signedByPeerId: 'r-1',
           signature: 'sig',
           createdAt: '2026-12-29T10:00:00.000Z',

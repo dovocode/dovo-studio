@@ -1,7 +1,6 @@
 import { View } from 'react-native'
 import type {
   BlindedOracleGate,
-  EscrowSettlementReceipt,
   MeshwareChannel,
   MeshwarePeerGrant,
   ProtocolKernel,
@@ -20,7 +19,6 @@ export function MobileMeshwareChannelCard({
   kernels,
   oracleGates,
   grants = [],
-  settlements = [],
   busy = false,
   onRefresh,
 }: {
@@ -29,7 +27,6 @@ export function MobileMeshwareChannelCard({
   kernels: readonly ProtocolKernel[]
   oracleGates: readonly BlindedOracleGate[]
   grants?: readonly MeshwarePeerGrant[]
-  settlements?: readonly EscrowSettlementReceipt[]
   busy?: boolean
   onRefresh: () => void | Promise<void>
 }) {
@@ -45,7 +42,7 @@ export function MobileMeshwareChannelCard({
     )
   }
 
-  const summary = summarizeMeshwareChannels({ channels, kernels, oracleGates, grants, settlements })
+  const summary = summarizeMeshwareChannels({ channels, kernels, oracleGates, grants })
 
   return (
     <View style={[styles.card, { gap: 10 }]}>
@@ -76,11 +73,10 @@ export function MobileMeshwareChannelCard({
           },
         )}
       </Text>
-      {(summary.activeGrantCount > 0 || summary.settledReceiptCount > 0) && (
+      {summary.activeGrantCount > 0 && (
         <Text style={[styles.muted, { fontSize: 12 }]}>
-          {uiText('{value0} active counterparty grants · {value1} settled escrow receipts', {
+          {uiText('{value0} active counterparty grants', {
             value0: String(summary.activeGrantCount),
-            value1: String(summary.settledReceiptCount),
           })}
         </Text>
       )}

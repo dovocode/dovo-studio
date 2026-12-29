@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test'
-import {
-  formatSettlementSummary,
-  formatWitnessDraft,
-  summarizeDarkCodeBadge,
-} from './counterfactual-witness'
+import { formatWitnessDraft, summarizeDarkCodeBadge } from './counterfactual-witness'
 
 describe('counterfactual witness helpers', () => {
   it('formats distinguishing witness and compiled Vitest invariant for the thread draft', () => {
@@ -27,7 +23,7 @@ describe('counterfactual witness helpers', () => {
     expect(
       summarizeDarkCodeBadge({
         id: 'd-1',
-        scope: 'billing',
+        scope: 'sync',
         totalBranches: 10,
         coveredBranches: 6,
         uncoveredBranches: 4,
@@ -37,26 +33,5 @@ describe('counterfactual witness helpers', () => {
         createdAt: '2026-12-29T10:00:00.000Z',
       }),
     ).toBe('6/10 branches covered (4 dark)')
-  })
-
-  it('formats conserved escrow settlement receipts with currency and status', () => {
-    expect(
-      formatSettlementSummary({
-        id: 'settle-1',
-        requestId: 'req-1',
-        accountId: 'escrow-1',
-        allocationId: 'alloc-1',
-        channelId: 'mesh-1',
-        milestoneKey: 'milestone-1',
-        amountCents: 125_000,
-        currency: 'EUR',
-        rail: 'manual_sepa',
-        invoiceRef: 'INV-2026-01',
-        status: 'settled',
-        proofHash: 'a'.repeat(64),
-        createdAt: '2026-12-29T10:00:00.000Z',
-        settledAt: '2026-12-29T10:05:00.000Z',
-      }),
-    ).toBe('INV-2026-01: 1250.00 EUR (settled)')
   })
 })

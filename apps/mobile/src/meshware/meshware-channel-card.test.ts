@@ -74,24 +74,6 @@ describe('meshware mobile channel summary', () => {
           grantedByDeviceId: 'dev-1',
         },
       ],
-      settlements: [
-        {
-          id: 'settle-1',
-          requestId: 'req-1',
-          accountId: 'escrow-1',
-          allocationId: 'alloc-1',
-          channelId: 'ch-1',
-          milestoneKey: 'm-1',
-          amountCents: 50000,
-          currency: 'EUR',
-          rail: 'manual_sepa',
-          invoiceRef: 'INV-1',
-          status: 'settled',
-          proofHash: 'd'.repeat(64),
-          createdAt: '2026-12-29T10:03:00.000Z',
-          settledAt: '2026-12-29T10:04:00.000Z',
-        },
-      ],
     })
     expect(summary).toEqual({
       channelCount: 1,
@@ -100,7 +82,6 @@ describe('meshware mobile channel summary', () => {
       totalLenses: 2,
       passedOracleGates: 1,
       activeGrantCount: 1,
-      settledReceiptCount: 1,
     })
   })
 })

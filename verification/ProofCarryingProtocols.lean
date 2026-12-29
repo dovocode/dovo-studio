@@ -30,20 +30,6 @@ theorem disallowed_transition_denied (g : PeerGrant) (ch tr : String) (now : Nat
   rw [peerGrantAllowed, h]
   simp
 
-def settlementAllowed (milestoneApproved oraclePassed : Bool) (amount remainingQuota : Nat) : Bool :=
-  milestoneApproved && oraclePassed && (0 < amount) && (amount ≤ remainingQuota)
-
-theorem unapproved_milestone_blocks_settlement (oraclePassed : Bool) (amount rem : Nat) :
-    settlementAllowed false oraclePassed amount rem = false := rfl
-
-theorem failed_oracle_blocks_settlement (milestoneApproved : Bool) (amount rem : Nat) :
-    settlementAllowed milestoneApproved false amount rem = false := by
-  cases milestoneApproved <;> rfl
-
-theorem refund_restores_quota (allocated amount : Nat) :
-    (allocated + amount) - amount = allocated := by
-  omega
-
 def tacticImportAdmitted (trustedPeer sigValid hashValid zeroIpValid : Bool)
     (importedInWindow maxPerHour : Nat) : Bool :=
   trustedPeer && sigValid && hashValid && zeroIpValid && (importedInWindow < maxPerHour)
@@ -79,7 +65,7 @@ def trace : IO Unit := do
   for revoked in [false, true] do
     for now in [100, 200] do
       for channelId in ["ch-1", "ch-2"] do
-        for tr in ["approve_milestone", "release_invoice"] do
+        for tr in ["approve_milestone", "delete_channel"] do
           let g := { baseGrant with revoked := revoked }
           IO.println (Json.mkObj [
             ("kind", "peer_grant"),
@@ -90,18 +76,6 @@ def trace : IO Unit := do
             ("transition", toJson tr),
             ("allowed", toJson (peerGrantAllowed g channelId tr now))
           ]).compress
-  for approved in [false, true] do
-    for oracle in [false, true] do
-      for amount in [0, 500, 1200] do
-        let rem := 1000
-        IO.println (Json.mkObj [
-          ("kind", "settlement"),
-          ("milestoneApproved", toJson approved),
-          ("oraclePassed", toJson oracle),
-          ("amount", toJson amount),
-          ("remainingQuota", toJson rem),
-          ("allowed", toJson (settlementAllowed approved oracle amount rem))
-        ]).compress
   for trusted in [false, true] do
     for sigValid in [false, true] do
       for zeroIp in [false, true] do

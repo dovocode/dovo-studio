@@ -1,6 +1,5 @@
 import type {
   BlindedOracleGate,
-  EscrowSettlementReceipt,
   MeshwareChannel,
   MeshwarePeerGrant,
   ProtocolKernel,
@@ -13,7 +12,6 @@ export interface MeshwareChannelsSummary {
   totalLenses: number
   passedOracleGates: number
   activeGrantCount: number
-  settledReceiptCount: number
 }
 
 export function summarizeMeshwareChannels(input: {
@@ -21,7 +19,6 @@ export function summarizeMeshwareChannels(input: {
   kernels: readonly ProtocolKernel[]
   oracleGates: readonly BlindedOracleGate[]
   grants?: readonly MeshwarePeerGrant[]
-  settlements?: readonly EscrowSettlementReceipt[]
 }): MeshwareChannelsSummary {
   return {
     channelCount: input.channels.length,
@@ -30,6 +27,5 @@ export function summarizeMeshwareChannels(input: {
     totalLenses: input.channels.reduce((sum, ch) => sum + ch.lenses.length, 0),
     passedOracleGates: input.oracleGates.filter((gate) => gate.passed).length,
     activeGrantCount: (input.grants ?? []).filter((grant) => !grant.revokedAt).length,
-    settledReceiptCount: (input.settlements ?? []).filter((r) => r.status === 'settled').length,
   }
 }

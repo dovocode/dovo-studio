@@ -1107,7 +1107,7 @@ export const snapshotSchema = mutableStruct({
   sovereignAppsSupported: Schema.optional(Schema.Literal(true)),
   /** Constitutional Mission Programs with signed charters, KPIs, and daily budget gates (#300). */
   missionProgramsSupported: Schema.optional(Schema.Literal(true)),
-  /** Hard-isolated multi-client workspace vaults and weekly Proof-of-Work billing reports (#289). */
+  /** Hard-isolated multi-client workspace vaults for memory, profiles, and credentials. */
   clientVaultsSupported: Schema.optional(Schema.Literal(true)),
   /** Frontier engineering workflows (intent diff, stacked PRs, file locks, compute mesh, skill compiler, architecture twin, eval arena, pair rooms). */
   frontierWorkflowsSupported: Schema.optional(Schema.Literal(true)),
@@ -1115,16 +1115,16 @@ export const snapshotSchema = mutableStruct({
   tacticCommonsSupported: Schema.optional(Schema.Literal(true)),
   /** Variational automation dry runs, distinguishing witness synthesis, deny/ask beliefs, and dark code reports. */
   counterfactualSovereigntySupported: Schema.optional(Schema.Literal(true)),
-  /** Closed-box protocol compiler with safe probe leases, conserved SQLite escrow, and capped equal-share commons funding. */
+  /** Closed-box protocol compiler with safe read-only probe leases and SQLite DDL generation. */
   protocolCompilerSupported: Schema.optional(Schema.Literal(true)),
   /** Signed QuickJS-WASM protocol kernels, per-field HKDF capability lattices, bidirectional lenses, and blinded oracle gates. */
   meshwareProtocolSupported: Schema.optional(Schema.Literal(true)),
-  /** Live browser capture to Meshware kernels, scoped cross-party grants, conserved settlement receipts, and Ed25519 tactic bundles. */
+  /** Live browser capture to Meshware kernels, scoped cross-party grants, and Ed25519 tactic bundles. */
   proofCarryingProtocolsSupported: Schema.optional(Schema.Literal(true)),
   /** Interactive Sovereign App A2UI runner, sandboxed SQLite query endpoint, and per-vault filesystem isolation. */
   sovereignAppRunnerSupported: Schema.optional(Schema.Literal(true)),
-  /** Live escrow payment rail execution, active safe-leased L* probing, and background Meshware/Tactic Commons peer sync. */
-  peerSyncAndRailsSupported: Schema.optional(Schema.Literal(true)),
+  /** Active safe-leased protocol probing and background Meshware/Tactic Commons peer sync. */
+  peerSyncSupported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   mdxSignals: Schema.optional(mutableArray(mdxSignalEntrySchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),

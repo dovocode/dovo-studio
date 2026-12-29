@@ -15,17 +15,13 @@ import {
   summarizeDarkCode,
 } from './counterfactual-sovereignty.js'
 import {
-  computeCappedEqualShares,
-  evaluateEscrowAllocation,
   evaluateSafeProbeLease,
-  evaluateSettlementReleaseGate,
   normalizeBrowserNetworkToWireTraces,
   safeProbeLeaseSchema,
 } from './protocol-compiler.js'
 import {
   applySchemaLensBackward,
   applySchemaLensForward,
-  buildMilestoneEscrowProtocol,
   evaluateFieldCapability,
   evaluateMeshwarePeerGrant,
   MESHWARE_KERNEL_MAX_BYTES,
@@ -176,10 +172,10 @@ describe('counterfactual sovereignty pure protocol rules', () => {
 
     const partial = summarizeDarkCode([
       {
-        filePath: 'src/pay.ts',
+        filePath: 'src/sync.ts',
         totalBranches: 10,
         coveredBranches: 6,
-        uncoveredLabels: ['refund'],
+        uncoveredLabels: ['retry-timeout'],
       },
     ])
     expect(partial.honestStatus).toBe('partial')
@@ -216,7 +212,7 @@ describe('counterfactual sovereignty pure protocol rules', () => {
   })
 })
 
-describe('protocol compiler, conserved escrow, and commons funding pure rules', () => {
+describe('protocol compiler pure rules', () => {
   it('enforces read-only fail-closed safe probe leases', () => {
     expect(() =>
       decode(safeProbeLeaseSchema, {
@@ -249,27 +245,6 @@ describe('protocol compiler, conserved escrow, and commons funding pure rules', 
     expect(
       evaluateSafeProbeLease(lease, { host: 'other.local', method: 'GET' }, nowMs).allowed,
     ).toBe(false)
-  })
-
-  it('conserves local escrow quotas and computes deterministic capped equal shares', () => {
-    expect(
-      evaluateEscrowAllocation({ totalQuota: 100, localQuota: 40, allocated: 25 }, 15).allowed,
-    ).toBe(true)
-    expect(
-      evaluateEscrowAllocation({ totalQuota: 100, localQuota: 40, allocated: 25 }, 16).allowed,
-    ).toBe(false)
-
-    const result = computeCappedEqualShares(1000, [
-      { sponsorId: 's1', sponsorName: 'Alpha', maxCapCents: 200 },
-      { sponsorId: 's2', sponsorName: 'Beta', maxCapCents: 600 },
-      { sponsorId: 's3', sponsorName: 'Gamma', maxCapCents: 600 },
-    ])
-    expect(result.funded).toBe(true)
-    expect(result.totalAllocatedCents).toBe(1000)
-    expect(result.shares.map((s) => s.shareCents)).toEqual([200, 400, 400])
-    for (const share of result.shares) {
-      expect(share.shareCents).toBeLessThanOrEqual(share.maxCapCents)
-    }
   })
 })
 
@@ -315,22 +290,22 @@ describe('meshware kernels, capability lattices, and bidirectional lenses', () =
 
   it('preserves unknown fields across bidirectional schema lenses (GetPut and PutGet)', () => {
     const lens = {
-      id: 'lens-invoice',
+      id: 'lens-release',
       appName: 'ClientPortal',
       version: 1,
       mappings: [
-        { externalField: 'dueDate', canonicalField: 'due_at' },
+        { externalField: 'targetDate', canonicalField: 'target_at' },
         { externalField: 'statusLabel', canonicalField: 'status' },
       ],
     }
     const original = {
-      due_at: '2026-12-31',
+      target_at: '2026-12-31',
       status: 'pending',
       internalAuditHash: 'sha256:999',
-      privateMarginPct: 42,
+      privateNotesCount: 4,
     }
     const projected = applySchemaLensForward(lens, original)
-    expect(projected).toEqual({ dueDate: '2026-12-31', statusLabel: 'pending' })
+    expect(projected).toEqual({ targetDate: '2026-12-31', statusLabel: 'pending' })
     expect(applySchemaLensBackward(lens, original, projected)).toEqual(original)
 
     const updated = applySchemaLensBackward(lens, original, {
@@ -338,10 +313,10 @@ describe('meshware kernels, capability lattices, and bidirectional lenses', () =
       statusLabel: 'approved',
     })
     expect(updated).toEqual({
-      due_at: '2026-12-31',
+      target_at: '2026-12-31',
       status: 'approved',
       internalAuditHash: 'sha256:999',
-      privateMarginPct: 42,
+      privateNotesCount: 4,
     })
   })
 })
@@ -354,7 +329,7 @@ describe('proof-carrying protocols pure rules', () => {
           url: 'http://100.64.0.10:3000/api/milestones/550e8400-e29b-41d4-a716-446655440000',
           method: 'GET',
           status: 200,
-          responseKeys: ['id', 'status', 'sessionToken', 'secretKey', 'totalCents'],
+          responseKeys: ['id', 'status', 'sessionToken', 'secretKey', 'revision'],
         },
         {
           url: 'https://other.example/ignored',
@@ -371,31 +346,11 @@ describe('proof-carrying protocols pure rules', () => {
       method: 'GET',
       pathTemplate: '/api/milestones/:uuid',
       fromState: 'init',
-      responseFields: ['id', 'status', 'totalCents'],
+      responseFields: ['id', 'status', 'revision'],
     })
   })
 
-  it('builds a milestone escrow protocol separating contractor-private and client-private fields', () => {
-    const spec = buildMilestoneEscrowProtocol({
-      title: 'Q1 Platform Delivery',
-      contractorId: 'dominic',
-      clientId: 'acme',
-      currency: 'EUR',
-    })
-    expect(spec.allowedTransitions).toContain('approve_milestone')
-    expect(spec.allowedTransitions).toContain('release_invoice')
-    expect(evaluateFieldCapability(spec.lattice, 'acme', 'internalHours', 'read').allowed).toBe(
-      false,
-    )
-    expect(evaluateFieldCapability(spec.lattice, 'dominic', 'clientPoNumber', 'read').allowed).toBe(
-      false,
-    )
-    expect(
-      evaluateFieldCapability(spec.lattice, 'acme', 'invoiceAmountCents', 'read').allowed,
-    ).toBe(true)
-  })
-
-  it('enforces fail-closed peer grants, settlement gates, and signed tactic import policy', () => {
+  it('enforces fail-closed peer grants and signed tactic import policy', () => {
     const nowMs = Date.parse('2026-12-29T10:00:00.000Z')
     const grant = {
       id: 'mgrant-1',
@@ -421,23 +376,6 @@ describe('proof-carrying protocols pure rules', () => {
         { channelId: 'ch-1', transition: 'approve_milestone' },
         nowMs,
       ).allowed,
-    ).toBe(false)
-
-    expect(
-      evaluateSettlementReleaseGate({
-        milestoneApproved: true,
-        oraclePassed: true,
-        amountCents: 50_000,
-        remainingLocalQuota: 100_000,
-      }).allowed,
-    ).toBe(true)
-    expect(
-      evaluateSettlementReleaseGate({
-        milestoneApproved: false,
-        oraclePassed: true,
-        amountCents: 50_000,
-        remainingLocalQuota: 100_000,
-      }).allowed,
     ).toBe(false)
 
     expect(

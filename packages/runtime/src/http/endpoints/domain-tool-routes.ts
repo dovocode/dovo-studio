@@ -407,7 +407,7 @@ export async function dispatchDomainTool(
     case 'client_vault': {
       const cmd = decode(toolDef.schema, input)
       if (cmd.action === 'create') human()
-      return s.clientVaults.run(s, cmd, run ? required(repositoryId, 'repositoryId') : undefined)
+      return s.clientVaults.run(cmd, run ? required(repositoryId, 'repositoryId') : undefined)
     }
     case 'frontier_ops':
       return s.frontierWorkflows.run(
@@ -593,164 +593,19 @@ export async function dispatchDomainTool(
             lattice,
             lenses,
           })
-          const escrowAccount =
-            typeof cmd.totalQuota === 'number' && cmd.totalQuota > 0
-              ? s.conservedEscrow.initAccount({
-                  id: cmd.accountId ?? `escrow-${channel.id}`,
-                  resourceName: `${lifted.server.name} Escrow`,
-                  totalQuota: cmd.totalQuota,
-                  localQuota: cmd.localQuota ?? cmd.totalQuota,
-                })
-              : undefined
           return {
             server: lifted.server,
             kernel,
             channel,
-            ...(escrowAccount ? { escrowAccount } : {}),
           }
         }
         case 'export_sqlite_schema':
           return s.protocolCompiler.exportSqliteSchema(required(cmd.serverId, 'serverId'))
-        case 'escrow_status':
-          return {
-            accounts: s.conservedEscrow.listAccounts(),
-            allocations: s.conservedEscrow.listAllocations(cmd.accountId),
-            pools: s.conservedEscrow.listPools(),
-            settlements: s.conservedEscrow.listSettlements(cmd.channelId),
-          }
-        case 'escrow_init':
-          human()
-          return {
-            account: s.conservedEscrow.initAccount({
-              id: cmd.accountId,
-              resourceName: required(cmd.name, 'name'),
-              totalQuota: required(cmd.totalQuota, 'totalQuota'),
-              localQuota: cmd.localQuota ?? required(cmd.totalQuota, 'totalQuota'),
-            }),
-          }
-        case 'escrow_allocate':
-          return s.conservedEscrow.allocate({
-            accountId: required(cmd.accountId, 'accountId'),
-            amount: required(cmd.amount, 'amount'),
-            purpose: required(cmd.purpose, 'purpose'),
-            offlinePartition: rawDetails?.offlinePartition === true,
-          })
-        case 'escrow_reconcile':
-          human()
-          return s.conservedEscrow.reconcile(
-            required(cmd.accountId, 'accountId'),
-            typeof rawDetails?.peerAllocated === 'number' ? rawDetails.peerAllocated : 0,
-          )
-        case 'prepare_settlement': {
-          human()
-          const channelId = required(cmd.channelId, 'channelId')
-          const channel = s.meshwareFabric.listChannels().find((c) => c.id === channelId)
-          if (!channel) throw new HttpError(404, `Unknown Meshware channel ${channelId}.`)
-          const milestoneKey =
-            typeof rawDetails?.milestoneKey === 'string' && rawDetails.milestoneKey.trim()
-              ? rawDetails.milestoneKey.trim()
-              : 'milestone-1'
-          const actorId =
-            typeof rawDetails?.actorId === 'string' && rawDetails.actorId.trim()
-              ? rawDetails.actorId.trim()
-              : (channel.actorIds[0] ?? 'contractor')
-          const record = await s.meshwareFabric.readCanonicalForActor(
-            channelId,
-            actorId,
-            milestoneKey,
-          )
-          const milestoneApproved =
-            typeof record.status === 'string'
-              ? record.status === 'approved' || record.status === 'released'
-              : rawDetails?.milestoneApproved === true
-          const channelGates = s.meshwareFabric
-            .listOracleGates()
-            .filter((gate) => gate.channelId === channelId)
-          const matchedGate = cmd.oracleGateId
-            ? channelGates.find((gate) => gate.id === cmd.oracleGateId)
-            : channelGates.find((gate) => gate.passed)
-          const oraclePassed = Boolean(matchedGate?.passed || record.oraclePassed === true)
-          return s.conservedEscrow.prepareSettlement({
-            requestId: cmd.requestId,
-            accountId: cmd.accountId ?? `escrow-${channelId}`,
-            channelId,
-            milestoneKey,
-            amountCents: required(cmd.amount, 'amount'),
-            currency: cmd.currency,
-            rail: cmd.rail,
-            invoiceRef: cmd.invoiceRef ?? `INV-${milestoneKey}`,
-            milestoneApproved,
-            oraclePassed,
-            oracleGateId: matchedGate?.id ?? cmd.oracleGateId,
-            witnessId: cmd.witnessId,
-          })
-        }
-        case 'execute_settlement':
-          human()
-          return s.conservedEscrow.executeSettlement(required(cmd.receiptId, 'receiptId'), {
-            stripeApiBaseUrl:
-              typeof rawDetails?.stripeApiBaseUrl === 'string'
-                ? rawDetails.stripeApiBaseUrl
-                : undefined,
-            lndRestUrl:
-              typeof rawDetails?.lndRestUrl === 'string' ? rawDetails.lndRestUrl : undefined,
-            paymentRequest:
-              typeof rawDetails?.paymentRequest === 'string'
-                ? rawDetails.paymentRequest
-                : undefined,
-            debtorName:
-              typeof rawDetails?.debtorName === 'string' ? rawDetails.debtorName : undefined,
-            debtorIban:
-              typeof rawDetails?.debtorIban === 'string' ? rawDetails.debtorIban : undefined,
-            creditorName:
-              typeof rawDetails?.creditorName === 'string' ? rawDetails.creditorName : undefined,
-            creditorIban:
-              typeof rawDetails?.creditorIban === 'string' ? rawDetails.creditorIban : undefined,
-          })
-        case 'confirm_settlement':
-          human()
-          return {
-            receipt: s.conservedEscrow.confirmSettlement(
-              required(cmd.receiptId, 'receiptId'),
-              typeof rawDetails?.externalReference === 'string'
-                ? rawDetails.externalReference
-                : undefined,
-            ),
-          }
-        case 'refund_settlement':
-          human()
-          return s.conservedEscrow.refundSettlement(
-            required(cmd.receiptId, 'receiptId'),
-            cmd.purpose,
-          )
-        case 'list_settlements':
-          return { settlements: s.conservedEscrow.listSettlements(cmd.channelId) }
-        case 'commons_pledge':
-          human()
-          return {
-            pool: s.conservedEscrow.pledgeCommons({
-              poolId: cmd.poolId,
-              title: cmd.name,
-              upstreamTarget: cmd.purpose,
-              targetCents: cmd.targetCents,
-              sponsorId: required(cmd.sponsorId, 'sponsorId'),
-              sponsorName: required(cmd.sponsorName, 'sponsorName'),
-              maxCapCents: required(cmd.maxCapCents, 'maxCapCents'),
-            }),
-          }
-        case 'commons_settle':
-          human()
-          return s.conservedEscrow.settleCommons(required(cmd.poolId, 'poolId'))
       }
       break
     }
     case 'meshware':
-      return s.meshwareFabric.run(
-        decode(toolDef.schema, input),
-        wrapperInput.details,
-        human,
-        s.conservedEscrow,
-      )
+      return s.meshwareFabric.run(decode(toolDef.schema, input), wrapperInput.details, human)
   }
   throw new HttpError(400, 'Unknown operation')
 }

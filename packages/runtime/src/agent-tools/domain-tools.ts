@@ -100,10 +100,10 @@ export const domainTools = [
     tool: 'client_vault',
     schema: clientVaultToolInputSchema,
     description:
-      'Check client isolation, inspect repository membership, isolation roots and generate a weekly billing report.',
+      'Check client isolation, inspect repository membership, and inspect isolated filesystem roots.',
     endpoint: '/api/agent/client-vault',
     devicePath: '/api/client-vault',
-    readOnlyActions: ['list', 'read', 'check_boundary', 'billing_report', 'isolation_status'],
+    readOnlyActions: ['list', 'read', 'check_boundary', 'isolation_status'],
     capabilityFlag: 'clientVaultsSupported',
   },
   {
@@ -166,10 +166,10 @@ export const domainTools = [
     tool: 'protocol_compiler',
     schema: protocolCompilerToolInputSchema,
     description:
-      'Compile closed-box wire traces into local MCP tools and SQLite DDL, check probe leases, escrow quotas and commons pools.',
+      'Compile closed-box wire traces into local MCP tools and SQLite DDL, manage read-only probe leases, and lift protocols to Meshware.',
     endpoint: '/api/agent/protocol-compiler',
     devicePath: '/api/protocol-compiler',
-    readOnlyActions: ['list_servers', 'export_sqlite_schema', 'escrow_status', 'list_settlements'],
+    readOnlyActions: ['list_servers', 'export_sqlite_schema'],
     capabilityFlag: 'protocolCompilerSupported',
   },
   {

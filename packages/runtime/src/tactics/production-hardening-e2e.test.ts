@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { createHmac, randomBytes } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { once } from 'node:events'
@@ -112,14 +112,14 @@ function initGitRepo(prefix: string): string {
   return dir
 }
 
-describe('production hardening across Knowledge Brain, Egress, Vaults, Apps, Rails, Active Probing, and Peer Sync', () => {
+describe('production hardening across Knowledge Brain, Egress, Vaults, Apps, Active Probing, and Peer Sync', () => {
   it('advertises new snapshot flags and supports Knowledge Brain custom ONNX-compatible embedder + fallback', async () => {
     const rt = await bootTempRuntime()
     const snapRes = await rt.getJson('/api/snapshot?scope=overview')
     expect(snapRes.status).toBe(200)
     const snap = decode(snapshotSchema, snapRes.json)
     expect(snap.sovereignAppRunnerSupported).toBe(true)
-    expect(snap.peerSyncAndRailsSupported).toBe(true)
+    expect(snap.peerSyncSupported).toBe(true)
 
     const statusRes = await rt.getJson('/api/knowledge-brain/status')
     expect(statusRes.status).toBe(200)
@@ -354,10 +354,10 @@ describe('production hardening across Knowledge Brain, Egress, Vaults, Apps, Rai
       repositoryId: repoId,
       command: {
         action: 'create',
-        slug: 'invoice-tracker',
-        name: 'Invoice Tracker',
+        slug: 'release-tracker',
+        name: 'Release Tracker',
         uiEntryKind: 'a2ui',
-        uiSource: JSON.stringify({ surface: 'table', title: 'Invoices' }),
+        uiSource: JSON.stringify({ surface: 'table', title: 'Releases' }),
         pinnedDesktop: true,
       },
       details: {
@@ -372,10 +372,10 @@ describe('production hardening across Knowledge Brain, Egress, Vaults, Apps, Rai
         migrations: [
           {
             version: 1,
-            name: 'create_invoices',
+            name: 'create_releases',
             upSql:
-              "CREATE TABLE invoices(id INTEGER PRIMARY KEY, client TEXT, amount_cents INTEGER); INSERT INTO invoices VALUES (1, 'Acme', 125000), (2, 'Globex', 80000);",
-            downSql: 'DROP TABLE invoices;',
+              "CREATE TABLE releases(id INTEGER PRIMARY KEY, project TEXT, build_number INTEGER); INSERT INTO releases VALUES (1, 'Acme', 125000), (2, 'Globex', 80000);",
+            downSql: 'DROP TABLE releases;',
           },
         ],
       },
@@ -388,24 +388,24 @@ describe('production hardening across Knowledge Brain, Egress, Vaults, Apps, Rai
       command: { action: 'launch', appId },
     })
     expect(launchRes.status).toBe(200)
-    expect(launchRes.json.tables).toEqual(['invoices'])
-    expect((launchRes.json.previewRows as Record<string, unknown[]>).invoices).toHaveLength(2)
-    expect(launchRes.json.a2uiSurface).toEqual({ surface: 'table', title: 'Invoices' })
+    expect(launchRes.json.tables).toEqual(['releases'])
+    expect((launchRes.json.previewRows as Record<string, unknown[]>).releases).toHaveLength(2)
+    expect(launchRes.json.a2uiSurface).toEqual({ surface: 'table', title: 'Releases' })
 
     // Read-only SELECT succeeds.
     const queryRes = await rt.postJson('/api/sovereign-app', {
       command: {
         action: 'query',
         appId,
-        sql: 'SELECT client, amount_cents FROM invoices WHERE amount_cents > 100000',
+        sql: 'SELECT project, build_number FROM releases WHERE build_number > 100000',
       },
     })
     expect(queryRes.status).toBe(200)
-    expect(queryRes.json.rows).toEqual([{ client: 'Acme', amount_cents: 125000 }])
+    expect(queryRes.json.rows).toEqual([{ project: 'Acme', build_number: 125000 }])
 
     // Write statement is blocked.
     const dropRes = await rt.postJson('/api/sovereign-app', {
-      command: { action: 'query', appId, sql: 'DELETE FROM invoices' },
+      command: { action: 'query', appId, sql: 'DELETE FROM releases' },
     })
     expect(dropRes.status).toBe(403)
 
@@ -433,204 +433,6 @@ describe('production hardening across Knowledge Brain, Egress, Vaults, Apps, Rai
     expect(report.findings.some((f) => f.kind === 'dynamic_eval')).toBe(true)
   })
 
-  it('executes live payment rails (Stripe mock + HMAC webhook, SEPA ISO 20022 XML, Lightning mock, internal ledger)', async () => {
-    const webhookSecret = 'whsec_test_dovo_secret_12345'
-    const stripeIdempotencyKeys: string[] = []
-    const mockStripe = await startLocalHttpServer((req, res) => {
-      if (req.headers['idempotency-key']) {
-        stripeIdempotencyKeys.push(String(req.headers['idempotency-key']))
-      }
-      res.setHeader('Content-Type', 'application/json')
-      res.end(
-        JSON.stringify({
-          id: 'plink_test_999',
-          url: 'http://127.0.0.1/pay/plink_test_999',
-          active: true,
-        }),
-      )
-    })
-    const mockLnd = await startLocalHttpServer((_req, res) => {
-      res.setHeader('Content-Type', 'application/json')
-      res.end(JSON.stringify({ payment_hash: 'ln_hash_abc123', status: 'SUCCEEDED' }))
-    })
-
-    const rt = await bootTempRuntime({
-      DOVO_SETTLEMENT_WEBHOOK_SECRET: webhookSecret,
-      STRIPE_API_KEY: 'sk_test_mock_key',
-      DOVO_LND_MACAROON_HEX: 'deadbeef',
-    })
-
-    // Bootstrap a milestone escrow channel with 5000 EUR budget.
-    const bootRes = await rt.postJson('/api/meshware', {
-      command: {
-        action: 'bootstrap_milestone_escrow',
-        name: 'Rail Delivery',
-        totalBudgetCents: 500000,
-        currency: 'EUR',
-      },
-    })
-    expect(bootRes.status).toBe(200)
-    const channelId = (bootRes.json.channel as { id: string }).id
-
-    // Approve milestone + pass oracle gate.
-    const submitRes = await rt.postJson('/api/meshware', {
-      command: {
-        action: 'apply_operation',
-        channelId,
-        actorId: 'contractor',
-        transition: 'submit_milestone',
-        recordKey: 'm-1',
-      },
-      details: {
-        payload: {
-          title: 'Milestone 1',
-          deliverableSummary: 'Rail delivery',
-          invoiceAmountCents: 50000,
-          currency: 'EUR',
-        },
-      },
-    })
-    expect(submitRes.status).toBe(200)
-    const approveRes = await rt.postJson('/api/meshware', {
-      command: {
-        action: 'apply_operation',
-        channelId,
-        actorId: 'client',
-        transition: 'approve_milestone',
-        recordKey: 'm-1',
-      },
-      details: { payload: {} },
-    })
-    expect(approveRes.status).toBe(200)
-    const gateRes = await rt.postJson('/api/meshware', {
-      command: {
-        action: 'verify_oracle_gate',
-        channelId,
-        patchDigest: 'a'.repeat(64),
-        testDigest: 'b'.repeat(64),
-        oraclePassed: true,
-      },
-    })
-    expect(gateRes.status).toBe(200)
-    const gateId = (gateRes.json.gate as { id: string }).id
-
-    // 1. Stripe Link execution + HMAC-SHA256 webhook confirmation + tampered signature rejection.
-    const prepStripe = await rt.postJson('/api/protocol-compiler', {
-      command: {
-        action: 'prepare_settlement',
-        channelId,
-        amount: 50000,
-        currency: 'EUR',
-        rail: 'stripe_link',
-        invoiceRef: 'INV-STRIPE-1',
-        oracleGateId: gateId,
-      },
-      details: { milestoneKey: 'm-1', actorId: 'contractor' },
-    })
-    expect(prepStripe.status).toBe(200)
-    const stripeReceipt = prepStripe.json.receipt as { id: string; proofHash: string }
-
-    const execStripe = await rt.postJson('/api/protocol-compiler', {
-      command: { action: 'execute_settlement', receiptId: stripeReceipt.id },
-      details: { stripeApiBaseUrl: mockStripe.url },
-    })
-    expect(execStripe.status).toBe(200)
-    expect(execStripe.json.execution).toMatchObject({
-      mode: 'live',
-      executed: true,
-      externalReference: 'plink_test_999',
-    })
-    expect(stripeIdempotencyKeys).toHaveLength(1)
-
-    const webhookBody = JSON.stringify({
-      receiptId: stripeReceipt.id,
-      proofHash: stripeReceipt.proofHash,
-      status: 'succeeded',
-      externalReference: 'pi_settled_1',
-    })
-    const badHook = await rt.postJson('/api/meshware/settlement-webhook', webhookBody, '', {
-      'x-dovo-settlement-signature': 'sha256=' + '0'.repeat(64),
-    })
-    expect(badHook.status).toBe(401)
-
-    const sig = createHmac('sha256', webhookSecret).update(webhookBody).digest('hex')
-    const goodHook = await rt.postJson('/api/meshware/settlement-webhook', webhookBody, '', {
-      'x-dovo-settlement-signature': `sha256=${sig}`,
-    })
-    expect(goodHook.status).toBe(200)
-    expect((goodHook.json.receipt as { status: string }).status).toBe('settled')
-
-    // 2. SEPA ISO 20022 pain.001 XML generation.
-    const prepSepa = await rt.postJson('/api/protocol-compiler', {
-      command: {
-        action: 'prepare_settlement',
-        channelId,
-        amount: 25000,
-        currency: 'EUR',
-        rail: 'manual_sepa',
-        invoiceRef: 'INV-SEPA-1',
-        oracleGateId: gateId,
-      },
-      details: { milestoneKey: 'm-1', actorId: 'contractor' },
-    })
-    const sepaId = (prepSepa.json.receipt as { id: string }).id
-    const execSepa = await rt.postJson('/api/protocol-compiler', {
-      command: { action: 'execute_settlement', receiptId: sepaId },
-      details: {
-        debtorName: 'Client BV',
-        debtorIban: 'NL91ABNA0417164300',
-        creditorName: 'Dominic Studio',
-        creditorIban: 'NL20INGB0001234567',
-      },
-    })
-    expect(execSepa.status).toBe(200)
-    const xml = (execSepa.json.execution as { sepaPain001Xml?: string }).sepaPain001Xml ?? ''
-    expect(xml).toContain('pain.001.001.03')
-    expect(xml).toContain('250.00')
-    expect(xml).toContain('INV-SEPA-1')
-
-    // 3. Lightning LND plain-HTTP mock auto-settles.
-    const prepLn = await rt.postJson('/api/protocol-compiler', {
-      command: {
-        action: 'prepare_settlement',
-        channelId,
-        amount: 10000,
-        currency: 'SAT',
-        rail: 'lightning',
-        invoiceRef: 'INV-LN-1',
-        oracleGateId: gateId,
-      },
-      details: { milestoneKey: 'm-1', actorId: 'contractor' },
-    })
-    const lnId = (prepLn.json.receipt as { id: string }).id
-    const execLn = await rt.postJson('/api/protocol-compiler', {
-      command: { action: 'execute_settlement', receiptId: lnId },
-      details: { lndRestUrl: mockLnd.url, paymentRequest: 'lnbc100n1testinvoice' },
-    })
-    expect(execLn.status).toBe(200)
-    expect((execLn.json.receipt as { status: string }).status).toBe('settled')
-
-    // 4. Internal ledger rail auto-settles immediately.
-    const prepLedger = await rt.postJson('/api/protocol-compiler', {
-      command: {
-        action: 'prepare_settlement',
-        channelId,
-        amount: 5000,
-        currency: 'EUR',
-        rail: 'internal_ledger',
-        invoiceRef: 'INV-LEDGER-1',
-        oracleGateId: gateId,
-      },
-      details: { milestoneKey: 'm-1', actorId: 'contractor' },
-    })
-    const ledgerId = (prepLedger.json.receipt as { id: string }).id
-    const execLedger = await rt.postJson('/api/protocol-compiler', {
-      command: { action: 'execute_settlement', receiptId: ledgerId },
-    })
-    expect(execLedger.status).toBe(200)
-    expect((execLedger.json.receipt as { status: string }).status).toBe('settled')
-  })
-
   it('runs lease-governed active L* probing over plain HTTP and compiles discovered transitions', async () => {
     const mockApi = await startLocalHttpServer((req, res) => {
       res.setHeader('Content-Type', 'application/json')
@@ -649,14 +451,14 @@ describe('production hardening across Knowledge Brain, Egress, Vaults, Apps, Rai
           JSON.stringify({
             id: 42,
             status: 'active',
-            next: '/api/projects/42/invoices',
+            next: '/api/projects/42/releases',
             secretKey: 'strip-me',
           }),
         )
         return
       }
-      if (req.url === '/api/projects/42/invoices') {
-        res.end(JSON.stringify({ totalCents: 12000, paid: true }))
+      if (req.url === '/api/projects/42/releases') {
+        res.end(JSON.stringify({ version: 3, verified: true }))
         return
       }
       res.statusCode = 404
@@ -691,7 +493,7 @@ describe('production hardening across Knowledge Brain, Egress, Vaults, Apps, Rai
       responseFields: string[]
     }>
     const paths = traces.map((t) => t.pathTemplate).sort()
-    expect(paths).toEqual(['/', '/api/projects/:id', '/api/projects/:id/invoices'])
+    expect(paths).toEqual(['/', '/api/projects/:id', '/api/projects/:id/releases'])
     // Sensitive keys must never be stored.
     for (const tr of traces) {
       expect(tr.responseFields).not.toContain('authToken')

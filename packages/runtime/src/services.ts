@@ -196,7 +196,6 @@ import { Frontier } from './workflows/frontier-workflows.js'
 import { TacticCommons } from './tactics/tactic-commons.js'
 import { CounterfactualSovereignty } from './sovereignty/counterfactual-sovereignty.js'
 import { ProtocolCompiler } from './protocol-compiler/protocol-compiler.js'
-import { ConservedEscrow } from './escrow/conserved-escrow.js'
 import { MeshwareFabric } from './meshware/meshware-fabric.js'
 import { PeerSyncScheduler } from './sync/peer-sync-scheduler.js'
 import { studioPeers } from './studio/peers.js'
@@ -393,7 +392,6 @@ export function createServices(
     tacticCommons = new TacticCommons(runtimeRecords, proofSigner, runtimeId),
     counterfactualSovereignty = new CounterfactualSovereignty(runtimeRecords),
     protocolCompiler = new ProtocolCompiler(runtimeRecords, proofSigner),
-    conservedEscrow = new ConservedEscrow(db, runtimeRecords),
     meshwareFabric = new MeshwareFabric(db, runtimeRecords, proofSigner, runtimeId),
     peerSync = new PeerSyncScheduler(runtimeRecords, meshwareFabric, tacticCommons, () => {
       const seen = new Set<string>()
@@ -1606,7 +1604,6 @@ export function createServices(
     tacticCommons,
     counterfactualSovereignty,
     protocolCompiler,
-    conservedEscrow,
     meshwareFabric,
     peerSync,
     instanceId: randomUUID(),
@@ -2059,7 +2056,6 @@ export interface Services {
   tacticCommons: TacticCommons
   counterfactualSovereignty: CounterfactualSovereignty
   protocolCompiler: ProtocolCompiler
-  conservedEscrow: ConservedEscrow
   meshwareFabric: MeshwareFabric
   peerSync: PeerSyncScheduler
   taskListUndo: TaskListUndo

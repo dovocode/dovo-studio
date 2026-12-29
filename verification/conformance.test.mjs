@@ -229,32 +229,24 @@ it('replays counterfactual sovereignty deny/ask precedence and honest dark code 
   }
 })
 
-it('replays conserved escrow quota boundaries and fail-closed safe probe leases', () => {
-  const { evaluateEscrowAllocation, evaluateSafeProbeLease } = protocol('tasks/protocol-compiler')
-  for (const row of cases('conserved-escrow')) {
-    if (row.kind === 'escrow') {
-      const res = evaluateEscrowAllocation(
-        { totalQuota: row.totalQuota, localQuota: row.localQuota, allocated: row.allocated },
-        row.amount,
-      )
-      assert.equal(res.allowed, row.allowed, JSON.stringify(row))
-    } else if (row.kind === 'probe') {
-      const res = evaluateSafeProbeLease(
-        {
-          id: 'lease',
-          host: 'portal.local',
-          allowedMethods: ['GET', 'HEAD', 'OPTIONS'],
-          maxRequests: row.maxRequests,
-          usedRequests: row.used,
-          createdAt: new Date(0).toISOString(),
-          expiresAt: new Date(row.expiry).toISOString(),
-          revokedAt: row.revoked ? new Date(50).toISOString() : undefined,
-        },
-        { host: row.hostMatches ? 'portal.local' : 'other.local', method: row.method },
-        row.now,
-      )
-      assert.equal(res.allowed, row.allowed, JSON.stringify(row))
-    }
+it('replays fail-closed safe probe leases', () => {
+  const { evaluateSafeProbeLease } = protocol('tasks/protocol-compiler')
+  for (const row of cases('safe-probe-lease')) {
+    const res = evaluateSafeProbeLease(
+      {
+        id: 'lease',
+        host: 'portal.local',
+        allowedMethods: ['GET', 'HEAD', 'OPTIONS'],
+        maxRequests: row.maxRequests,
+        usedRequests: row.used,
+        createdAt: new Date(0).toISOString(),
+        expiresAt: new Date(row.expiry).toISOString(),
+        revokedAt: row.revoked ? new Date(50).toISOString() : undefined,
+      },
+      { host: row.hostMatches ? 'portal.local' : 'other.local', method: row.method },
+      row.now,
+    )
+    assert.equal(res.allowed, row.allowed, JSON.stringify(row))
   }
 })
 
@@ -303,9 +295,8 @@ it('replays meshware bidirectional schema lenses and default-deny field capabili
   }
 })
 
-it('replays proof-carrying protocol peer grants, settlement gates, and signed tactic import policy', () => {
+it('replays proof-carrying protocol peer grants and signed tactic import policy', () => {
   const { evaluateMeshwarePeerGrant } = protocol('tasks/meshware')
-  const { evaluateSettlementReleaseGate } = protocol('tasks/protocol-compiler')
   const { evaluateTacticImportPolicy } = protocol('tasks/tactic-commons')
   for (const row of cases('proof-carrying-protocols')) {
     if (row.kind === 'peer_grant') {
@@ -325,14 +316,6 @@ it('replays proof-carrying protocol peer grants, settlement gates, and signed ta
         { channelId: row.channelId, transition: row.transition },
         row.now,
       )
-      assert.equal(res.allowed, row.allowed, JSON.stringify(row))
-    } else if (row.kind === 'settlement') {
-      const res = evaluateSettlementReleaseGate({
-        milestoneApproved: row.milestoneApproved,
-        oraclePassed: row.oraclePassed,
-        amountCents: row.amount,
-        remainingLocalQuota: row.remainingQuota,
-      })
       assert.equal(res.allowed, row.allowed, JSON.stringify(row))
     } else if (row.kind === 'tactic_import') {
       const res = evaluateTacticImportPolicy({
