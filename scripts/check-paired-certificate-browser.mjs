@@ -132,11 +132,18 @@ try {
         await dialog.getByText(fingerprint, { exact: true }).waitFor()
         assert.equal(visits, 2, 'Reload visits the website once')
         previous = session.certificateDocumentId
+        const httpUrl = base + '/fixture-over-http'
         await runtime.services.browsers.input(id, {
           type: 'navigate',
-          url: base + '/fixture-over-http',
+          url: httpUrl,
         })
         await dialog.waitFor({ state: 'hidden' })
+        await page.waitForFunction(
+          (expected) =>
+            document.getElementById('address')?.value === expected &&
+            document.getElementById('reload')?.getAttribute('aria-busy') === 'false',
+          httpUrl,
+        )
         await info.click()
         await dialog.getByText('This HTTP page has no website certificate.').waitFor()
         await assert.rejects(

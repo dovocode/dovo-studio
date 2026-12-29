@@ -371,7 +371,7 @@ it('lets agents stage an extension, then installs, edits settings and rolls back
 it('rejects unsupported manifests and read-only agent authors', async () => {
   const { manifest, person, agent, issue } = await setup()
   expect(
-    (await person({ action: 'stage', manifest: { ...manifest, version: 2 }, expectedRevision: 0 }))
+    (await person({ action: 'stage', manifest: { ...manifest, version: 3 }, expectedRevision: 0 }))
       .status,
   ).toBe(400)
   expect(

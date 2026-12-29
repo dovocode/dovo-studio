@@ -16,6 +16,10 @@ const olderRuntime = {
   missionProgramsSupported: undefined,
   clientVaultsSupported: undefined,
   frontierWorkflowsSupported: undefined,
+  tacticCommonsSupported: undefined,
+  counterfactualSovereigntySupported: undefined,
+  protocolCompilerSupported: undefined,
+  meshwareProtocolSupported: undefined,
 } satisfies Partial<RuntimeSnapshot>
 
 const flags = {
@@ -30,6 +34,10 @@ const flags = {
   'mission-programs': 'missionProgramsSupported',
   'client-vaults': 'clientVaultsSupported',
   'frontier-workflows': 'frontierWorkflowsSupported',
+  'tactic-commons': 'tacticCommonsSupported',
+  'counterfactual-sovereignty': 'counterfactualSovereigntySupported',
+  'protocol-compiler': 'protocolCompilerSupported',
+  meshware: 'meshwareProtocolSupported',
 } satisfies Record<FleetFeature, keyof typeof olderRuntime>
 
 const snapshot = (fields: Partial<RuntimeSnapshot>) => fields as RuntimeSnapshot

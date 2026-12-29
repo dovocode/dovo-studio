@@ -9,6 +9,10 @@ import {
   missionProgramToolInputSchema,
   clientVaultToolInputSchema,
   frontierOpsToolInputSchema,
+  tacticCommonsToolInputSchema,
+  counterfactualSovereigntyToolInputSchema,
+  protocolCompilerToolInputSchema,
+  meshwareToolInputSchema,
 } from '@dovo/protocol/agent-tools'
 
 export const domainTools = [
@@ -123,6 +127,52 @@ export const domainTools = [
       'warm_pool',
     ],
     capabilityFlag: 'frontierWorkflowsSupported',
+  },
+  {
+    tool: 'tactic_commons',
+    schema: tacticCommonsToolInputSchema,
+    description:
+      'Distill and verify zero-IP structural tactic capsules locally, manage behavioral forks and record blind prover verdicts.',
+    endpoint: '/api/agent/tactic-commons',
+    devicePath: '/api/tactic-commons',
+    readOnlyActions: ['list', 'verify', 'export_capsule', 'list_forks', 'check_fork'],
+    capabilityFlag: 'tacticCommonsSupported',
+  },
+  {
+    tool: 'counterfactual_sovereignty',
+    schema: counterfactualSovereigntyToolInputSchema,
+    description:
+      'Run variational automation dry runs, find distinguishing race witnesses, evaluate deny/ask beliefs and inspect dark code.',
+    endpoint: '/api/agent/counterfactual-sovereignty',
+    devicePath: '/api/counterfactual-sovereignty',
+    readOnlyActions: [
+      'variational_dry_run',
+      'distinguish_race',
+      'list_beliefs',
+      'evaluate_beliefs',
+      'dark_code_report',
+    ],
+    capabilityFlag: 'counterfactualSovereigntySupported',
+  },
+  {
+    tool: 'protocol_compiler',
+    schema: protocolCompilerToolInputSchema,
+    description:
+      'Compile closed-box wire traces into local MCP tools and SQLite DDL, check probe leases, escrow quotas and commons pools.',
+    endpoint: '/api/agent/protocol-compiler',
+    devicePath: '/api/protocol-compiler',
+    readOnlyActions: ['list_servers', 'export_sqlite_schema', 'escrow_status'],
+    capabilityFlag: 'protocolCompilerSupported',
+  },
+  {
+    tool: 'meshware',
+    schema: meshwareToolInputSchema,
+    description:
+      'Manage signed QuickJS protocol kernels, per-field encrypted channels, bidirectional schema lenses and blinded oracle gates.',
+    endpoint: '/api/agent/meshware',
+    devicePath: '/api/meshware',
+    readOnlyActions: ['list_channels', 'check_field_access', 'apply_lens', 'verify_oracle_gate'],
+    capabilityFlag: 'meshwareProtocolSupported',
   },
 ] as const
 

@@ -1111,6 +1111,14 @@ export const snapshotSchema = mutableStruct({
   clientVaultsSupported: Schema.optional(Schema.Literal(true)),
   /** Frontier engineering workflows (intent diff, stacked PRs, file locks, compute mesh, skill compiler, architecture twin, eval arena, pair rooms). */
   frontierWorkflowsSupported: Schema.optional(Schema.Literal(true)),
+  /** Zero-IP structural tactic capsules, behavioral forks, and scoped blind proving verdicts. */
+  tacticCommonsSupported: Schema.optional(Schema.Literal(true)),
+  /** Variational automation dry runs, distinguishing witness synthesis, deny/ask beliefs, and dark code reports. */
+  counterfactualSovereigntySupported: Schema.optional(Schema.Literal(true)),
+  /** Closed-box protocol compiler with safe probe leases, conserved SQLite escrow, and capped equal-share commons funding. */
+  protocolCompilerSupported: Schema.optional(Schema.Literal(true)),
+  /** Signed QuickJS-WASM protocol kernels, per-field HKDF capability lattices, bidirectional lenses, and blinded oracle gates. */
+  meshwareProtocolSupported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   mdxSignals: Schema.optional(mutableArray(mdxSignalEntrySchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),

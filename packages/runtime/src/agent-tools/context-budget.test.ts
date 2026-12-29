@@ -16,6 +16,10 @@ const domainToolNames = [
   'mission_program',
   'client_vault',
   'frontier_ops',
+  'tactic_commons',
+  'counterfactual_sovereignty',
+  'protocol_compiler',
+  'meshware',
 ] as const
 
 // Measure the real advertised schemas, including generated unions and Studio tools.
@@ -89,6 +93,10 @@ it.each([false, true])(
         mission_program: { action: 'list' },
         client_vault: { action: 'list' },
         frontier_ops: { action: 'file_locks' },
+        tactic_commons: { action: 'list' },
+        counterfactual_sovereignty: { action: 'list_beliefs' },
+        protocol_compiler: { action: 'list_servers' },
+        meshware: { action: 'list_channels' },
         thread_prepare: { key: 'review', title: 'Review', prompt: 'Review the API' },
         response_prepare: {
           key: 'reply',
@@ -288,7 +296,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 96 : 73)
+      expect(tools).toHaveLength(full ? 100 : 77)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0
@@ -335,8 +343,8 @@ it.each([false, true])(
         (total, tool) => total + (tool.description?.length ?? 0),
         0,
       )
-      expect(domainToolCharacters).toBeLessThanOrEqual(15000)
-      expect(domainToolDescriptions).toBeLessThanOrEqual(1500)
+      expect(domainToolCharacters).toBeLessThanOrEqual(21000)
+      expect(domainToolDescriptions).toBeLessThanOrEqual(2200)
       // Account for the MCP efficiency, orchestration & composable primitive suite separately.
       const efficiencyToolNames = [
         'thread_wait_barrier',

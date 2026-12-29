@@ -25,13 +25,13 @@ export function ForkFromStep({
   const uiText = useInterfaceText()
   const select = useCallback(
     (value: WorkspaceContextValue) => {
-      const task = value.workspace.tasks.find((entry) => entry.id === taskId)
+      const task = value.workspace?.tasks?.find((entry) => entry.id === taskId)
       const { before, after } = stepForkPoints(task, turnId)
       return {
         request: value.request,
         connected: value.connected,
         execution: task?.execution,
-        projectKind: value.workspace.repositories.find((repo) => repo.id === task?.repositoryId)
+        projectKind: value.workspace?.repositories?.find((repo) => repo.id === task?.repositoryId)
           ?.kind,
         beforeId: before?.id,
         beforeFiles: before?.checkpoint?.after,

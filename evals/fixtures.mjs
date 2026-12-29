@@ -1,4 +1,5 @@
 import { governanceFixtures } from './governance-fixtures.mjs'
+import { frontierProtocolFixtures } from './frontier-protocol-fixtures.mjs'
 
 const atlas = {
   name: 'Atlas',
@@ -123,4 +124,5 @@ export const fixtures = [
   },
   { id: 'tool/invalid-kind', task: 'verifyRun', input: [{ kind: 'unknown' }], expected: false },
   ...governanceFixtures,
+  ...frontierProtocolFixtures,
 ]

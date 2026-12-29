@@ -202,10 +202,12 @@ describe('code-catalog ranked tool discovery', () => {
         diagnostics: true,
       },
     })
-    expect(notice.length).toBeLessThan(900)
+    expect(notice.length).toBeLessThan(1050)
     expect(notice).toContain('workspace_intel')
     expect(notice).toContain('dashboards')
     expect(notice).toContain('memory_delete')
+    expect(notice).toContain('tactic_commons')
+    expect(notice).toContain('meshware')
     expect(notice).not.toContain('bot_mcp')
     expect(notice).not.toContain('bot_ask')
     const listBody = notice.slice(notice.indexOf(': ') + 2)

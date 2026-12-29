@@ -3,13 +3,25 @@ import { ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
 import { Schema } from 'effect'
 import {
+  behavioralForkSchema,
+  blindedOracleGateSchema,
+  blindProvingVerdictSchema,
+  meshwareChannelSchema,
   missionProgramSchema,
   mutableArray,
   mutableStruct,
+  protocolKernelSchema,
   responses,
   sovereignAppSchema,
+  tacticCapsuleSchema,
+  type BehavioralFork,
+  type BlindedOracleGate,
+  type BlindProvingVerdict,
+  type MeshwareChannel,
   type MissionProgram,
+  type ProtocolKernel,
   type SovereignApp,
+  type TacticCapsule,
 } from '@dovo/protocol'
 import {
   modelScorecardResponseSchema as scorecardResponseSchema,
@@ -21,8 +33,10 @@ import {
 } from '@dovo/studio-core/model-scorecard-view'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRuntime } from '../../runtime/connection/provider'
+import { MobileMeshwareChannelCard } from '../../meshware/meshware-channel-card'
 import { MobileMissionProgramCard } from '../../missions/mission-program-card'
 import { MobileSovereignAppCard } from '../../sovereign-apps/sovereign-app-card'
+import { MobileTacticCommonsCard } from '../../tactics/tactic-commons-card'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { Chip } from '../../ui/controls/chip'
@@ -37,6 +51,18 @@ const missionProgramsListSchema = mutableStruct({
   programs: mutableArray(missionProgramSchema),
 })
 
+const tacticCommonsResponseSchema = mutableStruct({
+  capsules: mutableArray(tacticCapsuleSchema),
+  forks: mutableArray(behavioralForkSchema),
+  verdicts: mutableArray(blindProvingVerdictSchema),
+})
+
+const meshwareChannelsResponseSchema = mutableStruct({
+  channels: mutableArray(meshwareChannelSchema),
+  kernels: mutableArray(protocolKernelSchema),
+  oracleGates: mutableArray(blindedOracleGateSchema),
+})
+
 export default function FrontierLabsScreen() {
   const uiText = useInterfaceText()
   const { connected, call, snapshot } = useRuntime()
@@ -46,6 +72,12 @@ export default function FrontierLabsScreen() {
   const [rows, setRows] = useState<ScorecardRow[]>([])
   const [sovereignApps, setSovereignApps] = useState<SovereignApp[]>([])
   const [missionPrograms, setMissionPrograms] = useState<MissionProgram[]>([])
+  const [tacticCapsules, setTacticCapsules] = useState<TacticCapsule[]>([])
+  const [tacticForks, setTacticForks] = useState<BehavioralFork[]>([])
+  const [tacticVerdicts, setTacticVerdicts] = useState<BlindProvingVerdict[]>([])
+  const [meshwareChannels, setMeshwareChannels] = useState<MeshwareChannel[]>([])
+  const [meshwareKernels, setMeshwareKernels] = useState<ProtocolKernel[]>([])
+  const [meshwareOracleGates, setMeshwareOracleGates] = useState<BlindedOracleGate[]>([])
   const [surfaceBusy, setSurfaceBusy] = useState(false)
   const [selectedRepositoryId, setSelectedRepositoryId] = useState<string | undefined>(undefined)
   const requestSeq = useRef(0)
@@ -53,6 +85,8 @@ export default function FrontierLabsScreen() {
   const evidenceSupported = supportsModelScorecardEvidence(snapshot)
   const sovereignAppsSupported = snapshot?.sovereignAppsSupported === true
   const missionProgramsSupported = snapshot?.missionProgramsSupported === true
+  const tacticCommonsSupported = snapshot?.tacticCommonsSupported === true
+  const meshwareProtocolSupported = snapshot?.meshwareProtocolSupported === true
   const repositories = useMemo(
     () => (snapshot?.workspace.repositories ?? []).filter((repo) => !repo.kind && !repo.archived),
     [snapshot?.workspace.repositories],
@@ -128,6 +162,53 @@ export default function FrontierLabsScreen() {
       active = false
     }
   }, [call, connected, missionProgramsSupported])
+
+  const loadTacticCommons = useCallback(async () => {
+    if (!connected || !tacticCommonsSupported) {
+      setTacticCapsules([])
+      setTacticForks([])
+      setTacticVerdicts([])
+      return
+    }
+    try {
+      const res = await call('/api/tactic-commons', undefined, tacticCommonsResponseSchema, 'GET')
+      setTacticCapsules(res.capsules)
+      setTacticForks(res.forks)
+      setTacticVerdicts(res.verdicts)
+    } catch {
+      // Keep previous summary if offline.
+    }
+  }, [call, connected, tacticCommonsSupported])
+
+  const loadMeshwareChannels = useCallback(async () => {
+    if (!connected || !meshwareProtocolSupported) {
+      setMeshwareChannels([])
+      setMeshwareKernels([])
+      setMeshwareOracleGates([])
+      return
+    }
+    try {
+      const res = await call(
+        '/api/meshware/channels',
+        undefined,
+        meshwareChannelsResponseSchema,
+        'GET',
+      )
+      setMeshwareChannels(res.channels)
+      setMeshwareKernels(res.kernels)
+      setMeshwareOracleGates(res.oracleGates)
+    } catch {
+      // Keep previous summary if offline.
+    }
+  }, [call, connected, meshwareProtocolSupported])
+
+  useEffect(() => {
+    void loadTacticCommons()
+  }, [loadTacticCommons])
+
+  useEffect(() => {
+    void loadMeshwareChannels()
+  }, [loadMeshwareChannels])
 
   const handleTogglePinMobile = async (appId: string, pinned: boolean) => {
     setSurfaceBusy(true)
@@ -396,6 +477,24 @@ export default function FrontierLabsScreen() {
                 onTogglePause={handleToggleMissionPause}
               />
             )}
+
+            <MobileTacticCommonsCard
+              supported={tacticCommonsSupported}
+              capsules={tacticCapsules}
+              forks={tacticForks}
+              verdicts={tacticVerdicts}
+              busy={surfaceBusy}
+              onRefresh={loadTacticCommons}
+            />
+
+            <MobileMeshwareChannelCard
+              supported={meshwareProtocolSupported}
+              channels={meshwareChannels}
+              kernels={meshwareKernels}
+              oracleGates={meshwareOracleGates}
+              busy={surfaceBusy}
+              onRefresh={loadMeshwareChannels}
+            />
           </>
         )}
       </ScrollView>

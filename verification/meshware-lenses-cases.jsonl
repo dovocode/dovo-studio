@@ -1,0 +1,14 @@
+{"resultUnknown":"margin-42","resultEta":"2026-12-30","origUnknown":"margin-42","origStatus":"open","origEta":"2026-12-30","nextStatus":"open","nextEta":"2026-12-30","kind":"lens"}
+{"resultUnknown":"margin-42","resultEta":"2026-12-31","origUnknown":"margin-42","origStatus":"open","origEta":"2026-12-30","nextStatus":"open","nextEta":"2026-12-31","kind":"lens"}
+{"mode":"read","kind":"lattice","field":"eta","allowed":true,"actor":"owner"}
+{"mode":"write","kind":"lattice","field":"eta","allowed":true,"actor":"owner"}
+{"mode":"read","kind":"lattice","field":"internalMargin","allowed":true,"actor":"owner"}
+{"mode":"write","kind":"lattice","field":"internalMargin","allowed":true,"actor":"owner"}
+{"mode":"read","kind":"lattice","field":"unlisted","allowed":false,"actor":"owner"}
+{"mode":"write","kind":"lattice","field":"unlisted","allowed":false,"actor":"owner"}
+{"mode":"read","kind":"lattice","field":"eta","allowed":true,"actor":"vendor"}
+{"mode":"write","kind":"lattice","field":"eta","allowed":true,"actor":"vendor"}
+{"mode":"read","kind":"lattice","field":"internalMargin","allowed":false,"actor":"vendor"}
+{"mode":"write","kind":"lattice","field":"internalMargin","allowed":false,"actor":"vendor"}
+{"mode":"read","kind":"lattice","field":"unlisted","allowed":false,"actor":"vendor"}
+{"mode":"write","kind":"lattice","field":"unlisted","allowed":false,"actor":"vendor"}

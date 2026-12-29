@@ -35,6 +35,13 @@ const domainToolSearchTerms: Readonly<Record<string, string>> = {
   client_vault: 'billing invoice isolation clients namespace',
   frontier_ops:
     'mesh migration ownership collision dvr webrtc optimizer benchmark architecture worktree',
+  tactic_commons:
+    'tactic capsule ast rewrite zero-ip fork behavioral obligation blind prover quickjs',
+  counterfactual_sovereignty:
+    'variational dry-run witness race invariant owner replica beliefs dark code coverage',
+  protocol_compiler:
+    'mealy state machine probe lease sqlite escape hatch conserved escrow commons funding',
+  meshware: 'protocol kernel quickjs durable state hkdf capability lattice schema lens oracle gate',
 }
 
 const STOPWORDS = new Set([

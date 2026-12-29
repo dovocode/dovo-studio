@@ -773,6 +773,20 @@ it('keeps read-only providers from sending task terminal or device input', async
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual([
       'code',
       'vision',
+      'knowledge_brain',
+      'capability_lease',
+      'egress_proxy',
+      'decision_deck',
+      'bug_capsule',
+      'proof_ledger',
+      'sovereign_app',
+      'mission_program',
+      'client_vault',
+      'frontier_ops',
+      'tactic_commons',
+      'counterfactual_sovereignty',
+      'protocol_compiler',
+      'meshware',
       'mcp_events',
       'conversation_read',
       'dovo_help',
@@ -866,6 +880,14 @@ it('keeps read-only providers from sending task terminal or device input', async
     expect(
       (await client.callTool({ name: 'device', arguments: { id: 'ios:test', action: 'boot' } }))
         .isError,
+    ).toBe(true)
+    expect(
+      (
+        await client.callTool({
+          name: 'meshware',
+          arguments: { action: 'create_channel', name: 'Blocked', participants: ['a'] },
+        })
+      ).isError,
     ).toBe(true)
     expect(
       (

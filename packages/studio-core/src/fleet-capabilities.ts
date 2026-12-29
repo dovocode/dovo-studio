@@ -13,6 +13,10 @@ export const fleetFeatures = [
   'mission-programs',
   'client-vaults',
   'frontier-workflows',
+  'tactic-commons',
+  'counterfactual-sovereignty',
+  'protocol-compiler',
+  'meshware',
 ] as const
 export type FleetFeature = (typeof fleetFeatures)[number]
 
@@ -86,6 +90,22 @@ export function fleetFeatureAccess(
     case 'frontier-workflows':
       if (!snapshot.frontierWorkflowsSupported)
         return update(uiText('Update this computer to use advanced workflows.'))
+      return available
+    case 'tactic-commons':
+      if (!snapshot.tacticCommonsSupported)
+        return update(uiText('Update this computer to use tactic capsules and behavioral forks.'))
+      return available
+    case 'counterfactual-sovereignty':
+      if (!snapshot.counterfactualSovereigntySupported)
+        return update(uiText('Update this computer to use counterfactual witnesses and beliefs.'))
+      return available
+    case 'protocol-compiler':
+      if (!snapshot.protocolCompilerSupported)
+        return update(uiText('Update this computer to use the protocol compiler and escrow.'))
+      return available
+    case 'meshware':
+      if (!snapshot.meshwareProtocolSupported)
+        return update(uiText('Update this computer to use Meshware channels.'))
       return available
   }
 }

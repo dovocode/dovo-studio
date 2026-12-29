@@ -193,6 +193,11 @@ import { KnowledgeBrain } from './memory/knowledge-brain.js'
 import { BugCapsules } from './previews/bug-capsules.js'
 import { DecisionDeck } from './decision-deck/decision-deck.js'
 import { Frontier } from './workflows/frontier-workflows.js'
+import { TacticCommons } from './tactics/tactic-commons.js'
+import { CounterfactualSovereignty } from './sovereignty/counterfactual-sovereignty.js'
+import { ProtocolCompiler } from './protocol-compiler/protocol-compiler.js'
+import { ConservedEscrow } from './escrow/conserved-escrow.js'
+import { MeshwareFabric } from './meshware/meshware-fabric.js'
 export function createServices(
   db: Database.Database,
   ownerToken: string,
@@ -383,6 +388,11 @@ export function createServices(
     bugCapsules = new BugCapsules(runtimeRecords),
     decisionDeck = new DecisionDeck(runtimeRecords, runtimeId),
     frontierWorkflows = new Frontier(runtimeRecords),
+    tacticCommons = new TacticCommons(runtimeRecords, proofSigner, runtimeId),
+    counterfactualSovereignty = new CounterfactualSovereignty(runtimeRecords),
+    protocolCompiler = new ProtocolCompiler(runtimeRecords, proofSigner),
+    conservedEscrow = new ConservedEscrow(db, runtimeRecords),
+    meshwareFabric = new MeshwareFabric(db, runtimeRecords, proofSigner, runtimeId),
     approvals = new Approvals(
       activity,
       store,
@@ -1570,6 +1580,11 @@ export function createServices(
     bugCapsules,
     decisionDeck,
     frontierWorkflows,
+    tacticCommons,
+    counterfactualSovereignty,
+    protocolCompiler,
+    conservedEscrow,
+    meshwareFabric,
     instanceId: randomUUID(),
     runtimeId,
     deviceSyncKey,
@@ -1809,6 +1824,7 @@ export function createServices(
     'abort',
     () => {
       void frontierWorkflows.unload().catch(() => {})
+      void meshwareFabric.close().catch(() => {})
       egressProxy.close()
       runtimeRecords.close()
       clearInterval(lifecycleTimer)
@@ -2013,6 +2029,11 @@ export interface Services {
   bugCapsules: BugCapsules
   decisionDeck: DecisionDeck
   frontierWorkflows: Frontier
+  tacticCommons: TacticCommons
+  counterfactualSovereignty: CounterfactualSovereignty
+  protocolCompiler: ProtocolCompiler
+  conservedEscrow: ConservedEscrow
+  meshwareFabric: MeshwareFabric
   taskListUndo: TaskListUndo
   dictation: RuntimeDictation
   stateReplication: SharedStateReplication

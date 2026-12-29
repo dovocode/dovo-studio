@@ -1,10 +1,9 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Bug } from 'lucide-react'
 import type { BugCapsule } from '@dovo/protocol'
 import { updateTask, useWorkspace } from '@dovo/studio-core'
 import { captureBugCapsule } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useFleetClient } from '@dovo/studio-core/use-fleet'
 import {
   Button,
   Dialog,
@@ -26,8 +25,11 @@ export function BugCapsuleAction({
   enabled: boolean
 }) {
   const uiText = useInterfaceText()
-  const client = useFleetClient()
-  const { setWorkspace } = useWorkspace()
+  const { request, snapshot, connected, setWorkspace } = useWorkspace()
+  const client = useMemo(
+    () => ({ request, snapshot, connected, uiText }),
+    [request, snapshot, connected, uiText],
+  )
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [capsule, setCapsule] = useState<BugCapsule>()

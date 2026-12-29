@@ -5,10 +5,13 @@ import { bundleBrowser, chromium } from './browser/harness.mjs'
 const mobile = fileURLToPath(new URL('../apps/mobile', import.meta.url))
 const controls = `
 export const View=({children})=><div>{children}</div>;
+export const ScrollView=View;
 export const Text=({children})=><span>{children}</span>;
+export const Pressable=({children,onPress,disabled,accessibilityLabel})=><button aria-label={accessibilityLabel} disabled={disabled} onClick={onPress}>{typeof children==='function'?children({pressed:false}):children}</button>;
+export const TextInput=({value,onChangeText,placeholder})=><input value={value??''} placeholder={placeholder} onChange={event=>onChangeText?.(event.target.value)}/>;
 export const SafeModal=View;
-export const useTheme=()=>({styles:{}});
-export const Action=({label,onPress})=><button onClick={onPress}>{label}</button>;
+export const useTheme=()=>({styles:{},colors:{}});
+export const Action=({label,onPress,disabled})=><button disabled={disabled} onClick={onPress}>{label}</button>;
 export const IconButton=Action;
 `
 const built = await bundleBrowser(
@@ -67,6 +70,7 @@ return <div data-webview={id}/>;});`,
     },
     ...[
       '../ui/layout/safe-modal',
+      '../ui/controls/action',
       '../ui/controls/icon-button',
       '../ui/content/text',
       '../ui/theme',

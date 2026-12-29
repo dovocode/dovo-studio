@@ -22,6 +22,13 @@ export function loadEvaluators() {
   const { planSovereignAppRollback } = protocol('tasks/sovereign-app')
   const { evaluateMissionProgramGate } = protocol('tasks/mission-program')
   const { evaluateClientVaultBoundary } = protocol('tasks/client-vaults')
+  const { validateTacticCapsule } = protocol('tasks/tactic-commons')
+  const { evaluateCompiledBeliefs, summarizeDarkCode } = protocol(
+    'tasks/counterfactual-sovereignty',
+  )
+  const { evaluateSafeProbeLease, evaluateEscrowAllocation, computeCappedEqualShares } =
+    protocol('tasks/protocol-compiler')
+  const { applySchemaLensBackward, evaluateFieldCapability } = protocol('tasks/meshware')
   const { normalizeGeneratedTitle } = load(
     '../packages/runtime/src/agents/tasks/title-generation.ts',
     import.meta.url,
@@ -58,6 +65,14 @@ export function loadEvaluators() {
     levels: (...args) => matchedModelMentionReasoningLevels(...args).map((level) => level.id),
     codeIntel: (value) => decodeResult(codeIntelToolInputSchema, value).success,
     verifyRun: (value) => decodeResult(verifyRunToolInputSchema, value).success,
+    tacticValidate: (capsule) => validateTacticCapsule(capsule).valid,
+    beliefEval: (...args) => evaluateCompiledBeliefs(...args).decision,
+    darkCodeStatus: (entries) => summarizeDarkCode(entries).honestStatus,
+    safeProbe: (...args) => evaluateSafeProbeLease(...args).allowed,
+    escrowAllocate: (...args) => evaluateEscrowAllocation(...args).allowed,
+    commonsShares: (...args) => computeCappedEqualShares(...args).shares.map((s) => s.shareCents),
+    meshwareLensBackward: (...args) => applySchemaLensBackward(...args),
+    meshwareFieldAccess: (...args) => evaluateFieldCapability(...args).allowed,
   }
 }
 

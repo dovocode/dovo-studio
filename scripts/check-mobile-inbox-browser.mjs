@@ -6,6 +6,8 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const importer = root + 'apps/mobile/src/workspace/'
 const controls = `
 export const Text=({children})=><span>{children}</span>,View=({children})=><div>{children}</div>,Sheet=View,ScrollView=View
+export const Animated={Value:class{constructor(value=0){this._value=value}interpolate(){return 0}},View,spring:()=>({start:callback=>callback?.()}),timing:()=>({start:callback=>callback?.()})}
+export const PanResponder={create:()=>({panHandlers:{}})}
 export const Pressable=({children,onPress,accessibilityLabel})=><button aria-label={accessibilityLabel} onClick={onPress}>{children}</button>
 export const FlatList=({data,keyExtractor,renderItem,ListEmptyComponent})=>data.length?data.map(item=><div key={keyExtractor(item)}>{renderItem({item})}</div>):ListEmptyComponent
 export const Action=({label,onPress})=><button onClick={onPress}>{label}</button>,Icon=()=>null

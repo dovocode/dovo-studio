@@ -19,11 +19,16 @@ const PRELOAD = `
 const { ipcRenderer } = require('electron')
 window.addEventListener('DOMContentLoaded', () => {
   const lens = document.getElementById('source-lens')
-  if (lens) ipcRenderer.on('browser:source-lens', (_event, { file, line, column, kind, status }) => {
-    lens.textContent = file.split('/').pop() + ':' + line
-    lens.title = (status ? 'HTTP ' + status : kind + ' error') + ' at ' + file + ':' + line + ':' + column + '. Back to tab'
-    lens.hidden = false
-  })
+  if (lens) {
+    ipcRenderer.on('browser:source-lens', (_event, { file, line, column, kind, status }) => {
+      lens.textContent = file.split('/').pop() + ':' + line
+      lens.title = (status ? 'HTTP ' + status : kind + ' error') + ' at ' + file + ':' + line + ':' + column + '. Back to tab'
+      lens.hidden = false
+    })
+    lens.addEventListener('click', event => {
+      if (event.isTrusted) ipcRenderer.send('browser:document-pip-control', 'return')
+    })
+  }
   for (const button of document.querySelectorAll('button[data-action]'))
     button.addEventListener('click', event => {
       if (event.isTrusted) ipcRenderer.send('browser:document-pip-control', button.dataset.action)
@@ -153,7 +158,7 @@ button:hover {background:#ffffff25} button:focus-visible {outline:2px solid whit
 svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 </style></head><body><div class="bar" role="toolbar" aria-label="Picture-in-picture controls">
 <span class="domain" title="${escapedHostname}">${escapedHostname}</span>
-${returnToTab && showReturnToTab ? '<button hidden id="source-lens" data-action="return"></button>' : ''}
+${returnToTab && showReturnToTab ? '<button type="button" hidden id="source-lens"></button>' : ''}
 ${returnToTab && showReturnToTab ? button('Back to tab', 'return', ['M14 4h6v16H4v-6', 'M4 4h7v7', 'M11 4 3 12']) : ''}
 ${button('Close picture-in-picture', 'close', ['m6 6 12 12', 'M18 6 6 18'])}
 </div></body></html>`

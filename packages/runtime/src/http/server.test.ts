@@ -489,12 +489,12 @@ describe('authenticated runtime', () => {
           agentId: 'agent',
           status: 'review',
           createdAt: new Date().toISOString(),
-          messages: [{ id: 'message', role: 'assistant', text: 'long conversation '.repeat(5000) }],
+          messages: [{ id: 'message', role: 'assistant', text: 'long conversation '.repeat(6000) }],
           files: [
             {
               path: 'hello.txt',
-              before: 'before '.repeat(5000),
-              after: 'after '.repeat(5000),
+              before: 'before '.repeat(6000),
+              after: 'after '.repeat(6000),
               viewed: false,
             },
           ],

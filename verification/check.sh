@@ -70,3 +70,7 @@ check_cases EgressProxy.lean egress-proxy-cases.jsonl
 check_cases ProofLedger.lean proof-ledger-cases.jsonl
 check_cases SovereignAppRollback.lean sovereign-app-rollback-cases.jsonl
 check_cases MissionProgramBudget.lean mission-program-budget-cases.jsonl
+check_cases TacticCommons.lean tactic-commons-cases.jsonl
+check_cases CounterfactualSovereignty.lean counterfactual-sovereignty-cases.jsonl
+check_cases ConservedEscrow.lean conserved-escrow-cases.jsonl
+check_cases MeshwareLenses.lean meshware-lenses-cases.jsonl

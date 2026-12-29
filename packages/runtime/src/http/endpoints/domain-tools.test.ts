@@ -114,6 +114,10 @@ it('advertises all flags and reaches all ten scoped bridges with read-only runs'
     mission_program: 'list',
     client_vault: 'list',
     frontier_ops: 'file_locks',
+    tactic_commons: 'list',
+    counterfactual_sovereignty: 'list_beliefs',
+    protocol_compiler: 'list_servers',
+    meshware: 'list_channels',
   }
   for (const tool of domainTools) {
     expect(snapshot[tool.capabilityFlag]).toBe(true)

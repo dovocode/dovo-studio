@@ -71,8 +71,15 @@ export async function dispatchDomainTool(
     if (!deviceId) throw new HttpError(403, 'Paired human approval required')
     return deviceId
   }
+  const passThroughDetailsTools = new Set<DomainTool['tool']>([
+    'frontier_ops',
+    'tactic_commons',
+    'counterfactual_sovereignty',
+    'protocol_compiler',
+    'meshware',
+  ])
   const parsed = extras.safeParse(
-    toolDef.tool === 'frontier_ops' ? {} : (wrapperInput.details ?? {}),
+    passThroughDetailsTools.has(toolDef.tool) ? {} : (wrapperInput.details ?? {}),
   )
   if (!parsed.success) throw new HttpError(400, 'Invalid device details')
   const details = parsed.data
@@ -395,6 +402,133 @@ export async function dispatchDomainTool(
         { taskId, repositoryId, deviceId, owner: caller.owner },
         wrapperInput.details,
       )
+    case 'tactic_commons':
+      return s.tacticCommons.run(decode(toolDef.schema, input), wrapperInput.details, human)
+    case 'counterfactual_sovereignty': {
+      const state = s.store.get()
+      return s.counterfactualSovereignty.run(
+        decode(toolDef.schema, input),
+        {
+          taskId,
+          repositoryId,
+          workspace: {
+            agents: state.agents,
+            repositories: state.repositories,
+            tasks: state.tasks.map((t) => s.store.taskSummary(t.id)),
+          },
+          flows: state.automations,
+        },
+        wrapperInput.details,
+        human,
+      )
+    }
+    case 'protocol_compiler': {
+      const cmd = decode(toolDef.schema, input)
+      const rawDetails = wrapperInput.details
+      switch (cmd.action) {
+        case 'list_servers':
+          return {
+            servers: s.protocolCompiler.listServers(),
+            leases: s.protocolCompiler.listLeases(cmd.host),
+            traces: s.protocolCompiler.listTraces(cmd.host).slice(0, 100),
+          }
+        case 'issue_probe_lease': {
+          const signerId = human()
+          const methods = Array.isArray(rawDetails?.allowedMethods)
+            ? (rawDetails.allowedMethods as Array<'GET' | 'HEAD' | 'OPTIONS'>)
+            : undefined
+          return {
+            lease: s.protocolCompiler.issueProbeLease({
+              host: required(cmd.host, 'host'),
+              allowedMethods: methods,
+              maxRequests: cmd.maxRequests,
+              durationMinutes: cmd.durationMinutes,
+              deviceId: signerId,
+            }),
+          }
+        }
+        case 'revoke_probe_lease':
+          human()
+          return { lease: s.protocolCompiler.revokeProbeLease(required(cmd.leaseId, 'leaseId')) }
+        case 'capture_trace':
+          return {
+            trace: s.protocolCompiler.captureTrace(
+              {
+                host: required(cmd.host, 'host'),
+                method: required(cmd.method, 'method'),
+                pathTemplate: required(cmd.pathTemplate, 'pathTemplate'),
+                fromState: required(cmd.fromState, 'fromState'),
+                toState: required(cmd.toState, 'toState'),
+                statusCode: cmd.statusCode ?? 200,
+                requestFields: Array.isArray(rawDetails?.requestFields)
+                  ? (rawDetails.requestFields as string[])
+                  : [],
+                responseFields: Array.isArray(rawDetails?.responseFields)
+                  ? (rawDetails.responseFields as string[])
+                  : [],
+              },
+              { leaseId: cmd.leaseId },
+            ),
+          }
+        case 'compile_server':
+          return {
+            server: s.protocolCompiler.compileServer({
+              host: required(cmd.host, 'host'),
+              name: cmd.name,
+            }),
+          }
+        case 'export_sqlite_schema':
+          return s.protocolCompiler.exportSqliteSchema(required(cmd.serverId, 'serverId'))
+        case 'escrow_status':
+          return {
+            accounts: s.conservedEscrow.listAccounts(),
+            allocations: s.conservedEscrow.listAllocations(cmd.accountId),
+            pools: s.conservedEscrow.listPools(),
+          }
+        case 'escrow_init':
+          human()
+          return {
+            account: s.conservedEscrow.initAccount({
+              id: cmd.accountId,
+              resourceName: required(cmd.name, 'name'),
+              totalQuota: required(cmd.totalQuota, 'totalQuota'),
+              localQuota: cmd.localQuota ?? required(cmd.totalQuota, 'totalQuota'),
+            }),
+          }
+        case 'escrow_allocate':
+          return s.conservedEscrow.allocate({
+            accountId: required(cmd.accountId, 'accountId'),
+            amount: required(cmd.amount, 'amount'),
+            purpose: required(cmd.purpose, 'purpose'),
+            offlinePartition: rawDetails?.offlinePartition === true,
+          })
+        case 'escrow_reconcile':
+          human()
+          return s.conservedEscrow.reconcile(
+            required(cmd.accountId, 'accountId'),
+            typeof rawDetails?.peerAllocated === 'number' ? rawDetails.peerAllocated : 0,
+          )
+        case 'commons_pledge':
+          human()
+          return {
+            pool: s.conservedEscrow.pledgeCommons({
+              poolId: cmd.poolId,
+              title: cmd.name,
+              upstreamTarget: cmd.purpose,
+              targetCents: cmd.targetCents,
+              sponsorId: required(cmd.sponsorId, 'sponsorId'),
+              sponsorName: required(cmd.sponsorName, 'sponsorName'),
+              maxCapCents: required(cmd.maxCapCents, 'maxCapCents'),
+            }),
+          }
+        case 'commons_settle':
+          human()
+          return s.conservedEscrow.settleCommons(required(cmd.poolId, 'poolId'))
+      }
+      break
+    }
+    case 'meshware':
+      return s.meshwareFabric.run(decode(toolDef.schema, input), wrapperInput.details, human)
   }
   throw new HttpError(400, 'Unknown operation')
 }

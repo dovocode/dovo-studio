@@ -2,13 +2,20 @@ import { Schema } from 'effect'
 import {
   autopilotBudgetSchema,
   architectureTwinNodeSchema,
+  behavioralForkSchema,
+  blindedOracleGateSchema,
+  blindProvingVerdictSchema,
   botDvrFrameSchema,
   bugCapsuleSchema,
   capabilityLeaseSchema,
   clientProofOfWorkReportSchema,
   clientVaultSchema,
+  compiledBeliefSchema,
+  compiledProtocolServerSchema,
+  darkCodeReportSchema,
   decisionDeckItemSchema,
   decisionDeckResolutionSchema,
+  distinguishingWitnessSchema,
   egressAuditEntrySchema,
   egressPolicySchema,
   episodicLessonSchema,
@@ -18,27 +25,36 @@ import {
   intentDiffGroupSchema,
   knowledgeSearchHitSchema,
   localModelPoolEntrySchema,
+  meshwareChannelSchema,
   missionProgramSchema,
   morningExecutiveBriefSchema,
   mutableArray,
   mutableStruct,
   pairReviewRoomSchema,
   privateEvalBenchmarkSchema,
+  protocolKernelSchema,
   redTeamFindingSchema,
+  safeProbeLeaseSchema,
   sovereignAppSchema,
   stackedPrSliceSchema,
+  tacticCapsuleSchema,
+  wireTraceEventSchema,
   type BugCapsuleToolInput,
   type CapabilityLeaseToolInput,
   type ClientVaultToolInput,
+  type CounterfactualSovereigntyToolInput,
   type DecisionDeckToolInput,
   type EgressPolicy,
   type EgressProxyToolInput,
   type FrontierOpsToolInput,
   type KnowledgeBrainToolInput,
+  type MeshwareToolInput,
   type MissionProgramToolInput,
   type ProofLedgerToolInput,
+  type ProtocolCompilerToolInput,
   type RuntimeSnapshot,
   type SovereignAppToolInput,
+  type TacticCommonsToolInput,
 } from '@dovo/protocol'
 import type { InterfaceValues } from './interface-language'
 import { fleetFeatureAccess, type FleetFeature } from './fleet-capabilities'
@@ -67,6 +83,10 @@ type FleetInputs = {
   'mission-programs': MissionProgramToolInput
   'client-vaults': ClientVaultToolInput
   'frontier-workflows': FrontierOpsToolInput
+  'tactic-commons': TacticCommonsToolInput
+  'counterfactual-sovereignty': CounterfactualSovereigntyToolInput
+  'protocol-compiler': ProtocolCompilerToolInput
+  meshware: MeshwareToolInput
 }
 type FleetRoute = keyof FleetInputs
 
@@ -82,6 +102,10 @@ export const fleetRoutes = {
   'mission-programs': '/api/mission-program',
   'client-vaults': '/api/client-vault',
   'frontier-workflows': '/api/frontier-ops',
+  'tactic-commons': '/api/tactic-commons',
+  'counterfactual-sovereignty': '/api/counterfactual-sovereignty',
+  'protocol-compiler': '/api/protocol-compiler',
+  meshware: '/api/meshware',
 } as const satisfies Record<Exclude<FleetFeature, 'extensions-v2'>, string>
 
 /** What a command acts on. The computer rejects a command outside this thread or project. */
@@ -432,3 +456,124 @@ export const setBotRecording = (client: FleetClient, botId: string, enabled: boo
     { taskId: botId },
     { enabled },
   )
+
+const tacticCommonsSummary = mutableStruct({
+  capsules: mutableArray(tacticCapsuleSchema),
+  forks: mutableArray(behavioralForkSchema),
+  verdicts: mutableArray(blindProvingVerdictSchema),
+})
+export const listTacticCommons = (client: FleetClient) =>
+  callFleet(client, 'tactic-commons', { action: 'list' }, tacticCommonsSummary)
+
+const sovereigntyState = mutableStruct({
+  beliefs: mutableArray(compiledBeliefSchema),
+  witnesses: mutableArray(distinguishingWitnessSchema),
+  darkCodeReports: mutableArray(darkCodeReportSchema),
+})
+const compiledWitness = mutableStruct({ witness: distinguishingWitnessSchema })
+const beliefRecord = mutableStruct({ belief: compiledBeliefSchema })
+const removedBelief = mutableStruct({ removed: Schema.Literal(true), beliefId: Schema.String })
+
+export const listSovereigntyState = (client: FleetClient, target: FleetTarget = {}) =>
+  callFleet(
+    client,
+    'counterfactual-sovereignty',
+    { action: 'list_beliefs' },
+    sovereigntyState,
+    target,
+  )
+export const compileWitnessChoice = (
+  client: FleetClient,
+  taskId: string,
+  witnessId: string,
+  chosenCandidateId: string,
+) =>
+  callFleet(
+    client,
+    'counterfactual-sovereignty',
+    { action: 'compile_choice', witnessId, chosenCandidateId },
+    compiledWitness,
+    { taskId },
+  )
+export const addCompiledBelief = (
+  client: FleetClient,
+  target: FleetTarget,
+  input: {
+    label: string
+    matcherKind: 'command_prefix' | 'path_glob' | 'domain' | 'action_kind'
+    pattern: string
+    effect: 'deny' | 'ask'
+    reason: string
+    scope?: 'global' | 'repository'
+  },
+) =>
+  callFleet(
+    client,
+    'counterfactual-sovereignty',
+    { action: 'add_belief', ...input },
+    beliefRecord,
+    target,
+  )
+export const toggleCompiledBelief = (client: FleetClient, beliefId: string, active: boolean) =>
+  callFleet(
+    client,
+    'counterfactual-sovereignty',
+    { action: 'toggle_belief', beliefId, active },
+    beliefRecord,
+  )
+export const removeCompiledBelief = (client: FleetClient, beliefId: string) =>
+  callFleet(
+    client,
+    'counterfactual-sovereignty',
+    { action: 'remove_belief', beliefId },
+    removedBelief,
+  )
+
+const compiledProtocolList = mutableStruct({
+  servers: mutableArray(compiledProtocolServerSchema),
+  leases: mutableArray(safeProbeLeaseSchema),
+  traces: mutableArray(wireTraceEventSchema),
+})
+const probeLeaseResponse = mutableStruct({ lease: safeProbeLeaseSchema })
+const compiledServerResponse = mutableStruct({ server: compiledProtocolServerSchema })
+
+export const listCompiledProtocols = (client: FleetClient, host?: string) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    { action: 'list_servers', ...(host ? { host } : {}) },
+    compiledProtocolList,
+  )
+export const issueSafeProbeLease = (
+  client: FleetClient,
+  host: string,
+  input?: { maxRequests?: number; durationMinutes?: number },
+) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    { action: 'issue_probe_lease', host, ...input },
+    probeLeaseResponse,
+  )
+export const revokeSafeProbeLease = (client: FleetClient, leaseId: string) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    { action: 'revoke_probe_lease', leaseId },
+    probeLeaseResponse,
+  )
+export const compileHostProtocol = (client: FleetClient, host: string, name?: string) =>
+  callFleet(
+    client,
+    'protocol-compiler',
+    { action: 'compile_server', host, ...(name ? { name } : {}) },
+    compiledServerResponse,
+  )
+
+const meshwareList = mutableStruct({
+  channels: mutableArray(meshwareChannelSchema),
+  kernels: mutableArray(protocolKernelSchema),
+  oracleGates: mutableArray(blindedOracleGateSchema),
+})
+export const listMeshwareChannels = (client: FleetClient) =>
+  callFleet(client, 'meshware', { action: 'list_channels' }, meshwareList)

@@ -927,6 +927,18 @@ export function route(
       if (method === 'GET' && path === '/api/sovereign-apps')
         return { apps: s.sovereignApps.list() }
       if (method === 'GET' && path === '/api/missions') return { programs: s.missions.list() }
+      if (method === 'GET' && path === '/api/tactic-commons')
+        return {
+          capsules: s.tacticCommons.listCapsules(),
+          forks: s.tacticCommons.listForks(),
+          verdicts: s.tacticCommons.listVerdicts(),
+        }
+      if (method === 'GET' && path === '/api/meshware/channels')
+        return {
+          channels: s.meshwareFabric.listChannels(),
+          kernels: s.meshwareFabric.listKernels(),
+          oracleGates: s.meshwareFabric.listOracleGates(),
+        }
       const domainTool =
         method === 'POST' ? domainTools.find((tool) => tool.devicePath === path) : undefined
       if (domainTool || (method === 'POST' && mobileControlPosts.has(path))) {

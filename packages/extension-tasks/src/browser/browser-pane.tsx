@@ -23,6 +23,7 @@ import {
 import { BrowserPdfAnnotator } from './browser-pdf-annotator'
 import { BrowserElementFeedback } from './browser-element-feedback'
 import { BugCapsuleAction } from './bug-capsule-action'
+import { ProtocolCaptureAction } from './protocol-capture-action'
 import { browserElementCaptureSchema, browserElementResultSchema } from '@dovo/protocol'
 import { BrowserDownloadsPanel } from './browser-downloads-panel'
 import { browserPageFavicon } from '@dovo/protocol'
@@ -4677,12 +4678,19 @@ function BrowserContent({
           />
         )}
         {threadPreview && mode !== 'devices' && (
-          <BugCapsuleAction
-            key={`capsule:${activeRuntimeId}:${taskId}:${browserKey}`}
-            taskId={taskId}
-            url={history.url || url}
-            enabled={!!url && connected}
-          />
+          <>
+            <BugCapsuleAction
+              key={`capsule:${activeRuntimeId}:${taskId}:${browserKey}`}
+              taskId={taskId}
+              url={history.url || url}
+              enabled={!!url && connected}
+            />
+            <ProtocolCaptureAction
+              key={`proto:${activeRuntimeId}:${taskId}:${browserKey}`}
+              url={history.url || url}
+              enabled={!!url && connected}
+            />
+          </>
         )}
       </>
     )

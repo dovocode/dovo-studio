@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Layers, ShieldAlert, Users, Wrench } from 'lucide-react'
+import { Layers, Scale, ShieldAlert, Users, Wrench } from 'lucide-react'
 import { readFileLocks } from '@dovo/studio-core/fleet-client'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useFleetRead } from '@dovo/studio-core/use-fleet'
@@ -16,6 +16,7 @@ import {
 } from '@dovo/studio-ui'
 import { FileCollisionPill } from '@dovo/studio-ui/file-collision-pill'
 import { useStudioHost } from '@dovo/studio-core'
+import { CounterfactualReview } from './counterfactual-witness'
 import { PairRoom } from './pair-room'
 import { RedTeamReview } from './red-team'
 import { StackPreview } from './stack-preview'
@@ -35,6 +36,11 @@ const tools = {
     title: 'Pair review',
     description: 'Comment on this diff together with another paired device.',
     icon: Users,
+  },
+  sovereignty: {
+    title: 'Counterfactual review',
+    description: 'Compare distinguishing inputs, deny/ask rules, and uncovered dark branches.',
+    icon: Scale,
   },
 } as const
 type ReviewTool = keyof typeof tools
@@ -115,6 +121,9 @@ export function ReviewToolsMenu({
             )}
             {open === 'pair' && (
               <PairRoom taskId={taskId} filePath={selected} onReference={onReference} />
+            )}
+            {open === 'sovereignty' && (
+              <CounterfactualReview taskId={taskId} revision={revision} onReference={reference} />
             )}
           </DrawerContent>
         )}
