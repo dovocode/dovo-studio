@@ -28,17 +28,37 @@ export interface KnowledgeEmbedder {
 }
 
 const EMBEDDING_DIM = 512
+const HASH_PROJECTION_SEEDS = [2166136261, 3162277661, 1469598103, 2654435761] as const
+const ONNX_MIN_VECTOR_SCORE = 0.12
+const HASH_MIN_VECTOR_SCORE = 0.22
 
 const namespace = (scope: MemoryScope) =>
   JSON.stringify([scope.repositoryId, scope.vaultId ?? null])
 const tokens = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}_]+/gu) ?? []
 
-function fnv1a(value: string): number {
-  let hash = 2166136261
+function fnv1a(value: string, seed = 2166136261): number {
+  let hash = seed
   for (let i = 0; i < value.length; i += 1) {
     hash = Math.imul(hash ^ value.charCodeAt(i), 16777619)
   }
   return hash
+}
+
+function mix32(hash: number): number {
+  let h = hash
+  h ^= h >>> 16
+  h = Math.imul(h, 0x85ebca6b)
+  h ^= h >>> 13
+  h = Math.imul(h, 0xc2b2ae35)
+  return h ^ (h >>> 16)
+}
+
+function projectFeature(accum: Float32Array, feature: string, weight: number): void {
+  const step = weight / Math.sqrt(HASH_PROJECTION_SEEDS.length)
+  for (const seed of HASH_PROJECTION_SEEDS) {
+    const hash = mix32(fnv1a(feature, seed))
+    accum[hash & 511] += hash < 0 ? -step : step
+  }
 }
 
 function quantizeNormalized(raw: Float32Array): Int8Array {
@@ -57,12 +77,10 @@ function quantizeNormalized(raw: Float32Array): Int8Array {
 function embed(text: string): Int8Array {
   const accum = new Float32Array(512)
   for (const word of tokens(text)) {
-    const wordHash = fnv1a(word)
-    accum[wordHash & 511] += wordHash < 0 ? -1 : 1
+    projectFeature(accum, 'w:' + word, 1)
     if (word.length >= 4) {
       for (let i = 0; i <= word.length - 3; i += 1) {
-        const triHash = fnv1a(word.slice(i, i + 3))
-        accum[triHash & 511] += triHash < 0 ? -0.35 : 0.35
+        projectFeature(accum, 't:' + word.slice(i, i + 3), 0.5)
       }
     }
   }
@@ -341,7 +359,16 @@ export class KnowledgeBrain {
     fixesOnly = false,
     includeMemory = true,
   ) {
-    return this.searchWithVector(scope, query, embed(query), root, limit, fixesOnly, includeMemory)
+    return this.searchWithVector(
+      scope,
+      query,
+      embed(query),
+      root,
+      limit,
+      fixesOnly,
+      includeMemory,
+      HASH_MIN_VECTOR_SCORE,
+    )
   }
   async searchAsync(
     scope: MemoryScope,
@@ -353,7 +380,18 @@ export class KnowledgeBrain {
   ) {
     const activeEmbedder = await this.resolveEmbedder()
     const vector = activeEmbedder ? await activeEmbedder.embed(query) : embed(query)
-    return this.searchWithVector(scope, query, vector, root, limit, fixesOnly, includeMemory)
+    const minVectorScore =
+      activeEmbedder?.backend === 'onnx' ? ONNX_MIN_VECTOR_SCORE : HASH_MIN_VECTOR_SCORE
+    return this.searchWithVector(
+      scope,
+      query,
+      vector,
+      root,
+      limit,
+      fixesOnly,
+      includeMemory,
+      minVectorScore,
+    )
   }
   private searchWithVector(
     scope: MemoryScope,
@@ -363,6 +401,7 @@ export class KnowledgeBrain {
     limit = 10,
     fixesOnly = false,
     includeMemory = true,
+    minVectorScore = HASH_MIN_VECTOR_SCORE,
   ) {
     const terms = [...new Set(tokens(query))].slice(0, 32)
     if (!terms.length) return []
@@ -383,7 +422,7 @@ export class KnowledgeBrain {
       .all(key)) {
       const ftsScore = ranks.get(row.rowid) ?? 0
       const vectorScore = cosine(vector, row.vector)
-      if (!ftsScore && vectorScore < 0.12) continue
+      if (!ftsScore && vectorScore < minVectorScore) continue
       const doc = decode(knowledgeDocumentSchema, JSON.parse(row.document))
       if (doc.kind === 'memory' && (!includeMemory || !this.currentMemory(scope, doc))) continue
       if (fixesOnly && doc.kind !== 'episodic_lesson' && doc.kind !== 'terminal_fix') continue
