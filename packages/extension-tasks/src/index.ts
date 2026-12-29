@@ -52,6 +52,14 @@ export const tasksExtension = defineStudioExtension(
       load: () => import('./unified/activity-inbox-view'),
     },
     {
+      id: 'decision-deck',
+      title: 'Decision deck',
+      icon: 'inbox',
+      order: -0.14,
+      navigationGroup: 'hidden',
+      load: () => import('./decision-deck/decision-deck-view'),
+    },
+    {
       id: 'terminals',
       title: 'Terminals',
       icon: 'terminal',

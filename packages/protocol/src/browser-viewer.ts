@@ -154,20 +154,23 @@ const rotate = element('rotate', HTMLButtonElement)
 const reconnect = element('reconnect', HTMLButtonElement)
 const takeControl = element('takeControl', HTMLButtonElement)
 const cancelWait = element('cancelWait', HTMLButtonElement)
+type WaitOperation = 'Ticket' | 'Opening' | 'Navigation' | 'Capture'
 let controlledViewer = false
 let ownsInput = false
-let waitingForNavigation = false
+let waitOperation: WaitOperation | undefined
+let hasFrame = false
 let cancelledOpening = false
 let deadline: ReturnType<typeof setTimeout> | undefined
 function finishWait() {
   clearTimeout(deadline)
   deadline = undefined
-  waitingForNavigation = false
+  waitOperation = undefined
   cancelWait.hidden = true
 }
-function waitForFrame(operation: 'Ticket' | 'Opening' | 'Navigation' | 'Capture') {
+function waitForFrame(operation: WaitOperation) {
   finishWait()
-  waitingForNavigation = operation === 'Navigation'
+  if (operation === 'Capture' && !visible && !simulator) return
+  waitOperation = operation
   const current = socket
   cancelWait.hidden = false
   const stop = (reason: string) => {
@@ -709,8 +712,8 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
     retryAttempt = 0
     cancelReconnect()
     enabled(true)
-    waitForFrame('Capture')
     if (visibilityConfigured && !simulator) send({ type: 'visibility', visible })
+    waitForFrame('Capture')
     notice('')
     fit()
   }
@@ -741,7 +744,7 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
   type Frame = { width: number; height: number; blob: Blob; sequence?: number; receivedAt: number }
   let pendingFrame: Frame | undefined
   let rendering = false
-  let hasFrame = false
+  hasFrame = false
   let browserSessionId: string | undefined
   let receivedState = false
   const acknowledge = (frame: Frame, dropped = false) => {
@@ -771,7 +774,7 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
             if (socket !== next || next.readyState !== WebSocket.OPEN) continue
             hasFrame = true
             screenshotReady = true
-            if (!waitingForNavigation) finishWait()
+            if (waitOperation !== 'Navigation') finishWait()
             const resized = width !== current.width || height !== current.height
             width = current.width
             height = current.height
@@ -890,7 +893,7 @@ function connect(url: string, previousSessionId?: string, previousEndReason?: Br
         currentUrl = message.url
         if (!message.loading) {
           if (currentUrl === 'about:blank') finishWait()
-          else if (waitingForNavigation) waitForFrame('Capture')
+          else if (waitOperation === 'Navigation') waitForFrame('Capture')
         }
         if (!addressEdited && document.activeElement !== address)
           address.value = currentUrl === 'about:blank' ? '' : currentUrl
@@ -1296,7 +1299,12 @@ window.addEventListener('message', (event) => {
   ) {
     visible = message.visible
     visibilityConfigured = true
-    if (online && !simulator) send({ type: 'visibility', visible })
+    if (online && !simulator) {
+      send({ type: 'visibility', visible })
+      if (!visible && waitOperation === 'Capture') finishWait()
+      else if (visible && !hasFrame && currentUrl !== 'about:blank' && !waitOperation)
+        waitForFrame('Capture')
+    }
     return
   }
   if ('type' in message && message.type === 'reconnect') {

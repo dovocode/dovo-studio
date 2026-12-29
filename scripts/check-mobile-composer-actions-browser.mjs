@@ -267,7 +267,7 @@ function App(){
   const snapshot={queueSendNowSupported:window.sendNowSupported,stagedAttachmentUploadsSupported:window.stageUploads,queueTemplatesSupported:window.queueTemplatesSupported,directMessageSupported:window.stageSupported===true,promptQueueStagingSupported:window.stageSupported===true,queuedTurnSettingsSupported:true,autoProjectSelectionEnabled:true,...inputs,workspace:{repositories:[{id:'repo',name:'Project',path:'/repo',branch:'main'},{id:'scratch',kind:'scratch',name:'No project',path:'/private',branch:''}],agents:[],tasks:[task]}};
   const [pendingFork,setPendingFork]=useState();window.setPendingFork=setPendingFork;const forkRef=useRef();const textRef=useRef(text);textRef.current=text;const [pendingMessages,setPendingMessages]=useState([]);window.setPendingMessages=setPendingMessages;const [editing,setEditing]=useState(null);const composerHistory=useComposerHistory({scope:task.id,text,revision:text,messages:task.messages,enabled:!editing&&!pendingFork&&!task.archivedAt});window.composerHistory=composerHistory;const draft={text:editing?.text??composerHistory.text,ready:true,key:'draft',pendingFork,stageForkEffect:fork=>Effect.sync(()=>{forkRef.current=fork;setPendingFork(fork);return fork}),confirmForkEffect:()=>Effect.sync(()=>{const fork={...forkRef.current,accepted:true};if(textRef.current===fork.draftText)setText('');forkRef.current=fork;setPendingFork(fork);return fork}),finishForkEffect:()=>Effect.sync(()=>setPendingFork(undefined)),discardForkEffect:()=>Effect.sync(()=>setPendingFork(undefined)),revision:JSON.stringify([editing?.text??text,composerHistory.index]),update:value=>{composerHistory.cancel();editing?setEditing({...editing,text:value}):setText(value)}};
   window.runtime={connected,snapshot,read:async()=>({templates:[{id:'template',name:'Bugfix',steps:['Reproduce the problem']}]}),overviews:[{profile:{id:'runtime',name:'Local machine',nameIsCustom:true,connection:{address:'http://runtime.lan'}},connected,snapshot}],activeId:'runtime',profile:{id:'runtime',name:'Local machine',nameIsCustom:true,connection:{address:'http://runtime.lan',token:'token'}},call:async(path,input)=>{window.calls.push({path,input});if(path==='/api/tasks/checklist/clear'){if(window.failClear)throw Error('Clear failed');if(JSON.stringify(window.currentTask.nativeTodos)!==JSON.stringify(input.expectedItems))throw Error('The checklist changed');const finish=()=>{window.setTask({nativeTodos:undefined});return {ok:true}};return window.holdClear?new Promise(resolve=>{window.finishClear=()=>resolve(finish())}):finish()};if(window.failSideSave)throw Error('Side save failed');if(path==='/api/tasks/side-thread/create')return {id:'side-'+(++window.sideCount)};return {answer:'Answer'}},callEffect:(path,input)=>Effect.try({try:()=>{window.calls.push({path,input});if(input.action==='duplicate'&&window.failDuplicate)throw Error('Duplicate failed');return path==='/api/tasks/start-fork'?{id:input.forkId}:{ok:true}},catch:error=>error})};
-  window.conversation={send:mode=>{if(editing){window.calls.push({path:'/api/tasks/queue',input:{id:task.id,action:'edit',messageId:editing.message.id,text:editing.text,expectedText:editing.message.text,turnSettings:editing.settings,expectedTurnSettings:editing.message.turnSettings??null}});setEditing(null)}else {window.lastSentText=draft.text;composerHistory.cancel();window.calls.push({mode:mode??'queue'})}},stop:()=>window.calls.push({mode:'stop'}),actions:{composerHistory,plan,planSupported:true,setPlan,editing:editing&&{messageId:editing.message.id,session:editing.message.id},restoreQueuedMessage:async message=>{window.calls.push({path:'/api/tasks/queue',input:{id:task.id,action:'restore',messageId:message.id}});setText(text=>[text,message.text].filter(Boolean).join('\\n\\n'));if(message.turnSettings)setTurnSettings(message.turnSettings)},beginEdit:message=>setEditing({message,text:message.text,settings:message.turnSettings??null}),cancelEdit:()=>setEditing(null),turnSettings:editing?editing.settings:turnSettings,setTurnSettings:value=>editing?setEditing({...editing,settings:value}):setTurnSettings(value),agent:{...defaultTaskHarness('codex'),id:'agent',name:'Agent',...window.agentOverride},connected,snapshot,draft,dictation:{active:dictating,isRecording:dictating,start:()=>setDictating(true),stop:()=>setDictating(false)},busy:false,stopping:false,error:'',attaching:false,setAttaching(){},act:work=>void work(),attachmentPicker:{failedUploads:[],pick(){throw new Error('Attachment chooser must not open')},select(source){window.calls.push({mode:'attach',source})},upload(){}},serverUploads:{supported:false,uploads:[],busy:false,error:'',clearError(){},uploadAssets:async()=>{},pickFiles(){},cancel(){}},firstMessage:task.status==='draft'&&!task.messages.length,checkoutEditable:task.status==='draft',hasInput:!!draft.text,canSend:connected&&!!draft.text&&(!editing||task.queue?.some(message=>message.id===editing.message.id)),patch:async changes=>{window.calls.push({patch:changes});setTask(old=>({...old,...Object.fromEntries(Object.entries(changes).map(([key,value])=>[key,value.after]))}))},threadScope:'runtime:task',pendingMessages}};
+  window.conversation={send:mode=>{if(editing){window.calls.push({path:'/api/tasks/queue',input:{id:task.id,action:'edit',messageId:editing.message.id,text:editing.text,expectedText:editing.message.text,turnSettings:editing.settings,expectedTurnSettings:editing.message.turnSettings??null}});setEditing(null)}else {window.lastSentText=draft.text;composerHistory.cancel();window.calls.push({mode:mode??'queue'})}},stop:()=>window.calls.push({mode:'stop'}),actions:{composerHistory,plan,planSupported:true,setPlan,editing:editing&&{messageId:editing.message.id,session:editing.message.id},restoreQueuedMessage:async message=>{window.calls.push({path:'/api/tasks/queue',input:{id:task.id,action:'restore',messageId:message.id}});setText(text=>[text,message.text].filter(Boolean).join('\\n\\n'));if(message.turnSettings)setTurnSettings(message.turnSettings)},beginEdit:message=>setEditing({message,text:message.text,settings:message.turnSettings??null}),cancelEdit:()=>setEditing(null),turnSettings:editing?editing.settings:turnSettings,setTurnSettings:value=>editing?setEditing({...editing,settings:value}):setTurnSettings(value),agent:{...defaultTaskHarness('codex'),id:'agent',name:'Agent',...window.agentOverride},connected,snapshot,draft,dictation:{active:dictating,isRecording:dictating,start:()=>setDictating(true),stop:()=>setDictating(false)},busy:false,stopping:false,error:'',attaching:false,setAttaching(){},act:work=>void work(),attachmentPicker:{failedUploads:[],attachmentSlots:[],lateEditAttachments:[],recoverLateEditAttachment(){},discardLateEditAttachment(){},pick(){throw new Error('Attachment chooser must not open')},select(source){window.calls.push({mode:'attach',source})},upload(){}},serverUploads:{supported:false,uploads:[],busy:false,error:'',clearError(){},uploadAssets:async()=>{},pickFiles(){},cancel(){}},firstMessage:task.status==='draft'&&!task.messages.length,checkoutEditable:task.status==='draft',hasInput:!!draft.text,canSend:connected&&!!draft.text&&(!editing||task.queue?.some(message=>message.id===editing.message.id)),patch:async changes=>{window.calls.push({patch:changes});setTask(old=>({...old,...Object.fromEntries(Object.entries(changes).map(([key,value])=>[key,value.after]))}))},threadScope:'runtime:task',pendingMessages}};
   window.conversation.actions.draftAttachments=task.draftAttachments;
   window.conversation.actions.attaching=!!task.attaching;
   window.conversation.actions.stageSupported=snapshot.promptQueueStagingSupported;
@@ -960,15 +960,18 @@ try {
   )
   await page.evaluate(() => window.setTurnSettings(null))
   for (const name of [
-    'Remove queued message 1',
-    'Steer with queued message 1',
+    'Edit queued message 1: Check the tests',
+    'Remove queued message 1: Check the tests',
+    'Steer with queued message 1: Check the tests',
     'Actions for queued message 1',
   ]) {
     const bounds = await page.getByRole('button', { name, exact: true }).boundingBox()
     assert.ok(bounds && bounds.width >= 44 && bounds.height >= 44)
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 320)
   }
-  await page.getByRole('button', { name: 'Remove queued message 1', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Remove queued message 1: Check the tests', exact: true })
+    .click()
   await page.waitForFunction(() => window.calls.at(-1)?.input?.action === 'remove')
   assert.equal(await page.evaluate(() => window.calls.at(-1).input.messageId), 'queued')
   const pauseQueue = page.getByRole('button', { name: 'Pause queue', exact: true })
@@ -994,11 +997,11 @@ try {
   const number = page.getByTestId('Drag queued message 1')
   const firstRow = page.getByTestId('Queued message row 1')
   assert.deepEqual(
-    [await centre(number), await centre(button('Steer with queued message 1'))],
+    [await centre(number), await centre(button('Actions for queued message 1'))],
     [(await box(firstRow)).x + 26, (await box(firstRow)).x + (await box(firstRow)).width - 26],
     'Queue rows start and end on the composer button columns',
   )
-  assert.equal(await centre(pauseQueue), await centre(button('Steer with queued message 1')))
+  assert.equal(await centre(pauseQueue), await centre(button('Actions for queued message 1')))
   assert.match(await queuedMessages.getAttribute('aria-label'), /after this turn/)
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Pause queued message 1', exact: true }).click()
@@ -1027,21 +1030,25 @@ try {
     window.setTask({})
   })
   // Steering is available directly on the row and targets the current run.
-  await page.getByRole('button', { name: 'Steer with queued message 1', exact: true }).click()
+  await page
+    .getByRole('button', { name: 'Steer with queued message 1: Check the tests', exact: true })
+    .click()
   await page.waitForFunction(() => window.calls.at(-1)?.input?.action === 'steer')
   assert.equal(await page.evaluate(() => window.calls.at(-1).input.runId), 'active-run')
   assert.equal(await page.evaluate(() => window.calls.at(-1).input.messageId), 'queued')
   assert.equal(await page.getByRole('dialog', { name: 'Queued message 1', exact: true }).count(), 0)
   const queueBeforeMenu = await page.getByTestId('Queued messages').boundingBox()
   const steerBeforeMenu = await page
-    .getByRole('button', { name: 'Steer with queued message 1', exact: true })
+    .getByRole('button', { name: 'Steer with queued message 1: Check the tests', exact: true })
     .boundingBox()
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
   const menu = page.getByRole('menu', { name: 'Actions for queued message 1', exact: true })
   const menuBox = await menu.boundingBox()
   const menuItems = menu.getByRole('menuitem')
   assert.equal(await menuItems.count(), 8)
-  await menu.getByRole('menuitem', { name: 'Remove queued message 1', exact: true }).waitFor()
+  await menu
+    .getByRole('menuitem', { name: 'Remove queued message 1: Check the tests', exact: true })
+    .waitFor()
   assert.ok(menuBox.width <= 264 && menuBox.height <= 8 * 44 + 10, JSON.stringify(menuBox))
   for (const item of await menuItems.all()) {
     const bounds = await item.boundingBox()
@@ -1053,7 +1060,7 @@ try {
   assert.deepEqual(await page.getByTestId('Queued messages').boundingBox(), queueBeforeMenu)
   assert.deepEqual(
     await page
-      .getByRole('button', { name: 'Steer with queued message 1', exact: true })
+      .getByRole('button', { name: 'Steer with queued message 1: Check the tests', exact: true })
       .boundingBox(),
     steerBeforeMenu,
   )
@@ -1097,11 +1104,13 @@ try {
     await page.evaluate((update) => window.setTask(update), update)
     await ensureActivityExpanded()
     await page.waitForFunction(
-      () => document.querySelector('[aria-label="Steer with queued message 1"]')?.disabled,
+      () =>
+        document.querySelector('[aria-label="Steer with queued message 1: Check the tests"]')
+          ?.disabled,
     )
     assert.equal(
       await page
-        .getByRole('button', { name: 'Steer with queued message 1', exact: true })
+        .getByRole('button', { name: 'Steer with queued message 1: Check the tests', exact: true })
         .isDisabled(),
       true,
     )
@@ -1121,7 +1130,7 @@ try {
     }),
   )
   await page
-    .getByRole('button', { name: 'Steer with queued message 1', exact: true })
+    .getByRole('button', { name: 'Steer with queued message 1: Check the tests', exact: true })
     .waitFor({ state: 'detached' })
   await page.evaluate(() =>
     window.setTask({ queue: [{ id: 'queued', role: 'user', text: 'Check the tests' }] }),
@@ -1185,7 +1194,9 @@ try {
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), '')
   await ensureActivityExpanded()
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Edit queued message 1', exact: true }).click()
+  await page
+    .getByRole('menuitem', { name: 'Edit queued message 1: Check the tests', exact: true })
+    .click()
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Verify before shipping')
   await openAgentAndModel()
   await page.getByRole('button', { name: 'Fast model', exact: true }).click()
@@ -1275,23 +1286,15 @@ try {
     .click({ position: { x: 4, y: 4 } })
   await ensureActivityExpanded()
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
-  for (const name of [
-    'Pause queued message 1',
-    'Edit queued message 1',
-    'Duplicate queued message 1',
-    'Steer with queued message 1',
-    'Steer with message 1',
-    'Return message 1 to composer',
+  for (const [role, name] of [
+    ['menuitem', 'Pause queued message 1'],
+    ['menuitem', 'Edit queued message 1: Check the tests'],
+    ['menuitem', 'Duplicate queued message 1'],
+    ['button', 'Steer with queued message 1: Check the tests'],
+    ['menuitem', 'Steer with queued message 1: Check the tests'],
+    ['menuitem', 'Return message 1 to composer'],
   ]) {
-    assert.equal(
-      await page
-        .getByRole(name.startsWith('Steer with queued') ? 'button' : 'menuitem', {
-          name,
-          exact: true,
-        })
-        .isDisabled(),
-      true,
-    )
+    assert.equal(await page.getByRole(role, { name, exact: true }).isDisabled(), true)
   }
   await page
     .getByRole('button', { name: 'Dismiss queued message actions', exact: true })
@@ -1487,7 +1490,9 @@ try {
   await page.getByTestId('Queued messages').waitFor()
   await page.getByText('Queued follow-up', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Edit queued message 1', exact: true }).click()
+  await page
+    .getByRole('menuitem', { name: 'Edit queued message 1: Queued follow-up', exact: true })
+    .click()
   await page.getByText('Edit queued message', { exact: true }).waitFor()
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep native queue edit')
   await page.evaluate(() =>
@@ -1609,7 +1614,9 @@ try {
   await page.getByRole('tab', { name: /Queue/ }).click()
   await page.getByText('Preserve queued message', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Actions for queued message 1', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Edit queued message 1', exact: true }).click()
+  await page
+    .getByRole('menuitem', { name: 'Edit queued message 1: Preserve queued message', exact: true })
+    .click()
   const queueEdit = page.getByRole('textbox', { name: 'Message', exact: true })
   await queueEdit.fill('Keep edit after clearing checklist')
   await page.getByRole('tab', { name: /Checklist/ }).click()
@@ -1750,7 +1757,9 @@ try {
   await page.waitForFunction(() => window.calls.at(-1)?.input?.beforeMessageId === 'queue-3')
 
   await page.getByRole('button', { name: 'Actions for queued message 2', exact: true }).click()
-  await page.getByRole('menuitem', { name: 'Steer with message 2', exact: true }).click()
+  await page
+    .getByRole('menuitem', { name: 'Steer with queued message 2: Queued item 2', exact: true })
+    .click()
   await page.waitForFunction(() => window.calls.at(-1)?.input?.action === 'steer')
   assert.equal(await page.evaluate(() => window.calls.at(-1).input.messageId), 'queue-1')
   await page.getByRole('button', { name: 'Actions for queued message 20', exact: true }).click()

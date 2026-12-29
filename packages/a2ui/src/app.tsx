@@ -1,20 +1,10 @@
-import { Component, useContext, useId, type ComponentProps, type ReactNode } from 'react'
-import { disabledContext, workbenchComponents } from './workbench'
-import { basicComponents, modalTriggerContext } from './basic-components'
+import { surfaceCatalog } from './catalog'
+import { SurfaceErrorBoundary, SurfaceView } from './surface-view'
+import { actionErrorContext, disabledContext } from './surface-context'
 import { createRoot } from 'react-dom/client'
 import { App } from '@dovo/studio-ui/mcp-app-sdk'
-import { A2uiSurface } from '@a2ui/react'
-import { createComponentImplementation } from './component-impl'
+import type { MessageProcessor, ActionPayload } from '@a2ui/web_core'
 import {
-  Catalog,
-  type ComponentApi,
-  type MessageProcessor,
-  type ActionPayload,
-  type ResolvedChildRef,
-} from '@a2ui/web_core'
-import {
-  A2UI_CATALOG_ID,
-  a2uiApis,
   a2uiApplyValues,
   a2uiInputValues,
   a2uiProcessor,
@@ -24,127 +14,6 @@ import {
 } from '@dovo/protocol/a2ui'
 
 const app = new App({ name: 'Dovo A2UI', version: '1.0.0' }, {})
-const implementations = [
-  ...basicComponents,
-  ...workbenchComponents,
-  createComponentImplementation(a2uiApis.Text, ({ props }) =>
-    props.variant === 'heading' ? (
-      <h2>{props.text}</h2>
-    ) : (
-      <p className={props.variant === 'caption' ? 'caption' : undefined}>{props.text}</p>
-    ),
-  ),
-  ...(['Column', 'Row', 'List'] as const).map((name) =>
-    createComponentImplementation(a2uiApis[name], ({ props, buildChild }) => (
-      <div className={name.toLowerCase()} role={name === 'List' ? 'list' : undefined}>
-        {props.children.map((child: string | ResolvedChildRef) => (
-          <div
-            key={typeof child === 'string' ? child : `${child.id}:${child.basePath}`}
-            role={name === 'List' ? 'listitem' : undefined}
-          >
-            {typeof child === 'string' ? buildChild(child) : buildChild(child.id, child.basePath)}
-          </div>
-        ))}
-      </div>
-    )),
-  ),
-  createComponentImplementation(a2uiApis.Card, ({ props, buildChild }) => (
-    <section className="card">{buildChild(props.child)}</section>
-  )),
-  createComponentImplementation(a2uiApis.Divider, () => <hr />),
-  createComponentImplementation(a2uiApis.TextField, ({ props }) => {
-    const disabled = useContext(disabledContext)
-    return (
-      <label className="field">
-        <span>
-          {props.label}
-          {props.required ? ' *' : ''}
-        </span>
-        {props.multiline ? (
-          <textarea
-            value={props.value ?? ''}
-            required={props.required}
-            disabled={disabled}
-            maxLength={4000}
-            onChange={(event) => props.setValue(event.target.value)}
-          />
-        ) : (
-          <input
-            value={props.value ?? ''}
-            required={props.required}
-            disabled={disabled}
-            maxLength={4000}
-            onChange={(event) => props.setValue(event.target.value)}
-          />
-        )}
-      </label>
-    )
-  }),
-  createComponentImplementation(a2uiApis.CheckBox, ({ props }) => {
-    const disabled = useContext(disabledContext)
-    return (
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={props.value ?? false}
-          disabled={disabled}
-          onChange={(event) => props.setValue(event.target.checked)}
-        />
-        <span>{props.label}</span>
-      </label>
-    )
-  }),
-  createComponentImplementation(a2uiApis.ChoicePicker, ({ props }) => {
-    const name = useId()
-    const disabled = useContext(disabledContext)
-    return (
-      <fieldset className="choices" disabled={disabled}>
-        <legend>
-          {props.label}
-          {props.required ? ' *' : ''}
-        </legend>
-        {props.options.map((option) => (
-          <label className="check" key={option.value}>
-            <input
-              type={props.multiple ? 'checkbox' : 'radio'}
-              name={name}
-              value={option.value}
-              checked={props.value?.includes(option.value) ?? false}
-              onChange={(event) =>
-                props.setValue(
-                  props.multiple
-                    ? event.target.checked
-                      ? [...(props.value ?? []), option.value]
-                      : (props.value ?? []).filter((item) => item !== option.value)
-                    : [option.value],
-                )
-              }
-            />
-            {option.label}
-          </label>
-        ))}
-      </fieldset>
-    )
-  }),
-  createComponentImplementation(a2uiApis.Button, ({ props }) => {
-    const disabled = useContext(disabledContext)
-    const openModal = useContext(modalTriggerContext)
-    return (
-      <button
-        type="button"
-        aria-haspopup={openModal ? 'dialog' : undefined}
-        disabled={disabled && !openModal}
-        onClick={() => {
-          if (openModal) openModal()
-          else void props.action?.().catch(fail)
-        }}
-      >
-        {props.label}
-      </button>
-    )
-  }),
-]
-const catalog = new Catalog(A2UI_CATALOG_ID, '1.0', implementations as unknown as ComponentApi[])
 const root = createRoot(document.getElementById('root')!)
 let state: A2uiState | undefined
 let processor: MessageProcessor | undefined
@@ -162,34 +31,6 @@ let syncRequested = false
 let disposed = false
 let saveFailed = false
 let replaceRequested = false
-
-class SurfaceErrorBoundary extends Component<
-  { resetKey: string; children: ReactNode },
-  { error: string; lastResetKey: string }
-> {
-  constructor(props: { resetKey: string; children: ReactNode }) {
-    super(props)
-    this.state = { error: '', lastResetKey: props.resetKey }
-  }
-  static getDerivedStateFromError(cause: unknown) {
-    return { error: cause instanceof Error ? cause.message : String(cause) }
-  }
-  static getDerivedStateFromProps(
-    props: { resetKey: string },
-    state: { error: string; lastResetKey: string },
-  ) {
-    if (state.error && props.resetKey !== state.lastResetKey) {
-      return { error: '', lastResetKey: props.resetKey }
-    }
-    return null
-  }
-  override render() {
-    if (this.state.error) {
-      return <p role="alert">Could not render interactive surface: {this.state.error}</p>
-    }
-    return this.props.children
-  }
-}
 
 function unwrapToolResult(response: {
   isError?: boolean
@@ -213,19 +54,21 @@ function render() {
   root.render(
     <main>
       <p className="caption">Interactive workspace</p>
-      <disabledContext.Provider value={busy || loading || !!state?.submitted || !!state?.readOnly}>
-        {processor &&
-          [...processor.model.surfacesMap.values()].map((surface) => (
-            <SurfaceErrorBoundary
-              key={surface.id}
-              resetKey={`${surface.id}:${state?.revision ?? 0}:${state?.draftVersion ?? 0}`}
-            >
-              <A2uiSurface
-                surface={surface as unknown as ComponentProps<typeof A2uiSurface>['surface']}
-              />
-            </SurfaceErrorBoundary>
-          ))}
-      </disabledContext.Provider>
+      <actionErrorContext.Provider value={fail}>
+        <disabledContext.Provider
+          value={busy || loading || !!state?.submitted || !!state?.readOnly}
+        >
+          {processor &&
+            [...processor.model.surfacesMap.values()].map((surface) => (
+              <SurfaceErrorBoundary
+                key={surface.id}
+                resetKey={`${surface.id}:${state?.revision ?? 0}:${state?.draftVersion ?? 0}`}
+              >
+                <SurfaceView surface={surface} />
+              </SurfaceErrorBoundary>
+            ))}
+        </disabledContext.Provider>
+      </actionErrorContext.Provider>
       {busy && <p role="status">Waiting for approval…</p>}
       {state?.submitted && (
         <p role="status">
@@ -294,7 +137,7 @@ function fail(cause: unknown) {
 }
 function load(input: unknown) {
   const next = a2uiStateSchema.parse(input)
-  const nextProcessor = a2uiProcessor(next.messages, catalog, submit)
+  const nextProcessor = a2uiProcessor(next.messages, surfaceCatalog, submit)
   try {
     a2uiApplyValues(nextProcessor, next.values)
   } catch (cause) {

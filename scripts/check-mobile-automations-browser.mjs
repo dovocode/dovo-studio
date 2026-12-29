@@ -204,7 +204,7 @@ const data={kind:'trigger',label:'Reminder',trigger:'manual',schedule:'0 9 * * *
 const trigger={id:'trigger',type:'automation',position:{x:0,y:0},data};
 const task={...trigger,id:'task',data:{...data,kind:'task',harness:defaultTaskHarness('codex')}};
 const flow={id:'reminder',name:'Deployment reminder',enabled:false,nodes:[trigger,task],edges:[{id:'edge',source:'trigger',target:'task'}]};
-const workspace={agents:[],tasks:[],repositories:[{id:'repo',name:'App',path:'/app',branch:'main'}]};
+const workspace={agents:[],tasks:[],automations:[flow],repositories:[{id:'repo',name:'App',path:'/app',branch:'main'}]};
 function App(){const[creating,create]=useState(false);window.newAutomation=()=>create(true);const[node,setNode]=useState(trigger);const[supported,setSupported]=useState(false);window.supportResults=setSupported;window.selectTask=()=>setNode(task);window.runtime={connected:true,snapshot:{workspace,automationConcurrencySupported:supported||undefined,automationReviewPromptSupported:supported||undefined,automationStepResultsSupported:supported||undefined,automationStepPoolsSupported:supported||undefined,mcpEventTriggersSupported:supported||undefined},callEffect:(path,body)=>Effect.sync(()=>{window.saved={path,body};return {revision:1}})};return <><div data-testid="desktop-editor"><NodeInspector node={node} flow={{...flow,nodes:flow.nodes.map(item=>item.id===node.id?node:item)}} workspace={workspace} onChange={data=>{window.desktopData=data;setNode({...node,data})}} onDelete={()=>{}}/></div><div data-testid="mobile-editor"><AutomationEditor key={String(creating)} flow={creating?undefined:flow} onClose={()=>{window.editorClosed=true}}/></div></>}
 createRoot(document.getElementById('app')).render(<App/>);`,
     },

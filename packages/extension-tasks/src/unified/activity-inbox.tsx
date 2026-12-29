@@ -202,11 +202,14 @@ export function UnifiedActivityInbox({
   requestedFilter,
   navigationKey,
   rules,
+  actions,
 }: {
   /** Filter a link asked for, such as Needs you from its shortcut. */
   requestedFilter?: InboxFilter
   navigationKey?: number
   rules?: ReactNode
+  /** Extra page actions, shown before Refresh. */
+  actions?: ReactNode
   runtimes: readonly InboxRuntimeInput[]
   onlineComputersCount?: number
   refreshing?: boolean
@@ -1099,6 +1102,7 @@ export function UnifiedActivityInbox({
             </span>
           </Button>
         )}
+        {actions}
         {onRefresh && (
           <Button
             size="icon"

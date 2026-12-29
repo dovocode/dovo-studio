@@ -23,9 +23,29 @@ const common = { id: extensionKeySchema, title: label }
 export const extensionViewContributionSchema = strictStruct({
   ...common,
   kind: Schema.Literal('view'),
-  placement: Schema.Literals(['settings', 'tool', 'page']),
+  placement: Schema.Literals([
+    'settings',
+    'tool',
+    'page',
+    'status-bar',
+    'diff-lens',
+    'decision-card',
+  ]),
   view: extensionViewSchema,
 })
+export const extensionEventHookSchema = strictStruct({
+  id: extensionKeySchema,
+  event: Schema.Literals([
+    'turn.completed',
+    'pr.opened',
+    'ci.failed',
+    'bot.wakeup',
+    'approval.requested',
+  ]),
+  contributionId: extensionKeySchema,
+  permission: Schema.Literals(['read-only', 'propose']),
+})
+export type ExtensionEventHook = typeof extensionEventHookSchema.Type
 export const extensionContributionSchema = Schema.Union([
   strictStruct({
     ...common,
@@ -53,7 +73,7 @@ const unique = (items: readonly { id: string }[]) =>
   new Set(items.map((item) => item.id)).size === items.length
 export const studioExtensionManifestSchema = strictStruct({
   id: extensionKeySchema,
-  version: Schema.Literal(1),
+  version: Schema.Literals([1, 2]),
   name: label,
   contributions: refine(
     mutableArray(extensionContributionSchema).check(Schema.isMaxLength(16)),
@@ -61,10 +81,18 @@ export const studioExtensionManifestSchema = strictStruct({
     'Contribution IDs must be unique',
   ),
   settings: Schema.optionalKey(refine(fields, unique, 'Setting IDs must be unique')),
+  hooks: Schema.optionalKey(
+    refine(
+      mutableArray(extensionEventHookSchema).check(Schema.isMaxLength(8)),
+      unique,
+      'Hook IDs must be unique',
+    ),
+  ),
 }).pipe(
   Schema.check(
     Schema.makeFilter((manifest) => {
       const settings = new Map(manifest.settings?.map((field) => [field.id, field.default]))
+      const contributionIds = new Set(manifest.contributions.map((item) => item.id))
       const tools = new Set(
         manifest.contributions.filter((item) => item.kind === 'tool').map((item) => item.id),
       )
@@ -75,6 +103,14 @@ export const studioExtensionManifestSchema = strictStruct({
       const apps = new Set(
         manifest.contributions.filter((item) => item.kind === 'app').map((item) => item.id),
       )
+      for (const hook of manifest.hooks ?? []) {
+        if (!contributionIds.has(hook.contributionId)) {
+          return {
+            path: ['hooks', hook.id, 'contributionId'],
+            issue: `Unknown contribution "${hook.contributionId}" referenced by hook "${hook.id}"`,
+          }
+        }
+      }
       for (const contribution of manifest.contributions) {
         if (contribution.kind !== 'view') continue
         const issue = extensionViewIssue(contribution.view, settings, tools, results, apps)

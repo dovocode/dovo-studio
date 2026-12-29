@@ -1196,15 +1196,15 @@ export function ComposerModelPicker({
                             </span>
                           )}
                         </span>
-                        {accessibleDetails && (
-                          <span id={detailId} className="sr-only">
-                            {accessibleDetails}
-                          </span>
-                        )}
                         {selected && (
                           <Check className="ml-auto size-3.5 shrink-0 text-ink-accent" />
                         )}
                       </button>
+                      {accessibleDetails && (
+                        <span id={detailId} className="sr-only">
+                          {accessibleDetails}
+                        </span>
+                      )}
                       {!item.agent && !item.providerDefault && manageModels && (
                         <button
                           type="button"

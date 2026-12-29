@@ -35,6 +35,19 @@ ipcRenderer.on('os:notifications-paused', (_event, value: unknown) => {
   paused = value === true
 })
 contextBridge.exposeInMainWorld('dovo', {
+  shadowPairOcr: (capture: boolean): Promise<string | undefined> =>
+    ipcRenderer.invoke('shadow-pair:ocr', capture),
+  configureStudioShortcuts: (enabled: boolean): Promise<string[]> =>
+    ipcRenderer.invoke('os:studio-shortcuts', enabled),
+  onStudioShortcut: (
+    listener: (action: import('./studio-shortcuts.js').StudioShortcut) => void,
+  ) => {
+    const handler = (_event: Electron.IpcRendererEvent, action: unknown) => {
+      if (action === 'friction-report' || action === 'decision-deck') listener(action)
+    }
+    ipcRenderer.on('os:studio-shortcut', handler)
+    return () => ipcRenderer.removeListener('os:studio-shortcut', handler)
+  },
   shouldNotify: (kind: string, skipFinished: boolean) => shouldNotify(kind, skipFinished, paused),
   updateTray: (enabled: boolean, running: number, waiting: number) =>
     ipcRenderer.invoke('os:update-tray', enabled, running, waiting),

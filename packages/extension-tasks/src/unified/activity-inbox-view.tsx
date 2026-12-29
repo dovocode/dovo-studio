@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react'
+import { ListChecks } from 'lucide-react'
 import { randomUUID, responses, type RuntimeOverview } from '@dovo/protocol'
 import {
   questionAnswerPayload,
@@ -7,6 +8,7 @@ import {
   type StudioViewProps,
 } from '@dovo/studio-core'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
+import { Button } from '@dovo/studio-ui'
 import { taskSources } from '../list/task-collection'
 import { settleInboxThread, taskActionClient, useTaskActionStore } from '../list/task-row-actions'
 import { UnifiedActivityInbox } from './activity-inbox'
@@ -232,6 +234,16 @@ export default function ActivityInboxView({ entityId, navigationKey }: StudioVie
         activeSource?.online && (
           <ComputerRules key={activeSource.runtimeId ?? 'local'} source={activeSource} />
         )
+      }
+      actions={
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => host.navigate({ viewId: 'decision-deck' })}
+        >
+          <ListChecks aria-hidden="true" className="size-3.5" />
+          {uiText('Decide one by one')}
+        </Button>
       }
       runtimes={runtimeInputs}
       onlineComputersCount={onlineComputersCount}

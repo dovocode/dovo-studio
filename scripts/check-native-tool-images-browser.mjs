@@ -97,6 +97,11 @@ export const useRuntime=()=>({connected:window.connected,connection:{address:'ht
             importer: `${desktopDir}/src/chat/thread`,
             contents: 'export const ArtifactCard=()=>null;',
           },
+          {
+            path: '../actions/fork-from-step',
+            importer: `${desktopDir}/src/chat/thread`,
+            contents: 'export const ForkFromStep=()=>null;',
+          },
         ]
     const built = await bundleBrowser(
       {

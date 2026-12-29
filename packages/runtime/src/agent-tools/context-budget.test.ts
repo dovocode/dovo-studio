@@ -5,6 +5,19 @@ import { taskToolsServer } from './config.js'
 import { modelToolInstructions } from '../agents/execution/model-tool-instructions.js'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv-provider.js'
 
+const domainToolNames = [
+  'knowledge_brain',
+  'capability_lease',
+  'egress_proxy',
+  'decision_deck',
+  'bug_capsule',
+  'proof_ledger',
+  'sovereign_app',
+  'mission_program',
+  'client_vault',
+  'frontier_ops',
+] as const
+
 // Measure the real advertised schemas, including generated unions and Studio tools.
 // Character counts are deterministic budgets, not tokenizer-specific token counts.
 it.each([false, true])(
@@ -66,6 +79,16 @@ it.each([false, true])(
       expect(codeCharacters).toBeLessThanOrEqual(1200)
       const schemas = new AjvJsonSchemaValidator()
       const strictCalls: Record<string, object> = {
+        knowledge_brain: { action: 'search' },
+        capability_lease: { action: 'list' },
+        egress_proxy: { action: 'get_policy' },
+        decision_deck: { action: 'list' },
+        bug_capsule: { action: 'list' },
+        proof_ledger: { action: 'list' },
+        sovereign_app: { action: 'list' },
+        mission_program: { action: 'list' },
+        client_vault: { action: 'list' },
+        frontier_ops: { action: 'file_locks' },
         thread_prepare: { key: 'review', title: 'Review', prompt: 'Review the API' },
         response_prepare: {
           key: 'reply',
@@ -265,7 +288,7 @@ it.each([false, true])(
       const extensionDescription = extensions?.description?.length ?? 0
       expect(extensionCharacters).toBeLessThanOrEqual(950)
       expect(extensionDescription).toBeLessThanOrEqual(300)
-      expect(tools).toHaveLength(full ? 86 : 63)
+      expect(tools).toHaveLength(full ? 96 : 73)
       const deployment = tools.find((tool) => tool.name === 'device_deploy')
       expect(!!deployment).toBe(full)
       const deploymentCharacters = deployment ? JSON.stringify(deployment).length + 1 : 0
@@ -298,6 +321,22 @@ it.each([false, true])(
       const dryRunText = ' dryRun tests automation with sample input; changes nothing.'
       const studioAutomations = tools.find((tool) => tool.name === 'studio_automations')
       expect(studioAutomations?.description?.includes(dryRunText) ?? false).toBe(full)
+      const domainToolEntries = domainToolNames.map((name) => {
+        const tool = tools.find((entry) => entry.name === name)
+        if (!tool) throw new Error('Missing tool ' + name)
+        expect(tool.description?.length).toBeLessThanOrEqual(220)
+        return tool
+      })
+      const domainToolCharacters = domainToolEntries.reduce(
+        (total, tool) => total + JSON.stringify(tool).length + 1,
+        0,
+      )
+      const domainToolDescriptions = domainToolEntries.reduce(
+        (total, tool) => total + (tool.description?.length ?? 0),
+        0,
+      )
+      expect(domainToolCharacters).toBeLessThanOrEqual(15000)
+      expect(domainToolDescriptions).toBeLessThanOrEqual(1500)
       // Account for the MCP efficiency, orchestration & composable primitive suite separately.
       const efficiencyToolNames = [
         'thread_wait_barrier',
@@ -353,7 +392,8 @@ it.each([false, true])(
           dashboardDescriptionCharacters -
           eventDescriptionCharacters -
           extensionDescription -
-          efficiencyDescriptionCharacters,
+          efficiencyDescriptionCharacters -
+          domainToolDescriptions,
       ).toBeLessThanOrEqual(full ? 13500 : 7500)
       const terminalRename = tools.find((tool) => tool.name === 'terminal_rename')
       expect(terminalRename).toBeDefined()
@@ -565,7 +605,8 @@ it.each([false, true])(
           eventCharacters -
           extensionCharacters -
           workflowToolSchemaCharacters -
-          efficiencyCharacters,
+          efficiencyCharacters -
+          domainToolCharacters,
       ).toBeLessThanOrEqual(full ? 62000 : 15500)
       expect(
         descriptionCharacters -
@@ -584,6 +625,7 @@ it.each([false, true])(
           eventDescriptionCharacters -
           extensionDescription -
           efficiencyDescriptionCharacters -
+          domainToolDescriptions -
           automationTools.reduce((total, tool) => total + (tool?.description?.length ?? 0), 0),
       ).toBeLessThanOrEqual(full ? 12900 : 4800)
       expect(tools.map((tool) => tool.name)).toEqual(
@@ -880,6 +922,22 @@ it('shrinks advertised tool context by over 65% in compact discovery mode while 
     expect(lazyNames).not.toContain('workspace_intel')
     expect(lazyNames).not.toContain('dashboards')
     const compactNames = compact.tools.map((tool) => tool.name)
+    for (const name of domainToolNames) {
+      expect(compactNames).not.toContain(name)
+      expect(lazyNames).not.toContain(name)
+    }
+    const domainToolDiscovery = await compact.client.callTool({
+      name: 'code',
+      arguments: {
+        code:
+          'const names = ' +
+          JSON.stringify(domainToolNames) +
+          '; const found = []; for (const name of names) {const result = await tools.search({source:"dovo", query:name, detail:"summary"}); if(result.tools.some(t=>t.name===name) && typeof tools.dovo[name]==="function") found.push(name)} return found',
+      },
+    })
+    expect(domainToolDiscovery.isError).not.toBe(true)
+    const discoveryText = domainToolDiscovery.content as { text: string }[]
+    expect(JSON.parse(discoveryText[0].text).result).toEqual(domainToolNames)
     expect(compactNames).toContain('devices')
     expect(compactNames).toContain('secure_input')
     expect(compactNames).toContain('code_intel')

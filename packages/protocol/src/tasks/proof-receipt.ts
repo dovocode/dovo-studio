@@ -1,3 +1,5 @@
+import { Schema } from 'effect'
+import { maxValue, minValue, strictStruct } from '../shared/schema.js'
 import type { Task, TaskTurn } from '../workspace.js'
 import { toolPresentation } from '../conversation/presentation/tool-presentation.js'
 import { hasToolImages } from '../conversation/tool-images.js'
@@ -288,3 +290,81 @@ export function formatProofSummary(
   if (shortRev) parts.push(shortRev)
   return parts.join(' · ')
 }
+
+export const PROOFS_GIT_NOTES_REF = 'refs/notes/dovo-proof'
+
+export type SignedProofLedgerCheckDigest = {
+  command: string
+  status: 'passed' | 'failed'
+  exitCode: number
+  outputSha256: string
+  verifiedAt: string
+}
+
+export type SignedProofLedgerPayload = {
+  version: 1
+  commitSha: string
+  treeOid: string
+  runtimeId: string
+  deviceId?: string
+  sandboxMode: 'host' | 'container-none' | 'container-allowlisted'
+  egressAllowlistHash?: string
+  checks: SignedProofLedgerCheckDigest[]
+  formalModelsPassed: number
+  visualCaptureDigests: string[]
+  redTeamFindingsCount: number
+  issuedAt: string
+}
+
+export type SignedProofLedgerEntry = {
+  payload: SignedProofLedgerPayload
+  algorithm: 'ed25519'
+  publicKeyBase64: string
+  signatureBase64: string
+  deviceApprovalSignatureBase64?: string
+}
+
+/** Deterministic canonical JSON string signed by Ed25519 for offline `dovo verify-proof`. */
+export function canonicalProofLedgerPayload(payload: SignedProofLedgerPayload): string {
+  const sortedChecks = [...payload.checks]
+    .map((c) => ({
+      command: normalizeRevisionCheckCommand(c.command),
+      exitCode: c.exitCode,
+      outputSha256: c.outputSha256,
+      status: c.status,
+      verifiedAt: c.verifiedAt,
+    }))
+    .sort(
+      (a, b) =>
+        a.command.localeCompare(b.command) ||
+        a.verifiedAt.localeCompare(b.verifiedAt) ||
+        a.outputSha256.localeCompare(b.outputSha256) ||
+        a.status.localeCompare(b.status) ||
+        a.exitCode - b.exitCode,
+    )
+  return JSON.stringify({
+    checks: sortedChecks,
+    commitSha: payload.commitSha,
+    deviceId: payload.deviceId ?? null,
+    egressAllowlistHash: payload.egressAllowlistHash ?? null,
+    formalModelsPassed: payload.formalModelsPassed,
+    issuedAt: payload.issuedAt,
+    redTeamFindingsCount: payload.redTeamFindingsCount,
+    runtimeId: payload.runtimeId,
+    sandboxMode: payload.sandboxMode,
+    treeOid: payload.treeOid,
+    version: payload.version,
+    visualCaptureDigests: [...payload.visualCaptureDigests].sort(),
+  })
+}
+
+const proofToolId = maxValue(minValue(Schema.String, 1), 200)
+
+export const proofLedgerToolInputSchema = strictStruct({
+  action: Schema.Literals(['sign', 'verify', 'inspect', 'list']),
+  commitSha: Schema.optional(maxValue(minValue(Schema.String, 7), 64)),
+  repositoryId: Schema.optional(proofToolId),
+  taskId: Schema.optional(proofToolId),
+  includeDeviceSignature: Schema.optional(Schema.Boolean),
+})
+export type ProofLedgerToolInput = Schema.Schema.Type<typeof proofLedgerToolInputSchema>

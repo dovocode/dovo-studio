@@ -17,6 +17,7 @@ import {
   studioExtensionManifestSchema,
   studioMarketplaceRequestSchema,
   type ExtensionContribution,
+  type ExtensionEventHook,
   type StudioExtensionCommand,
   type StudioExtensionComponentVersion,
   type StudioExtensionEntry,
@@ -58,6 +59,14 @@ function settingsFor(
 }
 
 function validate(manifest: StudioExtensionManifest) {
+  if (
+    manifest.version === 1 &&
+    (manifest.hooks?.length ||
+      manifest.contributions.some(
+        (c) => c.kind === 'view' && !['tool', 'page', 'settings'].includes(c.placement),
+      ))
+  )
+    throw new HttpError(400, 'Use version 2 for event hooks and additional view placements.')
   const settings = new Set(manifest.settings?.map((field) => field.id))
   for (const contribution of manifest.contributions) {
     if (isStudioDataSource(contribution)) {
@@ -137,7 +146,17 @@ function projectEntry(
         )
       })
       .map((item) => projectContribution(item, version))
-    return { ...manifest, contributions }
+    return {
+      ...manifest,
+      contributions,
+      ...(manifest.hooks
+        ? {
+            hooks: manifest.hooks.filter((h) =>
+              contributions.some((c) => c.id === h.contributionId),
+            ),
+          }
+        : {}),
+    }
   }
   return {
     ...entry,
@@ -276,6 +295,40 @@ export class StudioExtensions {
       throw new HttpError(403, 'Allow this extension to use the MCP App tools first.')
   }
 
+  private hookEvents: Array<
+    ExtensionEventHook & {
+      extensionId: string
+      revision: number
+      taskId: string
+      createdAt: string
+    }
+  > = []
+  dispatchEvent(event: ExtensionEventHook['event'], taskId: string) {
+    const deliveries = this.storage()
+      .prepare('SELECT * FROM studio_extensions ORDER BY id')
+      .all()
+      .flatMap((row) => {
+        const { enabled, installed, id, revision } = this.decodeRow(row).extension
+        if (!enabled || installed?.version !== 2) return []
+        return (installed.hooks ?? [])
+          .filter((h) => h.event === event)
+          .map((h) => ({
+            ...h,
+            extensionId: id,
+            revision,
+            taskId,
+            createdAt: new Date().toISOString(),
+          }))
+      })
+    this.hookEvents = [...this.hookEvents, ...deliveries].slice(-128)
+    return deliveries
+  }
+  recentHooks() {
+    return this.hookEvents.filter((event) => {
+      const current = this.get(event.extensionId)?.extension
+      return current?.enabled && current.revision === event.revision
+    })
+  }
   private storage() {
     if (!this.ready) {
       this.db.exec(
@@ -819,6 +872,8 @@ export class StudioExtensions {
             403,
             'Agents can only install their own extension drafts with sources in this thread.',
           )
+        if (agent && current.draft.hooks?.length)
+          throw new HttpError(403, 'A paired user must approve event hooks.')
         if (agent && current.draft.contributions.some((item) => item.kind === 'cli'))
           throw new HttpError(
             403,

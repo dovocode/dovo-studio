@@ -9,6 +9,20 @@ private struct ShareDestinationOption {
   let title: String
 }
 
+private enum ShareActionIntent: String, CaseIterable {
+  case draft
+  case queryRepo = "query_repo"
+  case startFix = "start_fix"
+
+  var title: String {
+    switch self {
+    case .draft: return "Attach to draft"
+    case .queryRepo: return "Query repo"
+    case .startFix: return "Start fix"
+    }
+  }
+}
+
 // Each extension invocation owns its directory. Identical intentional shares remain distinct.
 class ShareIntoViewController: SLComposeServiceViewController {
   private var started = false
@@ -17,6 +31,7 @@ class ShareIntoViewController: SLComposeServiceViewController {
   private var directory: URL!
   private var destinations: [ShareDestinationOption] = []
   private var selectedDestinationIndex = 0
+  private var selectedIntentIndex = 0
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -26,23 +41,41 @@ class ShareIntoViewController: SLComposeServiceViewController {
 
   override func isContentValid() -> Bool { true }
 
-  /// In-sheet destination picker letting users target a recent thread or start a new thread (#50).
+  /// In-sheet destination and copilot action pickers letting users target a recent thread
+  /// or choose Attach to draft, Query repo, or Start fix (#50, #283).
   override func configurationItems() -> [Any]! {
     if destinations.isEmpty {
       destinations = loadShareDestinations()
     }
-    guard let item = SLComposeSheetConfigurationItem() else { return [] }
-    let current = destinations.indices.contains(selectedDestinationIndex)
-      ? destinations[selectedDestinationIndex]
-      : ShareDestinationOption(id: "", runtimeId: nil, title: "New thread")
-    item.title = "Destination"
-    item.value = current.title
-    item.tapHandler = { [weak self] in
-      guard let self, !self.destinations.isEmpty else { return }
-      self.selectedDestinationIndex = (self.selectedDestinationIndex + 1) % self.destinations.count
-      self.reloadConfigurationItems()
+    var items: [SLComposeSheetConfigurationItem] = []
+    if let destinationItem = SLComposeSheetConfigurationItem() {
+      let current = destinations.indices.contains(selectedDestinationIndex)
+        ? destinations[selectedDestinationIndex]
+        : ShareDestinationOption(id: "", runtimeId: nil, title: "New thread")
+      destinationItem.title = "Destination"
+      destinationItem.value = current.title
+      destinationItem.tapHandler = { [weak self] in
+        guard let self, !self.destinations.isEmpty else { return }
+        self.selectedDestinationIndex = (self.selectedDestinationIndex + 1) % self.destinations.count
+        self.reloadConfigurationItems()
+      }
+      items.append(destinationItem)
     }
-    return [item]
+    if let actionItem = SLComposeSheetConfigurationItem() {
+      let intents = ShareActionIntent.allCases
+      let currentIntent = intents.indices.contains(selectedIntentIndex)
+        ? intents[selectedIntentIndex]
+        : .draft
+      actionItem.title = "Action"
+      actionItem.value = currentIntent.title
+      actionItem.tapHandler = { [weak self] in
+        guard let self else { return }
+        self.selectedIntentIndex = (self.selectedIntentIndex + 1) % intents.count
+        self.reloadConfigurationItems()
+      }
+      items.append(actionItem)
+    }
+    return items
   }
 
   private func loadShareDestinations() -> [ShareDestinationOption] {
@@ -121,6 +154,11 @@ class ShareIntoViewController: SLComposeServiceViewController {
           }
         } catch { issue = error.localizedDescription; payloads = [] }
         var manifest: [String: Any] = ["id": handoffId, "payloads": payloads]
+        let intents = ShareActionIntent.allCases
+        let selectedIntent = intents.indices.contains(selectedIntentIndex)
+          ? intents[selectedIntentIndex]
+          : .draft
+        manifest["shareIntent"] = selectedIntent.rawValue
         let chosen = destinations.indices.contains(selectedDestinationIndex)
           ? destinations[selectedDestinationIndex]
           : nil

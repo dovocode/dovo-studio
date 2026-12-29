@@ -5494,6 +5494,19 @@ final class KeyboardViewController: UIInputViewController {
     let row3 = makeRowStack(spacing: 6)
     row3.distribution = .fillEqually
     row3.addArrangedSubview(
+      makePillButton(title: "Query repo", highlighted: false) { [weak self] in
+        self?.runQuickAiRepoQuery()
+      }
+    )
+    row3.addArrangedSubview(
+      makePillButton(title: "Start fix", highlighted: false) { [weak self] in
+        self?.startFixFromContext()
+      }
+    )
+
+    let row4 = makeRowStack(spacing: 6)
+    row4.distribution = .fillEqually
+    row4.addArrangedSubview(
       makePillButton(title: "Ask custom…", highlighted: true) { [weak self] in
         self?.quickAiCustomMode = true
         self?.rebuildOverlay()
@@ -5502,7 +5515,80 @@ final class KeyboardViewController: UIInputViewController {
     stack.addArrangedSubview(row1)
     stack.addArrangedSubview(row2)
     stack.addArrangedSubview(row3)
+    stack.addArrangedSubview(row4)
     embedScrollList(header: header, contentStack: stack)
+  }
+
+  private func runQuickAiRepoQuery() {
+    let field = currentFieldText()
+    let contextText = field.isEmpty ? (UIPasteboard.general.string ?? "") : field
+    let trimmed = contextText.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else {
+      quickAiHandoff = nil
+      quickAiError = "Type or copy an error or code snippet first to query your repo."
+      rebuildOverlay()
+      return
+    }
+    let projectName = selectedProject()?.name
+    guard let machine = selectedMachine(), machine.online else {
+      quickAiHandoff = nil
+      quickAiError = "No paired computer is online."
+      rebuildOverlay()
+      return
+    }
+    quickAiHandoff = KeyboardHandoff.repoQuery(
+      context: trimmed, projectName: projectName, machineId: machine.id)
+    guard machine.route.isDirect else {
+      quickAiError = connectOnlyMessage(for: machine)
+      rebuildOverlay()
+      return
+    }
+    quickAiBusy = true
+    quickAiError = nil
+    quickAiResult = nil
+    rebuildOverlay()
+
+    let client = store.client(for: machine)
+    Task { [weak self] in
+      let result: Result<String, Error>
+      do {
+        result = .success(
+          try await client.queryRepo(
+            question: "Find the relevant files and explain the root cause.",
+            context: trimmed,
+            projectName: projectName))
+      } catch {
+        result = .failure(error)
+      }
+      guard let self else { return }
+      self.quickAiBusy = false
+      switch result {
+      case .success(let answer):
+        self.quickAiHandoff = nil
+        self.quickAiResult = answer
+      case .failure(let error):
+        self.quickAiError = error.localizedDescription
+      }
+      self.rebuildOverlay()
+    }
+  }
+
+  private func startFixFromContext() {
+    let field = currentFieldText()
+    let contextText = field.isEmpty ? (UIPasteboard.general.string ?? "") : field
+    let trimmed = contextText.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else {
+      quickAiHandoff = nil
+      quickAiError = "Type or copy an error or issue first to start a fix."
+      rebuildOverlay()
+      return
+    }
+    threadPromptText = KeyboardRuntimeClient.fixPrompt(
+      from: trimmed, projectName: selectedProject()?.name)
+    threadStatusMessage = nil
+    threadHandoff = nil
+    activeOverlay = .quickThread
+    rebuildOverlay()
   }
 
   private func runQuickAiTransform(_ instruction: String) {

@@ -1,0 +1,434 @@
+import { Schema } from 'effect'
+import {
+  autopilotBudgetSchema,
+  architectureTwinNodeSchema,
+  botDvrFrameSchema,
+  bugCapsuleSchema,
+  capabilityLeaseSchema,
+  clientProofOfWorkReportSchema,
+  clientVaultSchema,
+  decisionDeckItemSchema,
+  decisionDeckResolutionSchema,
+  egressAuditEntrySchema,
+  egressPolicySchema,
+  episodicLessonSchema,
+  federatedMemorySyncPolicySchema,
+  fileCollisionAlertSchema,
+  fileOwnershipClaimSchema,
+  intentDiffGroupSchema,
+  knowledgeSearchHitSchema,
+  localModelPoolEntrySchema,
+  missionProgramSchema,
+  morningExecutiveBriefSchema,
+  mutableArray,
+  mutableStruct,
+  pairReviewRoomSchema,
+  privateEvalBenchmarkSchema,
+  redTeamFindingSchema,
+  sovereignAppSchema,
+  stackedPrSliceSchema,
+  type BugCapsuleToolInput,
+  type CapabilityLeaseToolInput,
+  type ClientVaultToolInput,
+  type DecisionDeckToolInput,
+  type EgressPolicy,
+  type EgressProxyToolInput,
+  type FrontierOpsToolInput,
+  type KnowledgeBrainToolInput,
+  type MissionProgramToolInput,
+  type ProofLedgerToolInput,
+  type RuntimeSnapshot,
+  type SovereignAppToolInput,
+} from '@dovo/protocol'
+import type { InterfaceValues } from './interface-language'
+import { fleetFeatureAccess, type FleetFeature } from './fleet-capabilities'
+import type { WorkspaceRequest } from './workspace/context'
+
+/** One owner computer: requests and its snapshot must belong to the same connection. */
+export type FleetClient = {
+  request: WorkspaceRequest
+  snapshot: RuntimeSnapshot | null | undefined
+  uiText: (text: string, values?: InterfaceValues) => string
+}
+
+/** Unavailable is an expected answer from an older computer. Failed requests still throw. */
+export type FleetResult<T> =
+  | { status: 'ready'; data: T }
+  | { status: 'unavailable'; reason: 'connect' | 'update'; message: string }
+
+type FleetInputs = {
+  'knowledge-brain': KnowledgeBrainToolInput
+  'egress-proxy': EgressProxyToolInput
+  'capability-leases': CapabilityLeaseToolInput
+  'decision-deck': DecisionDeckToolInput
+  'bug-capsule': BugCapsuleToolInput
+  'proof-ledger': ProofLedgerToolInput
+  'sovereign-apps': SovereignAppToolInput
+  'mission-programs': MissionProgramToolInput
+  'client-vaults': ClientVaultToolInput
+  'frontier-workflows': FrontierOpsToolInput
+}
+type FleetRoute = keyof FleetInputs
+
+/** Must match `devicePath` in packages/runtime/src/agent-tools/domain-tools.ts. */
+export const fleetRoutes = {
+  'knowledge-brain': '/api/knowledge-brain',
+  'egress-proxy': '/api/egress-proxy',
+  'capability-leases': '/api/capability-lease',
+  'decision-deck': '/api/decision-deck',
+  'bug-capsule': '/api/bug-capsule',
+  'proof-ledger': '/api/proof-ledger',
+  'sovereign-apps': '/api/sovereign-app',
+  'mission-programs': '/api/mission-program',
+  'client-vaults': '/api/client-vault',
+  'frontier-workflows': '/api/frontier-ops',
+} as const satisfies Record<Exclude<FleetFeature, 'extensions-v2'>, string>
+
+/** What a command acts on. The computer rejects a command outside this thread or project. */
+export type FleetTarget = { taskId?: string; repositoryId?: string }
+
+async function callFleet<F extends FleetRoute, S extends Schema.Codec<unknown, unknown>>(
+  { request, snapshot, uiText }: FleetClient,
+  feature: F,
+  command: FleetInputs[F],
+  schema: S,
+  { taskId, repositoryId }: FleetTarget = {},
+  /** Extra data that only a paired device can send. Agents cannot use it. */
+  details?: Record<string, unknown>,
+): Promise<FleetResult<S['Type']>> {
+  const access = fleetFeatureAccess(snapshot, feature, uiText)
+  if (!access.available)
+    return { status: 'unavailable', reason: access.reason, message: access.message }
+  const body = {
+    ...(taskId ? { taskId } : {}),
+    ...(repositoryId ? { repositoryId } : {}),
+    command,
+    ...(details ? { details } : {}),
+  }
+  return { status: 'ready', data: await request(fleetRoutes[feature], body, schema) }
+}
+
+const lessons = mutableStruct({ lessons: mutableArray(episodicLessonSchema) })
+const lesson = mutableStruct({ lesson: episodicLessonSchema })
+const hits = mutableStruct({ hits: mutableArray(knowledgeSearchHitSchema) })
+const syncPolicy = mutableStruct({ policy: federatedMemorySyncPolicySchema })
+
+/** Lessons cite files, so the computer reads them through one thread's checkout. */
+export const searchKnowledge = (
+  client: FleetClient,
+  taskId: string,
+  input: { query: string; limit?: number },
+) => callFleet(client, 'knowledge-brain', { action: 'search', ...input }, hits, { taskId })
+export const listLessons = (client: FleetClient, taskId: string) =>
+  callFleet(client, 'knowledge-brain', { action: 'list_lessons' }, lessons, { taskId })
+export const setLessonStatus = (
+  client: FleetClient,
+  taskId: string,
+  lessonId: string,
+  status: 'proposed' | 'accepted' | 'dismissed',
+) =>
+  callFleet(client, 'knowledge-brain', { action: 'set_lesson_status', lessonId, status }, lesson, {
+    taskId,
+  })
+export const readKnowledgeSync = (client: FleetClient, taskId: string) =>
+  callFleet(client, 'knowledge-brain', { action: 'sync_status' }, syncPolicy, { taskId })
+
+const leases = mutableStruct({ leases: mutableArray(capabilityLeaseSchema) })
+const lease = mutableStruct({ lease: capabilityLeaseSchema })
+
+export const listLeases = (client: FleetClient, target: FleetTarget = {}) =>
+  callFleet(client, 'capability-leases', { action: 'list' }, leases, target)
+export type NewLease = Pick<
+  CapabilityLeaseToolInput,
+  'label' | 'pathGlobs' | 'commandPrefixes' | 'domains' | 'durationMinutes'
+>
+export const createLease = (client: FleetClient, target: FleetTarget, input: NewLease) =>
+  callFleet(client, 'capability-leases', { action: 'propose', ...input }, lease, target)
+export const revokeLease = (client: FleetClient, leaseId: string) =>
+  callFleet(client, 'capability-leases', { action: 'revoke', leaseId }, lease)
+
+const policy = mutableStruct({ policy: egressPolicySchema })
+const auditLog = mutableStruct({ entries: mutableArray(egressAuditEntrySchema) })
+
+export type EgressScope = Pick<EgressPolicy, 'scopeId' | 'scopeKind'>
+export const readEgressPolicy = (client: FleetClient, scope: EgressScope) =>
+  callFleet(client, 'egress-proxy', { action: 'get_policy', ...scope }, policy)
+export const saveEgressPolicy = (
+  client: FleetClient,
+  {
+    scopeId,
+    scopeKind,
+    mode,
+    allowedDomains,
+    blockedDomains,
+    allowLocalNetwork,
+  }: Omit<EgressPolicy, 'credentialInjections' | 'updatedAt'>,
+) =>
+  callFleet(
+    client,
+    'egress-proxy',
+    {
+      action: 'set_policy',
+      scopeId,
+      scopeKind,
+      mode,
+      allowedDomains,
+      blockedDomains,
+      allowLocalNetwork,
+    },
+    policy,
+  )
+export const readEgressAudit = (client: FleetClient, scopeId: string, limit = 50) =>
+  callFleet(client, 'egress-proxy', { action: 'audit_log', scopeId, limit }, auditLog)
+
+const deckItems = mutableStruct({ items: mutableArray(decisionDeckItemSchema) })
+const resolution = mutableStruct({ resolution: decisionDeckResolutionSchema })
+const brief = mutableStruct({ brief: morningExecutiveBriefSchema })
+const budget = mutableStruct({ budget: autopilotBudgetSchema })
+
+export const listDecisions = (client: FleetClient) =>
+  callFleet(client, 'decision-deck', { action: 'list' }, deckItems)
+/** Send the same `requestId` again after a lost reply. The computer returns the first receipt. */
+export const resolveDecision = (
+  client: FleetClient,
+  input: Required<Pick<DecisionDeckToolInput, 'itemId' | 'requestId' | 'decision'>> &
+    Pick<DecisionDeckToolInput, 'note'>,
+) => callFleet(client, 'decision-deck', { action: 'resolve', ...input }, resolution)
+export const readMorningBrief = (client: FleetClient, periodHours = 12) =>
+  callFleet(client, 'decision-deck', { action: 'morning_brief', periodHours }, brief)
+export const readAutopilotBudget = (client: FleetClient) =>
+  callFleet(client, 'decision-deck', { action: 'budget_status' }, budget)
+
+const capsule = mutableStruct({ capsule: bugCapsuleSchema })
+const capsules = mutableStruct({ capsules: mutableArray(bugCapsuleSchema) })
+
+export const captureBugCapsule = (
+  client: FleetClient,
+  { taskId, url, summary }: { taskId: string; url: string; summary?: string },
+) =>
+  callFleet(
+    client,
+    'bug-capsule',
+    { action: 'capture', url, ...(summary ? { summary } : {}) },
+    capsule,
+    { taskId },
+  )
+export const listBugCapsules = (client: FleetClient, taskId?: string) =>
+  callFleet(client, 'bug-capsule', { action: 'list' }, capsules, { taskId })
+
+const signedCommits = mutableStruct({ commits: mutableArray(Schema.String) })
+const verification = Schema.Union([
+  mutableStruct({
+    valid: Schema.Literal(true),
+    commitSha: Schema.String,
+    checks: Schema.Number,
+    failed: Schema.Number,
+  }),
+  mutableStruct({ valid: Schema.Literal(false), reason: Schema.String }),
+])
+export type ProofVerification = typeof verification.Type
+
+/** Proofs are Git notes, so the computer reads them through one thread's checkout. */
+export const listSignedCommits = (client: FleetClient, taskId: string) =>
+  callFleet(client, 'proof-ledger', { action: 'list' }, signedCommits, { taskId })
+export const verifyProof = (client: FleetClient, taskId: string, commitSha: string) =>
+  callFleet(client, 'proof-ledger', { action: 'verify', commitSha }, verification, { taskId })
+
+const app = mutableStruct({ app: sovereignAppSchema })
+const apps = mutableStruct({ apps: mutableArray(sovereignAppSchema) })
+
+export const listSovereignApps = (client: FleetClient, repositoryId: string) =>
+  callFleet(client, 'sovereign-apps', { action: 'list' }, apps, { repositoryId })
+export const createSovereignApp = (
+  client: FleetClient,
+  repositoryId: string,
+  input: Required<Pick<SovereignAppToolInput, 'slug' | 'name' | 'uiEntryKind' | 'uiSource'>> &
+    Pick<SovereignAppToolInput, 'description' | 'pinnedDesktop'>,
+) => callFleet(client, 'sovereign-apps', { action: 'create', ...input }, app, { repositoryId })
+export const rollbackSovereignApp = (client: FleetClient, repositoryId: string, appId: string) =>
+  callFleet(client, 'sovereign-apps', { action: 'rollback', appId }, app, { repositoryId })
+export const pinSovereignApp = (
+  client: FleetClient,
+  repositoryId: string,
+  appId: string,
+  pins: { pinnedDesktop?: boolean; pinnedMobile?: boolean },
+) =>
+  callFleet(client, 'sovereign-apps', { action: 'set_pin', appId, ...pins }, app, { repositoryId })
+
+const program = mutableStruct({ program: missionProgramSchema })
+const programs = mutableStruct({ programs: mutableArray(missionProgramSchema) })
+
+export const listMissionPrograms = (client: FleetClient) =>
+  callFleet(client, 'mission-programs', { action: 'list' }, programs)
+export const setMissionPaused = (client: FleetClient, programId: string, paused: boolean) =>
+  callFleet(client, 'mission-programs', { action: paused ? 'pause' : 'resume', programId }, program)
+
+export const createMissionProgram = (
+  client: FleetClient,
+  input: Required<
+    Pick<MissionProgramToolInput, 'name' | 'repositoryIds' | 'dailySpendCapUsd' | 'dailyRetryCap'>
+  >,
+) => callFleet(client, 'mission-programs', { action: 'create', ...input }, program)
+
+const vault = mutableStruct({ vault: clientVaultSchema })
+const vaults = mutableStruct({ vaults: mutableArray(clientVaultSchema) })
+const billingReport = mutableStruct({ report: clientProofOfWorkReportSchema })
+
+export const listClientVaults = (client: FleetClient) =>
+  callFleet(client, 'client-vaults', { action: 'list' }, vaults)
+export const createClientVault = (
+  client: FleetClient,
+  input: Required<Pick<ClientVaultToolInput, 'name' | 'repositoryIds' | 'strictIsolation'>>,
+) => callFleet(client, 'client-vaults', { action: 'create', ...input }, vault)
+export const readBillingReport = (client: FleetClient, vaultId: string, periodDays = 7) =>
+  callFleet(
+    client,
+    'client-vaults',
+    { action: 'billing_report', vaultId, periodDays },
+    billingReport,
+  )
+
+export const readIntentDiff = (client: FleetClient, target: FleetTarget) =>
+  callFleet(
+    client,
+    'frontier-workflows',
+    { action: 'intent_diff' },
+    mutableStruct({ groups: mutableArray(intentDiffGroupSchema) }),
+    target,
+  )
+/** `dryRun` keeps this a preview: no branch or pull request is created. */
+export const previewStackPlan = (client: FleetClient, target: FleetTarget) =>
+  callFleet(
+    client,
+    'frontier-workflows',
+    { action: 'stack_plan', dryRun: true },
+    mutableStruct({ slices: mutableArray(stackedPrSliceSchema) }),
+    target,
+  )
+export const runRedTeamReview = (client: FleetClient, target: FleetTarget) =>
+  callFleet(
+    client,
+    'frontier-workflows',
+    { action: 'red_team_review' },
+    mutableStruct({ findings: mutableArray(redTeamFindingSchema) }),
+    target,
+  )
+export const readFileLocks = (client: FleetClient, repositoryId: string) =>
+  callFleet(
+    client,
+    'frontier-workflows',
+    { action: 'file_locks' },
+    mutableStruct({
+      claims: mutableArray(fileOwnershipClaimSchema),
+      collisions: mutableArray(fileCollisionAlertSchema),
+    }),
+    { repositoryId },
+  )
+/** The computer reads the packages and Git history of one thread's checkout. */
+export const readArchitecture = (client: FleetClient, taskId: string) =>
+  callFleet(
+    client,
+    'frontier-workflows',
+    { action: 'arch_twin' },
+    mutableStruct({ nodes: mutableArray(architectureTwinNodeSchema) }),
+    { taskId },
+  )
+
+const localModels = mutableStruct({ models: mutableArray(localModelPoolEntrySchema) })
+export const listLocalModels = (client: FleetClient) =>
+  callFleet(client, 'frontier-workflows', { action: 'local_models' }, localModels)
+/** The computer manages one local model, so the command names no model. */
+export const setLocalModelLoaded = (client: FleetClient, loaded: boolean) =>
+  callFleet(
+    client,
+    'frontier-workflows',
+    { action: 'local_models', target: loaded ? 'load' : 'unload' },
+    localModels,
+  )
+
+export const listBenchmarks = (client: FleetClient, repositoryId: string) =>
+  callFleet(
+    client,
+    'frontier-workflows',
+    { action: 'eval_arena' },
+    mutableStruct({ benchmarks: mutableArray(privateEvalBenchmarkSchema) }),
+    { repositoryId },
+  )
+/** Save a finished thread as a benchmark. The command decides if an attempt passes. */
+export const saveBenchmark = (
+  client: FleetClient,
+  taskId: string,
+  input: { name: string; verifyCommand: string },
+) =>
+  callFleet(
+    client,
+    'frontier-workflows',
+    { action: 'eval_arena', target: input.name, command: input.verifyCommand },
+    mutableStruct({ benchmark: privateEvalBenchmarkSchema }),
+    { taskId },
+  )
+
+const roomPacketKinds = ['offer', 'answer', 'ice', 'encrypted_comment', 'encrypted_review'] as const
+const roomMessages = mutableStruct({
+  roomId: Schema.String,
+  activePeerCount: Schema.Number,
+  cursor: Schema.Number,
+  packets: mutableArray(
+    mutableStruct({
+      seq: Schema.Number,
+      kind: Schema.Literals(roomPacketKinds),
+      data: Schema.String,
+    }),
+  ),
+})
+export type PairRoomMessages = typeof roomMessages.Type
+export type PairRoomPacket = { kind: (typeof roomPacketKinds)[number]; data: string }
+
+const pairRoom = <S extends Schema.Codec<unknown, unknown>>(
+  client: FleetClient,
+  taskId: string,
+  details: Record<string, unknown>,
+  schema: S,
+) => callFleet(client, 'frontier-workflows', { action: 'pair_room' }, schema, { taskId }, details)
+export const openPairRoom = (client: FleetClient, taskId: string) =>
+  pairRoom(client, taskId, { operation: 'create' }, pairReviewRoomSchema)
+export const joinPairRoom = (
+  client: FleetClient,
+  taskId: string,
+  roomId: string,
+  pairingCode: string,
+) => pairRoom(client, taskId, { operation: 'join', roomId, pairingCode }, roomMessages)
+/** The computer relays packets. It cannot read an encrypted comment. */
+export const sendToPairRoom = (
+  client: FleetClient,
+  taskId: string,
+  roomId: string,
+  packet: PairRoomPacket,
+) => pairRoom(client, taskId, { operation: 'send', roomId, packet }, roomMessages)
+export const readPairRoom = (client: FleetClient, taskId: string, roomId: string, after: number) =>
+  pairRoom(client, taskId, { operation: 'read', roomId, after }, roomMessages)
+export const closePairRoom = (client: FleetClient, taskId: string, roomId: string) =>
+  pairRoom(
+    client,
+    taskId,
+    { operation: 'close', roomId },
+    mutableStruct({ closed: Schema.Boolean }),
+  )
+
+const recording = mutableStruct({
+  enabled: Schema.Boolean,
+  frames: mutableArray(botDvrFrameSchema),
+})
+export const readBotRecording = (client: FleetClient, botId: string) =>
+  callFleet(client, 'frontier-workflows', { action: 'bot_dvr', botId }, recording, {
+    taskId: botId,
+  })
+export const setBotRecording = (client: FleetClient, botId: string, enabled: boolean) =>
+  callFleet(
+    client,
+    'frontier-workflows',
+    { action: 'bot_dvr', botId },
+    recording,
+    { taskId: botId },
+    { enabled },
+  )

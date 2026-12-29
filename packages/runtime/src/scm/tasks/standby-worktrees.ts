@@ -41,6 +41,19 @@ export class StandbyWorktreePool {
     private readonly maxSlots = 4,
   ) {}
 
+  status(commonDir: string, repositoryId: string) {
+    return {
+      warming: this.warming.get(commonDir)?.size ?? 0,
+      entries: (this.slots.get(commonDir) ?? []).map((entry) => ({
+        repositoryId,
+        worktreePath: entry.directory,
+        baseCommit: entry.baseCommit,
+        status: 'ready' as const,
+        warmedAt: new Date(entry.createdAt).toISOString(),
+      })),
+    }
+  }
+
   size(): number {
     let total = 0
     for (const entries of this.slots.values()) total += entries.length

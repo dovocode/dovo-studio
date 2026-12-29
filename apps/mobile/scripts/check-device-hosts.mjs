@@ -92,7 +92,7 @@ const result = await build({
         settings={...input,revision:settings.revision+1,hosts:input.hosts.map(({token,...host})=>({...host,hasToken:!!token || !!settings.hosts.find(saved=>saved.id===host.id)?.hasToken}))};
         return decode(schema,settings);
       };
-      window.runtime={profile,profiles:[profile,destination],connected:true,read:request,call:request};
+      window.runtime={profile,profiles:[profile,destination],overviews:[profile,destination].map(entry=>({profile:entry,connected:true,snapshot:null})),connected:true,read:request,call:request};
       window.runtime.callEffect=(...args)=>Effect.tryPromise({try:()=>request(...args),catch:error=>error});
       window.previewDevices=[
         {id:'remote:host-ios:ios:uuid',hostId:'host-ios',hostName:'Mac devices',name:'iPhone simulator',platform:'ios',kind:'simulator',state:'booted',runtime:'ios'},

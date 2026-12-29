@@ -1,0 +1,323 @@
+import { randomUUID } from 'node:crypto'
+import { studioPeers } from '../studio/peers.js'
+import { Schema } from 'effect'
+import {
+  createRuntimeClient,
+  autopilotBudgetSchema,
+  decisionDeckItemSchema,
+  decisionDeckResolutionSchema,
+  decode,
+  morningExecutiveBriefSchema,
+  shouldTriggerRunawayLoopBreaker,
+  sortDecisionDeckItems,
+  type DecisionDeckItem,
+  type DecisionDeckToolInput,
+} from '@dovo/protocol'
+import type { Services } from '../services.js'
+import { HttpError } from '../errors.js'
+import { now, required, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
+import { workStats } from '../vaults/client-vaults.js'
+
+const loopSchema = Schema.Struct({
+  errors: Schema.Array(Schema.String),
+  paused: Schema.Boolean,
+  updatedAt: Schema.String,
+})
+const choices = (...ids: string[]) =>
+  ids.map((id) => ({ id, label: id, style: 'secondary' as const }))
+export class DecisionDeck {
+  private resolutions
+  private loops
+  private budgets
+  private pending
+  private pauses
+  constructor(
+    private store: RuntimeRecordStore,
+    private runtimeId: string,
+  ) {
+    this.resolutions = store.collection('resolution', decisionDeckResolutionSchema)
+    this.loops = store.collection('loop', loopSchema)
+    this.budgets = store.collection('budget', autopilotBudgetSchema)
+    this.pauses = store.collection('pause_history', decisionDeckItemSchema)
+    this.pending = store.collection('pending', decisionDeckItemSchema)
+  }
+  budget() {
+    return this.budgets.get('runtime') ?? { active: true, maxRepeatedErrorCount: 3 }
+  }
+  setBudget(cmd: DecisionDeckToolInput, active?: boolean) {
+    const old = this.budget()
+    if (cmd.maxSpendUsd !== undefined && cmd.maxSpendUsd < 0)
+      throw new HttpError(400, 'Negative budget')
+    return this.budgets.put('runtime', {
+      active: active ?? old.active,
+      maxSpendUsd: cmd.maxSpendUsd ?? old.maxSpendUsd,
+      maxRepeatedErrorCount: cmd.maxRepeatedErrorCount ?? old.maxRepeatedErrorCount,
+    })
+  }
+  paused(taskId: string) {
+    return this.budget().active && !!this.loops.get(taskId)?.paused
+  }
+  record(taskId: string, error?: string, spent = 0) {
+    const budget = this.budget()
+    const previous = this.loops.get(taskId)
+    if (previous?.paused && budget.active) return true
+    const errors = error?.trim()
+      ? [...(previous?.errors ?? []), sha256(error.trim())].slice(-20)
+      : []
+    const exceeded = budget.maxSpendUsd !== undefined && spent >= budget.maxSpendUsd
+    const paused =
+      budget.active &&
+      (exceeded || shouldTriggerRunawayLoopBreaker(errors, budget.maxRepeatedErrorCount))
+    this.store.db.transaction(() => {
+      this.loops.put(taskId, { errors, paused, updatedAt: now() })
+      if (paused) {
+        const item = this.enqueue(
+          'budget_pause',
+          taskId,
+          exceeded ? 'Spend ceiling reached' : 'Repeated verification error',
+          choices('approve', 'snooze'),
+        )
+        this.pauses.put(item.id, item)
+      }
+    })()
+    return paused
+  }
+  enqueue(
+    kind: 'budget_pause' | 'bot_takeover' | 'egress_prompt',
+    taskId: string,
+    title: string,
+    actionChoices = choices('takeover', 'deny'),
+    botId?: string,
+  ) {
+    const id = randomUUID()
+    return this.pending.put(id, {
+      id,
+      kind,
+      taskId,
+      botId,
+      runtimeId: this.runtimeId,
+      runtimeName: this.runtimeId,
+      title,
+      summary: title,
+      urgency: 'high',
+      createdAt: now(),
+      actionChoices,
+    })
+  }
+  list(s: Services, taskId?: string) {
+    const base = { runtimeId: this.runtimeId, runtimeName: this.runtimeId }
+    const items: DecisionDeckItem[] = [
+      ...this.pending.list(),
+      ...s.approvals.list().map((a) => ({
+        ...base,
+        kind: 'approval' as const,
+        id: a.id,
+        taskId: a.taskId,
+        title: a.title.slice(0, 400),
+        summary: a.detail.slice(0, 2000),
+        urgency: 'high' as const,
+        createdAt: a.createdAt,
+        expiresAt: a.expiresAt,
+        actionChoices: choices('approve', 'deny', 'snooze'),
+      })),
+      ...s.questions
+        .list()
+        .filter((q) => q.routing !== 'parent')
+        .map((q) => ({
+          ...base,
+          kind: 'question' as const,
+          id: q.id,
+          taskId: q.taskId,
+          title: q.prompt.title.slice(0, 400),
+          summary: q.prompt.questions
+            .filter((item) => !item.secret)
+            .map((item) => item.question)
+            .join('\n')
+            .slice(0, 2000),
+          urgency: 'normal' as const,
+          createdAt: q.createdAt,
+          actionChoices: choices('answer', 'deny', 'snooze'),
+        })),
+      ...s.knowledgeBrain.lessons
+        .list()
+        .filter((l) => l.status === 'proposed')
+        .map((l) => ({
+          ...base,
+          kind: 'lesson_proposal' as const,
+          id: l.id,
+          taskId: l.sourceTaskId,
+          title: l.title,
+          summary: l.errorSignature,
+          urgency: 'normal' as const,
+          createdAt: l.createdAt,
+          actionChoices: choices('approve', 'deny', 'snooze'),
+        })),
+    ]
+    const snoozed = new Set(
+      this.resolutions
+        .list()
+        .filter((r) => r.decision === 'snooze' && Date.parse(r.resolvedAt) > Date.now() - 3600000)
+        .map((r) => r.itemId),
+    )
+    return sortDecisionDeckItems(
+      items.filter(
+        (i) =>
+          (!taskId || taskId === i.taskId) &&
+          ![...snoozed].some(
+            (id) => id === i.id || id.endsWith(':' + i.kind + ':' + i.id + ':' + i.createdAt),
+          ),
+      ),
+    )
+  }
+  async fleet(s: Services, cmd: DecisionDeckToolInput, selectedRuntime?: string) {
+    const peers = new Map(
+      studioPeers(s)
+        .list()
+        .map((p) => [p.connection.runtimeId ?? p.id, p]),
+    )
+    peers.delete(s.runtimeId)
+    const options = { method: 'POST', timeoutMs: 5000, signal: s.acpController.signal }
+    if (cmd.action === 'resolve') {
+      const peer = peers.get(required(selectedRuntime, 'runtimeId'))
+      if (!peer) throw new HttpError(409, 'Reconnect to the paired runtime first')
+      return createRuntimeClient(peer.connection).request(
+        '/api/decision-deck',
+        { command: cmd },
+        Schema.Struct({ resolution: decisionDeckResolutionSchema }),
+        options,
+      )
+    }
+    const items = this.list(s)
+    const unavailable: string[] = []
+    await Promise.all(
+      [...peers].map(async ([runtimeId, peer]) => {
+        try {
+          const result = await createRuntimeClient(peer.connection).request(
+            '/api/decision-deck',
+            { command: { action: 'list' } },
+            Schema.Struct({ items: Schema.Array(decisionDeckItemSchema) }),
+            options,
+          )
+          items.push(...result.items.map((i) => ({ ...i, runtimeId, runtimeName: peer.name })))
+        } catch {
+          unavailable.push(runtimeId)
+        }
+      }),
+    )
+    return { items: sortDecisionDeckItems(items), unavailable }
+  }
+  async resolve(
+    s: Services,
+    cmd: DecisionDeckToolInput,
+    deviceId: string,
+  ): Promise<import('@dovo/protocol').DecisionDeckResolution> {
+    const itemId = required(cmd.itemId, 'itemId'),
+      requestId = required(cmd.requestId, 'requestId'),
+      decision = required(cmd.decision, 'decision')
+    const receipt = () => {
+      const previous = this.resolutions.get(requestId)
+      if (previous) {
+        if (
+          previous.itemId !== itemId ||
+          previous.decision !== decision ||
+          previous.note !== cmd.note ||
+          previous.deviceId !== deviceId
+        )
+          throw new HttpError(409, 'Request already used for a different decision')
+        return previous
+      }
+    }
+    const saved = receipt()
+    if (saved) return saved
+    const item = this.list(s).find(
+      (i) =>
+        i.id === itemId ||
+        ((i.kind === 'approval' || i.kind === 'question') &&
+          itemId.endsWith(':' + i.kind + ':' + i.id + ':' + i.createdAt)),
+    )
+    if (!item) throw new HttpError(409, 'Decision expired or resolved')
+    if (!item.actionChoices.some((c) => c.id === decision) && decision !== 'pause_all')
+      throw new HttpError(400, 'Invalid decision for this item')
+    const root =
+      item.kind === 'lesson_proposal' && item.taskId
+        ? await s.checkouts.reviewDirectory(item.taskId)
+        : undefined
+    if (root) {
+      const concurrent = receipt()
+      if (concurrent) return concurrent
+      if (!this.list(s).some((i) => i.id === item.id)) throw new HttpError(409, 'Already resolved')
+    }
+    return this.store.db.transaction(() => {
+      if (decision === 'pause_all') {
+        for (const t of s.store.get().tasks)
+          if (t.status === 'running') s.tasks.cancel(t.id, t.activeRunId)
+      } else if (decision !== 'snooze') {
+        if (item.kind === 'approval')
+          s.approvals.decide(item.id, decision === 'approve' ? 'approve' : 'deny')
+        if (item.kind === 'question') {
+          const q = s.questions.list().find((q) => q.id === item.id)
+          if (
+            !q ||
+            (decision === 'answer' &&
+              (q.prompt.questions.length !== 1 || q.prompt.questions[0].secret))
+          )
+            throw new HttpError(409, 'Use the original question form')
+          s.questions.respond(
+            item.id,
+            decision === 'deny'
+              ? null
+              : { [q.prompt.questions[0].id]: [required(cmd.note, 'note')] },
+          )
+        }
+        if (item.kind === 'lesson_proposal') {
+          const lesson = s.knowledgeBrain.lessons.require(itemId)
+          const scope = s.clientVaults.scope(
+            required(lesson.repositoryId, 'repositoryId'),
+            lesson.vaultId,
+          )
+          s.knowledgeBrain.refresh(
+            scope,
+            itemId,
+            required(root, 'checkout'),
+            decision === 'approve' ? 'accepted' : 'dismissed',
+          )
+        }
+        if (item.kind === 'bot_takeover' && decision === 'takeover') {
+          s.computerUseBroker.botDesktops.requestHumanControl({
+            runtimeId: this.runtimeId,
+            botId: required(item.botId, 'botId'),
+          })
+        }
+        if (item.kind === 'budget_pause' && item.taskId) this.loops.remove(item.taskId)
+        this.pending.remove(itemId)
+      }
+      return this.resolutions.put(requestId, {
+        requestId,
+        itemId,
+        deviceId,
+        decision,
+        note: cmd.note,
+        resolvedAt: now(),
+      })
+    })()
+  }
+  brief(s: Services, periodHours = 24, taskId?: string) {
+    const periodStart = new Date(Date.now() - periodHours * 3600000).toISOString()
+    const stats = workStats(s, periodStart, undefined, taskId)
+    const items = this.list(s, taskId)
+    return decode(morningExecutiveBriefSchema, {
+      id: randomUUID(),
+      periodHours,
+      generatedAt: now(),
+      shippedPrs: stats.shippedPrs,
+      verifiedTurns: stats.verifiedTurns,
+      blockedCount: items.length,
+      totalSpendUsd: stats.estimatedSpendUsd,
+      savedByLocalLlmUsd: 0,
+      loopBreakerPauses: this.pauses
+        .list()
+        .filter((i) => (!taskId || i.taskId === taskId) && i.createdAt >= periodStart).length,
+      highlights: items.slice(0, 20).map((i) => i.title),
+    })
+  }
+}

@@ -2,6 +2,11 @@
 
 interface Window {
   dovo: {
+    shadowPairOcr: (capture: boolean) => Promise<string | undefined>
+    configureStudioShortcuts: (enabled: boolean) => Promise<string[]>
+    onStudioShortcut: (
+      listener: (action: import('../electron/studio-shortcuts').StudioShortcut) => void,
+    ) => () => void
     updateTray: (enabled: boolean, running: number, waiting: number) => Promise<void>
     fileMenu: (address: string, path: string) => Promise<void>
     shouldNotify: (kind: string, skipFinished: boolean) => boolean

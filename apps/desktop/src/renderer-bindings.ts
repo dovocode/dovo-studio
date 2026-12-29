@@ -6,6 +6,19 @@ export function desktopBindings(code: string, id: string) {
       throw new Error('Check desktop binding in ' + id + ' for ' + anchor)
     code = code.replace(anchor, replacement)
   }
+  if (id.endsWith('/studio-shell/src/workbench.tsx')) {
+    insert(
+      '<ReportProblem />',
+      `<ReportProblem />
+      {!threadWindow && !browserWindowId && !settingsWindow && (
+        <DesktopActions report={openReportProblem} closePalette={() => setPalette(false)} />
+      )}`,
+    )
+    return (
+      "import { DesktopActions } from '/src/desktop-actions'\nimport { openReportProblem } from './report-problem/open-state'\n" +
+      code
+    )
+  }
   if (id.endsWith('/studio-shell/src/app-settings/notifications.tsx')) {
     insert('<NotificationSettingsRows />', '<NotificationSettingsRows /><DesktopSettings />')
     return "import { DesktopSettings } from '/src/desktop-settings'\n" + code

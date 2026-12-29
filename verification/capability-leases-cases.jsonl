@@ -1,0 +1,112 @@
+{"revoked":false,"request":{"path":"apps/desktop/src/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":true}
+{"revoked":false,"request":{"path":"apps/desktop/src/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop/src/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"path":"apps/desktop/src/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/mobile/app.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":true}
+{"revoked":false,"request":{"path":"apps/mobile/app.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/mobile/app.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"path":"apps/mobile/app.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop-old/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop-old/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop-old/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"path":"apps/desktop-old/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop/.env","kind":"file_edit"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop/.env","kind":"file_edit"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop/.env","kind":"file_edit"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"path":"apps/desktop/.env","kind":"file_edit"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":true}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"command","command":"pnpm test"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test src"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":true}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test src"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test src"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"command","command":"pnpm test src"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm testing"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm testing"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm testing"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"command","command":"pnpm testing"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm build"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":true}
+{"revoked":false,"request":{"kind":"command","command":"pnpm build"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm build"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"command","command":"pnpm build"},"now":100,"high":false,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"git push"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"git push"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"git push"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"command","command":"git push"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"git_push"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"git_push"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"git_push"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"git_push"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"db_migration"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"db_migration"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"db_migration"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"db_migration"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"secret_access"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"secret_access"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"secret_access"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"secret_access"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"deploy"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"deploy"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"deploy"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"deploy"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"external_send"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"external_send"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":100,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"external_send"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":99,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"external_send"},"now":100,"high":true,"globs":["apps/desktop/**","apps/mobile/**"],"expiry":101,"commands":["pnpm test","pnpm build","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop/src/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":true}
+{"revoked":false,"request":{"path":"apps/desktop/src/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop/src/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"path":"apps/desktop/src/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/mobile/app.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/mobile/app.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/mobile/app.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"path":"apps/mobile/app.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop-old/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop-old/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop-old/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"path":"apps/desktop-old/a.ts","kind":"file_edit"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop/.env","kind":"file_edit"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop/.env","kind":"file_edit"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"path":"apps/desktop/.env","kind":"file_edit"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"path":"apps/desktop/.env","kind":"file_edit"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":true}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"command","command":"pnpm test"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test src"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":true}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test src"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm test src"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"command","command":"pnpm test src"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm testing"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm testing"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm testing"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"command","command":"pnpm testing"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm build"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm build"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"pnpm build"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"command","command":"pnpm build"},"now":100,"high":false,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"git push"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"git push"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"command","command":"git push"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"command","command":"git push"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"git_push"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"git_push"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"git_push"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"git_push"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"db_migration"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"db_migration"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"db_migration"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"db_migration"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"secret_access"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"secret_access"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"secret_access"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"secret_access"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"deploy"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"deploy"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"deploy"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"deploy"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"external_send"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"external_send"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":100,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":false,"request":{"kind":"external_send"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":99,"commands":["pnpm test","git"],"allowed":false}
+{"revoked":true,"request":{"kind":"external_send"},"now":100,"high":true,"globs":["apps/desktop/**"],"expiry":101,"commands":["pnpm test","git"],"allowed":false}

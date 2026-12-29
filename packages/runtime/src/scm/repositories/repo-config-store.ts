@@ -96,14 +96,18 @@ export function loadDovoRepoConfig(repoPath: string): {
   scriptHash: string
   invalidSharedDirs: { path: string; reason: string }[]
 } {
-  const filePath = existsSync(join(repoPath, 'dovo.yaml'))
-    ? join(repoPath, 'dovo.yaml')
-    : existsSync(join(repoPath, 'dovo.yml'))
-      ? join(repoPath, 'dovo.yml')
-      : undefined
+  const jsonPath = join(repoPath, '.dovo', 'config.json')
+  const filePath = existsSync(jsonPath)
+    ? jsonPath
+    : existsSync(join(repoPath, 'dovo.yaml'))
+      ? join(repoPath, 'dovo.yaml')
+      : existsSync(join(repoPath, 'dovo.yml'))
+        ? join(repoPath, 'dovo.yml')
+        : undefined
   if (!filePath) return { scriptHash: '', invalidSharedDirs: [] }
 
-  const parsed = parseSimpleDovoYaml(readFileSync(filePath, 'utf8'))
+  const raw = readFileSync(filePath, 'utf8')
+  const parsed = filePath === jsonPath ? JSON.parse(raw) : parseSimpleDovoYaml(raw)
   const config = decode(dovoRepoConfigSchema, parsed)
   const invalidSharedDirs: { path: string; reason: string }[] = []
   const validSharedDirs: string[] = []

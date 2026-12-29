@@ -69,7 +69,10 @@ import {
   runWorkspaceBundleTool,
 } from '../../agent-tools/agent-primitives.js'
 
+import { domainTools } from '../../agent-tools/domain-tools.js'
+import { dispatchDomainTool } from './domain-tool-routes.js'
 const AGENT_TOOLS_ROUTE_PATHS = new Set([
+  ...domainTools.map((tool) => tool.endpoint),
   '/api/agent/bot-mcp',
   '/api/agent/bot-item',
   '/api/agent/task-checkpoint',
@@ -131,6 +134,7 @@ export function agentToolsRoute(
         taskId: string
         runId?: string
         readOnly?: boolean
+        memoryScopes?: readonly string[]
         sandboxMode?: SandboxMode
         signal?: AbortSignal
         codeDirectories?: {
@@ -148,6 +152,15 @@ export function agentToolsRoute(
   return routeProgram(
     Effect.gen(function* () {
       const s = yield* RuntimeServices
+      const domainTool = domainTools.find((tool) => tool.endpoint === path)
+      if (domainTool) {
+        if (!run) throw new HttpError(403, 'Active agent run required')
+        return yield* serviceResult(
+          dispatchDomainTool(s, domainTool, yield* serviceResult(body(request, 128 * 1024)), {
+            run,
+          }),
+        )
+      }
       if (path === '/api/agent/bot-mcp') {
         if (!run) throw new HttpError(403, 'Bot MCP updates require an active agent run.')
         return runBotMcpTool(

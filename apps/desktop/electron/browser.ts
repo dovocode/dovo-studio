@@ -96,6 +96,7 @@ import {
 } from '@dovo/protocol'
 import { observeBrowserCertificate } from './browser-certificate.js'
 import { createBrowserCdp, retainBrowserDebugger } from './browser-cdp.js'
+import { observeSourceLens } from './browser-source-lens.js'
 import { decode, decodeResult } from '@dovo/protocol'
 import {
   app,
@@ -2505,6 +2506,16 @@ export function registerBrowser(
               !disallowReturn,
             )
             trackPopup(pip.window, pip.contents, true, disallowReturn)
+            if (!disallowReturn) {
+              const header = pip.window.webContents
+              header.once('did-finish-load', () => {
+                if (created.documentPip !== pip.window || view.webContents.isDestroyed()) return
+                const stop = observeSourceLens(view.webContents, profileId, (lens) => {
+                  if (!header.isDestroyed()) header.send('browser:source-lens', lens)
+                })
+                if (stop) pip.window.once('closed', stop)
+              })
+            }
             return pip.contents
           },
         }

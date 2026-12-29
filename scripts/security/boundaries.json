@@ -217,6 +217,11 @@
   {
     "file": "apps/desktop/electron/main.ts",
     "kind": "ipcMain.handle",
+    "name": "os:studio-shortcuts"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
     "name": "os:update-tray"
   },
   {
@@ -273,6 +278,11 @@
     "file": "apps/desktop/electron/main.ts",
     "kind": "ipcMain.handle",
     "name": "runtime:windows-security"
+  },
+  {
+    "file": "apps/desktop/electron/main.ts",
+    "kind": "ipcMain.handle",
+    "name": "shadow-pair:ocr"
   },
   {
     "file": "apps/desktop/electron/main.ts",

@@ -61,7 +61,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react'
-import { disabledContext } from './workbench'
+import { disabledContext } from './surface-context'
 
 export const modalTriggerContext = createContext<(() => void) | undefined>(undefined)
 

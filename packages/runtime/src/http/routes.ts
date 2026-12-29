@@ -27,6 +27,9 @@ import { databaseSpace } from '../storage/database-space.js'
 import { conversationRead, conversationReadSchema } from '../agent-tools/conversation-read.js'
 import { productHelp, productHelpSchema } from '../agent-tools/product-help.js'
 import { proposeBotSkill } from '../agent-tools/bot-skills.js'
+import { domainTools } from '../agent-tools/domain-tools.js'
+import { mobileControlCommand, mobileControlPosts } from './endpoints/mobile-control-routes.js'
+import { dispatchDomainTool } from './endpoints/domain-tool-routes.js'
 import { agentToolsRoute, isAgentToolsRoute } from './endpoints/agent-tools-routes.js'
 import { receiveWorkspaceBundle } from '../agent-tools/agent-primitives.js'
 import { isLabsRoute, labsRoute } from './endpoints/labs-routes.js'
@@ -918,6 +921,27 @@ export function route(
           'bot',
         )
         return { wakeup }
+      }
+      if (method === 'GET' && path === '/api/studio-extensions/hooks')
+        return { events: s.studioExtensions.recentHooks() }
+      if (method === 'GET' && path === '/api/sovereign-apps')
+        return { apps: s.sovereignApps.list() }
+      if (method === 'GET' && path === '/api/missions') return { programs: s.missions.list() }
+      const domainTool =
+        method === 'POST' ? domainTools.find((tool) => tool.devicePath === path) : undefined
+      if (domainTool || (method === 'POST' && mobileControlPosts.has(path))) {
+        if (run || request.headers['x-dovo-agent-access'] === '1')
+          throw new HttpError(403, 'Paired human client required')
+        if (!domainTool)
+          return yield* serviceResult(
+            mobileControlCommand(s, path, yield* serviceResult(body(request, 16000)), device.id),
+          )
+        return yield* serviceResult(
+          dispatchDomainTool(s, domainTool, yield* serviceResult(body(request, 2 * 1024 * 1024)), {
+            deviceId: device.id,
+            owner: device.owner,
+          }),
+        )
       }
       if (isAgentToolsRoute(method, path)) {
         return yield* agentToolsRoute(request, path, run)

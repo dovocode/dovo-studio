@@ -244,6 +244,7 @@ export function useAttachmentPicker(
     let complete: (failure?: string) => void = () => {}
     let failure: string | undefined
     const temporaryFiles: File[] = []
+    const savedFailedUris = new Set<string>()
     const releases = assets.map((asset) => draftAttachments.hold(asset.uri))
     return mobileWorkflow(function* () {
       if (!profile) throw new Error('Connect a computer first.')
@@ -325,6 +326,20 @@ export function useAttachmentPicker(
           if (!asset.uri) throw new Error('The shared file is no longer available.')
           const sourceFile = new File(asset.uri)
           if (!sourceFile.exists) throw new Error('The shared file is no longer available.')
+          if (Math.max(0, count - (replaceId ? 1 : 0)) + batch.length >= MAX_ATTACHMENTS) {
+            const limitError = `${asset.name}: attach up to ${MAX_ATTACHMENTS} files per message.`
+            updateSlots(
+              (items) =>
+                resolveAttachmentSlot(
+                  items,
+                  asset.id,
+                  { ok: false, status: 'failed', error: limitError },
+                  { existingCommittedCount: count + batch.length, maxAttachments: MAX_ATTACHMENTS },
+                ).slots,
+            )
+            rejected.push(limitError)
+            return
+          }
           const prepared = asset.prepared
             ? asset
             : yield* nativeEffect(() => prepare(asset, !!replaceId, editChatImage))
@@ -535,6 +550,7 @@ export function useAttachmentPicker(
                   replaceId,
                 }
                 const uri = await draftAttachments.save(savedDraft, failed, item.file.uri)
+                savedFailedUris.add(uri)
                 if (!owns()) return
                 failedUploads.current.set(failed.id, { ...failed, uri, prepared: true })
                 setFailureVersion((value) => value + 1)
@@ -563,6 +579,7 @@ export function useAttachmentPicker(
       Effect.ensuring(
         Effect.sync(() => {
           for (const file of temporaryFiles) {
+            if (savedFailedUris.has(file.uri)) continue
             try {
               if (file.exists) file.delete()
             } catch {

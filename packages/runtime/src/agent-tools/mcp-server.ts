@@ -1,3 +1,4 @@
+import { domainTools } from './domain-tools.js'
 import { visionToolDefinition } from '../vision/schema.js'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { codeToolDefinition, executeCodeTool } from './code-dispatch.js'
@@ -288,6 +289,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
   const terminals = scope.terminals ?? new Set<string>()
   const closedTerminals = new Set<string>()
   const codeResults = scope.codeResults ?? new CodeResults()
+  const boundedText = (value: unknown) => text(codeResults.retain(task, value, Date.now(), 4096))
   let lastBrowserSnapshot: string | undefined
   const writable = () => {
     if (readOnly) throw new Error('This agent has read-only access to Dovo task tools')
@@ -459,6 +461,11 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
     }
   > = [
     ...studioToolDefinitions(studioTools),
+    ...domainTools.map(({ tool, description, schema }) => ({
+      name: tool,
+      description,
+      inputSchema: strictCommandInput(schema),
+    })),
     {
       name: 'mcp_events',
       description:
@@ -2104,6 +2111,13 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
         }
         return text(result)
       }
+      const domainTool = domainTools.find((tool) => tool.tool === name)
+      if (domainTool) {
+        const command = decode(domainTool.schema, input)
+        if (!domainTool.readOnlyActions.some((action) => action === command.action)) writable()
+        const result = await post(domainTool.endpoint, { taskId: task, parentRunId, command })
+        return boundedText(result)
+      }
       switch (name) {
         case 'mcp_events':
           return text(
@@ -2457,7 +2471,7 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
             if (terminalsDisabled)
               throw new Error('verify_run requires unrestricted command access')
           }
-          return text(
+          return boundedText(
             await post('/api/agent/verify-run', {
               taskId: task,
               parentRunId,
@@ -3335,17 +3349,17 @@ export function createTaskToolsMcpServer(scope: TaskToolsMcpScope): McpServer {
               throw new Error('Update the runtime to wait for reported terminal activity')
             if (input.afterTurn !== undefined && !('turn' in summary))
               throw new Error('Update the runtime to wait for terminal turns')
-            return text(summary)
+            return boundedText(summary)
           }
           if (name === 'terminal_read' && (input.summary !== false || clampedWaitMs !== undefined))
-            return text(await post('/api/terminals/summary', { id, waitMs: clampedWaitMs }))
+            return boundedText(await post('/api/terminals/summary', { id, waitMs: clampedWaitMs }))
           const data = name === 'terminal_input' ? terminalInputData(input) : undefined
           const ticket = decode(
             mutableStruct({ ticket: Schema.String }),
             await post('/api/terminals/ticket', { id }),
           )
           const path = `/ws/terminal?ticket=${encodeURIComponent(ticket.ticket)}`
-          return text(
+          return boundedText(
             await socket(
               path,
               data === undefined ? [] : terminalInputFrames(data),

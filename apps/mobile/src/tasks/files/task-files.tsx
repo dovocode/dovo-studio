@@ -351,7 +351,7 @@ export function TaskFiles({
           }
         >
           <ProjectFileBrowser
-            key={JSON.stringify([task.id, folder])}
+            key={JSON.stringify([task.id, checkoutId, folder])}
             taskId={task.id}
             checkoutId={checkoutId}
             revision={revision}

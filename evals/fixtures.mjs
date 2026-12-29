@@ -1,3 +1,5 @@
+import { governanceFixtures } from './governance-fixtures.mjs'
+
 const atlas = {
   name: 'Atlas',
   provider: 'Codex',
@@ -120,4 +122,5 @@ export const fixtures = [
     expected: false,
   },
   { id: 'tool/invalid-kind', task: 'verifyRun', input: [{ kind: 'unknown' }], expected: false },
+  ...governanceFixtures,
 ]

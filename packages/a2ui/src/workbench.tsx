@@ -1,9 +1,19 @@
-import { Fragment, createContext, useContext, useId, useState } from 'react'
+import { Fragment, useContext, useId, useState } from 'react'
 import { createComponentImplementation } from './component-impl'
 import { a2uiApis } from '@dovo/protocol/a2ui'
 import { evidenceComponents } from './evidence-components'
+import { disabledContext } from './surface-context'
+import { changedRowIds, visibleRows, type TableRow, type TableSort } from './table-rows'
 
-export const disabledContext = createContext(false)
+/** A card can receive new rows while it is open. The filter and the sort order stay. */
+function useChangedRows(rows: readonly TableRow[]) {
+  const [seen, setSeen] = useState({ rows, changed: new Set<string>() })
+  if (seen.rows === rows) return seen.changed
+  const changed = changedRowIds(seen.rows, rows)
+  const next = changed.size || seen.rows.length !== rows.length ? changed : seen.changed
+  setSeen({ rows, changed: next })
+  return next
+}
 
 // Navigation, filtering and sorting stay local. Only declared input bindings become drafts.
 export const workbenchComponents = [
@@ -156,28 +166,13 @@ export const workbenchComponents = [
     const disabled = useContext(disabledContext)
     const tableId = useId()
     const [query, setQuery] = useState('')
-    const [sort, setSort] = useState<{ key: string; descending: boolean }>()
+    const [sort, setSort] = useState<TableSort>()
     const [openRow, setOpenRow] = useState<string>()
     const selectable = props.value !== undefined
     const multiple = props.multiple !== false
     const selected = props.value ?? []
-    const rows = props.rows.filter((row) =>
-      props.columns.some((column) =>
-        String(row.cells[column.key] ?? '')
-          .toLocaleLowerCase()
-          .includes(query.toLocaleLowerCase()),
-      ),
-    )
-    if (sort)
-      rows.sort((a, b) => {
-        const first = a.cells[sort.key],
-          second = b.cells[sort.key]
-        const comparison =
-          typeof first === 'number' && typeof second === 'number'
-            ? first - second
-            : String(first ?? '').localeCompare(String(second ?? ''), undefined, { numeric: true })
-        return sort.descending ? -comparison : comparison
-      })
+    const rows = visibleRows(props.rows, props.columns, query, sort)
+    const changed = useChangedRows(props.rows)
     return (
       <section className="data-table" aria-label={props.label}>
         <div className="table-tools">
@@ -188,6 +183,9 @@ export const workbenchComponents = [
           <span className="caption">
             {selectable && `${selected.length} selected · `}
             {rows.length} of {props.rows.length} rows
+          </span>
+          <span className="caption" role="status">
+            {changed.size > 0 && `${changed.size} updated`}
           </span>
           {props.searchable && (
             <input
@@ -254,7 +252,10 @@ export const workbenchComponents = [
                 const detailId = `${tableId}-row-${index}`
                 return (
                   <Fragment key={row.id}>
-                    <tr data-selected={selected.includes(row.id)}>
+                    <tr
+                      data-selected={selected.includes(row.id)}
+                      data-changed={changed.has(row.id) || undefined}
+                    >
                       {selectable && (
                         <td className="table-selection">
                           <input

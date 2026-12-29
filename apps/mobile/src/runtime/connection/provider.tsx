@@ -316,10 +316,11 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       // OPEN socket or waiting for a ticket issued on the previous network.
       for (const owner of current.current.profiles) {
         if (owner.id !== selected?.id && !warmSyncs.current.has(owner.id)) continue
-        transportGenerations.current.retireOnNetworkSwitch(owner.id, {
+        const retired = transportGenerations.current.retireOnNetworkSwitch(owner.id, {
           transportFailed: true,
           connectionKey: syncConnectionKey(owner.connection),
         })
+        warmSyncs.current.get(owner.id)?.advanceGeneration(retired.generation)
         recoverOwner(owner)
       }
       if (selected && !entryRef.current[selected.id]?.unauthorized) {
@@ -1891,6 +1892,7 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       {
         connectionKey: string
         live: ReturnType<typeof startRuntimeSync>
+        advanceGeneration: (generation: number) => void
         wakeFallback: () => void
         stop: () => void
       }
@@ -1940,11 +1942,10 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
     for (const owner of targets) {
       const connectionKey = syncConnectionKey(owner.connection)
       if (warmSyncs.current.has(owner.id)) continue
-      const syncGeneration = transportGenerations.current.begin(owner.id, connectionKey, owner.id)
+      let syncGeneration = transportGenerations.current.begin(owner.id, connectionKey, owner.id)
       let stopped = false
       let wakeFallback = () => {}
       let connecting = true
-      let baselineDelivered = false
       const live = startRuntimeSync(owner.connection, {
         active: () => networkAvailable.current,
         onWake: () => wakeFallback(),
@@ -1978,7 +1979,6 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
               (entryRef.current[owner.id]?.snapshot?.revision ?? -1) > snapshot.revision)
           )
             return
-          baselineDelivered = true
           if (current.current.activeId === owner.id) {
             mobileReconnectTrace.markFirstSnapshot(syncGeneration, 'websocket')
             markMobileResume('fresh-snapshot', 'websocket')
@@ -2004,7 +2004,6 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
         current.current.activeId === owner.id &&
         networkAvailable.current &&
         !live.online() &&
-        !baselineDelivered &&
         // A revoked pairing cannot recover by polling; explicit Reconnect still checks it.
         !entryRef.current[owner.id]?.unauthorized &&
         // Cached UI is usable during the first handshake. Its existing deadlines/status
@@ -2026,6 +2025,9 @@ export function RuntimeProvider({ children }: { children: ReactNode }) {
       warmSyncs.current.set(owner.id, {
         connectionKey,
         live,
+        advanceGeneration: (generation) => {
+          syncGeneration = generation
+        },
         wakeFallback: polling.refresh,
         stop: () => {
           stopped = true

@@ -1,5 +1,5 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { AppState, View } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import { createBotCall } from '@dovo/client-runtime'
@@ -8,17 +8,23 @@ import { useRuntime } from '../runtime/connection/provider'
 import { Sheet } from '../ui/layout/sheet'
 import { Text } from '../ui/content/text'
 import { Action } from '../ui/controls/action'
+import { Switch } from '../ui/controls/switch'
 import { BotAvatar } from './bot-avatar'
 import { mobileBotCallAudio } from './bot-call-audio'
-import { useMobilePreferences } from '../runtime/preferences/app-preferences'
+import { evaluateBotCallAppStateTransition, isBotCallSessionActive } from './bot-call-background'
+import {
+  updateMobilePreferences,
+  useMobilePreferences,
+} from '../runtime/preferences/app-preferences'
 import { useTheme } from '../ui/theme'
 
 export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) {
   const uiText = useInterfaceText()
 
-  const { styles } = useTheme()
+  const { colors, styles } = useTheme()
   const preferences = useMobilePreferences()
   const { call: request, connected, snapshot, profile } = useRuntime()
+  const [backgroundActive, setBackgroundActive] = useState(false)
   const scope = JSON.stringify([
     profile?.id,
     profile?.connection.address,
@@ -41,6 +47,11 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
     [scope, request, preferences.botVoicePause],
   )
   const state = useSyncExternalStore(call.subscribe, call.getSnapshot, call.getSnapshot)
+  const handsFreeRef = useRef(preferences.handsFreeBackgroundCall)
+  handsFreeRef.current = preferences.handsFreeBackgroundCall
+  const phaseRef = useRef(state.phase)
+  phaseRef.current = state.phase
+  const callActive = isBotCallSessionActive(state.phase)
   const available =
     connected &&
     task.bot?.state === 'active' &&
@@ -64,8 +75,13 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
     })
   }, [call, task, available, needsInput, connected, state.phase])
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (phase) => {
-      if (phase === 'background') call.end()
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      const decision = evaluateBotCallAppStateTransition(nextState, {
+        handsFreeBackgroundCall: handsFreeRef.current,
+        callPhase: phaseRef.current,
+      })
+      setBackgroundActive(decision.backgroundActive)
+      if (decision.endCall) call.end()
     })
     return () => {
       subscription.remove()
@@ -73,6 +89,7 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
     }
   }, [call])
   const close = () => {
+    setBackgroundActive(false)
     call.end()
     onClose()
   }
@@ -99,6 +116,72 @@ export function BotCall({ task, onClose }: { task: Task; onClose: () => void }) 
         <Text style={styles.muted}>{task.bot?.role}</Text>
       </View>
       <View style={{ gap: 12 }}>
+        {preferences.handsFreeBackgroundCall && callActive && (
+          <View
+            style={{
+              borderWidth: 1,
+              borderColor: state.muted ? colors.border : colors.accent,
+              backgroundColor: colors.elevated,
+              borderRadius: 12,
+              padding: 12,
+              gap: 8,
+            }}
+            accessibilityLiveRegion="polite"
+          >
+            <Text style={styles.text}>
+              {state.muted
+                ? uiText('Hands-free background call muted')
+                : backgroundActive
+                  ? uiText('Hands-free call active in background')
+                  : uiText('Hands-free background audio ready')}
+            </Text>
+            <Text style={styles.muted}>
+              {uiText('Locking your screen keeps voice audio connected until you tap End call.')}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Action
+                  secondary
+                  label={state.muted ? uiText('Unmute') : uiText('Mute')}
+                  onPress={() => call.mute()}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Action label={uiText('End call')} onPress={close} />
+              </View>
+            </View>
+          </View>
+        )}
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 12,
+            borderWidth: 1,
+            borderColor: colors.border,
+            borderRadius: 12,
+            paddingHorizontal: 12,
+            paddingVertical: 10,
+          }}
+        >
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.text}>{uiText('Keep call active when locked')}</Text>
+            <Text style={styles.muted}>
+              {uiText(
+                'Allows hands-free audio while the screen is locked or Dovo is in the background.',
+              )}
+            </Text>
+          </View>
+          <Switch
+            value={preferences.handsFreeBackgroundCall}
+            onValueChange={(next) => {
+              updateMobilePreferences({ handsFreeBackgroundCall: next })
+              if (!next) setBackgroundActive(false)
+            }}
+            accessibilityLabel={uiText('Keep call active when locked')}
+          />
+        </View>
         <Text style={styles.muted}>
           <InterfaceText>
             {

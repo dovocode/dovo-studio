@@ -10,6 +10,7 @@ import {
   type BrowserElementPoint,
 } from '@dovo/protocol'
 import { BrowserDesignAnnotationTray } from './browser-design-tray'
+import { DesignTokenPopover } from './design-token-popover'
 import { updateTask, useWorkspace } from '@dovo/studio-core'
 import {
   Button,
@@ -371,6 +372,15 @@ export function BrowserElementFeedback({
                       disabled={busy}
                     />
                   </label>
+                  <div>
+                    <DesignTokenPopover
+                      key={element.selector}
+                      element={element}
+                      comment={comment}
+                      disabled={busy}
+                      onCommentChange={setComment}
+                    />
+                  </div>
                   <label className="flex items-center gap-2 text-sm">
                     <Checkbox
                       checked={includeImage}

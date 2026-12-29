@@ -121,9 +121,10 @@ const built = await build({
             p === 'expo-crypto' ||
             p === '@react-native-async-storage/async-storage' ||
             p === '@dovo/client-runtime' ||
-            /\/(?:ui\/|shell\/navigation|runtime\/connection\/(?:provider|context)|runtime\/preferences\/app-preferences|runtime\/state\/application-state|tasks\/preview\/use-preview-active)/.test(
-              p,
-            )
+            (!args.importer.includes('/packages/protocol/') &&
+              /\/(?:ui\/|shell\/navigation|runtime\/connection\/(?:provider|context)(?:\.[jt]sx?)?$|runtime\/preferences\/app-preferences|runtime\/state\/application-state|tasks\/preview\/use-preview-active)/.test(
+                p,
+              ))
           )
             return { path: 'adapters', namespace: 'fixture' }
         })
@@ -1072,7 +1073,7 @@ try {
       }),
     originalTab,
   )
-  await nativeButton('Close preview').click()
+  await nativeButton('Return to Native page').click()
   await nativePage.locator(`[data-native-tab="${originalTab}"]`).waitFor()
   assert.equal(await nativeButton('Keep as tab').count(), 0)
   assert.equal(

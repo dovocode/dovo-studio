@@ -49,6 +49,7 @@ import {
 } from 'lucide-react'
 import { TurnLabel } from './turn-label'
 import { questionSummary } from './question-summary'
+import { ForkFromStep } from '../actions/fork-from-step'
 import {
   activityCommandLabel,
   taskActivityState,
@@ -383,6 +384,24 @@ export function TaskActivity({
       : toolEntries
   const tailEntries =
     longTurnWindow.mode === 'head-tail' ? toolEntries.slice(longTurnWindow.visibleTailStart) : []
+  const renderStep = ({ tool, presentation, state }: (typeof entries)[number]) => (
+    <div key={tool.id} className="group/step flex min-w-0 items-start">
+      <div className="min-w-0 flex-1">
+        <ActivityEntry
+          taskId={taskId}
+          connected={connected}
+          request={request}
+          tool={tool}
+          presentation={presentation}
+          state={state}
+          showDetails={showToolDetails}
+        />
+      </div>
+      {taskId && tool.turnId && (
+        <ForkFromStep taskId={taskId} turnId={tool.turnId} step={presentation.title} />
+      )}
+    </div>
+  )
   return (
     <section
       className="min-w-0 space-y-1 border-l border-border-hairline pl-3 text-xs"
@@ -418,18 +437,7 @@ export function TaskActivity({
           </button>
           {expanded && (
             <div id={detailsId} className="space-y-0.5 pb-2 pt-0.5">
-              {headEntries.map(({ tool, presentation, state }) => (
-                <ActivityEntry
-                  key={tool.id}
-                  taskId={taskId}
-                  connected={connected}
-                  request={request}
-                  tool={tool}
-                  presentation={presentation}
-                  state={state}
-                  showDetails={showToolDetails}
-                />
-              ))}
+              {headEntries.map(renderStep)}
               {longTurnWindow.mode === 'head-tail' && (
                 <button
                   type="button"
@@ -448,18 +456,7 @@ export function TaskActivity({
                   Collapse middle steps
                 </button>
               )}
-              {tailEntries.map(({ tool, presentation, state }) => (
-                <ActivityEntry
-                  key={tool.id}
-                  taskId={taskId}
-                  connected={connected}
-                  request={request}
-                  tool={tool}
-                  presentation={presentation}
-                  state={state}
-                  showDetails={showToolDetails}
-                />
-              ))}
+              {tailEntries.map(renderStep)}
               {showToolDetails && turn && (
                 <details className="px-1.5 pt-1 text-micro text-muted-foreground">
                   <summary className="w-fit cursor-pointer rounded-[var(--radius-sm)] px-1 py-0.5 transition-colors hover:bg-control-hover/65 hover:text-foreground">

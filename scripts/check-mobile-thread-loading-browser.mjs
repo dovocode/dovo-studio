@@ -41,7 +41,7 @@ const mocks = {
   'runtime/state/application-state': `export {useState as useApplicationState} from 'react';`,
   'runtime/state/app-active': `export const useAppActive=()=>true;`,
   'runtime/state/detail-drafts': `export const createDetailDrafts=()=>({read:()=>undefined});export const computerDraftKey=()=>'draft';export const useDetailDraft=(_store,_key,initial)=>({draft:initial(),setField(){},persistence:{}});`,
-  'runtime/preferences/app-preferences': `export const useCarMode=()=>false;`,
+  'runtime/preferences/app-preferences': `export const useCarMode=()=>false;export const useMobilePreferences=()=>({});`,
   'shell/navigation': `import {createContext} from 'react';const value={focused:true,navigate(){}};export const NavigationContext=createContext(value);export const useNavigation=()=>value;`,
   'shell/task-panes': `export const useTaskPanes=()=>({detailWidth:0});`,
   'ui/theme': `export const useTheme=()=>({colors:{},styles:{chatText:{}},reduceMotion:true});`,
@@ -95,6 +95,7 @@ function emptyModule(path) {
     .join('')
 }
 const kept = [
+  'changed-file-link',
   'thread-header-harness',
   'content-column',
   'task-row-status',

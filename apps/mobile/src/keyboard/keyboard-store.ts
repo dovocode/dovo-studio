@@ -18,8 +18,10 @@ import {
   providerSchema,
   resolveDefaultDictationTarget,
   runtimeComputerName,
+  sortDecisionDeckItems,
   sortProjectGroupsByUsage,
   type Agent,
+  type DecisionDeckItem,
   type DictationRuntimeCandidate,
   type ModelCatalog,
   type RuntimeConnection,
@@ -156,6 +158,7 @@ export type KeyboardMachineItem = {
   readonly quickAiSupported: boolean
   readonly threadStartSupported: boolean
   readonly autoProjectSupported: boolean
+  readonly decisionDeckSupported?: boolean
   readonly runtimeDictationSupported?: boolean
   readonly dictationModelSelectionSupported?: boolean
   readonly scratchRepositoryId: string
@@ -187,6 +190,18 @@ export type KeyboardAttentionItem = {
   readonly fieldId?: string
 }
 
+export type KeyboardDecisionDeckItem = {
+  readonly id: string
+  readonly kind: DecisionDeckItem['kind']
+  readonly runtimeId: string
+  readonly machineName: string
+  readonly taskId?: string
+  readonly title: string
+  readonly summary: string
+  readonly urgency: DecisionDeckItem['urgency']
+  readonly createdAt: string
+}
+
 export type KeyboardRuntimeCatalog = {
   readonly updatedAt: string
   readonly selectedMachineId?: string
@@ -198,6 +213,8 @@ export type KeyboardRuntimeCatalog = {
   readonly machines: readonly KeyboardMachineItem[]
   readonly recentThreads?: readonly KeyboardRecentThreadItem[]
   readonly attentionItems?: readonly KeyboardAttentionItem[]
+  readonly decisionDeckItems?: readonly KeyboardDecisionDeckItem[]
+  readonly panicKillSwitchSupported?: boolean
 }
 
 export type KeyboardPendingDictation = {
@@ -1065,6 +1082,7 @@ export function buildKeyboardRuntimeCatalog(input: {
       quickAiSupported: snapshot?.quickAiSupported === true,
       threadStartSupported: snapshot?.threadStartSupported === true,
       autoProjectSupported,
+      decisionDeckSupported: snapshot?.decisionDeckSupported === true,
       runtimeDictationSupported: snapshot?.runtimeDictationSupported === true,
       dictationModelSelectionSupported: snapshot?.dictationModelSelectionSupported === true,
       scratchRepositoryId: SCRATCH_PROJECT_ID,
@@ -1124,9 +1142,11 @@ export function buildKeyboardRuntimeCatalog(input: {
   const dictationLanguage = input.dictationPreferences?.dictationLanguage?.trim() || undefined
 
   // Collect compact recent threads (for Siri/Shortcuts entities & Watch) and pending approvals/questions
-  // (for Watch "Needs You") — strictly metadata only, never exposing device tokens.
+  // (for Watch "Needs You" & Decision Deck): strictly metadata only, never exposing device tokens.
   const recentThreadsWithTime: Array<{ item: KeyboardRecentThreadItem; sortTime: number }> = []
   const attentionItems: KeyboardAttentionItem[] = []
+  const rawDeckItems: DecisionDeckItem[] = []
+  const fallbackCreatedAt = new Date(nowMs).toISOString()
   for (const overview of input.overviews) {
     const snapshot = overview.snapshot
     if (!snapshot) continue
@@ -1163,6 +1183,8 @@ export function buildKeyboardRuntimeCatalog(input: {
       })
     }
     for (const approval of snapshot.approvals ?? []) {
+      const title = (approval.title || 'Approval needed').slice(0, 80)
+      const detail = (approval.detail || '').slice(0, 140)
       attentionItems.push({
         id: approval.id,
         kind: 'approval',
@@ -1170,13 +1192,31 @@ export function buildKeyboardRuntimeCatalog(input: {
         runtimeId: overview.profile.id,
         machineName,
         threadTitle: taskTitleById.get(approval.taskId) ?? 'Thread',
-        title: (approval.title || 'Approval needed').slice(0, 80),
-        detail: (approval.detail || '').slice(0, 140),
+        title,
+        detail,
+      })
+      rawDeckItems.push({
+        id: approval.id,
+        kind: 'approval',
+        runtimeId: overview.profile.id,
+        runtimeName: machineName,
+        taskId: approval.taskId,
+        title,
+        summary: detail || taskTitleById.get(approval.taskId) || 'Approval needed',
+        urgency: 'high',
+        createdAt: fallbackCreatedAt,
+        actionChoices: [
+          { id: 'approve', label: 'Approve', style: 'primary' },
+          { id: 'snooze', label: 'Snooze', style: 'secondary' },
+          { id: 'deny', label: 'Deny', style: 'destructive' },
+        ],
       })
     }
     for (const question of snapshot.questions ?? []) {
       if (question.routing === 'parent') continue
       const firstPrompt = question.prompt.questions[0]
+      const title = (question.prompt.title || firstPrompt?.header || 'Question').slice(0, 80)
+      const detail = (firstPrompt?.question || '').slice(0, 140)
       attentionItems.push({
         id: question.id,
         kind: 'question',
@@ -1184,9 +1224,24 @@ export function buildKeyboardRuntimeCatalog(input: {
         runtimeId: overview.profile.id,
         machineName,
         threadTitle: taskTitleById.get(question.taskId) ?? 'Thread',
-        title: (question.prompt.title || firstPrompt?.header || 'Question').slice(0, 80),
-        detail: (firstPrompt?.question || '').slice(0, 140),
+        title,
+        detail,
         ...(firstPrompt?.id ? { fieldId: firstPrompt.id } : {}),
+      })
+      rawDeckItems.push({
+        id: question.id,
+        kind: 'question',
+        runtimeId: overview.profile.id,
+        runtimeName: machineName,
+        taskId: question.taskId,
+        title,
+        summary: detail || taskTitleById.get(question.taskId) || 'Question waiting',
+        urgency: 'normal',
+        createdAt: fallbackCreatedAt,
+        actionChoices: [
+          { id: 'answer', label: 'Answer', style: 'primary' },
+          { id: 'snooze', label: 'Snooze', style: 'secondary' },
+        ],
       })
     }
   }
@@ -1197,6 +1252,19 @@ export function buildKeyboardRuntimeCatalog(input: {
     return b.sortTime - a.sortTime
   })
   const recentThreads = recentThreadsWithTime.slice(0, 15).map((entry) => entry.item)
+  const decisionDeckItems: KeyboardDecisionDeckItem[] = sortDecisionDeckItems(rawDeckItems)
+    .slice(0, 12)
+    .map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      runtimeId: item.runtimeId,
+      machineName: item.runtimeName,
+      ...(item.taskId ? { taskId: item.taskId } : {}),
+      title: item.title,
+      summary: item.summary,
+      urgency: item.urgency,
+      createdAt: item.createdAt,
+    }))
 
   return {
     updatedAt: new Date(nowMs).toISOString(),
@@ -1209,6 +1277,8 @@ export function buildKeyboardRuntimeCatalog(input: {
     machines,
     ...(recentThreads.length > 0 ? { recentThreads } : {}),
     ...(attentionItems.length > 0 ? { attentionItems: attentionItems.slice(0, 12) } : {}),
+    ...(decisionDeckItems.length > 0 ? { decisionDeckItems } : {}),
+    panicKillSwitchSupported: machines.length > 0,
   }
 }
 

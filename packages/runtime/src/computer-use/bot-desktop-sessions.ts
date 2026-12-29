@@ -1,3 +1,5 @@
+import type { BotRecorder } from './bot-recorder.js'
+import { runChecked, runCli } from '../sandbox/container-cli.js'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
@@ -46,6 +48,7 @@ type Desktop = {
   timer?: NodeJS.Timeout
   deadline?: number
   remaining?: number
+  warmPaused?: boolean
 }
 
 function desiredApps(settings: BotDesktopApps, installed: BotDesktopApp[]) {
@@ -104,6 +107,31 @@ async function connectAgent(id: string) {
 
 /** A turn and a paired viewer can share a live display, but only one can operate it. */
 export class BotDesktops {
+  recorder?: BotRecorder
+  async standby(owner: BotDesktopOwner, paused: boolean) {
+    const name = botDesktopName(owner)
+    const computer = this.computers.get(name)
+    if (
+      !computer ||
+      computer.viewer ||
+      computer.agent ||
+      computer.humanControl ||
+      this.maintenance.has(name)
+    )
+      throw new HttpError(409, 'Start an idle Bot desktop first')
+    if (!!computer.warmPaused === paused) return
+    this.maintenance.add(name)
+    this.pause(computer)
+    try {
+      await runChecked(runCli, 'docker', [paused ? 'pause' : 'unpause', computer.instance.id], {
+        timeout: 10000,
+      })
+      computer.warmPaused = paused
+    } finally {
+      this.maintenance.delete(name)
+      if (!computer.warmPaused) this.idle(name, computer)
+    }
+  }
   private computers = new Map<string, Desktop>()
   private starting = new Map<string, AbortController>()
   private disposed = false
@@ -366,6 +394,7 @@ export class BotDesktops {
     const desktop = this.computers.get(name)
     if (desktop?.agent || this.starting.has(name) || this.maintenance.has(name))
       throw new HttpError(409, 'Another turn is using this Bot computer. Finish that turn first.')
+    if (desktop?.warmPaused) await this.standby(owner, false)
     if (desktop?.humanControl && !desktop.viewer)
       throw new HttpError(
         409,
@@ -497,6 +526,24 @@ export class BotDesktops {
     try {
       const result = await pending
       if (
+        this.recorder &&
+        !computer.viewer &&
+        !computer.humanControl &&
+        !('isError' in result && result.isError)
+      ) {
+        const frame =
+          result.content instanceof Array
+            ? result.content.find((part) => part?.type === 'image' && typeof part.data === 'string')
+            : undefined
+        this.recorder.record(
+          computer.owner.botId,
+          'cua_click',
+          frame && typeof frame.mimeType === 'string'
+            ? { data: frame.data, mimeType: frame.mimeType }
+            : undefined,
+        )
+      }
+      if (
         computer.needsObservation &&
         !('isError' in result && result.isError) &&
         call.data.params.name === 'computer' &&
@@ -522,6 +569,7 @@ export class BotDesktops {
   status(owner: BotDesktopOwner) {
     const computer = this.computers.get(botDesktopName(owner))
     return {
+      warmPaused: computer?.warmPaused ?? false,
       controller: computer?.humanControl
         ? 'Human control'
         : computer?.viewer
@@ -537,6 +585,14 @@ export class BotDesktops {
           : undefined,
     }
   }
+  requestHumanControl(owner: BotDesktopOwner) {
+    const computer = this.computers.get(botDesktopName(owner))
+    if (!computer || computer.warmPaused)
+      throw new HttpError(409, 'Start the Bot computer before requesting control')
+    computer.humanControl = true
+    computer.needsObservation = true
+    this.recorder?.takeover(owner.botId, true)
+  }
   async takeOver(owner: BotDesktopOwner): Promise<DesktopDriver> {
     if (!this.settings(owner.botId)) throw new HttpError(403, 'Bot computer disabled.')
     const name = botDesktopName(owner)
@@ -545,6 +601,8 @@ export class BotDesktops {
     const computer = this.computers.get(name)
     if (!computer) throw new HttpError(409, 'Please start the Bot computer first.')
     if (computer.viewer) throw new HttpError(409, 'Someone is already viewing this Bot computer.')
+    if (computer.warmPaused) await this.standby(owner, false)
+    const recorder = this.recorder
     this.pause(computer)
     computer.viewer = true
     const release = () => {
@@ -576,6 +634,7 @@ export class BotDesktops {
         },
         setHumanControl(enabled: boolean) {
           computer.humanControl = enabled
+          recorder?.takeover(owner.botId, enabled)
           if (enabled) computer.needsObservation = true
         },
         close: () => driver.close().finally(release),

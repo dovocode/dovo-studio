@@ -91,6 +91,7 @@ struct WatchStartThreadView: View {
   @State private var showProjectPicker = false
   @State private var showMachinePicker = false
   @State private var showModelPicker = false
+  @State private var panicArmed = false
   @State private var highlightedTarget: WatchFocusTarget?
 
   private var projectLabel: String {
@@ -172,6 +173,59 @@ struct WatchStartThreadView: View {
                 fill: WatchPalette.warning.opacity(0.14),
                 border: WatchPalette.warning.opacity(0.35)
               )
+            }
+
+            if !manager.visibleDecisionDeckItems.isEmpty {
+              VStack(alignment: .leading, spacing: 6) {
+                Text("Decision Deck (\(manager.visibleDecisionDeckItems.count))")
+                  .font(.caption2.weight(.semibold))
+                  .foregroundStyle(WatchPalette.accent)
+                  .padding(.top, 2)
+                ForEach(manager.visibleDecisionDeckItems.prefix(3)) { card in
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text(card.title)
+                      .font(.caption2.weight(.semibold))
+                      .foregroundStyle(WatchPalette.text)
+                      .lineLimit(2)
+                    Text("\(card.machineName) · \(card.urgency)")
+                      .font(.system(size: 11))
+                      .foregroundStyle(
+                        card.urgency == "critical" ? WatchPalette.error : WatchPalette.muted
+                      )
+                      .lineLimit(1)
+                    if !card.summary.isEmpty {
+                      Text(card.summary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(WatchPalette.muted)
+                        .lineLimit(2)
+                    }
+                    HStack(spacing: 4) {
+                      Button("Approve") {
+                        Task { await manager.resolveDecisionDeckItem(card, decision: "approve") }
+                      }
+                      .buttonStyle(.borderedProminent)
+                      .tint(WatchPalette.success)
+                      .foregroundStyle(manager.busyAttentionId == nil ? .black : WatchPalette.muted)
+                      .disabled(manager.busyAttentionId != nil)
+                      Button("Snooze") {
+                        Task { await manager.resolveDecisionDeckItem(card, decision: "snooze") }
+                      }
+                      .buttonStyle(.bordered)
+                      .disabled(manager.busyAttentionId != nil)
+                      Button("Deny") {
+                        Task { await manager.resolveDecisionDeckItem(card, decision: "deny") }
+                      }
+                      .buttonStyle(.bordered)
+                      .tint(WatchPalette.error)
+                      .disabled(manager.busyAttentionId != nil)
+                    }
+                    .padding(.top, 2)
+                  }
+                  .watchCard(
+                    border: card.urgency == "critical" ? WatchPalette.error : WatchPalette.border
+                  )
+                }
+              }
             }
 
             if !manager.visibleAttentionItems.isEmpty {
@@ -293,6 +347,51 @@ struct WatchStartThreadView: View {
                   WatchRecentThreadRow(thread: item)
                 }
               }
+            }
+
+            if manager.catalog?.machines.isEmpty == false {
+              VStack(alignment: .leading, spacing: 6) {
+                if panicArmed {
+                  Text("Pause all agents and relock every computer?")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(WatchPalette.error)
+                  HStack(spacing: 6) {
+                    Button("Confirm") {
+                      panicArmed = false
+                      Task { await manager.triggerPanicPauseAndRelock() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(WatchPalette.error)
+                    .foregroundStyle(.black)
+                    .disabled(manager.isPanicExecuting)
+                    Button("Cancel") {
+                      panicArmed = false
+                    }
+                    .buttonStyle(.bordered)
+                  }
+                } else {
+                  Button {
+                    panicArmed = true
+                  } label: {
+                    HStack(spacing: 6) {
+                      Image(systemName: "hand.raised.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                      Text("Pause All Agents & Relock")
+                        .font(.system(size: 12, weight: .semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .foregroundStyle(WatchPalette.error)
+                  }
+                  .buttonStyle(.bordered)
+                  .tint(WatchPalette.error)
+                  .disabled(manager.isPanicExecuting)
+                }
+              }
+              .watchCard(
+                fill: WatchPalette.error.opacity(0.12),
+                border: WatchPalette.error.opacity(0.45)
+              )
+              .id(WatchFocusTarget.panic)
             }
           }
           .padding(.horizontal, 4)

@@ -63,7 +63,11 @@ let observeInput = () => {}
 // Only the frame source is a fixture; ticket/auth coverage lives in browser.test
 // and verify-remote-browser. Every frame uses the production socket/decoder path.
 const services = {
-  devices: { authenticate() {} },
+  devices: {
+    authenticate() {
+      return { id: 'fixture-device' }
+    },
+  },
   store: { taskSummary() {} },
   browsers: {
     async disconnectUploads() {},

@@ -1,11 +1,14 @@
 import { execFile, execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { sha256 } from '../storage/runtime-records.js'
+import { resolveTrustedDovoSetup } from '../scm/repositories/repo-config-store.js'
 import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, isAbsolute, join, matchesGlob, relative, resolve, sep } from 'node:path'
 import { promisify } from 'node:util'
 import {
+  matchVerificationMatrix,
   codeIntelToolInputSchema,
   containerSandboxEnabled,
   decode,
@@ -1119,6 +1122,8 @@ export async function runVerifyRunTool(
       `[${options?.readOnly ? 'READ_ONLY' : 'COMMAND_ACCESS_REQUIRED'}] verify_run.${command.kind} requires unrestricted command access in this thread.`,
     )
   }
+  if (s.decisionDeck?.paused(taskId))
+    throw new HttpError(409, 'Verification paused. Review the budget pause in the Decision Deck.')
   requireHostCommandAllowed(s, taskId, `verify_run.${command.kind}`)
 
   if (command.kind === 'run_eval') {
@@ -1208,6 +1213,34 @@ export async function runVerifyRunTool(
     effectiveCommand = effectiveCommand ?? lastFailed?.command
   }
 
+  if (
+    !effectiveCommand &&
+    !command.checkoutId &&
+    !command.filter &&
+    effectiveKind !== 'custom' &&
+    existsSync(join(root, '.dovo', 'config.json'))
+  ) {
+    const task = s.store.task(taskId)
+    const { config, requiresTrustReview } = resolveTrustedDovoSetup(
+      s.repoConfigs,
+      task.repositoryId,
+      root,
+    )
+    if (config?.version === 2 && config.verificationMatrix?.length) {
+      const paths = command.paths?.length ? command.paths : task.files.map((file) => file.path)
+      const rules = matchVerificationMatrix(config, paths).filter(
+        (rule) => (rule.kind ?? 'test') === effectiveKind,
+      )
+      if (rules.length) {
+        if (requiresTrustReview)
+          throw new HttpError(
+            403,
+            'Review the changed verification matrix before running project checks.',
+          )
+        effectiveCommand = rules.map((rule) => '(\n' + rule.command + '\n)').join(' && ')
+      }
+    }
+  }
   const cmdString =
     effectiveCommand ||
     (effectiveKind === 'custom'
@@ -1261,6 +1294,7 @@ export async function runVerifyRunTool(
         exitCode,
         verifiedAt: new Date().toISOString(),
       })
+      s.revisionChecks.recordOutput(check.id, sha256(combined))
       if (check.id && check.status === 'failed') {
         const paths = parsed.failures.flatMap((failure) => {
           if (!failure.file) return []
@@ -1276,6 +1310,25 @@ export async function runVerifyRunTool(
     })
   }
   const rawTail = combined.trim().slice(-1200)
+  const failure =
+    parsed.ok && !parsed.failed ? undefined : parsed.failures[0]?.message || rawTail || cmdString
+  const summary = s.store.get().tasks.find((t) => t.id === taskId)
+  const paused = s.decisionDeck?.record(
+    taskId,
+    failure,
+    summary?.history?.latestTurn?.estimatedCostUsd,
+  )
+  const recalledFixes =
+    failure && s.knowledgeBrain && s.clientVaults && summary?.repositoryId
+      ? s.knowledgeBrain.search(
+          s.clientVaults.scope(summary.repositoryId),
+          failure,
+          root,
+          3,
+          true,
+          false,
+        )
+      : []
   const experimentId = `exp_${randomUUID().slice(0, 12)}`
   const evidence = store.recordEvidence({
     taskId,
@@ -1311,7 +1364,8 @@ export async function runVerifyRunTool(
     ...(revision ? { revision } : {}),
     durationMs,
     ...parsed,
-    ...(parsed.ok ? {} : { rawTail }),
+    ...(paused ? { paused } : {}),
+    ...(parsed.ok ? {} : { rawTail, recalledFixes }),
   }
 }
 

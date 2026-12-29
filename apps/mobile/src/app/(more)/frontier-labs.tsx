@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ScrollView, View } from 'react-native'
 import { router } from 'expo-router'
+import { Schema } from 'effect'
+import {
+  missionProgramSchema,
+  mutableArray,
+  mutableStruct,
+  responses,
+  sovereignAppSchema,
+  type MissionProgram,
+  type SovereignApp,
+} from '@dovo/protocol'
 import {
   modelScorecardResponseSchema as scorecardResponseSchema,
   type ScorecardViewRow as ScorecardRow,
@@ -11,11 +21,21 @@ import {
 } from '@dovo/studio-core/model-scorecard-view'
 import { useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useRuntime } from '../../runtime/connection/provider'
+import { MobileMissionProgramCard } from '../../missions/mission-program-card'
+import { MobileSovereignAppCard } from '../../sovereign-apps/sovereign-app-card'
 import { Text } from '../../ui/content/text'
 import { Action } from '../../ui/controls/action'
 import { Chip } from '../../ui/controls/chip'
 import { IconButton } from '../../ui/controls/icon-button'
 import { useTheme } from '../../ui/theme'
+
+const sovereignAppsListSchema = mutableStruct({
+  apps: mutableArray(sovereignAppSchema),
+})
+
+const missionProgramsListSchema = mutableStruct({
+  programs: mutableArray(missionProgramSchema),
+})
 
 export default function FrontierLabsScreen() {
   const uiText = useInterfaceText()
@@ -24,10 +44,15 @@ export default function FrontierLabsScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [rows, setRows] = useState<ScorecardRow[]>([])
+  const [sovereignApps, setSovereignApps] = useState<SovereignApp[]>([])
+  const [missionPrograms, setMissionPrograms] = useState<MissionProgram[]>([])
+  const [surfaceBusy, setSurfaceBusy] = useState(false)
   const [selectedRepositoryId, setSelectedRepositoryId] = useState<string | undefined>(undefined)
   const requestSeq = useRef(0)
 
   const evidenceSupported = supportsModelScorecardEvidence(snapshot)
+  const sovereignAppsSupported = snapshot?.sovereignAppsSupported === true
+  const missionProgramsSupported = snapshot?.missionProgramsSupported === true
   const repositories = useMemo(
     () => (snapshot?.workspace.repositories ?? []).filter((repo) => !repo.kind && !repo.archived),
     [snapshot?.workspace.repositories],
@@ -71,6 +96,96 @@ export default function FrontierLabsScreen() {
   useEffect(() => {
     void loadScorecard()
   }, [loadScorecard])
+
+  useEffect(() => {
+    if (!connected || !sovereignAppsSupported) {
+      setSovereignApps([])
+      return
+    }
+    let active = true
+    void call('/api/sovereign-apps', undefined, sovereignAppsListSchema, 'GET')
+      .then((res) => {
+        if (active) setSovereignApps(res.apps)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [call, connected, sovereignAppsSupported])
+
+  useEffect(() => {
+    if (!connected || !missionProgramsSupported) {
+      setMissionPrograms([])
+      return
+    }
+    let active = true
+    void call('/api/missions', undefined, missionProgramsListSchema, 'GET')
+      .then((res) => {
+        if (active) setMissionPrograms(res.programs)
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [call, connected, missionProgramsSupported])
+
+  const handleTogglePinMobile = async (appId: string, pinned: boolean) => {
+    setSurfaceBusy(true)
+    try {
+      await call('/api/sovereign-apps/pin', { id: appId, pinnedMobile: pinned }, responses.ok)
+      setSovereignApps((prev) =>
+        prev.map((item) => (item.id === appId ? { ...item, pinnedMobile: pinned } : item)),
+      )
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSurfaceBusy(false)
+    }
+  }
+
+  const handleRollbackApp = async (appId: string, targetVersion: number) => {
+    setSurfaceBusy(true)
+    try {
+      await call('/api/sovereign-apps/rollback', { id: appId, targetVersion }, Schema.Unknown)
+      setSovereignApps((prev) =>
+        prev.map((item) =>
+          item.id === appId
+            ? { ...item, activeVersion: targetVersion, status: 'rolled_back' }
+            : item,
+        ),
+      )
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSurfaceBusy(false)
+    }
+  }
+
+  const handleToggleMissionPause = async (programId: string, nextPaused: boolean) => {
+    setSurfaceBusy(true)
+    try {
+      await call(
+        nextPaused ? '/api/missions/pause' : '/api/missions/resume',
+        { id: programId },
+        responses.ok,
+      )
+      setMissionPrograms((prev) =>
+        prev.map((item) =>
+          item.id === programId
+            ? {
+                ...item,
+                status: nextPaused ? 'paused' : 'active',
+                charter: { ...item.charter, paused: nextPaused },
+              }
+            : item,
+        ),
+      )
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setSurfaceBusy(false)
+    }
+  }
 
   const recommendation = useMemo(
     () => summarizeRecommendation(rows, evidenceSupported, uiText),
@@ -238,6 +353,50 @@ export default function FrontierLabsScreen() {
               })
             )}
           </View>
+        )}
+
+        {connected && (
+          <>
+            {sovereignApps.length > 0 ? (
+              sovereignApps.map((app) => (
+                <MobileSovereignAppCard
+                  key={app.id}
+                  supported={sovereignAppsSupported}
+                  app={app}
+                  busy={surfaceBusy}
+                  onTogglePinMobile={handleTogglePinMobile}
+                  onRollback={handleRollbackApp}
+                />
+              ))
+            ) : (
+              <MobileSovereignAppCard
+                supported={sovereignAppsSupported}
+                app={null}
+                busy={surfaceBusy}
+                onTogglePinMobile={handleTogglePinMobile}
+                onRollback={handleRollbackApp}
+              />
+            )}
+
+            {missionPrograms.length > 0 ? (
+              missionPrograms.map((program) => (
+                <MobileMissionProgramCard
+                  key={program.id}
+                  supported={missionProgramsSupported}
+                  program={program}
+                  busy={surfaceBusy}
+                  onTogglePause={handleToggleMissionPause}
+                />
+              ))
+            ) : (
+              <MobileMissionProgramCard
+                supported={missionProgramsSupported}
+                program={null}
+                busy={surfaceBusy}
+                onTogglePause={handleToggleMissionPause}
+              />
+            )}
+          </>
         )}
       </ScrollView>
     </View>

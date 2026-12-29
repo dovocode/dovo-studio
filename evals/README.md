@@ -2,8 +2,10 @@
 
 Run `node evals/run.mjs` from the checkout after installing dependencies and building the workspace
 packages. The offline run calls the production search, mention, title, PR breakdown and tool schema
-functions. It compares each result with the exact expected value in `fixtures.mjs`. A failure prints
-the case ID and the differing values and exits with status 1.
+functions. It also checks lease scope, egress, Bug Capsule redaction, repeated errors, rollback,
+Mission Program gates and Client Vault isolation. It compares each result with the exact expected
+value in `fixtures.mjs` and `governance-fixtures.mjs`. A failure prints the case ID and the
+differing values and exits with status 1.
 
 Run `pnpm exec vp test --config scripts/ci/guardrails.config.ts evals/run.test.mjs` to test the
 grader, including a deliberately reversed search result.

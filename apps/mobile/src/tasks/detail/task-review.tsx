@@ -17,6 +17,11 @@ import { useFileReview } from '../../scm/review/use-file-review'
 import { MobileOrganizeReview } from '../../scm/review/organize-review'
 import { Schema } from 'effect'
 import { MobileFileReview } from '../../scm/review/file-review'
+import {
+  MobileIntentDiffPanel,
+  buildMobileIntentDiffGroups,
+  type MobileDiffOrderMode,
+} from '../../scm/review/intent-diff-mobile'
 import { MobileReviewAnnotationTray } from '../../scm/review-annotation-tray'
 import type { LineAttributionSpan, ReviewAnnotation } from '@dovo/protocol'
 import { useConversationSelector } from '../conversation/state/provider'
@@ -94,6 +99,7 @@ export function TaskReview({
     batchedReviewAnnotationsSupported,
     diffAttributionSupported,
     hunkStagingSupported,
+    frontierWorkflowsSupported,
   } = useSelectedRuntime(runtimeProvider, (runtime) => ({
     call: runtime.call,
     read: runtime.read,
@@ -107,6 +113,7 @@ export function TaskReview({
     batchedReviewAnnotationsSupported: !!runtime.snapshot?.batchedReviewAnnotationsSupported,
     diffAttributionSupported: !!runtime.snapshot?.diffAttributionSupported,
     hunkStagingSupported: runtime.snapshot?.hunkStagingSupported === true,
+    frontierWorkflowsSupported: runtime.snapshot?.frontierWorkflowsSupported === true,
   }))
   const { busy, error, act, blockingTaskId } = useAction()
   const blockingThread = useSelectedRuntime(runtimeProvider, (runtime) =>
@@ -312,6 +319,7 @@ export function TaskReview({
     [toolsOpen, setToolsOpen] = useState(false),
     [wrapLines, setWrapLines] = useState(false)
   const [hideTests, setHideTests] = useState(false)
+  const [diffOrderMode, setDiffOrderMode] = useState<MobileDiffOrderMode>('tree')
   const [stagedOnly, setStagedOnly] = useState(false)
   const [hunkStatus, setHunkStatus] = useState('')
   const hasTests = sourceFiles.some((file) => pullFileKind(file) === 'tests')
@@ -349,6 +357,17 @@ export function TaskReview({
   const stats = useMemo(
     () => new Map(sourceFiles.map((file) => [file.path, fileStats(file)])),
     [sourceFiles],
+  )
+  const intentDiffGroups = useMemo(
+    () =>
+      buildMobileIntentDiffGroups(
+        files.map((item) => ({
+          path: item.path,
+          additions: stats.get(item.path)?.additions ?? 0,
+          deletions: stats.get(item.path)?.deletions ?? 0,
+        })),
+      ),
+    [files, stats],
   )
   const [path, setPath] = useApplicationState(edit?.path ?? initialPath)
   const file = files.find((file) => file.path === path) ?? files[0]
@@ -892,6 +911,18 @@ export function TaskReview({
                   onSendBatch={() => setBatchedAnnotations([])}
                 />
               )}
+            <MobileIntentDiffPanel
+              supported={frontierWorkflowsSupported}
+              mode={diffOrderMode}
+              onChangeMode={setDiffOrderMode}
+              groups={intentDiffGroups}
+              selectedPath={file?.path ?? ''}
+              onSelectFile={(nextPath) => {
+                setFocusedFinding(undefined)
+                setFocusedLine(undefined)
+                setPath(nextPath)
+              }}
+            />
             <MobileFileReview
               files={files.map((file) => {
                 const amounts = stats.get(file.path)

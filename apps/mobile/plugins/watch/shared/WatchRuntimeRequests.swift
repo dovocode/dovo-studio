@@ -43,6 +43,7 @@ struct DovoWatchMachine: Codable, Identifiable, Equatable {
   let quickAiSupported: Bool
   let threadStartSupported: Bool
   let autoProjectSupported: Bool
+  let decisionDeckSupported: Bool?
   let scratchRepositoryId: String
   let projects: [DovoWatchProject]
   let models: [DovoWatchModel]
@@ -137,6 +138,31 @@ struct WatchRuntimeRequest {
     WatchRuntimeRequest(
       method: "POST", path: "/api/notifications/answer",
       body: ["taskId": taskId, "id": questionId, "fieldId": fieldId, "value": value])
+  }
+
+  static func decisionDeckResolve(
+    itemId: String, requestId: String, decision: String, resolvedAt: String, note: String? = nil
+  ) -> WatchRuntimeRequest {
+    var payload: [String: Any] = [
+      "itemId": itemId,
+      "requestId": requestId,
+      "decision": decision,
+      "resolvedAt": resolvedAt,
+      "deviceId": "apple-watch",
+    ]
+    if let note, !note.isEmpty { payload["note"] = note }
+    return WatchRuntimeRequest(
+      method: "POST", path: "/api/decision-deck/resolve", body: payload)
+  }
+
+  static func panicPauseAndRelock(reason: String = "Apple Watch emergency kill-switch")
+    -> WatchRuntimeRequest
+  {
+    WatchRuntimeRequest(
+      method: "POST",
+      path: "/api/locked-use/panic-relock",
+      body: ["pauseAllAgents": true, "reason": reason]
+    )
   }
 
   static func startThread(

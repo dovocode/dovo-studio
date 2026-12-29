@@ -1,3 +1,4 @@
+import { domainTools } from '../agent-tools/domain-tools.js'
 import type { RuntimeSnapshot } from '@dovo/protocol'
 import type { RunPolicy } from './run-credentials.js'
 import { AGENT_BRIEF_READ_ACTIONS, effectivePermissionPolicy } from '@dovo/protocol'
@@ -47,6 +48,18 @@ export type PolicyEvaluationResult =
  * from this list so catalog registration and runtime authorization cannot drift apart.
  */
 export const AGENT_ENDPOINT_POLICIES: readonly AgentOperationPolicy[] = [
+  ...domainTools.map(
+    ({ endpoint, tool, capabilityFlag, readOnlyActions }): AgentOperationPolicy => ({
+      endpoint,
+      tool,
+      capabilityFlag,
+      readOnlyActions,
+      access: 'mixed',
+      scope: 'task',
+      approval: 'policy',
+      ...(tool === 'proof_ledger' ? { commandActions: ['sign'] } : {}),
+    }),
+  ),
   {
     endpoint: '/api/agent/question',
     tool: 'ask_question',

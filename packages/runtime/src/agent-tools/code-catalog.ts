@@ -23,6 +23,20 @@ export const codeCatalog = z.object({ tools: z.array(codeCatalogTool) })
 
 export type CodeCatalogTool = z.infer<typeof codeCatalogTool>
 
+const domainToolSearchTerms: Readonly<Record<string, string>> = {
+  knowledge_brain: 'embeddings vector fts5 semantic episodic recall lessons',
+  capability_lease: 'permissions grants expiry revoke risk',
+  egress_proxy: 'firewall proxy domains allowlist outbound vpn',
+  decision_deck: 'approvals triage inbox autopilot runaway budget',
+  bug_capsule: 'har console clipping overflow viewport contrast diagnostics',
+  proof_ledger: 'attestation signature ed25519 receipt notes integrity',
+  sovereign_app: 'bundles migration rollback pin sqlite',
+  mission_program: 'charter governance kpi squad budget constitutional',
+  client_vault: 'billing invoice isolation clients namespace',
+  frontier_ops:
+    'mesh migration ownership collision dvr webrtc optimizer benchmark architecture worktree',
+}
+
 const STOPWORDS = new Set([
   'a',
   'an',
@@ -711,7 +725,12 @@ export function scoreCodeCatalogTool(tool: CodeCatalogTool, query: string): numb
   const serverTokens = new Set(tool.server ? tokenizeCatalogText(tool.server, false) : [])
   const actionTokens = new Set(tokenizeCatalogText(schema.actions.join(' '), false))
   const propTokens = new Set(tokenizeCatalogText(schema.propertyText, false))
-  const descTokens = new Set(tokenizeCatalogText(tool.description ?? '', false))
+  const descTokens = new Set(
+    tokenizeCatalogText(
+      (tool.description ?? '') + ' ' + (domainToolSearchTerms[tool.name] ?? ''),
+      false,
+    ),
+  )
 
   const groups = expandQueryGroups(trimmed)
   if (!groups.length) return score
@@ -829,6 +848,10 @@ const DEFERRED_TOOL_GROUPS: ReadonlyArray<{
   label: string
   names: readonly string[]
 }> = [
+  {
+    label: 'Runtime',
+    names: Object.keys(domainToolSearchTerms),
+  },
   {
     label: 'Studio',
     names: [

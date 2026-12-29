@@ -218,6 +218,37 @@ struct KeyboardRuntimeClient {
     return answer
   }
 
+  /// Query the selected project's codebase over the paired computer's verified LAN/VPN route (#283).
+  func queryRepo(question: String, context: String?, projectName: String?) async throws -> String {
+    let trimmedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
+    let scopedPrefix: String
+    if let project = projectName?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !project.isEmpty, project != "No Project", project != "Auto Scope"
+    {
+      scopedPrefix = "Query repository \(project): "
+    } else {
+      scopedPrefix = "Query repository: "
+    }
+    let prompt =
+      trimmedQuestion.isEmpty
+      ? "\(scopedPrefix)Explain what in the repository relates to the provided context."
+      : "\(scopedPrefix)\(trimmedQuestion)"
+    return try await runQuickAI(question: prompt, context: context)
+  }
+
+  static func fixPrompt(from context: String, projectName: String?) -> String {
+    let clean = context.trimmingCharacters(in: .whitespacesAndNewlines)
+    let header: String
+    if let project = projectName?.trimmingCharacters(in: .whitespacesAndNewlines),
+      !project.isEmpty, project != "No Project", project != "Auto Scope"
+    {
+      header = "Start fix in \(project):"
+    } else {
+      header = "Start fix:"
+    }
+    return clean.isEmpty ? header : "\(header)\n\(clean)"
+  }
+
   private func quickAiModelId(at base: URL) async throws -> String {
     if let cached = machine.quickAiModels.first?.id, !cached.isEmpty { return cached }
     let response = try await send("GET", "/api/desktop/quick-ai", to: base, timeout: 15)
@@ -379,6 +410,21 @@ enum KeyboardHandoff {
     var fields = ["question": question, "runtimeId": machineId]
     fields["context"] = context
     return link("quick-ai", fields)
+  }
+
+  static func repoQuery(context: String, projectName: String?, machineId: String) -> String? {
+    let clean = context.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !clean.isEmpty else { return nil }
+    let target = projectName.flatMap { $0.isEmpty ? nil : $0 }
+    let question =
+      target.map { "Query repository \($0): investigate this snippet." }
+      ?? "Query repository: investigate this snippet."
+    return quickAi(question: question, context: clean, machineId: machineId)
+  }
+
+  static func startFix(context: String, projectName: String?) -> String? {
+    let prompt = KeyboardRuntimeClient.fixPrompt(from: context, projectName: projectName)
+    return thread(prompt: prompt)
   }
 
   private static func link(_ host: String, _ fields: [String: String]) -> String? {

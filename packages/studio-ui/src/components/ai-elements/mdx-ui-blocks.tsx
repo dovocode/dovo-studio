@@ -503,17 +503,40 @@ function MdxCommandNode({ node }: { node: Extract<MdxUiNode, { kind: 'command' }
 }
 
 function ChecklistIcon({ status }: { status: MdxUiChecklistStatus }) {
+  const uiText = useInterfaceText()
   switch (status) {
     case 'pass':
       return (
-        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-status-success" aria-hidden="true" />
+        <CheckCircle2
+          className="mt-0.5 size-4 shrink-0 text-status-success"
+          role="img"
+          aria-label={uiText('Passed')}
+        />
       )
     case 'fail':
-      return <XCircle className="mt-0.5 size-4 shrink-0 text-status-danger" aria-hidden="true" />
+      return (
+        <XCircle
+          className="mt-0.5 size-4 shrink-0 text-status-danger"
+          role="img"
+          aria-label={uiText('Failed')}
+        />
+      )
     case 'skip':
-      return <MinusCircle className="mt-0.5 size-4 shrink-0 text-ink-tertiary" aria-hidden="true" />
+      return (
+        <MinusCircle
+          className="mt-0.5 size-4 shrink-0 text-ink-tertiary"
+          role="img"
+          aria-label={uiText('Skipped')}
+        />
+      )
     default:
-      return <Circle className="mt-0.5 size-4 shrink-0 text-ink-tertiary" aria-hidden="true" />
+      return (
+        <Circle
+          className="mt-0.5 size-4 shrink-0 text-ink-tertiary"
+          role="img"
+          aria-label={uiText('Pending')}
+        />
+      )
   }
 }
 
@@ -681,11 +704,13 @@ function CalloutIcon({ variant }: { variant: MdxUiCalloutVariant }) {
 }
 
 function StepIcon({ status }: { status: MdxUiStepStatus }) {
+  const uiText = useInterfaceText()
   switch (status) {
     case 'done':
       return (
         <span
-          aria-hidden="true"
+          role="img"
+          aria-label={uiText('Done')}
           className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-status-success/35 bg-status-success/15 text-status-success"
         >
           <Check className="size-3" strokeWidth={2.5} />
@@ -694,7 +719,8 @@ function StepIcon({ status }: { status: MdxUiStepStatus }) {
     case 'error':
       return (
         <span
-          aria-hidden="true"
+          role="img"
+          aria-label={uiText('Failed')}
           className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-status-danger/35 bg-status-danger/15 text-status-danger"
         >
           <AlertCircle className="size-3" strokeWidth={2.5} />
@@ -703,7 +729,8 @@ function StepIcon({ status }: { status: MdxUiStepStatus }) {
     case 'active':
       return (
         <span
-          aria-hidden="true"
+          role="img"
+          aria-label={uiText('In progress')}
           className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-status-info/40 bg-status-info/15 text-status-info"
         >
           <span className="size-2 rounded-full bg-current" />
@@ -712,7 +739,8 @@ function StepIcon({ status }: { status: MdxUiStepStatus }) {
     default:
       return (
         <span
-          aria-hidden="true"
+          role="img"
+          aria-label={uiText('Pending')}
           className="mt-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-full border border-border-hairline bg-surface-l2 text-ink-tertiary"
         >
           <Circle className="size-2.5" />

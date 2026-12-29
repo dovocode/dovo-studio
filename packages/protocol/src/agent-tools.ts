@@ -107,3 +107,13 @@ export {
   desktopCuaToolInputSchema,
   prepareProposalToolInputSchema,
 } from './tasks/agent-primitives-schema.js'
+export { knowledgeBrainToolInputSchema } from './tasks/knowledge-brain.js'
+export { capabilityLeaseToolInputSchema } from './tasks/capability-leases.js'
+export { egressProxyToolInputSchema } from './runtime/egress-proxy.js'
+export { decisionDeckToolInputSchema } from './tasks/decision-deck.js'
+export { bugCapsuleToolInputSchema } from './tasks/bug-capsule.js'
+export { proofLedgerToolInputSchema } from './tasks/proof-receipt.js'
+export { sovereignAppToolInputSchema } from './tasks/sovereign-app.js'
+export { missionProgramToolInputSchema } from './tasks/mission-program.js'
+export { clientVaultToolInputSchema } from './tasks/client-vaults.js'
+export { frontierOpsToolInputSchema } from './tasks/frontier-workflows.js'

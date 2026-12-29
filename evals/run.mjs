@@ -17,11 +17,34 @@ export function loadEvaluators() {
     'tasks/mcp-efficiency-tools-schema',
   )
   const { decodeResult } = protocol('shared/schema')
+  const { evaluateCapabilityLeases } = protocol('tasks/capability-leases')
+  const { evaluateEgressRequest } = protocol('runtime/egress-proxy')
+  const { planSovereignAppRollback } = protocol('tasks/sovereign-app')
+  const { evaluateMissionProgramGate } = protocol('tasks/mission-program')
+  const { evaluateClientVaultBoundary } = protocol('tasks/client-vaults')
   const { normalizeGeneratedTitle } = load(
     '../packages/runtime/src/agents/tasks/title-generation.ts',
     import.meta.url,
   )
   return {
+    lease(...args) {
+      const { allowed, riskTier } = evaluateCapabilityLeases(...args)
+      return { allowed, riskTier }
+    },
+    egress(...args) {
+      const { decision, protocol } = evaluateEgressRequest(...args)
+      return { decision, protocol }
+    },
+    redactHeaders: protocol('tasks/bug-capsule').redactBugCapsuleHeaders,
+    loop: protocol('tasks/decision-deck').shouldTriggerRunawayLoopBreaker,
+    rollback(app) {
+      const plan = planSovereignAppRollback(app)
+      return plan.ok
+        ? { target: plan.targetVersion, steps: plan.downMigrations.map((step) => step.version) }
+        : null
+    },
+    mission: (...args) => evaluateMissionProgramGate(...args).decision,
+    vault: (...args) => evaluateClientVaultBoundary(...args).allowed,
     paths: rankPaths,
     title(output) {
       const title = normalizeGeneratedTitle(output)

@@ -1,6 +1,6 @@
 import { InterfaceText, useInterfaceText } from '@dovo/studio-core/interface-language'
 import { useEffect, useMemo, useRef } from 'react'
-import { Platform, ScrollView, View } from 'react-native'
+import { Platform, ScrollView, View, useWindowDimensions } from 'react-native'
 import Constants from 'expo-constants'
 import * as Clipboard from 'expo-clipboard'
 import { randomUUID } from 'expo-crypto'
@@ -47,6 +47,7 @@ import {
   SettingsField as Field,
 } from './settings-controls'
 import { SettingsPage, useSettingsTheme as useTheme } from './settings-theme'
+import { buildMetaStudioBugCapsule } from './meta-studio-friction'
 
 type Reviewed = { runtimeId: string; request: ProblemReportRequest; preview: ProblemReportPreview }
 
@@ -69,6 +70,7 @@ const readWatchStatus = () =>
 
 export default function ReportProblemScreen() {
   const uiText = useInterfaceText()
+  const viewport = useWindowDimensions()
   const { styles, typography } = useTheme()
   const {
     profiles,
@@ -100,6 +102,7 @@ export default function ReportProblemScreen() {
   const [busy, setBusy] = useApplicationState(false)
   const [error, setError] = useApplicationState('')
   const [showLocal, setShowLocal] = useApplicationState(false)
+  const [includeBugCapsule, setIncludeBugCapsule] = useApplicationState(true)
   const [copyStatus, setCopyStatus] = useApplicationState('')
   const [errors, setErrors] = useApplicationState<ProblemReportClientError[]>(() =>
     recentClientErrors(),
@@ -121,6 +124,27 @@ export default function ReportProblemScreen() {
   }, [setErrors])
   const scratch = target?.scratch
   const snapshot = target?.snapshot
+  const bugCapsulePreview = useMemo(() => {
+    if (!snapshot?.bugCapsuleSupported || !includeBugCapsule) return null
+    return buildMetaStudioBugCapsule({
+      id: `capsule-${target?.profile.id ?? 'local'}`,
+      createdAt: new Date().toISOString(),
+      routeUrl: 'dovo://report-problem',
+      viewport: { width: viewport.width, height: viewport.height },
+      description: form.description || 'Mobile friction report',
+      expected: form.expected || undefined,
+      recentErrors: errors,
+    })
+  }, [
+    snapshot?.bugCapsuleSupported,
+    includeBugCapsule,
+    target?.profile.id,
+    viewport.width,
+    viewport.height,
+    form.description,
+    form.expected,
+    errors,
+  ])
   useEffect(() => {
     if (manualSelection.current) return
     setSelection(snapshot && scratch ? launcherDefaultAgent(snapshot, scratch) : null)
@@ -429,7 +453,26 @@ export default function ReportProblemScreen() {
                   }
                 />
               )}
+              {snapshot?.bugCapsuleSupported && (
+                <SettingsSwitchRow
+                  label={uiText('Include redacted Bug Capsule')}
+                  value={includeBugCapsule}
+                  disabled={locked}
+                  onValueChange={setIncludeBugCapsule}
+                />
+              )}
             </SettingsGroup>
+            {bugCapsulePreview && (
+              <Text style={styles.muted}>
+                {uiText(
+                  'Bug Capsule ready: {value0} errors captured, {value1} sensitive fields redacted.',
+                  {
+                    value0: String(bugCapsulePreview.consoleEntries.length),
+                    value1: String(bugCapsulePreview.redactedFieldCount),
+                  },
+                )}
+              </Text>
+            )}
           </>
         )}
         {!!(error || selectionIssue) && (

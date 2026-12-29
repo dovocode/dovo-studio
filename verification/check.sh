@@ -65,3 +65,8 @@ check_cases ThreadActions.lean thread-action-cases.jsonl
 check_cases BotDesktopTakeover.lean bot-desktop-takeover-cases.jsonl
 check_cases BotOrchestrator.lean bot-orchestrator-cases.jsonl
 check_cases ModelMentionReasoning.lean model-mention-reasoning-cases.jsonl
+check_cases CapabilityLeases.lean capability-leases-cases.jsonl
+check_cases EgressProxy.lean egress-proxy-cases.jsonl
+check_cases ProofLedger.lean proof-ledger-cases.jsonl
+check_cases SovereignAppRollback.lean sovereign-app-rollback-cases.jsonl
+check_cases MissionProgramBudget.lean mission-program-budget-cases.jsonl

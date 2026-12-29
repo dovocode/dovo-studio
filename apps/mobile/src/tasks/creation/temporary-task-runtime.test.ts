@@ -188,3 +188,36 @@ it('applies local PATCH /api/workspace edits via useRuntimeSelector without crea
   const startInput = calls[0]?.input as { createTask?: Task } | undefined
   expect(startInput?.createTask?.repositoryId).toBe('selected-repo')
 })
+
+it('renders safely when a hosted summary snapshot omits task.messages', () => {
+  const calls: Array<{ path: string; input: unknown; method?: string }> = []
+  const task = sampleTask('summary-only')
+  const outer = makeRuntime(calls)
+  outer.snapshot = {
+    threadStartSupported: true,
+    workspace: {
+      tasks: [{ id: task.id, draftAttachments: [] }],
+    },
+  } as unknown as RuntimeSnapshot
+
+  let renderedTask: Task | undefined
+  renderToStaticMarkup(
+    createElement(
+      RegistryProvider,
+      null,
+      createElement(RuntimeValueProvider, {
+        value: outer,
+        children: createElement(TemporaryTaskRuntime, {
+          task,
+          onCommit: () => {},
+          children: (visibleTask) => {
+            renderedTask = visibleTask
+            return null
+          },
+        }),
+      }),
+    ),
+  )
+
+  expect(renderedTask?.id).toBe(task.id)
+})

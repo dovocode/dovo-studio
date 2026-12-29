@@ -182,6 +182,17 @@ import { containerSandboxEnabled } from '@dovo/protocol'
 import { ThreadReplicationJournal } from './storage/thread-replication-journal.js'
 import { LegacyThreadArchive } from './storage/legacy-thread-archive.js'
 import { TaskListUndo } from './storage/task-list-undo.js'
+import { RuntimeRecordStore } from './storage/runtime-records.js'
+import { RuntimeSigner } from './scm/proof-ledger.js'
+import { CapabilityLeases } from './policy/capability-leases.js'
+import { EgressProxy } from './policy/egress-proxy.js'
+import { SovereignApps } from './sovereign-apps/sovereign-apps.js'
+import { ClientVaults } from './vaults/client-vaults.js'
+import { Missions } from './missions/mission-programs.js'
+import { KnowledgeBrain } from './memory/knowledge-brain.js'
+import { BugCapsules } from './previews/bug-capsules.js'
+import { DecisionDeck } from './decision-deck/decision-deck.js'
+import { Frontier } from './workflows/frontier-workflows.js'
 export function createServices(
   db: Database.Database,
   ownerToken: string,
@@ -359,6 +370,19 @@ export function createServices(
     mcpActionReceipts = new McpActionReceiptStore(db),
     moonshots = new MoonshotStore(db),
     revisionChecks = new RevisionCheckStore(db),
+    runtimeRecords = new RuntimeRecordStore(db),
+    proofSigner = new RuntimeSigner(runtimeRecords),
+    egressProxy = new EgressProxy(runtimeRecords, (ref) =>
+      /^[A-Z][A-Z0-9_]*$/.test(ref) ? process.env['DOVO_EGRESS_' + ref] : undefined,
+    ),
+    capabilityLeases = new CapabilityLeases(runtimeRecords),
+    knowledgeBrain = new KnowledgeBrain(runtimeRecords),
+    sovereignApps = new SovereignApps(runtimeRecords),
+    clientVaults = new ClientVaults(runtimeRecords),
+    missions = new Missions(runtimeRecords, proofSigner),
+    bugCapsules = new BugCapsules(runtimeRecords),
+    decisionDeck = new DecisionDeck(runtimeRecords, runtimeId),
+    frontierWorkflows = new Frontier(runtimeRecords),
     approvals = new Approvals(
       activity,
       store,
@@ -366,6 +390,7 @@ export function createServices(
       (taskId, requestId) => {
         const task = store.get().tasks.find((item) => item.id === taskId)
         if (task) {
+          services.studioExtensions.dispatchEvent('approval.requested', taskId)
           activity.remoteMcpEvents.needsInput(task, requestId, 'approval')
           fleetDelta.record({
             kind: 'approval_added',
@@ -561,6 +586,16 @@ export function createServices(
   const round34 = new Round34RuntimeStore(db)
   const competitive = new CompetitiveRuntimeStore(db)
   tasks.setCompetitive(competitive)
+  approvals.setLeaseCheck((taskId, repositoryId, command) => {
+    if (
+      !/^(?:pnpm|npm|vitest|vp|pytest|cargo|go) (?:test|typecheck|check|lint|build)(?: [a-zA-Z0-9_./-]+)*$/.test(
+        command,
+      )
+    )
+      return false
+    return capabilityLeases.evaluate({ kind: 'command', taskId, repositoryId, command }, true)
+      .allowed
+  })
   approvals.setWebFetchSkipChecker((url) => round34.checkWebFetchSkip(url))
   approvals.setTimeoutPolicy(() => {
     const cfg = competitive.getSmartApprovalTimeout()
@@ -1270,7 +1305,13 @@ export function createServices(
   }
   tasks.onTurnFailed = async (id, turnId) => {
     try {
-      await applyBotBackup(services, id, turnId)
+      const failed = store.taskSummary(id)
+      const paused = decisionDeck.record(
+        id,
+        failed.history.latestTurn?.error ?? failed.error,
+        failed.history.latestTurn?.estimatedCostUsd,
+      )
+      if (!paused) await applyBotBackup(services, id, turnId)
     } finally {
       completeBotRoomDispatchOnTurnEnd(services, id)
       runAutoWaitReconcile()
@@ -1279,6 +1320,7 @@ export function createServices(
   tasks.onTurnCompleted = async (id, turnId) => {
     try {
       const completedTask = store.taskWithFiles(id)
+      decisionDeck.record(id, undefined, completedTask.history.latestTurn?.estimatedCostUsd)
       const model = completedTask.harness?.model
       for (const f of completedTask.files) {
         if (typeof f.after === 'string' && !f.after.includes('\0') && f.after.length <= 512_000) {
@@ -1308,6 +1350,11 @@ export function createServices(
   tasks.spendLimit.limitUsd()
   const pendingChanges = new Map<string, Promise<void>>()
   tasks.onBeforeStart = (id) => {
+    if (decisionDeck.paused(id))
+      throw new HttpError(
+        409,
+        'Review this task’s pause in the Decision Deck before starting another turn.',
+      )
     if (!sessionLifecycle.canSendStructuredMessage(id)) {
       throw new HttpError(
         409,
@@ -1512,6 +1559,17 @@ export function createServices(
     backups,
     databaseSpace: new DatabaseSpaceRecovery(db, backups),
     mutations,
+    runtimeRecords,
+    proofSigner,
+    egressProxy,
+    capabilityLeases,
+    knowledgeBrain,
+    sovereignApps,
+    clientVaults,
+    missions,
+    bugCapsules,
+    decisionDeck,
+    frontierWorkflows,
     instanceId: randomUUID(),
     runtimeId,
     deviceSyncKey,
@@ -1745,10 +1803,14 @@ export function createServices(
     }
   }, 15_000)
   lifecycleTimer.unref()
+  computerUseBroker.botDesktops.recorder = frontierWorkflows.recorder
   let larkFlush: Promise<void> | undefined
   services.acpController.signal.addEventListener(
     'abort',
     () => {
+      void frontierWorkflows.unload().catch(() => {})
+      egressProxy.close()
+      runtimeRecords.close()
       clearInterval(lifecycleTimer)
       unsubscribeInputActivity()
       localConnectors.stopAll()
@@ -1911,7 +1973,22 @@ export function createServices(
       }
     }
   }
-  store.onCommitted(() => {
+  store.onCommitted((before, after) => {
+    const previous = new Map(before.tasks.map((task) => [task.id, task]))
+    for (const task of after.tasks) {
+      const prior = previous.get(task.id)
+      if (!prior || prior === task) continue
+      const turn = task.history.latestTurn,
+        old = prior.history.latestTurn
+      if (turn?.status === 'completed' && (old?.id !== turn.id || old.status !== turn.status))
+        services.studioExtensions.dispatchEvent('turn.completed', task.id)
+      if (task.pullStatus?.state === 'open' && prior.pullStatus?.url !== task.pullStatus.url)
+        services.studioExtensions.dispatchEvent('pr.opened', task.id)
+      if (task.pullStatus?.checks === 'failed' && prior.pullStatus?.checks !== 'failed')
+        services.studioExtensions.dispatchEvent('ci.failed', task.id)
+      if (task.bot && task.status === 'running' && prior.status !== 'running')
+        services.studioExtensions.dispatchEvent('bot.wakeup', task.id)
+    }
     void threadBarriers.evaluateAll()
     for (const task of store.get().tasks) {
       if (task.status !== 'running' && task.status !== 'draft') {
@@ -1925,6 +2002,17 @@ export function createServices(
   return services
 }
 export interface Services {
+  runtimeRecords: RuntimeRecordStore
+  proofSigner: RuntimeSigner
+  egressProxy: EgressProxy
+  capabilityLeases: CapabilityLeases
+  knowledgeBrain: KnowledgeBrain
+  sovereignApps: SovereignApps
+  clientVaults: ClientVaults
+  missions: Missions
+  bugCapsules: BugCapsules
+  decisionDeck: DecisionDeck
+  frontierWorkflows: Frontier
   taskListUndo: TaskListUndo
   dictation: RuntimeDictation
   stateReplication: SharedStateReplication

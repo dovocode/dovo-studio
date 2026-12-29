@@ -308,3 +308,31 @@ it('preserves share-sheet targetThreadId, targetRuntimeId, and note on ingested 
     text: 'Please check this\n\nReview this screenshot',
   })
 })
+
+it('preserves shareIntent and formats Query repo and Start fix handoffs deterministically', async () => {
+  const queryHandoff: SharedHandoff = {
+    ...handoff,
+    id: '7d139ef0-6714-4d88-b6a3-04224a7ab001',
+    shareIntent: 'query_repo',
+    note: 'Where is rate limiting enforced?',
+  }
+  const fixHandoff: SharedHandoff = {
+    ...handoff,
+    id: '7d139ef0-6714-4d88-b6a3-04224a7ab002',
+    shareIntent: 'start_fix',
+    note: 'Fix crash on empty diff',
+  }
+  const drafts = await ingestSharedHandoffs<SharedDraft>([], [queryHandoff, fixHandoff], {
+    ownFiles: async () => [file],
+    save: async () => undefined,
+    acknowledge: async () => undefined,
+  })
+  expect(drafts[0]).toMatchObject({
+    shareIntent: 'query_repo',
+    text: 'Query repo:\nWhere is rate limiting enforced?\n\nReview this screenshot',
+  })
+  expect(drafts[1]).toMatchObject({
+    shareIntent: 'start_fix',
+    text: 'Start fix:\nFix crash on empty diff\n\nReview this screenshot',
+  })
+})

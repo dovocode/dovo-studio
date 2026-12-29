@@ -249,6 +249,7 @@ export function TemporaryTaskRuntime({
     profile: runtime.profile,
     snapshot: runtime.snapshot,
   })
+  const visibleMessages = visibleTask.messages ?? []
   const firstReplyStatus = useMemo(
     () =>
       resolveFirstReplyStatus({
@@ -257,9 +258,9 @@ export function TemporaryTaskRuntime({
         postInFlight: startPhase.postInFlight,
         acceptedByComputer: startPhase.acceptedByComputer,
         hasHostedSummary: Boolean(hostedTask),
-        detailLoaded: visibleTask.messages.length > 0,
-        messageCount: visibleTask.messages.length,
-        hasAssistantReply: visibleTask.messages.some((message) => message.role === 'assistant'),
+        detailLoaded: visibleMessages.length > 0,
+        messageCount: visibleMessages.length,
+        hasAssistantReply: visibleMessages.some((message) => message.role === 'assistant'),
       }),
     [
       computerName,
@@ -267,7 +268,7 @@ export function TemporaryTaskRuntime({
       startPhase.postInFlight,
       startPhase.acceptedByComputer,
       hostedTask,
-      visibleTask.messages,
+      visibleMessages,
     ],
   )
   // Refreshing missing conversation detail never resends /api/tasks/message (#8).

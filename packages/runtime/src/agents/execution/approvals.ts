@@ -82,6 +82,10 @@ export class Approvals {
     private onRequested?: (taskId: string, requestId: string) => void,
     private onResolved?: (taskId: string, requestId: string) => void,
   ) {}
+  private leaseCheck?: (taskId: string, repositoryId: string, command: string) => boolean
+  setLeaseCheck(check: (taskId: string, repositoryId: string, command: string) => boolean) {
+    this.leaseCheck = check
+  }
   private webFetchSkipChecker?: (url: string) => boolean
   private timeoutPolicyReader?: () => { defaultTimeoutMs: number }
   setWebFetchSkipChecker(check: (url: string) => boolean) {
@@ -155,6 +159,13 @@ export class Approvals {
     const task = this.store?.get().tasks.find((item) => item.id === taskId)
     const project = this.store?.get().repositories.find((item) => item.id === task?.repositoryId)
     const command = kind === 'command' ? commandForApproval(detail, project?.path) : undefined
+    if (command && task && this.leaseCheck?.(taskId, task.repositoryId, command)) {
+      this.activity?.add('approval', taskId, title, {
+        command,
+        status: 'allowed-by-capability-lease',
+      })
+      return Promise.resolve({ decision: 'approve' as const })
+    }
     if (
       (command && project?.approvedCommands?.includes(command)) ||
       (web && project?.approvedWebRequests) ||

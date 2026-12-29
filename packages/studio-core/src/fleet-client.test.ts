@@ -1,0 +1,242 @@
+import { describe, expect, it, vi } from 'vite-plus/test'
+import {
+  bugCapsuleToolInputSchema,
+  capabilityLeaseToolInputSchema,
+  clientVaultToolInputSchema,
+  decisionDeckToolInputSchema,
+  decode,
+  decodeResult,
+  egressProxyToolInputSchema,
+  frontierOpsToolInputSchema,
+  knowledgeBrainToolInputSchema,
+  missionProgramToolInputSchema,
+  proofLedgerToolInputSchema,
+  sovereignAppToolInputSchema,
+  type RuntimeSnapshot,
+} from '@dovo/protocol'
+import {
+  captureBugCapsule,
+  closePairRoom,
+  createClientVault,
+  createLease,
+  createMissionProgram,
+  createSovereignApp,
+  fleetRoutes,
+  joinPairRoom,
+  listBenchmarks,
+  listBugCapsules,
+  listClientVaults,
+  listDecisions,
+  listLeases,
+  listLessons,
+  listLocalModels,
+  listMissionPrograms,
+  listSignedCommits,
+  listSovereignApps,
+  openPairRoom,
+  pinSovereignApp,
+  previewStackPlan,
+  readArchitecture,
+  readAutopilotBudget,
+  readBillingReport,
+  readBotRecording,
+  readPairRoom,
+  readEgressAudit,
+  readEgressPolicy,
+  readFileLocks,
+  readIntentDiff,
+  readKnowledgeSync,
+  readMorningBrief,
+  resolveDecision,
+  revokeLease,
+  rollbackSovereignApp,
+  runRedTeamReview,
+  saveBenchmark,
+  saveEgressPolicy,
+  searchKnowledge,
+  sendToPairRoom,
+  setBotRecording,
+  setLessonStatus,
+  setLocalModelLoaded,
+  setMissionPaused,
+  verifyProof,
+  type FleetClient,
+} from './fleet-client'
+import type { WorkspaceRequest } from './workspace/context'
+
+const current = {
+  knowledgeBrainSupported: true,
+  egressProxySupported: true,
+  capabilityLeasesSupported: true,
+  decisionDeckSupported: true,
+  bugCapsuleSupported: true,
+  signedProofLedgerSupported: true,
+  sovereignAppsSupported: true,
+  missionProgramsSupported: true,
+  clientVaultsSupported: true,
+  frontierWorkflowsSupported: true,
+} as RuntimeSnapshot
+
+const calls: Record<string, (client: FleetClient) => Promise<unknown>> = {
+  searchKnowledge: (client) => searchKnowledge(client, 'task', { query: 'reconnect', limit: 5 }),
+  listLessons: (client) => listLessons(client, 'task'),
+  setLessonStatus: (client) => setLessonStatus(client, 'task', 'lesson', 'accepted'),
+  readKnowledgeSync: (client) => readKnowledgeSync(client, 'task'),
+  listLeases: (client) => listLeases(client, { taskId: 'task' }),
+  createLease: (client) =>
+    createLease(
+      client,
+      { repositoryId: 'repo' },
+      { label: 'Tests', commandPrefixes: ['pnpm test'], durationMinutes: 60 },
+    ),
+  revokeLease: (client) => revokeLease(client, 'lease'),
+  readEgressPolicy: (client) =>
+    readEgressPolicy(client, { scopeId: 'repo', scopeKind: 'repository' }),
+  saveEgressPolicy: (client) =>
+    saveEgressPolicy(client, {
+      scopeId: 'repo',
+      scopeKind: 'repository',
+      mode: 'allowlisted',
+      allowedDomains: ['registry.npmjs.org'],
+      blockedDomains: [],
+      allowLocalNetwork: true,
+    }),
+  readEgressAudit: (client) => readEgressAudit(client, 'repo'),
+  listDecisions,
+  resolveDecision: (client) =>
+    resolveDecision(client, { itemId: 'item', requestId: 'request', decision: 'approve' }),
+  readMorningBrief: (client) => readMorningBrief(client),
+  readAutopilotBudget,
+  captureBugCapsule: (client) =>
+    captureBugCapsule(client, { taskId: 'task', url: 'http://localhost:3000' }),
+  listBugCapsules: (client) => listBugCapsules(client, 'task'),
+  listSignedCommits: (client) => listSignedCommits(client, 'task'),
+  verifyProof: (client) => verifyProof(client, 'task', 'a'.repeat(40)),
+  listSovereignApps: (client) => listSovereignApps(client, 'repo'),
+  createSovereignApp: (client) =>
+    createSovereignApp(client, 'repo', {
+      slug: 'prices',
+      name: 'Prices',
+      uiEntryKind: 'a2ui',
+      uiSource: '{}',
+    }),
+  rollbackSovereignApp: (client) => rollbackSovereignApp(client, 'repo', 'app'),
+  pinSovereignApp: (client) => pinSovereignApp(client, 'repo', 'app', { pinnedDesktop: false }),
+  listMissionPrograms,
+  createMissionProgram: (client) =>
+    createMissionProgram(client, {
+      name: 'Reliability',
+      repositoryIds: ['repo'],
+      dailySpendCapUsd: 5,
+      dailyRetryCap: 3,
+    }),
+  setMissionPaused: (client) => setMissionPaused(client, 'program', true),
+  listClientVaults,
+  createClientVault: (client) =>
+    createClientVault(client, { name: 'Acme', repositoryIds: ['repo'], strictIsolation: true }),
+  readBillingReport: (client) => readBillingReport(client, 'vault'),
+  readIntentDiff: (client) => readIntentDiff(client, { taskId: 'task' }),
+  previewStackPlan: (client) => previewStackPlan(client, { taskId: 'task' }),
+  runRedTeamReview: (client) => runRedTeamReview(client, { taskId: 'task' }),
+  readFileLocks: (client) => readFileLocks(client, 'repo'),
+  readArchitecture: (client) => readArchitecture(client, 'task'),
+  listLocalModels,
+  setLocalModelLoaded: (client) => setLocalModelLoaded(client, false),
+  listBenchmarks: (client) => listBenchmarks(client, 'repo'),
+  saveBenchmark: (client) =>
+    saveBenchmark(client, 'task', { name: 'Fix login', verifyCommand: 'pnpm test' }),
+  openPairRoom: (client) => openPairRoom(client, 'task'),
+  joinPairRoom: (client) => joinPairRoom(client, 'task', 'room', 'code'),
+  sendToPairRoom: (client) =>
+    sendToPairRoom(client, 'task', 'room', { kind: 'encrypted_comment', data: 'AAAA' }),
+  readPairRoom: (client) => readPairRoom(client, 'task', 'room', 3),
+  closePairRoom: (client) => closePairRoom(client, 'task', 'room'),
+  readBotRecording: (client) => readBotRecording(client, 'bot'),
+  setBotRecording: (client) => setBotRecording(client, 'bot', true),
+}
+
+const inputSchemas = {
+  [fleetRoutes['knowledge-brain']]: knowledgeBrainToolInputSchema,
+  [fleetRoutes['egress-proxy']]: egressProxyToolInputSchema,
+  [fleetRoutes['capability-leases']]: capabilityLeaseToolInputSchema,
+  [fleetRoutes['decision-deck']]: decisionDeckToolInputSchema,
+  [fleetRoutes['bug-capsule']]: bugCapsuleToolInputSchema,
+  [fleetRoutes['proof-ledger']]: proofLedgerToolInputSchema,
+  [fleetRoutes['sovereign-apps']]: sovereignAppToolInputSchema,
+  [fleetRoutes['mission-programs']]: missionProgramToolInputSchema,
+  [fleetRoutes['client-vaults']]: clientVaultToolInputSchema,
+  [fleetRoutes['frontier-workflows']]: frontierOpsToolInputSchema,
+}
+
+const client = (snapshot: RuntimeSnapshot, request: WorkspaceRequest): FleetClient => ({
+  snapshot,
+  request,
+  uiText: (text) => text,
+})
+
+describe('fleet client', () => {
+  it.each(Object.entries(calls))('sends a valid request for %s', async (_, call) => {
+    const request = vi.fn(async () => undefined)
+    await call(client(current, request as unknown as WorkspaceRequest))
+    expect(request).toHaveBeenCalledTimes(1)
+    const [path, body] = request.mock.calls[0] as unknown as [string, { command: unknown }]
+    const schema = inputSchemas[path as keyof typeof inputSchemas]
+    if (!schema) throw new Error(`Unknown route ${path}`)
+    expect(decodeResult(schema, body.command)).toMatchObject({ success: true })
+  })
+
+  it.each(Object.entries(calls))('%s sends nothing to an older runtime', async (_, call) => {
+    const request = vi.fn()
+    const result = await call(client({} as RuntimeSnapshot, request))
+    expect(request).not.toHaveBeenCalled()
+    expect(result).toMatchObject({
+      status: 'unavailable',
+      reason: 'update',
+      message: expect.stringMatching(/^Update this computer to use /),
+    })
+  })
+
+  it('names the thread or project next to the command, as the computer expects', async () => {
+    const request = vi.fn(async () => undefined)
+    await verifyProof(client(current, request as unknown as WorkspaceRequest), 'task', 'abcdef0')
+    await listSovereignApps(client(current, request as unknown as WorkspaceRequest), 'repo')
+    await listDecisions(client(current, request as unknown as WorkspaceRequest))
+    expect(request.mock.calls.map((call) => (call as unknown[])[1])).toEqual([
+      { taskId: 'task', command: { action: 'verify', commitSha: 'abcdef0' } },
+      { repositoryId: 'repo', command: { action: 'list' } },
+      { command: { action: 'list' } },
+    ])
+  })
+
+  it('sends device-only data outside the command that agents share', async () => {
+    const request = vi.fn(async () => undefined)
+    const fleet = client(current, request as unknown as WorkspaceRequest)
+    await setLocalModelLoaded(fleet, true)
+    await joinPairRoom(fleet, 'task', 'room', 'code')
+    await setBotRecording(fleet, 'bot', false)
+    expect(request.mock.calls.map((call) => (call as unknown[])[1])).toEqual([
+      { command: { action: 'local_models', target: 'load' } },
+      {
+        taskId: 'task',
+        command: { action: 'pair_room' },
+        details: { operation: 'join', roomId: 'room', pairingCode: 'code' },
+      },
+      { taskId: 'bot', command: { action: 'bot_dvr', botId: 'bot' }, details: { enabled: false } },
+    ])
+  })
+
+  it('rejects a reply that does not match the contract', async () => {
+    const request: WorkspaceRequest = async (_path, _input, schema) =>
+      decode(schema, { leases: [{ id: 'lease' }] })
+    await expect(listLeases(client(current, request))).rejects.toThrow()
+  })
+
+  it('reports a failed request as an error, never as an old version', async () => {
+    const request: WorkspaceRequest = async () => {
+      throw new Error('The computer is offline.')
+    }
+    await expect(listDecisions(client(current, request))).rejects.toThrow(
+      'The computer is offline.',
+    )
+  })
+})

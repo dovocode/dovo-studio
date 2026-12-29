@@ -9,6 +9,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   if (!['stable', 'nightly', 'dev'].includes(channel))
     throw new Error('Invalid DOVO_MOBILE_CHANNEL')
   const notifications = process.env.DOVO_PUSH_NOTIFICATIONS !== '0'
+  const existingBackgroundModes = Array.isArray(config.ios?.infoPlist?.UIBackgroundModes)
+    ? config.ios.infoPlist.UIBackgroundModes.filter(
+        (mode): mode is string => typeof mode === 'string',
+      )
+    : []
+  const uiBackgroundModes = Array.from(new Set([...existingBackgroundModes, 'audio']))
   return {
     ...config,
     extra: {
@@ -29,6 +35,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     slug: config.slug ?? 'dovo-studio',
     ios: {
       ...config.ios,
+      infoPlist: {
+        ...config.ios?.infoPlist,
+        UIBackgroundModes: uiBackgroundModes,
+      },
       ...(buildNumber ? { buildNumber } : {}),
       ...(process.env.DOVO_APPLE_TEAM_ID ? { appleTeamId: process.env.DOVO_APPLE_TEAM_ID } : {}),
     },
@@ -37,8 +47,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         'expo-audio',
         {
           microphonePermission: 'Use the microphone for dictation on your chosen computer.',
-          enableBackgroundRecording: false,
-          enableBackgroundPlayback: false,
+          enableBackgroundRecording: true,
+          enableBackgroundPlayback: true,
         },
       ],
       './plugins/with-cocoapods-uuids.ts',

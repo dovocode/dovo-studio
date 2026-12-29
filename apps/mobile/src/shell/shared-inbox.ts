@@ -2,12 +2,14 @@ import type { SharePayload } from 'expo-sharing'
 import { sharedMessage } from './shared-message'
 
 export const SHARED_DRAFT_BUDGET = 50 * 1024 * 1024
+export type ShareIntent = 'draft' | 'query_repo' | 'start_fix'
 export type SharedFile = { id: string; uri: string; name: string; mimeType?: string }
 export type SharedHandoff = {
   id: string
   payloads: (SharePayload & { name?: string })[]
   targetThreadId?: string
   targetRuntimeId?: string
+  shareIntent?: ShareIntent
   note?: string
   error?: string
 }
@@ -21,8 +23,22 @@ export type SharedDraft = {
   files: SharedFile[]
   targetThreadId?: string
   targetRuntimeId?: string
+  shareIntent?: ShareIntent
   shareError?: string
   shareRetryable?: boolean
+}
+
+export function formatSharedIntentText(
+  intent: ShareIntent | undefined,
+  note: string | undefined,
+  baseText: string,
+): string {
+  const cleanNote = note?.trim() ?? ''
+  const combined = cleanNote ? (baseText ? `${cleanNote}\n\n${baseText}` : cleanNote) : baseText
+  if (!combined) return ''
+  if (intent === 'query_repo') return `Query repo:\n${combined}`
+  if (intent === 'start_fix') return `Start fix:\n${combined}`
+  return combined
 }
 
 export class InvalidSharedHandoff extends Error {}
@@ -65,8 +81,7 @@ export async function ingestSharedHandoffs<
       if (!shareError) {
         try {
           const baseText = sharedMessage(handoff.payloads)
-          const note = handoff.note?.trim()
-          text = note ? (baseText ? `${note}\n\n${baseText}` : note) : baseText
+          text = formatSharedIntentText(handoff.shareIntent, handoff.note, baseText)
           try {
             files = await ports.ownFiles(handoff)
           } catch (error) {
@@ -86,6 +101,7 @@ export async function ingestSharedHandoffs<
         source: 'share',
         ...(handoff.targetThreadId ? { targetThreadId: handoff.targetThreadId } : {}),
         ...(handoff.targetRuntimeId ? { targetRuntimeId: handoff.targetRuntimeId } : {}),
+        ...(handoff.shareIntent ? { shareIntent: handoff.shareIntent } : {}),
         ...entry,
         files,
         shareError: shareError?.slice(0, 2000),

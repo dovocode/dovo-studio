@@ -131,14 +131,28 @@ func checkRequests(_ computers: Computers) async throws {
     [
       .approval(requestId: "r", allow: true), .approval(requestId: "r", allow: false),
       .answer(taskId: "t", questionId: "q", fieldId: "0", value: "Yes"),
+      .decisionDeckResolve(
+        itemId: "deck-1", requestId: "req-1", decision: "approve",
+        resolvedAt: "2026-12-29T10:00:00.000Z"),
+      .panicPauseAndRelock(reason: "Watch panic"),
     ], to: older, token: older.token)
   received = Array(try await requests(at: computers.good).dropFirst(4))
+  check(
+    received.map(\.path) == [
+      "/api/approvals", "/api/approvals", "/api/notifications/answer",
+      "/api/decision-deck/resolve", "/api/locked-use/panic-relock",
+    ], "approvals, answers, Decision Deck resolutions, and panic kill-switch hit exact endpoints")
   check(
     received.map(\.json) == [
       ["id": "r", "allow": true, "decision": "approve"],
       ["id": "r", "allow": false, "decision": "deny"],
       ["taskId": "t", "id": "q", "fieldId": "0", "value": "Yes"],
-    ], "approvals and answers use the values that the runtime accepts")
+      [
+        "itemId": "deck-1", "requestId": "req-1", "decision": "approve",
+        "resolvedAt": "2026-12-29T10:00:00.000Z", "deviceId": "apple-watch",
+      ],
+      ["pauseAllAgents": true, "reason": "Watch panic"],
+    ], "approvals, answers, Decision Deck, and panic relock use exact runtime payloads")
 
   // A Dovo Connect address is stored as plain HTTP but has no route from the Watch.
   let peer = "http://" + String(repeating: "a", count: 64) + ".p2p.invalid"

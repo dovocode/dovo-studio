@@ -38,12 +38,19 @@ import {
   type ProblemReportRequest,
   type ProblemReportStart,
   type RuntimeProfile,
+  type Task,
 } from '@dovo/protocol'
 import { TaskLauncherControls } from '../task-launcher-controls'
+import { localDovoCheckout, localFixMessage } from './local-fix'
 import { ReportProblemFields, ReportProblemPreviewView } from './report-problem-view'
 
 type Reviewed = { runtimeId: string; request: ProblemReportRequest; preview: ProblemReportPreview }
-type Attempt = { profile: RuntimeProfile; body: ProblemReportStart }
+type Attempt = {
+  profile: RuntimeProfile
+  task: Task
+  path: '/api/problem-reports/start' | '/api/tasks/message'
+  body: ProblemReportStart | { id: string; messageId: string; text: string; createTask: Task }
+}
 
 declare const __DOVO_RENDERER_BUILD__: { version: string; commit?: string } | undefined
 
@@ -120,6 +127,8 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
     ? permissionPolicyUIIssue(selection.harness, snapshot?.permissionPolicySupported === true)
     : undefined
   const locked = busy || !!attempt.current
+  const dovoCheckout =
+    snapshot?.threadStartSupported && localDovoCheckout(snapshot.workspace.repositories)
 
   const preview = async () => {
     if (!target?.available || busy) return
@@ -153,49 +162,52 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  const start = async () => {
+  // Keep the thread and message IDs across retries, so a lost response cannot start twice.
+  const prepare = (place: 'triage' | 'local-fix'): Attempt => {
+    const repository = place === 'triage' ? target?.scratch : dovoCheckout
+    if (!reviewed || !target?.snapshot || !repository || !selection)
+      throw new Error('Choose a connected computer and an agent.')
+    const { request, preview } = reviewed
+    const task: Task = {
+      ...createLauncherTask(
+        target.snapshot,
+        repository,
+        manualSelection.current ? selection : launcherDefaultAgent(target.snapshot, repository),
+        problemReportTitle(request.description),
+        randomUUID(),
+      ),
+      harnessCustomized: manualSelection.current || undefined,
+    }
+    const messageId = randomUUID()
+    return place === 'triage'
+      ? {
+          profile: target.profile,
+          task,
+          path: '/api/problem-reports/start',
+          body: problemReportStart(request, preview, task, messageId),
+        }
+      : {
+          profile: target.profile,
+          task,
+          path: '/api/tasks/message',
+          body: { id: task.id, messageId, text: localFixMessage(preview), createTask: task },
+        }
+  }
+
+  const start = async (place: 'triage' | 'local-fix') => {
     if (!reviewed || busy || selectionIssue) return
     setBusy(true)
     setError('')
     try {
-      // Keep the thread and message IDs across retries, so a lost response cannot start twice.
-      if (!attempt.current) {
-        if (!target?.snapshot || !target.scratch || !selection)
-          throw new Error('Choose a connected computer and an agent.')
-        const title = problemReportTitle(reviewed.request.description)
-        attempt.current = {
-          profile: target.profile,
-          body: problemReportStart(
-            reviewed.request,
-            reviewed.preview,
-            {
-              ...createLauncherTask(
-                target.snapshot,
-                target.scratch,
-                selection,
-                title,
-                randomUUID(),
-              ),
-              harnessCustomized: manualSelection.current || undefined,
-            },
-            randomUUID(),
-          ),
-        }
-      }
-      const current = attempt.current
-      await readRuntime(
-        current.profile,
-        '/api/problem-reports/start',
-        current.body,
-        threadStartResultSchema,
-      )
+      const current = (attempt.current ??= prepare(place))
+      await readRuntime(current.profile, current.path, current.body, threadStartResultSchema)
       void refreshRuntime(current.profile).catch((cause: unknown) =>
         console.error('Could not refresh after starting a problem report:', cause),
       )
       openThread?.({
         runtimeId: current.profile.id,
-        threadId: current.body.createTask.id,
-        title: current.body.createTask.title,
+        threadId: current.task.id,
+        title: current.task.title,
       })
       onClose()
     } catch (cause) {
@@ -221,7 +233,11 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
                   'Preview app diagnostics on this device. Triage requires a connected computer that supports problem reports.',
                 )
               : reviewed
-                ? 'Check what Dovo will send. Starting creates a new thread without a project.'
+                ? dovoCheckout
+                  ? uiText(
+                      'Check what Dovo will send. A triage thread drafts an issue. A local fix starts a thread in your Dovo checkout.',
+                    )
+                  : 'Check what Dovo will send. Starting creates a new thread without a project.'
                 : 'An agent on your computer reads the diagnostics and the Dovo source for your version, then drafts an issue for you to review. Nothing is filed for you.'}
           </DialogDescription>
         </DialogHeader>
@@ -233,7 +249,19 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
             {diagnostics}
           </pre>
         ) : reviewed ? (
-          <ReportProblemPreviewView preview={reviewed.preview} />
+          <>
+            <ReportProblemPreviewView preview={reviewed.preview} />
+            {dovoCheckout && (
+              <details className="text-xs">
+                <summary className="cursor-pointer font-medium text-muted-foreground">
+                  {uiText('Message for the local Dovo checkout')}
+                </summary>
+                <pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-muted/40 p-3 font-mono text-xs">
+                  {localFixMessage(reviewed.preview)}
+                </pre>
+              </details>
+            )}
+          </>
         ) : (
           <ReportProblemFields
             form={form}
@@ -328,7 +356,16 @@ export function ReportProblemDialog({ onClose }: { onClose: () => void }) {
               >
                 {uiText('Edit report')}
               </Button>
-              <Button disabled={busy || !!selectionIssue} onClick={() => void start()}>
+              {dovoCheckout && !attempt.current && (
+                <Button
+                  variant="outline"
+                  disabled={busy || !!selectionIssue}
+                  onClick={() => void start('local-fix')}
+                >
+                  {uiText('Fix in local Dovo checkout')}
+                </Button>
+              )}
+              <Button disabled={busy || !!selectionIssue} onClick={() => void start('triage')}>
                 {busy
                   ? 'Starting…'
                   : attempt.current

@@ -69,7 +69,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
     [
       {
         path: '@dovo/studio-core',
-        contents: `export const updateTask=(w,id,f)=>({...w,tasks:w.tasks.map(t=>t.id===id?f(t):t)});export const useStudioHost=()=>({});export const createTask=()=>({id:'new-task'});export const resolveTaskDefaults=()=>({});export const useWorkspace=()=>({workspace:window.workspace,snapshot:{attachmentDraftCompareSupported:true},runtimes:[],activeRuntimeId:'local',connected:true,connection:null,runtimeRegistry:{profiles:[]},flush:async()=>{},request:async(path,input)=>{if(path.endsWith('draft-guard'))return {guard:'guard',guardedUploads:1,draftCompared:true};if(path.endsWith('upload')){if(window.uploadFails)throw Error('Upload unavailable');window.destinationUpload=input;return {}};throw Error(path)},setWorkspace:f=>{window.workspace=f(window.workspace)}});`,
+        contents: `export const readAppPreferences=()=>({});export const updateTask=(w,id,f)=>({...w,tasks:w.tasks.map(t=>t.id===id?f(t):t)});export const useStudioHost=()=>({});export const createTask=()=>({id:'new-task'});export const resolveTaskDefaults=()=>({});export const useWorkspace=()=>({workspace:window.workspace,snapshot:{attachmentDraftCompareSupported:true},runtimes:[],activeRuntimeId:'local',connected:true,connection:null,runtimeRegistry:{profiles:[]},flush:async()=>{},request:async(path,input)=>{if(path.endsWith('draft-guard'))return {guard:'guard',guardedUploads:1,draftCompared:true};if(path.endsWith('upload')){if(window.uploadFails)throw Error('Upload unavailable');window.destinationUpload=input;return {}};throw Error(path)},setWorkspace:f=>{window.workspace=f(window.workspace)}});`,
       },
       {
         path: './screenshot-attachment',
@@ -78,7 +78,7 @@ createRoot(document.getElementById('app')).render(<App/>);`,
       },
       {
         path: '@dovo/studio-ui',
-        contents: `export * from '${root}/packages/studio-ui/src/components/ui/button.tsx';export * from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';export * from '${root}/packages/studio-ui/src/components/ui/select.tsx';export * from '${root}/packages/studio-ui/src/components/ui/input.tsx';export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;`,
+        contents: `export * from '${root}/packages/studio-ui/src/components/ui/button.tsx';export * from '${root}/packages/studio-ui/src/components/ui/checkbox.tsx';export * from '${root}/packages/studio-ui/src/components/ui/dialog.tsx';export * from '${root}/packages/studio-ui/src/components/ui/select.tsx';export * from '${root}/packages/studio-ui/src/components/ui/input.tsx';export * as Popover from '${root}/packages/studio-ui/src/components/ui/popover.tsx';export const IconButton=({label,children,...props})=><button aria-label={label} {...props}>{children}</button>;`,
       },
     ],
   )

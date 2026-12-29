@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 import { pairingQr } from './pairing-qr.js'
 import { Schema } from 'effect'
 import { decode, AccountClient, ACCOUNT_DIRECTORY_URL } from '@dovo/protocol'
@@ -43,6 +44,19 @@ async function main() {
   })
   const pairCli =
     process.env.DOVO_SERVER_DISTRIBUTION === 'archive' ? 'dovo-server pair' : 'pnpm pair'
+  if (positionals[0] === 'verify-proof' && !values.help) {
+    if (positionals.length !== 2) throw new Error('Usage: dovo verify-proof <sha>')
+    const { verifyProof } = await import('@dovo/runtime/proof-ledger')
+    const result = await verifyProof(process.cwd(), positionals[1])
+    if (values.json) console.log(JSON.stringify(result))
+    else if (result.valid)
+      console.log(
+        `Valid Ed25519 signature and tree ${result.treeOid} for ${result.commitSha}. Checks: ${result.checks}, failed: ${result.failed}. Embedded public key: ${result.publicKeyBase64}`,
+      )
+    else console.error(result.reason)
+    if (!result.valid) process.exitCode = 1
+    return
+  }
   if (positionals[0] === 'doctor' && !values.help) {
     const { serverDoctor, doctorText } = await import('./server-doctor.js')
     const { serverDirectory } = await import('./server-config.js')
@@ -53,6 +67,7 @@ async function main() {
   }
   if (values.help) {
     console.log(`Usage: ${pairCli} [code | devices | internet on|off|status | relay-key | approve <request-id> | deny <request-id>]
+  dovo verify-proof <sha> [--json]  Verify the signed Git note and tree offline
   doctor [--data-dir <directory>] [--json]  Inspect runtime health without changing settings
   --connection <file>       Select a runtime-connection.json file
   --public-address <url>    Address to display for the phone (does not change runtime binding)

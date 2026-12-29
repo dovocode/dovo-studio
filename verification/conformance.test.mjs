@@ -1,21 +1,14 @@
+import assert from 'node:assert/strict'
+import { generateKeyPairSync, sign, verify } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { expect, it, vi } from 'vite-plus/test'
-import { orchestratorWorkers } from '../packages/protocol/src/tasks/bot-work'
-import { matchedModelMentionReasoningLevels } from '../packages/protocol/src/conversation/presentation/model-mentions'
-import { BotDesktops } from '../packages/runtime/src/computer-use/bot-desktop-sessions'
+import { createRequire } from 'node:module'
 
-import { driver } from './mock-client.mjs'
-vi.mock('../packages/runtime/src/computer-use/bot-desktop', () => ({
-  botDesktopName: ({ botId }) => botId,
-  startBotDesktop: async () => ({
-    id: 'guest',
-    close: async () => {},
-    exited: new Promise(() => {}),
-  }),
-}))
-vi.mock('../packages/runtime/src/computer-use/remote-desktop', () => ({
-  openDesktopDriver: async () => ({ close: async () => {} }),
-}))
+const { it } = process.env.VITEST ? await import('vite-plus/test') : await import('node:test')
+// The desktop takeover replay uses the guardrails config's mocked MCP client.
+if (process.env.VITEST) {
+  const { registerStudioTests } = await import('./studio-conformance.mjs')
+  registerStudioTests(cases)
+}
 
 function cases(name) {
   return readFileSync(new URL('./' + name + '-cases.jsonl', import.meta.url), 'utf8')
@@ -24,80 +17,134 @@ function cases(name) {
     .map((line) => JSON.parse(line))
 }
 
-it('replays BotDesktopTakeover including a disconnect and an empty observation', async () => {
-  const computers = new BotDesktops(() => ({}))
-  const owner = { runtimeId: 'local', botId: 'bot' }
-  const lease = await computers.acquire(
-    owner,
-    'http://127.0.0.1/api/commands/cua/bot',
-    new AbortController().signal,
-    () => {},
-  )
-  const call = (name) =>
-    computers.rpc(lease.server.envValues.DOVO_MCP_BRIDGE_TOKEN, 'tools/call', {
-      name,
-      arguments: {},
-    })
-  let viewer
-  try {
-    for (const { event, canClick, canObserve } of cases('bot-desktop-takeover')) {
-      if (event === 'open') viewer = await computers.takeOver(owner)
-      if (event === 'take' || event === 'handback') viewer.setHumanControl(event === 'take')
-      if (event === 'disconnect') await viewer.close()
-      driver.callTool.mockResolvedValue({ content: [] })
-      if (event === 'image')
-        driver.callTool.mockResolvedValueOnce({
-          content: [{ type: 'image', data: 'AA==', mimeType: 'image/png' }],
-        })
-      driver.callTool.mockClear()
-      expect(!(await call('computer')).isError, event).toBe(canObserve)
-      expect(!(await call('click')).isError, event).toBe(canClick)
-      expect(driver.callTool).toHaveBeenCalledTimes(Number(canObserve) + Number(canClick))
+// Verification-only CI jobs do not build dist. Replay against the checkout's protocol source.
+const runtime = createRequire(new URL('../packages/runtime/package.json', import.meta.url))
+const { require: load } = runtime('tsx/cjs/api')
+const protocol = (path) => load('../packages/protocol/src/' + path + '.ts', import.meta.url)
+
+it('replays capability scope narrowing, risk and lease lifetime', () => {
+  const { evaluateCapabilityLeases } = protocol('tasks/capability-leases')
+  for (const row of cases('capability-leases')) {
+    const lease = {
+      id: 'dev',
+      label: 'Development',
+      scope: { pathGlobs: row.globs, commandPrefixes: row.commands, maxRiskTier: 'high' },
+      expiresAt: new Date(row.expiry).toISOString(),
+      revokedAt: row.revoked ? new Date(99).toISOString() : undefined,
+      createdAt: new Date(0).toISOString(),
+      usageCount: 0,
     }
-  } finally {
-    await lease.close()
-    await computers.dispose()
+    const result = evaluateCapabilityLeases([lease], row.request, row.now)
+    assert.equal(result.riskTier === 'high', row.high, JSON.stringify(row))
+    assert.equal(result.allowed, row.allowed, JSON.stringify(row))
   }
 })
 
-it('projects only followed worker summaries without changing the threads', () => {
-  const tasks = ['1', '2', '3', '4'].map((id) => ({
-    id,
-    title: 'Worker ' + id,
-    status: 'running',
-    createdAt: '2026-01-01',
-    messages: ['private'],
-    archivedAt: id === '3' ? '2026-01-02' : undefined,
-    replica: id === '4' ? { source: 'remote' } : undefined,
-  }))
-  const before = structuredClone(tasks)
-  for (const { followed, visible } of cases('bot-orchestrator')) {
-    const bot = { id: 'bot', bot: { followedThreadIds: followed.map(String) } }
-    expect(orchestratorWorkers(bot, tasks)).toEqual(
-      visible.map((id) => ({
-        id: String(id),
-        title: 'Worker ' + id,
-        status: 'running',
-        waiting: false,
-        updatedAt: '2026-01-01',
-      })),
+it('replays egress precedence, transport and exact credential matching', () => {
+  const { evaluateEgressRequest } = protocol('runtime/egress-proxy')
+  for (const row of cases('egress-proxy')) {
+    const credential = {
+      id: 'api',
+      hostPattern: row.pattern,
+      headerName: 'Authorization',
+      secretRef: 'test',
+    }
+    const result = evaluateEgressRequest(
+      {
+        mode: row.mode,
+        allowedDomains: ['example.org'],
+        blockedDomains: row.blocked ? [row.host] : [],
+        allowLocalNetwork: row.allowLocalNetwork,
+        credentialInjections: [credential],
+      },
+      { host: row.host, protocol: row.protocol },
     )
-    expect(tasks).toEqual(before)
+    assert.equal(result.decision, row.decision, JSON.stringify(row))
+    assert.equal(result.protocol, row.resultProtocol, JSON.stringify(row))
+    assert.deepEqual(
+      result.injectedCredential,
+      row.inject ? credential : undefined,
+      JSON.stringify(row),
+    )
   }
 })
 
-it('resolves effort only for an available level of a matching model', () => {
-  for (const { available, query, levels } of cases('model-mention-reasoning')) {
-    const model = {
-      reference: 'model:harness%3Acodex/atlas',
-      name: 'Atlas',
-      provider: 'Codex',
-      model: 'atlas',
-      reasoningLevels: available.map((id) => ({ id, name: id })),
+it('binds canonical proof bytes to commit and tree across all check permutations', () => {
+  const { canonicalProofLedgerPayload } = protocol('tasks/proof-receipt')
+  const check = (id) => ({
+    command: id === 'c' ? 'pnpm test' : 'pnpm build',
+    exitCode: 0,
+    outputSha256: id.repeat(64),
+    status: 'passed',
+    verifiedAt: new Date(id === 'b' ? 1000 : 0).toISOString(),
+  })
+  const payload = {
+    version: 1,
+    runtimeId: 'local',
+    sandboxMode: 'host',
+    issuedAt: new Date(2000).toISOString(),
+    formalModelsPassed: 5,
+    redTeamFindingsCount: 0,
+    visualCaptureDigests: ['b'.repeat(64), 'a'.repeat(64)],
+    commitSha: 'a'.repeat(40),
+    treeOid: 'b'.repeat(40),
+    checks: ['a', 'b', 'c'].map(check),
+  }
+  const reference = canonicalProofLedgerPayload(payload)
+  const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+  const signature = sign(null, Buffer.from(reference), privateKey)
+  for (const row of cases('proof-ledger')) {
+    const bytes = canonicalProofLedgerPayload({
+      ...payload,
+      commitSha: row.commit.repeat(40),
+      treeOid: row.tree.repeat(40),
+      checks: row.checks.map(check),
+    })
+    assert.deepEqual(JSON.parse(bytes).checks, row.ordered.map(check))
+    assert.equal(bytes === reference, row.matches, JSON.stringify(row))
+    assert.equal(verify(null, Buffer.from(bytes), publicKey, signature), row.matches)
+  }
+})
+
+it('replays rollback against verified releases with unique migration versions', () => {
+  const { planSovereignAppRollback } = protocol('tasks/sovereign-app')
+  for (const row of cases('sovereign-app-rollback')) {
+    const plan = planSovereignAppRollback({
+      activeVersion: row.active,
+      previousVersion: row.previous ?? undefined,
+      versions: row.verified.map((version) => ({ version, smokeTestPassed: true })),
+      migrations: row.migrations.map((version) => ({ version, downSql: 'DROP TABLE v' + version })),
+    })
+    assert.equal(plan.ok, row.target !== null, JSON.stringify(row))
+    if (plan.ok) {
+      assert.equal(plan.targetVersion, row.target)
+      assert.deepEqual(
+        plan.downMigrations.map((m) => m.version),
+        row.steps,
+      )
     }
-    expect(
-      matchedModelMentionReasoningLevels(model, query).map((item) => item.id),
-      query,
-    ).toEqual(levels)
+  }
+})
+
+it('replays charter gates, pause, kill and projected daily budgets', () => {
+  const { evaluateMissionProgramGate } = protocol('tasks/mission-program')
+  for (const row of cases('mission-program-budget')) {
+    const program = {
+      charter: {
+        paused: row.paused,
+        dailySpendCapUsd: 1,
+        dailyRetryCap: 2,
+        humanGates: ['merge', 'deploy', 'billing', 'secret_change', 'external_send'],
+      },
+      status: row.status,
+      spendTodayUsd: 0.75,
+      retriesToday: row.retries,
+    }
+    const result = evaluateMissionProgramGate(program, {
+      actionKind: row.action,
+      estimatedSpendUsd: row.cost / 100,
+      isRetry: row.retry,
+    })
+    assert.equal(result.decision, row.decision, JSON.stringify(row))
   }
 })

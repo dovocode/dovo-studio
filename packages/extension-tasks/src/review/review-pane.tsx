@@ -14,6 +14,9 @@ import { useFileReview } from '@dovo/studio-core'
 import { OrganizeReview, FileReviewControls } from '@dovo/studio-ui'
 import { updateAppPreferences, useAppPreferences, whitespaceOnlyFile } from '@dovo/studio-core'
 import { LinkedReview } from './linked-review'
+import { IntentDiffPanel } from './tools/intent-diff'
+import { FileCollision, ReviewToolsMenu } from './tools/review-tools'
+import { ExtensionPlacement } from '../studio-extensions/placement'
 import { ChoicePicker } from '@dovo/studio-ui'
 import { SavedFilePreview } from '../files/saved-file-preview'
 import { useWorkingChangePreview } from '@dovo/studio-core/working-change-preview'
@@ -30,6 +33,7 @@ import {
   ChevronDown,
   ChevronRight,
   FolderTree,
+  ListTree,
   PanelRightClose,
   RefreshCw,
   SlidersHorizontal,
@@ -104,6 +108,7 @@ function PrimaryReviewPane({
   const { hideWhitespaceChanges } = useAppPreferences()
   const uiText = useInterfaceText()
   const [hideTests, setHideTests] = useApplicationState(false)
+  const [byIntent, setByIntent] = useApplicationState(false)
   const {
     setWorkspace,
     request,
@@ -780,6 +785,27 @@ function PrimaryReviewPane({
             </Button>
           )}
           <span aria-hidden="true" className="mx-0.5 h-3.5 w-px bg-border-hairline" />
+          {!task.example && (
+            <>
+              <IconButton
+                label={uiText(byIntent ? 'Hide changes by intent' : 'Show changes by intent')}
+                className={`size-7 ${byIntent ? 'bg-surface-selection text-ink-primary' : 'text-ink-secondary hover:text-ink-primary'}`}
+                aria-pressed={byIntent}
+                onClick={() => setByIntent((open) => !open)}
+              >
+                <ListTree size={14} />
+              </IconButton>
+              <ReviewToolsMenu
+                taskId={task.id}
+                revision={codeReviewVersion}
+                paths={files.map((entry) => entry.path)}
+                selected={file?.path ?? ''}
+                disabled={editing}
+                onOpenFile={chooseFile}
+                onReference={onReference}
+              />
+            </>
+          )}
           <IconButton
             label={actionsOpen ? 'Hide diff actions' : 'Show diff actions'}
             className={`size-7 ${actionsOpen ? 'bg-surface-selection text-ink-primary' : 'text-ink-secondary hover:text-ink-primary'}`}
@@ -834,6 +860,27 @@ function PrimaryReviewPane({
         }
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          {byIntent && !task.example && (
+            <IntentDiffPanel
+              taskId={task.id}
+              revision={codeReviewVersion}
+              paths={files.map((entry) => entry.path)}
+              selected={file?.path ?? ''}
+              onOpenFile={chooseFile}
+            />
+          )}
+          {file && !task.example && (
+            <FileCollision
+              taskId={task.id}
+              repositoryId={task.repositoryId}
+              revision={codeReviewVersion}
+              path={file.path}
+            />
+          )}
+          <ExtensionPlacement
+            placement="diff-lens"
+            className="max-h-48 shrink-0 overflow-y-auto p-3"
+          />
           {filesOpen && (
             <OrganizeReview
               onOpenFile={chooseFile}

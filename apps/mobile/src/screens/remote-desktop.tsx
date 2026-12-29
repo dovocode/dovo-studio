@@ -20,6 +20,15 @@ import { SafeModal } from '../ui/layout/safe-modal'
 import { IconButton } from '../ui/controls/icon-button'
 import { Text } from '../ui/content/text'
 import { useTheme } from '../ui/theme'
+import type { BotDvrFrame, BotWebRtcSignal } from '@dovo/protocol'
+import {
+  defaultLensViewport,
+  focusCaptchaLens,
+  selectRemoteDesktopTransport,
+  type LensViewport,
+  type RemoteInputMode,
+} from './remote-desktop-controls'
+import { BotDvrTimelineScrubber, RemoteDesktopControlStrip } from './remote-desktop-overlays'
 
 const messageSchema = Schema.Union([
   mutableStruct({ channel: Schema.Literal('dovo-desktop'), type: Schema.Literal('ready') }),
@@ -44,10 +53,14 @@ export function MobileRemoteDesktop({
   onClose,
   botId,
   botName,
+  webrtcSignal,
+  dvrFrames,
 }: {
   onClose: () => void
   botId?: string
   botName?: string
+  webrtcSignal?: BotWebRtcSignal | null
+  dvrFrames?: readonly BotDvrFrame[]
 }) {
   const uiText = useInterfaceText()
 
@@ -63,6 +76,17 @@ export function MobileRemoteDesktop({
   const [foreground, setForeground] = useState(AppState.currentState !== 'background')
   const [generation, setGeneration] = useState(0)
   const [error, setError] = useState('')
+  const [inputMode, setInputMode] = useState<RemoteInputMode>('direct-tap')
+  const [lens, setLens] = useState<LensViewport>(() =>
+    defaultLensViewport({ width: 1440, height: 900 }),
+  )
+  const [preferHttpFallback, setPreferHttpFallback] = useState(false)
+  const [dvrIndex, setDvrIndex] = useState(0)
+  const transport = selectRemoteDesktopTransport(webrtcSignal, {
+    webrtcAvailable: typeof globalThis.RTCPeerConnection === 'function',
+    preferHttpFallback,
+    frontierWorkflowsSupported: snapshot?.frontierWorkflowsSupported === true,
+  })
   const ready = useRef(false)
   const epoch = useRef(0)
   const live = useRef({ active: true, id: null as string | null })
@@ -169,6 +193,39 @@ export function MobileRemoteDesktop({
           {error}
         </Text>
       ) : null}
+      <RemoteDesktopControlStrip
+        inputMode={inputMode}
+        onToggleInputMode={(next) => {
+          setInputMode(next)
+          if (ready.current) post({ type: 'input-mode', mode: next })
+        }}
+        lens={lens}
+        onToggleCaptchaLens={() => {
+          const next = lens.active
+            ? defaultLensViewport({ width: 1440, height: 900 })
+            : focusCaptchaLens(
+                { x: 520, y: 340, width: 400, height: 220 },
+                { width: 1440, height: 900 },
+                2.75,
+              )
+          setLens(next)
+          if (ready.current) post({ type: 'lens', lens: next })
+        }}
+        transport={transport}
+        preferHttpFallback={preferHttpFallback}
+        onTogglePreferHttpFallback={(next) => {
+          setPreferHttpFallback(next)
+          if (ready.current) {
+            post({
+              type: 'transport',
+              transport: next ? 'http-fallback' : transport.transport,
+            })
+          }
+        }}
+        onSendAutoFill={(keystrokes) => {
+          if (ready.current) post({ type: 'autofill-keystrokes', keystrokes })
+        }}
+      />
       {foreground ? (
         <WebView
           key={generation}
@@ -280,6 +337,17 @@ export function MobileRemoteDesktop({
         <Text style={styles.muted}>
           <InterfaceText>{'Sharing ended while Studio was in the background.'}</InterfaceText>
         </Text>
+      )}
+      {isBot && dvrFrames && dvrFrames.length > 0 && (
+        <BotDvrTimelineScrubber
+          frames={dvrFrames}
+          selectedIndex={dvrIndex}
+          onSelectIndex={(index) => {
+            setDvrIndex(index)
+            const target = dvrFrames[index]
+            if (target && ready.current) post({ type: 'dvr-seek', seq: target.seq })
+          }}
+        />
       )}
     </SafeModal>
   )

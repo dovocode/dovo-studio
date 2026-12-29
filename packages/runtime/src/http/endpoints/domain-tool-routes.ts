@@ -1,0 +1,400 @@
+import { Schema } from 'effect'
+import { z } from 'zod'
+import {
+  bugCapsuleSchema,
+  decode,
+  egressPolicySchema,
+  federatedMemorySyncPolicySchema,
+  missionCharterSchema,
+  sovereignAppSchema,
+  visualLayoutAuditReportSchema,
+} from '@dovo/protocol'
+import type { Services } from '../../services.js'
+import { HttpError } from '../../errors.js'
+import { resolveToolCheckoutDir } from '../../agent-tools/code-intel-tools.js'
+import { type DomainTool } from '../../agent-tools/domain-tools.js'
+import { inspectPreview, auditLayout } from '../../previews/bug-capsules.js'
+import {
+  commitIdentity,
+  listProofs,
+  localGit,
+  readProof,
+  verifyProof,
+  writeProof,
+} from '../../scm/proof-ledger.js'
+import { now, required } from '../../storage/runtime-records.js'
+
+type Caller =
+  | {
+      run: { taskId: string; memoryScopes?: readonly string[]; readOnly?: boolean }
+      deviceId?: never
+      owner?: never
+    }
+  | { deviceId: string; owner: boolean; run?: never }
+const wrapper = Schema.Struct({
+  taskId: Schema.optional(Schema.String),
+  repositoryId: Schema.optional(Schema.String),
+  command: Schema.Unknown,
+  details: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+})
+const extras = z.strictObject({
+  fleet: z.boolean().optional(),
+  runtimeId: z.string().optional(),
+  terminalId: z.string().min(1).optional(),
+  citedPaths: z.array(z.string().min(1).max(500)).max(32).optional(),
+  toolNames: z.array(z.string().min(1)).max(32).optional(),
+  active: z.boolean().optional(),
+  listen: z.boolean().optional(),
+  kill: z.boolean().optional(),
+  reserve: z.boolean().optional(),
+  isRetry: z.boolean().optional(),
+  credentialInjections: z.array(z.unknown()).optional(),
+  migrations: z.array(z.unknown()).optional(),
+  permissions: z.array(z.unknown()).optional(),
+  syncPolicy: z.object({}).passthrough().optional(),
+  capsule: z.object({}).passthrough().optional(),
+  viewports: z.array(z.object({}).passthrough()).optional(),
+  domainInvariants: z.array(z.string()).optional(),
+  allowedEgressDomains: z.array(z.string()).optional(),
+})
+export async function dispatchDomainTool(
+  s: Services,
+  toolDef: DomainTool,
+  raw: unknown,
+  caller: Caller,
+) {
+  const { run, deviceId } = caller
+  const wrapperInput = decode(wrapper, raw)
+  if (run && wrapperInput.details)
+    throw new HttpError(403, 'Only paired clients can submit supplemental data')
+  const human = () => {
+    if (!deviceId) throw new HttpError(403, 'Paired human approval required')
+    return deviceId
+  }
+  const parsed = extras.safeParse(
+    toolDef.tool === 'frontier_ops' ? {} : (wrapperInput.details ?? {}),
+  )
+  if (!parsed.success) throw new HttpError(400, 'Invalid device details')
+  const details = parsed.data
+  const input = wrapperInput.command
+  const command = decode(toolDef.schema, input)
+  const taskId =
+    run?.taskId ?? wrapperInput.taskId ?? ('taskId' in command ? command.taskId : undefined)
+  const task = taskId ? s.store.taskSummary(taskId) : undefined
+  const repositoryId =
+    task?.repositoryId ??
+    wrapperInput.repositoryId ??
+    ('repositoryId' in command ? command.repositoryId : undefined)
+  if (
+    ('taskId' in command && command.taskId && command.taskId !== taskId) ||
+    ('repositoryId' in command && command.repositoryId && command.repositoryId !== repositoryId)
+  )
+    throw new HttpError(403, 'Outside the current task or repository')
+  const checkout = () => resolveToolCheckoutDir(s, required(taskId, 'taskId'))
+  switch (toolDef.tool) {
+    case 'knowledge_brain': {
+      const cmd = decode(toolDef.schema, input)
+      const scope = s.clientVaults.scope(required(repositoryId, 'repositoryId'), cmd.vaultId)
+      const brain = s.knowledgeBrain
+      const root = await checkout()
+      const memoryEnabled =
+        !run ||
+        (!!run.memoryScopes?.includes('project') &&
+          s.memory.availableScopes(run.taskId).includes('project') &&
+          s.memory.agentScope(run.taskId, 'project').repositoryId === repositoryId)
+      switch (cmd.action) {
+        case 'index': {
+          const docs = []
+          if (cmd.resolution)
+            docs.push(
+              brain.index(scope, {
+                kind: 'document',
+                title: required(cmd.title, 'title'),
+                content: cmd.resolution,
+              }),
+            )
+          const indexedNotes =
+            memoryEnabled &&
+            s.store.get().repositories.some((r) => r.id === repositoryId && r.kind !== 'scratch')
+              ? brain.indexMemories(scope, s.memory)
+              : 0
+          for (const t of s.store.get().tasks) {
+            if (
+              t.repositoryId !== repositoryId ||
+              !t.statusCheckpoint?.summary ||
+              t.status === 'running' ||
+              t.replica ||
+              t.example
+            )
+              continue
+            docs.push(
+              brain.index(scope, {
+                id: 'task:' + t.id,
+                kind: 'thread_summary',
+                title: t.title.slice(0, 400) || t.id,
+                content: t.statusCheckpoint.summary.slice(0, 32000),
+                sourceRef: t.id,
+              }),
+            )
+          }
+          return { indexed: docs.length + indexedNotes }
+        }
+        case 'search':
+        case 'recall_fix':
+          return {
+            hits: brain.search(
+              scope,
+              required(cmd.query ?? cmd.errorSignature, 'query'),
+              root,
+              cmd.limit,
+              cmd.action === 'recall_fix',
+              memoryEnabled,
+            ),
+          }
+        case 'distill_lesson': {
+          const paths =
+            details.citedPaths ??
+            s.store
+              .task(required(taskId, 'taskId'))
+              .files.map((f) => f.path)
+              .slice(0, 16)
+          return {
+            lesson: brain.propose(
+              scope,
+              root,
+              {
+                title: required(cmd.title ?? cmd.errorSignature, 'title'),
+                errorSignature: required(cmd.errorSignature, 'errorSignature'),
+                resolution: required(cmd.resolution, 'resolution'),
+                sourceTaskId: taskId,
+              },
+              paths,
+            ),
+          }
+        }
+        case 'list_lessons':
+          return {
+            lessons: brain.lessons
+              .list()
+              .filter((l) => l.repositoryId === repositoryId && l.vaultId === scope.vaultId)
+              .slice(0, cmd.limit ?? 50)
+              .map((l) => brain.refresh(scope, l.id, root)),
+          }
+        case 'set_lesson_status':
+          human()
+          return {
+            lesson: brain.refresh(
+              scope,
+              required(cmd.lessonId, 'lessonId'),
+              root,
+              required(cmd.status, 'status'),
+            ),
+          }
+        case 'sync_status': {
+          const remote = await localGit(root, 'remote', 'get-url', 'origin').catch(() => '')
+          return {
+            policy: brain.sync(
+              scope,
+              remote,
+              details.syncPolicy
+                ? decode(federatedMemorySyncPolicySchema, details.syncPolicy)
+                : undefined,
+            ),
+          }
+        }
+      }
+      break
+    }
+    case 'capability_lease': {
+      const cmd = decode(toolDef.schema, input),
+        leases = s.capabilityLeases
+      if (cmd.action === 'list') return { leases: leases.list(taskId, repositoryId) }
+      if (cmd.action === 'revoke') {
+        human()
+        return { lease: leases.revoke(required(cmd.leaseId, 'leaseId')) }
+      }
+      if (cmd.action === 'propose') {
+        const proposal = { ...cmd, taskId, repositoryId }
+        return run
+          ? { requiresHumanApproval: true, proposal }
+          : { lease: leases.grant(proposal, human(), details.toolNames) }
+      }
+      const target = cmd.checkTarget
+      return leases.evaluate({
+        kind: required(cmd.checkKind, 'checkKind'),
+        taskId,
+        repositoryId,
+        path: target,
+        command: target,
+        domain: target,
+        toolName: target,
+      })
+    }
+    case 'egress_proxy': {
+      const cmd = decode(toolDef.schema, input),
+        proxy = s.egressProxy
+      const scope = {
+        scopeKind: cmd.scopeKind ?? ('repository' as const),
+        scopeId: required(cmd.scopeId ?? repositoryId, 'scopeId'),
+      }
+      if (run && (scope.scopeId !== repositoryId || scope.scopeKind !== 'repository'))
+        throw new HttpError(403, 'Policy outside this repository')
+      if (cmd.action === 'set_policy') {
+        human()
+        if ((details.credentialInjections || details.listen) && !caller.owner)
+          throw new HttpError(403, 'Host approval required for a socket or credential')
+        const policy = proxy.set(
+          scope,
+          cmd,
+          details.credentialInjections
+            ? decode(egressPolicySchema.fields.credentialInjections, details.credentialInjections)
+            : undefined,
+        )
+        return { policy, socketPath: details.listen ? await proxy.listen(scope) : undefined }
+      }
+      if (cmd.action === 'audit_log') return { entries: proxy.audit(scope, cmd.limit) }
+      if (cmd.action === 'get_policy') {
+        const policy = proxy.get(scope)
+        return { policy: run ? { ...policy, credentialInjections: [] } : policy }
+      }
+      const { injectedCredential, ...result } = proxy.evaluate(
+        scope,
+        required(cmd.host, 'host'),
+        cmd.protocol ?? 'http',
+      )
+      return { ...result, injectedCredentialId: injectedCredential?.id }
+    }
+    case 'decision_deck': {
+      const cmd = decode(toolDef.schema, input),
+        deck = s.decisionDeck
+      if (
+        (cmd.action === 'list' && details.fleet) ||
+        (cmd.action === 'resolve' && details.runtimeId && details.runtimeId !== s.runtimeId)
+      ) {
+        human()
+        return deck.fleet(s, cmd, details.runtimeId)
+      }
+      if (cmd.action === 'list') return { items: deck.list(s, run?.taskId) }
+      if (cmd.action === 'morning_brief')
+        return { brief: deck.brief(s, cmd.periodHours, run?.taskId) }
+      if (cmd.action === 'budget_status')
+        return { budget: deck.budget(), paused: taskId ? deck.paused(taskId) : undefined }
+      if (cmd.action === 'resolve') return { resolution: await deck.resolve(s, cmd, human()) }
+      human()
+      return { budget: deck.setBudget(cmd, details.active) }
+    }
+    case 'bug_capsule': {
+      const cmd = decode(toolDef.schema, input),
+        capsules = s.bugCapsules
+      if (cmd.action === 'list') return { capsules: capsules.list(taskId) }
+      if (cmd.action === 'read')
+        return { capsule: capsules.read(required(cmd.capsuleId, 'capsuleId'), taskId) }
+      if (cmd.action === 'meta_studio_report')
+        return { report: capsules.report(required(cmd.capsuleId, 'capsuleId'), taskId) }
+      if (cmd.action === 'capture' && details.capsule) {
+        const capture = decode(bugCapsuleSchema, {
+          ...details.capsule,
+          url: cmd.url ?? details.capsule.url,
+          taskId,
+          createdAt: now(),
+          id: 'capture',
+          redactedFieldCount: 0,
+        })
+        return { capsule: capsules.capture(capture) }
+      }
+      if (cmd.action === 'layout_audit' && details.viewports) {
+        const viewports = decode(
+          visualLayoutAuditReportSchema.fields.viewports,
+          details.viewports.map((v) => ({ ...v, passed: false, findings: [] })),
+        )
+        return { report: auditLayout(required(cmd.url, 'url'), viewports) }
+      }
+      return inspectPreview(
+        s,
+        required(taskId, 'taskId'),
+        required(cmd.url, 'url'),
+        cmd.action === 'layout_audit',
+        cmd.includeDevServerLogs ? details.terminalId : undefined,
+      )
+    }
+    case 'proof_ledger': {
+      const cmd = decode(toolDef.schema, input),
+        cwd = await checkout()
+      if (cmd.action === 'list') return { commits: await listProofs(cwd) }
+      const sha = required(cmd.commitSha, 'commitSha')
+      if (cmd.action === 'verify') return verifyProof(cwd, sha)
+      if (cmd.action === 'inspect') return readProof(cwd, sha)
+      if (cmd.includeDeviceSignature)
+        throw new HttpError(409, 'A separate device signature is unavailable')
+      const identity = await commitIdentity(cwd, sha)
+      const checks = s.revisionChecks.proofDigests(required(taskId, 'taskId'), identity.treeOid)
+      if (!checks.length) throw new HttpError(409, 'Run verify_run on this tree before signing')
+      return {
+        entry: await writeProof(
+          cwd,
+          {
+            ...identity,
+            version: 1,
+            runtimeId: s.runtimeId,
+            checks,
+            sandboxMode: 'host',
+            formalModelsPassed: 0,
+            redTeamFindingsCount: 0,
+            visualCaptureDigests: [],
+            issuedAt: now(),
+          },
+          s.proofSigner,
+        ),
+      }
+    }
+    case 'sovereign_app': {
+      const cmd = decode(toolDef.schema, input)
+      if (cmd.action === 'delete' || cmd.action === 'rollback' || cmd.action === 'upgrade') human()
+      return s.sovereignApps.run(
+        required(repositoryId, 'repositoryId'),
+        cmd,
+        decode(sovereignAppSchema.fields.migrations, details.migrations ?? []),
+        details.permissions
+          ? decode(sovereignAppSchema.fields.permissions, details.permissions)
+          : undefined,
+      )
+    }
+    case 'mission_program': {
+      const cmd = decode(toolDef.schema, input)
+      if (cmd.action === 'create') {
+        const signer = human()
+        const overrides = decode(
+          Schema.Struct({
+            domainInvariants: missionCharterSchema.fields.domainInvariants,
+            allowedEgressDomains: missionCharterSchema.fields.allowedEgressDomains,
+          }),
+          {
+            domainInvariants: details.domainInvariants ?? [],
+            allowedEgressDomains: details.allowedEgressDomains ?? [],
+          },
+        )
+        return s.missions.create(cmd, signer, overrides)
+      }
+      if (cmd.action === 'resume' || cmd.action === 'pause') human()
+      return s.missions.run(
+        s,
+        cmd,
+        run ? required(repositoryId, 'repositoryId') : undefined,
+        details,
+      )
+    }
+    case 'client_vault': {
+      const cmd = decode(toolDef.schema, input)
+      if (cmd.action === 'create') human()
+      return s.clientVaults.run(s, cmd, run ? required(repositoryId, 'repositoryId') : undefined)
+    }
+    case 'frontier_ops':
+      return s.frontierWorkflows.run(
+        s,
+        decode(toolDef.schema, input),
+        { taskId, repositoryId, deviceId, owner: caller.owner },
+        wrapperInput.details,
+      )
+  }
+  throw new HttpError(400, 'Unknown operation')
+}

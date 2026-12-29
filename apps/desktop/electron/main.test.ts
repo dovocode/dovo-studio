@@ -66,6 +66,10 @@ vi.mock('./cua-host.js', () => ({
   }),
 }))
 vi.mock('electron', () => ({
+  globalShortcut: {
+    register: vi.fn<Electron.GlobalShortcut['register']>(),
+    unregister: vi.fn<Electron.GlobalShortcut['unregister']>(),
+  },
   app: {
     isPackaged: true,
     get runningUnderARM64Translation() {
@@ -246,6 +250,8 @@ it('rejects untrusted senders before returning runtime credentials or activating
   for (const channel of [
     'files:menu',
     'os:update-tray',
+    'os:studio-shortcuts',
+    'shadow-pair:ocr',
     'links:ready',
     'links:browser',
     'links:external',

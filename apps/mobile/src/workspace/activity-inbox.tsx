@@ -13,12 +13,21 @@ import {
   needsInboxDecision,
   planAttentionBulkAction,
   projectAttentionInbox,
+  responses,
   type AttentionBulkAction,
   type AttentionEntry,
   type AttentionKind,
   type AttentionRuntimeSource,
+  type CapabilityLease,
+  type DecisionDeckItem,
+  type DecisionDeckResolution,
 } from '@dovo/protocol'
 import { useRuntime } from '../runtime/connection/provider'
+import {
+  MobileCapabilityLeaseBadges,
+  MobileDecisionDeck,
+  projectDecisionDeckFromAttention,
+} from './decision-deck-mobile'
 import { EmptyState } from '../ui/content/empty-state'
 import { formatShortDate } from '../ui/content/format-date'
 import { Text } from '../ui/content/text'
@@ -65,15 +74,22 @@ export function MobileActivityInbox({
   sources,
   onOpenEntry,
   onSettleTask,
+  capabilityLeases = [],
+  onRevokeLease,
 }: {
   sources: readonly AttentionRuntimeSource[]
   onOpenEntry: (entry: AttentionEntry) => void
   onSettleTask?: (runtimeId: string, taskId: string) => Promise<void>
+  capabilityLeases?: readonly CapabilityLease[]
+  onRevokeLease?: (leaseId: string) => Promise<void>
 }) {
   const uiText = useInterfaceText()
   const { colors, styles, highContrast } = useTheme()
   const { connected, snapshot, call, profile } = useRuntime()
   const [filter, setFilter] = useState<InboxFilter>('all')
+  const [viewMode, setViewMode] = useState<'list' | 'deck'>('list')
+  const [deckBusy, setDeckBusy] = useState(false)
+  const [revokedLeaseIds, setRevokedLeaseIds] = useState<string[]>([])
   const { inboxReadKeys: readKeys, inboxDismissedKeys: dismissedKeys } = useMobilePreferences()
   const lastSyncSig = useRef('')
   const pendingUnreadKeys = useRef<Set<string>>(new Set())
@@ -186,6 +202,46 @@ export function MobileActivityInbox({
     return allEntries
   }, [allEntries, filter])
   const unreadVisible = visibleEntries.filter((entry) => !entry.read)
+  const decisionDeckItems = useMemo(
+    () => projectDecisionDeckFromAttention(allEntries),
+    [allEntries],
+  )
+  const visibleLeases = useMemo(
+    () => capabilityLeases.filter((lease) => !revokedLeaseIds.includes(lease.id)),
+    [capabilityLeases, revokedLeaseIds],
+  )
+
+  const handleResolveDecisionCard = async (
+    item: DecisionDeckItem,
+    resolution: DecisionDeckResolution,
+  ) => {
+    setDeckBusy(true)
+    setNotice('')
+    try {
+      if (connected && snapshot?.decisionDeckSupported === true) {
+        await call('/api/decision-deck/resolve', resolution, responses.ok)
+      }
+      setDismissedKeys((prev) => (prev.includes(item.id) ? prev : [...prev, item.id]))
+    } catch (cause: unknown) {
+      setNotice(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      setDeckBusy(false)
+    }
+  }
+
+  const handleRevokeLease = async (leaseId: string) => {
+    setRevokedLeaseIds((prev) => (prev.includes(leaseId) ? prev : [...prev, leaseId]))
+    try {
+      if (onRevokeLease) {
+        await onRevokeLease(leaseId)
+      } else if (connected && snapshot?.capabilityLeasesSupported === true) {
+        await call('/api/capability-leases/revoke', { id: leaseId }, responses.ok)
+      }
+    } catch (cause: unknown) {
+      setRevokedLeaseIds((prev) => prev.filter((id) => id !== leaseId))
+      setNotice(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
 
   const runBulk = async (action: AttentionBulkAction) => {
     const plan = planAttentionBulkAction(visibleEntries, selectedKeys, action)
@@ -284,7 +340,32 @@ export function MobileActivityInbox({
             )
           })}
         </ScrollView>
-        {unreadVisible.length > 0 && selectedKeys.length === 0 && (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: viewMode === 'deck' }}
+          accessibilityLabel={
+            viewMode === 'deck' ? uiText('Switch to inbox list') : uiText('Switch to Decision Deck')
+          }
+          onPress={() => setViewMode((current) => (current === 'deck' ? 'list' : 'deck'))}
+          style={({ pressed }) => ({
+            minHeight: 44,
+            paddingHorizontal: 10,
+            borderRadius: 8,
+            justifyContent: 'center',
+            backgroundColor: viewMode === 'deck' || pressed ? colors.selection : 'transparent',
+          })}
+        >
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: '600',
+              color: viewMode === 'deck' ? colors.accent : colors.muted,
+            }}
+          >
+            {viewMode === 'deck' ? uiText('List') : uiText('Deck')}
+          </Text>
+        </Pressable>
+        {unreadVisible.length > 0 && selectedKeys.length === 0 && viewMode === 'list' && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={uiText('Mark read')}
@@ -343,167 +424,187 @@ export function MobileActivityInbox({
         <Text style={[styles.muted, { paddingHorizontal: 6, fontSize: 12 }]}>{notice}</Text>
       )}
 
-      <FlatList
-        data={visibleEntries}
-        keyExtractor={(item) => item.key}
-        initialNumToRender={12}
-        maxToRenderPerBatch={8}
-        updateCellsBatchingPeriod={60}
-        windowSize={5}
-        removeClippedSubviews={Platform.OS === 'android'}
-        contentContainerStyle={{ paddingBottom: 24 }}
-        ListEmptyComponent={
-          sources.some((source) => !source.offline) ? (
-            <EmptyState
-              icon="checkCircle"
-              title={uiText('All caught up')}
-              description={uiText(
-                'All caught up. Approvals, Bot decisions, and finished threads appear here.',
-              )}
-            />
-          ) : (
-            <EmptyState
-              icon="device"
-              title={uiText('No computer is connected')}
-              description={uiText(
-                'New approvals, questions and results appear when a computer reconnects.',
-              )}
-            />
-          )
-        }
-        renderItem={({ item }) => {
-          const selected = selectedKeys.includes(item.key)
-          const visual = entryVisual(item.kind, colors, uiText)
-          const dateLabel =
-            item.updatedAt && !Number.isNaN(Date.parse(item.updatedAt))
-              ? formatShortDate(item.updatedAt)
-              : ''
-          return (
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                borderBottomWidth: highContrast ? 1 : 0.5,
-                borderBottomColor: colors.border,
-                backgroundColor: selected ? colors.selection : 'transparent',
-              }}
-            >
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                onLongPress={() =>
-                  setSelectedKeys((prev) =>
-                    prev.includes(item.key)
-                      ? prev.filter((k) => k !== item.key)
-                      : [...prev, item.key],
-                  )
-                }
-                onPress={() => {
-                  if (selectedKeys.length > 0) {
+      <MobileCapabilityLeaseBadges
+        supported={snapshot?.capabilityLeasesSupported === true}
+        leases={visibleLeases}
+        onRevoke={handleRevokeLease}
+      />
+
+      {viewMode === 'deck' ? (
+        <MobileDecisionDeck
+          supported={snapshot?.decisionDeckSupported === true}
+          items={decisionDeckItems}
+          busy={deckBusy}
+          onResolve={handleResolveDecisionCard}
+          onOpenItem={(item) => {
+            const match = allEntries.find((entry) => entry.key === item.id)
+            if (match) onOpenEntry(match)
+          }}
+          onSwitchToList={() => setViewMode('list')}
+        />
+      ) : (
+        <FlatList
+          data={visibleEntries}
+          keyExtractor={(item) => item.key}
+          initialNumToRender={12}
+          maxToRenderPerBatch={8}
+          updateCellsBatchingPeriod={60}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS === 'android'}
+          contentContainerStyle={{ paddingBottom: 24 }}
+          ListEmptyComponent={
+            sources.some((source) => !source.offline) ? (
+              <EmptyState
+                icon="checkCircle"
+                title={uiText('All caught up')}
+                description={uiText(
+                  'All caught up. Approvals, Bot decisions, and finished threads appear here.',
+                )}
+              />
+            ) : (
+              <EmptyState
+                icon="device"
+                title={uiText('No computer is connected')}
+                description={uiText(
+                  'New approvals, questions and results appear when a computer reconnects.',
+                )}
+              />
+            )
+          }
+          renderItem={({ item }) => {
+            const selected = selectedKeys.includes(item.key)
+            const visual = entryVisual(item.kind, colors, uiText)
+            const dateLabel =
+              item.updatedAt && !Number.isNaN(Date.parse(item.updatedAt))
+                ? formatShortDate(item.updatedAt)
+                : ''
+            return (
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  borderBottomWidth: highContrast ? 1 : 0.5,
+                  borderBottomColor: colors.border,
+                  backgroundColor: selected ? colors.selection : 'transparent',
+                }}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onLongPress={() =>
                     setSelectedKeys((prev) =>
                       prev.includes(item.key)
                         ? prev.filter((k) => k !== item.key)
                         : [...prev, item.key],
                     )
-                    return
                   }
-                  markKeysRead([item.key])
-                  onOpenEntry(item)
-                }}
-                style={({ pressed }) => ({
-                  flex: 1,
-                  minWidth: 0,
-                  minHeight: 48,
-                  flexDirection: 'row',
-                  alignItems: 'flex-start',
-                  gap: 10,
-                  paddingVertical: 10,
-                  paddingLeft: 8,
-                  paddingRight: 4,
-                  borderRadius: 8,
-                  backgroundColor: pressed ? colors.selection : 'transparent',
-                })}
-              >
-                <View style={{ paddingTop: 2, flexShrink: 0 }}>
-                  <Icon name={visual.icon} size={16} color={visual.color} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    {!item.read && (
-                      <View
-                        style={{
-                          width: 5,
-                          height: 5,
-                          borderRadius: 2.5,
-                          backgroundColor: colors.accent,
-                          flexShrink: 0,
-                        }}
-                      />
-                    )}
-                    <Text
-                      numberOfLines={1}
-                      style={[
-                        styles.text,
-                        { flex: 1, fontWeight: item.read ? '400' : '600', fontSize: 15 },
-                      ]}
-                    >
-                      {item.title}
-                    </Text>
-                    {!!dateLabel && (
-                      <Text
-                        style={[
-                          styles.muted,
-                          { fontSize: 12, flexShrink: 0, fontVariant: ['tabular-nums'] },
-                        ]}
-                      >
-                        {dateLabel}
-                      </Text>
-                    )}
-                  </View>
-                  {!!attentionDetail(item) && (
-                    <Text
-                      style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}
-                      numberOfLines={1}
-                    >
-                      {attentionDetail(item)}
-                    </Text>
-                  )}
-                  <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
-                    {[
-                      visual.label,
-                      item.runtimeName,
-                      item.offline ? uiText('Last saved state') : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </Text>
-                </View>
-              </Pressable>
-              {selectedKeys.length === 0 && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={uiText('Dismiss')}
-                  onPress={() =>
-                    setDismissedKeys((prev) =>
-                      prev.includes(item.key) ? prev : [...prev, item.key],
-                    )
-                  }
+                  onPress={() => {
+                    if (selectedKeys.length > 0) {
+                      setSelectedKeys((prev) =>
+                        prev.includes(item.key)
+                          ? prev.filter((k) => k !== item.key)
+                          : [...prev, item.key],
+                      )
+                      return
+                    }
+                    markKeysRead([item.key])
+                    onOpenEntry(item)
+                  }}
                   style={({ pressed }) => ({
-                    width: 44,
-                    minHeight: 44,
-                    borderRadius: 10,
-                    alignItems: 'center',
-                    justifyContent: 'center',
+                    flex: 1,
+                    minWidth: 0,
+                    minHeight: 48,
+                    flexDirection: 'row',
+                    alignItems: 'flex-start',
+                    gap: 10,
+                    paddingVertical: 10,
+                    paddingLeft: 8,
+                    paddingRight: 4,
+                    borderRadius: 8,
                     backgroundColor: pressed ? colors.selection : 'transparent',
                   })}
                 >
-                  <Icon name="close" size={14} color={colors.muted} />
+                  <View style={{ paddingTop: 2, flexShrink: 0 }}>
+                    <Icon name={visual.icon} size={16} color={visual.color} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      {!item.read && (
+                        <View
+                          style={{
+                            width: 5,
+                            height: 5,
+                            borderRadius: 2.5,
+                            backgroundColor: colors.accent,
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.text,
+                          { flex: 1, fontWeight: item.read ? '400' : '600', fontSize: 15 },
+                        ]}
+                      >
+                        {item.title}
+                      </Text>
+                      {!!dateLabel && (
+                        <Text
+                          style={[
+                            styles.muted,
+                            { fontSize: 12, flexShrink: 0, fontVariant: ['tabular-nums'] },
+                          ]}
+                        >
+                          {dateLabel}
+                        </Text>
+                      )}
+                    </View>
+                    {!!attentionDetail(item) && (
+                      <Text
+                        style={[styles.muted, { fontSize: 13, lineHeight: 17 }]}
+                        numberOfLines={1}
+                      >
+                        {attentionDetail(item)}
+                      </Text>
+                    )}
+                    <Text numberOfLines={1} style={[styles.muted, { fontSize: 12 }]}>
+                      {[
+                        visual.label,
+                        item.runtimeName,
+                        item.offline ? uiText('Last saved state') : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Text>
+                  </View>
                 </Pressable>
-              )}
-            </View>
-          )
-        }}
-      />
+                {selectedKeys.length === 0 && (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={uiText('Dismiss')}
+                    onPress={() =>
+                      setDismissedKeys((prev) =>
+                        prev.includes(item.key) ? prev : [...prev, item.key],
+                      )
+                    }
+                    style={({ pressed }) => ({
+                      width: 44,
+                      minHeight: 44,
+                      borderRadius: 10,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: pressed ? colors.selection : 'transparent',
+                    })}
+                  >
+                    <Icon name="close" size={14} color={colors.muted} />
+                  </Pressable>
+                )}
+              </View>
+            )
+          }}
+        />
+      )}
     </View>
   )
 }

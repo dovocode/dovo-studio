@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3'
 import {
   formatProofSummary,
   resolveRevisionChecks,
+  type SignedProofLedgerCheckDigest,
   type RevisionCheckRecord,
   type RevisionCheckRerunPolicy,
   type Task,
@@ -62,6 +63,9 @@ export class RevisionCheckStore {
       verified_at TEXT NOT NULL
     )`)
     db.exec(
+      'CREATE TABLE IF NOT EXISTS revision_check_outputs(check_id TEXT PRIMARY KEY REFERENCES revision_checks(id) ON DELETE CASCADE,digest TEXT NOT NULL)',
+    )
+    db.exec(
       'CREATE INDEX IF NOT EXISTS idx_revision_checks_task ON revision_checks (task_id, verified_at DESC)',
     )
     db.exec(
@@ -69,7 +73,33 @@ export class RevisionCheckStore {
     )
   }
 
+  recordOutput(checkId: string, digest: string) {
+    this.db.prepare('INSERT INTO revision_check_outputs VALUES(?,?)').run(checkId, digest)
+  }
+  proofDigests(taskId: string, revision: string): SignedProofLedgerCheckDigest[] {
+    const digest = this.db.prepare<[string], { digest: string }>(
+      'SELECT digest FROM revision_check_outputs WHERE check_id=?',
+    )
+    return this.listForRevision(taskId, revision, { resolveReruns: true }).flatMap((check) => {
+      const output = check.id && digest.get(check.id)
+      if (!output || check.exitCode === undefined) return []
+      return [
+        {
+          command: check.command,
+          status: check.status,
+          exitCode: check.exitCode,
+          outputSha256: output.digest,
+          verifiedAt: check.verifiedAt,
+        },
+      ]
+    })
+  }
   deleteByTask(taskId: string) {
+    this.db
+      .prepare(
+        'DELETE FROM revision_check_outputs WHERE check_id IN (SELECT id FROM revision_checks WHERE task_id=?)',
+      )
+      .run(taskId)
     this.db
       .prepare(
         'DELETE FROM check_failure_paths WHERE check_id IN (SELECT id FROM revision_checks WHERE task_id=?)',

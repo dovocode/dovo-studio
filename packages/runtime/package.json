@@ -7,6 +7,11 @@
   ],
   "type": "module",
   "exports": {
+    "./proof-ledger": {
+      "types": "./src/scm/proof-ledger.ts",
+      "development": "./src/scm/proof-ledger.ts",
+      "import": "./dist/scm/proof-ledger.js"
+    },
     "./pairing-addresses": {
       "types": "./src/http/support/pairing-addresses.ts",
       "development": "./src/http/support/pairing-addresses.ts",

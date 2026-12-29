@@ -160,7 +160,10 @@ try {
     runtimeId: 'remote',
   })
   await server.click()
-  assert.equal(await page.getByRole('button', { name: 'empty server', exact: true }).count(), 0)
+  assert.equal(
+    await page.getByRole('button', { name: 'empty server', exact: true }).isDisabled(),
+    true,
+  )
   await page.getByRole('button', { name: 'local server', exact: true }).click()
   await page.getByRole('dialog', { name: 'Server', exact: true }).waitFor({ state: 'hidden' })
   assert.deepEqual(await page.evaluate(() => window.choices.at(-1)), {
@@ -172,8 +175,14 @@ try {
   await page.getByRole('button', { name: 'Remote notes', exact: true }).click()
   await panel.waitFor({ state: 'hidden' })
   await server.click()
-  assert.equal(await page.getByRole('button', { name: 'local server', exact: true }).count(), 0)
-  assert.equal(await page.getByRole('button', { name: 'empty server', exact: true }).count(), 0)
+  assert.equal(
+    await page.getByRole('button', { name: 'local server', exact: true }).isDisabled(),
+    true,
+  )
+  assert.equal(
+    await page.getByRole('button', { name: 'empty server', exact: true }).isDisabled(),
+    true,
+  )
   assert.equal(
     await page.getByRole('button', { name: 'remote server', exact: true }).isEnabled(),
     true,

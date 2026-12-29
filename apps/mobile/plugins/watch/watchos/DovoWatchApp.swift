@@ -67,12 +67,26 @@ struct DovoWatchRecentThread: Codable, Identifiable, Equatable {
   let queueCount: Int?
 }
 
+struct DovoWatchDecisionDeckItem: Codable, Identifiable, Equatable {
+  let id: String
+  let kind: String
+  let runtimeId: String
+  let machineName: String
+  let taskId: String?
+  let title: String
+  let summary: String
+  let urgency: String
+  let createdAt: String
+}
+
 struct DovoWatchCatalog: Codable {
   let updatedAt: String
   let selectedMachineId: String?
   let machines: [DovoWatchMachine]
   let attentionItems: [DovoWatchAttentionItem]?
   let recentThreads: [DovoWatchRecentThread]?
+  let decisionDeckItems: [DovoWatchDecisionDeckItem]?
+  let panicKillSwitchSupported: Bool?
 }
 
 /// Summary the app writes for its widgets. `DovoWatchComplication.swift` declares the same fields
@@ -134,6 +148,7 @@ struct WatchStartedThread: Identifiable, Codable {
 enum WatchFocusTarget: String {
   case start
   case attention
+  case panic
 
   init?(url: URL) {
     guard url.scheme == "dovo-watch", let host = url.host else { return nil }
@@ -167,6 +182,7 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
   @Published var pendingDraft: WatchPendingDraft?
   @Published var dismissedAttentionIds: Set<String> = []
   @Published var busyAttentionId: String?
+  @Published var isPanicExecuting: Bool = false
   @Published var focusTarget: WatchFocusTarget?
 
   private static let catalogStorageKey = "dovo.watch.catalogJson"
@@ -305,7 +321,9 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
       selectedMachineId: decoded.selectedMachineId,
       machines: sanitizedMachines,
       attentionItems: decoded.attentionItems,
-      recentThreads: decoded.recentThreads
+      recentThreads: decoded.recentThreads,
+      decisionDeckItems: decoded.decisionDeckItems,
+      panicKillSwitchSupported: decoded.panicKillSwitchSupported
     )
     if let encoded = try? JSONEncoder().encode(sanitized),
       let safeJson = String(data: encoded, encoding: .utf8)
@@ -322,6 +340,10 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
 
   var visibleAttentionItems: [DovoWatchAttentionItem] {
     (catalog?.attentionItems ?? []).filter { !dismissedAttentionIds.contains($0.id) }
+  }
+
+  var visibleDecisionDeckItems: [DovoWatchDecisionDeckItem] {
+    (catalog?.decisionDeckItems ?? []).filter { !dismissedAttentionIds.contains($0.id) }
   }
 
   private func recordStartedThread(_ entry: WatchStartedThread) {
@@ -646,6 +668,110 @@ final class DovoWatchSessionManager: NSObject, ObservableObject, WCSessionDelega
     )
   }
 
+  /// Resolve a Fleet Decision Deck card with distinct Watch haptic feedback (#284).
+  func resolveDecisionDeckItem(_ item: DovoWatchDecisionDeckItem, decision: String) async {
+    let requestId = UUID().uuidString.lowercased()
+    let resolvedAt = WatchPendingDraft.timestamp(Date())
+    let synthetic = DovoWatchAttentionItem(
+      id: item.id,
+      kind: item.kind,
+      taskId: item.taskId ?? "",
+      runtimeId: item.runtimeId,
+      machineName: item.machineName,
+      threadTitle: item.title,
+      title: item.title,
+      detail: item.summary,
+      fieldId: nil
+    )
+    let sentStatus: String
+    switch decision {
+    case "approve": sentStatus = "Approved"
+    case "deny": sentStatus = "Denied"
+    case "snooze": sentStatus = "Snoozed"
+    default: sentStatus = "Updated"
+    }
+    await deliver(
+      WatchAttentionReply(
+        relayMessage: [
+          "action": "resolveDecisionDeck",
+          "machineId": item.runtimeId,
+          "itemId": item.id,
+          "requestId": requestId,
+          "decision": decision,
+        ],
+        request: .decisionDeckResolve(
+          itemId: item.id,
+          requestId: requestId,
+          decision: decision,
+          resolvedAt: resolvedAt
+        ),
+        sentStatus: sentStatus,
+        queuedStatus: "\(sentStatus) queued for iPhone"
+      ),
+      for: synthetic
+    )
+  }
+
+  /// Emergency kill-switch: pause all agents and relock every paired computer (#284).
+  func triggerPanicPauseAndRelock() async {
+    guard !isPanicExecuting else { return }
+    isPanicExecuting = true
+    statusIsError = false
+    statusMessage = "Pausing all agents & relocking…"
+    defer { isPanicExecuting = false }
+
+    let reason = "Apple Watch emergency kill-switch"
+    let session: WCSession? =
+      WCSession.isSupported() && WCSession.default.activationState == .activated
+      ? WCSession.default : nil
+
+    if let session, session.isReachable {
+      let response: [String: Any]? = await withCheckedContinuation { continuation in
+        session.sendMessage(
+          ["action": "panicPauseAll", "reason": reason],
+          replyHandler: { continuation.resume(returning: $0) },
+          errorHandler: { _ in continuation.resume(returning: nil) }
+        )
+      }
+      if (response?["ok"] as? Bool) == true {
+        let count = (response?["paused"] as? Int) ?? 1
+        statusIsError = false
+        statusMessage = "Paused & relocked (\(count))"
+        WKInterfaceDevice.current().play(.notification)
+        return
+      }
+    }
+
+    var pausedCount = 0
+    for machine in catalog?.machines ?? [] where machine.route.isDirect {
+      let token = tokenForMachine(machine)
+      guard !token.isEmpty else { continue }
+      do {
+        try await WatchRuntimeRequest.send(
+          [.panicPauseAndRelock(reason: reason)], to: machine, token: token)
+        pausedCount += 1
+      } catch {
+        continue
+      }
+    }
+    if pausedCount > 0 {
+      statusIsError = false
+      statusMessage = "Paused & relocked (\(pausedCount))"
+      WKInterfaceDevice.current().play(.notification)
+      return
+    }
+
+    if let session {
+      session.transferUserInfo(["action": "panicPauseAll", "reason": reason])
+      statusIsError = false
+      statusMessage = "Panic pause queued for iPhone"
+      WKInterfaceDevice.current().play(.notification)
+      return
+    }
+
+    showFailure("Could not reach paired computers.")
+  }
+
   /// Tries the iPhone, then a direct connection, then the iPhone queue.
   private func deliver(_ reply: WatchAttentionReply, for item: DovoWatchAttentionItem) async {
     guard busyAttentionId == nil else { return }
@@ -826,6 +952,22 @@ struct CheckWatchAttentionIntent: AppIntent {
 }
 
 @available(watchOS 10.0, *)
+struct PanicPauseFleetWatchIntent: AppIntent {
+  static var title: LocalizedStringResource = "Pause All Agents & Relock"
+  static var description = IntentDescription(
+    "Emergency kill-switch pausing all Dovo Studio agents and relocking paired computers."
+  )
+  static var openAppWhenRun: Bool = false
+
+  @MainActor
+  func perform() async throws -> some IntentResult & ProvidesDialog {
+    await DovoWatchSessionManager.shared.triggerPanicPauseAndRelock()
+    let msg = DovoWatchSessionManager.shared.statusMessage ?? "Paused all agents."
+    return .result(dialog: IntentDialog(stringLiteral: msg))
+  }
+}
+
+@available(watchOS 10.0, *)
 struct DovoWatchShortcutsProvider: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
@@ -845,6 +987,15 @@ struct DovoWatchShortcutsProvider: AppShortcutsProvider {
       ],
       shortTitle: "Needs You",
       systemImageName: "bell.badge"
+    )
+    AppShortcut(
+      intent: PanicPauseFleetWatchIntent(),
+      phrases: [
+        "Pause all agents in \(.applicationName)",
+        "Emergency stop \(.applicationName)",
+      ],
+      shortTitle: "Panic Pause",
+      systemImageName: "hand.raised.fill"
     )
   }
 }

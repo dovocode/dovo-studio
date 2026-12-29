@@ -105,7 +105,7 @@ const stubs = [
   {
     path: '../../runtime/preferences/app-preferences',
     importer: mobile + 'tasks/list/task-list-row.tsx',
-    contents: `export const useCarMode=()=>false;export const useWorkspaceRowLayout=()=>undefined;export const formatTime=(date,options)=>date.toLocaleTimeString([],options);`,
+    contents: `export const useCarMode=()=>false;export const useWorkspaceRowLayout=()=>undefined;export const useThreadSwipePrimary=()=>'settle';export const useThreadSwipeSecondary=()=>'snooze';export const formatTime=(date,options)=>date.toLocaleTimeString([],options);`,
   },
   {
     path: '../../runtime/connection/context',
@@ -132,19 +132,20 @@ const task={id:'thread',title:'Fixture thread',repositoryId:'repo',agentId:'',st
 const makeSnapshot=supported=>decode(snapshotSchema,{revision:1,owner:false,...(supported?{taskListUndoSupported:true}:{}),workspace:{version:1,runtimeAddress:'',repositories:[{id:'repo',name:'Project',path:'/project',branch:'main'}],agents:[],automations:[],tasks:[task]},questions:[],approvals:[],terminals:[],runs:[],devices:[],pendingDevices:[],acpInstallations:[]});
 window.requests=[];window.alerts=[];window.announcements=[];window.legacyCalls=[];
 window.legacy=(action,record,until)=>window.legacyCalls.push({action,id:record.id,until});
+let ticket=0;
 function App(){
   const [snapshot,setSnapshot]=useState(()=>makeSnapshot(true));
   const [visible,setVisible]=useState(true);
   window.reset=supported=>{window.requests=[];window.alerts=[];window.announcements=[];window.legacyCalls=[];window.failUndo=false;setSnapshot(makeSnapshot(supported));setVisible(true)};
-  window.fixtureRuntime={activeId:other.id,readRuntime:async(owner,path,input)=>{
+  const overview={profile,snapshot,connected:true,lastSeen:null,error:null,pulls:null,pullError:null};
+  window.fixtureRuntime={activeId:other.id,overviews:[overview],readRuntime:async(owner,path,input)=>{
     window.requests.push({owner:owner.id,path,input});
     if(input.action==='undo'){
       if(window.failUndo)throw new Error('This thread or a subthread changed; Undo was not applied.');
       setVisible(true);return {ok:true};
     }
-    setVisible(false);return {ok:true,undo:'ticket'};
+    setVisible(false);return {ok:true,undo:'ticket-'+(++ticket)};
   },refreshRuntime:async()=>{}};
-  const overview={profile,snapshot,connected:true,lastSeen:null,error:null,pulls:null,pullError:null};
   const row=[...taskListProjection([overview],Date.now()).values()][0];
   const commands={open:()=>{},details:()=>{},select:()=>{}};
   return <TaskListUndoProvider>{visible&&<TaskListRow row={row.row} owner={row.owner} density="compact" now={Date.now()} testID="Thread row" disabled={false} commands={commands}/>}</TaskListUndoProvider>;
@@ -235,9 +236,13 @@ try {
     window.failUndo = true
   })
   await page.getByRole('button', { name: 'Undo settle' }).click()
-  await page.waitForFunction(() => window.alerts.length > 0)
-  assert.match((await page.evaluate(() => window.alerts.at(-1))).message, /changed/)
+  await page
+    .getByText(
+      'Another edit updated this thread after the action. The newer change has been preserved.',
+    )
+    .waitFor()
   assert.equal(await page.getByRole('button', { name: 'Undo settle' }).count(), 0)
+  await page.getByRole('button', { name: 'Dismiss undo notification' }).click()
 
   await page.evaluate(() => window.reset(false))
   await menuAction('Settle thread')

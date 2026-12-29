@@ -1089,6 +1089,28 @@ export const snapshotSchema = mutableStruct({
   desktopBrowserFocusOriginSupported: Schema.optional(Schema.Literal(true)),
   /** Unified zero-knowledge browser sync v2 (HKDF/HLC/AAD/folder adapter); falls back to passphrase transfer on older runtimes. */
   browserSyncV2Supported: Schema.optional(Schema.Literal(true)),
+  /** Local hybrid FTS5+vector knowledge brain, episodic lessons, and federated memory sync (#242-#244, #297). */
+  knowledgeBrainSupported: Schema.optional(Schema.Literal(true)),
+  /** Per-sandbox/Bot Unix-socket allowlist egress proxy with boundary credential injection (#249). */
+  egressProxySupported: Schema.optional(Schema.Literal(true)),
+  /** Time-bounded composable capability leases with risk-scored auto-approval (#250). */
+  capabilityLeasesSupported: Schema.optional(Schema.Literal(true)),
+  /** Unified fleet Needs You Decision Deck, loop breaker, and Morning Executive Brief (#260, #262). */
+  decisionDeckSupported: Schema.optional(Schema.Literal(true)),
+  /** One-click redacted full-stack Bug Capsules, multi-viewport visual gate, and Meta-Studio trigger (#267, #268, #293). */
+  bugCapsuleSupported: Schema.optional(Schema.Literal(true)),
+  /** Offline-verifiable Ed25519 Proof-Carrying Code ledger in refs/notes/dovo-proof (#252, #296). */
+  signedProofLedgerSupported: Schema.optional(Schema.Literal(true)),
+  /** Sandboxed Studio Extensions v2 placements (status-bar, diff-lens, decision-card) and event hooks (#272). */
+  extensionsV2Supported: Schema.optional(Schema.Literal(true)),
+  /** Local-first versioned Sovereign Apps with SQLite migrations, pinning, and 1-click rollback (#299). */
+  sovereignAppsSupported: Schema.optional(Schema.Literal(true)),
+  /** Constitutional Mission Programs with signed charters, KPIs, and daily budget gates (#300). */
+  missionProgramsSupported: Schema.optional(Schema.Literal(true)),
+  /** Hard-isolated multi-client workspace vaults and weekly Proof-of-Work billing reports (#289). */
+  clientVaultsSupported: Schema.optional(Schema.Literal(true)),
+  /** Frontier engineering workflows (intent diff, stacked PRs, file locks, compute mesh, skill compiler, architecture twin, eval arena, pair rooms). */
+  frontierWorkflowsSupported: Schema.optional(Schema.Literal(true)),
   agentWidgets: Schema.optional(mutableArray(agentWidgetSchema)),
   mdxSignals: Schema.optional(mutableArray(mdxSignalEntrySchema)),
   terminalBrowserOpens: Schema.optional(mutableArray(terminalBrowserOpenEventSchema)),

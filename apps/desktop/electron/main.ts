@@ -17,6 +17,8 @@ import { registerCuaHost } from './cua-host.js'
 import { checkRuntimeConnection } from './runtime-connection-health.js'
 import { configureDesktopRuntimeDirectory, desktopDataRoot } from './runtime-data-directory.js'
 import { registerQuitShortcut } from './quit-shortcut.js'
+import { studioShortcuts } from './studio-shortcuts.js'
+import { readStudioAlert } from './shadow-pair-ocr.js'
 import { registerWindowUnload, closeStudioWindows } from './window-unload.js'
 import { registerDefaultBrowser } from './default-browser.js'
 import { registerLinuxDesktop } from './linux-desktop.js'
@@ -90,6 +92,7 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
+  globalShortcut,
   ipcMain,
   Menu,
   nativeImage,
@@ -353,6 +356,54 @@ const tray = studioTray(
   syncPause,
 )
 app.once('will-quit', tray.dispose)
+const shortcuts = studioShortcuts(globalShortcut, (action) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const contents = studioContents(mainWindow)
+  if (
+    contents.isDestroyed() ||
+    !trustedRendererUrl(contents.getURL(), rendererPath, process.env.VITE_DEV_SERVER_URL)
+  )
+    return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+  contents.focus()
+  contents.send('os:studio-shortcut', action)
+})
+app.once('will-quit', shortcuts.dispose)
+function requireMainStudio(event: Electron.IpcMainInvokeEvent) {
+  requireTrustedRenderer(event, rendererPath)
+  if (!mainWindow || mainWindow.isDestroyed() || event.sender !== studioContents(mainWindow))
+    throw new Error('This action requires the main Studio window.')
+}
+let alertCapture: AbortController | undefined
+ipcMain.handle('shadow-pair:ocr', async (event, capture: unknown) => {
+  requireMainStudio(event)
+  if (typeof capture !== 'boolean') throw new Error('Expected a screen capture choice.')
+  alertCapture?.abort()
+  if (!capture) return
+  const controller = new AbortController()
+  alertCapture = controller
+  const abort = () => controller.abort()
+  event.sender.once('destroyed', abort)
+  event.sender.once('did-start-navigation', abort)
+  try {
+    return await readStudioAlert(
+      event.sender,
+      () => startLocalRuntime(__dirname),
+      controller.signal,
+    )
+  } finally {
+    event.sender.removeListener('destroyed', abort)
+    event.sender.removeListener('did-start-navigation', abort)
+    if (alertCapture === controller) alertCapture = undefined
+  }
+})
+ipcMain.handle('os:studio-shortcuts', (event, enabled: unknown) => {
+  requireMainStudio(event)
+  if (typeof enabled !== 'boolean') throw new Error('Expected global shortcut preferences.')
+  return shortcuts.configure(enabled)
+})
 ipcMain.handle('os:update-tray', (event, enabled: unknown, running: unknown, waiting: unknown) => {
   requireTrustedRenderer(event, rendererPath)
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== studioContents(mainWindow)) return
@@ -658,7 +709,10 @@ function createWindow(): void {
     )
   })
   window.once('closed', () => {
-    if (mainWindow === window) mainWindow = undefined
+    if (mainWindow === window) {
+      shortcuts.dispose()
+      mainWindow = undefined
+    }
   })
   registerQuitShortcut(studioContents(window))
   registerWindowUnload(window)

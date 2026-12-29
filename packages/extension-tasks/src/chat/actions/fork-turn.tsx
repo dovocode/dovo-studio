@@ -6,7 +6,6 @@ import {
   forkMessagePreview,
   taskIsWorking,
   turnForkSnapshotPending,
-  turnForkResultSchema,
   type ChatMessage,
   type TaskTurn,
 } from '@dovo/protocol'
@@ -18,6 +17,7 @@ import {
   type WorkspaceContextValue,
 } from '@dovo/studio-core'
 import { MessageAction } from '@dovo/studio-ui'
+import { forkAtTurn } from './fork-at-turn'
 
 export function ForkTurn({
   taskId,
@@ -111,27 +111,15 @@ export function ForkTurn({
   const saving = turnForkSnapshotPending(task, turn)
   const label = snapshotTree ? 'Fork with files from this turn' : 'Fork from this reply'
   const fork = async () => {
-    const navigationCurrent = host.taskNavigationGuard?.()
     setBusy(true)
     setError('')
     try {
       const files = forkFileDescription(task.execution, project?.kind, snapshotTree)
-      if (
-        !(await confirm({
-          title: `${label}?`,
-          description: `The new thread includes the conversation up to and including this reply. ${snapshotTree ? '' : 'This turn has no saved file snapshot. '}${files}`,
-          details: `Selected reply: ${forkMessagePreview(message) || '(No reply text)'}`,
-          confirmLabel: 'Fork',
-        }))
-      )
-        return
-      const result = await request('/api/tasks/fork', { id: taskId, turnId }, turnForkResultSchema)
-      if (!navigationCurrent || navigationCurrent())
-        host.navigate({
-          viewId: 'tasks',
-          entityId: result.id,
-          ...(result.messageId ? { messageId: result.messageId } : {}),
-        })
+      await forkAtTurn({ request, confirm, host }, taskId, turnId, {
+        title: `${label}?`,
+        description: `The new thread includes the conversation up to and including this reply. ${snapshotTree ? '' : 'This turn has no saved file snapshot. '}${files}`,
+        details: `Selected reply: ${forkMessagePreview(message) || '(No reply text)'}`,
+      })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {

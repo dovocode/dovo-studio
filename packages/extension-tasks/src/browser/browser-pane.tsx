@@ -22,6 +22,7 @@ import {
 } from './browser-native-overlays'
 import { BrowserPdfAnnotator } from './browser-pdf-annotator'
 import { BrowserElementFeedback } from './browser-element-feedback'
+import { BugCapsuleAction } from './bug-capsule-action'
 import { browserElementCaptureSchema, browserElementResultSchema } from '@dovo/protocol'
 import { BrowserDownloadsPanel } from './browser-downloads-panel'
 import { browserPageFavicon } from '@dovo/protocol'
@@ -4673,6 +4674,14 @@ function BrowserContent({
                 )
               ).element
             }}
+          />
+        )}
+        {threadPreview && mode !== 'devices' && (
+          <BugCapsuleAction
+            key={`capsule:${activeRuntimeId}:${taskId}:${browserKey}`}
+            taskId={taskId}
+            url={history.url || url}
+            enabled={!!url && connected}
           />
         )}
       </>

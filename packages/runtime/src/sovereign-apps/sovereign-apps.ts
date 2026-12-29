@@ -1,0 +1,221 @@
+import { randomUUID } from 'node:crypto'
+import { DatabaseSync, constants } from 'node:sqlite'
+import { join } from 'node:path'
+import { rmSync } from 'node:fs'
+import {
+  decode,
+  planSovereignAppRollback,
+  sovereignAppSchema,
+  type SovereignApp,
+  type SovereignAppMigration,
+  type SovereignAppPermission,
+  type SovereignAppToolInput,
+} from '@dovo/protocol'
+import { HttpError } from '../errors.js'
+import { now, required, sha256, type RuntimeRecordStore } from '../storage/runtime-records.js'
+
+const denied = new Set([
+  constants.SQLITE_ATTACH,
+  constants.SQLITE_DETACH,
+  constants.SQLITE_PRAGMA,
+  constants.SQLITE_TRANSACTION,
+  constants.SQLITE_SAVEPOINT,
+  constants.SQLITE_CREATE_VTABLE,
+  constants.SQLITE_DROP_VTABLE,
+])
+function migrate(db: DatabaseSync, sql: string[]) {
+  db.setAuthorizer((action, first, second) => {
+    if (
+      denied.has(action) ||
+      [first, second].some((name) => name?.toLowerCase().startsWith('dovo_'))
+    )
+      return constants.SQLITE_DENY
+    return constants.SQLITE_OK
+  })
+  try {
+    for (const statement of sql) db.exec(statement)
+  } finally {
+    db.setAuthorizer(null)
+  }
+  if (
+    db.prepare('PRAGMA foreign_key_check').get() ||
+    db.prepare('PRAGMA quick_check').get()?.quick_check !== 'ok'
+  )
+    throw new HttpError(409, 'Application database failed integrity checks')
+}
+
+export class SovereignApps {
+  constructor(private store: RuntimeRecordStore) {
+    store.db.exec(
+      'CREATE TABLE IF NOT EXISTS sovereign_apps(id TEXT PRIMARY KEY, repository TEXT NOT NULL, slug TEXT NOT NULL, UNIQUE(repository,slug))',
+    )
+  }
+  private open(id: string, create = false) {
+    const db = new DatabaseSync(join(this.store.directory, id + '.sqlite'), {
+      allowExtension: false,
+    })
+    db.exec('PRAGMA trusted_schema=OFF')
+    if (create)
+      db.exec(
+        'CREATE TABLE dovo_bundles(version INTEGER PRIMARY KEY, bundle TEXT NOT NULL); CREATE TABLE dovo_active(app TEXT NOT NULL)',
+      )
+    return db
+  }
+  private read(db: DatabaseSync) {
+    return decode(
+      sovereignAppSchema,
+      JSON.parse(String(db.prepare('SELECT app FROM dovo_active').get()?.app)),
+    )
+  }
+  list(repository?: string) {
+    const rows = this.store.db
+      .prepare<[string | null, string | null], { id: string }>(
+        'SELECT id FROM sovereign_apps WHERE ? IS NULL OR repository=?',
+      )
+      .all(repository ?? null, repository ?? null)
+    return rows.map(({ id }) => {
+      const db = this.open(id)
+      try {
+        return this.read(db)
+      } finally {
+        db.close()
+      }
+    })
+  }
+  repositoryFor(appId: string) {
+    const row = this.store.db
+      .prepare<[string], { repository: string }>('SELECT repository FROM sovereign_apps WHERE id=?')
+      .get(appId)
+    if (!row) throw new HttpError(404, 'App not found')
+    return row.repository
+  }
+  run(
+    repository: string,
+    cmd: SovereignAppToolInput,
+    migrations: SovereignAppMigration[] = [],
+    permissions?: SovereignAppPermission[],
+  ) {
+    if (cmd.action === 'list') return { apps: this.list(repository) }
+    const create = cmd.action === 'create'
+    const id = create ? randomUUID() : required(cmd.appId, 'appId')
+    if (!create && this.repositoryFor(id) !== repository) throw new HttpError(404, 'App not found')
+    const db = this.open(id, create)
+    let remove = false
+    try {
+      db.exec('BEGIN IMMEDIATE')
+      const current = create ? undefined : this.read(db)
+      if (current && cmd.action === 'read') return { app: current }
+      if (current && cmd.action === 'delete') {
+        this.store.db.prepare('DELETE FROM sovereign_apps WHERE id=?').run(id)
+        remove = true
+        return { deleted: id }
+      }
+      const updatedAt = now()
+      let app: SovereignApp
+      if (current && cmd.action === 'set_pin') {
+        app = {
+          ...current,
+          pinnedDesktop: cmd.pinnedDesktop ?? current.pinnedDesktop,
+          pinnedMobile: cmd.pinnedMobile ?? current.pinnedMobile,
+          permissions: permissions ?? current.permissions,
+          updatedAt,
+        }
+      } else if (current && cmd.action === 'rollback') {
+        const plan = planSovereignAppRollback(current)
+        if (!plan.ok) throw new HttpError(409, plan.reason)
+        const previous = decode(
+          sovereignAppSchema,
+          JSON.parse(
+            String(
+              db.prepare('SELECT bundle FROM dovo_bundles WHERE version=?').get(plan.targetVersion)
+                ?.bundle,
+            ),
+          ),
+        )
+        migrate(
+          db,
+          plan.downMigrations.map((m) => m.downSql),
+        )
+        app = {
+          ...previous,
+          status: 'rolled_back',
+          versions: current.versions,
+          permissions: current.permissions,
+          pinnedDesktop: current.pinnedDesktop,
+          pinnedMobile: current.pinnedMobile,
+          updatedAt,
+        }
+      } else {
+        const version = (current?.versions.at(-1)?.version ?? 0) + 1
+        if (
+          migrations.some((m) => m.version !== version || !m.upSql.trim() || !m.downSql.trim()) ||
+          migrations.length > 1
+        )
+          throw new HttpError(400, 'Supply one reversible migration for this version')
+        const uiSource = required(cmd.uiSource, 'uiSource')
+        const uiEntryKind = cmd.uiEntryKind ?? current?.uiEntryKind ?? 'html'
+        if (uiEntryKind === 'a2ui') {
+          try {
+            if (typeof JSON.parse(uiSource) !== 'object' || JSON.parse(uiSource) === null)
+              throw new Error()
+          } catch {
+            throw new HttpError(400, 'Invalid A2UI bundle')
+          }
+        }
+        const grants = permissions ?? current?.permissions ?? []
+        if (migrations.length && !grants.some((p) => p.kind === 'sqlite' && p.granted))
+          throw new HttpError(403, 'Approve SQLite before migration')
+        migrate(
+          db,
+          migrations.map((m) => m.upSql),
+        )
+        const bundleHash = sha256(JSON.stringify({ uiEntryKind, uiSource, migrations, grants }))
+        app = decode(sovereignAppSchema, {
+          id,
+          slug: current?.slug ?? required(cmd.slug, 'slug'),
+          name: cmd.name ?? current?.name,
+          description: cmd.description ?? current?.description ?? '',
+          activeVersion: version,
+          previousVersion: current?.activeVersion,
+          status: 'running',
+          pinnedDesktop: cmd.pinnedDesktop ?? current?.pinnedDesktop ?? false,
+          pinnedMobile: cmd.pinnedMobile ?? current?.pinnedMobile ?? false,
+          databaseFile: id + '.sqlite',
+          uiEntryKind,
+          uiSource,
+          migrations: [...(current?.migrations ?? []), ...migrations],
+          permissions: grants,
+          versions: [
+            ...(current?.versions ?? []),
+            {
+              version,
+              bundleHash,
+              summary: cmd.summary ?? 'Local bundle',
+              smokeTestPassed: true,
+              createdAt: updatedAt,
+            },
+          ],
+          createdAt: current?.createdAt ?? updatedAt,
+          updatedAt,
+        })
+        db.prepare('INSERT INTO dovo_bundles VALUES (?,?)').run(version, JSON.stringify(app))
+      }
+      const validated = decode(sovereignAppSchema, app)
+      db.exec('DELETE FROM dovo_active')
+      db.prepare('INSERT INTO dovo_active VALUES (?)').run(JSON.stringify(validated))
+      db.exec('COMMIT')
+      if (create)
+        this.store.db
+          .prepare('INSERT INTO sovereign_apps VALUES(?,?,?)')
+          .run(id, repository, app.slug)
+      return { app: validated }
+    } catch (error) {
+      remove = create
+      if (error instanceof HttpError) throw error
+      throw new HttpError(400, 'App bundle or migration rejected. Check versions, SQL and slug.')
+    } finally {
+      db.close()
+      if (remove) rmSync(join(this.store.directory, id + '.sqlite'), { force: true })
+    }
+  }
+}

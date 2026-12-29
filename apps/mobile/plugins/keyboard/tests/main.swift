@@ -300,6 +300,19 @@ func checkClient(_ computers: Computers) async throws {
   sent = try await traffic.next(computers.good)
   check(sent.allSatisfy { $0.path != "/health" }, "an older catalog sends no probe")
 
+  let repoAnswer = try await direct.queryRepo(
+    question: "Where is auth handled?", context: "401 Unauthorized", projectName: "dovocode")
+  check(repoAnswer == "forty-two", "Query repo sends through Quick AI on verified route")
+  sent = try await traffic.next(computers.good)
+  let repoBody = json(sent.last?.body ?? "")
+  check(
+    (repoBody["question"] as? String)?.contains("Query repository dovocode:") == true,
+    "Query repo includes selected repository scope")
+  check(
+    KeyboardRuntimeClient.fixPrompt(from: "Crash on nil", projectName: "dovocode")
+      == "Start fix in dovocode:\nCrash on nil",
+    "Start fix formats a repo-scoped fix prompt")
+
   let withoutQuickAi = try client(computers.good, quickAi: false)
   do {
     _ = try await withoutQuickAi.runQuickAI(question: "Why?", context: nil)
@@ -348,6 +361,12 @@ func checkHandoff() {
   check(
     KeyboardHandoff.quickAi(question: "Why?", context: nil, machineId: "mac")
       == "dovo://quick-ai?question=Why%3F&runtimeId=mac", "a question survives the link")
+  check(
+    KeyboardHandoff.repoQuery(context: "Stack trace", projectName: "dovocode", machineId: "mac")?
+      .contains("dovo://quick-ai?") == true, "repoQuery builds a Quick AI handoff link")
+  check(
+    KeyboardHandoff.startFix(context: "Null crash", projectName: "dovocode")?
+      .contains("dovo://task?") == true, "startFix builds a task handoff link")
 }
 
 func checkClipboardRules() {
