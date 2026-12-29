@@ -12,11 +12,19 @@ const jobs = (name) =>
 
 await test('the hosted Mac release checks the selected Xcode before compiling the icon', () => {
   const mac = jobs('release-desktop').mac
-  assert.equal(mac['runs-on'], 'macos-26')
+  assert.equal(mac['runs-on'], 'xcode-27')
   const selected = mac.steps.findIndex((step) => step.run?.includes('xcode-select'))
   const icon = mac.steps.findIndex((step) => step.run?.includes('mac-icon-toolchain.mjs'))
   assert.ok(selected >= 0 && selected < icon)
   assert.match(mac.steps[selected].run, /xcodebuild -version/)
+})
+
+await test('mobile iOS workflows target the xcode-27 runner', () => {
+  assert.equal(jobs('check-mobile')['mobile-native']['runs-on'], 'xcode-27')
+  const selectPlatforms = jobs('release-mobile').prepare.steps.find(
+    (step) => step.id === 'platforms',
+  )
+  assert.match(selectPlatforms.run, /platform:"ios",runner:"xcode-27"/)
 })
 
 await test('both native caches restore between pod install and simulator build and stay within the same native inputs', () => {

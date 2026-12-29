@@ -46,7 +46,7 @@ jobs:
         env:
           PLATFORM: ${{ inputs.platform }}
         run: |
-          node --input-type=module -e 'import {appendFileSync} from "node:fs"; const p=process.env.PLATFORM; const all=[{platform:"ios",runner:"macos-26"},{platform:"android",runner:"ubuntu-24.04"}]; if(!["all","ios","android"].includes(p))throw Error("Invalid platform"); appendFileSync(process.env.GITHUB_OUTPUT,"matrix="+JSON.stringify({include:all.filter(x=>p==="all"||x.platform===p)})+"\n")'
+          node --input-type=module -e 'import {appendFileSync} from "node:fs"; const p=process.env.PLATFORM; const all=[{platform:"ios",runner:"xcode-27"},{platform:"android",runner:"ubuntu-24.04"}]; if(!["all","ios","android"].includes(p))throw Error("Invalid platform"); appendFileSync(process.env.GITHUB_OUTPUT,"matrix="+JSON.stringify({include:all.filter(x=>p==="all"||x.platform===p)})+"\n")'
   build:
     needs: prepare
     strategy:

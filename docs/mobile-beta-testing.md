@@ -67,7 +67,7 @@ LAN/VPN connections remain supported.
 
 ## Manual mobile beta releases
 
-The **Mobile beta release** GitHub Actions workflow is manual only. It builds iOS on `macos-26` and
+The **Mobile beta release** GitHub Actions workflow is manual only. It builds iOS on `xcode-27` and
 Android on `ubuntu-24.04`, independently of desktop/server releases. Both **Check** and **Mobile
 integration** must pass for the exact source commit before signing begins. Choose one or both
 platforms; turn `upload` off to skip TestFlight/Play uploads while retaining signed artifacts and

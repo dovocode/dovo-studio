@@ -41,7 +41,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   mobile-native:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -52,7 +52,7 @@ jobs:
         with:
           store: ${{ steps.setup.outputs.store }}
           key: ${{ steps.setup.outputs.store-key }}
-      # actions/setup-java@v6 looks up aarch64 in toolcache, missing macos-26's preinstalled arm64 JDK and calling api.adoptium.net.
+      # actions/setup-java@v6 looks up aarch64 in toolcache, missing xcode-27's preinstalled arm64 JDK and calling api.adoptium.net.
       - name: Configure preinstalled Java 17
         run: |
           java_home="${JAVA_HOME_17_arm64:-${JAVA_HOME_17_X64:-}}"
